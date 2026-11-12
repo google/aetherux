@@ -69,6 +69,7 @@ filegroup(
         "gradle.properties",
         "gradlew",
         "gradlew.bat",
+        "install.sh",
         "llms.txt",
         "server.json",
         "settings.gradle.kts",
