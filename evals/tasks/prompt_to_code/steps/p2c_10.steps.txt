@@ -1,0 +1,5 @@
+capture initial.png
+tap 140 115
+tap 210 165
+tap 280 215 Clear|Reset|All|Mine|Flag|Easy|Medium|Hard|New|🔄|🙂
+capture step_1.png

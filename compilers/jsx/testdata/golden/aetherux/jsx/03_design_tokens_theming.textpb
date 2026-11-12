@@ -1,0 +1,1164 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/03_design_tokens_theming"
+title: "Lesson 3: Design tokens, theming, and accessibility"
+root {
+  id: "n_0ZUeA6"
+  children {
+    id: "n_EPBuEz"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_iFiKJ2"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_NPpWdL"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_rF7cie"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_5uOsmH"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_JkvIra"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_euCTVT"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/02_interactive_states"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_Skka0m"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_6GLd0C"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/04_navigation_routing"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_glU943XrhQ9"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_sR3WW9"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_om9J9y"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Kwst55"
+          children {
+            id: "n_G1yfiu"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_2bQZe1"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 3: Design tokens, theming, and accessibility"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_XGWLrq"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Aether provides a cross-platform design token engine conforming to W3C DTCG standards, paired with native accessibility tree compilation across Android, iOS, and Web."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_jRfvmX"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_Y1b8qS"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Component variants, tokens, and accessibility"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_kbtSmp"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Standard components automatically resolve semantic theme tokens and compile accessibility attributes across Android (TalkBack), iOS (VoiceOver), and Web (ARIA)."
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_CO7Pex"
+            children {
+              id: "n_gDP5j0"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_Utwlnt"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_yjdBrW"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  text_value: "Button variants (interactive screen reader demo)"
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-xs"
+                      }
+                      font_weight: 700
+                      color {
+                        token_key: "color-text-muted"
+                      }
+                    }
+                  }
+                }
+                children {
+                  id: "n_3tkMWF"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_P
+                  text_value: "Select a button to inspect the announcement produced by native screen readers."
+                  layout_style {
+                    margin {
+                      top {
+                        dp: 0.0
+                      }
+                      bottom {
+                        dp: 0.0
+                      }
+                      left {
+                        dp: 0.0
+                      }
+                      right {
+                        dp: 0.0
+                      }
+                    }
+                    text_style {
+                      font_size {
+                        token_key: "text-xs"
+                      }
+                      color {
+                        token_key: "color-text-muted"
+                      }
+                    }
+                  }
+                }
+                children {
+                  id: "n_Hj2318"
+                  type: NODE_TYPE_STACK
+                  children {
+                    id: "n_l8Jj5B"
+                    type: NODE_TYPE_BUTTON
+                    children {
+                      id: "n_YYqza4"
+                      type: NODE_TYPE_TEXT
+                      text_value: "Primary"
+                    }
+                    actions {
+                      trigger: "onClick"
+                      commands {
+                        set_state_params {
+                          key: "a11yLog"
+                          value {
+                            string_value: "Screen reader speech: \"Primary action button, button. Provides supplementary guidance to assistive technologies.\""
+                          }
+                        }
+                      }
+                    }
+                    variant: COMPONENT_VARIANT_PRIMARY
+                    size: COMPONENT_SIZE_SM
+                    node_title: "Provides supplementary guidance to assistive technologies"
+                    a11y_label: "Primary action button"
+                    a11y_hint: "Provides supplementary guidance to assistive technologies"
+                    a11y_role: "button"
+                  }
+                  children {
+                    id: "n_u8xKEN"
+                    type: NODE_TYPE_BUTTON
+                    children {
+                      id: "n_7Yf0Jg"
+                      type: NODE_TYPE_TEXT
+                      text_value: "Secondary"
+                    }
+                    actions {
+                      trigger: "onClick"
+                      commands {
+                        set_state_params {
+                          key: "a11yLog"
+                          value {
+                            string_value: "Screen reader speech: \"Secondary action button, button. Opens additional options.\""
+                          }
+                        }
+                      }
+                    }
+                    variant: COMPONENT_VARIANT_SECONDARY
+                    size: COMPONENT_SIZE_SM
+                    node_title: "Opens additional options"
+                    a11y_label: "Secondary action button"
+                    a11y_hint: "Opens additional options"
+                    a11y_role: "button"
+                  }
+                  children {
+                    id: "n_8Vurss"
+                    type: NODE_TYPE_BUTTON
+                    children {
+                      id: "n_v5NbnZ"
+                      type: NODE_TYPE_TEXT
+                      text_value: "Outline"
+                    }
+                    actions {
+                      trigger: "onClick"
+                      commands {
+                        set_state_params {
+                          key: "a11yLog"
+                          value {
+                            string_value: "Screen reader speech: \"Outline action button, button. Toggles secondary view.\""
+                          }
+                        }
+                      }
+                    }
+                    variant: COMPONENT_VARIANT_OUTLINE
+                    size: COMPONENT_SIZE_SM
+                    node_title: "Toggles secondary view"
+                    a11y_label: "Outline action button"
+                    a11y_hint: "Toggles secondary view"
+                    a11y_role: "button"
+                  }
+                  children {
+                    id: "n_Rg5Vjw"
+                    type: NODE_TYPE_BUTTON
+                    children {
+                      id: "n_dqoFf3"
+                      type: NODE_TYPE_TEXT
+                      text_value: "Ghost"
+                    }
+                    actions {
+                      trigger: "onClick"
+                      commands {
+                        set_state_params {
+                          key: "a11yLog"
+                          value {
+                            string_value: "Screen reader speech: \"Ghost action button, button.\""
+                          }
+                        }
+                      }
+                    }
+                    variant: COMPONENT_VARIANT_GHOST
+                    size: COMPONENT_SIZE_SM
+                    a11y_label: "Ghost action button"
+                    a11y_role: "button"
+                  }
+                  children {
+                    id: "n_zAHpaA"
+                    type: NODE_TYPE_BUTTON
+                    children {
+                      id: "n_VL0967"
+                      type: NODE_TYPE_TEXT
+                      text_value: "Destructive"
+                    }
+                    actions {
+                      trigger: "onClick"
+                      commands {
+                        set_state_params {
+                          key: "a11yLog"
+                          value {
+                            string_value: "Screen reader speech: \"Destructive action button, button. Warning: this action is irreversible.\""
+                          }
+                        }
+                      }
+                    }
+                    variant: COMPONENT_VARIANT_DESTRUCTIVE
+                    size: COMPONENT_SIZE_SM
+                    node_title: "Warning: this action is irreversible"
+                    a11y_label: "Destructive action button"
+                    a11y_hint: "Warning: this action is irreversible"
+                    a11y_role: "button"
+                  }
+                  layout_style {
+                    gap {
+                      dp: 8.0
+                    }
+                    flex_wrap: true
+                    direction: STACK_DIRECTION_HORIZONTAL
+                  }
+                }
+                children {
+                  id: "n_hViT1E"
+                  children {
+                    id: "n_E5BCXb"
+                    type: NODE_TYPE_STACK
+                    children {
+                      id: "n_0fUmSI"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      text_value: "Simulated screen reader speech output:"
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          font_weight: 700
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_mqd6Of"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "a11yLog"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          line_height {
+                            token_key: "leading-normal"
+                          }
+                          color {
+                            token_key: "color-primary"
+                          }
+                        }
+                      }
+                    }
+                    layout_style {
+                      gap {
+                        dp: 4.0
+                      }
+                      direction: STACK_DIRECTION_VERTICAL
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 12.0
+                      }
+                      bottom {
+                        dp: 12.0
+                      }
+                      left {
+                        dp: 12.0
+                      }
+                      right {
+                        dp: 12.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    border {
+                      width: 1.0
+                      style: BORDER_STYLE_DASHED
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                    radius {
+                      top_left {
+                        dp: 8.0
+                      }
+                      top_right {
+                        dp: 8.0
+                      }
+                      bottom_left {
+                        dp: 8.0
+                      }
+                      bottom_right {
+                        dp: 8.0
+                      }
+                    }
+                  }
+                }
+                children {
+                  id: "n_jvzBpR"
+                  children {
+                    id: "n_XlgRuk"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Decorative visual banner (aria-hidden=\"true\" — ignored by screen readers)"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        color {
+                          token_key: "color-text-muted"
+                        }
+                      }
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  a11y_hidden: true
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 10.0
+                      }
+                      bottom {
+                        dp: 10.0
+                      }
+                      left {
+                        dp: 10.0
+                      }
+                      right {
+                        dp: 10.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    border {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                    radius {
+                      top_left {
+                        dp: 8.0
+                      }
+                      top_right {
+                        dp: 8.0
+                      }
+                      bottom_left {
+                        dp: 8.0
+                      }
+                      bottom_right {
+                        dp: 8.0
+                      }
+                    }
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                layout_style {
+                  gap {
+                    dp: 8.0
+                  }
+                  direction: STACK_DIRECTION_VERTICAL
+                }
+              }
+              children {
+                id: "n_1Qb5gV"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_FFSllo"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  text_value: "Badge variants"
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-xs"
+                      }
+                      font_weight: 700
+                      color {
+                        token_key: "color-text-muted"
+                      }
+                    }
+                  }
+                }
+                children {
+                  id: "n_SQmDHJ"
+                  type: NODE_TYPE_STACK
+                  children {
+                    id: "n_wG3TMc"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Primary"
+                    variant: COMPONENT_VARIANT_PRIMARY
+                    size: COMPONENT_SIZE_MD
+                    class_selectors: "ae-badge"
+                  }
+                  children {
+                    id: "n_BaY7yN"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Secondary"
+                    variant: COMPONENT_VARIANT_SECONDARY
+                    size: COMPONENT_SIZE_MD
+                    class_selectors: "ae-badge"
+                  }
+                  children {
+                    id: "n_f0FnDg"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Outline"
+                    variant: COMPONENT_VARIANT_OUTLINE
+                    size: COMPONENT_SIZE_MD
+                    class_selectors: "ae-badge"
+                  }
+                  children {
+                    id: "n_aPZwQ7"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Destructive"
+                    variant: COMPONENT_VARIANT_DESTRUCTIVE
+                    size: COMPONENT_SIZE_MD
+                    class_selectors: "ae-badge"
+                  }
+                  layout_style {
+                    gap {
+                      dp: 8.0
+                    }
+                    flex_wrap: true
+                    direction: STACK_DIRECTION_HORIZONTAL
+                  }
+                }
+                layout_style {
+                  gap {
+                    dp: 8.0
+                  }
+                  direction: STACK_DIRECTION_VERTICAL
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 16.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            layout_style {
+              padding {
+                top {
+                  dp: 16.0
+                }
+                bottom {
+                  dp: 16.0
+                }
+                left {
+                  dp: 16.0
+                }
+                right {
+                  dp: 16.0
+                }
+              }
+              background_color {
+                token_key: "color-surface"
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 12.0
+                }
+                top_right {
+                  dp: 12.0
+                }
+                bottom_left {
+                  dp: 12.0
+                }
+                bottom_right {
+                  dp: 12.0
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_OFGMUA"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_PCWdDM"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Surface elevation"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_bNeXzj"
+            children {
+              id: "n_7ikJMI"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_tsDtIf"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Elevation tokens define layered depth via ambient and key shadows."
+                layout_style {
+                  margin {
+                    top {
+                      dp: 0.0
+                    }
+                    bottom {
+                      dp: 0.0
+                    }
+                    left {
+                      dp: 0.0
+                    }
+                    right {
+                      dp: 0.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_gi9blU"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_CsrVhr"
+                  children {
+                    id: "n_xXxHuQ"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Level 0"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        font_weight: 600
+                      }
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  layout_style {
+                    flex_grow: 1.0
+                    padding {
+                      top {
+                        dp: 16.0
+                      }
+                      bottom {
+                        dp: 16.0
+                      }
+                      left {
+                        dp: 16.0
+                      }
+                      right {
+                        dp: 16.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    border {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                    radius {
+                      top_left {
+                        token_key: "radius-md"
+                      }
+                      top_right {
+                        token_key: "radius-md"
+                      }
+                      bottom_left {
+                        token_key: "radius-md"
+                      }
+                      bottom_right {
+                        token_key: "radius-md"
+                      }
+                    }
+                    box_shadows {
+                      color {
+                        token_key: "shadow-0"
+                      }
+                    }
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                children {
+                  id: "n_U7Qrqn"
+                  children {
+                    id: "n_GXm942"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Level 1"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        font_weight: 600
+                      }
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  layout_style {
+                    flex_grow: 1.0
+                    padding {
+                      top {
+                        dp: 16.0
+                      }
+                      bottom {
+                        dp: 16.0
+                      }
+                      left {
+                        dp: 16.0
+                      }
+                      right {
+                        dp: 16.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    radius {
+                      top_left {
+                        token_key: "radius-md"
+                      }
+                      top_right {
+                        token_key: "radius-md"
+                      }
+                      bottom_left {
+                        token_key: "radius-md"
+                      }
+                      bottom_right {
+                        token_key: "radius-md"
+                      }
+                    }
+                    box_shadows {
+                      color {
+                        token_key: "shadow-1"
+                      }
+                    }
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                children {
+                  id: "n_37ESZz"
+                  children {
+                    id: "n_N3YxyJ"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Level 2"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        font_weight: 600
+                      }
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  layout_style {
+                    flex_grow: 1.0
+                    padding {
+                      top {
+                        dp: 16.0
+                      }
+                      bottom {
+                        dp: 16.0
+                      }
+                      left {
+                        dp: 16.0
+                      }
+                      right {
+                        dp: 16.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    radius {
+                      top_left {
+                        token_key: "radius-md"
+                      }
+                      top_right {
+                        token_key: "radius-md"
+                      }
+                      bottom_left {
+                        token_key: "radius-md"
+                      }
+                      bottom_right {
+                        token_key: "radius-md"
+                      }
+                    }
+                    box_shadows {
+                      color {
+                        token_key: "shadow-2"
+                      }
+                    }
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                children {
+                  id: "n_qTFNDc"
+                  children {
+                    id: "n_4Jn3HF"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "Level 3"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        font_weight: 600
+                      }
+                    }
+                  }
+                  semantic_tag: SEMANTIC_TAG_DIV
+                  layout_style {
+                    flex_grow: 1.0
+                    padding {
+                      top {
+                        dp: 16.0
+                      }
+                      bottom {
+                        dp: 16.0
+                      }
+                      left {
+                        dp: 16.0
+                      }
+                      right {
+                        dp: 16.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface"
+                    }
+                    radius {
+                      top_left {
+                        token_key: "radius-md"
+                      }
+                      top_right {
+                        token_key: "radius-md"
+                      }
+                      bottom_left {
+                        token_key: "radius-md"
+                      }
+                      bottom_right {
+                        token_key: "radius-md"
+                      }
+                    }
+                    box_shadows {
+                      color {
+                        token_key: "shadow-3"
+                      }
+                    }
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                layout_style {
+                  gap {
+                    dp: 12.0
+                  }
+                  flex_wrap: true
+                  margin {
+                    top {
+                      dp: 4.0
+                    }
+                  }
+                  direction: STACK_DIRECTION_HORIZONTAL
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 12.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            layout_style {
+              padding {
+                top {
+                  dp: 16.0
+                }
+                bottom {
+                  dp: 16.0
+                }
+                left {
+                  dp: 16.0
+                }
+                right {
+                  dp: 16.0
+                }
+              }
+              background_color {
+                token_key: "color-surface"
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 12.0
+                }
+                top_right {
+                  dp: 12.0
+                }
+                bottom_left {
+                  dp: 12.0
+                }
+                bottom_right {
+                  dp: 12.0
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        layout_style {
+          gap {
+            dp: 20.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "a11yLog"
+  value {
+    string_value: "Select any component to inspect its multiplatform screen reader announcement."
+  }
+}
+app_version: "1.0.0"
+description: "Learn dynamic theming, CSS design tokens, and multiplatform accessibility landmarks in Aether."

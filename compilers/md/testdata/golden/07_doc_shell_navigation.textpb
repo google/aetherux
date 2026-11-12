@@ -1,0 +1,4414 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/docs/07_doc_shell_navigation"
+title: "Overview"
+root {
+  id: "ae-root"
+  type: NODE_TYPE_STACK
+  children {
+    id: "ae_doc_nav_bar"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_nav_left"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_hamburger"
+        type: NODE_TYPE_BUTTON
+        text_value: "☰"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_TOGGLE_STATE
+            toggle_state_params {
+              key: "__ae_doc_drawer_open"
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_label: "Toggle navigation menu"
+        class_selectors: "ae-doc-hamburger"
+      }
+      children {
+        id: "ae_doc_brand_group"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_brand_app"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Aether"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          url: "/"
+          class_selectors: "ae-doc-brand-link"
+        }
+        children {
+          id: "ae_doc_brand_title"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Developer Docs"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs"
+              }
+            }
+          }
+          url: "/docs"
+          class_selectors: "ae-doc-brand-title"
+        }
+        layout_style {
+          gap {
+            dp: 10.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-brand-group"
+      }
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-left"
+    }
+    children {
+      id: "ae_doc_nav_right"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_lang_picker"
+        type: NODE_TYPE_PICKER
+        semantic_tag: SEMANTIC_TAG_SELECT
+        text_value: "en"
+        actions {
+          trigger: "onChange"
+          commands {
+            type: COMMAND_TYPE_SET_LOCALE
+            set_locale_params {
+              locale_expr {
+                ident_expr {
+                  name: "$event.value"
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        select_options {
+          label: "🌐 EN"
+          value: "en"
+        }
+        select_options {
+          label: "🌐 ES"
+          value: "es"
+        }
+        select_options {
+          label: "🌐 AR"
+          value: "ar"
+        }
+        select_options {
+          label: "🌐 JA"
+          value: "ja"
+        }
+        a11y_label: "Language"
+        class_selectors: "ae-doc-lang-picker"
+      }
+      children {
+        id: "ae_doc_copy_md_btn"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_copy_md_btn_icon_copy"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "false"
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_copy_md_btn_icon_check"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_copied_page_md"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_POLYLINE
+              points {
+                const_expr {
+                  string_value: "20 6 9 17 4 12"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "var(--color-success)"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.5
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_CLIPBOARD
+            clipboard_params {
+              action: WRITE
+              text: "/docs/07_doc_shell_navigation?format=md"
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_copied_page_md"
+              value {
+                string_value: "true"
+              }
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_DELAYED
+            delayed_command_params {
+              delay_ms: 3000
+              command {
+                set_state_params {
+                  key: "__ae_doc_copied_page_md"
+                  value {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Copy Markdown URL"
+        a11y_label: "Copy Markdown URL"
+        class_selectors: "ae-doc-copy-btn"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_theme_toggle"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_theme_icon_moon"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_theme_icon_sun"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 5.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "sys.theme"
+              value_expr {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "light"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "dark"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Toggle color theme"
+        a11y_label: "Toggle color theme"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_search_trigger"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_search_trigger_icon"
+          type: NODE_TYPE_SVG
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 8.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_LINE
+              x1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              y1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              x2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              y2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "__ae_doc_search_modal_open"
+              value {
+                bool_value: true
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Search"
+        a11y_label: "Search documentation"
+        class_selectors: "ae-doc-search-btn"
+      }
+      layout_style {
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-right"
+    }
+    semantic_tag: SEMANTIC_TAG_HEADER
+    layout_style {
+      direction: STACK_DIRECTION_HORIZONTAL
+      justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+      align_items: CSS_ALIGN_CENTER
+    }
+    class_selectors: "ae-doc-nav-bar"
+  }
+  children {
+    id: "ae_doc_layout"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_sidebar"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_sb_d_sec_0"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_sb_d_hdr_0"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_d_ttl_0"
+            type: NODE_TYPE_TEXT
+            text_value: "Getting Started"
+            class_selectors: "ae-text"
+            class_selectors: "ae-form-label"
+          }
+          children {
+            id: "ae_sb_d_chv_0"
+            type: NODE_TYPE_SVG
+            a11y_hidden: true
+            svg_element {
+              type: SVG_ELEMENT_TYPE_SVG
+              view_box: "0 0 24 24"
+              children {
+                type: SVG_ELEMENT_TYPE_POLYLINE
+                points {
+                  const_expr {
+                    string_value: "6 9 12 15 18 9"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "none"
+                  }
+                }
+                stroke {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                stroke_width {
+                  const_expr {
+                    double_value: 2.0
+                  }
+                }
+                stroke_linecap: SVG_STROKE_LINECAP_ROUND
+                stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+              }
+            }
+            layout_style {
+              width {
+                dp: 12.0
+              }
+              height {
+                dp: 12.0
+              }
+            }
+            class_selectors: "ae-doc-category-chevron"
+            style_overrides {
+              field: STYLE_FIELD_TRANSFORM
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_!=_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_sidebar_group_0"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          bool_value: false
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(0deg)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(-90deg)"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_H3
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_!=_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_sidebar_group_0"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_A11Y_EXPANDED
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_TOGGLE_STATE
+              toggle_state_params {
+                key: "__ae_doc_sidebar_group_0"
+              }
+            }
+          }
+          a11y_label: "Getting Started"
+          a11y_role: "button"
+          a11y_expanded: true
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+            align_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "ae-doc-category-title"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-row"
+        }
+        children {
+          id: "ae_sb_d_nav_0"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_d_lnk_0_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Overview"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/07_doc_shell_navigation"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/07_doc_shell_navigation"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_d_lnk_0_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Quickstart"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/quickstart"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/quickstart"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_d_lnk_0_2"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Recipes"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/recipes"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/recipes"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_NAV
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_sidebar_group_0"
+                  }
+                }
+                args {
+                  const_expr {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            gap {
+              dp: 2.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-sidebar-nav"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-col"
+        }
+        semantic_tag: SEMANTIC_TAG_SECTION
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-category-group"
+        class_selectors: "ae-stack"
+        class_selectors: "ae-col"
+      }
+      children {
+        id: "ae_sb_d_sec_1"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_sb_d_hdr_1"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_d_ttl_1"
+            type: NODE_TYPE_TEXT
+            text_value: "Components"
+            class_selectors: "ae-text"
+            class_selectors: "ae-form-label"
+          }
+          children {
+            id: "ae_sb_d_chv_1"
+            type: NODE_TYPE_SVG
+            a11y_hidden: true
+            svg_element {
+              type: SVG_ELEMENT_TYPE_SVG
+              view_box: "0 0 24 24"
+              children {
+                type: SVG_ELEMENT_TYPE_POLYLINE
+                points {
+                  const_expr {
+                    string_value: "6 9 12 15 18 9"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "none"
+                  }
+                }
+                stroke {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                stroke_width {
+                  const_expr {
+                    double_value: 2.0
+                  }
+                }
+                stroke_linecap: SVG_STROKE_LINECAP_ROUND
+                stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+              }
+            }
+            layout_style {
+              width {
+                dp: 12.0
+              }
+              height {
+                dp: 12.0
+              }
+            }
+            class_selectors: "ae-doc-category-chevron"
+            style_overrides {
+              field: STYLE_FIELD_TRANSFORM
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_!=_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_sidebar_group_1"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          bool_value: false
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(0deg)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(-90deg)"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_H3
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_!=_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_sidebar_group_1"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_A11Y_EXPANDED
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_TOGGLE_STATE
+              toggle_state_params {
+                key: "__ae_doc_sidebar_group_1"
+              }
+            }
+          }
+          a11y_label: "Components"
+          a11y_role: "button"
+          a11y_expanded: true
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+            align_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "ae-doc-category-title"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-row"
+        }
+        children {
+          id: "ae_sb_d_nav_1"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_d_lnk_1_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Layout primitives"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/layout"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/layout"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_d_lnk_1_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Overlays and dialogs"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/overlays"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/overlays"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_NAV
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_sidebar_group_1"
+                  }
+                }
+                args {
+                  const_expr {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            gap {
+              dp: 2.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-sidebar-nav"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-col"
+        }
+        semantic_tag: SEMANTIC_TAG_SECTION
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-category-group"
+        class_selectors: "ae-stack"
+        class_selectors: "ae-col"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      lfh: "lfh_gQO118EHoNL"
+      hidden: true
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-sidebar"
+      class_selectors: "ae-hide-mobile"
+    }
+    children {
+      id: "ae_doc_main"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_breadcrumbs"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_J8oXFw"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Developer Docs"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs"
+              }
+            }
+          }
+          url: "/docs"
+          class_selectors: "ae-doc-helper"
+          class_selectors: "ae-doc-link"
+        }
+        children {
+          id: "n_5iHHB3"
+          type: NODE_TYPE_TEXT
+          text_value: "/"
+          class_selectors: "ae-doc-helper"
+        }
+        children {
+          id: "n_0NNtOs"
+          type: NODE_TYPE_TEXT
+          text_value: "Getting Started"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-breadcrumbs"
+      }
+      children {
+        id: "ae_doc_page_header"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_page_title"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H1
+          text_value: "Overview"
+          a11y_heading_level: 1
+          class_selectors: "ae-doc-page-title"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-page-header"
+      }
+      children {
+        id: "ae_doc_toc_accordion"
+        children {
+          id: "ae_doc_toc_summary"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SUMMARY
+          text_value: "📑 On this page (2 sections)"
+          class_selectors: "ae-doc-toc-summary"
+        }
+        children {
+          id: "ae_doc_toc_mobile_list"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_toc_m_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Core architecture and mental model"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "core-architecture-and-mental-model"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "core-architecture-and-mental-model"
+                  }
+                }
+              }
+            }
+            url: "#core-architecture-and-mental-model"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "core-architecture-and-mental-model"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "core-architecture-and-mental-model"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Navigation and shell chrome"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "navigation-and-shell-chrome"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "navigation-and-shell-chrome"
+                  }
+                }
+              }
+            }
+            url: "#navigation-and-shell-chrome"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "navigation-and-shell-chrome"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "navigation-and-shell-chrome"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DETAILS
+        class_selectors: "ae-doc-toc-accordion"
+      }
+      children {
+        id: "content"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_C3JzNc"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "Aether is a multi-platform UI framework for Android, iOS, Web, Windows, and Flutter. You can use Aether to build complete applications from scratch or embed dynamic surfaces into an existing app."
+        }
+        children {
+          id: "core-architecture-and-mental-model"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Core architecture and mental model"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "core-architecture-and-mental-model"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "core-architecture-and-mental-model"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#core-architecture-and-mental-model"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_fTqPRF"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_TJ85W8"
+            children {
+              id: "n_oTfhqR"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "AI-first authoring"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_2IWxvk"
+              type: NODE_TYPE_TEXT
+              text_value: ": "
+            }
+            children {
+              id: "n_GyDNzN"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "TypeScript / JSX"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_kol3Eg"
+              type: NODE_TYPE_TEXT
+              text_value: " ("
+            }
+            children {
+              id: "n_6TCoit"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "--dialect=jsx"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            children {
+              id: "n_KJjEmW"
+              type: NODE_TYPE_TEXT
+              text_value: ", the default) is Aether\'s primary, recommended authoring dialect—it compiles in sub-millisecond Rust with zero JVM overhead and produces the highest token efficiency and first-shot accuracy with LLMs. "
+            }
+            children {
+              id: "n_Ogkay6"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "Kotlin Compose "
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_aqCUtD"
+              type: NODE_TYPE_TEXT
+              text_value: "("
+            }
+            children {
+              id: "n_5VIGH2"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "--dialect=kt"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            children {
+              id: "n_s61qCz"
+              type: NODE_TYPE_TEXT
+              text_value: ") and "
+            }
+            children {
+              id: "n_nB7cPY"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "Dart / Flutter"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_JLpWLv"
+              type: NODE_TYPE_TEXT
+              text_value: " ("
+            }
+            children {
+              id: "n_FgvIYU"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "--dialect=dart"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            children {
+              id: "n_1qOsUr"
+              type: NODE_TYPE_TEXT
+              text_value: ") are supported as opt-in ecosystem bridges for Android and Flutter teams and for migrating existing Compose or Flutter screens."
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_WVUf7Q"
+            children {
+              id: "n_j6cZ3n"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "Cross-platform IR"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_5EnBy9"
+              type: NODE_TYPE_TEXT
+              text_value: ": Screens compile into a lightweight, compact, platform-independent intermediate representation, styled with W3C-standard design tokens."
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_Ju4RCC"
+            children {
+              id: "n_njM7H5"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "Native rendering"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_19tnLy"
+              type: NODE_TYPE_TEXT
+              text_value: ":"
+            }
+            children {
+              id: "n_wjAzgh"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_a9hPkK"
+                children {
+                  id: "n_NYZ5pd"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "Android"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_rOGltG"
+                  type: NODE_TYPE_TEXT
+                  text_value: ": Native Jetpack Compose ("
+                }
+                children {
+                  id: "n_ejXG7T"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_CODE
+                  text_value: "UiViewportCanvas"
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 1.0
+                      }
+                      bottom {
+                        dp: 1.0
+                      }
+                      left {
+                        dp: 4.0
+                      }
+                      right {
+                        dp: 4.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface-container"
+                    }
+                    radius {
+                      top_left {
+                        dp: 4.0
+                      }
+                      top_right {
+                        dp: 4.0
+                      }
+                      bottom_left {
+                        dp: 4.0
+                      }
+                      bottom_right {
+                        dp: 4.0
+                      }
+                    }
+                    text_style {
+                      font_family: "monospace"
+                    }
+                  }
+                }
+                children {
+                  id: "n_S9EWcm"
+                  type: NODE_TYPE_TEXT
+                  text_value: ") with full accessibility."
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              children {
+                id: "n_BLKdM4"
+                children {
+                  id: "n_XW2XHB"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "iOS"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_k6lHD8"
+                  type: NODE_TYPE_TEXT
+                  text_value: ": Native SwiftUI ("
+                }
+                children {
+                  id: "n_GgEryF"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_CODE
+                  text_value: "UiViewportCanvas"
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 1.0
+                      }
+                      bottom {
+                        dp: 1.0
+                      }
+                      left {
+                        dp: 4.0
+                      }
+                      right {
+                        dp: 4.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface-container"
+                    }
+                    radius {
+                      top_left {
+                        dp: 4.0
+                      }
+                      top_right {
+                        dp: 4.0
+                      }
+                      bottom_left {
+                        dp: 4.0
+                      }
+                      bottom_right {
+                        dp: 4.0
+                      }
+                    }
+                    text_style {
+                      font_family: "monospace"
+                    }
+                  }
+                }
+                children {
+                  id: "n_2qXbuc"
+                  type: NODE_TYPE_TEXT
+                  text_value: ") with full accessibility."
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              children {
+                id: "n_oBfVpJ"
+                children {
+                  id: "n_KLyFlg"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "Web"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_6VRpgN"
+                  type: NODE_TYPE_TEXT
+                  text_value: ": Semantic HTML with a lightweight JS runtime and full accessibility."
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              children {
+                id: "n_KrkilO"
+                children {
+                  id: "n_6BD2hl"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "Windows"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_158yXl"
+                  type: NODE_TYPE_TEXT
+                  text_value: ": Native WinUI 3 ("
+                }
+                children {
+                  id: "n_EUPP1O"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_CODE
+                  text_value: "UiViewportCanvas"
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 1.0
+                      }
+                      bottom {
+                        dp: 1.0
+                      }
+                      left {
+                        dp: 4.0
+                      }
+                      right {
+                        dp: 4.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface-container"
+                    }
+                    radius {
+                      top_left {
+                        dp: 4.0
+                      }
+                      top_right {
+                        dp: 4.0
+                      }
+                      bottom_left {
+                        dp: 4.0
+                      }
+                      bottom_right {
+                        dp: 4.0
+                      }
+                    }
+                    text_style {
+                      font_family: "monospace"
+                    }
+                  }
+                }
+                children {
+                  id: "n_JpK2Op"
+                  type: NODE_TYPE_TEXT
+                  text_value: ") with full accessibility."
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              children {
+                id: "n_nfriSS"
+                children {
+                  id: "n_ApVBfd"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "Flutter"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_efCRjG"
+                  type: NODE_TYPE_TEXT
+                  text_value: ": Native Flutter widgets ("
+                }
+                children {
+                  id: "n_iKx56h"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_CODE
+                  text_value: "UiViewportCanvas"
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 1.0
+                      }
+                      bottom {
+                        dp: 1.0
+                      }
+                      left {
+                        dp: 4.0
+                      }
+                      right {
+                        dp: 4.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface-container"
+                    }
+                    radius {
+                      top_left {
+                        dp: 4.0
+                      }
+                      top_right {
+                        dp: 4.0
+                      }
+                      bottom_left {
+                        dp: 4.0
+                      }
+                      bottom_right {
+                        dp: 4.0
+                      }
+                    }
+                    text_style {
+                      font_family: "monospace"
+                    }
+                  }
+                }
+                children {
+                  id: "n_WAelaK"
+                  type: NODE_TYPE_TEXT
+                  text_value: ") with full accessibility."
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              semantic_tag: SEMANTIC_TAG_UL
+              a11y_role: "list"
+              list_marker {
+                style: LIST_MARKER_STYLE_DISC
+              }
+              layout_style {
+                gap {
+                  dp: 4.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_9KIDx5"
+            children {
+              id: "n_NApTBy"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "Extensibility"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_itbZXo"
+              type: NODE_TYPE_TEXT
+              text_value: ": Build custom components purely out of cross-platform Aether primitives, or register fully custom native components via the Native Views protocol ("
+            }
+            children {
+              id: "n_EDuJSV"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "src/native_views/"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            children {
+              id: "n_A8Aw6k"
+              type: NODE_TYPE_TEXT
+              text_value: ") with automatic fallback rendering and version gating."
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          semantic_tag: SEMANTIC_TAG_UL
+          a11y_role: "list"
+          list_marker {
+            style: LIST_MARKER_STYLE_DISC
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "navigation-and-shell-chrome"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Navigation and shell chrome"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "navigation-and-shell-chrome"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "navigation-and-shell-chrome"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#navigation-and-shell-chrome"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_WiTg1R"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "Use the top bar controls to copy the page Markdown, toggle the color theme, search across documentation, or open the navigation drawer on mobile viewports."
+        }
+        semantic_tag: SEMANTIC_TAG_ARTICLE
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-body"
+        class_selectors: "markdown-body"
+      }
+      children {
+        id: "ae_doc_footer_nav"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_prev_spacer"
+          layout_style {
+            flex_grow: 1.0
+          }
+        }
+        children {
+          id: "ae_doc_next_card"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_doc_next_label"
+            type: NODE_TYPE_TEXT
+            text_value: "Getting Started · Next ▶"
+            class_selectors: "ae-doc-nav-card-label"
+            class_selectors: "ae-doc-helper"
+          }
+          children {
+            id: "ae_doc_next_title"
+            type: NODE_TYPE_TEXT
+            text_value: "Quickstart"
+            class_selectors: "ae-doc-nav-card-title"
+            class_selectors: "ae-form-label"
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs/quickstart"
+              }
+            }
+          }
+          url: "/docs/quickstart"
+          a11y_role: "link"
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            flex_grow: 1.0
+            direction: STACK_DIRECTION_VERTICAL
+            align_items: CSS_ALIGN_END
+          }
+          class_selectors: "ae-doc-nav-card"
+        }
+        semantic_tag: SEMANTIC_TAG_NAV
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        }
+        class_selectors: "ae-doc-footer-nav"
+      }
+      semantic_tag: SEMANTIC_TAG_MAIN
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-main"
+    }
+    children {
+      id: "ae_doc_toc"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_toc_title"
+        type: NODE_TYPE_TEXT
+        text_value: "On This Page"
+        class_selectors: "ae-doc-toc-title"
+      }
+      children {
+        id: "ae_doc_toc_nav"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_toc_d_0"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Core architecture and mental model"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "core-architecture-and-mental-model"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "core-architecture-and-mental-model"
+                }
+              }
+            }
+          }
+          url: "#core-architecture-and-mental-model"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "core-architecture-and-mental-model"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "core-architecture-and-mental-model"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_1"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Navigation and shell chrome"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "navigation-and-shell-chrome"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "navigation-and-shell-chrome"
+                }
+              }
+            }
+          }
+          url: "#navigation-and-shell-chrome"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "navigation-and-shell-chrome"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "navigation-and-shell-chrome"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_NAV
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-toc-nav"
+      }
+      children {
+        id: "ae_doc_back_top"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_A
+        text_value: "⬆ Back to top"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_SCROLL_NODE
+            scroll_node_params {
+              target_node_id: "ae_doc_main"
+              animated: true
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_active_section"
+              value {
+                string_value: ""
+              }
+            }
+          }
+        }
+        url: "#"
+        a11y_role: "button"
+        class_selectors: "ae-button"
+        class_selectors: "ae-button-ghost"
+        class_selectors: "ae-button-xs"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      hidden: true
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-toc"
+      class_selectors: "ae-hide-mobile"
+    }
+    layout_style {
+      gap {
+        dp: 24.0
+      }
+      direction: STACK_DIRECTION_HORIZONTAL
+    }
+    class_selectors: "ae-doc-layout"
+  }
+  children {
+    id: "ae_doc_drawer"
+    type: NODE_TYPE_DRAWER
+    children {
+      id: "ae_doc_mobile_inner"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_sb_m_sec_0"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_sb_m_hdr_0"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_m_ttl_0"
+            type: NODE_TYPE_TEXT
+            text_value: "Getting Started"
+            class_selectors: "ae-text"
+            class_selectors: "ae-form-label"
+          }
+          children {
+            id: "ae_sb_m_chv_0"
+            type: NODE_TYPE_SVG
+            a11y_hidden: true
+            svg_element {
+              type: SVG_ELEMENT_TYPE_SVG
+              view_box: "0 0 24 24"
+              children {
+                type: SVG_ELEMENT_TYPE_POLYLINE
+                points {
+                  const_expr {
+                    string_value: "6 9 12 15 18 9"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "none"
+                  }
+                }
+                stroke {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                stroke_width {
+                  const_expr {
+                    double_value: 2.0
+                  }
+                }
+                stroke_linecap: SVG_STROKE_LINECAP_ROUND
+                stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+              }
+            }
+            layout_style {
+              width {
+                dp: 12.0
+              }
+              height {
+                dp: 12.0
+              }
+            }
+            class_selectors: "ae-doc-category-chevron"
+            style_overrides {
+              field: STYLE_FIELD_TRANSFORM
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_!=_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_sidebar_group_0"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          bool_value: false
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(0deg)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(-90deg)"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_H3
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_!=_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_sidebar_group_0"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_A11Y_EXPANDED
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_TOGGLE_STATE
+              toggle_state_params {
+                key: "__ae_doc_sidebar_group_0"
+              }
+            }
+          }
+          a11y_label: "Getting Started"
+          a11y_role: "button"
+          a11y_expanded: true
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+            align_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "ae-doc-category-title"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-row"
+        }
+        children {
+          id: "ae_sb_m_nav_0"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_m_lnk_0_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Overview"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/07_doc_shell_navigation"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_drawer_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/07_doc_shell_navigation"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/07_doc_shell_navigation"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_m_lnk_0_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Quickstart"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/quickstart"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_drawer_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/quickstart"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/quickstart"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_m_lnk_0_2"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Recipes"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/recipes"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_drawer_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/recipes"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/recipes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_NAV
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_sidebar_group_0"
+                  }
+                }
+                args {
+                  const_expr {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            gap {
+              dp: 2.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-sidebar-nav"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-col"
+        }
+        semantic_tag: SEMANTIC_TAG_SECTION
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-category-group"
+        class_selectors: "ae-stack"
+        class_selectors: "ae-col"
+      }
+      children {
+        id: "ae_sb_m_sec_1"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_sb_m_hdr_1"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_m_ttl_1"
+            type: NODE_TYPE_TEXT
+            text_value: "Components"
+            class_selectors: "ae-text"
+            class_selectors: "ae-form-label"
+          }
+          children {
+            id: "ae_sb_m_chv_1"
+            type: NODE_TYPE_SVG
+            a11y_hidden: true
+            svg_element {
+              type: SVG_ELEMENT_TYPE_SVG
+              view_box: "0 0 24 24"
+              children {
+                type: SVG_ELEMENT_TYPE_POLYLINE
+                points {
+                  const_expr {
+                    string_value: "6 9 12 15 18 9"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "none"
+                  }
+                }
+                stroke {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                stroke_width {
+                  const_expr {
+                    double_value: 2.0
+                  }
+                }
+                stroke_linecap: SVG_STROKE_LINECAP_ROUND
+                stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+              }
+            }
+            layout_style {
+              width {
+                dp: 12.0
+              }
+              height {
+                dp: 12.0
+              }
+            }
+            class_selectors: "ae-doc-category-chevron"
+            style_overrides {
+              field: STYLE_FIELD_TRANSFORM
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_!=_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_sidebar_group_1"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          bool_value: false
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(0deg)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "rotate(-90deg)"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_H3
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_!=_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_sidebar_group_1"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_A11Y_EXPANDED
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_TOGGLE_STATE
+              toggle_state_params {
+                key: "__ae_doc_sidebar_group_1"
+              }
+            }
+          }
+          a11y_label: "Components"
+          a11y_role: "button"
+          a11y_expanded: true
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+            align_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "ae-doc-category-title"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-row"
+        }
+        children {
+          id: "ae_sb_m_nav_1"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_sb_m_lnk_1_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Layout primitives"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/layout"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_drawer_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/layout"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/layout"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_sb_m_lnk_1_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Overlays and dialogs"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/overlays"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_drawer_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            url: "/docs/overlays"
+            class_selectors: "ae-button"
+            class_selectors: "ae-button-ghost"
+            class_selectors: "ae-button-sm"
+            class_selectors: "ae-doc-sidebar-link"
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-surface-container)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.sys.active_route"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/docs/overlays"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ""
+                    }
+                  }
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_NAV
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_sidebar_group_1"
+                  }
+                }
+                args {
+                  const_expr {
+                    bool_value: false
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            gap {
+              dp: 2.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-sidebar-nav"
+          class_selectors: "ae-stack"
+          class_selectors: "ae-col"
+        }
+        semantic_tag: SEMANTIC_TAG_SECTION
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-category-group"
+        class_selectors: "ae-stack"
+        class_selectors: "ae-col"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-drawer-content"
+      class_selectors: "ae-doc-sidebar"
+    }
+    lfh: "lfh_3yeFFDrGWdV"
+    drawer_visible_key: "__ae_doc_drawer_open"
+    drawer_direction: "left"
+    drawer_modal: true
+    class_selectors: "ae-doc-drawer"
+  }
+  children {
+    id: "ae_search_modal"
+    type: NODE_TYPE_DIALOG
+    children {
+      id: "ae_doc_search_card"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_search_input"
+        type: NODE_TYPE_INPUT
+        input_type: INPUT_TYPE_SEARCH
+        input_placeholder: "Search documentation... (Press Esc to exit)"
+        input_state_key: "__ae_doc_search_query"
+        enter_key_hint: ENTER_KEY_HINT_SEARCH
+      }
+      children {
+        id: "ae_search_results"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_search_results_repeater"
+          type: NODE_TYPE_EACH
+          children {
+            id: "n_mY6dJZ"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_r8M4x8"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_Nj4OsF"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_title"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-form-label"
+                class_selectors: "ae-doc-search-item-title"
+              }
+              children {
+                id: "n_OAyCbj"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_category"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-badge"
+                class_selectors: "ae-badge-secondary"
+                class_selectors: "ae-badge-xs"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+              class_selectors: "ae-doc-search-item-header"
+            }
+            children {
+              id: "n_sqfSfM"
+              type: NODE_TYPE_TEXT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "item.description"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "ae-doc-helper"
+              class_selectors: "ae-doc-search-item-snippet"
+            }
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id_expr {
+                    ident_expr {
+                      name: "item.route"
+                    }
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_modal_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_query"
+                  value {
+                    string_value: ""
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 2.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+            class_selectors: "ae-doc-search-item"
+          }
+          repeater {
+            items_state_key: "docs_search_index"
+            item_variable_name: "item"
+            filter {
+              query_state_key: "__ae_doc_search_query"
+              match_fields: "title"
+              match_fields: "parent_title"
+              match_fields: "category"
+              match_fields: "description"
+              match_fields: "keywords"
+              match_mode: MATCH_MODE_SUBSTRING
+              max_results: 15
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            call_expr {
+              function: "_!=_"
+              args {
+                ident_expr {
+                  name: "state.__ae_doc_search_query"
+                }
+              }
+              args {
+                const_expr {
+                  string_value: ""
+                }
+              }
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        layout_style {
+          gap {
+            dp: 2.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-search-results"
+      }
+      children {
+        id: "ae_doc_search_footer"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_6fX8kf"
+          type: NODE_TYPE_TEXT
+          text_value: "↑ ↓ Navigate  ↵ Select  ESC Close"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        }
+        class_selectors: "ae-doc-search-footer"
+      }
+      layout_style {
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-search-card"
+    }
+    dialog_visible_key: "__ae_doc_search_modal_open"
+    dialog_modal: true
+    dialog_dismissible: true
+    class_selectors: "ae-doc-search-modal"
+  }
+  layout_style {
+    width {
+      percentage: 1.0
+    }
+    height {
+      percentage: 1.0
+    }
+    direction: STACK_DIRECTION_VERTICAL
+  }
+  class_selectors: "ae-screen"
+}
+initial_state {
+  key: "__ae_doc_active_section"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "__ae_doc_copied_page_md"
+  value {
+    string_value: "false"
+  }
+}
+initial_state {
+  key: "__ae_doc_drawer_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_modal_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_query"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "__ae_doc_sidebar_group_0"
+  value {
+    bool_value: true
+  }
+}
+initial_state {
+  key: "__ae_doc_sidebar_group_1"
+  value {
+    bool_value: true
+  }
+}
+initial_state {
+  key: "sys.active_route"
+  value {
+    string_value: "/docs/07_doc_shell_navigation"
+  }
+}
+resources {
+  id: "docs_search_index"
+  fetch_url: "/docs/search_index.json"
+  stale_time_ms: 86400000
+  persist_mode: PERSIST_KEY_VALUE
+}

@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+"""Generates conformance/testdata/transition_vectors.json (STATE_SEMANTICS.md §17).
+
+Independent reference: curves are sampled by high-precision bisection, not by
+the
+Newton-Raphson solver the clients use, so the vectors check the clients rather
+than
+restate them.
+"""
+
+import json
+import sys
+
+KEYWORDS = {
+    'linear': (0.0, 0.0, 1.0, 1.0),
+    'ease': (0.25, 0.1, 0.25, 1.0),
+    'ease-in': (0.42, 0.0, 1.0, 1.0),
+    'ease-out': (0.0, 0.0, 0.58, 1.0),
+    'ease-in-out': (0.42, 0.0, 0.58, 1.0),
+}
+
+
+def bez(p1, p2, u):
+  return 3 * (1 - u) ** 2 * u * p1 + 3 * (1 - u) * u * u * p2 + u**3
+
+
+def sample(pts, t):
+  """Samples a cubic-Bezier curve at normalized time t via bisection."""
+  x1, y1, x2, y2 = pts
+  if t <= 0:
+    return 0.0
+  if t >= 1:
+    return 1.0
+  lo, hi = 0.0, 1.0
+  for _ in range(200):
+    mid = (lo + hi) / 2
+    if bez(x1, x2, mid) < t:
+      lo = mid
+    else:
+      hi = mid
+  return bez(y1, y2, (lo + hi) / 2)
+
+
+def main(out):
+  ts = [0.0, 0.1, 0.25, 0.5, 0.75, 0.9, 1.0]
+  curves = []
+  specs = [
+      # (input string, resolved control points)
+      ('linear', KEYWORDS['linear']),
+      ('ease', KEYWORDS['ease']),
+      ('ease-in', KEYWORDS['ease-in']),
+      ('ease-out', KEYWORDS['ease-out']),
+      ('ease-in-out', KEYWORDS['ease-in-out']),
+      ('ease_in_out', KEYWORDS['ease-in-out']),
+      ('easeIn', KEYWORDS['ease-in']),
+      ('EASE-OUT', KEYWORDS['ease-out']),
+      ('', KEYWORDS['ease-in-out']),
+      ('bogus', KEYWORDS['ease-in-out']),
+      ('spring-ish(1)', KEYWORDS['ease-in-out']),
+      # Material standard / accelerate / decelerate curves.
+      ('cubic-bezier(0.4, 0, 0.2, 1)', (0.4, 0.0, 0.2, 1.0)),
+      ('cubic-bezier(0.4, 0, 1, 1)', (0.4, 0.0, 1.0, 1.0)),
+      ('cubic-bezier(0, 0, 0.2, 1)', (0.0, 0.0, 0.2, 1.0)),
+      ('cubic-bezier(0.05,0,0,1)', (0.05, 0.0, 0.0, 1.0)),
+      # Overshoot: y outside [0, 1] is kept.
+      ('cubic-bezier(0.34, 1.56, 0.64, 1)', (0.34, 1.56, 0.64, 1.0)),
+      # x clamped to [0, 1].
+      ('cubic-bezier(-0.5, 0.2, 1.5, 0.8)', (0.0, 0.2, 1.0, 0.8)),
+      # Quadratic elevation of (0.3, 0.9) as the transcoder writes it.
+      (
+          'cubic-bezier(0.2, 0.6, 0.533333, 0.933333)',
+          (0.2, 0.6, 0.533333, 0.933333),
+      ),
+      # Malformed argument lists fall back to ease-in-out.
+      ('cubic-bezier(0.1, 0.2, 0.3)', KEYWORDS['ease-in-out']),
+      ('cubic-bezier(a, b, c, d)', KEYWORDS['ease-in-out']),
+  ]
+  for s, pts in specs:
+    curves.append({
+        'curve': s,
+        'points': [round(p, 6) for p in pts],
+        'samples': [[t, round(sample(pts, t), 6)] for t in ts],
+    })
+
+  timing = []
+
+  def tcase(name, track, anim, style_ms, want):
+    timing.append({
+        'name': name,
+        'track': track,
+        'animation': anim,
+        'transition_duration_ms': style_ms,
+        'want': want,
+    })
+
+  tcase(
+      'track_wins',
+      {'duration_ms': 300, 'delay_ms': 50, 'curve': 'linear'},
+      {'duration_ms': 900, 'delay_ms': 10, 'curve': 'ease'},
+      700,
+      {'duration_ms': 300, 'delay_ms': 50, 'curve': 'linear'},
+  )
+  tcase(
+      'animation_fallback',
+      {},
+      {'duration_ms': 900, 'delay_ms': 10, 'curve': 'ease'},
+      700,
+      {'duration_ms': 900, 'delay_ms': 10, 'curve': 'ease'},
+  )
+  tcase(
+      'style_duration_fallback',
+      {},
+      {},
+      700,
+      {'duration_ms': 700, 'delay_ms': 0, 'curve': 'ease-in-out'},
+  )
+  tcase(
+      'defaults',
+      {},
+      {},
+      0,
+      {'duration_ms': 1000, 'delay_ms': 0, 'curve': 'ease-in-out'},
+  )
+  tcase(
+      'negative_delay_clamped',
+      {},
+      {'delay_ms': -40},
+      0,
+      {'duration_ms': 1000, 'delay_ms': 0, 'curve': 'ease-in-out'},
+  )
+  tcase(
+      'zero_track_duration_falls_back',
+      {'duration_ms': 0, 'curve': 'ease-out'},
+      {'duration_ms': 250},
+      0,
+      {'duration_ms': 250, 'delay_ms': 0, 'curve': 'ease-out'},
+  )
+
+  batches = [
+      {'name': 'empty', 'started': [], 'end_ms': 0},
+      {
+          'name': 'longest_wins',
+          'started': [[0, 300], [0, 500], [100, 250]],
+          'end_ms': 500,
+      },
+      {
+          'name': 'delay_counts',
+          'started': [[400, 300], [0, 500]],
+          'end_ms': 700,
+      },
+  ]
+
+  doc = {
+      'description': (
+          'Conformance vectors for declarative transitions (STATE_SEMANTICS.md'
+          ' \u00a717). Generated by tools/testing/gen_transition_vectors.py'
+          ' with an independent bisection sampler. Run by'
+          ' core/src/transitions.rs, Android (TransitionsTest.kt) and iOS'
+          ' (TransitionsTest.swift). Curve samples are compared within 1e-4,'
+          ' control points within 1e-6.'
+      ),
+      'curves': curves,
+      'timing': timing,
+      'batches': batches,
+  }
+  with open(out, 'w') as f:
+    json.dump(doc, f, indent=1)
+    f.write('\n')
+
+
+if __name__ == '__main__':
+  main(sys.argv[1])

@@ -1,0 +1,1231 @@
+{
+ "comment": "Dynamic attributed strings (`__ae_attributed`): an input value and the text and non-overlapping runs it lays out to (UTF-16 offsets; U+FFFC stands for each inline image). `html`, when given, is the markup the web renders (the SSR's `attributed_html` exactly; the runtime's `renderAttributed` as an equal DOM). `warnings`, when given, is the number of dev-mode warnings. The rules are in common/src/attributed.rs. Walked by its tests and the web runtime's attributed_spec.ts.",
+ "cases": [
+  {
+   "name": "plain_string_is_text_without_runs",
+   "input": "hello",
+   "expected": {
+    "text": "hello",
+    "runs": []
+   },
+   "html": "hello"
+  },
+  {
+   "name": "null_is_empty",
+   "input": null,
+   "expected": {
+    "text": "",
+    "runs": []
+   }
+  },
+  {
+   "name": "no_runs",
+   "input": {
+    "t": "hi"
+   },
+   "expected": {
+    "text": "hi",
+    "runs": []
+   }
+  },
+  {
+   "name": "single_style",
+   "input": {
+    "t": "Hello world",
+    "r": [
+     {
+      "s": 6,
+      "l": 5,
+      "weight": 700
+     }
+    ]
+   },
+   "expected": {
+    "text": "Hello world",
+    "runs": [
+     {
+      "s": 6,
+      "l": 5,
+      "weight": 700
+     }
+    ]
+   },
+   "html": "Hello <span style=\"font-weight: 700\">world</span>"
+  },
+  {
+   "name": "missing_length_runs_to_the_end",
+   "input": {
+    "t": "Hello world",
+    "r": [
+     {
+      "s": 6,
+      "color": "#ff0000"
+     }
+    ]
+   },
+   "expected": {
+    "text": "Hello world",
+    "runs": [
+     {
+      "s": 6,
+      "l": 5,
+      "color": "#ff0000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "missing_start_is_zero",
+   "note": "proto3 JSON omits zero fields.",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "l": 2,
+      "weight": 700
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "weight": 700
+     }
+    ]
+   }
+  },
+  {
+   "name": "range_clamped_to_text",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 1,
+      "l": 100,
+      "italic": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": [
+     {
+      "s": 1,
+      "l": 2,
+      "italic": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "start_past_end_dropped",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 5,
+      "l": 1,
+      "italic": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": []
+   }
+  },
+  {
+   "name": "zero_length_style_dropped",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 1,
+      "l": 0,
+      "italic": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": []
+   }
+  },
+  {
+   "name": "overlap_merges_field_by_field_later_wins",
+   "input": {
+    "t": "abcdef",
+    "r": [
+     {
+      "s": 0,
+      "l": 4,
+      "color": "red",
+      "weight": 700
+     },
+     {
+      "s": 2,
+      "l": 4,
+      "color": "blue"
+     }
+    ]
+   },
+   "expected": {
+    "text": "abcdef",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "color": "red",
+      "weight": 700
+     },
+     {
+      "s": 2,
+      "l": 2,
+      "color": "blue",
+      "weight": 700
+     },
+     {
+      "s": 4,
+      "l": 2,
+      "color": "blue"
+     }
+    ]
+   }
+  },
+  {
+   "name": "list_order_not_range_order_decides",
+   "input": {
+    "t": "abcdef",
+    "r": [
+     {
+      "s": 2,
+      "l": 4,
+      "color": "blue"
+     },
+     {
+      "s": 0,
+      "l": 4,
+      "color": "red",
+      "weight": 700
+     }
+    ]
+   },
+   "expected": {
+    "text": "abcdef",
+    "runs": [
+     {
+      "s": 0,
+      "l": 4,
+      "color": "red",
+      "weight": 700
+     },
+     {
+      "s": 4,
+      "l": 2,
+      "color": "blue"
+     }
+    ]
+   }
+  },
+  {
+   "name": "invalid_fields_do_not_override",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 0,
+      "l": 3,
+      "size": 14
+     },
+     {
+      "s": 0,
+      "l": 3,
+      "size": -1,
+      "weight": 1001,
+      "decoStyle": "zigzag",
+      "italic": "yes",
+      "color": "  "
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": [
+     {
+      "s": 0,
+      "l": 3,
+      "size": 14
+     }
+    ]
+   }
+  },
+  {
+   "name": "last_command_wins",
+   "input": {
+    "t": "abcdef",
+    "r": [
+     {
+      "s": 0,
+      "l": 4,
+      "cmd": "open_a"
+     },
+     {
+      "s": 2,
+      "l": 4,
+      "cmd": [
+       "log_b",
+       "open_b"
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "text": "abcdef",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": "open_a"
+     },
+     {
+      "s": 2,
+      "l": 4,
+      "cmd": [
+       "log_b",
+       "open_b"
+      ]
+     }
+    ]
+   },
+   "html": "<span role=\"link\" tabindex=\"0\" ae-cmdref=\"&quot;open_a&quot;\">ab</span><span role=\"link\" tabindex=\"0\" ae-cmdref=\"[&quot;log_b&quot;,&quot;open_b&quot;]\">cdef</span>"
+  },
+  {
+   "name": "adjacent_equal_runs_coalesce",
+   "input": {
+    "t": "abcd",
+    "r": [
+     {
+      "s": 0,
+      "l": 2,
+      "mono": true
+     },
+     {
+      "s": 2,
+      "l": 2,
+      "mono": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "abcd",
+    "runs": [
+     {
+      "s": 0,
+      "l": 4,
+      "mono": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "range_widens_to_whole_code_points",
+   "note": "The emoji is UTF-16 units 1-2; a range starting on its low surrogate widens to the pair.",
+   "input": {
+    "t": "a\ud83d\ude00b",
+    "r": [
+     {
+      "s": 2,
+      "l": 1,
+      "bg": "#ff0"
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ud83d\ude00b",
+    "runs": [
+     {
+      "s": 1,
+      "l": 2,
+      "bg": "#ff0"
+     }
+    ]
+   },
+   "html": "a<span style=\"background-color: #ff0\">\ud83d\ude00</span>b"
+  },
+  {
+   "name": "every_field",
+   "input": {
+    "t": "x",
+    "r": [
+     {
+      "s": 0,
+      "l": 1,
+      "color": " var(--brand, #000) ",
+      "bg": "#ff0",
+      "bgRadius": 4,
+      "size": 13.5,
+      "weight": 500,
+      "italic": true,
+      "underline": true,
+      "strike": false,
+      "mono": true,
+      "decoStyle": "wavy",
+      "family": "Custom Sans",
+      "tracking": 0.25,
+      "link": "https://e.com",
+      "cmd": "tap_1",
+      "sem": "strong",
+      "unknown": 1
+     }
+    ]
+   },
+   "expected": {
+    "text": "x",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "color": "var(--brand, #000)",
+      "bg": "#ff0",
+      "bgRadius": 4,
+      "size": 13.5,
+      "weight": 500,
+      "italic": true,
+      "underline": true,
+      "strike": false,
+      "mono": true,
+      "decoStyle": "wavy",
+      "family": "Custom Sans",
+      "tracking": 0.25,
+      "link": "https://e.com",
+      "cmd": "tap_1",
+      "sem": "strong"
+     }
+    ]
+   },
+   "html": "<a href=\"https://e.com\" style=\"color: var(--brand, #000); background-color: #ff0; border-radius: 4px; -webkit-box-decoration-break: clone; box-decoration-break: clone; font-size: 13.5px; font-weight: 500; font-style: italic; text-decoration-line: underline; text-decoration-style: wavy; font-family: &#39;Custom Sans&#39;, sans-serif; letter-spacing: 0.25px\" ae-cmdref=\"&quot;tap_1&quot;\">x</a>"
+  },
+  {
+   "name": "attachment_inserted",
+   "input": {
+    "t": "Hi there",
+    "r": [
+     {
+      "s": 2,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "Hi\ufffc there",
+    "runs": [
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "html": "Hi<span><img src=\"https://x/a.png\" width=\"16\" height=\"16\" alt=\"\" loading=\"lazy\" decoding=\"async\" style=\"width: 16px; height: 16px; vertical-align: text-bottom\"></span> there"
+  },
+  {
+   "name": "attachment_replaces_its_range",
+   "input": {
+    "t": "Hi :smile: there",
+    "r": [
+     {
+      "s": 3,
+      "l": 7,
+      "att": {
+       "src": "client_resource://SMILE",
+       "w": 18,
+       "h": 18,
+       "align": "center",
+       "alt": "smile"
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "Hi \ufffc there",
+    "runs": [
+     {
+      "s": 3,
+      "l": 1,
+      "att": {
+       "src": "client_resource://SMILE",
+       "w": 18,
+       "h": 18,
+       "align": "center",
+       "alt": "smile"
+      }
+     }
+    ]
+   },
+   "html": "Hi <span><img src=\"/_aether/assets/client_resource/SMILE.svg\" width=\"18\" height=\"18\" alt=\"smile\" loading=\"lazy\" decoding=\"async\" style=\"width: 18px; height: 18px; vertical-align: middle\"></span> there",
+   "note": "The host image scheme `client_resource://` is rewritten on web to `/_aether/assets/client_resource/<name>.svg` (or `${window.__AE_ASSET_BASE__}/client_resource/<name>.svg`); Android and iOS resolve both the scheme and the `/_aether/assets/...` path through the local bundle or the host image-source resolver."
+  },
+  {
+   "name": "attachment_shifts_later_runs",
+   "input": {
+    "t": "ab cd",
+    "r": [
+     {
+      "s": 3,
+      "l": 2,
+      "weight": 700
+     },
+     {
+      "s": 0,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "\ufffcab cd",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 4,
+      "l": 2,
+      "weight": 700
+     }
+    ]
+   }
+  },
+  {
+   "name": "inserted_attachment_takes_what_both_neighbours_share",
+   "input": {
+    "t": "abcd",
+    "r": [
+     {
+      "s": 0,
+      "l": 4,
+      "link": "https://e.com"
+     },
+     {
+      "s": 2,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab\ufffccd",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "link": "https://e.com"
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "link": "https://e.com",
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 3,
+      "l": 2,
+      "link": "https://e.com"
+     }
+    ]
+   }
+  },
+  {
+   "name": "inserted_attachment_at_a_run_edge_takes_nothing",
+   "input": {
+    "t": "abcd",
+    "r": [
+     {
+      "s": 0,
+      "l": 2,
+      "link": "L"
+     },
+     {
+      "s": 2,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab\ufffccd",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "link": "L"
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "replacing_attachment_takes_what_the_replaced_text_shares",
+   "input": {
+    "t": "abcdef",
+    "r": [
+     {
+      "s": 0,
+      "l": 6,
+      "color": "red"
+     },
+     {
+      "s": 2,
+      "l": 2,
+      "weight": 700
+     },
+     {
+      "s": 1,
+      "l": 3,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffcef",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "color": "red"
+     },
+     {
+      "s": 1,
+      "l": 1,
+      "color": "red",
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 2,
+      "l": 2,
+      "color": "red"
+     }
+    ]
+   }
+  },
+  {
+   "name": "replaced_text_with_an_unstyled_part_shares_nothing",
+   "input": {
+    "t": "abcd",
+    "r": [
+     {
+      "s": 1,
+      "l": 2,
+      "weight": 700
+     },
+     {
+      "s": 2,
+      "l": 2,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab\ufffc",
+    "runs": [
+     {
+      "s": 1,
+      "l": 1,
+      "weight": 700
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "attachment_own_fields_win",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 0,
+      "l": 2,
+      "link": "A"
+     },
+     {
+      "s": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      },
+      "link": "B"
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffcb",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "link": "A"
+     },
+     {
+      "s": 1,
+      "l": 1,
+      "link": "B",
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "link": "A"
+     }
+    ]
+   }
+  },
+  {
+   "name": "overlapping_attachment_dropped",
+   "input": {
+    "t": "abcdef",
+    "r": [
+     {
+      "s": 1,
+      "l": 3,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 2,
+      "att": {
+       "src": "https://x/b.png",
+       "w": 8,
+       "h": 8
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffcef",
+    "runs": [
+     {
+      "s": 1,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "warnings": 1
+  },
+  {
+   "name": "inserts_at_one_offset_keep_list_order",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 1,
+      "att": {
+       "src": "https://x/b.png",
+       "w": 8,
+       "h": 8
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffc\ufffcb",
+    "runs": [
+     {
+      "s": 1,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/b.png",
+       "w": 8,
+       "h": 8
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "insert_then_replace_at_one_offset",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 1,
+      "l": 1,
+      "att": {
+       "src": "https://x/b.png",
+       "w": 8,
+       "h": 8
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffc\ufffcc",
+    "runs": [
+     {
+      "s": 1,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/b.png",
+       "w": 8,
+       "h": 8
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "attachment_past_the_end_appends",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 9,
+      "l": 3,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab\ufffc",
+    "runs": [
+     {
+      "s": 2,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "attachment_into_empty_text",
+   "input": {
+    "t": "",
+    "r": [
+     {
+      "s": 0,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "\ufffc",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "attachment_inside_a_surrogate_pair_snaps_to_its_start",
+   "input": {
+    "t": "a\ud83d\ude00b",
+    "r": [
+     {
+      "s": 2,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "a\ufffc\ud83d\ude00b",
+    "runs": [
+     {
+      "s": 1,
+      "l": 1,
+      "att": {
+       "src": "https://x/a.png",
+       "w": 16,
+       "h": 16
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "invalid_attachments_dropped",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 0,
+      "att": {
+       "src": "",
+       "w": 1,
+       "h": 1
+      }
+     },
+     {
+      "s": 0,
+      "att": {
+       "src": "x",
+       "w": 0,
+       "h": 1
+      }
+     },
+     {
+      "s": 0,
+      "att": {
+       "src": "x",
+       "w": 1
+      }
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab",
+    "runs": []
+   },
+   "warnings": 1
+  },
+  {
+   "name": "malformed_entries_dropped",
+   "input": {
+    "t": "ab",
+    "r": [
+     5,
+     {
+      "l": 1,
+      "underline": true
+     },
+     {
+      "s": -1,
+      "italic": true
+     },
+     {
+      "s": 0.5,
+      "italic": true
+     },
+     {
+      "s": "0",
+      "italic": true
+     },
+     {
+      "s": 0,
+      "l": 1,
+      "italic": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "italic": true,
+      "underline": true
+     }
+    ]
+   },
+   "warnings": 1
+  },
+  {
+   "name": "wrong_shapes",
+   "input": {
+    "t": 5,
+    "r": {}
+   },
+   "expected": {
+    "text": "",
+    "runs": []
+   },
+   "warnings": 2
+  },
+  {
+   "name": "integral_floats_are_offsets",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 1.0,
+      "l": 2.0,
+      "strike": true
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": [
+     {
+      "s": 1,
+      "l": 2,
+      "strike": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "invalid_cmd_and_sem_are_not_set",
+   "note": "`cmd` is a command-table key or a list of keys; `sem` one of the text-level tags.",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": "k",
+      "sem": "em"
+     },
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": {
+       "k": 1
+      },
+      "sem": "div"
+     },
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": [],
+      "sem": "script"
+     },
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": [
+       "a",
+       5
+      ]
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab",
+    "runs": [
+     {
+      "s": 0,
+      "l": 2,
+      "cmd": "k",
+      "sem": "em"
+     }
+    ]
+   }
+  },
+  {
+   "name": "dimensions_clamp_and_round",
+   "note": "dp quantities clamp to +-10000 and round to 1/1000, so every runtime prints them alike.",
+   "input": {
+    "t": "ab",
+    "r": [
+     {
+      "s": 0,
+      "l": 1,
+      "size": 1e+30,
+      "tracking": -1e-08,
+      "bgRadius": 1.23456
+     },
+     {
+      "s": 1,
+      "l": 1,
+      "size": 0.0001,
+      "att": null
+     }
+    ]
+   },
+   "expected": {
+    "text": "ab",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "size": 10000,
+      "tracking": 0,
+      "bgRadius": 1.235
+     }
+    ]
+   }
+  },
+  {
+   "name": "markup_in_text_is_text",
+   "input": {
+    "t": "<b>&",
+    "r": [
+     {
+      "s": 0,
+      "l": 3,
+      "italic": true,
+      "link": "javascript:x"
+     }
+    ]
+   },
+   "expected": {
+    "text": "<b>&",
+    "runs": [
+     {
+      "s": 0,
+      "l": 3,
+      "italic": true,
+      "link": "javascript:x"
+     }
+    ]
+   },
+   "html": "<a href=\"about:invalid#zAetherz\" style=\"font-style: italic\">&lt;b&gt;</a>&amp;"
+  },
+  {
+   "name": "argb_integer_colours",
+   "note": "`color` / `bg` may be packed 0xAARRGGBB integers (as Android writes colors), written as CSS hex.",
+   "input": {
+    "t": "abc",
+    "r": [
+     {
+      "s": 0,
+      "l": 1,
+      "color": 4294901760,
+      "bg": 2147483903
+     },
+     {
+      "s": 1,
+      "l": 1,
+      "color": -1
+     },
+     {
+      "s": 2,
+      "l": 1,
+      "color": 1.5,
+      "bg": 4294967296
+     }
+    ]
+   },
+   "expected": {
+    "text": "abc",
+    "runs": [
+     {
+      "s": 0,
+      "l": 1,
+      "color": "#ff0000",
+      "bg": "#0000ff80"
+     }
+    ]
+   },
+   "html": "<span style=\"color: #ff0000; background-color: #0000ff80\">a</span>bc"
+  }
+ ]
+}

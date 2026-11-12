@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<!--
+  Copyright 2026 Google LLC
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>AetherUX privacy</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; line-height: 1.6; }
+    main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.5rem; }
+    h1 { font-size: 1.75rem; margin: 0 0 1rem; }
+    h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>AetherUX privacy</h1>
+    <p>AetherUX is an open-source developer tool: it runs bundled interactive lessons and opens
+      apps that developers are building, from their own development servers, on their phones. It
+      has no accounts and no analytics, and it does not collect, sell, or share personal data.</p>
+    <p>AetherUX is an open-source project licensed under the Apache License 2.0. It is not an
+      officially supported Google product.</p>
+
+    <h2>What stays on your device</h2>
+    <p>The app remembers, on your device only, the apps you opened, whether you opened each one
+      trusted or sandboxed, which permissions you allowed each one, and the data each app saved
+      for itself. "Forget opened apps" in AetherUX, or uninstalling it, deletes all of it.</p>
+
+    <h2>What is sent, and where</h2>
+    <p>When you open an app, AetherUX connects to that app's development server, which you chose
+      by scanning its QR code or entering its address, and to the servers that app itself calls.
+      Those servers belong to the app's developer, not to AetherUX. An app opened this way may send
+      diagnostics, such as errors and logs, to its own development server.</p>
+    <p>Each app you open gets its own storage and its own cookies. It cannot see AetherUX's data,
+      or another app's.</p>
+
+    <h2>Camera, clipboard, and location</h2>
+    <p>AetherUX uses the camera to scan QR codes and to run user-initiated camera preview lessons,
+      on your device. An app you open asks you before it uses the camera, reads the clipboard, or
+      asks for your location, and you can say no.</p>
+
+    <h2>Links from aetherux.dev</h2>
+    <p>A link such as <code>https://aetherux.dev/open#…</code> carries a development server's
+      address after the <code>#</code>, which your browser does not send to aetherux.dev. The
+      aetherux.dev pages load nothing from other sites and run no analytics. Like any website,
+      their host (GitHub Pages) may keep standard server logs, such as IP addresses.</p>
+
+    <h2>Questions</h2>
+    <p>Open an issue at <a href="https://github.com/google/aetherux/issues">github.com/google/aetherux</a>.</p>
+  </main>
+</body>
+</html>

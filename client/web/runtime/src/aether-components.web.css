@@ -1,0 +1,455 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* =========================================================================
+   Aether Framework Components Web Companion Stylesheet
+   Web-only browser enhancements, pseudo-elements, vendor prefixes, and
+   dialog/drawer mechanics. Companion to `core/styles/aether-components.css`.
+   ========================================================================= */
+
+/* Button browser states */
+button.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Touch targets. On a touch screen a small button keeps its 28px / 32px look,
+   but its tap target grows to at least 44 x 44px (WCAG 2.5.5, Apple's 44pt;
+   Android's renderer gets Material's 48dp from Compose). The target is a
+   pseudo-element outside layout, so nothing moves; `:where()` keeps the
+   `position` at zero specificity so any authored position still wins. */
+@media (pointer: coarse) {
+  :where(.ae-button-xs, .ae-button-sm) {
+    position: relative;
+  }
+  .ae-button-xs::after,
+  .ae-button-sm::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Transitions. Android and iOS take a literal duration (`150ms`), not
+   `var(--transition-fast)`, so these animate on web only. */
+button,
+.ae-segment-btn,
+.ae-checkbox,
+.ae-radio {
+  transition: all var(--transition-fast);
+}
+
+input,
+textarea,
+select {
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+/* `.ae-input { height: 44px }` (and the size classes) is a single-line
+   field's box. A textarea with `rows` is as tall as its rows, as on Android
+   and iOS, which give it no `ae-input` class (`aether_styles::builtin`). */
+textarea.ae-input[rows] {
+  height: auto;
+}
+
+.ae-switch {
+  transition: background-color var(--transition-fast);
+}
+
+.ae-switch-thumb,
+.ae-slider-thumb {
+  transition: transform var(--transition-fast);
+}
+
+.ae-segment-btn {
+  border-radius: calc(var(--radius-md) - 2px);
+}
+
+/* Native form controls */
+input[type="checkbox"],
+input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+  padding: 0;
+  accent-color: var(--color-primary);
+}
+
+input[type="range"] {
+  padding: 0;
+  cursor: pointer;
+  accent-color: var(--color-primary);
+}
+
+/* Form input browser states & placeholders */
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-text-subtle);
+}
+
+/* Toggle Switch browser states */
+.ae-switch:checked,
+.ae-switch[aria-checked="true"] {
+  background-color: var(--color-primary);
+}
+
+.ae-switch.active .ae-switch-thumb,
+.ae-switch:checked .ae-switch-thumb,
+.ae-switch[aria-checked="true"] .ae-switch-thumb {
+  transform: translateX(20px);
+}
+
+/* Segmented Control browser states */
+.ae-segment {
+  align-self: flex-start;
+}
+
+.ae-segment-btn[aria-checked="true"],
+.ae-segment-btn[data-selected="true"] {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-1);
+}
+
+/* Selected chips: `:selected` (aether-components.css) is not a browser pseudo-class, so the
+   web matches the attributes a selected chip renders. A pressable chip is aria-pressed, a
+   plain one aria-selected. Same declarations as `.ae-chip:selected`. */
+.ae-chip[aria-pressed="true"],
+.ae-chip[aria-selected="true"] {
+  background-color: var(--color-primary-subtle);
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+/* Range Slider Vendor Prefixes */
+.ae-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  border: 2px solid var(--color-surface);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: transform var(--transition-fast);
+}
+
+.ae-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+.ae-slider::-moz-range-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+}
+
+/* HTML5 Progress Web Vendor Normalization */
+progress {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  background-color: var(--color-surface-container);
+  accent-color: var(--color-primary);
+}
+
+progress::-webkit-progress-bar {
+  background-color: var(--color-surface-container);
+  border-radius: inherit;
+}
+
+progress::-webkit-progress-value {
+  background-color: var(--color-primary);
+  border-radius: inherit;
+  transition: width 200ms ease;
+}
+
+progress::-moz-progress-bar {
+  background-color: var(--color-primary);
+  border-radius: inherit;
+}
+
+progress:indeterminate::-webkit-progress-bar {
+  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-primary) 50%, var(--color-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: ae-shimmer 1.5s infinite linear;
+}
+
+progress:indeterminate::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-primary) 50%, var(--color-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: ae-shimmer 1.5s infinite linear;
+}
+
+/* `<ActivityIndicator>` (`progress_style` CIRCULAR): the `<progress>` drawn as a ring, Android's
+   CircularProgressIndicator and iOS's circular ProgressView. Sizes match `spinnerDiameter`. */
+progress.ae-spinner {
+  flex: none;
+  align-self: flex-start;
+  width: 28px;
+  height: 28px;
+  --ae-spinner-stroke: 3px;
+  border-radius: 50%;
+  background: none;
+}
+
+progress.ae-spinner::-webkit-progress-bar,
+progress.ae-spinner::-webkit-progress-value,
+progress.ae-spinner:indeterminate::-webkit-progress-bar {
+  background: none;
+  animation: none;
+}
+
+progress.ae-spinner::-moz-progress-bar,
+progress.ae-spinner:indeterminate::-moz-progress-bar {
+  background: none;
+  animation: none;
+}
+
+progress.ae-spinner:indeterminate {
+  border: var(--ae-spinner-stroke) solid var(--color-surface-container);
+  border-top-color: var(--color-primary);
+  animation: ae-spin 0.8s linear infinite;
+}
+
+progress.ae-spinner:not(:indeterminate) {
+  background: conic-gradient(var(--color-primary) var(--ae-progress, 0%), var(--color-surface-container) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--ae-spinner-stroke)), #000 calc(100% - var(--ae-spinner-stroke)));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--ae-spinner-stroke)), #000 calc(100% - var(--ae-spinner-stroke)));
+}
+
+progress.ae-spinner-xs { width: 16px; height: 16px; --ae-spinner-stroke: 2px; }
+progress.ae-spinner-sm { width: 20px; height: 20px; --ae-spinner-stroke: 2px; }
+progress.ae-spinner-lg { width: 36px; height: 36px; --ae-spinner-stroke: 4px; }
+progress.ae-spinner-xl { width: 48px; height: 48px; --ae-spinner-stroke: 5px; }
+
+/* HTML5 Meter Web Vendor Normalization */
+meter {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
+  background: var(--color-surface-container);
+}
+
+meter::-webkit-meter-bar {
+  background: var(--color-surface-container);
+  border: none;
+  border-radius: inherit;
+}
+
+meter::-webkit-meter-optimum-value {
+  background: var(--color-success);
+  border-radius: inherit;
+}
+
+meter::-webkit-meter-suboptimum-value {
+  background: var(--color-warning);
+  border-radius: inherit;
+}
+
+meter::-webkit-meter-even-less-good-value {
+  background: var(--color-error);
+  border-radius: inherit;
+}
+
+meter::-moz-meter-bar {
+  border-radius: inherit;
+}
+
+:-moz-meter-optimum::-moz-meter-bar {
+  background: var(--color-success);
+}
+
+:-moz-meter-sub-optimum::-moz-meter-bar {
+  background: var(--color-warning);
+}
+
+:-moz-meter-sub-sub-optimum::-moz-meter-bar {
+  background: var(--color-error);
+}
+
+/* Web-native <dialog> state & viewport constraints */
+dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  backdrop-filter: blur(4px);
+  padding: var(--space-4);
+  box-sizing: border-box;
+  border: none;
+  width: 100vw;
+  height: 100vh;
+  max-width: 100vw;
+  max-height: 100vh;
+}
+
+dialog::backdrop {
+  background-color: rgba(0, 0, 0, var(--ae-dialog-scrim, 0.35));
+  backdrop-filter: blur(var(--aether-backdrop-blur, 2px));
+  -webkit-backdrop-filter: blur(var(--aether-backdrop-blur, 2px));
+}
+
+/* Bottom sheet presentation (STATE_SEMANTICS.md §14). */
+dialog.ae-sheet[open] {
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: 100vw;
+  height: var(--ae-sheet-height, calc(var(--ae-sheet-peek, 0) * 100vh));
+  min-height: calc(var(--ae-sheet-peek, 0) * 100vh);
+  max-height: 100vh;
+  margin: 0;
+  padding-top: 20px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  background-color: var(--color-surface);
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.18);
+  overflow-y: auto;
+  transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1), height 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+dialog.ae-sheet:not([style*="--ae-sheet-peek"])[open] {
+  height: var(--ae-sheet-height, auto);
+}
+
+dialog.ae-sheet[open]::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: -10px auto 10px auto;
+  border-radius: 2px;
+  background-color: rgba(128, 128, 128, 0.45);
+  flex-shrink: 0;
+}
+
+/* Slide-out Drawer presentation */
+.ae-drawer-left,
+.ae-drawer-start {
+  justify-content: flex-start;
+}
+
+.ae-drawer-right,
+.ae-drawer-end {
+  justify-content: flex-end;
+}
+
+.ae-drawer-top {
+  flex-direction: column;
+  justify-content: flex-start;
+}
+
+.ae-drawer-bottom {
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.ae-drawer > *,
+.ae-drawer-content {
+  height: 100%;
+  max-width: 85vw;
+  background-color: var(--color-surface-elevated);
+  color: var(--color-text);
+  border-right: 1px solid var(--color-border);
+  box-shadow: var(--shadow-4);
+  overflow-y: auto;
+  box-sizing: border-box;
+  animation: ae-drawer-slide-in-left 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ae-drawer-right > *,
+.ae-drawer-end > * {
+  border-right: none;
+  border-left: 1px solid var(--color-border);
+  animation-name: ae-drawer-slide-in-right;
+}
+
+.ae-drawer-top > * {
+  width: 100%;
+  max-width: 100vw;
+  height: auto;
+  max-height: 85vh;
+  border-right: none;
+  border-bottom: 1px solid var(--color-border);
+  animation-name: ae-drawer-slide-in-top;
+}
+
+.ae-drawer-bottom > * {
+  width: 100%;
+  max-width: 100vw;
+  height: auto;
+  max-height: 85vh;
+  border-right: none;
+  border-top: 1px solid var(--color-border);
+  animation-name: ae-drawer-slide-in-bottom;
+}
+
+@keyframes ae-drawer-slide-in-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes ae-drawer-slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes ae-drawer-slide-in-top {
+  from { transform: translateY(-100%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes ae-drawer-slide-in-bottom {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+/* Cells of an unclassed table (`.ae-table`, `aether-components.css` section 13) */
+.ae-table th {
+  font-weight: 600;
+  text-align: left;
+  vertical-align: bottom;
+  padding: 12px 16px;
+  border-bottom: 2px solid var(--color-border);
+  box-sizing: border-box;
+}
+
+.ae-table td {
+  vertical-align: top;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  box-sizing: border-box;
+}
+
+.ae-table caption {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  margin-bottom: 8px;
+  text-align: left;
+  font-weight: 500;
+  box-sizing: border-box;
+}

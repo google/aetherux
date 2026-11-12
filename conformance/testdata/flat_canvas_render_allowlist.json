@@ -1,0 +1,4 @@
+{
+ "description": "Screens whose flat canvas render still differs from the native tree (RenderParityTest.kt / .swift testFlatCanvasMatchesNativeTreeRender), keyed <platform>/<comparison>/<screen>. min_similar is the fraction of RGBA cells within 8/255 measured when the entry was added: the test fails if a screen falls below it (minus 0.005) or reaches the 0.98 threshold (delete the entry).",
+ "divergences": {}
+}

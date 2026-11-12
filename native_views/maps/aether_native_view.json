@@ -1,0 +1,29 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/maps",
+  "version": "1.0.0",
+  "contract": "^2",
+  "component": "NativeMapView",
+  "description": "A platform map (Google Maps on Android, MapKit on iOS, an embedded map on web) with a marker.",
+  "props": {
+    "latitude": {"type": "number", "default": 37.422, "reactive": true},
+    "longitude": {"type": "number", "default": -122.0841, "reactive": true},
+    "zoom": {"type": "number", "default": 14, "reactive": true},
+    "markerTitle": {"type": "string", "reactive": true},
+    "title": {"type": "string"}
+  },
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.maps.registerNativeMapView",
+    "maven": ["com.google.android.gms:play-services-maps:18.2.0"]
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerNativeMapView"
+  },
+  "web": {
+    "entry": "web/web.html",
+    "csp": {"frame-src": ["https://maps.google.com"]}
+  },
+  "security": {"untrusted_routes": "allowed", "network": ["https"]}
+}

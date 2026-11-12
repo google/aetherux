@@ -1,0 +1,65 @@
+<!--
+  Copyright 2026 Google LLC
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<script type="module" src="/native_views/MediaPlayer/web/media_player_view.mjs"></script>
+<aether-media-player
+  id="${id}"
+  src="${src||}"
+  manifesttype="${manifestType||auto}"
+  poster="${poster||}"
+  autoplay="${autoPlay||false}"
+  muted="${muted||false}"
+  loop="${loop||false}"
+  controls="${controls||true}"
+  playsinline="${playsInline||true}"
+  playbackrate="${playbackRate||1}"
+  startposition="${startPosition||0}"
+  objectfit="${objectFit||contain}"
+  aspectratio="${aspectRatio||}"
+  subtitles="${subtitles||}"
+  selectedsubtitlelang="${selectedSubtitleLang||}"
+  selectedaudiolang="${selectedAudioLang||}"
+  maxbitratebps="${maxBitrateBps||}"
+  pipenabled="${pipEnabled||false}"
+  pip="${pip||none}"
+  mediasession="${mediaSession||false}"
+  data-media-title="${mediaSessionTitle||}"
+  data-media-artist="${mediaSessionArtist||}"
+  data-media-album="${mediaSessionAlbum||}"
+  data-media-artwork="${mediaSessionArtwork||}"
+  data-media-duration="${mediaSessionDuration||}"
+  background="${background||none}"
+  remoteplayback="${remotePlayback||false}"
+  drmlicenseurl="${drmLicenseUrl||}"
+  drmscheme="${drmScheme||none}"
+  ae-on-loaded-metadata="${onLoadedMetadata||}"
+  ae-on-time-update="${onTimeUpdate||}"
+  ae-on-play="${onPlay||}"
+  ae-on-pause="${onPause||}"
+  ae-on-ended="${onEnded||}"
+  ae-on-waiting="${onWaiting||}"
+  ae-on-playing="${onPlaying||}"
+  ae-on-rate-change="${onRateChange||}"
+  ae-on-quality-change="${onQualityChange||}"
+  ae-on-track-change="${onTrackChange||}"
+  ae-on-fullscreen-change="${onFullscreenChange||}"
+  ae-on-pip-change="${onPipChange||}"
+  ae-on-remote-playback-change="${onRemotePlaybackChange||}"
+  ae-on-next-track="${onNextTrack||}"
+  ae-on-previous-track="${onPreviousTrack||}"
+  ae-on-error="${onError||}"
+  style="display: block; width: 100%; height: 100%;">
+  ${children||}
+</aether-media-player>

@@ -1,0 +1,107 @@
+{
+  "i18n_demo": {
+    "nav_home": "🏠 チュートリアル",
+    "nav_prev": "◀ 前へ",
+    "nav_next": "次へ ▶",
+    "title": "レッスン 17: 国際化",
+    "intro": "この画面の文字列はすべてアプリの locales フォルダから読み込まれます。言語を切り替えて、翻訳されたテキスト、複数形のルール、ロケールに応じた書式、反転レイアウトを確認しましょう。",
+    "language": {
+      "heading": "言語を選択",
+      "deviceDefault": "デバイスのデフォルト",
+      "active": "現在の言語: {{language}}",
+      "deviceLocale": "デバイスのロケール: {{tag}}",
+      "direction": "テキストの方向: {{dir}}"
+    },
+    "plural": {
+      "heading": "複数形",
+      "body": "英語の複数形は 2 種類、アラビア語は 6 種類、日本語は 1 種類です。0 から 12 まで進めてから 100 にジャンプしてみましょう。",
+      "items_other": "カートに {{count}} 個のアイテムがあります",
+      "decrement": "アイテムを 1 つ削除",
+      "increment": "アイテムを 1 つ追加",
+      "hundred": "100 にジャンプ"
+    },
+    "ordinal": {
+      "heading": "序数",
+      "place_ordinal_other": "{{count}} 位でゴールしました"
+    },
+    "context": {
+      "heading": "コンテキスト",
+      "male": "彼",
+      "female": "彼女",
+      "other": "その人",
+      "invite": "その人をパーティーに招待する",
+      "invite_male": "彼をパーティーに招待する",
+      "invite_female": "彼女をパーティーに招待する"
+    },
+    "format": {
+      "heading": "数値と日付",
+      "body": "数値と日付は、アプリの言語ではなくデバイスのロケール（{{tag}}）に従います。",
+      "decimal": "10 進数",
+      "currency": "通貨",
+      "merchant": "販売店の価格（ja-JP）",
+      "percent": "パーセント",
+      "compact": "コンパクト",
+      "date": "日付",
+      "relative": "相対時間",
+      "list": "リスト",
+      "due": "期限: {{days, relativetime(day)}}",
+      "basket": "かご: {{items, list}}",
+      "nested": "概要: $t(i18n_demo.plural.items, {\"count\": 3})",
+      "rich": "<b>リッチテキスト</b>メッセージについては<link>i18n ガイド</link>をご覧ください。"
+    },
+    "rtl": {
+      "heading": "右から左へのレイアウト",
+      "body": "論理パディングとマージン（ps-*、ms-*）は読む方向に従います。矢印は右から左へ書く言語で反転しますが、ロゴは反転しません。",
+      "next": "続行",
+      "logoAlt": "Aether のロゴ",
+      "mixedLabel": "方向が混在するテキスト（dir=auto）",
+      "mixedSample": "Aether UX 2.0 は 4 つの言語で利用できます"
+    },
+    "form": {
+      "heading": "検証メッセージ",
+      "body": "空のフォームを送信すると、フレームワーク組み込みの検証メッセージが現在の言語で表示されます。",
+      "nameLabel": "表示名",
+      "namePlaceholder": "お名前",
+      "submit": "送信"
+    }
+  },
+  "aether": {
+    "validation": {
+      "required": "この項目は必須です",
+      "pattern": "形式が正しくありません",
+      "regex": "形式が正しくありません",
+      "minlength": "{min} 文字以上で入力してください",
+      "maxlength": "{max} 文字以内で入力してください",
+      "min": "{min} 以上の値を入力してください",
+      "max": "{max} 以下の値を入力してください",
+      "cel": "検証条件を満たしていません",
+      "custom": "検証条件を満たしていません",
+      "invalid": "値が無効です"
+    },
+    "docs": {
+      "search": "検索",
+      "search_label": "ドキュメントを検索",
+      "search_placeholder": "ドキュメントを検索…（Esc で閉じる）",
+      "on_this_page": "このページの内容",
+      "previous": "前へ",
+      "next": "次へ",
+      "toggle_navigation": "ナビゲーション メニューの切り替え",
+      "toggle_theme": "カラーテーマの切り替え",
+      "copy_markdown_url": "Markdown URL をコピー",
+      "untranslated": "このページはまだ翻訳されていません。原文を表示しています。"
+    }
+  },
+  "docs": {
+    "title": "開発者向けドキュメント",
+    "label": "ドキュメント",
+    "exit_label": "Aether に戻る",
+    "nav": {
+      "getting_started": "はじめに",
+      "components": "コンポーネント",
+      "state_and_navigation": "状態とナビゲーション",
+      "client_sdks": "クライアント SDK",
+      "backend_and_operations": "バックエンドと運用",
+      "additional_resources": "その他のリソース"
+    }
+  }
+}

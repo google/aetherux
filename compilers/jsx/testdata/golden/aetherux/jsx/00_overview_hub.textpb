@@ -1,0 +1,1126 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/00_overview_hub"
+title: "Aether Tutorial"
+root {
+  id: "n_fmhVuS"
+  children {
+    id: "n_TbZbzl"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_x1GrDO"
+      children {
+        id: "n_2bND8x"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_G1uTd0"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_jRc9ht"
+            type: NODE_TYPE_IMAGE
+            semantic_tag: SEMANTIC_TAG_IMG
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "/images/aetherux_logo_white.svg"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "/images/aetherux_logo_black.svg"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_URL
+            }
+            image_alt: "AetherUX"
+            layout_style {
+              width {
+                dp: 132.0
+              }
+              height {
+                dp: 22.0
+              }
+              flex_shrink: 0.0
+            }
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          layout_style {
+            width {
+              auto: true
+            }
+            gap {
+              dp: 8.0
+            }
+            flex_shrink: 0.0
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
+          }
+        }
+        children {
+          id: "n_XGTplW"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "Tutorial overview"
+          class_selectors: "tutorial-header-subtitle"
+        }
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      semantic_tag: SEMANTIC_TAG_DIV
+      layout_style {
+        padding {
+          top {
+            dp: 16.0
+          }
+          bottom {
+            dp: 16.0
+          }
+          left {
+            dp: 16.0
+          }
+          right {
+            dp: 16.0
+          }
+        }
+        background_color {
+          token_key: "color-surface"
+        }
+        border_sides {
+          bottom {
+            width: 1.0
+            style: BORDER_STYLE_SOLID
+            color {
+              token_key: "color-border"
+            }
+            width_dim {
+              dp: 1.0
+            }
+          }
+        }
+      }
+    }
+    children {
+      id: "n_sR0AQF"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_6GHQV8"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_pP9hfA"
+          children {
+            id: "n_LZs1b7"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_HuxNow"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Aether Tutorial"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_3EQxk3"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "This interactive workspace provides a progressive tutorial suite. Select any card below to load the source code into your editor and preview the layout in the simulators."
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "n_Z9Wjxs"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Onboarding curriculum"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_lkf3sZ"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_gPkPGo"
+            children {
+              id: "n_CZDzBV"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_h9zcFQ"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "1. Layout and primitives"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_DjRWBn"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Learn how to use foundational layout primitives: Box, Stack, custom spacing, typography, and static assets."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/01_layout_fundamentals"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 610494193
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_VWvTtv"
+            children {
+              id: "n_zMd9xY"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_dBUpCr"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "2. State and user inputs"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_RrBFGU"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Accept text input and trigger state updates using action bindings."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/02_interactive_states"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 607879926
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_mBIRbD"
+            children {
+              id: "n_0rq7g6"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_Eh7nkz"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "3. Design tokens and theming"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_i6ODp2"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Support light and dark themes using semantic design tokens and accessibility labels."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/03_design_tokens_theming"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 604419796
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_NgVOTL"
+            children {
+              id: "n_r6D4Ye"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_s3SvHq"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "4. Multi-screen navigation"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_OebfCX"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Embed routing tables with URL-synced client-side navigation transitions."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/04_navigation_routing"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 605075841
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_aotZyu"
+            children {
+              id: "n_wyMJu1"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_SJ5tpy"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "5. Repeated feeds and lists"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_eTodl5"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Render dynamic scrollable lists from structured array data."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/05_scroll_repeating_feeds"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 620076555
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_B3GXgC"
+            children {
+              id: "n_XdZHc9"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_joir7G"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "6. Gestures and animations"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_FyBb3d"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Handle drag gestures and configure spring or ease animations."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/06_gestures_animations"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 620327702
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_CDXFEP"
+            children {
+              id: "n_gtEVJi"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_kYz9vT"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "7. 2D and 3D graphics"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_YOgpAm"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Draw lines, cubic curves, rectangles, and custom fills with graphics commands."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/07_vector_canvas"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 619986782
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_bYKHWH"
+            children {
+              id: "n_POrY1a"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_UjmbNL"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "8. Web sandboxes and native views"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_y93rSe"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Embed Google Maps, video player viewports, and custom sandboxed HTML blocks."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/08_rich_third_party_views"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 615011831
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_tYnB55"
+            children {
+              id: "n_7O4R9y"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_8LkhSK"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "9. Complete application: TodoMVC"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_uVD1Oh"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Explore a stateful task list tracking additions, completions, filtering, and removals."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/09_todomvc"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 610494193
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_qqIO1G"
+            children {
+              id: "n_MB1xXd"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_zqxfAS"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "10. Native device and OS integrations"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_VAPZwp"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Test hardware and system integrations across mobile, desktop, and web platforms."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/10_device_integrations"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 607879926
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_R5VLJO"
+            children {
+              id: "n_dgevFl"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_05Kdj0"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "11. In-page navigation and smooth scrolling"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_mg2Xex"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Implement smooth scrolling anchors and compile responsive navigation links into native web anchor tags and mobile viewports."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/11_inpage_navigation"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 604419796
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_6cmBNH"
+            children {
+              id: "n_K23RSa"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_nRL7WD"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "12. Streaming server-side rendering (SSR) and Suspense"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_1Hso16"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Deliver initial shells in the first HTTP chunk while streaming complex subtrees asynchronously."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/12_streaming_ssr"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 605075841
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_Fx9E5z"
+            children {
+              id: "n_jmQUa2"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_Xcyaev"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "13. Standard components gallery"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_B2fqiY"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Explore Aether\'s suite of multiplatform standard components: Switch, Checkbox, RadioGroup, Picker, SegmentedControl, Slider, Pickers, Dialog, and Drawer."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/13_component_gallery"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 620076555
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_eRWGnr"
+            children {
+              id: "n_SHDWrU"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_CjJe1C"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "14. Offline resilience and persistence"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_Yu1XX9"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Pre-cache layout manifests in IndexedDB during idle time for fast offline navigation and persistence."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/14_offline"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 620327702
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_kEkHSG"
+            children {
+              id: "n_GODrOd"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_bEwgju"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "15. Async resources and state deltas"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_xOP0f1"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Fetch remote feeds declaratively with useQuery and dispatch atomic state mutations (append, update, remove)."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/15_async_resources"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 619986782
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_TZ7Kay"
+            children {
+              id: "n_g9qu65"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_KZjiBm"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "16. Normalized entities and cross-screen sync"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_79C2wT"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Zero-copy normalized entity store with direct memory slab mapping, cross-screen reactive sync, and real-network optimistic rollbacks."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/16_entities"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 615011831
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          children {
+            id: "n_lA8GhZ"
+            children {
+              id: "n_ZpPWms"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_3UKa93"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "17. Internationalization"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_HKrqdw"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Translated messages, plural and ordinal rules, locale-aware number and date formatting, right-to-left layout, and localized validation messages."
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 6.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/17_i18n"
+                }
+              }
+            }
+            layout_style {
+              background_color {
+                argb: 610494193
+              }
+            }
+            class_selectors: "tutorial-card-interactive"
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+app_version: "1.0.0"
+description: "Cross-platform Server-Driven UI engine with native performance."

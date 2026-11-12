@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM=' 'sha256-Y3WjJMWsKuG9iDNfGNZ3kM/hTJzPHHAI5v6dEoKiZuk='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 12: Server-side streaming and Suspense</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 12: Server-side streaming and Suspense">
+  <meta name="description" content="Out-of-order HTML chunk streaming, Suspense boundaries, and zero-JS progressive hydration in Aether.">
+  <meta property="og:description" content="Out-of-order HTML chunk streaming, Suspense boundaries, and zero-JS progressive hydration in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/12_streaming_ssr">
+  <meta property="og:url" content="https://aether.example/jsx/12_streaming_ssr">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+  .ae_KNj772 { animation: ae-pulse 2000ms cubic-bezier(0.4, 0, 0.6, 1) 0ms infinite normal; }
+  .ae_fJAFRN { --aether-anim-tracks: opacity:3; }
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_9xDobG { gap: 8px; }
+  .ae_EKfbF4 { height: 100px; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_jsl4bw { border: 1px dashed var(--color-border); }
+  .ae_l3swdX { gap: 16px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_LUxh9o { font-size: var(--text-lg); }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_OVijWH { background-color: var(--color-surface-subtle); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_pYMqOx { font-size: var(--text-xl); }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/12_streaming_ssr" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_5fpBGRalIFG"><button id="n_jBkZv6" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_o6fdhH" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/11_inpage_navigation">◀ Previous</button><button id="n_6qQH8L" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/13_component_gallery">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 12: Server-side streaming and Suspense</h1><p class="tutorial-body-medium">Learn how out-of-order HTML stream chunks and Suspense boundaries deliver fast initial time-to-first-byte (TTFB) shells with minimal layout shifts.</p></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h2 class="ae_wOkZSo ae_pYMqOx ae_8T5f17 ae_NhauMQ">Initial server shell</h2><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">The server delivers everything above the &lt;Suspense /&gt; boundary synchronously in the first HTTP response chunk, minimizing layout shifts and optimizing network efficiency.</p></div></div><div id="ae_suspense_slot_n_Wx7fNz" class="ae-suspense-streamed ae-box"><div id="n_rn04iQ" class="ae_EKfbF4 ae_tsln3W ae_KNj772 ae_fJAFRN tutorial-shimmer-card animate-pulse ae-block"></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_GYBkQUE13P","route":"/jsx/12_streaming_ssr"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+<template id="ae_suspense_tmpl_n_Wx7fNz"><div class="ae_g6Tq7s ae_OVijWH ae_tsln3W ae_jsl4bw ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h3 class="ae_wOkZSo ae_LUxh9o ae_e7ScFQ ae_Z0VW5L">Streamed subtree with Suspense</h3><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">The server streams this section after initial paint using &lt;template&gt; and &lt;script&gt; DOM replacement without requiring client-side stream reader libraries.</p></div></div></template>
+<script>
+  document.getElementById('ae_suspense_slot_n_Wx7fNz')?.replaceWith(document.getElementById('ae_suspense_tmpl_n_Wx7fNz')?.content);
+</script>
+</body>
+</html>

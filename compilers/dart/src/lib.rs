@@ -1,0 +1,2426 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Aether Dart / Flutter Authoring Compiler (`aether_dart_compiler`).
+//!
+//! Compiles idiomatic Flutter `.dart` screen files (`StatelessWidget` and
+//! `StatefulWidget` + `State<T>`) into canonical, deterministic `UIScreen`
+//! (`protocol/layout.proto`) binary Protobuf payloads (`.pb`).
+
+pub mod ast;
+pub mod diag;
+pub mod expr;
+pub mod idioms;
+pub mod lexer;
+pub mod lower;
+pub mod parser;
+pub mod signatures;
+pub mod syntax;
+pub mod validate;
+pub mod workspace;
+
+use crate::diag::{DartCompilerProfile, DartDiagnostic, DartDiagnosticSink, Severity, Span};
+use crate::lower::lower_dart_to_tsx;
+use crate::parser::parse_source_file;
+use crate::validate::validate_dart_ast;
+use crate::workspace::{DartWorkspace, VirtualTsxResolver};
+use aether_compiler::{CompileOptions, DiagnosticSink, Source, Trust};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+/// Compilation options for `aether_dart_compiler`.
+#[derive(Clone, Debug)]
+pub struct DartCompileOptions {
+    pub profile: DartCompilerProfile,
+    pub scripting: bool,
+    pub trust: Trust,
+    pub resolve_dir: Option<PathBuf>,
+    pub initial_state: Option<serde_json::Value>,
+    pub known_mcp_app_uris: HashSet<String>,
+}
+
+impl Default for DartCompileOptions {
+    fn default() -> Self {
+        Self {
+            profile: DartCompilerProfile::Parity,
+            scripting: true,
+            trust: Trust::Trusted,
+            resolve_dir: None,
+            initial_state: None,
+            known_mcp_app_uris: HashSet::new(),
+        }
+    }
+}
+
+/// Error returned when a `.dart` screen fails to compile.
+#[derive(Debug)]
+pub enum DartCompileError {
+    Io { path: PathBuf, message: String },
+    Diagnostics(Vec<DartDiagnostic>),
+    BackendError(String),
+}
+
+impl std::fmt::Display for DartCompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, message } => {
+                write!(f, "failed to read {}: {message}", path.display())
+            }
+            Self::Diagnostics(diags) => {
+                let text = diags.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
+                write!(f, "{text}")
+            }
+            Self::BackendError(msg) => write!(f, "{msg}"),
+        }
+    }
+}
+
+impl std::error::Error for DartCompileError {}
+
+/// Compiles a `.dart` file on disk into canonical `UIScreen` Protobuf bytes (`.pb`).
+pub fn compile_dart_file(
+    path: &Path,
+    opts: &DartCompileOptions,
+    sink: &mut DartDiagnosticSink,
+) -> Result<Vec<u8>, DartCompileError> {
+    let src = std::fs::read_to_string(path)
+        .map_err(|e| DartCompileError::Io { path: path.to_path_buf(), message: e.to_string() })?;
+    compile_dart_str(&src, path, opts, sink)
+}
+
+/// Compiles an in-memory `.dart` source buffer associated with `path` into
+/// canonical `UIScreen` Protobuf bytes (`.pb`).
+pub fn compile_dart_str(
+    src: &str,
+    path: &Path,
+    opts: &DartCompileOptions,
+    sink: &mut DartDiagnosticSink,
+) -> Result<Vec<u8>, DartCompileError> {
+    let lowered = transpile_dart_str_to_tsx(src, path, opts, sink)?;
+
+    let mut jsx_sink = DiagnosticSink::new();
+    let effective_trust = if lowered.screen_untrusted { Trust::Untrusted } else { opts.trust };
+    let jsx_opts = CompileOptions {
+        profile: opts.profile.to_jsx_profile(),
+        scripting: opts.scripting,
+        trust: effective_trust,
+        resolve_dir: opts.resolve_dir.as_deref(),
+        initial_state: opts.initial_state.as_ref(),
+        component_libraries: &[],
+    };
+    let mut known_uris = lowered.known_mcp_app_uris;
+    known_uris.extend(opts.known_mcp_app_uris.iter().cloned());
+    let resolver = VirtualTsxResolver::with_known_mcp_app_uris(lowered.virtual_files, known_uris);
+    let file_label = path.to_string_lossy().into_owned();
+    let compile_res = aether_compiler::compile(
+        Source::Text { text: &lowered.tsx_source, path: &lowered.virtual_tsx_path },
+        &resolver,
+        &jsx_opts,
+        &mut jsx_sink,
+    );
+    forward_jsx_agent_diagnostics(&jsx_sink, &file_label, sink);
+    if opts.profile.should_abort(sink) {
+        return Err(DartCompileError::Diagnostics(sink.diagnostics().to_vec()));
+    }
+    compile_res.map_err(|e| {
+        DartCompileError::BackendError(describe_backend_errors(&jsx_sink, || e.describe(&jsx_sink)))
+    })
+}
+
+/// Formats only the errors from the JSX backend, each with its fix when there is one.
+/// Suggestions and warnings are left out so the real error is not buried.
+pub(crate) fn describe_backend_errors(
+    jsx_sink: &DiagnosticSink,
+    fallback: impl FnOnce() -> String,
+) -> String {
+    let lines: Vec<String> = jsx_sink
+        .diagnostics()
+        .iter()
+        .filter(|d| d.severity >= aether_compiler::DiagnosticSeverity::Error)
+        .map(|d| match &d.suggested_fix {
+            Some(fix) if !fix.trim().is_empty() => {
+                format!("{}: {} Fix: {}", d.code, d.message, fix)
+            }
+            _ => format!("{}: {}", d.code, d.message),
+        })
+        .collect();
+    if lines.is_empty() {
+        fallback()
+    } else {
+        lines.join("\n")
+    }
+}
+
+fn forward_jsx_agent_diagnostics(
+    jsx_sink: &DiagnosticSink,
+    file_label: &str,
+    sink: &mut DartDiagnosticSink,
+) {
+    for d in jsx_sink.diagnostics() {
+        let code_static: &'static str = match d.code.as_str() {
+            "AE1098" => "AE1098",
+            "AE1099" => "AE1099",
+            "AE1100" => "AE1100",
+            _ => continue,
+        };
+        let sev = match d.severity {
+            aether_compiler::DiagnosticSeverity::Fatal => Severity::Fatal,
+            aether_compiler::DiagnosticSeverity::Error => Severity::Error,
+            aether_compiler::DiagnosticSeverity::Warning => Severity::Warning,
+            aether_compiler::DiagnosticSeverity::Suggestion => Severity::Suggestion,
+        };
+        sink.report(
+            code_static,
+            sev,
+            file_label,
+            Span::new(d.span.line.max(1), d.span.column.max(1), 0, 1),
+            d.message.clone(),
+            d.suggested_fix.clone(),
+        );
+    }
+}
+
+/// Transpiles a `.dart` file on disk into canonical Aether JSX (`.tsx`) source
+/// for deterministic `aether_dart_migrate` (`dartc --emit-tsx`) workflows.
+pub fn transpile_dart_file_to_tsx(
+    path: &Path,
+    opts: &DartCompileOptions,
+    sink: &mut DartDiagnosticSink,
+) -> Result<String, DartCompileError> {
+    let src = std::fs::read_to_string(path)
+        .map_err(|e| DartCompileError::Io { path: path.to_path_buf(), message: e.to_string() })?;
+    Ok(transpile_dart_str_to_tsx(&src, path, opts, sink)?.tsx_source)
+}
+
+/// Parses, validates, and lowers a `.dart` source string into a [` lower::LoweredTsx `] bundle.
+pub fn transpile_dart_str_to_tsx(
+    src: &str,
+    path: &Path,
+    opts: &DartCompileOptions,
+    sink: &mut DartDiagnosticSink,
+) -> Result<lower::LoweredTsx, DartCompileError> {
+    let file_label = path.to_string_lossy().into_owned();
+    // Authoring must be real Flutter: check signatures on the source as written, then
+    // desugar idiomatic Flutter / pub.dev APIs into the forms the lowering understands.
+    let ws = DartWorkspace::from_entry(path, opts.resolve_dir.as_deref());
+    let workspace_classes: HashSet<String> =
+        ws.modules.values().flat_map(|m| m.classes.iter().map(|c| c.name.clone())).collect();
+    let mut signature_sink = DartDiagnosticSink::new();
+    signatures::check_flutter_signatures(src, &file_label, &workspace_classes, &mut signature_sink);
+    let desugared = idioms::desugar_idiomatic_flutter_file(
+        src,
+        &idioms::IdiomContext::for_entry(path, opts.resolve_dir.as_deref()),
+    );
+    let src = desugared.as_str();
+    // Widget-level idioms lower as the parser builds each widget (`idioms/widgets`); a shape
+    // an idiom cannot map is reported at the widget's span.
+    let idiom_diagnostics = idioms::widgets::IdiomDiagnostics::begin();
+    let _expr_scope = idioms::exprs::ExprScope::begin_file(&desugared);
+    let ast = parse_source_file(&desugared, &file_label, sink);
+    idiom_diagnostics.drain(&file_label, sink);
+    validate_dart_ast(&ast, src, opts.scripting, sink);
+    sink.extend(signature_sink);
+
+    if opts.profile.should_abort(sink) {
+        return Err(DartCompileError::Diagnostics(sink.diagnostics().to_vec()));
+    }
+
+    let lowered = lower_dart_to_tsx(&ast, src, path, opts.resolve_dir.as_deref(), &ws);
+    // Widgets parsed while lowering (helper bodies, builder closures).
+    idiom_diagnostics.drain(&file_label, sink);
+    if opts.profile.should_abort(sink) {
+        return Err(DartCompileError::Diagnostics(sink.diagnostics().to_vec()));
+    }
+    Ok(lowered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use layout_rust_proto::UIScreen;
+    use protobuf::Parse;
+
+    #[test]
+    fn compiles_idiomatic_stateful_flutter_counter_to_ui_screen_pb() {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_annotations.dart';
+
+@Screen(title: 'Flutter Counter')
+class CounterScreen extends StatefulWidget {
+  const CounterScreen({super.key});
+
+  @override
+  State<CounterScreen> createState() => _CounterScreenState();
+}
+
+class _CounterScreenState extends State<CounterScreen> {
+  int count = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          spacing: 12,
+          children: [
+            Text(
+              'Count is $count',
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                setState(() {
+                  count += 1;
+                });
+              },
+              child: const Text('Increment'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            dart_src,
+            Path::new("counter.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("counter.dart should compile cleanly");
+        assert!(sink.is_empty());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert_eq!(screen.title().to_str().unwrap(), "Flutter Counter");
+        assert!(screen.has_root());
+        let count_init = screen.initial_state().get("count").expect("count in initial_state");
+        assert_eq!(count_init.int_value(), 5);
+    }
+
+    #[test]
+    fn compiles_else_if_collection_element_and_ternary_painter_arg() {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+
+class Board extends StatefulWidget {
+  const Board({super.key});
+  @override
+  State<Board> createState() => _BoardState();
+}
+
+class _BoardState extends State<Board> {
+  bool _over = false;
+  int _cleared = 0;
+  bool _alt = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 300,
+      height: 300,
+      child: Stack(
+        children: [
+          CustomPaint(
+            size: const Size(200, 60),
+            painter: SparkPainter(
+              data: _alt ? [0.2, 0.5, 0.9] : [0.1, 0.4, 0.8],
+              color: const Color(0xFF38BDF8),
+            ),
+          ),
+          if (_over)
+            const Positioned(bottom: 10, left: 0, child: Text('Boom'))
+          else if (_cleared == 7)
+            const Positioned(bottom: 10, left: 0, child: Text('Cleared')),
+        ],
+      ),
+    );
+  }
+}
+
+class SparkPainter extends CustomPainter {
+  final List<double> data;
+  final Color color;
+  SparkPainter({required this.data, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final path = Path();
+    for (int i = 0; i < data.length; i++) {
+      final x = i * 10.0;
+      final y = size.height - data[i] * size.height;
+      if (i == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let res = compile_dart_str(
+            dart_src,
+            Path::new("board.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        );
+        assert!(res.is_ok(), "compile failed: {res:?}\n{}", sink.to_text());
+    }
+
+    #[test]
+    fn compiles_flutter_screen_with_ui_helpers_block_getters_media_query_and_collection_control_flow(
+    ) {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_annotations.dart';
+
+class _StatBadge extends StatelessWidget {
+  final String label;
+  final String status;
+  const _StatBadge({super.key, required this.label, this.status = 'OK'});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+      decoration: BoxDecoration(
+        color: Colors.teal.withOpacity(0.15),
+        shape: BoxShape.circle,
+      ),
+      child: Text('$label: $status'),
+    );
+  }
+}
+
+@Screen(title: 'Responsive Dashboard')
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({super.key});
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  List<Map<String, dynamic>> items = [
+    {'name': 'CPU', 'load': 42},
+    {'name': 'RAM', 'load': 78},
+  ];
+  bool showExtra = true;
+
+  String get summaryLabel {
+    final count = items.length;
+    return 'Monitoring $count nodes';
+  }
+
+  void addMetric(String name) {
+    if (name.isEmpty) {
+      return;
+    }
+    setState(() {
+      items.add({'name': name, 'load': 50});
+    });
+  }
+
+  Widget _buildCard(String title, String value, {Color? accent}) {
+    final c = accent ?? Colors.indigo;
+    return Container(
+      padding: EdgeInsets.zero,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [c, Colors.blue]),
+        border: const Border(
+          bottom: BorderSide(color: Colors.grey, width: 2),
+        ),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(height: 1.4, fontWeight: FontWeight.w600),
+          ),
+          const Spacer(),
+          Text(value),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isCompact = MediaQuery.of(context).size.width < 600;
+    return Scaffold(
+      body: Stack(
+        children: <Widget>[
+          Column(
+            children: <Widget>[
+              Text(summaryLabel),
+              isCompact
+                  ? _buildCard('Mode', 'Compact', accent: Colors.amber)
+                  : _buildCard('Mode', 'Expanded', accent: Colors.green),
+              const _StatBadge(label: 'Cluster'),
+              if (showExtra) ...[
+                const Text('Extra Line 1'),
+                const Text('Extra Line 2'),
+              ],
+              for (final Map<String, dynamic> item in items)
+                _buildCard(item['name'], '${item['load']}%'),
+              ...List.generate(2, (idx) => Text('Slot $idx')),
+              IconButton(
+                tooltip: 'Add Node',
+                icon: const Icon(Icons.add),
+                onPressed: () => addMetric('Disk'),
+              ),
+            ],
+          ),
+          const Positioned(
+            top: 8,
+            right: 12,
+            child: Text('Live'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            dart_src,
+            Path::new("dashboard.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("dashboard.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert_eq!(screen.title().to_str().unwrap(), "Responsive Dashboard");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_static_consts_if_else_build_locals_shadows_border_ternaries_and_descending_for() {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_flutter.dart';
+
+class EvalComponent extends StatefulWidget {
+  const EvalComponent({super.key});
+
+  @override
+  State<EvalComponent> createState() => _EvalComponentState();
+}
+
+class _EvalComponentState extends State<EvalComponent> {
+  static const List<Map<String, String>> _items = [
+    {'title': 'Video 1', 'views': '1M views'},
+    {'title': 'Video 2', 'views': '2M views'},
+  ];
+
+  int winner = 0;
+
+  void handleMove(int col) {
+    // Comment with parens (from bottom 5 up to 0)
+    int targetRow = -1;
+    int helperPrec(String op) {
+      if (op == '+') return 1;
+      return 0;
+    }
+    for (int r = 3; r >= 0; r--) {
+      if (r == col) {
+        targetRow = r + helperPrec('+');
+        break;
+      }
+    }
+    if (targetRow == -1) return;
+    setState(() {
+      winner = 1;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width >= 500;
+    String statusText;
+    Border? pillBorder;
+    if (winner == 1) {
+      statusText = 'Red Wins!';
+      pillBorder = Border.all(color: const Color(0xFFEF4444), width: 1.0);
+    } else {
+      statusText = 'Playing';
+      pillBorder = null;
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        border: pillBorder,
+      ),
+      child: Column(
+        children: [
+          Text(
+            statusText,
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFFFFFFF),
+              shadows: [
+                Shadow(
+                  offset: Offset(0, 1),
+                  blurRadius: 2,
+                  color: Color(0x99000000),
+                ),
+              ],
+            ),
+          ),
+          if (isWide) const Text('Wide Mode'),
+          for (int i = 1; i >= 0; i--)
+            Container(
+              decoration: BoxDecoration(
+                border: winner == 1
+                    ? Border.all(color: const Color(0xFFFFFFFF), width: 2.0)
+                    : null,
+              ),
+              child: Text(_items[i]['title']!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("should lower cleanly");
+        assert!(
+            lowered.tsx_source.contains("useWindowDimensions()"),
+            "expected useWindowDimensions() hook in TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("EvalComponent.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    /// Lowers `dart_src` to TSX and compiles it, failing on any diagnostic.
+    fn tsx_of_clean(dart_src: &str) -> String {
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            dart_src,
+            Path::new("ParityScreen.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .unwrap_or_else(|e| panic!("should lower cleanly: {e}"));
+        let mut sink = DartDiagnosticSink::new();
+        compile_dart_str(
+            dart_src,
+            Path::new("ParityScreen.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .unwrap_or_else(|e| panic!("should compile cleanly: {e}\n{}", lowered.tsx_source));
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        lowered.tsx_source
+    }
+
+    #[test]
+    fn tabs_bottom_sheet_error_boundary_and_media_lower_to_aether_components() {
+        let tsx = tsx_of_clean(
+            r#"
+import 'package:aether_flutter/media.dart';
+import 'package:flutter/material.dart';
+
+class ParityScreen extends StatefulWidget {
+  const ParityScreen({super.key});
+  @override
+  State<ParityScreen> createState() => _ParityScreenState();
+}
+
+class _ParityScreenState extends State<ParityScreen> {
+  final _player = VideoViewController();
+  late final Future<String> _load = Future.value('ok');
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          const TabBar(tabs: [Tab(text: 'Overview'), Tab(text: 'Specs')]),
+          SizedBox(
+            height: 200,
+            child: TabBarView(children: [const Text('Overview body'), const Text('Specs body')]),
+          ),
+          ElevatedButton(
+            onPressed: () => showModalBottomSheet(
+              context: context,
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Apply'),
+              ),
+            ),
+            child: const Text('Filters'),
+          ),
+          FutureBuilder<String>(
+            future: _load,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) return Text('Failed: ${snapshot.error}');
+              if (!snapshot.hasData) return const CircularProgressIndicator();
+              return Text(snapshot.data!);
+            },
+          ),
+          VideoView(
+            url: 'https://example.com/a.mp4',
+            controller: _player,
+            mediaMetadata: MediaMetadata(title: 'Ocean', artist: 'Aether'),
+            allowBackgroundPlayback: true,
+            pictureInPicture: PictureInPictureMode.auto,
+            allowRemotePlayback: true,
+          ),
+          ElevatedButton(
+            onPressed: () => _player.enterPictureInPicture(),
+            child: const Text('PiP'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#,
+        );
+        assert!(tsx.contains("<TabList"), "{tsx}");
+        assert_eq!(tsx.matches("<Tab ").count(), 2, "{tsx}");
+        assert_eq!(tsx.matches("<TabPanel ").count(), 2, "{tsx}");
+        assert!(tsx.contains("<BottomSheet open={bottomSheetOpen}"), "{tsx}");
+        assert!(tsx.contains("<ErrorBoundary fallback={"), "{tsx}");
+        assert!(tsx.contains("<Suspense fallback="), "{tsx}");
+        assert!(tsx.contains("useVideo('player')"), "{tsx}");
+        assert!(tsx.contains("_player.enterPip()"), "{tsx}");
+        assert!(
+            tsx.contains("pip=\"auto\"")
+                || tsx.contains("pip={'auto'}")
+                || tsx.contains("pip='auto'"),
+            "{tsx}"
+        );
+    }
+
+    #[test]
+    fn svg_pictures_gauges_and_table_views_lower_to_img_meter_and_table() {
+        let tsx = tsx_of_clean(
+            r#"
+import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:syncfusion_flutter_gauges/gauges.dart';
+import 'package:two_dimensional_scrollables/two_dimensional_scrollables.dart';
+
+class ParityScreen extends StatelessWidget {
+  const ParityScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SvgPicture.network('/logo.svg', width: 24, height: 24, semanticsLabel: 'Logo'),
+        const SfLinearGauge(
+          ranges: [
+            LinearGaugeRange(startValue: 0, endValue: 50, color: Colors.green),
+            LinearGaugeRange(startValue: 50, endValue: 80, color: Colors.amber),
+            LinearGaugeRange(startValue: 80, endValue: 100, color: Colors.red),
+          ],
+          barPointers: [LinearBarPointer(value: 68)],
+        ),
+        const Semantics(header: true, child: Text('Regions')),
+        TableView.list(
+          pinnedRowCount: 1,
+          columnBuilder: (index) => const TableSpan(extent: FractionalTableSpanExtent(0.5)),
+          rowBuilder: (index) => index == 2
+              ? const TableSpan(
+                  extent: FixedTableSpanExtent(40),
+                  foregroundDecoration: TableSpanDecoration(
+                    border: TableSpanBorder(leading: BorderSide(width: 2)),
+                  ),
+                )
+              : const TableSpan(extent: FixedTableSpanExtent(40)),
+          cells: const [
+            [TableViewCell(child: Text('Region')), TableViewCell(child: Text('Uptime'))],
+            [TableViewCell(child: Text('us')), TableViewCell(child: Text('99%'))],
+            [TableViewCell(columnMergeStart: 0, columnMergeSpan: 2, child: Text('All')), TableViewCell(columnMergeStart: 0, columnMergeSpan: 2, child: Text('All'))],
+          ],
+        ),
+      ],
+    );
+  }
+}
+"#,
+        );
+        assert!(tsx.contains("<img") && tsx.contains("/logo.svg"), "{tsx}");
+        assert!(
+            tsx.contains("<meter") && tsx.contains("low={50}") && tsx.contains("optimum={25}"),
+            "{tsx}"
+        );
+        assert!(tsx.contains("<caption>"), "{tsx}");
+        assert!(tsx.contains("<thead>") && tsx.contains("<tfoot>"), "{tsx}");
+        assert!(tsx.contains("colSpan={2}"), "{tsx}");
+    }
+
+    #[test]
+    fn repeating_controllers_lower_to_svg_animate_and_an_animated_canvas() {
+        let tsx = tsx_of_clean(
+            r#"
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+
+class _Pulse extends CustomPainter {
+  _Pulse({required this.radius}) : super(repaint: radius);
+  final Animation<double> radius;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawCircle(const Offset(50, 50), radius.value, Paint()..color = const Color(0xFF3B82F6));
+  }
+  @override
+  bool shouldRepaint(covariant _Pulse oldDelegate) => false;
+}
+
+class _Wave extends CustomPainter {
+  _Wave(this.animation) : super(repaint: animation);
+  final Animation<double> animation;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final phase = animation.value * 2 * math.pi;
+    final path = Path();
+    for (var x = 0.0; x <= size.width; x += 4) {
+      final y = size.height / 2 + math.sin(x * 0.05 + phase) * 20;
+      if (x == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+    }
+    canvas.drawPath(path, Paint()..color = const Color(0xFF10B981)..style = PaintingStyle.stroke..strokeWidth = 2);
+  }
+  @override
+  bool shouldRepaint(covariant _Wave oldDelegate) => false;
+}
+
+class ParityScreen extends StatefulWidget {
+  const ParityScreen({super.key});
+  @override
+  State<ParityScreen> createState() => _ParityScreenState();
+}
+
+class _ParityScreenState extends State<ParityScreen> with TickerProviderStateMixin {
+  late final AnimationController _pulse =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 500))..repeat(reverse: true);
+  late final AnimationController _wave =
+      AnimationController(vsync: this, duration: const Duration(seconds: 2))..repeat();
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    _wave.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        CustomPaint(size: const Size(100, 100), painter: _Pulse(radius: Tween<double>(begin: 4, end: 10).animate(_pulse))),
+        CustomPaint(size: const Size(300, 120), painter: _Wave(_wave)),
+      ],
+    );
+  }
+}
+"#,
+        );
+        assert!(
+            tsx.contains("<animate attributeName=\"r\" values=\"4;10;4\" dur=\"1s\" repeatCount=\"indefinite\" />"),
+            "{tsx}"
+        );
+        assert!(
+            tsx.contains("<canvas")
+                && tsx.contains("animate={true}")
+                && tsx.contains("targetFps={60}"),
+            "{tsx}"
+        );
+        assert!(tsx.contains("((frame.t * 1000 / 2000) % 1) * 2 * Math.PI"), "{tsx}");
+        assert!(tsx.contains("ctx.lineTo(x, y)") && tsx.contains("ctx.stroke()"), "{tsx}");
+        assert!(!tsx.contains("AnimationController"), "{tsx}");
+    }
+
+    #[test]
+    fn compiles_ui_local_vars_widget_lists_and_image_box_fit_cover() {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+
+class EvalComponent extends StatefulWidget {
+  const EvalComponent({super.key});
+
+  @override
+  State<EvalComponent> createState() => _EvalComponentState();
+}
+class _EvalComponentState extends State<EvalComponent> {
+  Widget _buildThumbnail() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.asset(
+            'thumbnail.png',
+            width: double.infinity,
+            height: 160,
+            fit: BoxFit.cover,
+          ),
+          const Positioned(
+            top: 8,
+            left: 8,
+            child: Text('4K HDR'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTitle() {
+    return const Text('Title');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isExpanded = MediaQuery.sizeOf(context).width >= 500;
+    final thumbnail = _buildThumbnail();
+    final detailsContent = [
+      _buildTitle(),
+      const SizedBox(height: 10),
+      const Text('Metadata'),
+    ];
+    return Container(
+      child: isExpanded
+          ? Row(
+              children: [
+                SizedBox(width: 276, height: 160, child: thumbnail),
+                Expanded(child: Column(children: detailsContent)),
+              ],
+            )
+          : Column(
+              children: [
+                thumbnail,
+                ...detailsContent,
+              ],
+            ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("should lower cleanly");
+        assert!(
+            lowered.tsx_source.contains("objectFit: 'cover'"),
+            "expected objectFit: 'cover' in lowered TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("EvalComponent.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_fold_with_string_keys_c_style_for_over_filtered_getter_round_to_double_and_list_filled(
+    ) {
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+
+class EvalComponent extends StatefulWidget {
+  const EvalComponent({super.key});
+
+  @override
+  State<EvalComponent> createState() => _EvalComponentState();
+}
+
+class _EvalComponentState extends State<EvalComponent> {
+  List<Map<String, dynamic>> _tracks = [
+    {'id': '1', 'title': 'Solar Drift', 'artist': 'Nova', 'duration': 210},
+    {'id': '2', 'title': 'Midnight Pulse', 'artist': 'Echo', 'duration': 185},
+  ];
+  String _searchQuery = '';
+  double _rate = 1.0;
+
+  List<Map<String, dynamic>> get _filteredTracks {
+    if (_searchQuery.trim().isEmpty) return _tracks;
+    final q = _searchQuery.trim().toLowerCase();
+    return _tracks
+        .where(
+          (t) =>
+              (t['title'] as String).toLowerCase().contains(q) ||
+              (t['artist'] as String).toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
+  void _setRate(double value) {
+    final clamped = value.clamp(0.25, 4.0);
+    final rounded = (clamped * 100).roundToDouble() / 100.0;
+    final grid = List.generate(2, (_) => List.filled(3, 0));
+    if (grid.isEmpty) return;
+    setState(() {
+      _rate = rounded;
+    });
+  }
+
+  Widget _buildTrackRow(Map<String, dynamic> track) {
+    return Row(
+      children: [
+        Text(track['title'] as String),
+        Text('${track['duration']}s'),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = _filteredTracks;
+    final totalDuration = filtered.fold<int>(
+      0,
+      (sum, t) => sum + (t['duration'] as int),
+    );
+    return Column(
+      children: [
+        Text('${filtered.length} tracks · ${totalDuration}s · $_rate'),
+        for (int i = 0; i < filtered.length; i++) ...[
+          _buildTrackRow(filtered[i]),
+        ],
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("should lower cleanly");
+        assert!(
+            lowered.tsx_source.contains(".reduce("),
+            "expected .fold to lower to .reduce in TSX:\n{}",
+            lowered.tsx_source
+        );
+        assert!(
+            lowered.tsx_source.contains("Math.round("),
+            "expected .roundToDouble() to lower to Math.round in TSX:\n{}",
+            lowered.tsx_source
+        );
+        assert!(
+            lowered.tsx_source.contains("filtered.map("),
+            "expected C-style for over filtered.length to lower to filtered.map in TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            dart_src,
+            Path::new("EvalComponent.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("EvalComponent.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_documentation_dart_screen_examples_to_ui_screen_pb() {
+        let doc_examples: &[(&str, &str)] = &[
+            (
+                "index_counter.dart",
+                r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_flutter.dart';
+
+@Screen(title: 'Counter')
+class Counter extends StatefulWidget {
+  const Counter({super.key});
+
+  @override
+  State<Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<Counter> {
+  int count = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      spacing: 8,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Text(
+          'Count: $count',
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+        ),
+        ElevatedButton(
+          onPressed: () => setState(() => count += 1),
+          child: const Text('Increment'),
+        ),
+      ],
+    );
+  }
+}
+"#,
+            ),
+            (
+                "quickstart_home.dart",
+                r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_flutter.dart';
+
+@Screen(title: 'Home')
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int likes = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(24),
+      color: const Color(0xFFF8FAFC),
+      child: Column(
+        spacing: 16,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          const Text(
+            'Hello Aether!',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          Text(
+            'Likes: $likes',
+            style: const TextStyle(fontSize: 16, color: Color(0xFF64748B)),
+          ),
+          ElevatedButton(
+            onPressed: () => setState(() => likes += 1),
+            child: const Text('Like Screen'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "ai_codegen_expense_claim.dart",
+                r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_flutter.dart';
+
+@Screen(title: 'Submit Expense Claim')
+class ExpenseClaimScreen extends StatefulWidget {
+  const ExpenseClaimScreen({super.key});
+
+  @override
+  State<ExpenseClaimScreen> createState() => _ExpenseClaimScreenState();
+}
+
+class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
+  String title = '';
+  String amount = '';
+  String category = 'Travel';
+  String date = '2026-05-01';
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Column(
+        spacing: 12,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Submit Expense Claim', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          TextField(
+            decoration: const InputDecoration(
+              labelText: 'Description',
+              hintText: 'Client dinner or flight',
+            ),
+            onChanged: (v) => setState(() => title = v),
+          ),
+          TextField(
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Amount (USD)'),
+            onChanged: (v) => setState(() => amount = v),
+          ),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'Travel', label: Text('Travel')),
+              ButtonSegment(value: 'Meals', label: Text('Meals')),
+              ButtonSegment(value: 'Lodging', label: Text('Lodging')),
+            ],
+            selected: {category},
+            onSelectionChanged: (selection) =>
+                setState(() => category = selection.first),
+          ),
+          InputDatePickerFormField(
+            initialDate: DateTime.parse(date),
+            firstDate: DateTime(2026),
+            lastDate: DateTime(2026, 12, 31),
+            onDateSubmitted: (picked) => setState(
+              () => date = picked.toIso8601String().substring(0, 10),
+            ),
+          ),
+          ElevatedButton(
+            onPressed: (title.isEmpty || amount.isEmpty)
+                ? null
+                : () => const MethodChannel('aether/host').invokeMethod('submit_expense', {
+                      'title': title,
+                      'amount': amount,
+                      'category': category,
+                      'date': date,
+                    }),
+            child: const Text('Submit Claim'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "i18n_legal.dart",
+                r#"
+@Screen(
+  id: 'legal',
+  title: 'Aviso legal',
+  lang: 'es',
+  dir: 'ltr',
+)
+class LegalScreen extends StatelessWidget {
+  const LegalScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+"#,
+            ),
+            (
+                "i18n_inbox.dart",
+                r#"
+class Inbox extends StatefulWidget {
+  const Inbox({super.key});
+
+  @override
+  State<Inbox> createState() => _InboxState();
+}
+
+class _InboxState extends State<Inbox> {
+  int unread = 3;
+  String userName = 'Ada';
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      spacing: 8,
+      children: [
+        Text(t('greeting', {'name': userName})),
+        Text(t('inbox.unread', {'count': unread})),
+        Text(t('beta.banner')),
+      ],
+    );
+  }
+}
+"#,
+            ),
+            (
+                "native_views_celebration.dart",
+                r#"
+import 'package:flutter/material.dart';
+
+class CelebrationBanner extends StatelessWidget {
+  const CelebrationBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Lottie.network(
+      '/assets/confetti.lottie',
+      repeat: true,
+      errorBuilder: (context, error, stackTrace) => Image.network(
+        '/assets/confetti_poster.png',
+        semanticLabel: 'Celebration confetti',
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "recipes_offline.dart",
+                r#"
+@Screen(
+  title: 'Offline Feed',
+  offline: 'eager',
+)
+class OfflineScreen extends StatelessWidget {
+  const OfflineScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Screen content is cached for offline access
+    return const SizedBox();
+  }
+}
+"#,
+            ),
+            (
+                "recipes_tab_badge.dart",
+                r#"
+class TabBadge extends StatelessWidget {
+  final String id;
+  final String label;
+  final String activeTab;
+
+  const TabBadge({
+    super.key,
+    required this.id,
+    required this.label,
+    required this.activeTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        fontWeight: activeTab == id ? FontWeight.bold : FontWeight.normal,
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "auth_account_banner.dart",
+                r#"
+import 'package:aether_flutter/aether_annotations.dart';
+import 'package:flutter/material.dart';
+
+@Screen(title: 'Account')
+class AccountBanner extends StatefulWidget {
+  const AccountBanner({super.key});
+
+  @override
+  State<AccountBanner> createState() => _AccountBannerState();
+}
+
+class _AccountBannerState extends State<AccountBanner> {
+  String authError = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final auth = useAuth();
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        spacing: 12,
+        children: [
+          if (auth.status == 'signed_in')
+            Row(
+              spacing: 12,
+              children: [
+                Text(auth.account.displayName),
+                Text(auth.account.email),
+                ElevatedButton(
+                  onPressed: () => auth.signOut(),
+                  child: const Text('Sign out'),
+                ),
+              ],
+            )
+          else
+            ElevatedButton(
+              onPressed: () => auth.signIn({'hint': 'user@example.com'}),
+              child: const Text('Sign in'),
+            ),
+          if (authError.isNotEmpty)
+            Text(authError, style: const TextStyle(color: Color(0xFFD93025))),
+        ],
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "notifications_settings.dart",
+                r#"
+import 'package:aether_flutter/aether_annotations.dart';
+import 'package:flutter/material.dart';
+
+@Screen(title: 'Notification Settings')
+class NotificationSettingsScreen extends StatefulWidget {
+  const NotificationSettingsScreen({super.key});
+
+  @override
+  State<NotificationSettingsScreen> createState() =>
+      _NotificationSettingsScreenState();
+}
+
+class _NotificationSettingsScreenState
+    extends State<NotificationSettingsScreen> {
+  String statusMessage = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final notifications = useNotifications();
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        spacing: 12,
+        children: [
+          Text('Permission: ${notifications.permission}'),
+          if (notifications.permission == 'default')
+            ElevatedButton(
+              onPressed: () => notifications.requestPermission(),
+              child: const Text('Enable notifications'),
+            ),
+          if (notifications.registered)
+            ElevatedButton(
+              onPressed: () => notifications.unregister(),
+              child: const Text('Mute this device'),
+            ),
+          if (statusMessage.isNotEmpty) Text(statusMessage),
+        ],
+      ),
+    );
+  }
+}
+"#,
+            ),
+            (
+                "components_custom.dart",
+                r#"
+class ActionButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+
+  const ActionButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ElevatedButton(
+      onPressed: onPressed,
+      child: Text(label),
+    );
+  }
+}
+
+class StatusPanel extends StatelessWidget {
+  final String status;
+  final String error;
+  final Widget child;
+
+  const StatusPanel({
+    super.key,
+    required this.status,
+    required this.error,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (status == 'loading') {
+      return const Text('Loading...');
+    }
+    if (status == 'error') {
+      return Text(error, style: const TextStyle(color: Color(0xFFEF4444)));
+    }
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: child,
+    );
+  }
+}
+"#,
+            ),
+            (
+                "state_post_card.dart",
+                r#"
+class PostCard extends StatefulWidget {
+  final String postId;
+  const PostCard({super.key, required this.postId});
+
+  @override
+  State<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends State<PostCard> {
+  @EntityResource(entityType: 'post', key: 'postId')
+  Map<String, dynamic> post = {};
+
+  Future<void> handleLike() async {
+    final previous = post;
+    setState(() {
+      post = {...post, 'likes': (post['likes'] ?? 0) + 1};
+    });
+    try {
+      await http.post(Uri.parse('/api/posts/like'), body: {'id': widget.postId});
+    } catch (_) {
+      setState(() => post = previous);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        spacing: 8,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${post['title'] ?? ''}',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          ElevatedButton(
+            onPressed: handleLike,
+            child: Text('❤️ ${post['likes'] ?? 0}'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#,
+            ),
+        ];
+
+        for (name, src) in doc_examples {
+            let mut sink = DartDiagnosticSink::new();
+            let bytes =
+                compile_dart_str(src, Path::new(name), &DartCompileOptions::default(), &mut sink)
+                    .unwrap_or_else(|e| panic!("doc example {name} failed to compile: {e}"));
+            assert!(
+                sink.is_empty(),
+                "doc example {name} emitted unexpected diagnostics: {:?}",
+                sink.diagnostics()
+            );
+            let screen = UIScreen::parse(&bytes)
+                .unwrap_or_else(|e| panic!("doc example {name} produced invalid protobuf: {e}"));
+            assert!(screen.has_root(), "doc example {name} produced empty UIScreen root");
+        }
+    }
+
+    #[test]
+    fn compiles_text_theme_roles_copy_with_and_named_style_constants() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+const kCardPadding = EdgeInsets.all(16);
+const kCardRadius = BorderRadius.circular(12);
+const kCardTitleStyle = TextStyle(fontSize: 16, fontWeight: FontWeight.w600);
+const kSubtleBoxDecoration = BoxDecoration(
+  color: Color(0xFFF8FAFC),
+  borderRadius: kCardRadius,
+);
+
+class AppStyles {
+  static const badgeStyle = TextStyle(fontSize: 12, fontWeight: FontWeight.w700);
+}
+
+class StyledDemoScreen extends StatelessWidget {
+  const StyledDemoScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final activeBox = kSubtleBoxDecoration.copyWith(color: const Color(0xFFEEF2FF));
+    return Container(
+      padding: kCardPadding,
+      decoration: activeBox,
+      child: Column(
+        spacing: 8,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Headline', style: theme.textTheme.headlineLarge),
+          Text(
+            'Accented Title',
+            style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.primary),
+          ),
+          Text('Card Heading', style: kCardTitleStyle),
+          Text(
+            'Badge',
+            style: AppStyles.badgeStyle.copyWith(color: const Color(0xFF4F46E5)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("styled_demo.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("should lower cleanly");
+        assert!(
+            !lowered.tsx_source.contains("const kCardTitleStyle"),
+            "style-only constants should be inlined rather than emitted as raw JS globals:\n{}",
+            lowered.tsx_source
+        );
+        assert!(
+            lowered.tsx_source.contains("fontSize: '30px'")
+                && lowered.tsx_source.contains("color: 'var(--color-primary)'")
+                && lowered.tsx_source.contains("backgroundColor: '#eef2ff'"),
+            "expected lowered TextTheme, copyWith, and BoxDecoration styles in TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            src,
+            Path::new("styled_demo.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("styled_demo.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_flutter_mcp_app_producer_embed_guest_bridge_and_agent_tools() {
+        let src = r#"
+import 'package:flutter/material.dart';
+import 'package:aether_ux/aether_annotations.dart';
+
+@Screen(title: 'Weather MCP App')
+@McpApp(
+  uri: 'ui://weather/forecast',
+  prefersBorder: true,
+  domain: 'weather.example.com',
+  visibility: ['model', 'app'],
+  permissions: ['geolocation', 'clipboardWrite'],
+  csp: McpAppCsp(
+    connectDomains: ['https://api.weather.example.com'],
+    resourceDomains: ['https://cdn.weather.example.com'],
+  ),
+  entrypoints: [
+    McpAppEntrypoint(
+      type: 'aux_pane',
+      title: 'Weather Forecast',
+      icon: 'cloud',
+      defaultArguments: {'city': 'Tokyo'},
+    ),
+  ],
+)
+class WeatherMcpScreen extends StatefulWidget {
+  const WeatherMcpScreen({super.key});
+  @override
+  State<WeatherMcpScreen> createState() => _WeatherMcpScreenState();
+}
+
+class _WeatherMcpScreenState extends State<WeatherMcpScreen> {
+  String city = 'Seattle';
+  String units = 'metric';
+  int count = 0;
+
+  @AgentTool(
+    name: 'reset_forecast',
+    description: 'Reset forecast city and unit settings to defaults.',
+    readOnly: false,
+    consequential: false,
+    scope: ToolScope.foreground,
+    parameters: {
+      'defaultCity': ToolParam(
+        type: 'string',
+        description: 'Fallback city name',
+        required: true,
+        bind: 'city',
+      ),
+    },
+  )
+  Map<String, dynamic> resetForecast(Map<String, dynamic> args) {
+    setState(() {
+      units = 'metric';
+    });
+    return {'resetTo': args['defaultCity']};
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final guest = useMcpApp();
+
+    useTool(
+      'set_forecast_city',
+      description: 'Update the active forecast city and temperature units.',
+      title: 'Set Forecast City',
+      readOnly: false,
+      consequential: true,
+      untrustedContent: false,
+      exposedTo: ['model', 'app'],
+      scope: ToolScope.foreground,
+      available: city.isNotEmpty,
+      parameters: {
+        'city': ToolParam(
+          type: 'string',
+          description: 'Target city name',
+          required: true,
+          bind: 'city',
+        ),
+        'units': ToolParam(
+          type: 'string',
+          description: 'Temperature unit system',
+          enumValues: ['metric', 'imperial'],
+          bind: 'units',
+        ),
+      },
+      execute: (args) {
+        setState(() {
+          count = count + 1;
+        });
+        return {'updatedCity': args['city'], 'calls': count};
+      },
+    );
+
+    useTool(
+      'submit_booking',
+      description: 'Submit the travel booking form.',
+      form: 'booking-form',
+      autoSubmit: true,
+    );
+
+    return Column(
+      children: [
+        Text('Guest city: ${guest.input['city']} / ${mcp.result['summary']}'),
+        Form(
+          key: const ValueKey('booking-form'),
+          child: Column(
+            children: [
+              TextFormField(
+                key: const ValueKey('destination'),
+                decoration: const InputDecoration(labelText: 'Destination city'),
+                initialValue: city,
+                validator: (val) => (val == null || val.isEmpty) ? 'Required' : null,
+                onChanged: (val) => setState(() => city = val),
+              ),
+              SwitchListTile(
+                key: const ValueKey('metric_units'),
+                title: const Text('Use Celsius'),
+                value: units == 'metric',
+                onChanged: (val) => setState(() => units = val ? 'metric' : 'imperial'),
+              ),
+              ElevatedButton(
+                onPressed: () => Aether.mcpApp.sendMessage('Submitted $city'),
+                child: const Text('Book'),
+              ),
+            ],
+          ),
+        ),
+        McpApp(
+          id: 'radar-embed',
+          uri: 'ui://weather/radar',
+          server: 'weather-mcp',
+          format: McpAppFormat.auto,
+          displayMode: McpAppDisplayMode.inline,
+          input: {'city': city, 'units': units},
+          onToolCall: (ev) {
+            setState(() => city = ev['name']);
+            return {'handled': true, 'tool': ev['name']};
+          },
+          onMessage: (ev) => Aether.mcpApp.updateModelContext({'lastMsg': ev['text']}),
+          onOpenLink: (ev) => Aether.mcpApp.openLink(ev['url']),
+        ),
+        ElevatedButton(
+          onPressed: () {
+            Aether.mcpApp.callServerTool('refresh_weather', {'city': city});
+            Aether.mcpApp.requestDisplayMode(McpAppDisplayMode.fullscreen);
+            Aether.mcpApp.downloadFile({'filename': 'forecast.json'});
+            Aether.mcpApp.requestTeardown();
+          },
+          child: const Text('Refresh'),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let mut known_uris = std::collections::HashSet::new();
+        known_uris.insert("ui://weather/radar".to_string());
+        let options = DartCompileOptions {
+            profile: DartCompilerProfile::Strict,
+            known_mcp_app_uris: known_uris,
+            ..DartCompileOptions::default()
+        };
+        let mut sink = DartDiagnosticSink::new();
+        let bytes =
+            compile_dart_str(src, Path::new("weather_mcp_screen.dart"), &options, &mut sink)
+                .expect("Flutter MCP App + WebMCP screen should compile cleanly in Strict mode");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_mcp_app_meta(), "expected mcp_app_meta on UIScreen");
+        let meta = screen.mcp_app_meta();
+        assert_eq!(meta.resource_uri().to_str().unwrap(), "ui://weather/forecast");
+        assert!(meta.prefers_border());
+        assert_eq!(meta.domain().to_str().unwrap(), "weather.example.com");
+        assert_eq!(meta.entrypoints().len(), 1);
+        assert_eq!(screen.mcp_app_embeds().len(), 1, "expected 1 mcp_app_embed on UIScreen");
+        assert_eq!(screen.agent_tools().len(), 3, "expected 3 agent_tools on UIScreen");
+        let tool0 = screen.agent_tools().get(0).unwrap();
+        assert_eq!(tool0.name().to_str().unwrap(), "reset_forecast");
+        assert!(tool0.has_result_expr());
+        let tool1 = screen.agent_tools().get(1).unwrap();
+        assert_eq!(tool1.name().to_str().unwrap(), "set_forecast_city");
+        assert!(tool1.consequential_hint());
+        assert!(tool1.has_result_expr());
+        let tool2 = screen.agent_tools().get(2).unwrap();
+        assert_eq!(tool2.name().to_str().unwrap(), "submit_booking");
+        assert_eq!(tool2.source_form_node_id().to_str().unwrap(), "booking-form");
+        assert!(tool2.auto_submit());
+        assert_eq!(tool2.parameters().len(), 2, "expected 2 harvested form parameters");
+    }
+
+    #[test]
+    fn compiles_listview_builder_gridview_layout_builder_tilde_slash_and_data_classes() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class QueueItem {
+  final String label;
+  final String status;
+  final Color statusColor;
+  const QueueItem(this.label, this.status, this.statusColor);
+}
+
+class EvalComponent extends StatefulWidget {
+  const EvalComponent({super.key});
+  @override
+  State<EvalComponent> createState() => _EvalComponentState();
+}
+
+class _EvalComponentState extends State<EvalComponent> {
+  int elapsedSeconds = 125;
+  List<int> cells = List.filled(4, 0);
+  final List<QueueItem> queue = const [
+    QueueItem('Build pipeline', 'Running', Colors.emerald),
+    QueueItem('Deploy staging', 'Queued', Colors.slate),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final minutes = elapsedSeconds ~/ 60;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Minutes: $minutes'),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final halfWidth = constraints.maxWidth / 2;
+          return Column(
+            children: [
+              FractionallySizedBox(
+                widthFactor: 0.8,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  width: halfWidth,
+                  color: Colors.grey[800]!,
+                  child: Text('Queue (${queue.length})'),
+                ),
+              ),
+              ListView.builder(
+                shrinkWrap: true,
+                itemCount: queue.length,
+                itemBuilder: (context, index) {
+                  final item = queue[index];
+                  return Text('${item.label}: ${item.status}');
+                },
+              ),
+              GridView.count(
+                shrinkWrap: true,
+                crossAxisCount: 2,
+                children: [
+                  ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                        // Reset all cells
+                        cells.fillRange(0, 4, 0);
+                      });
+                    },
+                    child: const Text('Reset'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            src,
+            Path::new("eval_component.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("eval_component.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_eval_idioms_wrapper_fold_raw_strings_local_helpers_and_expand() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class SequencerApp extends StatefulWidget {
+  const SequencerApp({super.key});
+  @override
+  State<SequencerApp> createState() => _SequencerAppState();
+}
+
+class _SequencerAppState extends State<SequencerApp> {
+  bool isPlaying = true;
+  int step = 3;
+  List<List<int>> matrix = [
+    [1, 0],
+    [0, 1],
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    String formatHex(int n) => n.toRadixString(16).padLeft(2, '0');
+    Widget buildBadge(String label) {
+      return Container(
+        padding: const EdgeInsets.all(6),
+        child: Text(label),
+      );
+    }
+
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        floatingActionButton: FloatingActionButton.small(
+          onPressed: () {
+            setState(() {
+              matrix[0][1] = matrix[0][1] == 0 ? 1 : 0;
+            });
+          },
+          child: const Text('+'),
+        ),
+        body: Column(
+          children: [
+            Text(r'C:\audio\patch_01'),
+            Text(formatHex(step * 16)),
+            buildBadge('LIVE'),
+            MouseRegion(
+              child: AnimatedFractionallySizedBox(
+                duration: const Duration(milliseconds: 200),
+                widthFactor: 0.75,
+                child: SizedBox(
+                  width: 240,
+                  height: 120,
+                  child: Center(
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        // Dynamic RGBO color with inline comment
+                        color: Color.fromRGBO(step * 20, 120, 200, 1.0), // active tint
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Flex(
+              direction: Axis.horizontal,
+              children: matrix
+                  .expand((row) => row)
+                  .map((cell) => Text('$cell'))
+                  .toList(),
+            ),
+            ElevatedButton(
+              onPressed: isPlaying
+                  ? () async {
+                      await Future.delayed(const Duration(milliseconds: 100));
+                      setState(() {
+                        if (step < 15) step = step + 1;
+                      });
+                    }
+                  : null,
+              child: const Text('Next'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("sequencer_app.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("sequencer_app.dart should transpile cleanly");
+        assert!(
+            lowered.tsx_source.contains("Array.isArray(__e) ? [...__e]"),
+            "expected 2D array Copy-on-Write guard in lowered TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            src,
+            Path::new("sequencer_app.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("sequencer_app.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_layout_builder_viewport_ternary_styles_and_chained_paren_receivers() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class ResponsiveEvalScreen extends StatefulWidget {
+  const ResponsiveEvalScreen({super.key});
+
+  @override
+  State<ResponsiveEvalScreen> createState() => _ResponsiveEvalScreenState();
+}
+
+class _ResponsiveEvalScreenState extends State<ResponsiveEvalScreen> {
+  int selectedIdx = 0;
+  List<int> grid = [10, 20, 30, 40];
+
+  @override
+  Widget build(BuildContext context) {
+    final delta = (grid[selectedIdx ~/ 2] - 5).abs().clamp(0, 100);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 600;
+        return Container(
+          padding: const EdgeInsets.all(16),
+          decoration: isWide
+              ? BoxDecoration(
+                  color: const Color(0FF0F172A),
+                  borderRadius: BorderRadius.circular(12),
+                )
+              : BoxDecoration(
+                  color: const Color(0xFF1E293B),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+          child: Column(
+            children: [
+              Text(
+                'Delta: $delta',
+                style: isWide
+                    ? const TextStyle(fontSize: 18, color: Color(0xFFFFFFFF))
+                    : const TextStyle(fontSize: 14, color: Color(0xFF94A3B8)),
+              ),
+              SizedBox(
+                width: 200,
+                height: 12,
+                child: FractionallySizedBox(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: 0.65,
+                  child: Container(color: const Color(0xFF38BDF8)),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("responsive_eval.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("responsive_eval.dart should transpile cleanly");
+        assert!(
+            lowered.tsx_source.contains("height: '100%'"),
+            "expected FractionallySizedBox cross-axis height: '100%':\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            src,
+            Path::new("responsive_eval.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("responsive_eval.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn expansion_tile_fills_width_in_start_aligned_column() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class DisclosureScreen extends StatelessWidget {
+  const DisclosureScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: const [
+        ExpansionTile(
+          title: Text('Advanced'),
+          children: [Text('Hidden body')],
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("disclosure.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("disclosure.dart should transpile cleanly");
+        let details = lowered
+            .tsx_source
+            .lines()
+            .find(|l| l.trim_start().starts_with("<details"))
+            .unwrap_or_else(|| panic!("expected a <details> element:\n{}", lowered.tsx_source));
+        assert!(
+            details.contains("width: '100%'"),
+            "expected ExpansionTile to fill its parent's width like a ListTile:\n{}",
+            lowered.tsx_source
+        );
+    }
+
+    #[test]
+    fn folded_horizontal_margin_stretches_without_100pct_width_overflow() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class MarginRowScreen extends StatelessWidget {
+  const MarginRowScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: const [
+              Text('Left'),
+              Text('Right'),
+            ],
+          ),
+        ),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(left: 16, right: 16),
+          padding: const EdgeInsets.all(12),
+          child: const Text('Full width card with margin'),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("margin_row.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("margin_row.dart should transpile cleanly");
+        assert!(
+            lowered.tsx_source.contains(
+                "<HStack style={{margin: '12px 20px', justifyContent: 'space-between', alignSelf: 'stretch'}}>"
+            ),
+            "expected HStack with horizontal margin to use alignSelf: 'stretch' without width: '100%':\n{}",
+            lowered.tsx_source
+        );
+        assert!(
+            lowered.tsx_source.contains(
+                "style={{padding: 12, marginLeft: 16, marginRight: 16, alignSelf: 'stretch'}}"
+            ),
+            "expected width: double.infinity with horizontal margin to use alignSelf: 'stretch' without width: '100%':\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            src,
+            Path::new("margin_row.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("margin_row.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn padding_widget_with_ternary_edge_insets_and_ternary_child_compiles_cleanly() {
+        let src = r#"
+import 'package:flutter/material.dart';
+
+class ResponsivePaddingScreen extends StatelessWidget {
+  const ResponsivePaddingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final isWide = MediaQuery.of(context).size.width >= 600;
+    return Padding(
+      padding: isWide
+          ? const EdgeInsets.symmetric(horizontal: 20, vertical: 20)
+          : const EdgeInsets.fromLTRB(20, 20, 20, 36),
+      child: isWide
+          ? Row(children: const [Text('Wide')])
+          : Column(children: const [Text('Compact')]),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let bytes = compile_dart_str(
+            src,
+            Path::new("responsive_padding.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("responsive_padding.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+
+    #[test]
+    fn compiles_i18n_logical_edges_device_integrations_and_entity_rollback_lowerings() {
+        let src = r#"
+import 'package:flutter/material.dart';
+import 'package:aether_flutter/aether_annotations.dart';
+
+class PhaseOneCompletenessScreen extends StatefulWidget {
+  const PhaseOneCompletenessScreen({super.key});
+
+  @override
+  State<PhaseOneCompletenessScreen> createState() => _PhaseOneCompletenessScreenState();
+}
+
+class _PhaseOneCompletenessScreenState extends State<PhaseOneCompletenessScreen> {
+  @SessionState('selectedId')
+  String selectedId = 'item_1';
+
+  @Entity('product', key: selectedId.isNotEmpty ? selectedId : 'item_1', updater: 'updateProduct')
+  Map<String, dynamic> product = {};
+
+  final FocusNode inputFocus = FocusNode();
+  final sectionTwoKey = GlobalKey();
+  String status = 'idle';
+  double dragX = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        key: const ValueKey('rtl_preview_box'),
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 8, top: 10, bottom: 10),
+        decoration: BoxDecoration(
+          border: const BorderDirectional(
+            start: BorderSide(width: 4, color: Color(0xFF4F46E5)),
+          ),
+          borderRadius: const BorderRadiusDirectional.only(
+            topEnd: Radius.circular(8),
+            bottomEnd: Radius.circular(8),
+          ),
+        ),
+        child: Column(
+          children: [
+            Text(
+              '${Localizations.localeOf(context).languageCode} · ${Directionality.of(context).name} · ${PlatformDispatcher.instance.locale.toLanguageTag()} · ${theme.platform.name}',
+              textDirection: Bidi.detectRtlDirectionality(status)
+                  ? TextDirection.rtl
+                  : TextDirection.ltr,
+              locale: const Locale('ja', 'JP'),
+            ),
+            Text(
+              NumberFormat.simpleCurrency(name: 'USD').format(1234.5),
+            ),
+            const Icon(Icons.arrow_forward, matchTextDirection: true),
+            StyledText(
+              text: l10n.i18nRichMsg,
+              tags: {
+                'b': StyledTextTag(style: const TextStyle(fontWeight: FontWeight.bold)),
+                'link': StyledTextActionTag(
+                  (_, __) => Navigator.of(context).pushNamed('/docs/i18n'),
+                ),
+              },
+            ),
+            TextFormField(
+              key: const ValueKey('field_email'),
+              focusNode: inputFocus,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
+              ),
+            ),
+            TextButton(
+              onPressed: () => Scrollable.ensureVisible(sectionTwoKey.currentContext!),
+              child: const Text('Jump to section 2'),
+            ),
+            Container(key: sectionTwoKey, child: const Text('Section 2')),
+            GestureDetector(
+              onHorizontalDragUpdate: (details) => setState(() => dragX = details.localPosition.dx),
+              child: Transform.translate(
+                offset: Offset(dragX, 0),
+                child: const Text('Thumb'),
+              ),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(visualDensity: VisualDensity.compact),
+              onPressed: () {
+                HapticFeedback.vibrate();
+                HapticFeedback.heavyImpact();
+                Clipboard.setData(const ClipboardData(text: 'copied'));
+                inputFocus.requestFocus();
+                Future.delayed(const Duration(milliseconds: 500), () {
+                  setState(() => status = 'done');
+                });
+                http.post(Uri.parse('/resources/mutation_ack.json'));
+              },
+              child: const Text('Trigger'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let lowered = transpile_dart_str_to_tsx(
+            src,
+            Path::new("phase_one_completeness.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("phase_one_completeness.dart should transpile cleanly");
+        assert!(
+            lowered.tsx_source.contains("paddingInlineStart: 16")
+                && lowered.tsx_source.contains("borderInlineStart:")
+                && lowered.tsx_source.contains("borderStartEndRadius: 8")
+                && lowered.tsx_source.contains("rtl:-scale-x-100")
+                && lowered.tsx_source.contains("dir=\"auto\"")
+                && lowered.tsx_source.contains("lang=\"ja-JP\"")
+                && lowered.tsx_source.contains("setTimeout(")
+                && lowered.tsx_source.contains("navigator.clipboard.writeText(")
+                && lowered.tsx_source.contains("href=\"#section-two\""),
+            "expected Phase 1 lowerings in TSX:\n{}",
+            lowered.tsx_source
+        );
+        let bytes = compile_dart_str(
+            src,
+            Path::new("phase_one_completeness.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("phase_one_completeness.dart should compile cleanly");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen protobuf");
+        assert!(screen.has_root());
+    }
+}

@@ -1,0 +1,5 @@
+capture initial.png
+tap 210 75 Nonstop|Direct|Under
+tap 300 128 Fastest|Duration|Sort
+tap 210 200 Select|Book|Flight|SFO|LAX|JFK|NRT|$
+capture step_1.png

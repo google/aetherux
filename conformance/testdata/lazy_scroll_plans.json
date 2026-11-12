@@ -1,0 +1,147 @@
+{
+  "00_overview_hub": [
+    {
+      "scroll_view": "n_sR0AQF",
+      "lazy": true,
+      "items": 19,
+      "placeholders": 0,
+      "wrapper": "n_6GHQV8",
+      "spliced_repeaters": []
+    }
+  ],
+  "01_layout_fundamentals": [
+    {
+      "scroll_view": "n_tqlBd8",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "02_interactive_states": [
+    {
+      "scroll_view": "n_rJjQFh",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "03_design_tokens_theming": [
+    {
+      "scroll_view": "n_sR3WW9",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "04_navigation_routing": [
+    {
+      "scroll_view": "n_z6XH7F",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    },
+    {
+      "scroll_view": "n_vCcbUP",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "05_scroll_repeating_feeds": [
+    {
+      "scroll_view": "n_0d6Mb6",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "06_gestures_animations": [
+    {
+      "scroll_view": "n_v990Fo",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "07_vector_canvas": [
+    {
+      "scroll_view": "n_8rU76p",
+      "lazy": true,
+      "items": 8,
+      "placeholders": 0,
+      "wrapper": "n_3WZTjO",
+      "spliced_repeaters": []
+    }
+  ],
+  "08_rich_third_party_views": [
+    {
+      "scroll_view": "n_EZCOCi",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "09_todomvc": [
+    {
+      "scroll_view": "n_RiNFZ1",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "10_device_integrations": [
+    {
+      "scroll_view": "n_EVAAAd",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "11_inpage_navigation": [
+    {
+      "scroll_view": "n_pLzHOb",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "12_streaming_ssr": [
+    {
+      "scroll_view": "n_KjSoaq",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "13_component_gallery": [
+    {
+      "scroll_view": "n_kQn4xm",
+      "lazy": true,
+      "items": 11,
+      "placeholders": 0,
+      "wrapper": "n_plhijX",
+      "spliced_repeaters": []
+    }
+  ],
+  "14_offline": [
+    {
+      "scroll_view": "n_PtlOFi",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "15_async_resources": [
+    {
+      "scroll_view": "n_NicFEK",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "16_entities": [
+    {
+      "scroll_view": "n_amhWrE",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "17_i18n": [
+    {
+      "scroll_view": "n_nOWyuw",
+      "lazy": false,
+      "reason": "BelowMinItems"
+    }
+  ],
+  "TutorialHeader": [],
+  "lazy_feed_item": [],
+  "rtl_layout_parity": [],
+  "search_dashboard": [],
+  "style_effects_parity": []
+}

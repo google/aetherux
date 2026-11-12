@@ -1,0 +1,2166 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/error"
+root {
+  id: "n_Bua0Qk"
+  type: NODE_TYPE_SCREEN
+  children {
+    id: "error_screen_root"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_jOLuHo"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_wZfN3J"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_aOX38c"
+          children {
+            id: "n_fjRgUN"
+            type: NODE_TYPE_TEXT
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "props.statusCode"
+                                }
+                              }
+                              args {
+                                call_expr {
+                                  function: "_?_:_"
+                                  args {
+                                    call_expr {
+                                      function: "_&&_"
+                                      args {
+                                        call_expr {
+                                          function: "_==_"
+                                          args {
+                                            ident_expr {
+                                              name: "sys.platform"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              int64_value: 3
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        call_expr {
+                                          target {
+                                            ident_expr {
+                                              name: "sys.route"
+                                            }
+                                          }
+                                          function: "contains"
+                                          args {
+                                            const_expr {
+                                              string_value: "404"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      int64_value: 404
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      int64_value: 404
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 404
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "props.statusCode"
+                                }
+                              }
+                              args {
+                                call_expr {
+                                  function: "_?_:_"
+                                  args {
+                                    call_expr {
+                                      function: "_&&_"
+                                      args {
+                                        call_expr {
+                                          function: "_==_"
+                                          args {
+                                            ident_expr {
+                                              name: "sys.platform"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              int64_value: 3
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        call_expr {
+                                          target {
+                                            ident_expr {
+                                              name: "sys.route"
+                                            }
+                                          }
+                                          function: "contains"
+                                          args {
+                                            const_expr {
+                                              string_value: "404"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      int64_value: 404
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      int64_value: 404
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "404"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "🧭"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "⚠️"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+          }
+          layout_style {
+            width {
+              dp: 68.0
+            }
+            height {
+              dp: 68.0
+            }
+            radius {
+              top_left {
+                percentage: 0.5
+              }
+              top_right {
+                percentage: 0.5
+              }
+              bottom_left {
+                percentage: 0.5
+              }
+              bottom_right {
+                percentage: 0.5
+              }
+            }
+            text_style {
+              font_size {
+                dp: 32.0
+              }
+            }
+            align_items: CSS_ALIGN_CENTER
+            justify_items: CSS_ALIGN_CENTER
+          }
+          style_overrides {
+            field: STYLE_FIELD_BACKGROUND
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "props.statusCode"
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_?_:_"
+                                args {
+                                  call_expr {
+                                    function: "_&&_"
+                                    args {
+                                      call_expr {
+                                        function: "_==_"
+                                        args {
+                                          ident_expr {
+                                            name: "sys.platform"
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            int64_value: 3
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        target {
+                                          ident_expr {
+                                            name: "sys.route"
+                                          }
+                                        }
+                                        function: "contains"
+                                        args {
+                                          const_expr {
+                                            string_value: "404"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 404
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "props.statusCode"
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_?_:_"
+                                args {
+                                  call_expr {
+                                    function: "_&&_"
+                                    args {
+                                      call_expr {
+                                        function: "_==_"
+                                        args {
+                                          ident_expr {
+                                            name: "sys.platform"
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            int64_value: 3
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        target {
+                                          ident_expr {
+                                            name: "sys.route"
+                                          }
+                                        }
+                                        function: "contains"
+                                        args {
+                                          const_expr {
+                                            string_value: "404"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "404"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "props.sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(2, 132, 199, 0.2)"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(2, 132, 199, 0.1)"
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "props.sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(239, 68, 68, 0.2)"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(239, 68, 68, 0.1)"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_T9ywZg"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              call_expr {
+                function: "String"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "props.statusCode"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_?_:_"
+                            args {
+                              call_expr {
+                                function: "_&&_"
+                                args {
+                                  call_expr {
+                                    function: "_==_"
+                                    args {
+                                      ident_expr {
+                                        name: "sys.platform"
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 3
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    target {
+                                      ident_expr {
+                                        name: "sys.route"
+                                      }
+                                    }
+                                    function: "contains"
+                                    args {
+                                      const_expr {
+                                        string_value: "404"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "404"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_size {
+                dp: 36.0
+              }
+              font_weight: 800
+              letter_spacing {
+                dp: -1.0
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "props.statusCode"
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_?_:_"
+                                args {
+                                  call_expr {
+                                    function: "_&&_"
+                                    args {
+                                      call_expr {
+                                        function: "_==_"
+                                        args {
+                                          ident_expr {
+                                            name: "sys.platform"
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            int64_value: 3
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        target {
+                                          ident_expr {
+                                            name: "sys.route"
+                                          }
+                                        }
+                                        function: "contains"
+                                        args {
+                                          const_expr {
+                                            string_value: "404"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 404
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "props.statusCode"
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_?_:_"
+                                args {
+                                  call_expr {
+                                    function: "_&&_"
+                                    args {
+                                      call_expr {
+                                        function: "_==_"
+                                        args {
+                                          ident_expr {
+                                            name: "sys.platform"
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            int64_value: 3
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        target {
+                                          ident_expr {
+                                            name: "sys.route"
+                                          }
+                                        }
+                                        function: "contains"
+                                        args {
+                                          const_expr {
+                                            string_value: "404"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 404
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "404"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary, #0284c7)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-error, #ef4444)"
+                  }
+                }
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      children {
+        id: "n_OYSGc7"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_sOzWgA"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  ident_expr {
+                    name: "props.title"
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              call_expr {
+                                function: "_||_"
+                                args {
+                                  ident_expr {
+                                    name: "props.statusCode"
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_?_:_"
+                                    args {
+                                      call_expr {
+                                        function: "_&&_"
+                                        args {
+                                          call_expr {
+                                            function: "_==_"
+                                            args {
+                                              ident_expr {
+                                                name: "sys.platform"
+                                              }
+                                            }
+                                            args {
+                                              const_expr {
+                                                int64_value: 3
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            target {
+                                              ident_expr {
+                                                name: "sys.route"
+                                              }
+                                            }
+                                            function: "contains"
+                                            args {
+                                              const_expr {
+                                                string_value: "404"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              call_expr {
+                                function: "_||_"
+                                args {
+                                  ident_expr {
+                                    name: "props.statusCode"
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_?_:_"
+                                    args {
+                                      call_expr {
+                                        function: "_&&_"
+                                        args {
+                                          call_expr {
+                                            function: "_==_"
+                                            args {
+                                              ident_expr {
+                                                name: "sys.platform"
+                                              }
+                                            }
+                                            args {
+                                              const_expr {
+                                                int64_value: 3
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            target {
+                                              ident_expr {
+                                                name: "sys.route"
+                                              }
+                                            }
+                                            function: "contains"
+                                            args {
+                                              const_expr {
+                                                string_value: "404"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "404"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Page Not Found"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Something Went Wrong"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_size {
+                dp: 22.0
+              }
+              font_weight: 700
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_+_"
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "var(--color-text, "
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "props.sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#f8fafc"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#0f172a"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: ")"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_gHhKIY"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  ident_expr {
+                    name: "props.message"
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              call_expr {
+                                function: "_||_"
+                                args {
+                                  ident_expr {
+                                    name: "props.statusCode"
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_?_:_"
+                                    args {
+                                      call_expr {
+                                        function: "_&&_"
+                                        args {
+                                          call_expr {
+                                            function: "_==_"
+                                            args {
+                                              ident_expr {
+                                                name: "sys.platform"
+                                              }
+                                            }
+                                            args {
+                                              const_expr {
+                                                int64_value: 3
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            target {
+                                              ident_expr {
+                                                name: "sys.route"
+                                              }
+                                            }
+                                            function: "contains"
+                                            args {
+                                              const_expr {
+                                                string_value: "404"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              call_expr {
+                                function: "_||_"
+                                args {
+                                  ident_expr {
+                                    name: "props.statusCode"
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_?_:_"
+                                    args {
+                                      call_expr {
+                                        function: "_&&_"
+                                        args {
+                                          call_expr {
+                                            function: "_==_"
+                                            args {
+                                              ident_expr {
+                                                name: "sys.platform"
+                                              }
+                                            }
+                                            args {
+                                              const_expr {
+                                                int64_value: 3
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            target {
+                                              ident_expr {
+                                                name: "sys.route"
+                                              }
+                                            }
+                                            function: "contains"
+                                            args {
+                                              const_expr {
+                                                string_value: "404"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 404
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "404"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "The layout or route you are looking for doesn\'t exist, has been moved, or is temporarily unavailable."
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "An unexpected error occurred while rendering or processing this layout."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            max_width {
+              dp: 380.0
+            }
+            text_style {
+              font_size {
+                dp: 14.0
+              }
+              line_height {
+                dp: 22.0
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_+_"
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "var(--color-text-muted, "
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "props.sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#94a3b8"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#64748b"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: ")"
+                  }
+                }
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      children {
+        id: "n_CRAuEv"
+        children {
+          id: "n_Z1TeA2"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "props.details"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_family: "monospace"
+              font_size {
+                dp: 12.0
+              }
+              word_break: CSS_WORD_BREAK_BREAK_ALL
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              const_expr {
+                string_value: "var(--color-error, #ef4444)"
+              }
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            ident_expr {
+              name: "props.details"
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          padding {
+            top {
+              dp: 12.0
+            }
+            bottom {
+              dp: 12.0
+            }
+            left {
+              dp: 12.0
+            }
+            right {
+              dp: 12.0
+            }
+          }
+          radius {
+            top_left {
+              dp: 8.0
+            }
+            top_right {
+              dp: 8.0
+            }
+            bottom_left {
+              dp: 8.0
+            }
+            bottom_right {
+              dp: 8.0
+            }
+          }
+          text_style {
+            text_align: CSS_TEXT_ALIGN_LEFT
+          }
+        }
+        style_overrides {
+          field: STYLE_FIELD_BACKGROUND
+          value {
+            call_expr {
+              function: "_?_:_"
+              args {
+                call_expr {
+                  function: "_==_"
+                  args {
+                    ident_expr {
+                      name: "props.sys.theme"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "dark"
+                    }
+                  }
+                }
+              }
+              args {
+                const_expr {
+                  string_value: "rgba(0, 0, 0, 0.3)"
+                }
+              }
+              args {
+                const_expr {
+                  string_value: "rgba(0, 0, 0, 0.04)"
+                }
+              }
+            }
+          }
+        }
+        style_overrides {
+          field: STYLE_FIELD_BORDER
+          value {
+            call_expr {
+              function: "_+_"
+              args {
+                call_expr {
+                  function: "_+_"
+                  args {
+                    const_expr {
+                      string_value: "1px solid var(--color-border, "
+                    }
+                  }
+                  args {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "props.sys.theme"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "dark"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "rgba(255, 255, 255, 0.1)"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "rgba(0, 0, 0, 0.08)"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              args {
+                const_expr {
+                  string_value: ")"
+                }
+              }
+            }
+          }
+        }
+      }
+      children {
+        id: "n_lcbYvz"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Q24N0Q"
+          children {
+            id: "n_ccnwWn"
+            type: NODE_TYPE_TEXT
+            text_value: "Back to Home ➔"
+            layout_style {
+              text_style {
+                font_size {
+                  dp: 14.0
+                }
+                font_weight: 600
+                color {
+                  argb: 4294967295
+                }
+              }
+            }
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          hover_style {
+            id: "n_Q24N0Q_hover"
+            layout_style {
+              opacity: 0.9
+              transform {
+                translate_y {
+                  dp: -1.0
+                }
+              }
+            }
+          }
+          active_style {
+            id: "n_Q24N0Q_active"
+            layout_style {
+              transform {
+                scale_x: 0.98
+                scale_y: 0.98
+              }
+            }
+          }
+          layout_style {
+            flex_grow: 1.0
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 20.0
+              }
+              right {
+                dp: 20.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            align_items: CSS_ALIGN_CENTER
+            cursor: CSS_CURSOR_POINTER
+            justify_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "clickable"
+          style_overrides {
+            field: STYLE_FIELD_BACKGROUND
+            value {
+              const_expr {
+                string_value: "var(--color-primary, #0284c7)"
+              }
+            }
+          }
+        }
+        children {
+          id: "n_ymGgRU"
+          children {
+            id: "n_UwZ0Nr"
+            type: NODE_TYPE_TEXT
+            text_value: "↻ Reload"
+            layout_style {
+              text_style {
+                font_size {
+                  dp: 14.0
+                }
+                font_weight: 500
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_+_"
+                  args {
+                    call_expr {
+                      function: "_+_"
+                      args {
+                        const_expr {
+                          string_value: "var(--color-text, "
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_==_"
+                              args {
+                                ident_expr {
+                                  name: "props.sys.theme"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "dark"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "#f8fafc"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "#0f172a"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: ")"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_INVALIDATE_RESOURCES
+              invalidate_resources_params {
+                tag_pattern: "*"
+              }
+            }
+          }
+          hover_style {
+            id: "n_ymGgRU_hover"
+            layout_style {
+              opacity: 0.8
+            }
+          }
+          active_style {
+            id: "n_ymGgRU_active"
+            layout_style {
+              transform {
+                scale_x: 0.98
+                scale_y: 0.98
+              }
+            }
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 18.0
+              }
+              right {
+                dp: 18.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            align_items: CSS_ALIGN_CENTER
+            cursor: CSS_CURSOR_POINTER
+            justify_items: CSS_ALIGN_CENTER
+          }
+          class_selectors: "clickable"
+          style_overrides {
+            field: STYLE_FIELD_BACKGROUND
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "props.sys.theme"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "dark"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "rgba(255, 255, 255, 0.08)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "rgba(0, 0, 0, 0.05)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_BORDER
+            value {
+              call_expr {
+                function: "_+_"
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "1px solid var(--color-border, "
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "props.sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "rgba(255, 255, 255, 0.1)"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "rgba(0, 0, 0, 0.08)"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: ")"
+                  }
+                }
+              }
+            }
+          }
+        }
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          gap {
+            dp: 12.0
+          }
+          margin {
+            top {
+              dp: 12.0
+            }
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_CENTER
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        max_width {
+          dp: 500.0
+        }
+        gap {
+          dp: 20.0
+        }
+        padding {
+          top {
+            dp: 36.0
+          }
+          bottom {
+            dp: 36.0
+          }
+          left {
+            dp: 28.0
+          }
+          right {
+            dp: 28.0
+          }
+        }
+        radius {
+          top_left {
+            dp: 16.0
+          }
+          top_right {
+            dp: 16.0
+          }
+          bottom_left {
+            dp: 16.0
+          }
+          bottom_right {
+            dp: 16.0
+          }
+        }
+        text_style {
+          text_align: CSS_TEXT_ALIGN_CENTER
+        }
+        direction: STACK_DIRECTION_VERTICAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      style_overrides {
+        field: STYLE_FIELD_BACKGROUND
+        value {
+          call_expr {
+            function: "_+_"
+            args {
+              call_expr {
+                function: "_+_"
+                args {
+                  const_expr {
+                    string_value: "var(--color-surface, "
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "props.sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "#1e293b"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "#ffffff"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: ")"
+              }
+            }
+          }
+        }
+      }
+      style_overrides {
+        field: STYLE_FIELD_BORDER
+        value {
+          call_expr {
+            function: "_+_"
+            args {
+              call_expr {
+                function: "_+_"
+                args {
+                  const_expr {
+                    string_value: "1px solid var(--color-border, "
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "props.sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(255, 255, 255, 0.1)"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rgba(0, 0, 0, 0.08)"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: ")"
+              }
+            }
+          }
+        }
+      }
+      style_overrides {
+        field: STYLE_FIELD_BOX_SHADOW
+        value {
+          call_expr {
+            function: "_?_:_"
+            args {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "props.sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: "0 20px 40px rgba(0, 0, 0, 0.4)"
+              }
+            }
+            args {
+              const_expr {
+                string_value: "0 10px 30px rgba(0, 0, 0, 0.08)"
+              }
+            }
+          }
+        }
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+      min_height {
+        vh: 1.0
+      }
+      padding {
+        top {
+          dp: 24.0
+        }
+        bottom {
+          dp: 24.0
+        }
+        left {
+          dp: 24.0
+        }
+        right {
+          dp: 24.0
+        }
+      }
+      text_style {
+        font_family: "-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif"
+      }
+      direction: STACK_DIRECTION_VERTICAL
+      justify_content: CSS_JUSTIFY_CONTENT_CENTER
+      align_items: CSS_ALIGN_CENTER
+    }
+    style_overrides {
+      field: STYLE_FIELD_BACKGROUND
+      value {
+        call_expr {
+          function: "_+_"
+          args {
+            call_expr {
+              function: "_+_"
+              args {
+                const_expr {
+                  string_value: "var(--color-background, "
+                }
+              }
+              args {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "props.sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#0f172a"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#f8fafc"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          args {
+            const_expr {
+              string_value: ")"
+            }
+          }
+        }
+      }
+    }
+    style_overrides {
+      field: STYLE_FIELD_COLOR
+      value {
+        call_expr {
+          function: "_+_"
+          args {
+            call_expr {
+              function: "_+_"
+              args {
+                const_expr {
+                  string_value: "var(--color-text, "
+                }
+              }
+              args {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "props.sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#f8fafc"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#0f172a"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          args {
+            const_expr {
+              string_value: ")"
+            }
+          }
+        }
+      }
+    }
+  }
+  state_bindings {
+    ast {
+      call_expr {
+        function: "_||_"
+        args {
+          ident_expr {
+            name: "props.title"
+          }
+        }
+        args {
+          call_expr {
+            function: "_?_:_"
+            args {
+              call_expr {
+                function: "_||_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "props.statusCode"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_?_:_"
+                            args {
+                              call_expr {
+                                function: "_&&_"
+                                args {
+                                  call_expr {
+                                    function: "_==_"
+                                    args {
+                                      ident_expr {
+                                        name: "sys.platform"
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 3
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    target {
+                                      ident_expr {
+                                        name: "sys.route"
+                                      }
+                                    }
+                                    function: "contains"
+                                    args {
+                                      const_expr {
+                                        string_value: "404"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        int64_value: 404
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "props.statusCode"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_?_:_"
+                            args {
+                              call_expr {
+                                function: "_&&_"
+                                args {
+                                  call_expr {
+                                    function: "_==_"
+                                    args {
+                                      ident_expr {
+                                        name: "sys.platform"
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 3
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    target {
+                                      ident_expr {
+                                        name: "sys.route"
+                                      }
+                                    }
+                                    function: "contains"
+                                    args {
+                                      const_expr {
+                                        string_value: "404"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 404
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "404"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: "Page Not Found"
+              }
+            }
+            args {
+              const_expr {
+                string_value: "Something Went Wrong"
+              }
+            }
+          }
+        }
+      }
+    }
+    field: BINDING_FIELD_NODE_TITLE
+  }
+}
+app_version: "1.0.0"

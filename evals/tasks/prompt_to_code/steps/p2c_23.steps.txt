@@ -1,0 +1,6 @@
+capture initial.png
+tap 285 73 Annual|-20%|Yearly
+tap 325 127 Enterprise|$45|Starter
+tap 330 184 +|Add|5|Seat
+tap 200 288 HIPAA|BAA|SSO|VPC
+capture step_1.png

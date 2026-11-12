@@ -1,0 +1,3568 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi' as ffi;
+import 'dart:math' as math;
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import '../ffi/core_bridge.dart' as core;
+import '../ffi/upb_ffi_utils.dart';
+import '../protocol/client_protocol.dart';
+import '../protocol/http_errors.dart';
+import '../protocol/locale_tags.dart';
+import '../protocol/transport_delegate.dart';
+import '../security/route_trust.dart';
+import '../security/untrusted_dialog.dart';
+import '../state/observable_state_store.dart';
+import '../state/state_write_gate.dart';
+import 'auth_offline_telemetry.dart';
+
+export '../protocol/transport_delegate.dart';
+
+/// Callback signature for host functions invoked via
+/// `COMMAND_TYPE_INVOKE_HOST_FUNCTION` or `McpAppResolver` (`mcp.readResource`).
+///
+/// May optionally return serialized `StateDelta` protobuf bytes (or raw UTF-8
+/// JSON bytes for `mcp.readResource`) to apply.
+typedef HostFunctionHandler = Future<Uint8List?> Function(
+  String instanceId,
+  Map<String, String> evaluatedArgs,
+  Uint8List payload,
+  String payloadType,
+);
+
+/// Process-wide registry of host functions callable via
+/// `COMMAND_TYPE_INVOKE_HOST_FUNCTION` or `McpAppResolver` (`mcp.readResource`)
+/// when not overridden on a specific [RuntimeController] / [ActionDispatcher].
+abstract final class HostFunctionRegistry {
+  static final Map<String, HostFunctionHandler> _handlers =
+      <String, HostFunctionHandler>{};
+  static final Set<String> _untrustedIds = <String>{};
+
+  /// Registers [handler] under [functionId].
+  static void register(
+    String functionId,
+    HostFunctionHandler handler, {
+    bool allowUntrusted = false,
+  }) {
+    _handlers[functionId] = handler;
+    if (allowUntrusted) {
+      _untrustedIds.add(functionId);
+    } else {
+      _untrustedIds.remove(functionId);
+    }
+  }
+
+  /// Removes the handler registered under [functionId].
+  static void unregister(String functionId) {
+    _handlers.remove(functionId);
+    _untrustedIds.remove(functionId);
+  }
+
+  /// Clears all globally registered host functions.
+  static void clear() {
+    _handlers.clear();
+    _untrustedIds.clear();
+  }
+
+  /// Whether [functionId] is registered and callable under [isTrusted].
+  static bool hasRegisteredFunction(
+    String functionId, {
+    bool isTrusted = true,
+  }) {
+    if (!_handlers.containsKey(functionId)) {
+      return false;
+    }
+    return isTrusted || _untrustedIds.contains(functionId);
+  }
+
+  /// Invokes [functionId] directly and returns its raw response bytes, or
+  /// `null` if not registered or not allowed under [isTrusted].
+  static Future<Uint8List?> invokeDirect(
+    String functionId, {
+    required String instanceId,
+    required Map<String, String> args,
+    Uint8List? payload,
+    String payloadType = '',
+    bool isTrusted = true,
+  }) async {
+    final handler = _handlers[functionId];
+    if (handler == null) {
+      return null;
+    }
+    if (!isTrusted && !_untrustedIds.contains(functionId)) {
+      return null;
+    }
+    return handler(instanceId, args, payload ?? Uint8List(0), payloadType);
+  }
+}
+
+/// Backwards-compatible alias for [HostFunctionRegistry].
+/// Host hook opening the system share sheet for `COMMAND_TYPE_SHARE`.
+typedef ShareHandler = Future<void> Function({
+  required String title,
+  required String text,
+  required String url,
+});
+
+/// Host camera adapter for `COMMAND_TYPE_CAMERA`. [action] is `scan_qr`,
+/// `capture_photo`, `pick_image`, or `request_permission`; the result's
+/// `value` is the captured value on success or the error message on failure.
+typedef CameraHandler = Future<({bool ok, String value})> Function(
+  String action, {
+  required String facing,
+  required double quality,
+  required bool allowEditing,
+});
+
+/// Host credential provider for `COMMAND_TYPE_AUTH` (`AuthParams.Op` number
+/// [op]). Returns `null` on success or an error code for `$event.error`.
+typedef AuthHandler = Future<String?> Function({
+  required int op,
+  required String accountId,
+  required String loginHint,
+});
+
+/// Host notifications adapter for `COMMAND_TYPE_NOTIFICATIONS`
+/// (`NotificationsParams.Op` number [op]). Returns `null` on success or an
+/// error code for `$event.error`.
+typedef NotificationsHandler = Future<String?> Function(int op);
+
+/// Collects the field values of a form (`SERIALIZE_FORM`), keyed by field
+/// name. [formNodeId] is empty for the implicit `default` form.
+typedef FormDataCollector = Map<String, String> Function(String formNodeId);
+
+/// Host media hook for `COMMAND_TYPE_MEDIA_CONTROL`, invoked after the
+/// `media.<id>.*` state is recorded.
+typedef MediaControlHandler = void Function(
+  String targetNodeId,
+  String command, {
+  required double seekTimeSeconds,
+  required bool muted,
+  required double volume,
+  required double playbackRate,
+});
+
+/// Active imperative dialog presentation request (`alert`, `confirm`, `prompt`,
+/// or node-targeted modal).
+final class DialogRequest {
+  /// Creates an imperative dialog request.
+  const DialogRequest({
+    required this.dialogType,
+    required this.title,
+    required this.message,
+    required this.confirmLabel,
+    required this.cancelLabel,
+    required this.targetNodeId,
+    required this.modal,
+    required this.onConfirm,
+    required this.onCancel,
+    required this.targetStateKey,
+    required this.rowScope,
+  });
+
+  /// Optional proto `DialogParams.DialogType` (`0=alert, 1=confirm, 2=prompt`).
+  final int? dialogType;
+
+  /// Resolved dialog heading text.
+  final String title;
+
+  /// Resolved dialog body text.
+  final String message;
+
+  /// Primary confirmation button label.
+  final String confirmLabel;
+
+  /// Secondary cancellation button label.
+  final String cancelLabel;
+
+  /// Target `UINode.id` when opening a declarative `NODE_TYPE_DIALOG` subtree.
+  final String targetNodeId;
+
+  /// Whether backdrop interaction is blocked.
+  final bool modal;
+
+  /// Commands run when the user confirms the dialog.
+  final List<ClientCommand> onConfirm;
+
+  /// Commands run when the user cancels or dismisses the dialog.
+  final List<ClientCommand> onCancel;
+
+  /// Optional state key receiving confirmation boolean or prompt text.
+  final String targetStateKey;
+
+  /// Repeater/let scope captured at dispatch time.
+  final Uint8List rowScope;
+}
+
+/// Dispatches `ClientAction` and `ClientCommand` payloads against `AotEngine`,
+/// `StateStore`, `Router`, and platform services while enforcing all
+/// route-trust and recursion caps.
+final class ActionDispatcher {
+  /// Creates an action dispatcher bound to [stateStore], [aotEnginePtr], and
+  /// [routerPtr].
+  ActionDispatcher({
+    required this.stateStore,
+    required this.aotEnginePtr,
+    required this.routerPtr,
+    this.transportDelegate,
+    this.untrustedNavigationHandler,
+    this.onNavigateLayoutBytes,
+    this.onRouterCommand,
+    this.onReloadRequested,
+    this.onFocusNode,
+    this.onScrollNode,
+    this.onScrollNodeItem,
+    this.onScrollIntoView,
+    this.onDialogRequest,
+    this.onCloseNodeDialog,
+    this.onTitleChanged,
+    this.onLocaleChanged,
+    this.isMcpAppGuest = false,
+    this.guestNamespace = '',
+  });
+
+  /// Whether this dispatcher belongs to a mounted native `.pb` `<McpApp>` guest
+  /// viewport.
+  final bool isMcpAppGuest;
+
+  /// Isolated Boa JS realm namespace (`mcp_app:<embedId>:<seq>`) when
+  /// [isMcpAppGuest] is `true`.
+  final String guestNamespace;
+
+  /// Callback invoked after any Boa JS or state derivation execution on an
+  /// `<McpApp>` guest so queued `Aether.mcpApp.*` outbox requests drain
+  /// immediately.
+  void Function()? onAfterGuestScript;
+
+  /// Callback invoked when an `<McpApp>` guest calls `Aether.host('callTool')`.
+  void Function(String toolName, String argsJson)? onGuestCallTool;
+
+  /// Callback invoked when an `<McpApp>` guest navigates to an external
+  /// `http://` or `https://` URL (`ui/open-link`).
+  void Function(String url)? onGuestOpenLink;
+
+  /// Reactive state store receiving gated writes.
+  final StateStore stateStore;
+
+  /// Native `AotEngine` pointer for CEL and sandboxed JS evaluation.
+  final int aotEnginePtr;
+
+  /// Native `Router` pointer for local route resolution and history management.
+  final int routerPtr;
+
+  /// Optional network transport delegate.
+  TransportDelegate? transportDelegate;
+
+  /// Optional confirmation hook for untrusted external navigations.
+  UntrustedNavigationHandler? untrustedNavigationHandler;
+
+  /// Callback invoked when the embedded `Router` resolves a local route's
+  /// `LayoutResponse` bytes.
+  final void Function(String path, Uint8List layoutBytes)?
+  onNavigateLayoutBytes;
+
+  /// Callback invoked for every `ShellNavigationCommand` drained from the
+  /// embedded `Router` (`PushScreen`, `ReplaceScreen`, `PopScreen`,
+  /// `ReloadScreen`, `RefreshViewport`).
+  final void Function(ClientShellNavigationCommand command)? onRouterCommand;
+
+  /// Callback invoked when a router reload or `system.refresh` is requested and
+  /// no router backstack frame handled it directly.
+  final void Function(String? path)? onReloadRequested;
+
+  /// Callback invoked for `FocusNode` (`focus: true`) and `BlurNode` (`false`).
+  final void Function(String nodeId, {required bool focus, bool selectAll})?
+  onFocusNode;
+
+  /// Callback invoked for `ScrollNode` coordinate scrolls.
+  final void Function(
+    String nodeId, {
+    required double x,
+    required double y,
+    required bool relative,
+    required bool animated,
+    int? durationMs,
+  })?
+  onScrollNode;
+
+  /// Callback invoked for `ScrollNode` item-index and auto-advance scrolls.
+  final void Function(
+    String nodeId, {
+    required int? itemIndex,
+    required String align,
+    required bool animated,
+    required int autoAdvanceIntervalMs,
+    required bool autoAdvanceLoop,
+    required bool autoAdvanceCancelOnInteraction,
+    int? durationMs,
+  })?
+  onScrollNodeItem;
+
+  /// Callback invoked for `ScrollIntoView`.
+  final void Function(String nodeId, {required bool animated})?
+  onScrollIntoView;
+
+  /// Callback invoked when an imperative `Dialog` command opens.
+  final void Function(DialogRequest? request)? onDialogRequest;
+
+  /// Callback invoked when a node-targeted `Dialog` command toggles visibility.
+  final void Function(String targetNodeId, {required bool open})?
+  onCloseNodeDialog;
+
+  /// Callback invoked when `SetMetadata` updates the document/screen title.
+  final void Function(String title)? onTitleChanged;
+
+  /// Callback invoked when `SetLocale` updates the active BCP-47 locale.
+  final void Function(String locale)? onLocaleChanged;
+
+  /// Origin of the current route (e.g. `https://app.example.com`).
+  String currentOrigin = 'https://aether.local';
+
+  /// Active route path used to scope untrusted resource invalidations.
+  String currentRoutePath = '/';
+
+  /// Registered in-page route patterns for `isKnownInPageRoute`.
+  Set<String> knownRoutes = <String>{'/'};
+
+  /// Allowed destination URL patterns on untrusted screens.
+  List<String> allowedDestinations = const <String>[];
+
+  /// Allowed RPC URL patterns (`ServerAction` / `FetchResource`).
+  List<RpcAllowPattern> allowedRpcs = const <RpcAllowPattern>[];
+
+  /// Allowed resource invalidation tag patterns on untrusted screens.
+  List<String> allowedInvalidationPatterns = const <String>[];
+
+  /// Opens the system share sheet (`COMMAND_TYPE_SHARE`); `null` shares nothing.
+  ShareHandler? shareHandler;
+
+  /// Camera adapter (`COMMAND_TYPE_CAMERA`); `null` fails `CameraUnavailable`.
+  CameraHandler? cameraHandler;
+
+  /// Credential provider (`COMMAND_TYPE_AUTH`); `null` fails `unavailable`.
+  AuthHandler? authHandler;
+
+  /// Optional auth manager notified on unrecovered 401 server actions.
+  AuthManager? authManager;
+
+  /// Optional offline action queue receiving eligible failed/offline server actions.
+  OfflineQueue? offlineQueue;
+
+  /// Notifications adapter (`COMMAND_TYPE_NOTIFICATIONS`); `null` fails
+  /// `unavailable`.
+  NotificationsHandler? notificationsHandler;
+
+  /// Form field collector (`SERIALIZE_FORM`); `null` serializes `{}`.
+  FormDataCollector? formDataCollector;
+
+  /// Media hook (`COMMAND_TYPE_MEDIA_CONTROL`).
+  MediaControlHandler? onMediaControl;
+
+  /// Open declarative dialogs in open order, so an empty-target close with a
+  /// presentation closes the top-most one (STATE_SEMANTICS.md §16).
+  final List<
+    ({String nodeId, int presentation, String stateKey, String bindingKey})
+  >
+  _openDialogs =
+      <
+        ({String nodeId, int presentation, String stateKey, String bindingKey})
+      >[];
+
+  final Map<String, HostFunctionHandler> _hostFunctions =
+      <String, HostFunctionHandler>{};
+  final Set<String> _untrustedHostFunctions = <String>{};
+  final Set<String> _firedSessionOnceKeys = <String>{};
+  final Set<String> _firedRouteOnceIds = <String>{};
+  final Map<String, Timer> _debounceTimers = <String, Timer>{};
+  final Map<String, int> _throttleLastFiredMs = <String, int>{};
+  final Set<Timer> _anonymousTimers = <Timer>{};
+  final Map<String, Timer> _namedTimers = <String, Timer>{};
+  final Map<String, ({String url, int atMs})> _resourceFetchedAt =
+      <String, ({String url, int atMs})>{};
+  int _routeEpoch = 0;
+  DateTime? _userActivationAt;
+  bool _disposed = false;
+
+  /// Action triggers that come from the user's own input.
+  static const Set<String> gestureTriggers = <String>{
+    'onTap',
+    'onPress',
+    'onClick',
+    'onDoubleTap',
+    'onLongPress',
+    'onContextMenu',
+    'onSubmit',
+    'onKeyDown',
+    'onKeyUp',
+    'onChange',
+    'onInput',
+    'onDragStart',
+    'onDragEnd',
+    'onDrop',
+    'onSwipe',
+    'onSwipeLeft',
+    'onSwipeRight',
+    'onSwipeUp',
+    'onSwipeDown',
+    'onPan',
+    'onPinch',
+  };
+
+  /// How long a user gesture lasts: Chrome's transient activation window.
+  static const Duration userActivationWindow = Duration(seconds: 5);
+
+  /// Whether a user gesture happened within [userActivationWindow].
+  bool get _userActivation {
+    final at = _userActivationAt;
+    if (at == null) {
+      return false;
+    }
+    final elapsed = DateTime.now().difference(at);
+    return !elapsed.isNegative && elapsed <= userActivationWindow;
+  }
+
+  /// Uses up the user activation, returning whether there was one
+  /// (`navigator.share` semantics).
+  bool _consumeUserActivation() {
+    final active = _userActivation;
+    _userActivationAt = null;
+    return active;
+  }
+
+  /// Registers a host function callable via `COMMAND_TYPE_INVOKE_HOST_FUNCTION`.
+  ///
+  /// Untrusted routes may only call functions registered with
+  /// [allowUntrusted]; their calls to any other function are skipped.
+  void registerHostFunction(
+    String functionId,
+    HostFunctionHandler handler, {
+    bool allowUntrusted = false,
+  }) {
+    _hostFunctions[functionId] = handler;
+    if (allowUntrusted) {
+      _untrustedHostFunctions.add(functionId);
+    } else {
+      _untrustedHostFunctions.remove(functionId);
+    }
+  }
+
+  /// Removes the host function registered as [functionId], if any.
+  void unregisterHostFunction(String functionId) {
+    _hostFunctions.remove(functionId);
+    _untrustedHostFunctions.remove(functionId);
+  }
+
+  /// Whether [functionId] is registered on this dispatcher or in
+  /// [HostFunctionRegistry] and callable under [isTrusted].
+  bool hasHostFunction(String functionId, {bool isTrusted = true}) {
+    if (_hostFunctions.containsKey(functionId)) {
+      return isTrusted || _untrustedHostFunctions.contains(functionId);
+    }
+    return HostFunctionRegistry.hasRegisteredFunction(
+      functionId,
+      isTrusted: isTrusted,
+    );
+  }
+
+  /// Directly invokes [functionId] on this dispatcher or in
+  /// [HostFunctionRegistry] and returns its raw response bytes, or `null` if
+  /// not registered or not allowed under [isTrusted].
+  Future<Uint8List?> invokeHostFunctionDirect(
+    String functionId, {
+    required String instanceId,
+    required Map<String, String> args,
+    Uint8List? payload,
+    String payloadType = '',
+    bool isTrusted = true,
+  }) async {
+    final handler = _hostFunctions[functionId];
+    if (handler != null) {
+      if (!isTrusted && !_untrustedHostFunctions.contains(functionId)) {
+        return null;
+      }
+      return handler(instanceId, args, payload ?? Uint8List(0), payloadType);
+    }
+    return HostFunctionRegistry.invokeDirect(
+      functionId,
+      instanceId: instanceId,
+      args: args,
+      payload: payload,
+      payloadType: payloadType,
+      isTrusted: isTrusted,
+    );
+  }
+
+  /// Copies all host functions registered on this dispatcher into [other].
+  void copyHostFunctionsTo(ActionDispatcher other) {
+    other._hostFunctions.addAll(_hostFunctions);
+    other._untrustedHostFunctions.addAll(_untrustedHostFunctions);
+  }
+
+  /// Evaluates a CEL [expr] in [rowScope] against `AotEngine`.
+  String evaluateExpr(ClientExpr? expr, [Uint8List? rowScope]) {
+    if (expr == null || expr.rawProto.isEmpty || aotEnginePtr == 0) {
+      return '';
+    }
+    final scope = rowScope ?? Uint8List(0);
+    return withNativeBytes(
+      expr.rawProto,
+      (astPtr, astLen) => withNativeBytes(
+        scope,
+        (scopePtr, scopeLen) => cBridgeReadString(
+          (ob, bc) => core.c_aether_aot_evaluate_ast(
+            aotEnginePtr,
+            astPtr,
+            astLen,
+            scopePtr,
+            scopeLen,
+            ob,
+            bc,
+          ),
+          core.c_aether_read_result_bytes,
+        ),
+      ),
+    );
+  }
+
+  /// Cancels all timers and per-route `once` markers when leaving a screen,
+  /// and invalidates in-flight declarative resource fetches of the old route.
+  void cancelRouteTimers() {
+    _routeEpoch++;
+    for (final timer in _debounceTimers.values) {
+      timer.cancel();
+    }
+    _debounceTimers.clear();
+    _throttleLastFiredMs.clear();
+    for (final timer in _anonymousTimers) {
+      timer.cancel();
+    }
+    _anonymousTimers.clear();
+    for (final timer in _namedTimers.values) {
+      timer.cancel();
+    }
+    _namedTimers.clear();
+    _firedRouteOnceIds.clear();
+    _openDialogs.clear();
+  }
+
+  /// Releases all timers owned by this dispatcher.
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    cancelRouteTimers();
+  }
+
+  /// Dispatches [action] originating from [nodeKey] (for debounce/throttle/`once`
+  /// tracking).
+  ///
+  /// [userGesture] marks an action dispatched for the user's own input. When
+  /// its trigger is one of [gestureTriggers], it opens a transient user
+  /// activation window ([userActivationWindow]) in which gesture-gated commands
+  /// (`CLIPBOARD` writes, `SHARE`, `AUTH` sign-in, notification permission
+  /// requests) may run on untrusted routes, matching the browser model, Android
+  /// (`UserActivation.kt`), and iOS (`UserActivation`).
+  Future<void> dispatchAction(
+    ClientAction action, {
+    String nodeKey = '',
+    BuildContext? context,
+    bool userGesture = false,
+    Map<String, Object?>? event,
+    int formEncType = 0,
+  }) async {
+    if (_disposed) {
+      return;
+    }
+    if (userGesture && gestureTriggers.contains(action.trigger)) {
+      _userActivationAt = DateTime.now();
+    }
+    final actionSlotKey = '$nodeKey:${action.trigger}';
+    // `$event` (STATE_SEMANTICS.md §10) is bound only while this action's
+    // commands are evaluated; it never enters state.
+    final scope = (event == null || event.isEmpty)
+        ? action.rowScope
+        : _scopeWithEvent(action.rowScope, event);
+
+    if (action.once) {
+      final onceKeyExpr = action.onceKey;
+      if (onceKeyExpr != null && onceKeyExpr.rawProto.isNotEmpty) {
+        final evaluatedKey = evaluateExpr(onceKeyExpr, action.rowScope);
+        if (evaluatedKey.isNotEmpty &&
+            !_firedSessionOnceKeys.add(evaluatedKey)) {
+          return;
+        }
+      } else if (!_firedRouteOnceIds.add(actionSlotKey)) {
+        return;
+      }
+    }
+
+    if (action.throttleMs > 0) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final last = _throttleLastFiredMs[actionSlotKey];
+      final minGap = clampedMilliseconds(action.throttleMs);
+      if (last != null && now - last < minGap) {
+        return;
+      }
+      _throttleLastFiredMs[actionSlotKey] = now;
+    }
+
+    if (action.debounceMs > 0) {
+      _debounceTimers.remove(actionSlotKey)?.cancel();
+      final delay = clampedMilliseconds(action.debounceMs);
+      final completer = Completer<void>();
+      _debounceTimers[actionSlotKey] = Timer(
+        Duration(milliseconds: delay),
+        () async {
+          _debounceTimers.remove(actionSlotKey);
+          if (!_disposed) {
+            await _executeActionBody(
+              action,
+              scope,
+              context: context != null && context.mounted ? context : null,
+              formEncType: formEncType,
+            );
+          }
+          if (!completer.isCompleted) {
+            completer.complete();
+          }
+        },
+      );
+      return completer.future;
+    }
+
+    await _executeActionBody(
+      action,
+      scope,
+      context: context,
+      formEncType: formEncType,
+    );
+  }
+
+  Future<void> _executeActionBody(
+    ClientAction action,
+    Uint8List scope, {
+    BuildContext? context,
+    int formEncType = 0,
+  }) async {
+    if (action.isDualEncoded) {
+      debugPrint(
+        'ActionDispatcher: dual-encoded Action (${action.trigger}) '
+        'detected; executing lowered commands and ignoring script_payload.',
+      );
+    }
+
+    final isTrusted = stateStore.isRouteTrusted;
+    final allCommands = <ClientCommand>[...action.commands];
+
+    final ref = action.commandsRef;
+    if (ref != null && ref.rawProto.isNotEmpty && aotEnginePtr != 0) {
+      final resolvedCursor = withNativeBytes(
+        ref.rawProto,
+        (astPtr, astLen) => withNativeBytes(
+          scope,
+          (scopePtr, scopeLen) => cBridgeReadBytes(
+            (ob, bc) => core.c_aether_aot_resolve_commands_ref(
+              aotEnginePtr,
+              astPtr,
+              astLen,
+              scopePtr,
+              scopeLen,
+              ob,
+              bc,
+            ),
+            core.c_aether_read_result_bytes,
+          ),
+        ),
+      );
+      if (resolvedCursor.isNotEmpty) {
+        allCommands.addAll(ClientCommand.listFromCursorBytes(resolvedCursor));
+      }
+    }
+
+    if (allCommands.isNotEmpty) {
+      await dispatchCommands(
+        allCommands,
+        rowScope: scope,
+        isTrusted: isTrusted,
+        depth: 0,
+        context: context,
+        formEncType: formEncType,
+      );
+      return;
+    }
+
+    if (action.scriptPayload.isNotEmpty && aotEnginePtr != 0) {
+      await _evaluateSandboxedScript(
+        action.scriptPayload,
+        isTrusted: isTrusted,
+        context: context,
+      );
+    }
+  }
+
+  /// Synchronously executes [action] (for `UIScreen.lifecycle_scopes` and
+  /// `onUnmount` transitions so state writes settle before the next pass),
+  /// kicking off any asynchronous I/O commands via [unawaited].
+  void dispatchActionSync(
+    ClientAction action, {
+    String nodeKey = '',
+    bool userGesture = false,
+  }) {
+    if (_disposed) {
+      return;
+    }
+    if (action.debounceMs > 0 || action.throttleMs > 0) {
+      unawaited(
+        dispatchAction(action, nodeKey: nodeKey, userGesture: userGesture),
+      );
+      return;
+    }
+    final actionSlotKey = '$nodeKey:${action.trigger}';
+    if (action.once) {
+      final onceKeyExpr = action.onceKey;
+      if (onceKeyExpr != null && onceKeyExpr.rawProto.isNotEmpty) {
+        final evaluatedKey = evaluateExpr(onceKeyExpr, action.rowScope);
+        if (evaluatedKey.isNotEmpty &&
+            !_firedSessionOnceKeys.add(evaluatedKey)) {
+          return;
+        }
+      } else if (!_firedRouteOnceIds.add(actionSlotKey)) {
+        return;
+      }
+    }
+
+    final isTrusted = stateStore.isRouteTrusted;
+    final scope = action.rowScope;
+    final allCommands = <ClientCommand>[...action.commands];
+    final ref = action.commandsRef;
+    if (ref != null && ref.rawProto.isNotEmpty && aotEnginePtr != 0) {
+      final resolvedCursor = withNativeBytes(
+        ref.rawProto,
+        (astPtr, astLen) => withNativeBytes(
+          scope,
+          (scopePtr, scopeLen) => cBridgeReadBytes(
+            (ob, bc) => core.c_aether_aot_resolve_commands_ref(
+              aotEnginePtr,
+              astPtr,
+              astLen,
+              scopePtr,
+              scopeLen,
+              ob,
+              bc,
+            ),
+            core.c_aether_read_result_bytes,
+          ),
+        ),
+      );
+      if (resolvedCursor.isNotEmpty) {
+        allCommands.addAll(ClientCommand.listFromCursorBytes(resolvedCursor));
+      }
+    }
+    if (allCommands.isNotEmpty) {
+      _dispatchCommandsSync(allCommands, scope, isTrusted, 0);
+      return;
+    }
+    if (action.scriptPayload.isNotEmpty && aotEnginePtr != 0) {
+      unawaited(
+        _evaluateSandboxedScript(action.scriptPayload, isTrusted: isTrusted),
+      );
+    }
+  }
+
+  void _dispatchCommandsSync(
+    List<ClientCommand> commands,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+  ) {
+    if (_disposed || commands.isEmpty) {
+      return;
+    }
+    if (depth > SecurityConstants.maxRecursionDepthTrusted ||
+        (!isTrusted && depth >= SecurityConstants.maxRecursionDepthUntrusted)) {
+      return;
+    }
+    final maxBatch = isTrusted
+        ? SecurityConstants.maxActionBatchTrusted
+        : SecurityConstants.maxActionBatchUntrusted;
+    final count = math.min(commands.length, maxBatch);
+    for (var i = 0; i < count; i++) {
+      if (_disposed) {
+        return;
+      }
+      final cmd = commands[i];
+      if (cmd.once) {
+        final keyExpr = cmd.onceKey;
+        if (keyExpr != null && keyExpr.rawProto.isNotEmpty) {
+          final key = evaluateExpr(keyExpr, scope);
+          if (key.isNotEmpty && !_firedSessionOnceKeys.add(key)) {
+            continue;
+          }
+        } else if (!_firedRouteOnceIds.add('cmd:${identityHashCode(cmd)}')) {
+          continue;
+        }
+      }
+      switch (cmd.payload) {
+        case final SetStateCommandPayload p:
+          _handleSetState(p, scope, isTrusted);
+        case final ToggleStateCommandPayload p:
+          _handleToggleState(p, isTrusted);
+        case final DelayedCommandPayload p:
+          _handleDelayed(p, scope, isTrusted, depth);
+        case final FocusNodeCommandPayload p:
+          _handleFocus(p, scope);
+        case final BlurNodeCommandPayload p:
+          _handleBlur(p, scope);
+        case final ScrollNodeCommandPayload p:
+          _handleScrollNode(p, scope);
+        case final MediaControlCommandPayload p:
+          _handleMediaControl(p, scope);
+        case final SerializeFormCommandPayload p:
+          _handleSerializeForm(p, isTrusted);
+        case final SetLocaleCommandPayload p:
+          _handleSetLocale(p, scope);
+        case final PatchEntitiesCommandPayload p:
+          stateStore.applyEntityPatches(p.rawBytes, isTrusted: isTrusted);
+        case final SetTimerCommandPayload p:
+          _handleSetTimer(p, scope, isTrusted, depth);
+        case final CancelTimerCommandPayload p:
+          final id = p.timerIdExpr != null
+              ? evaluateExpr(p.timerIdExpr, scope)
+              : p.timerId;
+          if (id.isNotEmpty) {
+            _namedTimers.remove(id)?.cancel();
+          }
+        case final ConditionalCommandPayload p:
+          final cond = p.condition != null && p.condition!.rawProto.isNotEmpty
+              ? evaluateExpr(p.condition, scope)
+              : '';
+          final branch = cond == 'true' ? p.thenCommands : p.elseCommands;
+          _dispatchCommandsSync(branch, scope, isTrusted, depth + 1);
+        case final BatchCommandPayload p:
+          _dispatchCommandsSync(p.commands, scope, isTrusted, depth + 1);
+        case final LetCommandPayload p:
+          if (p.commands.isNotEmpty) {
+            var nextScope = scope;
+            if (aotEnginePtr != 0) {
+              for (final binding in p.bindings) {
+                final expr = binding.valueExpr;
+                if (binding.name.isEmpty ||
+                    expr == null ||
+                    expr.rawProto.isEmpty) {
+                  continue;
+                }
+                nextScope = withNativeBytes(
+                  nextScope,
+                  (scopePtr, scopeLen) => withUtf8Bytes(
+                    binding.name,
+                    (namePtr, nameLen) => withNativeBytes(
+                      expr.rawProto,
+                      (astPtr, astLen) => cBridgeReadBytes(
+                        (ob, bc) => core.c_aether_aot_row_scope_with_binding(
+                          aotEnginePtr,
+                          scopePtr,
+                          scopeLen,
+                          namePtr,
+                          nameLen,
+                          astPtr,
+                          astLen,
+                          ob,
+                          bc,
+                        ),
+                        core.c_aether_read_result_bytes,
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
+            _dispatchCommandsSync(p.commands, nextScope, isTrusted, depth + 1);
+          }
+        default:
+          unawaited(
+            dispatchCommand(
+              cmd,
+              rowScope: scope,
+              isTrusted: isTrusted,
+              depth: depth,
+            ),
+          );
+      }
+    }
+  }
+
+  /// Dispatches an ordered list of [commands] at [depth], running at most
+  /// `maxActionBatch` commands for [isTrusted]. Each command enforces the
+  /// recursion cap itself ([dispatchCommand]).
+  Future<void> dispatchCommands(
+    List<ClientCommand> commands, {
+    Uint8List? rowScope,
+    bool? isTrusted,
+    int depth = 0,
+    BuildContext? context,
+    int formEncType = 0,
+  }) async {
+    if (_disposed || commands.isEmpty) {
+      return;
+    }
+    final trusted = isTrusted ?? stateStore.isRouteTrusted;
+    final maxBatch = trusted
+        ? SecurityConstants.maxActionBatchTrusted
+        : SecurityConstants.maxActionBatchUntrusted;
+    final count = math.min(commands.length, maxBatch);
+    final activeScope = rowScope ?? Uint8List(0);
+    for (var i = 0; i < count; i++) {
+      if (_disposed) {
+        return;
+      }
+      await dispatchCommand(
+        commands[i],
+        rowScope: activeScope,
+        isTrusted: trusted,
+        depth: depth,
+        context: context,
+        formEncType: formEncType,
+      );
+    }
+  }
+
+  /// Runs a nested command list (a continuation, branch, or body) one level
+  /// deeper than the command that owns it (STATE_SEMANTICS.md §18).
+  Future<void> _runNested(
+    List<ClientCommand> commands,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context, {
+    int formEncType = 0,
+  }) => dispatchCommands(
+    commands,
+    rowScope: scope,
+    isTrusted: isTrusted,
+    depth: depth + 1,
+    context: context,
+    formEncType: formEncType,
+  );
+
+  /// Dispatches a single [command] at recursion [depth].
+  ///
+  /// An action's own commands run at depth 0 and every nested list one level
+  /// deeper. Trusted routes refuse dispatch past
+  /// `maxRecursionDepthTrusted`; untrusted routes refuse it at
+  /// `maxRecursionDepthUntrusted`, matching Android and iOS.
+  Future<void> dispatchCommand(
+    ClientCommand command, {
+    Uint8List? rowScope,
+    bool? isTrusted,
+    int depth = 0,
+    BuildContext? context,
+    int formEncType = 0,
+  }) async {
+    if (_disposed) {
+      return;
+    }
+    final trusted = isTrusted ?? stateStore.isRouteTrusted;
+    if (depth > SecurityConstants.maxRecursionDepthTrusted ||
+        (!trusted && depth >= SecurityConstants.maxRecursionDepthUntrusted)) {
+      debugPrint(
+        '[SecurityError] Max recursion depth reached for command dispatch',
+      );
+      return;
+    }
+
+    final scope = rowScope ?? Uint8List(0);
+    if (command.once) {
+      final keyExpr = command.onceKey;
+      if (keyExpr != null && keyExpr.rawProto.isNotEmpty) {
+        final key = evaluateExpr(keyExpr, scope);
+        if (key.isNotEmpty && !_firedSessionOnceKeys.add(key)) {
+          return;
+        }
+      } else {
+        final identityKey = 'cmd:${identityHashCode(command)}';
+        if (!_firedRouteOnceIds.add(identityKey)) {
+          return;
+        }
+      }
+    }
+
+    switch (command.payload) {
+      case final SetStateCommandPayload p:
+        _handleSetState(p, scope, trusted);
+      case final ToggleStateCommandPayload p:
+        _handleToggleState(p, trusted);
+      case final NavigateCommandPayload p:
+        await _handleNavigate(p, scope, trusted, context);
+      case final DelayedCommandPayload p:
+        _handleDelayed(p, scope, trusted, depth);
+      case final ParallelCommandPayload p:
+        await _handleParallel(p, scope, trusted, depth, context);
+      case final ServerActionCommandPayload p:
+        await _handleServerAction(
+          p,
+          scope,
+          trusted,
+          depth,
+          context,
+          formEncType: formEncType,
+        );
+      case final FetchResourceCommandPayload p:
+        await _handleFetchResource(p, scope, trusted, depth, context);
+      case final InvalidateResourcesCommandPayload p:
+        await _handleInvalidateResources(p, scope, trusted);
+      case final FocusNodeCommandPayload p:
+        _handleFocus(p, scope);
+      case final BlurNodeCommandPayload p:
+        _handleBlur(p, scope);
+      case final ScrollIntoViewCommandPayload p:
+        final target = _evaluateTargetId(
+          p.targetNodeIdExpr,
+          p.targetNodeId,
+          scope,
+        );
+        if (target.isNotEmpty) {
+          stateStore.setString(
+            'scroll.$target.align_block',
+            p.alignBlock.isEmpty ? 'start' : p.alignBlock,
+          );
+          onScrollIntoView?.call(target, animated: p.animated);
+        }
+      case final ScrollNodeCommandPayload p:
+        _handleScrollNode(p, scope);
+      case final MediaControlCommandPayload p:
+        _handleMediaControl(p, scope);
+      case final DialogCommandPayload p:
+        await _handleDialog(p, scope, trusted, depth, context);
+      case final ToggleClassCommandPayload p:
+        final target = _evaluateTargetId(
+          p.targetNodeIdExpr,
+          p.targetNodeId,
+          scope,
+        );
+        final className = p.classNameExpr != null
+            ? evaluateExpr(p.classNameExpr, scope)
+            : p.className;
+        if (target.isNotEmpty && className.isNotEmpty) {
+          final key = 'class.$target.$className';
+          final next = p.toggle ?? stateStore.getString(key) != 'true';
+          stateStore.setString(key, next ? 'true' : 'false');
+        }
+      case final SetMetadataCommandPayload p:
+        final title = p.titleExpr != null
+            ? evaluateExpr(p.titleExpr, scope)
+            : p.title;
+        stateStore.setString('sys.screen_title', title);
+        if (!isMcpAppGuest) {
+          onTitleChanged?.call(title);
+        }
+      case final HapticCommandPayload p:
+        stateStore.setString(
+          'sys.haptic.last_type',
+          _hapticTypeName(p.pattern),
+        );
+        if (p.intensity > 0) {
+          stateStore.setString(
+            'sys.haptic.last_intensity',
+            _float32String(p.intensity),
+          );
+        }
+        unawaited(_handleHaptic(p));
+      case final ClipboardCommandPayload p:
+        await _handleClipboard(p, scope, trusted, depth, context);
+      case final ShareCommandPayload p:
+        await _handleShare(p, scope, trusted);
+      case final CameraCommandPayload p:
+        await _handleCamera(p, scope, trusted, depth, context);
+      case final SerializeFormCommandPayload p:
+        _handleSerializeForm(p, trusted);
+      case final BatchCommandPayload p:
+        await stateStore.runInBatch(
+          () => _runNested(p.commands, scope, trusted, depth, context),
+        );
+      case final SetLocaleCommandPayload p:
+        _handleSetLocale(p, scope);
+      case final PatchEntitiesCommandPayload p:
+        stateStore.applyEntityPatches(p.rawBytes, isTrusted: trusted);
+      case final InvokeHostFunctionCommandPayload p:
+        await _handleInvokeHostFunction(p, scope, trusted);
+      case final ConditionalCommandPayload p:
+        // STATE_SEMANTICS.md §18: only boolean `true` selects the then branch;
+        // a missing condition or an evaluation failure falls through to else.
+        final cond = p.condition != null && p.condition!.rawProto.isNotEmpty
+            ? evaluateExpr(p.condition, scope)
+            : '';
+        final branch = cond == 'true' ? p.thenCommands : p.elseCommands;
+        await _runNested(branch, scope, trusted, depth, context);
+      case final SetTimerCommandPayload p:
+        _handleSetTimer(p, scope, trusted, depth);
+      case final CancelTimerCommandPayload p:
+        final id = p.timerIdExpr != null
+            ? evaluateExpr(p.timerIdExpr, scope)
+            : p.timerId;
+        if (id.isNotEmpty) {
+          _namedTimers.remove(id)?.cancel();
+        }
+      case final ForEachCommandPayload p:
+        await _handleForEach(p, scope, trusted, depth, context);
+      case final LetCommandPayload p:
+        await _handleLet(p, scope, trusted, depth, context);
+      case final AuthCommandPayload p:
+        await _handleAuth(p, scope, trusted, depth, context);
+      case final NotificationsCommandPayload p:
+        await _handleNotifications(p, scope, trusted, depth, context);
+      default:
+        break;
+    }
+  }
+
+  /// Evaluates a target node id expression (STATE_SEMANTICS.md §21), else
+  /// [fallback], stripping one leading `#`.
+  String _evaluateTargetId(ClientExpr? expr, String fallback, Uint8List scope) {
+    final raw = expr != null && expr.rawProto.isNotEmpty
+        ? evaluateExpr(expr, scope)
+        : fallback;
+    return raw.startsWith('#') ? raw.substring(1) : raw;
+  }
+
+  void _handleSetState(
+    SetStateCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+  ) {
+    // STATE_SEMANTICS.md §21: a dynamic `key_expr` may only name a
+    // `storage.` / `session.` key; any other key it yields is dropped.
+    final keyExpr = p.keyExpr;
+    final String targetKey;
+    if (keyExpr != null && keyExpr.rawProto.isNotEmpty) {
+      final k = evaluateExpr(keyExpr, scope);
+      if (!k.startsWith('storage.') && !k.startsWith('session.')) {
+        return;
+      }
+      targetKey = k;
+    } else {
+      targetKey = p.key;
+    }
+    final valExpr = p.valueExpr;
+    if (valExpr != null && valExpr.rawProto.isNotEmpty && aotEnginePtr != 0) {
+      final writesCursor = withNativeBytes(
+        valExpr.rawProto,
+        (astPtr, astLen) => withNativeBytes(
+          scope,
+          (scopePtr, scopeLen) => cBridgeReadBytes(
+            (ob, bc) => core.c_aether_aot_evaluate_state_writes(
+              aotEnginePtr,
+              astPtr,
+              astLen,
+              scopePtr,
+              scopeLen,
+              ob,
+              bc,
+            ),
+            core.c_aether_read_result_bytes,
+          ),
+        ),
+      );
+      if (writesCursor.isNotEmpty) {
+        final cursor = UpbBinaryCursor(writesCursor);
+        final isObject = cursor.readBool();
+        final topValue = cursor.readString();
+        final entryCount = cursor.readInt32();
+        if (targetKey.isEmpty && isObject) {
+          stateStore.beginBatch();
+          try {
+            for (var i = 0; i < entryCount; i++) {
+              final entryKey = cursor.readString();
+              final entryVal = cursor.readString();
+              stateStore.writeGated(
+                key: entryKey,
+                value: entryVal,
+                source: StateWriteSource.layoutCommand,
+                isTrusted: isTrusted,
+              );
+            }
+          } finally {
+            stateStore.commitBatch();
+          }
+          return;
+        }
+        if (targetKey.isNotEmpty) {
+          stateStore.writeGated(
+            key: targetKey,
+            value: topValue,
+            source: StateWriteSource.layoutCommand,
+            isTrusted: isTrusted,
+          );
+        }
+        return;
+      }
+    }
+
+    if (targetKey.isEmpty) {
+      return;
+    }
+    final literal = p.value;
+    if (literal != null) {
+      if (literal.listValue != null || literal.structValue != null) {
+        final effectiveKey = StateWriteGate.gatedKey(
+          key: targetKey,
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+        if (effectiveKey != null) {
+          stateStore.setJson(effectiveKey, literal.toJsonObject());
+        }
+      } else {
+        stateStore.writeGated(
+          key: targetKey,
+          value: literal.toStateString(),
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+    } else {
+      stateStore.writeGated(
+        key: targetKey,
+        value: '',
+        source: StateWriteSource.layoutCommand,
+        isTrusted: isTrusted,
+      );
+    }
+  }
+
+  void _handleToggleState(ToggleStateCommandPayload p, bool isTrusted) {
+    if (p.key.isEmpty) {
+      return;
+    }
+    final readKey = StateWriteGate.controlReadKey(
+      key: p.key,
+      isTrusted: isTrusted,
+    );
+    final current = stateStore.getString(readKey);
+    final next = (current == 'true' || current == '1') ? 'false' : 'true';
+    stateStore.writeGated(
+      key: p.key,
+      value: next,
+      source: StateWriteSource.layoutCommand,
+      isTrusted: isTrusted,
+    );
+  }
+
+  Future<void> _handleNavigate(
+    NavigateCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    BuildContext? context,
+  ) async {
+    if (p.historyDelta < 0 && routerPtr != 0) {
+      if (isMcpAppGuest) {
+        return;
+      }
+      var popped = false;
+      for (var i = 0; i < -p.historyDelta; i++) {
+        popped = core.c_aether_router_pop(routerPtr) != 0 || popped;
+      }
+      if (popped) {
+        _drainRouterCommands();
+      }
+      return;
+    }
+
+    final evaluatedDest = p.screenIdExpr != null
+        ? evaluateExpr(p.screenIdExpr, scope)
+        : '';
+    final dest = (evaluatedDest.isNotEmpty ? evaluatedDest : p.screenId).trim();
+    if (dest.isEmpty) {
+      return;
+    }
+    if (dest == 'back' && routerPtr != 0) {
+      if (isMcpAppGuest) {
+        return;
+      }
+      if (core.c_aether_router_pop(routerPtr) != 0) {
+        _drainRouterCommands();
+      }
+      return;
+    }
+    // `#anchor` targets scroll within the current screen and never touch
+    // history or the sandbox (Android, iOS).
+    if (dest.startsWith('#')) {
+      final anchor = dest.substring(1);
+      if (anchor.isNotEmpty) {
+        onScrollIntoView?.call(anchor, animated: true);
+      }
+      return;
+    }
+
+    if (isMcpAppGuest) {
+      final parsed = Uri.tryParse(dest);
+      final scheme = parsed?.scheme.toLowerCase() ?? '';
+      if (parsed != null &&
+          parsed.hasAuthority &&
+          (scheme == 'http' || scheme == 'https')) {
+        onGuestOpenLink?.call(dest);
+      }
+      return;
+    }
+
+    final allowedDirectly = isDestinationAllowed(
+      target: dest,
+      isTrusted: isTrusted,
+      baseOriginUrl: currentOrigin,
+      allowedDestinations: allowedDestinations,
+    );
+    if (!allowedDirectly) {
+      if (isTrusted) {
+        return;
+      }
+      // Untrusted external cross-origin http/https navigation prompts the user;
+      // blocked same-origin host routes (/admin, /settings) and dangerous
+      // schemes are rejected outright without prompting.
+      final parsed = Uri.tryParse(dest);
+      final scheme = parsed?.scheme.toLowerCase() ?? '';
+      if (parsed == null ||
+          !parsed.hasAuthority ||
+          (scheme != 'http' && scheme != 'https')) {
+        return;
+      }
+      var confirmed = false;
+      final customHandler = untrustedNavigationHandler;
+      if (customHandler != null) {
+        confirmed = await customHandler(
+          context != null && context.mounted ? context : null,
+          dest,
+        );
+      } else if (context != null && context.mounted) {
+        confirmed = await showUntrustedNavigationConfirmationDialog(
+          context,
+          destinationUrl: dest,
+        );
+      }
+      if (!confirmed) {
+        return;
+      }
+    }
+
+    // Every non-anchor navigation purges the untrusted-route sandbox before
+    // leaving (Android `UiViewportCanvas.kt`, iOS `handleProtoCommand`).
+    stateStore.purgeSandbox();
+    if (p.prefetchStrategy != 0) {
+      stateStore.setString('prefetch.route.$dest', 'true');
+    }
+    // An in-page route a ROUTER on the current layout declared only moves
+    // `sys.active_route`; the ROUTER re-renders that route in place.
+    if (isKnownInPageRoute(stateStore, dest)) {
+      stateStore.setString('sys.active_route', dest);
+      return;
+    }
+
+    if (routerPtr != 0) {
+      final handled = withUtf8Bytes(
+        dest,
+        (pathPtr, pathLen) =>
+            core.c_aether_router_navigate(
+              routerPtr,
+              pathPtr,
+              pathLen,
+              ffi.nullptr,
+              0,
+              p.transition,
+              p.replace ? 1 : 0,
+            ) !=
+            0,
+      );
+      if (handled) {
+        _drainRouterCommands();
+        return;
+      }
+    }
+
+    await transportDelegate?.navigateRemote(
+      dest,
+      replace: p.replace,
+      transition: p.transition,
+    );
+  }
+
+  /// Reloads the current route on the embedded `Router` via
+  /// `c_aether_router_reload` and drains its command queue (`ReloadScreen`).
+  ///
+  /// Returns `true` when the router had a screen on its backstack to reload.
+  /// When the router backstack is empty and [fallbackToRefresh] is `true`,
+  /// invokes [onReloadRequested] for [currentRoutePath] (matching iOS
+  /// `NativePlugins.swift` and Android `UiViewportCanvas.kt`).
+  bool reloadRouter({bool fallbackToRefresh = true}) {
+    if (_disposed || isMcpAppGuest) {
+      return false;
+    }
+    if (routerPtr != 0 && core.c_aether_router_reload(routerPtr) != 0) {
+      _drainRouterCommands();
+      return true;
+    }
+    if (fallbackToRefresh) {
+      onReloadRequested?.call(
+        currentRoutePath.isNotEmpty ? currentRoutePath : null,
+      );
+    }
+    return false;
+  }
+
+  /// Requests a viewport refresh (`system.refresh` / `RefreshViewport`),
+  /// draining any queued router commands and invoking [onReloadRequested].
+  void refreshViewport() {
+    if (_disposed || isMcpAppGuest) {
+      return;
+    }
+    _drainRouterCommands();
+    onReloadRequested?.call(
+      currentRoutePath.isNotEmpty ? currentRoutePath : null,
+    );
+  }
+
+  /// Evaluates a screen's companion `script_module` (`c_aether_viewport_script_module`)
+  /// at top level (`wrap = false`, `c_aether_aot_load_js_bundle`) on `AotEngine`
+  /// so top-level `function` declarations register on the realm global object,
+  /// dispatching any plugin calls queued during module initialization.
+  Future<void> loadScriptModule(
+    String scriptModule, {
+    bool isTrusted = true,
+    BuildContext? context,
+  }) async {
+    if (_disposed || aotEnginePtr == 0 || scriptModule.isEmpty) {
+      return;
+    }
+    final namespace = isMcpAppGuest && guestNamespace.isNotEmpty
+        ? guestNamespace
+        : (isTrusted ? 'system' : 'sandbox');
+    final cursorBytes = withUtf8Bytes(
+      scriptModule,
+      (scriptPtr, scriptLen) => withUtf8Bytes(
+        namespace,
+        (nsPtr, nsLen) => cBridgeReadOptionalBytes(
+          (ob, bc) => core.c_aether_aot_load_js_bundle(
+            aotEnginePtr,
+            scriptPtr,
+            scriptLen,
+            nsPtr,
+            nsLen,
+            isTrusted ? 1 : 0,
+            ob,
+            bc,
+          ),
+          core.c_aether_read_result_bytes,
+        ),
+      ),
+    );
+    if (cursorBytes == null || cursorBytes.isEmpty) {
+      _drainRouterCommands();
+      onAfterGuestScript?.call();
+      return;
+    }
+    final resp = ClientScriptExecutionResponse.read(
+      UpbBinaryCursor(cursorBytes),
+    );
+    for (final call in resp.pluginCalls) {
+      await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
+    }
+    _drainRouterCommands();
+    onAfterGuestScript?.call();
+  }
+
+  /// Resolves or rejects a pending `Aether.mcpApp.*` Promise [callbackId] in
+  /// this guest's Boa realm using JSON-RPC 2.0 [replyJson], dispatching any
+  /// plugin calls queued by microtasks.
+  Future<void> resolveGuestReply(
+    String callbackId,
+    String replyJson, {
+    BuildContext? context,
+  }) async {
+    if (_disposed || aotEnginePtr == 0 || callbackId.isEmpty) {
+      return;
+    }
+    final cursorBytes = withUtf8Bytes(
+      callbackId,
+      (cbPtr, cbLen) => withUtf8Bytes(
+        replyJson,
+        (repPtr, repLen) => cBridgeReadOptionalBytes(
+          (ob, bc) => core.c_aether_aot_mcp_app_resolve_guest_reply(
+            aotEnginePtr,
+            cbPtr,
+            cbLen,
+            repPtr,
+            repLen,
+            ob,
+            bc,
+          ),
+          core.c_aether_read_result_bytes,
+        ),
+      ),
+    );
+    if (cursorBytes != null && cursorBytes.isNotEmpty) {
+      final resp = ClientScriptExecutionResponse.read(
+        UpbBinaryCursor(cursorBytes),
+      );
+      final isTrusted = stateStore.isRouteTrusted;
+      for (final call in resp.pluginCalls) {
+        await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
+      }
+    }
+    _drainRouterCommands();
+    onAfterGuestScript?.call();
+  }
+
+  /// Marks `mcp.active = false`, invokes registered `Aether.mcpApp.onTeardown`
+  /// callbacks synchronously, and wakes [onAfterGuestScript].
+  void invokeGuestTeardown() {
+    if (_disposed || aotEnginePtr == 0) {
+      return;
+    }
+    core.c_aether_aot_mcp_app_invoke_guest_teardown(aotEnginePtr);
+    onAfterGuestScript?.call();
+  }
+
+  String _resolveGuestConnectUrl(String endpoint) {
+    final trimmed = endpoint.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('http://') || lower.startsWith('https://')) {
+      return trimmed;
+    }
+    final origin = currentOrigin.trim();
+    final originLower = origin.toLowerCase();
+    if ((originLower.startsWith('http://') ||
+            originLower.startsWith('https://')) &&
+        !originLower.contains('aether-mcp.invalid') &&
+        !originLower.contains('aether.local')) {
+      final base = Uri.tryParse(origin);
+      if (base != null && base.hasAuthority) {
+        return base.resolve(trimmed).toString();
+      }
+    }
+    return trimmed;
+  }
+
+  bool _isOutboundRpcAllowed(String endpoint, {required bool isTrusted}) {
+    if (isMcpAppGuest) {
+      final target = _resolveGuestConnectUrl(endpoint);
+      return target.isNotEmpty && stateStore.mcpAppIsConnectAllowed(target);
+    }
+    return isTrusted ||
+        isRpcAllowed(
+          endpoint: endpoint,
+          allowedRpc: allowedRpcs.map((r) => r.pattern).toList(growable: false),
+          baseOriginUrl: currentOrigin,
+        );
+  }
+
+  void _drainRouterCommands() {
+    if (routerPtr == 0) {
+      return;
+    }
+    final cursorBytes = cBridgeReadBytes(
+      (ob, bc) => core.c_aether_router_poll_commands(routerPtr, ob, bc),
+      core.c_aether_read_result_bytes,
+    );
+    final commands = ClientShellNavigationCommand.listFromCursorBytes(
+      cursorBytes,
+    );
+    for (final nav in commands) {
+      if (onRouterCommand != null) {
+        onRouterCommand!(nav);
+      } else if (nav.layoutBytes.isNotEmpty) {
+        onNavigateLayoutBytes?.call(nav.path, nav.layoutBytes);
+      } else if (nav.kind == 'ReloadScreen' || nav.kind == 'RefreshViewport') {
+        onReloadRequested?.call(nav.path.isNotEmpty ? nav.path : null);
+      }
+    }
+  }
+
+  void _handleDelayed(
+    DelayedCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+  ) {
+    final child = p.command;
+    if (child == null) {
+      return;
+    }
+    final rawMs = p.delayMsExpr != null
+        ? (int.tryParse(evaluateExpr(p.delayMsExpr, scope)) ?? p.delayMs)
+        : p.delayMs;
+    var delayMs = clampedMilliseconds(
+      rawMs,
+      maxMs: isTrusted
+          ? SecurityConstants.maxSleepMsTrusted
+          : SecurityConstants.maxSleepMsUntrusted,
+    );
+    if (!isTrusted && delayMs < SecurityConstants.minDelayMsUntrusted) {
+      delayMs = SecurityConstants.minDelayMsUntrusted;
+    }
+    late final Timer timer;
+    timer = Timer(Duration(milliseconds: delayMs), () {
+      _anonymousTimers.remove(timer);
+      if (!_disposed) {
+        unawaited(
+          dispatchCommand(
+            child,
+            rowScope: scope,
+            isTrusted: isTrusted,
+            depth: depth + 1,
+          ),
+        );
+      }
+    });
+    _anonymousTimers.add(timer);
+  }
+
+  Future<void> _handleParallel(
+    ParallelCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    final maxBatch = isTrusted
+        ? SecurityConstants.maxActionBatchTrusted
+        : SecurityConstants.maxActionBatchUntrusted;
+    final slice = p.commands.take(maxBatch).toList(growable: false);
+    try {
+      await Future.wait(
+        slice.map(
+          (cmd) => dispatchCommand(
+            cmd,
+            rowScope: scope,
+            isTrusted: isTrusted,
+            depth: depth + 1,
+            context: context,
+          ),
+        ),
+      );
+      if (p.onSuccess.isNotEmpty) {
+        await dispatchCommands(
+          p.onSuccess,
+          rowScope: scope,
+          isTrusted: isTrusted,
+          depth: depth + 1,
+          context: context,
+        );
+      }
+    } on Exception catch (err) {
+      if (p.errorStateKey.isNotEmpty) {
+        stateStore.writeGated(
+          key: p.errorStateKey,
+          value: err.toString(),
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+      if (p.onError.isNotEmpty) {
+        await dispatchCommands(
+          p.onError,
+          rowScope: scope,
+          isTrusted: isTrusted,
+          depth: depth + 1,
+          context: context,
+        );
+      }
+    }
+  }
+
+  /// Evaluates a state-valued expression (`SetStateParams.value_expr`,
+  /// `optimistic_state`, `params_expr`) typed in the core: an object result is
+  /// returned key by key (each value formatted for the store), anything else
+  /// as the single [value].
+  ({bool isObject, String value, List<(String, String)> entries})
+  _evaluateStateWrites(ClientExpr expr, Uint8List scope) {
+    if (expr.rawProto.isEmpty || aotEnginePtr == 0) {
+      return (isObject: false, value: '', entries: const <(String, String)>[]);
+    }
+    final writesCursor = withNativeBytes(
+      expr.rawProto,
+      (astPtr, astLen) => withNativeBytes(
+        scope,
+        (scopePtr, scopeLen) => cBridgeReadBytes(
+          (ob, bc) => core.c_aether_aot_evaluate_state_writes(
+            aotEnginePtr,
+            astPtr,
+            astLen,
+            scopePtr,
+            scopeLen,
+            ob,
+            bc,
+          ),
+          core.c_aether_read_result_bytes,
+        ),
+      ),
+    );
+    if (writesCursor.isEmpty) {
+      return (isObject: false, value: '', entries: const <(String, String)>[]);
+    }
+    final cursor = UpbBinaryCursor(writesCursor);
+    final isObject = cursor.readBool();
+    final value = cursor.readString();
+    final count = cursor.readInt32();
+    final entries = <(String, String)>[
+      for (var i = 0; i < count; i++)
+        (cursor.readString(), cursor.readString()),
+    ];
+    return (isObject: isObject, value: value, entries: entries);
+  }
+
+  /// Writes [value] to [key] as a structured JSON value through the route
+  /// trust gate (`writeGatedTypedState(asJson: true)` on iOS).
+  void _writeGatedJson(
+    String key,
+    Object? value,
+    StateWriteSource source,
+    bool isTrusted,
+  ) {
+    final effective = StateWriteGate.gatedKey(
+      key: key,
+      isTrusted: isTrusted,
+      source: source,
+    );
+    if (effective != null) {
+      stateStore.setJson(effective, value);
+    }
+  }
+
+  Future<void> _handleServerAction(
+    ServerActionCommandPayload rawPayload,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context, {
+    int formEncType = 0,
+  }) async {
+    final p = (rawPayload.encType == 0 && formEncType != 0)
+        ? ServerActionCommandPayload(
+            url: rawPayload.url,
+            params: rawPayload.params,
+            targetStateKey: rawPayload.targetStateKey,
+            onSuccess: rawPayload.onSuccess,
+            onError: rawPayload.onError,
+            errorStateKey: rawPayload.errorStateKey,
+            optimisticState: rawPayload.optimisticState,
+            rollbackOnError: rawPayload.rollbackOnError,
+            rollbackId: rawPayload.rollbackId,
+            targetBinding: rawPayload.targetBinding,
+            encType: formEncType,
+            mobileTransport: rawPayload.mobileTransport,
+            grpcPath: rawPayload.grpcPath,
+            endpointOrigin: rawPayload.endpointOrigin,
+            timeoutMs: rawPayload.timeoutMs,
+            responseMode: rawPayload.responseMode,
+            method: rawPayload.method,
+            urlExpr: rawPayload.urlExpr,
+            paramsExpr: rawPayload.paramsExpr,
+            headersExpr: rawPayload.headersExpr,
+            bodyExpr: rawPayload.bodyExpr,
+            responseBinding: rawPayload.responseBinding,
+            httpErrorsSucceed: rawPayload.httpErrorsSucceed,
+            responseAsText: rawPayload.responseAsText,
+            auth: rawPayload.auth,
+          )
+        : rawPayload;
+    final resolvedUrl = p.urlExpr != null
+        ? evaluateExpr(p.urlExpr, scope)
+        : p.url;
+    // The allowlist is checked before any optimistic write, so a blocked
+    // action has nothing to roll back and never shows the optimistic value.
+    if (!_isOutboundRpcAllowed(resolvedUrl, isTrusted: isTrusted)) {
+      debugPrint(
+        '[Aether Security] Outbound serverAction blocked by route or MCP App '
+        'connectDomains policy.',
+      );
+      return;
+    }
+    final delegate = transportDelegate;
+    final queue = offlineQueue;
+    if (delegate == null && queue == null) {
+      return;
+    }
+    // Params are literals or dynamic CEL map entries (`params_expr`), merged
+    // in order.
+    final evaluatedParams = <String, String>{
+      for (final entry in p.params.entries)
+        entry.key: entry.value.toStateString(),
+    };
+    final paramsExpr = p.paramsExpr;
+    if (paramsExpr != null && paramsExpr.rawProto.isNotEmpty) {
+      final writes = _evaluateStateWrites(paramsExpr, scope);
+      if (writes.isObject) {
+        for (final (k, v) in writes.entries) {
+          evaluatedParams[k] = v;
+        }
+      }
+    }
+
+    // Optimistic writes and their snapshot use the effective (gated) keys, so
+    // the rollback restores exactly what was written and a reserved key is
+    // neither written nor "restored" into existence.
+    final targetKey = p.targetStateKey.isNotEmpty
+        ? p.targetStateKey
+        : p.targetBinding;
+    String? gate(String key) => StateWriteGate.gatedKey(
+      key: key,
+      isTrusted: isTrusted,
+      source: StateWriteSource.serverAction,
+    );
+    final optimistic = p.optimisticState;
+    final hasOptimistic = optimistic != null && optimistic.rawProto.isNotEmpty;
+    Map<String, String>? snapshot;
+    if (hasOptimistic || p.rollbackOnError) {
+      snapshot = <String, String>{};
+      if (targetKey.isNotEmpty) {
+        final effective = gate(targetKey);
+        if (effective != null) {
+          snapshot[effective] = stateStore.getString(effective) ?? '';
+        }
+      }
+    }
+    if (hasOptimistic) {
+      final writes = _evaluateStateWrites(optimistic, scope);
+      if (writes.isObject) {
+        stateStore.beginBatch();
+        try {
+          for (final (k, v) in writes.entries) {
+            final effective = gate(k);
+            if (effective == null) {
+              continue;
+            }
+            snapshot?.putIfAbsent(
+              effective,
+              () => stateStore.getString(effective) ?? '',
+            );
+            stateStore.writeGated(
+              key: effective,
+              value: v,
+              source: StateWriteSource.serverAction,
+              isTrusted: isTrusted,
+            );
+          }
+        } finally {
+          stateStore.commitBatch();
+        }
+      } else if (writes.value.isNotEmpty && targetKey.isNotEmpty) {
+        final effective = gate(targetKey);
+        if (effective != null) {
+          snapshot?.putIfAbsent(
+            effective,
+            () => stateStore.getString(effective) ?? '',
+          );
+          stateStore.writeGated(
+            key: effective,
+            value: writes.value,
+            source: StateWriteSource.serverAction,
+            isTrusted: isTrusted,
+          );
+        }
+      }
+    }
+
+    final isOffline = stateStore.getString('sys.network.online') == 'false';
+    final isQueueable =
+        queue != null &&
+        isTrusted &&
+        p.grpcPath.isEmpty &&
+        p.method != 1 &&
+        p.method != 6 &&
+        queue.matches(resolvedUrl);
+
+    void enqueueOffline() {
+      final methodStr = switch (p.method) {
+        1 => 'GET',
+        3 => 'PUT',
+        4 => 'PATCH',
+        5 => 'DELETE',
+        6 => 'HEAD',
+        _ => 'POST',
+      };
+      final headers = <String, String>{};
+      final headersExpr = p.headersExpr;
+      if (headersExpr != null && headersExpr.rawProto.isNotEmpty) {
+        final writes = _evaluateStateWrites(headersExpr, scope);
+        if (writes.isObject) {
+          for (final (k, v) in writes.entries) {
+            headers[k] = v;
+          }
+        }
+      }
+      final bodyExpr = p.bodyExpr;
+      final body = (bodyExpr != null && bodyExpr.rawProto.isNotEmpty)
+          ? evaluateExpr(bodyExpr, scope)
+          : null;
+      queue?.enqueue(
+        url: resolvedUrl,
+        method: methodStr,
+        headers: headers,
+        body: body,
+        params: evaluatedParams,
+        targetKey: targetKey,
+        errorKey: p.errorStateKey,
+        rollbackOnError: p.rollbackOnError,
+        rollbackId: p.rollbackId,
+        snapshot: snapshot ?? const <String, String>{},
+        auth: AuthMode.fromProto(p.auth),
+      );
+    }
+
+    if (isOffline && isQueueable) {
+      enqueueOffline();
+      return;
+    }
+    if (delegate == null) {
+      return;
+    }
+
+    ServerActionOutcome outcome;
+    try {
+      outcome = await delegate.executeServerAction(
+        p,
+        resolvedUrl: resolvedUrl,
+        evaluatedParams: evaluatedParams,
+        isTrusted: isTrusted,
+      );
+    } on Object catch (err) {
+      outcome = ServerActionOutcome.failure(
+        httpStatus: 0,
+        errorMessage: aetherNetworkErrorMessageFor(err),
+      );
+    }
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
+    if (!outcome.ok && outcome.httpStatus == 0 && isQueueable) {
+      enqueueOffline();
+      return;
+    }
+
+    // `<response_binding>` as one `{ok, status}` object, as on Android, iOS,
+    // and web (`status` is `0` when no response arrived).
+    void writeResponseMeta({required bool ok}) {
+      if (p.responseBinding.isNotEmpty) {
+        _writeGatedJson(
+          p.responseBinding,
+          <String, Object?>{'ok': ok, 'status': outcome.httpStatus},
+          StateWriteSource.serverAction,
+          isTrusted,
+        );
+      }
+    }
+
+    if (!outcome.ok) {
+      if (outcome.httpStatus == 401 &&
+          (p.auth > 0 || (authManager?.policy.isEnabled ?? false)) &&
+          authManager?.credentialProvider != null) {
+        authManager!.markSignedOut();
+      }
+      // One batch per outcome: subscribers see the error key, the rollback and
+      // the flag together instead of rendering an intermediate state.
+      stateStore.beginBatch();
+      try {
+        writeResponseMeta(ok: false);
+        if (p.errorStateKey.isNotEmpty) {
+          stateStore
+            ..writeGated(
+              key: p.errorStateKey,
+              value: outcome.errorMessage,
+              source: StateWriteSource.serverAction,
+              isTrusted: isTrusted,
+            )
+            ..writeGated(
+              key: '${p.errorStateKey}_status',
+              value: '${outcome.httpStatus}',
+              source: StateWriteSource.serverAction,
+              isTrusted: isTrusted,
+            );
+        }
+        if (p.rollbackOnError && snapshot != null) {
+          for (final entry in snapshot.entries) {
+            stateStore.writeGated(
+              key: entry.key,
+              value: entry.value,
+              source: StateWriteSource.serverAction,
+              isTrusted: isTrusted,
+            );
+          }
+        }
+        if (p.rollbackId.isNotEmpty) {
+          // Restore or discard the entity frame (as on Android and iOS):
+          // leaving it would pin a stale pre-mutation snapshot that a later
+          // save reusing the same rollbackId would merge into.
+          if (p.rollbackOnError) {
+            stateStore.rollbackEntityMutation(p.rollbackId);
+          } else {
+            stateStore.commitEntityMutation(p.rollbackId);
+          }
+          stateStore.writeGated(
+            key: p.rollbackId,
+            value: 'true',
+            source: StateWriteSource.serverAction,
+            isTrusted: isTrusted,
+          );
+        }
+      } finally {
+        stateStore.commitBatch();
+      }
+      await _runNested(p.onError, scope, isTrusted, depth, context);
+      return;
+    }
+    if (p.rollbackId.isNotEmpty) {
+      stateStore.commitEntityMutation(p.rollbackId);
+    }
+    writeResponseMeta(
+      ok: outcome.httpStatus >= 200 && outcome.httpStatus < 300,
+    );
+    await _runNested(p.onSuccess, scope, isTrusted, depth, context);
+  }
+
+  Future<void> _handleFetchResource(
+    FetchResourceCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    final resId = p.resourceId;
+    final rawUrl = p.urlExpr != null ? evaluateExpr(p.urlExpr, scope) : p.url;
+    final url = (rawUrl.isEmpty && resId.isNotEmpty)
+        ? (stateStore.resolveRegisteredResourceUrl(resId) ??
+              stateStore.getString('resource.$resId.url') ??
+              '')
+        : rawUrl;
+    if ((!isTrusted || isMcpAppGuest) && url.isEmpty) {
+      return;
+    }
+    if (url.isNotEmpty && !_isOutboundRpcAllowed(url, isTrusted: isTrusted)) {
+      debugPrint(
+        '[Aether Security] Outbound fetchResource blocked by route or MCP App '
+        'connectDomains policy.',
+      );
+      return;
+    }
+    // A fetch without a resource id has nowhere to land.
+    if (resId.isEmpty) {
+      return;
+    }
+    final prefix = 'resource.$resId.';
+
+    Future<void> finishSuccess() async {
+      if (p.targetBinding.isNotEmpty) {
+        final value =
+            stateStore.getString(resId) ??
+            stateStore.getString('${prefix}data') ??
+            '';
+        stateStore.writeGated(
+          key: p.targetBinding,
+          value: value,
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+      await _runNested(p.onSuccess, scope, isTrusted, depth, context);
+    }
+
+    Future<void> finishError() async {
+      if (p.errorStateKey.isNotEmpty) {
+        stateStore.writeGated(
+          key: p.errorStateKey,
+          value: stateStore.getString('${prefix}error') ?? '',
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+      await _runNested(p.onError, scope, isTrusted, depth, context);
+    }
+
+    stateStore
+      ..setString('${prefix}url', url)
+      ..setString('${prefix}forceRefetch', '${p.forceRefetch}');
+    if (url.isEmpty) {
+      stateStore
+        ..setResourceLoading(resId, isLoading: false)
+        ..setString('${prefix}status', 'loaded');
+      await finishSuccess();
+      return;
+    }
+    stateStore.setResourceLoading(resId, isLoading: true);
+    final delegate = transportDelegate;
+    if (delegate == null) {
+      stateStore.setResourceError(resId, aetherNetworkErrorMessage('unknown'));
+      await finishError();
+      return;
+    }
+    try {
+      await delegate.fetchResource(p, resolvedUrl: url, isTrusted: isTrusted);
+    } on Object catch (err) {
+      stateStore.setResourceError(resId, aetherNetworkErrorMessageFor(err));
+    }
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
+    final status = stateStore.getString('${prefix}status');
+    if (status == 'loaded') {
+      await finishSuccess();
+      return;
+    }
+    if (status != 'error') {
+      stateStore.setResourceError(resId, aetherNetworkErrorMessage('unknown'));
+    }
+    await finishError();
+  }
+
+  Future<void> _handleInvalidateResources(
+    InvalidateResourcesCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+  ) async {
+    final pattern = p.tagPatternExpr != null
+        ? evaluateExpr(p.tagPatternExpr, scope)
+        : p.tagPattern;
+    if (pattern.isEmpty) {
+      return;
+    }
+    if (!isTrusted &&
+        !isUntrustedInvalidationAllowed(
+          tagPattern: pattern,
+          currentRoute: currentRoutePath,
+        ) &&
+        !allowedInvalidationPatterns.contains(pattern)) {
+      return;
+    }
+    await transportDelegate?.invalidateResources(pattern, isTrusted: isTrusted);
+    // The same records as Android, iOS, and web.
+    if (!_disposed && !stateStore.isDisposed) {
+      stateStore
+        ..setString('sys.resources.invalidated', pattern)
+        ..setString(
+          'resource.invalidated.$pattern',
+          DateTime.now().millisecondsSinceEpoch.toString(),
+        );
+    }
+    final matchedIds = stateStore.matchedRegisteredResourceIds(pattern);
+    if (matchedIds.isNotEmpty) {
+      await fetchDeclarativeResources(matchedIds, forceRefetch: true);
+    }
+  }
+
+  /// Fetches declarative `UIScreen.resources` entries by [resourceIds] (on
+  /// screen mount, when reactive URL dependencies change, or upon cache
+  /// invalidation), mirroring Android's `fetchDeclarativeResources`:
+  ///
+  /// * Resources whose URL does not resolve (unknown, disabled, or empty) are
+  ///   skipped.
+  /// * On untrusted routes, URLs outside the RPC allowlist are skipped.
+  /// * A request already in flight for the same URL is not issued twice
+  ///   (unless [forceRefetch]).
+  /// * An entity set already held by `GLOBAL_ENTITY_ARENA` paints from the
+  ///   arena; within `stale_time_ms` of this dispatcher's last successful
+  ///   fetch nothing more is done, after it the server is asked again
+  ///   (bypassing the response cache, whose replay would revert edits).
+  ///
+  /// Each resource is fetched concurrently. Failures (including exceptions
+  /// thrown by the [transportDelegate]) mark the resource as errored, and
+  /// results that land after the route changed are not reported as errors.
+  Future<void> fetchDeclarativeResources(
+    List<String> resourceIds, {
+    bool forceRefetch = false,
+  }) async {
+    if (_disposed || resourceIds.isEmpty) {
+      return;
+    }
+    final delegate = transportDelegate;
+    if (delegate == null) {
+      return;
+    }
+    final isTrusted = stateStore.isRouteTrusted;
+    final epoch = _routeEpoch;
+    final pending = <Future<void>>[];
+    for (final resourceId in resourceIds.toSet()) {
+      if (_disposed || stateStore.isDisposed || resourceId.isEmpty) {
+        continue;
+      }
+      final resolvedUrl = stateStore.resolveRegisteredResourceUrl(resourceId);
+      if (resolvedUrl == null || resolvedUrl.isEmpty) {
+        continue;
+      }
+      if (!_isOutboundRpcAllowed(resolvedUrl, isTrusted: isTrusted)) {
+        debugPrint(
+          'ActionDispatcher: declarative resource "$resourceId" blocked '
+          'by route or MCP App connectDomains policy.',
+        );
+        continue;
+      }
+      if (!forceRefetch &&
+          stateStore.getString('resource.$resourceId.status') == 'loading' &&
+          stateStore.getString('resource.$resourceId.url') == resolvedUrl) {
+        continue;
+      }
+      var force = forceRefetch;
+      if (!forceRefetch && stateStore.hydrateEntitySetFromArena(resourceId)) {
+        final last = _resourceFetchedAt[resourceId];
+        final staleTimeMs = stateStore.resourceStaleTimeMs(resourceId);
+        final fresh =
+            last != null &&
+            last.url == resolvedUrl &&
+            staleTimeMs > 0 &&
+            DateTime.now().millisecondsSinceEpoch - last.atMs < staleTimeMs;
+        if (fresh) {
+          continue;
+        }
+        force = true;
+      }
+      pending.add(
+        _fetchOneDeclarativeResource(
+          delegate: delegate,
+          resourceId: resourceId,
+          resolvedUrl: resolvedUrl,
+          forceRefetch: force,
+          isTrusted: isTrusted,
+          epoch: epoch,
+        ),
+      );
+    }
+    if (pending.isNotEmpty) {
+      await Future.wait(pending);
+    }
+  }
+
+  Future<void> _fetchOneDeclarativeResource({
+    required TransportDelegate delegate,
+    required String resourceId,
+    required String resolvedUrl,
+    required bool forceRefetch,
+    required bool isTrusted,
+    required int epoch,
+  }) async {
+    stateStore
+      ..setString('resource.$resourceId.url', resolvedUrl)
+      ..setResourceLoading(resourceId, isLoading: true);
+    var ok = false;
+    String? failure;
+    try {
+      ok = await delegate.fetchResource(
+        FetchResourceCommandPayload(
+          resourceId: resourceId,
+          url: resolvedUrl,
+          targetBinding: '',
+          forceRefetch: forceRefetch,
+          onSuccess: const <ClientCommand>[],
+          onError: const <ClientCommand>[],
+          errorStateKey: '',
+        ),
+        resolvedUrl: resolvedUrl,
+        isTrusted: isTrusted,
+      );
+    } on Object catch (err) {
+      failure = err.toString();
+    }
+    if (_disposed || stateStore.isDisposed || epoch != _routeEpoch) {
+      return;
+    }
+    if (ok) {
+      _resourceFetchedAt[resourceId] = (
+        url: resolvedUrl,
+        atMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      // A delegate that reports success without applying a body would leave
+      // the resource loading forever.
+      if (stateStore.getString('resource.$resourceId.status') == 'loading') {
+        stateStore.setResourceLoading(resourceId, isLoading: false);
+      }
+      return;
+    }
+    final currentErr = stateStore.getString('resource.$resourceId.error');
+    stateStore.setResourceError(
+      resourceId,
+      failure ??
+          ((currentErr != null && currentErr.isNotEmpty)
+              ? currentErr
+              : 'Failed to fetch resource $resourceId'),
+    );
+  }
+
+  /// `COMMAND_TYPE_DIALOG`, matching iOS (`ActionDispatcher.swift`) and
+  /// Android: a CUSTOM dialog (or an untyped one naming a node) toggles the
+  /// node's overlay and its `modal.<id>.open` / `dialog.<id>.open` /
+  /// `<id>_visible` / `dialog.<id>.modal` keys; an empty-target close with a
+  /// presentation closes the top-most open dialog of that presentation
+  /// (STATE_SEMANTICS.md §16); anything else is an imperative alert, confirm,
+  /// or prompt.
+  Future<void> _handleDialog(
+    DialogCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    final title = p.titleExpr != null
+        ? evaluateExpr(p.titleExpr, scope)
+        : p.title;
+    final message = p.messageExpr != null
+        ? evaluateExpr(p.messageExpr, scope)
+        : p.message;
+    final hasType = p.dialogType != null;
+    final targetId = p.targetNodeId;
+    if (targetId.isEmpty && !p.open) {
+      if (p.presentation != 0) {
+        _closeTopMostDialog(p.presentation, isTrusted);
+        return;
+      }
+      if (!hasType && message.isEmpty && title.isEmpty) {
+        onDialogRequest?.call(null);
+        return;
+      }
+    }
+    if (p.dialogType == 2 || (!hasType && targetId.isNotEmpty)) {
+      final openStr = p.open ? 'true' : 'false';
+      if (targetId.isNotEmpty) {
+        if (p.open) {
+          _openDialogs
+            ..removeWhere((d) => d.nodeId == targetId)
+            ..add((
+              nodeId: targetId,
+              presentation: p.presentation != 0 ? p.presentation : 1,
+              stateKey: p.targetStateKey,
+              bindingKey: p.targetBinding,
+            ));
+        } else {
+          _openDialogs.removeWhere((d) => d.nodeId == targetId);
+        }
+        stateStore
+          ..setString('modal.$targetId.open', openStr)
+          ..setString('dialog.$targetId.open', openStr)
+          ..setString('${targetId}_visible', openStr)
+          ..setString('dialog.$targetId.modal', p.modal ? 'true' : 'false');
+        onCloseNodeDialog?.call(targetId, open: p.open);
+      }
+      for (final key in <String>{p.targetStateKey, p.targetBinding}) {
+        if (key.isNotEmpty) {
+          stateStore.writeGated(
+            key: key,
+            value: openStr,
+            source: StateWriteSource.layoutCommand,
+            isTrusted: isTrusted,
+          );
+        }
+      }
+      return;
+    }
+    if (!p.open) {
+      onDialogRequest?.call(null);
+      return;
+    }
+    final isConfirm = p.dialogType == 1;
+    final resolvedTitle = title.isEmpty
+        ? (isConfirm ? 'Confirm' : 'Alert')
+        : title;
+    // An untrusted route gets an in-canvas notice whose answer writes nothing
+    // and runs nothing: an untrusted confirm cannot answer "OK" (iOS
+    // `presentUntrustedDialogNotice`).
+    onDialogRequest?.call(
+      DialogRequest(
+        dialogType: p.dialogType,
+        title: resolvedTitle,
+        message: message,
+        confirmLabel: p.confirmLabel.isEmpty ? 'OK' : p.confirmLabel,
+        cancelLabel: p.cancelLabel.isEmpty ? 'Cancel' : p.cancelLabel,
+        targetNodeId: targetId,
+        modal: p.modal,
+        onConfirm: isTrusted ? p.onConfirm : const <ClientCommand>[],
+        onCancel: isTrusted ? p.onCancel : const <ClientCommand>[],
+        targetStateKey: isTrusted ? p.targetStateKey : '',
+        rowScope: scope,
+      ),
+    );
+  }
+
+  /// Closes the most recently opened dialog of [presentation], resetting its
+  /// target keys and open-state keys.
+  void _closeTopMostDialog(int presentation, bool isTrusted) {
+    final idx = _openDialogs.lastIndexWhere(
+      (d) => d.presentation == presentation,
+    );
+    if (idx < 0) {
+      return;
+    }
+    final target = _openDialogs.removeAt(idx);
+    for (final key in <String>{target.stateKey, target.bindingKey}) {
+      if (key.isNotEmpty) {
+        stateStore.writeGated(
+          key: key,
+          value: 'false',
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+    }
+    stateStore
+      ..setString('modal.${target.nodeId}.open', 'false')
+      ..setString('dialog.${target.nodeId}.open', 'false')
+      ..setString('${target.nodeId}_visible', 'false');
+    onCloseNodeDialog?.call(target.nodeId, open: false);
+  }
+
+  void _handleFocus(FocusNodeCommandPayload p, Uint8List scope) {
+    final target = _evaluateTargetId(p.targetNodeIdExpr, p.targetNodeId, scope);
+    if (target.isEmpty) {
+      return;
+    }
+    // The canonical focus contract shared with the core, Android, and iOS.
+    // `select_all` is written unconditionally so one select-all focus does not
+    // latch the key for every later focus.
+    stateStore
+      ..setString('sys.focus_target_id', target)
+      ..setString('sys.focused_node_id', target)
+      ..setString('sys.blur_target_id', '')
+      ..setString('sys.focus.select_all', p.selectAll ? 'true' : 'false');
+    onFocusNode?.call(target, focus: true, selectAll: p.selectAll);
+  }
+
+  void _handleBlur(BlurNodeCommandPayload p, Uint8List scope) {
+    final target = _evaluateTargetId(p.targetNodeIdExpr, p.targetNodeId, scope);
+    if (target.isEmpty) {
+      onFocusNode?.call('', focus: false);
+      return;
+    }
+    // The focus keys are cleared only while they still name the blurred node,
+    // so a stale blur cannot clobber a focus that has already moved on.
+    stateStore.setString('sys.blur_target_id', target);
+    if (stateStore.getString('sys.focus_target_id') == target) {
+      stateStore.setString('sys.focus_target_id', '');
+    }
+    if (stateStore.getString('sys.focused_node_id') == target) {
+      stateStore.setString('sys.focused_node_id', '');
+    }
+    onFocusNode?.call(target, focus: false);
+  }
+
+  void _handleScrollNode(ScrollNodeCommandPayload p, Uint8List scope) {
+    final target = _evaluateTargetId(p.targetNodeIdExpr, p.targetNodeId, scope);
+    if (p.itemIndex != null ||
+        (p.itemIndexExpr != null && p.itemIndexExpr!.rawProto.isNotEmpty)) {
+      // Index scrolls (STATE_SEMANTICS.md §13): `item_index_expr` wins, with
+      // `$event` in scope, and write no `scroll.<id>.*` keys.
+      int? resolvedIndex;
+      if (p.itemIndexExpr != null && p.itemIndexExpr!.rawProto.isNotEmpty) {
+        final parsed = double.tryParse(evaluateExpr(p.itemIndexExpr, scope));
+        if (parsed != null && parsed.isFinite) {
+          resolvedIndex = parsed.toInt();
+        }
+      } else {
+        resolvedIndex = p.itemIndex;
+      }
+      if (resolvedIndex == null) {
+        return;
+      }
+      onScrollNodeItem?.call(
+        target,
+        itemIndex: resolvedIndex,
+        align: p.align,
+        animated: p.animated,
+        autoAdvanceIntervalMs: p.autoAdvanceIntervalMs,
+        autoAdvanceLoop: p.autoAdvanceLoop,
+        autoAdvanceCancelOnInteraction: p.autoAdvanceCancelOnInteraction,
+        durationMs: p.durationMs,
+      );
+      return;
+    }
+    final hasAxisExpr =
+        (p.xExpr != null && p.xExpr!.rawProto.isNotEmpty) ||
+        (p.yExpr != null && p.yExpr!.rawProto.isNotEmpty);
+    final hasAxisLiteral =
+        p.x != 0.0 || p.y != 0.0 || p.deltaX != 0.0 || p.deltaY != 0.0;
+    if (p.autoAdvanceIntervalMs > 0 ||
+        (p.align.isNotEmpty && !hasAxisExpr && !hasAxisLiteral)) {
+      onScrollNodeItem?.call(
+        target,
+        itemIndex: null,
+        align: p.align,
+        animated: p.animated,
+        autoAdvanceIntervalMs: p.autoAdvanceIntervalMs,
+        autoAdvanceLoop: p.autoAdvanceLoop,
+        autoAdvanceCancelOnInteraction: p.autoAdvanceCancelOnInteraction,
+        durationMs: p.durationMs,
+      );
+      return;
+    }
+    double? evalAxis(ClientExpr? expr) {
+      if (expr == null || expr.rawProto.isEmpty) {
+        return null;
+      }
+      final v = double.tryParse(evaluateExpr(expr, scope));
+      return (v != null && v.isFinite) ? v : 0.0;
+    }
+
+    final evalX = evalAxis(p.xExpr);
+    final evalY = evalAxis(p.yExpr);
+    final relative = p.relative;
+    final x = relative ? (evalX ?? p.deltaX) : (evalX ?? p.x);
+    final y = relative ? (evalY ?? p.deltaY) : (evalY ?? p.y);
+    if (target.isNotEmpty) {
+      stateStore
+        ..setString('scroll.$target.x', '$x')
+        ..setString('scroll.$target.y', '$y');
+    }
+    onScrollNode?.call(
+      target,
+      x: x,
+      y: y,
+      relative: relative,
+      animated: p.animated,
+      durationMs: p.durationMs,
+    );
+  }
+
+  static const List<String> _mediaCommandNames = <String>[
+    'play',
+    'pause',
+    'stop',
+    'seek',
+    'setMuted',
+    'setVolume',
+    'setPlaybackRate',
+    'togglePlay',
+    'toggleMute',
+    'seekRelative',
+    'enterFullscreen',
+    'exitFullscreen',
+    'toggleFullscreen',
+    'enterPip',
+    'exitPip',
+    'requestRemotePlayback',
+  ];
+
+  /// `COMMAND_TYPE_MEDIA_CONTROL`: records `media.<id>.*` state the same way as
+  /// Android and iOS, then hands the command to [onMediaControl].
+  void _handleMediaControl(MediaControlCommandPayload p, Uint8List scope) {
+    final target = _evaluateTargetId(p.targetNodeIdExpr, p.targetNodeId, scope);
+    if (target.isEmpty) {
+      return;
+    }
+    double number(ClientExpr? expr, double fallback, {bool positive = false}) {
+      if (expr == null || expr.rawProto.isEmpty) {
+        return fallback;
+      }
+      final v = double.tryParse(evaluateExpr(expr, scope));
+      return (v != null && v.isFinite && (!positive || v > 0)) ? v : fallback;
+    }
+
+    final seek = number(p.seekTimeSecondsExpr, p.seekTimeSeconds);
+    final mutedExpr = p.mutedExpr;
+    final muted = (mutedExpr != null && mutedExpr.rawProto.isNotEmpty)
+        ? <String>{
+            'true',
+            '1',
+          }.contains(evaluateExpr(mutedExpr, scope).trim().toLowerCase())
+        : p.muted;
+    final volume = number(p.volumeExpr, p.volume);
+    final rate = number(p.playbackRateExpr, p.playbackRate, positive: true);
+    final command = (p.command >= 0 && p.command < _mediaCommandNames.length)
+        ? _mediaCommandNames[p.command]
+        : 'play';
+    final prefix = 'media.$target.';
+    bool flag(String key) => stateStore.getString('$prefix$key') == 'true';
+    stateStore.setString('${prefix}command', command);
+    switch (p.command) {
+      case 0:
+        stateStore.setString('${prefix}playing', 'true');
+      case 1:
+        stateStore.setString('${prefix}playing', 'false');
+      case 2:
+        stateStore
+          ..setString('${prefix}playing', 'false')
+          ..setString('${prefix}time', '0.0')
+          ..setString('${prefix}currentTime', '0.0');
+      case 3:
+        final time = _float32String(seek);
+        stateStore
+          ..setString('${prefix}seekTimeSeconds', time)
+          ..setString('${prefix}time', time);
+      case 4:
+        stateStore.setString('${prefix}muted', muted ? 'true' : 'false');
+      case 5:
+        stateStore.setString('${prefix}volume', _float32String(volume));
+      case 6:
+        stateStore.setString(
+          '${prefix}playbackRate',
+          _float32String(rate.clamp(0.25, 4.0)),
+        );
+      case 7:
+        stateStore.setString(
+          '${prefix}playing',
+          flag('playing') ? 'false' : 'true',
+        );
+      case 8:
+        stateStore.setString(
+          '${prefix}muted',
+          flag('muted') ? 'false' : 'true',
+        );
+      case 9:
+        final current =
+            double.tryParse(
+              stateStore.getString('${prefix}currentTime') ?? '',
+            ) ??
+            double.tryParse(stateStore.getString('${prefix}time') ?? '') ??
+            0.0;
+        final time = _float32String(math.max(0.0, current + seek));
+        stateStore
+          ..setString('${prefix}time', time)
+          ..setString('${prefix}currentTime', time);
+      case 10:
+        stateStore.setString('${prefix}fullscreen', 'true');
+      case 11:
+        stateStore.setString('${prefix}fullscreen', 'false');
+      case 12:
+        stateStore.setString(
+          '${prefix}fullscreen',
+          flag('fullscreen') ? 'false' : 'true',
+        );
+      case 13:
+        stateStore.setString('${prefix}pip', 'true');
+      case 14:
+        stateStore.setString('${prefix}pip', 'false');
+      case 15:
+        stateStore.setString('${prefix}remote', 'true');
+    }
+    onMediaControl?.call(
+      target,
+      command,
+      seekTimeSeconds: seek,
+      muted: muted,
+      volume: volume,
+      playbackRate: rate,
+    );
+  }
+
+  /// `COMMAND_TYPE_SHARE`: an untrusted route may open the share sheet only
+  /// for a user gesture, and opening it uses the gesture up (`navigator.share`).
+  Future<void> _handleShare(
+    ShareCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+  ) async {
+    if ((!isTrusted || isMcpAppGuest) && !_consumeUserActivation()) {
+      debugPrint(
+        '[SecurityError] share on an untrusted route needs a user gesture',
+      );
+      return;
+    }
+    String eval(ClientExpr? expr, String fallback) =>
+        expr != null && expr.rawProto.isNotEmpty
+        ? evaluateExpr(expr, scope)
+        : fallback;
+    final dialogTitle = eval(p.dialogTitleExpr, p.dialogTitle);
+    if (dialogTitle.isNotEmpty) {
+      stateStore.setString('sys.share.last_dialog_title', dialogTitle);
+    }
+    final handler = shareHandler;
+    if (handler == null) {
+      return;
+    }
+    try {
+      await handler(
+        title: eval(p.titleExpr, p.title),
+        text: eval(p.textExpr, p.text),
+        url: eval(p.urlExpr, p.url),
+      );
+    } on Object catch (err) {
+      debugPrint('ActionDispatcher: share failed: $err');
+    }
+  }
+
+  static const List<String> _cameraActionNames = <String>[
+    'scan_qr',
+    'capture_photo',
+    'pick_image',
+    'request_permission',
+  ];
+
+  /// `COMMAND_TYPE_CAMERA`: blocked on untrusted routes; otherwise records the
+  /// `sys.camera.*` keys and runs exactly one continuation once
+  /// [cameraHandler] answers (`CameraUnavailable` without one).
+  Future<void> _handleCamera(
+    CameraCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    if (!isTrusted || isMcpAppGuest) {
+      debugPrint('[SecurityError] camera action is blocked on untrusted route');
+      return;
+    }
+    final action = (p.action >= 0 && p.action < _cameraActionNames.length)
+        ? _cameraActionNames[p.action]
+        : 'scan_qr';
+    final facing = switch (p.facing) {
+      1 => 'back',
+      2 => 'front',
+      _ => 'default',
+    };
+    stateStore
+      ..setString('sys.camera.action', action)
+      ..setString('sys.camera.facing', facing)
+      ..setString('sys.camera.quality', _float32String(p.quality))
+      ..setString(
+        'sys.camera.allow_editing',
+        p.allowEditing ? 'true' : 'false',
+      );
+    final handler = cameraHandler;
+    ({bool ok, String value}) result;
+    if (handler == null) {
+      result = (ok: false, value: 'CameraUnavailable');
+    } else {
+      try {
+        result = await handler(
+          action,
+          facing: facing,
+          quality: p.quality,
+          allowEditing: p.allowEditing,
+        );
+      } on Object catch (err) {
+        result = (ok: false, value: err.toString());
+      }
+    }
+    if (_disposed || stateStore.isDisposed) {
+      return;
+    }
+    if (result.ok) {
+      for (final key in <String>{p.targetStateKey, p.targetBinding}) {
+        if (key.isNotEmpty) {
+          stateStore.setString(key, result.value);
+        }
+      }
+      await _runNested(p.onSuccess, scope, isTrusted, depth, context);
+    } else {
+      if (p.errorStateKey.isNotEmpty) {
+        stateStore.setString(p.errorStateKey, result.value);
+      }
+      await _runNested(p.onError, scope, isTrusted, depth, context);
+    }
+  }
+
+  /// `COMMAND_TYPE_SERIALIZE_FORM`: writes the form's fields
+  /// ([formDataCollector]) as a deterministic JSON object to `target_binding`
+  /// (default `$form`) and `target_state_key`, both through the trust gate.
+  void _handleSerializeForm(SerializeFormCommandPayload p, bool isTrusted) {
+    final data =
+        formDataCollector?.call(p.formNodeId) ?? const <String, String>{};
+    final sortedKeys = data.keys.toList()..sort();
+    final json = jsonEncode(<String, String>{
+      for (final k in sortedKeys) k: data[k]!,
+    });
+    final binding = p.targetBinding.isEmpty ? r'$form' : p.targetBinding;
+    for (final key in <String>{binding, p.targetStateKey}) {
+      if (key.isNotEmpty) {
+        stateStore.writeGated(
+          key: key,
+          value: json,
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+    }
+  }
+
+  /// `COMMAND_TYPE_SET_LOCALE`: an invalid tag, or an expression resolving to
+  /// nothing, is ignored; a valid tag is published to `sys.locale` and its
+  /// direction to `sys.dir` right away; `locale: ""` resets to the device
+  /// locale.
+  void _handleSetLocale(SetLocaleCommandPayload p, Uint8List scope) {
+    var rawTag = p.locale;
+    final expr = p.localeExpr;
+    if (expr != null && expr.rawProto.isNotEmpty) {
+      final evaluated = evaluateExpr(expr, scope).trim();
+      if (evaluated.isEmpty || evaluated == 'null') {
+        return;
+      }
+      rawTag = evaluated;
+    }
+    final trimmed = rawTag.trim();
+    if (trimmed.isNotEmpty && !isValidBcp47LanguageTag(trimmed)) {
+      return;
+    }
+    final effective = trimmed.isNotEmpty
+        ? canonicalBcp47LanguageTag(trimmed)
+        : (stateStore.getString('sys.deviceLocale') ?? '');
+    if (effective.isNotEmpty) {
+      stateStore.beginBatch();
+      try {
+        stateStore
+          ..setString('sys.locale', effective)
+          ..setString('sys.dir', isRtlLanguageTag(effective) ? 'rtl' : 'ltr');
+      } finally {
+        stateStore.commitBatch();
+      }
+    }
+    // An `<McpApp>` guest may only change its own locale, never the host's.
+    if (!isMcpAppGuest) {
+      onLocaleChanged?.call(effective);
+    }
+  }
+
+  /// `COMMAND_TYPE_AUTH` (STATE_SEMANTICS.md §22): refused on untrusted
+  /// routes; `SIGN_IN` / `SWITCH_ACCOUNT` use up the user gesture; without an
+  /// [authHandler] only `on_error` runs with `$event.error = "unavailable"`.
+  Future<void> _handleAuth(
+    AuthCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    if (!isTrusted || isMcpAppGuest) {
+      debugPrint('AUTH: refused on untrusted route');
+      return;
+    }
+    Future<void> run(List<ClientCommand> commands, String? errorCode) =>
+        _runNested(
+          commands,
+          errorCode == null
+              ? scope
+              : _scopeWithEvent(scope, <String, String>{'error': errorCode}),
+          isTrusted,
+          depth,
+          context,
+        );
+    final needsGesture = p.op == 0 || p.op == 2;
+    if (needsGesture && !_consumeUserActivation()) {
+      await run(p.onError, 'user_activation_required');
+      return;
+    }
+    final handler = authHandler;
+    if (handler == null) {
+      await run(p.onError, 'unavailable');
+      return;
+    }
+    final accountIdExpr = p.accountIdExpr;
+    final accountId = accountIdExpr != null && accountIdExpr.rawProto.isNotEmpty
+        ? evaluateExpr(accountIdExpr, scope)
+        : p.accountId;
+    String? error;
+    try {
+      error = await handler(
+        op: p.op,
+        accountId: accountId,
+        loginHint: p.loginHint,
+      );
+    } on Object catch (err) {
+      error = err.toString();
+    }
+    if (_disposed) {
+      return;
+    }
+    await run(error == null ? p.onSuccess : p.onError, error);
+  }
+
+  /// `COMMAND_TYPE_NOTIFICATIONS` (STATE_SEMANTICS.md §25): refused on
+  /// untrusted routes; `REQUEST_PERMISSION` uses up the user gesture; without a
+  /// [notificationsHandler] only `on_error` runs with
+  /// `$event.error = "unavailable"`.
+  Future<void> _handleNotifications(
+    NotificationsCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    if (!isTrusted || isMcpAppGuest) {
+      debugPrint('NOTIFICATIONS: refused on untrusted route');
+      return;
+    }
+    Future<void> run(List<ClientCommand> commands, String? errorCode) =>
+        _runNested(
+          commands,
+          errorCode == null
+              ? scope
+              : _scopeWithEvent(scope, <String, String>{'error': errorCode}),
+          isTrusted,
+          depth,
+          context,
+        );
+    if (p.op == 0 && !_consumeUserActivation()) {
+      await run(p.onError, 'user_activation_required');
+      return;
+    }
+    final handler = notificationsHandler;
+    if (handler == null) {
+      await run(p.onError, 'unavailable');
+      return;
+    }
+    String? error;
+    try {
+      error = await handler(p.op);
+    } on Object catch (err) {
+      error = err.toString();
+    }
+    if (_disposed) {
+      return;
+    }
+    await run(error == null ? p.onSuccess : p.onError, error);
+  }
+
+  /// [scope] with [fields] bound as `$event`: a serialized
+  /// `LiteralStruct {"$event": {...}}` appended to the row scope, which
+  /// protobuf map merging lets win (Android / iOS `InteractionEvent`). Values may
+  /// be strings, booleans, numbers, or nested string-keyed maps.
+  static Uint8List _scopeWithEvent(
+    Uint8List scope,
+    Map<String, Object?> fields,
+  ) {
+    final entry = _lenField(1, <int>[
+      ..._lenField(1, utf8.encode(r'$event')),
+      ..._lenField(2, _lenField(6, _encodeStructFields(fields))),
+    ]);
+    return Uint8List.fromList(<int>[...scope, ...entry]);
+  }
+
+  /// The map entries of a `LiteralStruct` for [fields].
+  static Uint8List _encodeStructFields(Map<String, Object?> fields) {
+    final out = BytesBuilder();
+    for (final entry in fields.entries) {
+      final value = _encodeLiteralValue(entry.value);
+      if (value == null) {
+        continue;
+      }
+      out.add(
+        _lenField(1, <int>[
+          ..._lenField(1, utf8.encode(entry.key)),
+          ..._lenField(2, value),
+        ]),
+      );
+    }
+    return out.takeBytes();
+  }
+
+  /// A `LiteralValue` (string 1, double 2, bool 3, struct 6) for [value].
+  static Uint8List? _encodeLiteralValue(Object? value) {
+    switch (value) {
+      case final String s:
+        return _lenField(1, utf8.encode(s));
+      case final bool b:
+        return Uint8List.fromList(<int>[(3 << 3) | 0, if (b) 1 else 0]);
+      case final num n:
+        final bits = ByteData(8)..setFloat64(0, n.toDouble(), Endian.little);
+        return Uint8List.fromList(<int>[
+          (2 << 3) | 1,
+          ...bits.buffer.asUint8List(),
+        ]);
+      case final Map<String, Object?> m:
+        return _lenField(6, _encodeStructFields(m));
+    }
+    return null;
+  }
+
+  static Uint8List _lenField(int field, List<int> bytes) {
+    final out = BytesBuilder()
+      ..add(_varint((field << 3) | 2))
+      ..add(_varint(bytes.length))
+      ..add(bytes);
+    return out.takeBytes();
+  }
+
+  static List<int> _varint(int value) {
+    final out = <int>[];
+    var v = value;
+    while (v >= 0x80) {
+      out.add((v & 0x7F) | 0x80);
+      v >>= 7;
+    }
+    out.add(v);
+    return out;
+  }
+
+  /// The `sys.haptic.last_type` spelling of a `HapticPattern` (STATE_SEMANTICS.md
+  /// §24).
+  static String _hapticTypeName(int pattern) => switch (pattern) {
+    0 => 'selection',
+    1 => 'light',
+    2 => 'medium',
+    3 => 'heavy',
+    4 => 'success',
+    5 => 'warning',
+    6 => 'error',
+    _ => 'custom',
+  };
+
+  /// The shortest decimal text that round-trips [value] as a 32-bit float,
+  /// spelled like Swift's `String(Float)` / Kotlin's `Float.toString()`
+  /// (`42.5`, `0.75`, `85.0`), which Android and iOS write for float fields.
+  static String _float32String(double value) {
+    final box = Float32List(1)..[0] = value;
+    final target = box[0];
+    if (!target.isFinite) {
+      return target.toString();
+    }
+    for (var precision = 1; precision <= 9; precision++) {
+      final parsed = double.parse(target.toStringAsPrecision(precision));
+      box[0] = parsed;
+      if (box[0] == target) {
+        return parsed.toString();
+      }
+    }
+    return target.toString();
+  }
+
+  Future<void> _handleHaptic(HapticCommandPayload p) async {
+    final intensity = p.intensity;
+    switch (p.pattern) {
+      case 1:
+        await HapticFeedback.lightImpact();
+      case 2:
+        await HapticFeedback.mediumImpact();
+      case 3:
+        await HapticFeedback.heavyImpact();
+      default:
+        if (intensity >= 0.75) {
+          await HapticFeedback.heavyImpact();
+        } else if (intensity >= 0.4) {
+          await HapticFeedback.mediumImpact();
+        } else if (intensity > 0.0) {
+          await HapticFeedback.lightImpact();
+        } else {
+          await HapticFeedback.selectionClick();
+        }
+    }
+  }
+
+  Future<void> _handleClipboard(
+    ClipboardCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    // `ClipboardParams.Action`: 0 = READ, 1 = WRITE. Same policy as Android
+    // and iOS (STATE_SEMANTICS.md §6): an untrusted route may never read the
+    // clipboard, and may write it only right after a user gesture, at most
+    // `maxClipboardSize` UTF-16 code units, refused whole (never truncated).
+    final isRead = p.action == 0;
+    final textToCopy = isRead
+        ? ''
+        : (p.textExpr != null ? evaluateExpr(p.textExpr, scope) : p.text);
+    String? refusal;
+    // `<McpApp>` guests get the untrusted clipboard policy even when the
+    // resolver marked them trusted.
+    if (!isTrusted || isMcpAppGuest) {
+      if (isRead) {
+        refusal = 'clipboard.readText is blocked on untrusted route';
+      } else if (!_userActivation) {
+        refusal =
+            'clipboard.writeText on an untrusted route needs a user gesture';
+      } else if (textToCopy.length > SecurityConstants.maxClipboardSize) {
+        refusal =
+            'clipboard.writeText on an untrusted route is limited to '
+            '${SecurityConstants.maxClipboardSize} characters';
+      }
+    }
+    if (refusal != null) {
+      debugPrint('[SecurityError] $refusal');
+      if (p.errorStateKey.isNotEmpty) {
+        stateStore.writeGated(
+          key: p.errorStateKey,
+          value: refusal,
+          source: StateWriteSource.layoutCommand,
+          isTrusted: isTrusted,
+        );
+      }
+      if (p.onError.isNotEmpty) {
+        await dispatchCommands(
+          p.onError,
+          rowScope: scope,
+          isTrusted: isTrusted,
+          depth: depth + 1,
+          context: context,
+        );
+      }
+      return;
+    }
+    if (!isRead) {
+      await Clipboard.setData(ClipboardData(text: textToCopy));
+      if (p.onSuccess.isNotEmpty) {
+        await dispatchCommands(
+          p.onSuccess,
+          rowScope: scope,
+          isTrusted: isTrusted,
+          depth: depth + 1,
+          context: context,
+        );
+      }
+    } else {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final pasted = data?.text ?? '';
+      for (final key in <String>[p.targetStateKey, p.targetBinding]) {
+        if (key.isNotEmpty) {
+          stateStore.writeGated(
+            key: key,
+            value: pasted,
+            source: StateWriteSource.layoutCommand,
+            isTrusted: isTrusted,
+          );
+        }
+      }
+      if (p.onSuccess.isNotEmpty) {
+        await dispatchCommands(
+          p.onSuccess,
+          rowScope: scope,
+          isTrusted: isTrusted,
+          depth: depth + 1,
+          context: context,
+        );
+      }
+    }
+  }
+
+  Future<void> _handleInvokeHostFunction(
+    InvokeHostFunctionCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+  ) async {
+    if (isMcpAppGuest) {
+      // A guest may only call `callTool`, which routes to the host's
+      // `tools/call` bridge; every other host function is blocked.
+      if (p.functionId != 'callTool') {
+        debugPrint(
+          '[SecurityError] MCP App guest blocked from host function '
+          '"${p.functionId}".',
+        );
+        return;
+      }
+      final args = <String, String>{
+        for (final entry in p.args.entries)
+          entry.key: evaluateExpr(entry.value, scope),
+      };
+      final toolName = args['name'] ?? args['tool'] ?? '';
+      final argsJson = args['arguments'] ?? args['args'] ?? '{}';
+      if (toolName.isNotEmpty) {
+        onGuestCallTool?.call(toolName, argsJson.isEmpty ? '{}' : argsJson);
+      }
+      return;
+    }
+    if (!_hostFunctions.containsKey(p.functionId) &&
+        !HostFunctionRegistry.hasRegisteredFunction(
+          p.functionId,
+          isTrusted: true,
+        )) {
+      if (p.functionId == 'router.reload') {
+        reloadRouter();
+      } else if (p.functionId == 'system.refresh') {
+        refreshViewport();
+      }
+      return;
+    }
+    if (!hasHostFunction(p.functionId, isTrusted: isTrusted)) {
+      return;
+    }
+    final evaluatedArgs = <String, String>{
+      for (final entry in p.args.entries)
+        entry.key: evaluateExpr(entry.value, scope),
+    };
+    final deltaBytes = await invokeHostFunctionDirect(
+      p.functionId,
+      instanceId: p.instanceId,
+      args: evaluatedArgs,
+      payload: _patchHostPayload(p.payloadType, p.payload, evaluatedArgs),
+      payloadType: p.payloadType,
+      isTrusted: isTrusted,
+    );
+    if (deltaBytes != null && deltaBytes.isNotEmpty) {
+      stateStore.applyDeltaBytes(
+        deltaBytes,
+        source: StateWriteSource.layoutCommand,
+        isTrusted: isTrusted,
+      );
+    }
+  }
+
+  /// The typed payload of message type [payloadType] with the [args] that name
+  /// its fields written in (`c_aether_patch_host_payload`), so the handler
+  /// reads one final message; [payload] as authored when the type has no
+  /// registered schema or no arg names a field. The handler still receives
+  /// every arg.
+  static Uint8List _patchHostPayload(
+    String payloadType,
+    Uint8List payload,
+    Map<String, String> args,
+  ) {
+    if (payloadType.isEmpty || args.isEmpty) {
+      return payload;
+    }
+    final sb = StringBuffer();
+    for (final entry in args.entries) {
+      if (entry.key.isEmpty) {
+        continue;
+      }
+      sb
+        ..write(entry.key)
+        ..write('\u0000')
+        ..write(entry.value)
+        ..write('\u0000');
+    }
+    final patched = withUtf8Bytes(
+      payloadType,
+      (typePtr, typeLen) => withNativeBytes(
+        payload,
+        (payloadPtr, payloadLen) => withUtf8Bytes(
+          sb.toString(),
+          (argsPtr, argsLen) => cBridgeReadOptionalBytes(
+            (ob, bc) => core.c_aether_patch_host_payload(
+              typePtr,
+              typeLen,
+              payloadPtr,
+              payloadLen,
+              argsPtr,
+              argsLen,
+              ob,
+              bc,
+            ),
+            core.c_aether_read_result_bytes,
+          ),
+        ),
+      ),
+    );
+    return patched ?? payload;
+  }
+
+  void _handleSetTimer(
+    SetTimerCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+  ) {
+    if (p.commands.isEmpty) {
+      return;
+    }
+    final id = p.timerIdExpr != null
+        ? evaluateExpr(p.timerIdExpr, scope)
+        : p.timerId;
+    final rawMs = p.intervalMsExpr != null
+        ? (int.tryParse(evaluateExpr(p.intervalMsExpr, scope)) ?? p.intervalMs)
+        : p.intervalMs;
+    var intervalMs = clampedMilliseconds(rawMs);
+    if (!isTrusted && intervalMs < SecurityConstants.minDelayMsUntrusted) {
+      intervalMs = SecurityConstants.minDelayMsUntrusted;
+    }
+    if (id.isNotEmpty) {
+      _namedTimers.remove(id)?.cancel();
+    }
+    if (p.repeat) {
+      final timer = Timer.periodic(Duration(milliseconds: intervalMs), (t) {
+        if (_disposed) {
+          t.cancel();
+          return;
+        }
+        unawaited(
+          dispatchCommands(
+            p.commands,
+            rowScope: scope,
+            isTrusted: isTrusted,
+            depth: depth + 1,
+          ),
+        );
+      });
+      if (id.isNotEmpty) {
+        _namedTimers[id] = timer;
+      } else {
+        _anonymousTimers.add(timer);
+      }
+    } else {
+      late final Timer timer;
+      timer = Timer(Duration(milliseconds: intervalMs), () {
+        if (id.isNotEmpty) {
+          _namedTimers.remove(id);
+        } else {
+          _anonymousTimers.remove(timer);
+        }
+        if (!_disposed) {
+          unawaited(
+            dispatchCommands(
+              p.commands,
+              rowScope: scope,
+              isTrusted: isTrusted,
+              depth: depth + 1,
+            ),
+          );
+        }
+      });
+      if (id.isNotEmpty) {
+        _namedTimers[id] = timer;
+      } else {
+        _anonymousTimers.add(timer);
+      }
+    }
+  }
+
+  Future<void> _handleForEach(
+    ForEachCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    final listExpr = p.listExpr;
+    if (listExpr == null ||
+        listExpr.rawProto.isEmpty ||
+        p.commands.isEmpty ||
+        aotEnginePtr == 0) {
+      return;
+    }
+    final scopesCursor = withNativeBytes(
+      scope,
+      (scopePtr, scopeLen) => withNativeBytes(
+        listExpr.rawProto,
+        (astPtr, astLen) => withUtf8Bytes(
+          p.itemBinding,
+          (itemPtr, itemLen) => withUtf8Bytes(
+            p.indexBinding,
+            (idxPtr, idxLen) => cBridgeReadBytes(
+              (ob, bc) => core.c_aether_aot_row_scopes_for_each(
+                aotEnginePtr,
+                scopePtr,
+                scopeLen,
+                astPtr,
+                astLen,
+                itemPtr,
+                itemLen,
+                idxPtr,
+                idxLen,
+                ob,
+                bc,
+              ),
+              core.c_aether_read_result_bytes,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (scopesCursor.isEmpty) {
+      return;
+    }
+    final cursor = UpbBinaryCursor(scopesCursor);
+    final rawCount = cursor.readInt32();
+    final count = math.min(
+      math.max(0, rawCount),
+      SecurityConstants.maxLoopIterations,
+    );
+    final rowScopes = List<Uint8List>.generate(
+      count,
+      (_) => cursor.readBytes(),
+      growable: false,
+    );
+    await stateStore.runInBatch(() async {
+      for (final iterScope in rowScopes) {
+        await _runNested(p.commands, iterScope, isTrusted, depth, context);
+      }
+    });
+  }
+
+  Future<void> _handleLet(
+    LetCommandPayload p,
+    Uint8List scope,
+    bool isTrusted,
+    int depth,
+    BuildContext? context,
+  ) async {
+    if (p.commands.isEmpty) {
+      return;
+    }
+    var nextScope = scope;
+    if (aotEnginePtr != 0) {
+      for (final binding in p.bindings) {
+        final expr = binding.valueExpr;
+        if (binding.name.isEmpty || expr == null || expr.rawProto.isEmpty) {
+          continue;
+        }
+        nextScope = withNativeBytes(
+          nextScope,
+          (scopePtr, scopeLen) => withUtf8Bytes(
+            binding.name,
+            (namePtr, nameLen) => withNativeBytes(
+              expr.rawProto,
+              (astPtr, astLen) => cBridgeReadBytes(
+                (ob, bc) => core.c_aether_aot_row_scope_with_binding(
+                  aotEnginePtr,
+                  scopePtr,
+                  scopeLen,
+                  namePtr,
+                  nameLen,
+                  astPtr,
+                  astLen,
+                  ob,
+                  bc,
+                ),
+                core.c_aether_read_result_bytes,
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    await _runNested(p.commands, nextScope, isTrusted, depth, context);
+  }
+
+  Future<void> _evaluateSandboxedScript(
+    String scriptPayload, {
+    required bool isTrusted,
+    String namespace = 'sandbox',
+    BuildContext? context,
+  }) async {
+    final rpcJoined = allowedRpcs.map((r) => r.pattern).join('\x00');
+    final effectiveNamespace = isMcpAppGuest && guestNamespace.isNotEmpty
+        ? guestNamespace
+        : namespace;
+    final cursorBytes = withUtf8Bytes(
+      scriptPayload,
+      (scriptPtr, scriptLen) => withUtf8Bytes(
+        effectiveNamespace,
+        (nsPtr, nsLen) => withUtf8Bytes(
+          rpcJoined,
+          (rpcPtr, rpcLen) => cBridgeReadOptionalBytes(
+            (ob, bc) => core.c_aether_aot_evaluate_script_sandboxed(
+              aotEnginePtr,
+              scriptPtr,
+              scriptLen,
+              nsPtr,
+              nsLen,
+              isTrusted ? 1 : 0,
+              rpcPtr,
+              rpcLen,
+              ob,
+              bc,
+            ),
+            core.c_aether_read_result_bytes,
+          ),
+        ),
+      ),
+    );
+    if (cursorBytes == null || cursorBytes.isEmpty) {
+      _drainRouterCommands();
+      onAfterGuestScript?.call();
+      return;
+    }
+    final resp = ClientScriptExecutionResponse.read(
+      UpbBinaryCursor(cursorBytes),
+    );
+    for (final call in resp.pluginCalls) {
+      await _dispatchPluginCall(call, isTrusted: isTrusted, context: context);
+    }
+    _drainRouterCommands();
+    onAfterGuestScript?.call();
+  }
+
+  /// Plugin request tags an `<McpApp>` guest may never use, even when the
+  /// resolver marked it trusted: GoBack (3), RouterReload (4), SystemRefresh
+  /// (5), Camera (7), Location (8), Biometric (9), and FilePicker (18).
+  static const Set<int> _guestBlockedPluginTags = <int>{3, 4, 5, 7, 8, 9, 18};
+
+  Future<void> _dispatchPluginCall(
+    ClientPluginCall call, {
+    required bool isTrusted,
+    BuildContext? context,
+  }) async {
+    if (isMcpAppGuest && _guestBlockedPluginTags.contains(call.requestTag)) {
+      debugPrint(
+        '[SecurityError] MCP App guest blocked from plugin request '
+        '${call.requestTag}.',
+      );
+      return;
+    }
+    switch (call.requestTag) {
+      case 6: // OpenUrl
+        final url = call.url ?? '';
+        if (isMcpAppGuest && url.isNotEmpty) {
+          await _handleNavigate(
+            NavigateCommandPayload(
+              screenId: url,
+              replace: false,
+              historyDelta: 0,
+              prefetchStrategy: 0,
+              transition: 0,
+            ),
+            Uint8List(0),
+            isTrusted,
+            context,
+          );
+        }
+      case 2: // Navigate
+        final path = call.path ?? '';
+        if (path.isNotEmpty) {
+          await _handleNavigate(
+            NavigateCommandPayload(
+              screenId: path,
+              replace: false,
+              historyDelta: 0,
+              prefetchStrategy: 0,
+              transition: call.transition ?? 0,
+            ),
+            Uint8List(0),
+            isTrusted,
+            context,
+          );
+        }
+      case 3: // GoBack
+        if (routerPtr != 0 && core.c_aether_router_pop(routerPtr) != 0) {
+          _drainRouterCommands();
+        }
+      case 4: // RouterReload
+        reloadRouter();
+      case 5: // SystemRefresh
+        refreshViewport();
+      case 13: // Clipboard
+        final clip = call.clipboard;
+        if (clip != null) {
+          await _handleClipboard(clip, Uint8List(0), isTrusted, 0, context);
+        }
+      case 14: // Dialog
+        final dlg = call.dialog;
+        if (dlg != null) {
+          await _handleDialog(dlg, Uint8List(0), isTrusted, 0, context);
+        }
+      case 15: // Haptic
+        final hap = call.haptic;
+        if (hap != null) {
+          await _handleHaptic(hap);
+        }
+      case 17: // Focus
+        final f = call.focus;
+        if (f != null && f.targetNodeId.isNotEmpty) {
+          onFocusNode?.call(
+            f.targetNodeId,
+            focus: true,
+            selectAll: f.selectAll,
+          );
+        }
+      case 20: // SetLocale
+        final loc = call.setLocale;
+        if (loc != null) {
+          _handleSetLocale(loc, Uint8List(0));
+        }
+    }
+    // Drain any JSON result if parseable without throwing.
+    if (call.callbackId.isNotEmpty) {
+      jsonEncode(<String, Object?>{'id': call.callbackId});
+    }
+  }
+}

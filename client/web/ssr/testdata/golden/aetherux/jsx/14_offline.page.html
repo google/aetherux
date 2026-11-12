@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-NiKLDMDdl2lJIesoWYsqra8RwTv10gmK81oEIRn/A90=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 14: Offline resilience and persistence</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 14: Offline resilience and persistence">
+  <meta name="description" content="Eager layout manifests, IndexedDB offline state, and zero-waterfall multiplatform rendering in Aether.">
+  <meta property="og:description" content="Eager layout manifests, IndexedDB offline state, and zero-waterfall multiplatform rendering in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/14_offline">
+  <meta property="og:url" content="https://aether.example/jsx/14_offline">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_6rPfqB { padding: 2px 6px; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_EYNbP4 { background-color: var(--color-primary-subtle); }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_OVijWH { background-color: var(--color-surface-subtle); }
+  .ae_Ozlbjf { background-color: var(--color-surface-container); }
+  .ae_PR1kn1 { border-radius: 4px; }
+  .ae_aiD2kC { font-size: var(--text-base); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_pYMqOx { font-size: var(--text-xl); }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/14_offline" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_4FO7wNBaTtd"><button id="n_aj1piO" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_O8IFnh" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/13_component_gallery">◀ Previous</button><button id="n_etHg5X" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/15_async_resources">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 14: Offline resilience and persistence</h1><p class="tutorial-body-medium">Learn how eager layout manifests and multi-tier IndexedDB storage enable fast startup rendering and offline network resilience.</p></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h2 class="ae_wOkZSo ae_pYMqOx ae_8T5f17 ae_NhauMQ">Offline resilience</h2><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">This screen uses offline=&quot;eager&quot; to pre-cache the page layout manifest during idle time. Dynamic state data is injected by the backend and cached in local client storage (IndexedDB on Web, SQLite on Mobile) for fast offline cold paints.</p></div></div><div class="ae_g6Tq7s ae_OVijWH ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3 class="ae_wOkZSo ae_aiD2kC ae_e7ScFQ ae_Z0VW5L">Persisted data feed (cached layout)</h3><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">The news feed below is bound directly to the layout and cached locally. If you disable your network connection, Aether loads the layout and renders cached data immediately from client storage without network waterfalls.</p></div></div><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><template id="ae-tpl:news_feed:n_kjeywO" ae-as="item" ae-key="item.id"><div class="ae_f95cy6 ae_Ozlbjf ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><div class="ae_6rPfqB ae_EYNbP4 ae_PR1kn1 ae-block"><span class="ae_ecBTzI ae_8T5f17 ae_Z0VW5L" ae-expr="e_oIbyz6"><!--ae-s:n_j1KKOa:item.category--> <!--/ae-s:n_j1KKOa--></span></div><span class="ae_ecBTzI ae_rLZak2" ae-expr="e_WXX9hP"><!--ae-s:n_WRs0SD:item.source--> <!--/ae-s:n_WRs0SD--></span><div class="ae_N7KoYm ae_0qdEmb ae-block"></div><span class="ae_ecBTzI ae_rLZak2" ae-expr="e_wYuzEB"><!--ae-s:n_5RgsrP:item.time--> <!--/ae-s:n_5RgsrP--></span></div><p class="ae_wOkZSo ae_9efQOl ae_8T5f17 ae_NhauMQ" ae-expr="e_SUIdPM"><!--ae-s:n_JGXIwi:item.title--> <!--/ae-s:n_JGXIwi--></p></div></div></template><!--ae-r:news_feed:n_kjeywO--><!--/ae-r:news_feed:n_kjeywO--></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_1uDKdgZvWG3","route":"/jsx/14_offline"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/14_offline.5e7b6783.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"e_SUIdPM":(s,p)=>{var item = p?.item;return (item?.title)},
+"e_WXX9hP":(s,p)=>{var item = p?.item;return (item?.source)},
+"e_oIbyz6":(s,p)=>{var item = p?.item;return (item?.category)},
+"e_wYuzEB":(s,p)=>{var item = p?.item;return (item?.time)}
+});
+(function(){const g=typeof globalThis!==`undefined`?globalThis:typeof window!==`undefined`?window:this;const __ae_g=g;g.Aether=g.Aether||{};g.Aether.helpers=g.Aether.helpers||{};const Aether=g.Aether;{const loader=async()=>{return{news_feed:[{id:`story_1`,title:`Offline-first server-driven UI architecture in production`,summary:`How Aether caches layout ASTs and dynamic state in local client storage for 0ms cold paint.`,timestamp:`Just now`},{id:`story_2`,title:`Zero-Waterfall Multiplatform Rendering`,summary:`Eliminating client-side network roundtrips with pre-bound server-driven state.`,timestamp:`5m ago`}]}};const action=async({payload})=>{return{last_synced:Date.now(),status:`synced`}};try{Object.assign(__ae_g.Aether.helpers,{loader,action})}catch(e){}};})();
+</script>
+<script id="__AE_OFFLINE_MODE__" type="application/json">"eager"</script>
+  
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

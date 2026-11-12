@@ -1,0 +1,244 @@
+---
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+title: "Navigation and routing"
+layout: "default"
+---
+
+Aether provides file-based routing and declarative navigation with native view transitions across Android, iOS, Web, Windows, and Flutter.
+
+## Route hierarchy
+
+Routes map directly to files in your `src/` directory:
+
+```text
+src/
+├── index.kt            -> /
+├── checkout.kt         -> /checkout
+└── products/
+    ├── index.kt        -> /products
+    └── [id].kt         -> /products/:id (dynamic route parameter)
+```
+
+You can author routes in Compose (`.kt`), SwiftUI (`.swift`), JSX (`.jsx`,
+`.tsx`), Flutter (`.dart`), or Markdown (`.md`) within the same project.
+
+## Declarative links
+
+Use `<Link>` (or standard `<a>` elements in JSX) to render accessible navigation links with optional route prefetching:
+
+\=== "Compose"
+
+```kotlin
+Link(
+  text = "View product",
+  href = "/products/42"
+)
+```
+
+\=== "SwiftUI"
+
+```swift
+Link("View product", destination: "/products/42")
+```
+
+=== "JSX"
+
+```jsx
+<Link href="/products/42" prefetch="hover">
+  View product
+</Link>
+```
+
+\=== "Flutter"
+
+```dart
+TextButton(
+  onPressed: () => Navigator.of(context).pushNamed(
+    '/products/42',
+    arguments: const NavigationOptions(prefetch: PrefetchMode.hover),
+  ),
+  child: const Text('View product'),
+)
+```
+
+## Programmatic navigation
+
+Use `navigate()` / `back()` (or `rememberRouter()`) in Compose, `Aether.router`
+in SwiftUI, `useRouter()` (or `navigate()` and `back()`) in JSX, and
+`Navigator.of(context)` in Flutter for programmatic route transitions, history
+stack operations, and replacements:
+
+\=== "Compose"
+
+```kotlin
+Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Button(onClick = navigate("/products/42", prefetch = "hover")) {
+    Text("View product")
+  }
+
+  Button(onClick = back()) {
+    Text("Go back")
+  }
+
+  Button(onClick = navigate("/dashboard", replace = true)) {
+    Text("Complete sign-in")
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+import SwiftUI
+
+struct NavigationControls: View {
+  @Environment(\.router) private var router
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Button("View product") {
+        router.push("/products/42")
+      }
+
+      Button("Go back") {
+        router.back()
+      }
+
+      Button("Complete sign-in") {
+        router.replace("/dashboard")
+      }
+    }
+  }
+}
+```
+
+=== "JSX"
+
+```jsx
+import { useRouter } from "aetherux";
+
+export default function NavigationControls() {
+  const router = useRouter();
+
+  return (
+    <Column style={{ gap: 12 }}>
+      <Button onClick={() => router.push("/products/42", { prefetch: "hover" })}>
+        View product
+      </Button>
+
+      <Button onClick={() => router.back()}>
+        Go back
+      </Button>
+
+      <Button onClick={() => router.replace("/dashboard")}>
+        Complete sign-in
+      </Button>
+    </Column>
+  );
+}
+```
+
+\=== "Flutter"
+
+```dart
+Column(
+  spacing: 12,
+  children: [
+    ElevatedButton(
+      onPressed: () => Navigator.of(context).pushNamed('/products/42'),
+      child: const Text('View product'),
+    ),
+    ElevatedButton(
+      onPressed: () => Navigator.of(context).pop(),
+      child: const Text('Go back'),
+    ),
+    ElevatedButton(
+      onPressed: () => Navigator.of(context).pushReplacementNamed('/dashboard'),
+      child: const Text('Complete sign-in'),
+    ),
+  ],
+)
+```
+
+## View transitions
+
+You can customize screen transition animations with the `transition` option. The following table lists the supported transition styles:
+
+| Transition | Description |
+| :--- | :--- |
+| **`"slide-left"`** | Forward push animation from right to left. |
+| **`"slide-right"`** | Backward pop animation from left to right. |
+| **`"fade"`** | Cross-fade opacity transition. |
+| **`"zoom"`** | Scale-and-fade modal presentation. |
+| **`"none"`** | Immediate switch without animation. |
+
+If you omit `transition`, each platform infers the appropriate transition direction automatically based on route hierarchy and navigation direction:
+
+\=== "Compose"
+
+```kotlin
+Box(
+  modifier = Modifier
+    .padding(16.dp)
+    .clip(RoundedCornerShape(12.dp))
+    .clickable { navigate("/checkout", transition = "slide-left") }
+) {
+  Text("Proceed to checkout")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack(alignment: .leading) {
+  Text("Proceed to checkout")
+}
+.padding(16)
+.cornerRadius(12)
+.onTapGesture {
+  Aether.navigate("/checkout", transition: "slide-left")
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Box
+  style={{ padding: 16, borderRadius: 12 }}
+  onClick={() => navigate("/checkout", { transition: "slide-left" })}
+>
+  <Text>Proceed to checkout</Text>
+</Box>
+```
+
+\=== "Flutter"
+
+```dart
+GestureDetector(
+  onTap: () => Navigator.of(context).pushNamed(
+    '/checkout',
+    arguments: const NavigationOptions(transition: PageTransition.slideLeft),
+  ),
+  child: Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+    child: const Text('Proceed to checkout'),
+  ),
+)
+```
+
+## Screen caching and revalidation
+
+Visited and prefetched screens are cached in memory so subsequent visits render immediately from the local cache. By default, static screens use `revalidate="never"`. To configure timed or on-visit background revalidation, see [Layout caching and SWR](caching).

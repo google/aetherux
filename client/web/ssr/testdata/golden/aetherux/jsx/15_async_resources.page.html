@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-rgkaMJb/toxRaJ8lytzmYCAbg6Qbq+28stWFChIVCjc=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 15: Async resources and state deltas</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 15: Async resources and state deltas">
+  <meta name="description" content="Declarative resource fetching, useEntitySet, and atomic state mutations in Aether.">
+  <meta property="og:description" content="Declarative resource fetching, useEntitySet, and atomic state mutations in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/15_async_resources">
+  <meta property="og:url" content="https://aether.example/jsx/15_async_resources">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_9omiZg { color: var(--color-text, #334155); }
+  .ae_9xDobG { gap: 8px; }
+  .ae_EhVEwj { display: flex; }
+  .ae_I8u17B { padding: 2px 8px; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_ZMK2OO { border: 1px solid currentColor; }
+  .ae_eJ7KcH { border: 1px solid var(--color-border, #e2e8f0); }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_ndCrcd { cursor: pointer; }
+  .ae_qXg1yX { padding: 10px 14px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_vfAxHW { gap: 4px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_BE7Wwy { margin-top: 8px; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_OVijWH { background-color: var(--color-surface-subtle); }
+  .ae_PR1kn1 { border-radius: 4px; }
+  .ae_T5oGab { min-height: 38px; }
+  .ae_aiD2kC { font-size: var(--text-base); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_lSXjQ7 { background-color: var(--color-surface-container, #f1f5f9); }
+  .ae_lwUVJF { white-space: nowrap; }
+  .ae_pYMqOx { font-size: var(--text-xl); }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_yxs987 { font-weight: 500; }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/system.system0000.js">
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/15_async_resources" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_49B4WTsGjlk"><button id="n_MBKg8o" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_R6EtUZ" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/14_offline">◀ Previous</button><button id="n_I6Q2lN" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/16_entities">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 15: Async resources and state deltas</h1><p class="tutorial-body-medium">Fetch a catalog declaratively with useEntitySet and apply atomic state deltas (append, update, remove). Lesson 16 edits the same entities, so its changes are reflected here across screens. This demo is served from static files: Reload from server fetches the original catalog again, where a real backend would return the saved values.</p></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h2 class="ae_wOkZSo ae_pYMqOx ae_8T5f17 ae_NhauMQ">Asynchronous resource loading</h2><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">The useEntitySet hook connects declarative views to remote API endpoints with configurable caching, stale-while-revalidate policies, and atomic mutation helpers.</p></div></div><div class="ae_g6Tq7s ae_OVijWH ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3 class="ae_wOkZSo ae_aiD2kC ae_e7ScFQ ae_Z0VW5L">Live resource mutations</h3><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_qaEv01" class="ae-button-primary ae-button-sm" type="button" ae-click="a_G8ag3f">Reload from server</button><button id="n_HQ318X" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_GN3MGp">Add</button><button id="n_8b1BRD" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_sY5aNs">Update</button><button id="n_L3trcU" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_rimcHT">Delete</button></div><div class="ae_T5oGab ae_qXg1yX ae_9pumZh ae_lSXjQ7 ae_sdJvwj ae_eJ7KcH ae_EhVEwj ae-box"><span id="n_Gyzdqj" class="ae_9efQOl ae_yxs987 ae_9omiZg"><!--ae-s:n_Gyzdqj:resourceStatus-->⚡ Live catalog synchronized<!--/ae-s:n_Gyzdqj--></span></div><div class="ae_J5u2vp ae_BE7Wwy ae_9xDobG ae-stack ae-col"><template id="ae-tpl:entity_sets.inventory_items:n_oTaHhn" ae-as="item" ae-key="item.id"><div class="ae_f95cy6 ae_ndCrcd ae_w08h3p ae_sdJvwj ae_4SKqd2 clickable ae-block" ae-click="a_HXhcj5"><div class="ae_O7yGva ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><div class="ae_J5u2vp ae_vfAxHW ae-stack ae-col"><span class="ae_9efQOl ae_e7ScFQ ae_NhauMQ" ae-expr="e_SUIdPM"><!--ae-s:n_WDH1b2:item.title--> <!--/ae-s:n_WDH1b2--></span><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><span class="ae_ecBTzI ae_rLZak2" ae-expr="e_zcFHy6"><!--ae-s:n_EYiv26:('ID: ' + item.id)-->ID: <!--/ae-s:n_EYiv26--></span><!--ae-attr:n_18BeXD:sys.theme:style.backgroundColor:e_qlKrD6--><!--ae-attr:n_18BeXD:sys.theme:style.borderColor:e_lMnazn--><div class="ae_I8u17B ae_PR1kn1 ae_ZMK2OO ae-block" style="border-color: #a7f3d0; background-color: #ecfdf5"><!--ae-attr:n_niTYTa:sys.theme:style.color:e_GpJSDH--><span class="ae_ecBTzI ae_e7ScFQ" style="color: #065f46" ae-expr="e_GMyAAs"><!--ae-s:n_niTYTa:(item.status || 'In Stock')-->In Stock<!--/ae-s:n_niTYTa--></span></div></div></div><div class="ae_N7KoYm ae_0qdEmb ae-block"></div><span class="ae_aiD2kC ae_8T5f17 ae_NhauMQ ae_lwUVJF" ae-expr="e_ZqL5DT"><!--ae-s:n_5DvsKe:item.price--> <!--/ae-s:n_5DvsKe--></span></div></div></template><!--ae-r:entity_sets.inventory_items:n_oTaHhn--><!--/ae-r:entity_sets.inventory_items:n_oTaHhn--></div></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"inventory_items_error":null,"inventory_items_loading":true,"resourceStatus":"⚡ Live catalog synchronized"}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_1DFG9T2fZD6","route":"/jsx/15_async_resources"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/15_async_resources.29667234.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_G8ag3f":(s,p,Aether)=>{(window.Aether?.fetchResource ? Aether.fetchResource("inventory_items", "", true) : fetch("")); if(window.Aether?.state) { Aether.state["resourceStatus"] = "⚡ Live catalog synchronized"; }},
+"a_GN3MGp":(s,p,Aether)=>{{(() => { const __url = "/resources/delta_append.json"; const __trusted = window.Aether?.isCurrentRouteTrusted?.() === true; if (!__trusted && !window.Aether?.isRpcAllowed?.(__url)) { console.warn('[Aether] server action blocked: untrusted routes may only call allowlisted endpoints'); return Promise.resolve(); } const __snap = {}; const __rollbackId = ""; if ((false || false) && window.Aether?.state && "") __snap[""] = Aether.state[""]; if (false && window.Aether?.state) { const __o = (undefined); if (__o !== null && typeof __o === 'object' && !Array.isArray(__o)) { for (const __k of Object.keys(__o)) { if (!(__k in __snap)) __snap[__k] = Aether.state[__k]; Aether.state[__k] = __o[__k]; } } else if ("" && __o !== undefined && __o !== '') { Aether.state[""] = __o; } } return fetch(__url, { ...(__trusted ? {} : { credentials: 'omit' }), method: 'POST', headers: { 'Content-Type': 'application/json', ...(__rollbackId ? { 'X-Aether-Rollback-Id': __rollbackId } : {}) }, body: JSON.stringify({}) }).then(r => { if (!r.ok) throw window.Aether.httpError(r.status); return r.json(); }).then(data => { if (__rollbackId) window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); const __v = window.Aether.applyServerActionBody(data, !!""); if (window.Aether?.state) { if ("") Aether.state[""] = __v; if ("") Aether.state[""] = __v; }  }).catch(err => { if (__rollbackId) { if (false) window.AetherPlugins?.entities?.store?.rollbackMutation?.(__rollbackId); else window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); } if (false && window.Aether?.state) { for (const __k of Object.keys(__snap)) Aether.state[__k] = __snap[__k]; } if ("" && window.Aether?.state) { const __f = Aether.actionFailure(err); Aether.state[""] = __f.message; Aether.state["" + '_status'] = __f.status; }  }); })()}},
+"a_HXhcj5":(s,p,Aether)=>{var navigateTo = function(t, o) { return Aether && Aether.navigate ? Aether.navigate(t, o) : (Aether && Aether.router && Aether.router.push(t, o)); };var item = p?.item;{if(window.Aether?.session) { Aether.session["selectedId"] = ((item?.id)); }; (typeof navigateTo === 'function' ? navigateTo("/jsx/16_entities", {replace: false, transition: "slide-left", prefetchStrategy: "hover"}) : (window.Aether?.navigate ? Aether.navigate("/jsx/16_entities", {replace: false, transition: "slide-left", prefetchStrategy: "hover"}) : (location.href = "/jsx/16_entities")))}},
+"a_rimcHT":(s,p,Aether)=>{{(() => { const __url = "/resources/delta_remove.json"; const __trusted = window.Aether?.isCurrentRouteTrusted?.() === true; if (!__trusted && !window.Aether?.isRpcAllowed?.(__url)) { console.warn('[Aether] server action blocked: untrusted routes may only call allowlisted endpoints'); return Promise.resolve(); } const __snap = {}; const __rollbackId = ""; if ((false || false) && window.Aether?.state && "") __snap[""] = Aether.state[""]; if (false && window.Aether?.state) { const __o = (undefined); if (__o !== null && typeof __o === 'object' && !Array.isArray(__o)) { for (const __k of Object.keys(__o)) { if (!(__k in __snap)) __snap[__k] = Aether.state[__k]; Aether.state[__k] = __o[__k]; } } else if ("" && __o !== undefined && __o !== '') { Aether.state[""] = __o; } } return fetch(__url, { ...(__trusted ? {} : { credentials: 'omit' }), method: 'POST', headers: { 'Content-Type': 'application/json', ...(__rollbackId ? { 'X-Aether-Rollback-Id': __rollbackId } : {}) }, body: JSON.stringify({}) }).then(r => { if (!r.ok) throw window.Aether.httpError(r.status); return r.json(); }).then(data => { if (__rollbackId) window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); const __v = window.Aether.applyServerActionBody(data, !!""); if (window.Aether?.state) { if ("") Aether.state[""] = __v; if ("") Aether.state[""] = __v; }  }).catch(err => { if (__rollbackId) { if (false) window.AetherPlugins?.entities?.store?.rollbackMutation?.(__rollbackId); else window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); } if (false && window.Aether?.state) { for (const __k of Object.keys(__snap)) Aether.state[__k] = __snap[__k]; } if ("" && window.Aether?.state) { const __f = Aether.actionFailure(err); Aether.state[""] = __f.message; Aether.state["" + '_status'] = __f.status; }  }); })()}},
+"a_sY5aNs":(s,p,Aether)=>{{(() => { const __url = "/resources/delta_update.json"; const __trusted = window.Aether?.isCurrentRouteTrusted?.() === true; if (!__trusted && !window.Aether?.isRpcAllowed?.(__url)) { console.warn('[Aether] server action blocked: untrusted routes may only call allowlisted endpoints'); return Promise.resolve(); } const __snap = {}; const __rollbackId = ""; if ((false || false) && window.Aether?.state && "") __snap[""] = Aether.state[""]; if (false && window.Aether?.state) { const __o = (undefined); if (__o !== null && typeof __o === 'object' && !Array.isArray(__o)) { for (const __k of Object.keys(__o)) { if (!(__k in __snap)) __snap[__k] = Aether.state[__k]; Aether.state[__k] = __o[__k]; } } else if ("" && __o !== undefined && __o !== '') { Aether.state[""] = __o; } } return fetch(__url, { ...(__trusted ? {} : { credentials: 'omit' }), method: 'POST', headers: { 'Content-Type': 'application/json', ...(__rollbackId ? { 'X-Aether-Rollback-Id': __rollbackId } : {}) }, body: JSON.stringify({}) }).then(r => { if (!r.ok) throw window.Aether.httpError(r.status); return r.json(); }).then(data => { if (__rollbackId) window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); const __v = window.Aether.applyServerActionBody(data, !!""); if (window.Aether?.state) { if ("") Aether.state[""] = __v; if ("") Aether.state[""] = __v; }  }).catch(err => { if (__rollbackId) { if (false) window.AetherPlugins?.entities?.store?.rollbackMutation?.(__rollbackId); else window.AetherPlugins?.entities?.store?.commitMutation?.(__rollbackId); } if (false && window.Aether?.state) { for (const __k of Object.keys(__snap)) Aether.state[__k] = __snap[__k]; } if ("" && window.Aether?.state) { const __f = Aether.actionFailure(err); Aether.state[""] = __f.message; Aether.state["" + '_status'] = __f.status; }  }); })()}},
+"e_GMyAAs":(s,p)=>{var item = p?.item;return ((item?.status)) || ("In Stock")},
+"e_GpJSDH":(s,p)=>{var item = p?.item;return (((item?.status)) === ("Low Stock")) ? ("#92400e") : ((((item?.status)) === ("New Arrival")) ? ("#1e40af") : ("#065f46"))},
+"e_SUIdPM":(s,p)=>{var item = p?.item;return (item?.title)},
+"e_ZqL5DT":(s,p)=>{var item = p?.item;return (item?.price)},
+"e_lMnazn":(s,p)=>{var item = p?.item;return (((item?.status)) === ("Low Stock")) ? ("#fde68a") : ((((item?.status)) === ("New Arrival")) ? ("#bfdbfe") : ("#a7f3d0"))},
+"e_qlKrD6":(s,p)=>{var item = p?.item;return (((item?.status)) === ("Low Stock")) ? ("#fffbeb") : ((((item?.status)) === ("New Arrival")) ? ("#eff6ff") : ("#ecfdf5"))},
+"e_zcFHy6":(s,p)=>{var item = p?.item;return ("ID: ") + ((item?.id))}
+});
+</script>
+<script id="__AE_RESOURCES__" type="application/json">[{"id":"inventory_items","fetchUrl":"/resources/initial_feed.json","staleTimeMs":300000,"revalidateOnFocus":false,"loadingKey":"inventory_items_loading","errorKey":"inventory_items_error","tags":[],"appendKey":"","cursorKey":"","maxRetries":0,"retryBackoffMs":0,"persistMode":0,"enabled":true,"entityType":"product"}]</script>
+  
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

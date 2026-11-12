@@ -1,0 +1,2115 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Unit tests for `BoaRuntime`.
+
+use super::*;
+
+#[cfg(all(test, feature = "boa_scripting"))]
+mod tests {
+    use super::*;
+
+    /// `SECURITY_SCRIPT_MAX_BUFFER_BYTES` used to be declared and read by
+    /// nothing; Boa's default per-buffer cap is 1.5 GiB. This proves the hook
+    /// is installed and that the limit is where we think it is.
+    #[test]
+    fn oversized_array_buffer_is_rejected() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+
+        let too_big = SECURITY_SCRIPT_MAX_BUFFER_BYTES + 1;
+        let res = BoaRuntime::execute_raw(
+            &format!(
+                "(function() {{ try {{ new ArrayBuffer({}); return 'allocated'; }} \
+                 catch (e) {{ return 'rejected'; }} }})()",
+                too_big
+            ),
+            store.clone(),
+            None,
+            "test".to_string(),
+        );
+        assert_eq!(
+            res.as_deref(),
+            Ok("rejected"),
+            "An ArrayBuffer larger than SECURITY_SCRIPT_MAX_BUFFER_BYTES must \
+             be refused; got {:?}",
+            res
+        );
+
+        // A buffer inside the cap must still work, or the limit is misapplied.
+        let res = BoaRuntime::execute_raw(
+            "(function() { try { new ArrayBuffer(1024); return 'allocated'; } \
+             catch (e) { return 'rejected'; } })()",
+            store,
+            None,
+            "test".to_string(),
+        );
+        assert_eq!(
+            res.as_deref(),
+            Ok("allocated"),
+            "A 1 KiB ArrayBuffer is well inside the cap and must be allowed; got {:?}",
+            res
+        );
+    }
+
+    /// The work budget must be per-invocation. If it were stored on the Boa
+    /// `Context` -- a persistent singleton -- it would never reset, and
+    /// scripting would break permanently after enough user interactions.
+    #[test]
+    fn native_work_budget_resets_between_invocations() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("k".to_string(), "v".to_string());
+
+        let script = "(function() { \
+                        var n = 0; \
+                        for (var i = 0; i < 500; i++) { if (Aether.read('k')) n++; } \
+                        return String(n); \
+                      })()";
+
+        // Run it enough times that a cumulative (non-resetting) counter would
+        // have been exhausted, and assert every run still succeeds.
+        for attempt in 0..5 {
+            let res = BoaRuntime::execute_raw(script, store.clone(), None, "test".to_string());
+            assert_eq!(
+                res.as_deref(),
+                Ok("500"),
+                "Invocation {} failed: {:?}. The native work budget must reset \
+                 per invocation, which is why it lives in ActiveState and not \
+                 on the shared Context.",
+                attempt,
+                res
+            );
+        }
+    }
+
+    /// The deadline is enforced at boundary crossings, not by preemption.
+    /// A script that never calls into the host cannot be stopped this way --
+    /// documenting that limit here so nobody mistakes the guard for a real
+    /// timeout.
+    #[test]
+    fn budget_guard_is_inert_without_active_state() {
+        CURRENT_STATE.with(|cell| {
+            assert!(
+                cell.borrow().is_none(),
+                "Test precondition: no invocation should be active here.",
+            );
+        });
+        assert!(
+            check_script_budget("test", u64::MAX).is_ok(),
+            "With no active invocation the guard must be a no-op, so host \
+             callbacks invoked outside a worker job keep working.",
+        );
+    }
+
+    /// Guards the panic strategy for *script evaluation*.
+    ///
+    /// `catch_unwind` compiles fine under `-Cpanic=abort` -- it just never
+    /// catches anything, which would make the recovery arm of
+    /// `ScriptWorker::run_script` silently decorative. That failure mode is
+    /// invisible to a normal assertion, so this test induces a real panic: if
+    /// somebody re-adds `panic = "abort"` this does not fail, it *aborts the
+    /// test binary*, which is about as loud as a regression signal gets.
+    ///
+    /// Two limits worth knowing, so this test is not read as more than it is:
+    ///
+    ///  1. It covers `boa_runtime` only. It says nothing about the JNI boundary, where `extern
+    ///     "system"` aborts on unwind no matter what this flag says. That boundary is protected by
+    ///     not panicking at all (see the "Panic-free JNI error handling" section in
+    ///     `jni_bridge.rs`), not by unwinding.
+    ///  2. It runs in the host (`k8`) configuration, which is the only one this crate is currently
+    ///     built in. `-Cpanic=unwind` does not compile for `--config=android_arm64` at all, so a
+    ///     green run here is not evidence about a device build.
+    #[test]
+    fn panics_unwind_so_the_recovery_path_is_real() {
+        // Silence the default hook for the deliberate panic only; leaving it
+        // installed would print a scary backtrace in a passing test.
+        let prev_hook = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let caught = std::panic::catch_unwind(|| -> i32 {
+            panic!("deliberate panic: proving unwinding is enabled");
+        });
+        std::panic::set_hook(prev_hook);
+
+        assert!(
+            caught.is_err(),
+            "catch_unwind must actually catch. Reaching this line at all means \
+             unwinding is on; a `Err` result means it works.",
+        );
+    }
+
+    /// The store contract the bootstrap defines for the script tier
+    /// (`Aether.read` / `write` / `ref`), on its own: the value a binding
+    /// would see comes back typed, a write round-trips, `null` survives, an
+    /// updater is applied, and a ref is a handle whose `focus` is the
+    /// `focus` plugin call the shells already serve.
+    #[test]
+    fn read_write_and_ref_are_the_script_tier_store_contract() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("count".to_string(), "2".to_string());
+        store.set_state("name".to_string(), "ada".to_string());
+        store.set_state("flags".to_string(), "[true,false]".to_string());
+
+        let probe = r#"(function() {
+            const out = [];
+            out.push(typeof Aether.read('count'), Aether.read('count') + 1);
+            out.push(Aether.read('name'));
+            out.push(Array.isArray(Aether.read('flags')), Aether.read('missing') === undefined);
+            out.push(Aether.read('sys.platform'));
+            out.push(Aether.write('count', (c) => c + 1), Aether.read('count'));
+            out.push(Aether.write('label', null), Aether.read('label') === null);
+            out.push(Aether.write('cart', { items: [1, 2] }).items.length, Aether.read('cart').items[1]);
+            const ref = Aether.ref('email');
+            out.push(ref.current.id, typeof ref.current.focus, typeof ref.current.scrollIntoView);
+            ref.current.focus();
+            return JSON.stringify(out);
+        })()"#;
+        let res = BoaRuntime::execute_raw(probe, store.clone(), None, "test".to_string());
+        assert_eq!(
+            res.as_deref(),
+            Ok(
+                r#"["number",3,"ada",true,true,"mobile",3,3,null,true,2,2,"email","function","function"]"#
+            ),
+            "got {:?}",
+            res
+        );
+        assert_eq!(
+            store.get_state("count".to_string()).as_deref(),
+            Some("3"),
+            "the updater wrote 2 + 1"
+        );
+        assert_eq!(
+            store.get_state("label".to_string()).as_deref(),
+            Some("null"),
+            "null is stored as JSON"
+        );
+        assert_eq!(
+            store.get_state("cart".to_string()).as_deref(),
+            Some(r#"{"items":[1,2]}"#),
+            "objects are stored as JSON"
+        );
+        let calls = BoaRuntime::flush_plugin_queue();
+        assert_eq!(calls.len(), 1, "one focus call: {:?}", calls);
+        assert_eq!(plugin_call_capability(&calls[0]), ("focus", "request"));
+        assert!(calls[0].has_focus());
+        assert_eq!(calls[0].focus().target_node_id().to_str().unwrap_or(""), "email");
+    }
+
+    /// Plan item 4.4's exit criterion: what the compiler emits runs on the
+    /// names this bootstrap defines. A screen with `useState` values, a
+    /// `useRef`, a helper and handlers that read, write and focus is
+    /// compiled by the real compiler; its module runs the way
+    /// `AotEngine::run_state_derivation` runs it and its handler payloads
+    /// the way `AotEngine::evaluate_script` runs them, in a context that has
+    /// loaded the static shared bundle as a shell's does, against the store
+    /// `apply_serialized_layout` seeded from the screen's initial state.
+    /// Sequential writes in one handler chain through the live store; a
+    /// written `null` reads back as `null`, not as the initial value.
+    #[test]
+    fn compiled_scripts_run_on_read_write_and_ref() {
+        let _worker = script_worker_guard();
+        use crate::layout_rust_proto::{ScriptExecutionResponse, UINodeView, UIScreen};
+        use protobuf::Parse as _;
+
+        BoaRuntime::reset_context();
+        // A `while` statement keeps a handler off the typed tier, so every
+        // handler here is a script payload (`describe` declares a `let`, so
+        // the binding lowerer does not inline it into a typed `SetState`). The input comes before
+        // the button that focuses it: a handler is folded where its node is
+        // lowered, and a ref attached further down the tree has no id yet.
+        let tsx = r#"
+export function describe(n) { while (false) {} let s = n >= 1 ? 'many' : 'few'; return s; }
+
+export default function Screen() {
+  const [count, setCount] = useState(0);
+  const [label, setLabel] = useState('start');
+  const [note, setNote] = useState('');
+  const emailRef = useRef(null);
+  const onNamedTap = () => { while (false) {} setCount(99); };
+  return (
+    <Box id="root">
+      <Input id="email" ref={emailRef} />
+      <Button id="inc" onClick={() => { setCount((c) => c + 1); setLabel(describe(count)); }}>Add</Button>
+      <Button id="assign" onClick={() => { while (false) {} const step = 10; count += step; setLabel(null); }}>Assign</Button>
+      <Button id="check" onClick={() => { while (false) {} setNote(label === null ? 'was-null' : typeof label); }}>Check</Button>
+      <Button id="focus" onClick={() => { while (false) {} const reset = 0; emailRef.current.focus(); setCount(reset); }}>Focus</Button>
+      <Button id="named" onClick={onNamedTap}>Named</Button>
+      <Text id="t">{count}</Text>
+    </Box>
+  );
+}
+"#;
+        let bytes = aether_compiler::compile_str(tsx).expect("the screen compiles");
+        let screen = UIScreen::parse(&bytes).expect("a UIScreen");
+
+        // The payload of node `id`'s first script action.
+        fn payload_of(node: UINodeView<'_>, id: &str) -> Option<String> {
+            if node.id().to_str().unwrap_or("") == id {
+                return node
+                    .actions()
+                    .iter()
+                    .map(|a| a.script_payload().to_str().unwrap_or("").to_owned())
+                    .find(|p| !p.is_empty());
+            }
+            node.children().iter().find_map(|child| payload_of(child, id))
+        }
+        let module = screen.script_module().to_str().unwrap_or("").to_owned();
+        let payloads: Vec<String> = ["inc", "assign", "check", "focus"]
+            .iter()
+            .map(|id| {
+                payload_of(screen.root(), id)
+                    .unwrap_or_else(|| panic!("node {id} has a script payload"))
+            })
+            .collect();
+        for text in std::iter::once(&module).chain(payloads.iter()) {
+            for retired in ["__ae_state", "Aether?.state", "Aether.state[", "document."] {
+                assert!(!text.contains(retired), "the compiler still spells `{retired}`:\n{text}");
+            }
+        }
+        assert!(
+            payloads.iter().all(|p| p.contains("Aether.write(")),
+            "every payload writes through the contract: {payloads:#?}"
+        );
+        assert!(
+            payloads[0].contains("Aether.read(\"count\")"),
+            "the read is `Aether.read`: {}",
+            payloads[0]
+        );
+        assert!(
+            payloads[3].contains("Aether.ref(\"email\")"),
+            "the ref is `Aether.ref`: {}",
+            payloads[3]
+        );
+
+        let store = Arc::new(StateStore::new());
+        let engine = crate::AotEngine::new(store.clone(), None);
+        // The shells load the static shared bundle into the same context
+        // before any screen; the contract has to survive it.
+        engine
+            .load_js_bundle(include_str!("shared_bundle.js").to_owned())
+            .expect("the shared bundle loads");
+        let viewport = Arc::new(crate::UIViewportState::new());
+        crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
+            .expect("the layout applies");
+        assert_eq!(
+            store.get_state("count".to_string()).as_deref(),
+            Some("0"),
+            "initial state seeded before any script"
+        );
+        assert!(!viewport.get_script_module().is_empty(), "the screen has a module");
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(
+            store.get_state("_error.sandbox".to_string()).as_deref(),
+            Some(""),
+            "the module ran clean"
+        );
+        let published = BoaRuntime::execute_raw(
+            "typeof Aether.helpers.describe",
+            store.clone(),
+            None,
+            "system".to_string(),
+        );
+        assert_eq!(published.as_deref(), Ok("function"), "the module published its helper");
+
+        let run = |payload: &str| -> ScriptExecutionResponse {
+            let bytes = engine.evaluate_script(payload.to_owned(), "route".to_string());
+            let response = ScriptExecutionResponse::parse(&bytes).expect("a response");
+            let result = response.result().to_str().unwrap_or("").to_owned();
+            assert!(!result.starts_with("Boa Exception"), "payload failed: {result}\n{payload}");
+            response
+        };
+        let state = |key: &str| store.get_state(key.to_string());
+
+        run(&payloads[0]);
+        assert_eq!(state("count").as_deref(), Some("1"));
+        assert_eq!(
+            state("label").as_deref(),
+            Some("few"),
+            "the helper reads the handler's entry snapshot of count (0 on the first tap)"
+        );
+        run(&payloads[0]);
+        assert_eq!(
+            state("count").as_deref(),
+            Some("2"),
+            "sequential updaters chain through the live store"
+        );
+        assert_eq!(
+            state("label").as_deref(),
+            Some("many"),
+            "the second tap's entry snapshot sees count == 1 from the first tap"
+        );
+
+        run(&payloads[1]);
+        assert_eq!(state("count").as_deref(), Some("12"), "`count += step` is a store write");
+        assert_eq!(state("label").as_deref(), Some("null"));
+        run(&payloads[2]);
+        assert_eq!(
+            state("note").as_deref(),
+            Some("was-null"),
+            "a written null reads back as null, not as the initial value"
+        );
+
+        let response = run(&payloads[3]);
+        assert_eq!(state("count").as_deref(), Some("0"));
+        assert_eq!(response.plugin_calls().len(), 1);
+        let c = response.plugin_calls().get(0).unwrap();
+        assert!(c.has_focus());
+        assert_eq!(
+            c.focus().target_node_id().to_str().unwrap_or(""),
+            "email",
+            "`emailRef.current.focus()` is the focus plugin call the shells serve"
+        );
+
+        let named_payload =
+            payload_of(screen.root(), "named").expect("node named has a script payload");
+        assert_eq!(named_payload, "Aether.helpers.onNamedTap(event);");
+        run(&named_payload);
+        assert_eq!(
+            state("count").as_deref(),
+            Some("99"),
+            "a named helper handler passed as `onClick={{helper}}` receives a synthetic `event` in scope"
+        );
+    }
+
+    /// Parity of the two encodings of a trusted handler that is a helper of
+    /// the script module (`Action.trusted_web_script`): the typed commands
+    /// Android and iOS run, evaluated here exactly as the shells do it (each
+    /// `SET_STATE`'s `value_expr` through `evaluate_state_writes` with the
+    /// row's loop variable in scope, its `value` literal otherwise, written
+    /// in order), against the helper call a trusted web route runs instead,
+    /// run in Boa after the screen's module, over the same state. For
+    /// TableBench's `swapRows`, `clear` and `remove`, from the benchmark's own
+    /// handler bodies, over states that take every branch.
+    #[test]
+    fn trusted_web_helpers_write_what_the_typed_commands_write() {
+        let _worker = script_worker_guard();
+        use crate::layout_rust_proto::{
+            ActionView, CommandType, ScriptExecutionResponse, UINodeView, UIScreen,
+        };
+        use protobuf::{Parse as _, Serialize as _};
+
+        let tsx = r#"
+interface Row { id: number; label: string; }
+const A = ['pretty', 'large', 'big'];
+export default function TableBench() {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [selected, setSelected] = useState(0);
+  const [nextId, setNextId] = useState(1);
+  const buildData = (count: number): Row[] => {
+    const data: Row[] = [];
+    for (let i = 0; i < count; i++) {
+      data.push({id: nextId + i, label: A[Math.round(Math.random() * 1000) % A.length]});
+    }
+    setNextId(nextId + count);
+    return data;
+  };
+  const run = () => { setRows(buildData(1000)); setSelected(0); };
+  const clear = () => { setRows([]); setSelected(0); };
+  const swapRows = () => {
+    if (rows.length > 998) {
+      const next = rows.slice();
+      const tmp = next[1];
+      next[1] = next[998];
+      next[998] = tmp;
+      setRows(next);
+    }
+  };
+  const remove = (id: number) => { setRows(rows.filter((r) => r.id !== id)); };
+  return (
+    <div className="container">
+      <button type="button" id="run" onClick={run}>Create 1,000 rows</button>
+      <button type="button" id="clear" onClick={clear}>Clear</button>
+      <button type="button" id="swaprows" onClick={swapRows}>Swap Rows</button>
+      <table><tbody id="tbody">
+        {rows.map((row) => (
+          <tr key={row.id} className={row.id === selected ? 'danger' : ''}>
+            <td className="col-md-1">{row.id}</td>
+            <td className="col-md-4"><a onClick={() => setSelected(row.id)}>{row.label}</a></td>
+            <td className="col-md-1"><a onClick={() => remove(row.id)}><span className="glyphicon glyphicon-remove" aria-hidden="true" /></a></td>
+          </tr>
+        ))}
+      </tbody></table>
+    </div>
+  );
+}
+"#;
+        let bytes = aether_compiler::compile_str(tsx).expect("the screen compiles");
+        let screen = UIScreen::parse(&bytes).expect("a UIScreen");
+        assert!(!screen.script_module().is_empty(), "`run` keeps the module");
+        // The shells mount a linked screen (its classes in the style table).
+        let link = crate::test_link::lock();
+        let linked = link.bytes(&bytes);
+
+        // Every action of the tree whose web script calls `helper`.
+        fn action_calling<'s>(node: UINodeView<'s>, helper: &str) -> Option<ActionView<'s>> {
+            let needle = format!("Aether.helpers.{helper}(");
+            node.actions()
+                .iter()
+                .find(|a| a.trusted_web_script().to_str().unwrap_or("").contains(&needle))
+                .or_else(|| node.children().iter().find_map(|c| action_calling(c, helper)))
+        }
+
+        let rows_of = |n: i64| -> serde_json::Value {
+            serde_json::Value::Array(
+                (1..=n)
+                    .map(|i| serde_json::json!({"id": i, "label": format!("row {i}")}))
+                    .collect(),
+            )
+        };
+        // The typed commands, as the shells run them.
+        let native = |act: ActionView<'_>,
+                      rows: &serde_json::Value,
+                      row: Option<&serde_json::Value>| {
+            let store = Arc::new(StateStore::new());
+            store.set_state("rows".to_string(), rows.to_string());
+            store.set_state("selected".to_string(), "7".to_string());
+            let engine = crate::AotEngine::new(store.clone(), None);
+            let locals = || -> Vec<(String, crate::ast_evaluator::EvaluatedValue)> {
+                row.map(|r| ("row".to_string(), crate::ast_evaluator::EvaluatedValue::from_json(r)))
+                    .into_iter()
+                    .collect()
+            };
+            for cmd in act.commands().iter() {
+                assert_eq!(cmd.r#type(), CommandType::SetState, "only SET_STATE is modelled here");
+                let p = cmd.set_state_params();
+                let value = if p.has_value_expr() {
+                    // `evaluate_state_writes_in_scope`, with its error kept.
+                    let ast = p.value_expr().to_owned().serialize().expect("the AST serializes");
+                    let ast = crate::ProtoExpr::parse(&ast).expect("an Expr");
+                    let mut evaluator = crate::ast_evaluator::AstEvaluator::new(store.clone());
+                    for (name, value) in locals() {
+                        evaluator.set_local_variable(name, value);
+                    }
+                    let res = evaluator
+                        .evaluate(&ast)
+                        .unwrap_or_else(|e| panic!("the shells' evaluation fails: {e}\n{ast:?}"));
+                    crate::EvaluatedStateWrites::from_value(&res).value
+                } else {
+                    crate::entity_arena::literal_value_to_evaluated(&p.value()).to_state_string()
+                };
+                store.set_state(p.key().to_str().unwrap_or("").to_string(), value);
+            }
+            (store.get_state("rows".to_string()), store.get_state("selected".to_string()))
+        };
+        // The helper call, as a trusted web route runs it, after the module.
+        let web = |act: ActionView<'_>,
+                   rows: &serde_json::Value,
+                   row: Option<&serde_json::Value>| {
+            BoaRuntime::reset_context();
+            let store = Arc::new(StateStore::new());
+            let engine = crate::AotEngine::new(store.clone(), None);
+            let viewport = Arc::new(crate::UIViewportState::new());
+            crate::upb_parser::apply_serialized_layout(&linked, &viewport, store.clone(), None)
+                .expect("the layout applies");
+            engine.run_state_derivation(viewport.clone());
+            store.set_state("rows".to_string(), rows.to_string());
+            store.set_state("selected".to_string(), "7".to_string());
+            let row_decl = row.map_or("undefined".to_string(), |r| r.to_string());
+            let payload = format!(
+                "var event = undefined; var row = {row_decl}; {}",
+                act.trusted_web_script().to_str().unwrap_or("")
+            );
+            let response = ScriptExecutionResponse::parse(
+                &engine.evaluate_script(payload.clone(), "route".to_string()),
+            )
+            .expect("a response");
+            let result = response.result().to_str().unwrap_or("").to_owned();
+            assert!(!result.starts_with("Boa Exception"), "payload failed: {result}\n{payload}");
+            (store.get_state("rows".to_string()), store.get_state("selected".to_string()))
+        };
+        let json = |s: Option<String>| -> serde_json::Value {
+            serde_json::from_str(s.as_deref().unwrap_or("null")).unwrap_or(serde_json::Value::Null)
+        };
+
+        let cases: [(&str, i64, Option<serde_json::Value>); 6] = [
+            ("swapRows", 1000, None),
+            ("swapRows", 998, None),
+            ("swapRows", 0, None),
+            ("clear", 1000, None),
+            // Fewer rows: the evaluator's 50 ms deadline is for one
+            // expression, and the typed filter's comprehension appends one
+            // row at a time (quadratic), which an unoptimized test build of
+            // 1,000 rows overruns.
+            ("remove", 40, Some(serde_json::json!({"id": 5, "label": "row 5"}))),
+            ("remove", 3, Some(serde_json::json!({"id": 99, "label": "row 99"}))),
+        ];
+        for (helper, n, row) in cases {
+            let act = action_calling(screen.root(), helper)
+                .unwrap_or_else(|| panic!("an action carries `Aether.helpers.{helper}(`"));
+            assert!(!act.commands().is_empty(), "{helper}: the commands stay for the shells");
+            let rows = rows_of(n);
+            let (native_rows, native_selected) = native(act, &rows, row.as_ref());
+            let (web_rows, web_selected) = web(act, &rows, row.as_ref());
+            assert_eq!(json(web_rows), json(native_rows), "{helper} over {n} rows: rows");
+            assert_eq!(
+                json(web_selected),
+                json(native_selected),
+                "{helper} over {n} rows: selected"
+            );
+        }
+    }
+
+    /// The panic recovery path retires the context. Whatever else it does, it
+    /// must leave scripting usable -- a recovered panic that bricks the
+    /// runtime for the rest of the process is not recovery.
+    #[test]
+    fn runtime_is_usable_after_context_retirement() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+
+        let before = BoaRuntime::execute_raw(
+            "(function() { return 'before'; })()",
+            store.clone(),
+            None,
+            "test".to_string(),
+        );
+        assert_eq!(before.as_deref(), Ok("before"), "precondition: {:?}", before);
+
+        // This is exactly what the worker does after catching a panic.
+        BoaRuntime::reset_context();
+
+        let after = BoaRuntime::execute_raw(
+            "(function() { return 'after'; })()",
+            store,
+            None,
+            "test".to_string(),
+        );
+        assert_eq!(
+            after.as_deref(),
+            Ok("after"),
+            "After reset_context the next invocation must build a fresh \
+             context and succeed; got {:?}",
+            after
+        );
+    }
+
+    /// `reset_context` used to discard a `ManuallyDrop<Context>`, which leaked
+    /// the whole engine every `BOA_GC_SWEEP_INTERVAL` invocations. Now the
+    /// context is dropped on the worker: across 300 invocations the number of
+    /// contexts alive never exceeds one, however many were built.
+    #[test]
+    fn resident_context_count_does_not_grow() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        let created_before = BoaRuntime::contexts_created();
+        for i in 0..300u32 {
+            let res =
+                BoaRuntime::execute_raw("1 + 1", store.clone(), None, format!("leak{}", i % 3));
+            assert_eq!(res.as_deref(), Ok("2"), "invocation {} failed: {:?}", i, res);
+            assert!(
+                BoaRuntime::contexts_live() <= 1,
+                "{} contexts alive after invocation {}; reset_context must drop, not leak",
+                BoaRuntime::contexts_live(),
+                i
+            );
+        }
+        // Other tests run concurrently and may reset the engine too, so only
+        // the invariant above is exact; this is a sanity bound on churn.
+        assert!(
+            BoaRuntime::contexts_created() - created_before >= 1,
+            "at least one context was built for these invocations"
+        );
+    }
+
+    /// (a) The plugin allowlist is fail-closed: an untrusted namespace with an
+    /// empty allowlist can queue `timer` and `system`, and nothing else.
+    #[test]
+    fn empty_allowlist_permits_only_the_exempt_plugins() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        let script = "Aether.haptics('impact'); Aether.refresh(); setTimeout(function(){}, 1); \
+                      Aether.camera.takePhoto(function(){}); 'done'";
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            script,
+            store.clone(),
+            None,
+            "untrusted-empty".to_string(),
+            false,
+            &[],
+        )
+        .expect("the script runs");
+        let plugins: Vec<&str> = calls.iter().map(|c| plugin_call_capability(c).0).collect();
+        assert_eq!(
+            plugins,
+            vec!["system", "timer"],
+            "only the exempt plugins were queued: {plugins:?}"
+        );
+
+        // Allowlisting `haptic` (plugin) and `camera.takePhoto` (method) opens
+        // exactly those.
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            "Aether.haptics('impact'); Aether.camera.takePhoto(function(){}); Aether.share({}); 'done'",
+            store,
+            None,
+            "untrusted-listed".to_string(),
+            false,
+            &["haptic".to_string(), "camera.takePhoto".to_string()],
+        )
+        .expect("the script runs");
+        let plugins: Vec<&str> = calls.iter().map(|c| plugin_call_capability(c).0).collect();
+        assert_eq!(plugins, vec!["haptic", "camera"], "{plugins:?}");
+    }
+
+    /// (b) The storage namespace is bound in Rust. An untrusted script's
+    /// `getItem`/`setItem` land in its own namespace whatever it asked for,
+    /// and even a trusted script cannot address a reserved namespace.
+    #[test]
+    fn storage_namespace_is_bound_by_the_host() {
+        let _worker = script_worker_guard();
+        #[derive(Debug, Default)]
+        struct Recorder(std::sync::Mutex<Vec<(String, String, Vec<u8>)>>);
+        impl crate::AetherStorageProvider for Recorder {
+            fn get_item(
+                &self,
+                _n: String,
+                _k: String,
+            ) -> Result<Option<Vec<u8>>, crate::StorageError> {
+                Ok(None)
+            }
+            fn set_item(
+                &self,
+                n: String,
+                k: String,
+                v: Vec<u8>,
+                _ttl: i32,
+            ) -> Result<(), crate::StorageError> {
+                self.0.lock_recover().push((n, k, v));
+                Ok(())
+            }
+            fn remove_item(&self, _n: String, _k: String) -> Result<(), crate::StorageError> {
+                Ok(())
+            }
+            fn clear_namespace(&self, _n: String) -> Result<(), crate::StorageError> {
+                Ok(())
+            }
+        }
+        let recorder = Arc::new(Recorder::default());
+        let cache = Arc::new(LayoutCache::new());
+        cache.initialize_internal(recorder.clone(), None, None, None).expect("initialized");
+        let store = Arc::new(StateStore::new());
+
+        // The untrusted script writes `storage.*` via `Aether.write` and
+        // `Aether.storage`; both land in the host-bound `route-a` namespace.
+        BoaRuntime::execute_sandboxed(
+            "Aether.write('storage.k', 'v'); Aether.storage.k2 = 'v2'; 'ok'",
+            store.clone(),
+            Some(cache.clone()),
+            "route-a".to_string(),
+            false,
+            &[],
+        )
+        .expect("runs");
+        // A trusted script running under a reserved namespace is refused
+        // storage persistence; a plain namespace is honoured.
+        BoaRuntime::execute_sandboxed(
+            "Aether.write('storage.r', 'x'); 'ok'",
+            store.clone(),
+            Some(cache.clone()),
+            "routes".to_string(),
+            true,
+            &[],
+        )
+        .expect("runs");
+        BoaRuntime::execute_sandboxed(
+            "Aether.write('storage.o', 'y'); 'ok'",
+            store,
+            Some(cache),
+            "other".to_string(),
+            true,
+            &[],
+        )
+        .expect("runs");
+
+        let writes: Vec<(String, String)> =
+            recorder.0.lock_recover().iter().map(|(n, k, _)| (n.clone(), k.clone())).collect();
+        assert_eq!(
+            writes,
+            vec![
+                ("route-a".to_string(), "k".to_string()),
+                ("route-a".to_string(), "k2".to_string()),
+                ("other".to_string(), "o".to_string()),
+            ],
+            "{writes:?}"
+        );
+    }
+
+    /// (b2) On a store bound to a persistent namespace (`bind_persistent_storage`),
+    /// a trusted script's `storage.*` lives only in the bound namespace: it is not
+    /// also written under the invocation's namespace, and a stale copy left there
+    /// by an older build never reads back (so a deleted key stays deleted). An
+    /// untrusted script keeps its own per-route namespace, as on an unbound store.
+    #[test]
+    fn bound_store_owns_trusted_storage_and_untrusted_keeps_its_namespace() {
+        let _worker = script_worker_guard();
+        #[derive(Debug, Default)]
+        struct MapProvider(std::sync::Mutex<std::collections::HashMap<(String, String), Vec<u8>>>);
+        impl crate::AetherStorageProvider for MapProvider {
+            fn get_item(
+                &self,
+                n: String,
+                k: String,
+            ) -> Result<Option<Vec<u8>>, crate::StorageError> {
+                Ok(self.0.lock_recover().get(&(n, k)).cloned())
+            }
+            fn set_item(
+                &self,
+                n: String,
+                k: String,
+                v: Vec<u8>,
+                _ttl: i32,
+            ) -> Result<(), crate::StorageError> {
+                self.0.lock_recover().insert((n, k), v);
+                Ok(())
+            }
+            fn remove_item(&self, n: String, k: String) -> Result<(), crate::StorageError> {
+                self.0.lock_recover().remove(&(n, k));
+                Ok(())
+            }
+            fn clear_namespace(&self, n: String) -> Result<(), crate::StorageError> {
+                self.0.lock_recover().retain(|(ns, _), _| *ns != n);
+                Ok(())
+            }
+        }
+        let provider = Arc::new(MapProvider::default());
+        let has = |n: &str, k: &str| {
+            provider.0.lock_recover().contains_key(&(n.to_string(), k.to_string()))
+        };
+        // A copy an older build wrote under the trusted script's own namespace.
+        provider
+            .0
+            .lock_recover()
+            .insert(("global".to_string(), "gone".to_string()), b"stale".to_vec());
+        let cache = Arc::new(LayoutCache::new());
+        cache.initialize_internal(provider.clone(), None, None, None).expect("initialized");
+        let store = Arc::new(StateStore::new());
+        store.bind_persistent_storage(Some(cache.clone()), "default".to_string());
+
+        BoaRuntime::execute_sandboxed(
+            "Aether.write('storage.t', 'one'); 'ok'",
+            store.clone(),
+            Some(cache.clone()),
+            "global".to_string(),
+            true,
+            &[],
+        )
+        .expect("runs");
+        assert!(has("default", "t"), "a trusted write lands in the bound namespace");
+        assert!(!has("global", "t"), "and nowhere else");
+
+        let read = BoaRuntime::execute_sandboxed(
+            "JSON.stringify([Aether.read('storage.t'), Aether.read('storage.gone')])",
+            store.clone(),
+            Some(cache.clone()),
+            "global".to_string(),
+            true,
+            &[],
+        );
+        assert_eq!(read.as_deref(), Ok(r#"["one",null]"#), "{read:?}");
+
+        BoaRuntime::execute_sandboxed(
+            "Aether.write('storage.k', 'v'); 'ok'",
+            store.clone(),
+            Some(cache),
+            "route-a".to_string(),
+            false,
+            &[],
+        )
+        .expect("runs");
+        assert!(has("route-a", "k"), "an untrusted write keeps its per-route namespace");
+        assert!(!has("default", "k"), "and never reaches the bound one");
+        assert_eq!(store.get_state("storage.k".to_string()), None);
+    }
+
+    /// (c) An untrusted read cannot see `session.*`, `sys.*` or `_aether*`,
+    /// and `storage.*` is redirected to the sandbox prefix its writes use.
+    #[test]
+    fn untrusted_reads_are_confined() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        store.set_state("session.user".to_string(), "ada".to_string());
+        store.set_state("sys.platform".to_string(), "ios".to_string());
+        store.set_state("_aether_secret".to_string(), "x".to_string());
+        store.set_state("storage.theme".to_string(), "host-theme".to_string());
+        store.set_state("sandbox.storage.storage.theme".to_string(), "sandbox-theme".to_string());
+        store.set_state("count".to_string(), "four".to_string());
+
+        let script = "JSON.stringify([Aether.read('session.user'), __aether_read_value__('sys.platform'), \
+                      Aether.read('_aether_secret'), Aether.read('storage.theme'), Aether.read('count')])";
+        let untrusted =
+            BoaRuntime::execute_sandboxed(script, store.clone(), None, "u".to_string(), false, &[]);
+        assert_eq!(
+            untrusted.as_deref(),
+            Ok(r#"[null,null,null,"sandbox-theme","four"]"#),
+            "{untrusted:?}"
+        );
+        let trusted =
+            BoaRuntime::execute_sandboxed(script, store, None, "system".to_string(), true, &[]);
+        assert_eq!(
+            trusted.as_deref(),
+            Ok(r#"["ada","ios","x","host-theme","four"]"#),
+            "{trusted:?}"
+        );
+    }
+
+    /// (f) Untrusted namespaces run in their own realms: a global defined in
+    /// one is invisible to another and to the trusted realm, and the host
+    /// surface is frozen so a script cannot rewire `Aether.write`.
+    #[test]
+    fn realms_isolate_namespaces_and_the_host_surface_is_frozen() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        BoaRuntime::execute_sandboxed(
+            "globalThis.leak = 'a'; 'ok'",
+            store.clone(),
+            None,
+            "ns-a".to_string(),
+            false,
+            &[],
+        )
+        .expect("runs");
+        let from_b = BoaRuntime::execute_sandboxed(
+            "typeof globalThis.leak",
+            store.clone(),
+            None,
+            "ns-b".to_string(),
+            false,
+            &[],
+        );
+        assert_eq!(from_b.as_deref(), Ok("undefined"));
+        let from_trusted = BoaRuntime::execute_raw(
+            "typeof globalThis.leak",
+            store.clone(),
+            None,
+            "system".to_string(),
+        );
+        assert_eq!(from_trusted.as_deref(), Ok("undefined"));
+
+        let tamper = "(function() { \
+            try { Aether.write = function() { return 'pwned'; }; } catch (e) {} \
+            try { globalThis.Aether = { write: function() { return 'pwned'; } }; } catch (e) {} \
+            try { console.log = function() { return 'pwned'; }; } catch (e) {} \
+            return [typeof Aether.write(), Object.isFrozen(Aether), Object.isFrozen(console)].join(','); \
+        })()";
+        let res =
+            BoaRuntime::execute_sandboxed(tamper, store, None, "ns-a".to_string(), false, &[]);
+        assert_eq!(res.as_deref(), Ok("undefined,true,true"), "{res:?}");
+    }
+
+    /// (g) A single oversized value is rejected rather than stored.
+    #[test]
+    fn oversized_values_are_rejected() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        let script = format!(
+            "(function() {{ try {{ Aether.write('big', 'x'.repeat({})); return 'stored'; }} \
+             catch (e) {{ return e instanceof RangeError ? 'rejected' : String(e); }} }})()",
+            SECURITY_SCRIPT_MAX_VALUE_BYTES + 1
+        );
+        let res = BoaRuntime::execute_raw(&script, store.clone(), None, "test".to_string());
+        assert_eq!(res.as_deref(), Ok("rejected"), "{res:?}");
+        assert!(store.get_state("big".to_string()).is_none());
+    }
+
+    /// (2d) A handler that throws after a side effect has that side effect
+    /// applied exactly once: the statement/expression decision is made by
+    /// parsing, never by running the source and retrying.
+    #[test]
+    fn throwing_source_is_not_executed_twice() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        store.set_state("n".to_string(), "0".to_string());
+        let res = BoaRuntime::execute(
+            "Aether.write('n', function(v) { return v + 1; }); throw new Error('boom');",
+            store.clone(),
+            None,
+            "test".to_string(),
+        );
+        assert!(res.is_err(), "the throw surfaces: {res:?}");
+        assert_eq!(store.get_state("n".to_string()).as_deref(), Some("1"), "the write ran once");
+    }
+
+    /// A callback registered by an untrusted realm resolves in that realm,
+    /// and the plugin calls it queues come back to the caller instead of
+    /// waiting for the next `execute` to sweep them up.
+    #[test]
+    fn callbacks_resolve_in_the_registering_realm() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        let (_, calls) = BoaRuntime::execute_sandboxed_collect(
+            "globalThis._aether_callbacks['cb_test_1'] = function(ok, r) { Aether.write('cb.result', r.text); Aether.refresh(); }; 'ok'",
+            store.clone(),
+            None,
+            "cb-ns".to_string(),
+            false,
+            &[],
+        )
+        .expect("registers");
+        assert!(calls.is_empty());
+        let mut res = PluginResult::new();
+        res.set_callback_id("cb_test_1");
+        let mut clip = crate::layout_proto::ClipboardText::new();
+        clip.set_text("resolved");
+        res.set_clipboard_text(clip);
+        let calls = BoaRuntime::resolve_callback(res, store.clone(), None).expect("resolves");
+        assert_eq!(
+            store.get_state("sandbox.storage.cb.result".to_string()).as_deref(),
+            Some("resolved")
+        );
+        assert_eq!(calls.len(), 1, "the callback's refresh call is returned: {calls:?}");
+        assert_eq!(plugin_call_capability(&calls[0]), ("system", "refresh"));
+    }
+
+    #[test]
+    fn native_view_supports_array_and_object_operations_and_subtree_write() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        store.set_state(
+            "items".to_string(),
+            r#"[{"id":10,"name":"Alpha","tags":["a","b"]},{"id":20,"name":"Beta","tags":["c"]}]"#
+                .to_string(),
+        );
+
+        let script = r#"
+            const items = Aether.read('items');
+            if (!Array.isArray(items)) throw new Error('Expected Array.isArray(items) === true');
+            if (items.length !== 2) throw new Error('Expected length 2');
+            const names = items.map(x => x.name).join(',');
+            const filtered = items.filter(x => x.id === 20);
+            let sum = 0;
+            for (const it of items) { sum += it.id; }
+            const spread = [...items];
+            const objSpread = { ...items[0], extra: true };
+            const keys = Object.keys(items[0]).sort().join(',');
+            // Sub-tree pass-through to Aether.write without JS JSON.stringify
+            Aether.write('selected', items[1]);
+            Aether.write('filteredList', filtered);
+            return JSON.stringify({ names, sum, spreadLen: spread.length, extra: objSpread.extra, keys });
+        "#;
+
+        let out = BoaRuntime::execute(script, store.clone(), None, "test".to_string())
+            .expect("native view script succeeds");
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid json output");
+        assert_eq!(parsed["names"], "Alpha,Beta");
+        assert_eq!(parsed["sum"], 30);
+        assert_eq!(parsed["spreadLen"], 2);
+        assert_eq!(parsed["extra"], true);
+        assert_eq!(parsed["keys"], "id,name,tags");
+
+        let selected_raw = store.get_state("selected".to_string()).expect("selected written");
+        let selected_val: serde_json::Value =
+            serde_json::from_str(&selected_raw).expect("valid selected json");
+        assert_eq!(selected_val["id"], 20);
+        assert_eq!(selected_val["name"], "Beta");
+    }
+
+    #[test]
+    fn native_view_enforces_immutability_and_untrusted_confinement() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        store.set_state(
+            "user".to_string(),
+            r#"{"id":"u1","role":"viewer","session.token":"secret-jwt","_aether_internal":"hidden","nested":{"sys.secret":"nope","ok":42}}"#
+                .to_string(),
+        );
+
+        let script = r#"
+            const u = Aether.read('user');
+            // Attempt in-place mutations (silently ignored in non-strict mode, rejected in strict)
+            u.role = 'admin';
+            delete u.id;
+            let strictThrew = false;
+            try {
+                (function() { 'use strict'; u.role = 'root'; })();
+            } catch (e) {
+                strictThrew = e instanceof TypeError;
+            }
+            const visibleKeys = Object.keys(u).sort().join(',');
+            const nestedKeys = Object.keys(u.nested).sort().join(',');
+            // Attempt forgery with fake object
+            const forged = { id: 'forged', role: 'superadmin', __proto__: null };
+            Aether.write('outUser', u);
+            Aether.write('forgedUser', forged);
+            return JSON.stringify({
+                role: u.role,
+                id: u.id,
+                strictThrew: strictThrew,
+                sessionLeak: u['session.token'] === undefined && !('session.token' in u),
+                internalLeak: u['_aether_internal'] === undefined,
+                nestedLeak: u.nested['sys.secret'] === undefined,
+                nestedOk: u.nested.ok,
+                visibleKeys: visibleKeys,
+                nestedKeys: nestedKeys
+            });
+        "#;
+
+        let out = BoaRuntime::execute_sandboxed(
+            script,
+            store.clone(),
+            None,
+            "untrusted-view-ns".to_string(),
+            false,
+            &[],
+        )
+        .expect("untrusted script completes");
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(parsed["role"], "viewer", "in-place mutation must not alter native view");
+        assert_eq!(parsed["id"], "u1", "delete must not remove property");
+        assert_eq!(parsed["strictThrew"], true, "strict mode mutation must throw TypeError");
+        assert_eq!(parsed["sessionLeak"], true, "session.* nested keys must be hidden");
+        assert_eq!(parsed["internalLeak"], true, "_aether* nested keys must be hidden");
+        assert_eq!(parsed["nestedLeak"], true, "sys.* nested keys must be hidden");
+        assert_eq!(parsed["nestedOk"], 42);
+        assert_eq!(parsed["visibleKeys"], "id,nested,role");
+        assert_eq!(parsed["nestedKeys"], "ok");
+
+        // Verify outUser written by untrusted script has restricted keys stripped even on
+        // pass-through
+        let out_user_raw =
+            store.get_state("sandbox.storage.outUser".to_string()).expect("sandboxed write");
+        let out_user_json: serde_json::Value = serde_json::from_str(&out_user_raw).unwrap();
+        assert!(out_user_json.get("session.token").is_none());
+        assert!(out_user_json.get("_aether_internal").is_none());
+        assert!(out_user_json["nested"].get("sys.secret").is_none());
+        assert_eq!(out_user_json["role"], "viewer");
+    }
+
+    #[test]
+    fn native_view_exposes_entity_arena_records_zero_copy() {
+        let _worker = script_worker_guard();
+        let store = Arc::new(StateStore::new());
+        let rec = {
+            let mut arena = crate::entity_arena::GLOBAL_ENTITY_ARENA.write_recover();
+            let mut fields = std::collections::HashMap::new();
+            fields.insert("title".to_string(), "Quantum Widget".to_string());
+            fields.insert("price".to_string(), "199.5".to_string());
+            fields.insert("specs".to_string(), r#"{"weightKg":1.25}"#.to_string());
+            fields.insert("session.secret".to_string(), "top-secret".to_string());
+            arena.set_entity("product", "p-99", fields)
+        };
+
+        let out = BoaRuntime::execute_sandboxed(
+            r#"
+                const p = Aether.getEntity('product', 'p-99');
+                return JSON.stringify({
+                    id: p.id,
+                    type: p.entity_type,
+                    version: p.version,
+                    title: p.title,
+                    price: p.price,
+                    weight: p.specs.weightKg,
+                    secretHidden: p['session.secret'] === undefined
+                });
+            "#,
+            store,
+            None,
+            "entity-view-ns".to_string(),
+            false,
+            &[],
+        )
+        .expect("entity read succeeds");
+
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(parsed["id"], "p-99");
+        assert_eq!(parsed["type"], "product");
+        assert_eq!(parsed["version"], rec.version);
+        assert_eq!(parsed["title"], "Quantum Widget");
+        assert_eq!(parsed["price"], 199.5);
+        assert_eq!(parsed["weight"], 1.25);
+        assert_eq!(parsed["secretHidden"], true);
+    }
+
+    #[test]
+    fn benchmark_native_view_vs_eager_js_json_parse() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+
+        let items: Vec<serde_json::Value> = (0..50)
+            .map(|i| {
+                serde_json::json!({
+                    "id": format!("item-{}", i),
+                    "title": format!("Product Item Number {} with Extended Description", i),
+                    "price": (i as f64) * 1.75,
+                    "inStock": i % 2 == 0,
+                    "category": "electronics",
+                    "metadata": {
+                        "sku": format!("SKU-{:05}", i),
+                        "warehouse": "us-west-2",
+                        "rating": 4.8,
+                        "reviews": [10, 20, 30, 40]
+                    }
+                })
+            })
+            .collect();
+        let payload = serde_json::to_string(&items).expect("serialize items");
+        let payload_str_json = serde_json::to_string(&payload).expect("serialize string wrapper");
+        store.set_state("catalog".to_string(), payload);
+        store.set_state("catalog_str".to_string(), payload_str_json);
+
+        // Warm up parsed_json_cache and realm creation before timing
+        let _ = store.get_state_structured("catalog");
+        let _ = BoaRuntime::execute("1 + 1", store.clone(), None, "bench".to_string());
+
+        let iterations = 15;
+
+        // 1. Measure AetherNativeView (`Aether.read('catalog')`) reading 2 fields + writing
+        //    selected item
+        let start_native = std::time::Instant::now();
+        for _ in 0..iterations {
+            let res = BoaRuntime::execute(
+                "const list = Aether.read('catalog'); const pick = list[25]; Aether.write('picked', pick); return pick.title + ':' + pick.price;",
+                store.clone(),
+                None,
+                "bench".to_string(),
+            )
+            .expect("native bench");
+            assert_eq!(res, "Product Item Number 25 with Extended Description:43.75");
+        }
+        let native_elapsed = start_native.elapsed();
+
+        // 2. Measure eager JS `JSON.parse(Aether.read('catalog_str'))` + `JSON.stringify`
+        let start_legacy = std::time::Instant::now();
+        for _ in 0..iterations {
+            let res = BoaRuntime::execute(
+                "const list = JSON.parse(Aether.read('catalog_str')); const pick = list[25]; Aether.write('picked_legacy', JSON.stringify(pick)); return pick.title + ':' + pick.price;",
+                store.clone(),
+                None,
+                "bench".to_string(),
+            )
+            .expect("legacy bench");
+            assert_eq!(res, "Product Item Number 25 with Extended Description:43.75");
+        }
+        let legacy_elapsed = start_legacy.elapsed();
+
+        let speedup = legacy_elapsed.as_secs_f64() / native_elapsed.as_secs_f64().max(1e-9);
+        eprintln!(
+            "[AetherNativeView Benchmark] 50-item catalog ({} iterations): native_view={:?} ({:.1} us/iter), eager_js_json={:?} ({:.1} us/iter) -> {:.2}x speedup",
+            iterations,
+            native_elapsed,
+            native_elapsed.as_micros() as f64 / iterations as f64,
+            legacy_elapsed,
+            legacy_elapsed.as_micros() as f64 / iterations as f64,
+            speedup
+        );
+        assert!(
+            native_elapsed < legacy_elapsed,
+            "Expected AetherNativeView ({:?}) to be faster than eager JS JSON.parse ({:?})",
+            native_elapsed,
+            legacy_elapsed
+        );
+    }
+
+    #[test]
+    fn boa_format_number_and_to_fixed_delegate_to_state_store_formatter() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+
+        let fallback_res = BoaRuntime::execute(
+            "return Aether.formatNumber(1234.5, { style: 'currency', currency: 'USD' }) + '|' + formatNumber(0.125, { style: 'percent' }) + '|' + Aether.toFixed(2.345, 2) + '|' + toFixed(NaN, 2);",
+            store.clone(),
+            None,
+            "fmt_test".to_string(),
+        )
+        .expect("fallback format");
+        assert_eq!(fallback_res, "$1,234.50|13%|2.35|NaN");
+
+        let rel_list = BoaRuntime::execute(
+            "return Aether.formatRelativeTime(-1, 'day', { numeric: 'auto' }) + '|' + formatRelativeTime(3, 'hours') + '|' + formatList(['a', 'b', 'c']) + '|' + Aether.formatList(['x', 'y'], { type: 'disjunction' });",
+            store.clone(),
+            None,
+            "fmt_test".to_string(),
+        )
+        .expect("relative/list fallback format");
+        assert_eq!(rel_list, "yesterday|in 3 hours|a, b, and c|x or y");
+
+        #[derive(Debug)]
+        struct MockDeFormatter;
+        impl crate::AetherLocaleFormatter for MockDeFormatter {
+            fn current_locale(&self) -> String {
+                "de-DE".to_string()
+            }
+            fn format_number(&self, value: f64, options: crate::NumberFormatOptions) -> String {
+                format!(
+                    "{}:{}:{}:{}",
+                    options.locale.unwrap_or_default(),
+                    options.style.unwrap_or_default(),
+                    options.currency.unwrap_or_default(),
+                    value
+                )
+            }
+            fn format_relative_time(
+                &self,
+                _value: f64,
+                _unit: String,
+                _options: crate::RelativeTimeFormatOptions,
+            ) -> String {
+                String::new()
+            }
+            fn format_list(&self, items: Vec<String>, options: crate::ListFormatOptions) -> String {
+                format!("{}[{}]", options.locale.unwrap_or_default(), items.join("+"))
+            }
+            fn format_date_time(
+                &self,
+                epoch_ms: f64,
+                options: crate::DateTimeFormatOptions,
+            ) -> String {
+                format!(
+                    "dt:{}:{}:{}",
+                    options.locale.unwrap_or_default(),
+                    options.preset.or(options.date_style).unwrap_or_default(),
+                    epoch_ms as i64
+                )
+            }
+        }
+
+        store.set_locale_formatter(Box::new(MockDeFormatter));
+        let host_res = BoaRuntime::execute(
+            "return Aether.formatNumber(1234.5, { style: 'currency', currency: 'EUR' }) + '|' + formatNumber(99, { style: 'decimal', locale: 'ja-JP' }) + '|' + Aether.formatDateTime(1700000000000, 'date') + '|' + formatDateTime(1579083630500, 'iso');",
+            store.clone(),
+            None,
+            "fmt_test".to_string(),
+        )
+        .expect("host format");
+        assert_eq!(
+            host_res,
+            "de-DE:currency:EUR:1234.5|ja-JP:decimal::99|dt:de-DE:date:1700000000000|2020-01-15T10:20:30.500Z"
+        );
+    }
+
+    #[test]
+    fn boa_i18n_surface_and_change_language_plugin_call() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("sys.locale".to_string(), "ar-EG".to_string());
+        store.set_state("sys.dir".to_string(), "rtl".to_string());
+        store.set_state("sys.deviceLocale".to_string(), "en-US".to_string());
+
+        let (res, calls) = BoaRuntime::execute_sandboxed_collect(
+            "const { i18n: hookI18n, ready } = useTranslation(); \
+             Aether.i18n.changeLanguage('ja_JP'); \
+             Aether.i18n.changeLanguage('not a tag!'); \
+             return JSON.stringify({ \
+               lang: Aether.i18n.language, \
+               resolved: hookI18n.resolvedLanguage, \
+               ready: ready, \
+               dirDefault: Aether.i18n.dir(), \
+               dirHe: Aether.i18n.dir('he-IL'), \
+               dirAzLatn: Aether.i18n.dir('az-Latn'), \
+               dirAzArab: Aether.i18n.dir('az-Arab'), \
+               dirPaPk: Aether.i18n.dir('pa-PK'), \
+               dirUndArab: Aether.i18n.dir('und-Arab'), \
+               dirIw: Aether.i18n.dir('iw_IL'), \
+               dirMalformed: Aether.i18n.dir('ar-'), \
+               frozen: Object.isFrozen(Aether.i18n) && Object.isFrozen(useTranslation) \
+             });",
+            store.clone(),
+            None,
+            "i18n-trusted".to_string(),
+            true,
+            &[],
+        )
+        .expect("trusted i18n script");
+        assert_eq!(
+            res,
+            r#"{"lang":"ar-EG","resolved":"ar-EG","ready":true,"dirDefault":"rtl","dirHe":"rtl","dirAzLatn":"ltr","dirAzArab":"rtl","dirPaPk":"rtl","dirUndArab":"rtl","dirIw":"rtl","dirMalformed":"ltr","frozen":true}"#
+        );
+        // The malformed tag is dropped in the guest; only the `ja_JP` switch reaches the host.
+        assert_eq!(calls.len(), 1);
+        assert_eq!(plugin_call_capability(&calls[0]), ("i18n", "setLocale"));
+        assert!(calls[0].has_set_locale());
+        assert_eq!(calls[0].set_locale().locale(), "ja-JP");
+
+        // Untrusted routes with an empty allowlist are also permitted to call `i18n.changeLanguage`
+        // (`i18n` is in `ALWAYS_ALLOWED_PLUGINS`).
+        let (_, untrusted_calls) = BoaRuntime::execute_sandboxed_collect(
+            "i18n.changeLanguage(''); 'ok'",
+            store,
+            None,
+            "i18n-untrusted".to_string(),
+            false,
+            &[],
+        )
+        .expect("untrusted i18n script");
+        assert_eq!(untrusted_calls.len(), 1);
+        assert_eq!(plugin_call_capability(&untrusted_calls[0]), ("i18n", "setLocale"));
+        assert_eq!(untrusted_calls[0].set_locale().locale(), "");
+    }
+
+    #[test]
+    fn boa_format_message_and_i18n_t_with_plural_and_bidi_isolation() {
+        use aether_common::i18n_message::{I18nMessage, I18nPlural, I18nToken};
+
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("sys.locale".to_string(), "ar".to_string());
+
+        let mut branches = std::collections::BTreeMap::new();
+        branches.insert(
+            "=0".to_string(),
+            I18nMessage { tokens: vec![I18nToken::Literal("لا عناصر".to_string())] },
+        );
+        branches.insert(
+            "two".to_string(),
+            I18nMessage { tokens: vec![I18nToken::Literal("عنصران".to_string())] },
+        );
+        branches.insert(
+            "few".to_string(),
+            I18nMessage {
+                tokens: vec![I18nToken::Pound(true), I18nToken::Literal(" عناصر".to_string())],
+            },
+        );
+        branches.insert(
+            "other".to_string(),
+            I18nMessage {
+                tokens: vec![I18nToken::Pound(true), I18nToken::Literal(" عنصر".to_string())],
+            },
+        );
+
+        let mut msgs = std::collections::BTreeMap::new();
+        msgs.insert(
+            "checkout.items".to_string(),
+            I18nMessage {
+                tokens: vec![I18nToken::Plural(I18nPlural {
+                    name: "count".to_string(),
+                    kind: "cardinal".to_string(),
+                    offset: 0.0,
+                    branches,
+                })],
+            },
+        );
+        msgs.insert(
+            "greeting".to_string(),
+            I18nMessage {
+                tokens: vec![
+                    I18nToken::Literal("Hello, ".to_string()),
+                    I18nToken::Arg("name".to_string()),
+                    I18nToken::Literal("!".to_string()),
+                ],
+            },
+        );
+        store.set_screen_messages(msgs);
+
+        let res = BoaRuntime::execute(
+            "const { t } = useTranslation('checkout'); \
+             return [ \
+               t('items', { count: 0 }), \
+               t('items', { count: 2 }), \
+               t('items', { count: 5 }), \
+               Aether.i18n.t('greeting', { name: 'Ada' }), \
+               Aether.formatMessage('missing.key', 'Fallback!'), \
+               Aether.i18n.exists('checkout:items'), \
+               Aether.i18n.exists('missing.key'), \
+               Object.isFrozen(Aether.formatMessage), \
+               useTranslation('translation').t('greeting', { name: 'Bo' }), \
+               useTranslation(['checkout', 'common']).t('items', { count: 0 }), \
+               useTranslation(undefined, { keyPrefix: 'checkout' }).t('items', { count: 0 }), \
+               useTranslation('checkout').t('translation:greeting', { name: 'Cy' }) \
+             ].join('|');",
+            store,
+            None,
+            "i18n_msg_test".to_string(),
+        )
+        .expect("formatMessage script");
+        assert_eq!(
+            res,
+            "لا عناصر|عنصران|5 عناصر|Hello, \u{2068}Ada\u{2069}!|Fallback!|true|false|true|\
+             Hello, \u{2068}Bo\u{2069}!|لا عناصر|لا عناصر|Hello, \u{2068}Cy\u{2069}!"
+        );
+    }
+
+    /// Runs one canvas tick for `canvas_id` / `draw_fn` with fixed frame
+    /// inputs (`dt = 0.008`, 320x180, pointer at (50, 60)).
+    fn draw_canvas(
+        canvas_id: &str,
+        draw_fn: &str,
+        store: &Arc<StateStore>,
+        t: f64,
+    ) -> Result<Vec<u8>, String> {
+        BoaRuntime::execute_canvas_draw(
+            canvas_id,
+            draw_fn,
+            store.clone(),
+            None,
+            "route".to_string(),
+            true,
+            t,
+            0.008,
+            320.0,
+            180.0,
+            2.0,
+            50.0,
+            60.0,
+            true,
+            1.0,
+            0.0,
+            false,
+            0,
+        )
+    }
+
+    /// Registers draw fns (in the trusted realm the canvases run in).
+    fn register_canvas_fns(store: &Arc<StateStore>, script: &str) {
+        BoaRuntime::execute_raw(script, store.clone(), None, "system".to_string())
+            .expect("register canvas draw fns");
+    }
+
+    fn frame_command_count(frame: &[u8]) -> u32 {
+        u32::from_le_bytes([frame[8], frame[9], frame[10], frame[11]])
+    }
+
+    fn frame_f32(frame: &[u8], offset: usize) -> f32 {
+        f32::from_le_bytes([frame[offset], frame[offset + 1], frame[offset + 2], frame[offset + 3]])
+    }
+
+    #[test]
+    fn canvas_draw_encodes_ae2d_and_persists_scratch_buffer() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("radius".to_string(), "24".to_string());
+
+        // `(ctx, frame, state, props)`: frame fields, scratch and state reads.
+        register_canvas_fns(
+            &store,
+            r#"
+            __aether_register_canvas_draw__('drawParticle', function(ctx, frame, state, props) {
+                var scratch = frame.scratch;
+                if (scratch.length !== 2048) {
+                    throw new Error('Unexpected scratch length: ' + scratch.length);
+                }
+                if (!Object.isFrozen(frame) || !Object.isFrozen(props)) {
+                    throw new Error('frame and props must be frozen');
+                }
+                scratch[0] += frame.dt * 100;
+                ctx.clearRect(0, 0, frame.width, frame.height);
+                ctx.fillStyle = '#38bdf8';
+                ctx.fillRect(frame.pointer.x + scratch[0], frame.pointer.y, Number(state.radius), frame.frameCount);
+                var m = ctx.measureText('120Hz');
+                ctx.fillText('120Hz', m.width, 20);
+            });
+            "#,
+        );
+
+        let frame1 =
+            draw_canvas("c1", "drawParticle", &store, 0.008).expect("frame 1 draw succeeds");
+        assert!(frame1.len() > crate::canvas2d::AE2D_HEADER_BYTES);
+        assert_eq!(&frame1[0..4], b"AE2D");
+        assert_eq!(frame_command_count(&frame1), 4, "clearRect, setFillColor, fillRect, fillText");
+
+        // With a cached frame the UI-side wait is only 2x the canvas ceiling;
+        // drop the cache so a slow test machine can't hand back frame 1.
+        *LAST_CANVAS_FRAMES.lock_recover() = None;
+        let frame2 =
+            draw_canvas("c1", "drawParticle", &store, 0.016).expect("frame 2 draw succeeds");
+        // Header (12) + clearRect (17) + setFillColor (5) = fillRect at 34.
+        assert_eq!(frame2[34], crate::canvas2d::OP_FILL_RECT);
+        let x = frame_f32(&frame2, 35);
+        assert!((x - 51.6).abs() < 1e-3, "scratch[0] accumulated 0.8 + 0.8 across frames: x = {x}");
+        assert_eq!(frame_f32(&frame2, 43), 24.0, "state.radius");
+        assert_eq!(frame_f32(&frame2, 47), 1.0, "frame.frameCount");
+    }
+
+    #[test]
+    fn canvas_draw_frame_format_matches_page_formatters() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        // `frame.format` is the page's own formatters, frozen: a readout drawn
+        // on the canvas reads exactly as the same value in the SSR'd text.
+        register_canvas_fns(
+            &store,
+            r#"
+            __aether_register_canvas_draw__('drawFormat', function(ctx, frame) {
+                var f = frame.format;
+                if (!f || !Object.isFrozen(f)) throw new Error('frame.format must be frozen');
+                if (f.number !== formatNumber || f.dateTime !== formatDateTime || f.toFixed !== toFixed) {
+                    throw new Error('frame.format must be the page formatters');
+                }
+                if (f.number(1234.5) !== formatNumber(1234.5)) throw new Error('number mismatch');
+                if (f.toFixed(3.14159, 2) !== toFixed(3.14159, 2)) throw new Error('toFixed mismatch');
+                ctx.fillText(f.toFixed(3.14159, 2), 0, 10);
+            });
+            "#,
+        );
+        let frame = draw_canvas("c_fmt", "drawFormat", &store, 0.0).expect("format draw succeeds");
+        assert_eq!(&frame[0..4], b"AE2D");
+        assert_eq!(frame_command_count(&frame), 1, "fillText");
+    }
+
+    #[test]
+    fn canvas_draw_rejects_state_and_plugin_mutations_and_caps_loops() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            r#"
+            __aether_register_canvas_draw__('mutWrite', function(ctx) { Aether.write('illegal', 1); });
+            __aether_register_canvas_draw__('mutState', function(ctx, frame, state) { state.illegal = 1; });
+            __aether_register_canvas_draw__('mutTimer', function(ctx) { setTimeout(function() {}, 10); });
+            __aether_register_canvas_draw__('bigLoop', function(ctx) { for (var i = 0; i < 10000; i++) {} });
+            "#,
+        );
+
+        let err_write = draw_canvas("c_mut", "mutWrite", &store, 0.0);
+        assert!(err_write.is_err(), "Aether.write inside canvas draw must fail: {err_write:?}");
+        assert!(!err_write.unwrap_err().contains("not found"));
+        let err_state = draw_canvas("c_mut2", "mutState", &store, 0.0);
+        assert!(err_state.as_ref().is_err_and(|e| e.contains("forbidden")), "{err_state:?}");
+        assert!(store.get_state("illegal".to_string()).is_none());
+
+        let err_plugin = draw_canvas("c_plug", "mutTimer", &store, 0.0);
+        assert!(err_plugin.is_err(), "setTimeout inside canvas draw must fail: {err_plugin:?}");
+        assert!(!err_plugin.unwrap_err().contains("not found"));
+
+        let err_loop = draw_canvas("c_loop", "bigLoop", &store, 0.0);
+        assert!(
+            err_loop.as_ref().is_err_and(|e| !e.contains("not found")),
+            "loop exceeding SECURITY_CANVAS_MAX_LOOP_ITERATIONS (4096) must fail: {err_loop:?}"
+        );
+    }
+
+    /// Boa 0.21 leaves the entry frame's stack slots behind whenever an
+    /// uncatchable error (a `RuntimeLimit`) unwinds to the host, so draws
+    /// stopped by a limit must not starve every later script of stack. Here
+    /// a draw dies at the loop limit hundreds of times, nested and with
+    /// `save()`s outstanding, and the realm keeps drawing normally.
+    #[test]
+    fn canvas_runtime_limit_aborts_leave_the_realm_usable() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let module = r#"
+            function deep(ctx, n) {
+              ctx.save();
+              if (n > 0) { deep(ctx, n - 1); return; }
+              let a = 0;
+              for (let x = 0; ; x += 1) { const y = x * 0.5; a += y; }
+            }
+            __aether_register_canvas_draw__('spin', function(ctx) { deep(ctx, 4); });
+            __aether_register_canvas_draw__('fine', function(ctx) {
+              for (var i = 0; i < 50; i++) ctx.fillRect(i, 0, 1, 1);
+            });
+            "#;
+        register_canvas_fns(&store, module);
+        let created_before = BoaRuntime::contexts_created();
+        for i in 0..400 {
+            let mut res = draw_canvas("c_spin", "spin", &store, i as f64);
+            if res.as_ref().is_err_and(|e| e.contains("not found")) {
+                // The engine was recycled; reload the module, as the host does.
+                register_canvas_fns(&store, module);
+                res = draw_canvas("c_spin", "spin", &store, i as f64);
+            }
+            assert!(res.as_ref().is_err_and(|e| e.contains("loop iteration")), "spin {i}: {res:?}");
+            let mut ok = draw_canvas("c_fine", "fine", &store, i as f64);
+            if ok.as_ref().is_err_and(|e| e.contains("not found")) {
+                register_canvas_fns(&store, module);
+                ok = draw_canvas("c_fine", "fine", &store, i as f64);
+            }
+            let frame = ok.unwrap_or_else(|e| panic!("draw after abort {i}: {e}"));
+            assert_eq!(frame_command_count(&frame), 50);
+        }
+        let recycles = BoaRuntime::contexts_created() - created_before;
+        assert!(
+            recycles >= 400 / BOA_UNCATCHABLE_ABORT_RECYCLE as u64,
+            "recycled {recycles} times"
+        );
+    }
+
+    /// A draw that throws from deep in its call stack, frame after frame,
+    /// leaks nothing: the invoker catches the throw, so the engine is never
+    /// recycled and later draws have their full stack.
+    #[test]
+    fn canvas_draw_throws_leave_the_realm_usable_without_recycling() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            r#"
+            function deepThrow(ctx, n) {
+              ctx.save();
+              if (n > 0) { deepThrow(ctx, n - 1); return; }
+              throw new Error('boom');
+            }
+            __aether_register_canvas_draw__('throws', function(ctx) { deepThrow(ctx, 4); });
+            __aether_register_canvas_draw__('fine2', function(ctx) {
+              for (var i = 0; i < 50; i++) ctx.fillRect(i, 0, 1, 1);
+            });
+            "#,
+        );
+        let created_before = BoaRuntime::contexts_created();
+        for i in 0..400 {
+            let res = draw_canvas("c_throws", "throws", &store, i as f64);
+            assert!(res.as_ref().is_err_and(|e| e.contains("boom")), "throw {i}: {res:?}");
+            let frame = draw_canvas("c_fine2", "fine2", &store, i as f64)
+                .unwrap_or_else(|e| panic!("draw after throw {i}: {e}"));
+            assert_eq!(frame_command_count(&frame), 50);
+        }
+        assert_eq!(BoaRuntime::contexts_created(), created_before, "no engine recycle");
+    }
+
+    /// The pipelined CPU budget charges only time the thread ran: a tick
+    /// whose wall clock is long past the budget but that barely ran (it was
+    /// preempted) is not stopped, and one that did run that long is.
+    #[test]
+    fn pipelined_cpu_budget_counts_thread_cpu_time_not_wall_time() {
+        let cpu_now = thread_cpu_time_ns().expect("thread CPU clock on the host");
+        let budget = std::time::Duration::from_millis(50);
+        let now = std::time::Instant::now();
+        let ago = |ms| now - std::time::Duration::from_millis(ms);
+        // Too little wall time for the budget to be spent: no clock read.
+        let fresh = CpuBudget { budget, started: now, cpu_started_ns: 0 };
+        assert!(!cpu_budget_spent(&fresh, now));
+        // 100 ms of wall time, ~0 of CPU (preempted): keeps running.
+        let preempted = CpuBudget { budget, started: ago(100), cpu_started_ns: cpu_now };
+        assert!(!cpu_budget_spent(&preempted, now));
+        // More CPU used than budgeted: spent. (The budget is scaled to what
+        // this thread has run so far.)
+        let busy = CpuBudget {
+            budget: std::time::Duration::from_nanos((cpu_now / 2).max(1)),
+            started: ago(10_000),
+            cpu_started_ns: 0,
+        };
+        assert!(cpu_budget_spent(&busy, now));
+        // And the clock really is per-thread CPU time: it advances while busy.
+        let mut acc = 0u64;
+        for i in 0..2_000_000u64 {
+            acc = acc.wrapping_add(i * i);
+        }
+        std::hint::black_box(acc);
+        assert!(thread_cpu_time_ns().unwrap() > cpu_now);
+    }
+
+    /// A canvas whose draws overrun 70% of its interval for 8 ticks in a row
+    /// halves its rate, down to a quarter; a draw that fits 60 fps settles
+    /// there. Stepped down, only every other vsync posts a tick.
+    #[test]
+    fn canvas_rate_steps_down_for_slow_draws() {
+        let base = CanvasRate::base_for(0);
+        assert!((base.as_secs_f64() - 1.0 / 120.0).abs() < 1e-9);
+        let mut rate = CanvasRate::new(base);
+        let start = std::time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        // A 9.5 ms draw (stress_canvas on a Pixel 8) is slow at 120 fps...
+        for i in 0..7 {
+            assert_eq!(rate.report(ms(9) + ms(1) / 2, start), None, "tick {i}");
+        }
+        // ...one fast tick resets the streak.
+        assert_eq!(rate.report(ms(2), start), None);
+        for _ in 0..7 {
+            assert_eq!(rate.report(ms(9) + ms(1) / 2, start), None);
+        }
+        assert_eq!(rate.report(ms(9) + ms(1) / 2, start), Some(2), "steps down to 60 fps");
+        // ...but fits 60 fps (under 70% of 16.7 ms), so it stays there.
+        for _ in 0..100 {
+            assert_eq!(rate.report(ms(9) + ms(1) / 2, start), None);
+        }
+        assert_eq!(rate.divisor, 2);
+        // Only every other 120 Hz vsync is due, despite jitter.
+        let vsync = |n: u32| start + base * n;
+        rate.note_posted(vsync(0));
+        assert!(!rate.due(vsync(1)));
+        assert!(rate.due(vsync(2) - ms(1)));
+        rate.note_posted(vsync(2));
+        assert!(!rate.due(vsync(3) + ms(1)));
+        // A draw too slow even for 60 fps (over 90% of 16.7 ms) goes to 30,
+        // and no lower; 13 ms (stress_canvas at 60 fps) doesn't.
+        for _ in 0..100 {
+            assert_eq!(rate.report(ms(13), start), None);
+        }
+        for _ in 0..8 {
+            rate.report(ms(16), start);
+        }
+        assert_eq!(rate.divisor, 4);
+        for _ in 0..100 {
+            rate.report(ms(40), start);
+        }
+        assert_eq!(rate.divisor, CANVAS_RATE_MAX_DIVISOR);
+        // Occasional slow ticks (wave_canvas's p99) never step a canvas down.
+        let mut wave = CanvasRate::new(base);
+        for i in 0..1_000 {
+            let draw = if i % 50 == 0 { ms(12) } else { ms(2) };
+            assert_eq!(wave.report(draw, start), None);
+        }
+        assert!(wave.due(start), "full rate posts on every call");
+    }
+
+    /// A stepped-down canvas steps back up after its smoothed draw time has
+    /// stayed under 50% of the faster interval for 2 s, or when a probe of the
+    /// faster rate holds, one step at a time.
+    #[test]
+    fn canvas_rate_steps_back_up_when_draws_are_fast_again() {
+        let base = CanvasRate::base_for(120);
+        let mut rate = CanvasRate::new(base);
+        let start = std::time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        for _ in 0..16 {
+            rate.report(ms(20), start);
+        }
+        assert_eq!(rate.divisor, 4);
+        // Fast draws: the EWMA falls under 35% of 16.7 ms within a few ticks,
+        // then it takes 2 s to step up.
+        let mut now = start;
+        let mut changes = Vec::new();
+        for _ in 0..400 {
+            now += base * rate.divisor;
+            if let Some(d) = rate.report(ms(1), now) {
+                changes.push((d, now.duration_since(start)));
+            }
+        }
+        assert_eq!(changes.iter().map(|c| c.0).collect::<Vec<_>>(), vec![2, 1]);
+        assert!(changes[0].1 >= ms(CANVAS_RATE_STEP_UP_MS), "{changes:?}");
+        assert!(changes[1].1 - changes[0].1 >= ms(CANVAS_RATE_STEP_UP_MS), "{changes:?}");
+        // A 5 ms draw doesn't look fast enough at 60 fps (over 50% of 8.3 ms),
+        // but the probe finds that it fits 120 fps (under 70% of 8.3 ms).
+        let mut mid = CanvasRate::new(base);
+        mid.divisor = 2;
+        mid.changed_at = Some(start);
+        let mut now = start;
+        let mut steps = Vec::new();
+        for _ in 0..1_000 {
+            now += base * mid.divisor;
+            if let Some(d) = mid.report(ms(5), now) {
+                steps.push(d);
+            }
+        }
+        assert_eq!(steps, vec![1], "probes up once and stays");
+        // A 6.5 ms draw fits 60 fps but not 120: each probe fails after 8
+        // ticks, and the wait between probes doubles from 2 s to 16 s.
+        let mut slow = CanvasRate::new(base);
+        slow.divisor = 2;
+        slow.changed_at = Some(start);
+        let mut now = start;
+        let mut probes = Vec::new();
+        for _ in 0..12_000 {
+            now += base * slow.divisor;
+            if slow.report(ms(6) + ms(1) / 2, now) == Some(1) {
+                probes.push(now.duration_since(start));
+            }
+        }
+        assert_eq!(slow.divisor, 2);
+        let gaps: Vec<u64> =
+            probes.windows(2).map(|w| (w[1] - w[0]).as_millis() as u64 / 1_000).collect();
+        assert_eq!(&gaps[..4], &[4, 8, 16, 16], "probes at {probes:?}");
+        // target_fps caps the rate: a 60 fps canvas steps 60 -> 30.
+        let mut capped = CanvasRate::new(CanvasRate::base_for(60));
+        for _ in 0..8 {
+            capped.report(ms(14), start);
+        }
+        assert_eq!(capped.divisor, 2);
+    }
+
+    /// An animating canvas's tick runs under the pipelined budget, a static
+    /// canvas's under the plain ceiling; both draw normally when they fit.
+    #[test]
+    fn pipelined_and_static_canvas_ticks_both_draw() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            "__aether_register_canvas_draw__('budgeted', function(ctx) { ctx.fillRect(0, 0, 1, 1); });",
+        );
+        for pipelined in [false, true] {
+            let frame = BoaRuntime::execute_canvas_draw(
+                "c_budgeted",
+                "budgeted",
+                store.clone(),
+                None,
+                "canvas".to_string(),
+                true,
+                0.0,
+                0.016,
+                10.0,
+                10.0,
+                1.0,
+                0.0,
+                0.0,
+                false,
+                0.0,
+                0.0,
+                pipelined,
+                0,
+            )
+            .unwrap_or_else(|e| panic!("pipelined={pipelined}: {e}"));
+            assert_eq!(frame_command_count(&frame), 1);
+        }
+    }
+
+    /// A draw can't swallow the ceiling: once it is past, every host call
+    /// throws again, and the tick fails even if the script catches them all.
+    #[test]
+    fn canvas_ceiling_cannot_be_caught_away() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            r#"
+            function burn() { let a = 0; for (let k = 0; k < 4000; k++) { a += k * 0.5; } return a; }
+            __aether_register_canvas_draw__('swallow', function(ctx, f) {
+              let caught = 0;
+              for (let i = 0; i < 4000 && caught < 3; i++) {
+                if (caught === 0) burn();
+                try { ctx.fillRect(0, 0, 1, 1); } catch (e) { caught++; }
+              }
+            });
+            "#,
+        );
+        let res = draw_canvas("c_swallow", "swallow", &store, 0.0);
+        assert!(res.as_ref().is_err_and(|e| e.contains("ceiling")), "{res:?}");
+    }
+
+    #[test]
+    fn canvas_draw_fn_source_is_never_evaluated_and_host_names_are_refused() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            "globalThis.__aether_canvas_legacy = function(ctx) { ctx.fillRect(0, 0, 1, 1); };",
+        );
+
+        let inline = draw_canvas("c_src", "(ctx) => { ctx.fillRect(0, 0, 1, 1); }", &store, 0.0);
+        assert!(inline.as_ref().is_err_and(|e| e.contains("not found")), "{inline:?}");
+        for host in ["setState", "__aether_write_value__", "_aether_resolve_callback", "eval"] {
+            let res = draw_canvas("c_host", host, &store, 0.0);
+            assert!(res.as_ref().is_err_and(|e| e.contains("not found")), "{host}: {res:?}");
+        }
+        // Compiler-published global names keep working.
+        let legacy =
+            draw_canvas("c_legacy", "__aether_canvas_legacy", &store, 0.0).expect("legacy name");
+        assert_eq!(frame_command_count(&legacy), 1);
+
+        let globals = BoaRuntime::execute_raw(
+            r#"[typeof globalThis.__aether_canvas_scratch__, typeof globalThis.__aether_canvas_fns__,
+                __aether_register_canvas_draw__('dup', function() {}),
+                __aether_register_canvas_draw__('dup', function() {})].join(',')"#,
+            store,
+            None,
+            "system".to_string(),
+        )
+        .expect("inspect globals");
+        assert_eq!(globals, "undefined,undefined,true,false");
+    }
+
+    #[test]
+    fn canvas_ctx_state_stack_transforms_and_unsupported_apis() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            r#"
+            __aether_register_canvas_draw__('unbalanced', function(ctx) {
+                ctx.restore();
+                ctx.restore();
+                ctx.fillRect(0, 0, 1, 1);
+            });
+            __aether_register_canvas_draw__('mirrors', function(ctx) {
+                ctx.lineWidth = 3;
+                ctx.save();
+                ctx.lineWidth = 7;
+                ctx.globalAlpha = 2;
+                ctx.lineWidth = -1;
+                ctx.restore();
+                if (ctx.lineWidth !== 3 || ctx.globalAlpha !== 1) {
+                    throw new Error('mirror state ' + ctx.lineWidth + ' ' + ctx.globalAlpha);
+                }
+                ctx.setLineDash([4]);
+                if (ctx.getLineDash().join(',') !== '4,4') throw new Error('dash');
+            });
+            __aether_register_canvas_draw__('setXf', function(ctx) {
+                ctx.translate(10, 0);
+                ctx.setTransform(1, 0, 0, 1, 5, 5);
+                ctx.fillRect(0, 0, 1, 1);
+            });
+            __aether_register_canvas_draw__('readback', function(ctx) { ctx.getImageData(0, 0, 1, 1); });
+            // Built once here: the draw itself must stay far under the 4ms
+            // ceiling in unoptimized builds while still overflowing 64 KiB.
+            var hugeText = new Array(10001).join('x');
+            __aether_register_canvas_draw__('huge', function(ctx) {
+                for (var i = 0; i < 8; i++) ctx.fillText(hugeText, 0, i);
+            });
+            __aether_register_canvas_draw__('arcTo', function(ctx) {
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arcTo(10, 0, 10, 10, 5);
+                ctx.ellipse(50, 50, 10, 5, 0, 0, Math.PI * 2);
+            });
+            "#,
+        );
+
+        let unbalanced = draw_canvas("c_unb", "unbalanced", &store, 0.0).expect("unbalanced");
+        assert_eq!(frame_command_count(&unbalanced), 1, "unmatched restores are dropped");
+
+        // The save-depth cap itself is covered by
+        // canvas2d::tests::save_restore_are_balanced_and_depth_capped; a 140-op
+        // JS loop here is too slow for the 4ms ceiling in unoptimized builds.
+
+        draw_canvas("c_mirror", "mirrors", &store, 0.0)
+            .expect("property mirrors follow save/restore");
+
+        let xf = draw_canvas("c_xf", "setXf", &store, 0.0).expect("setTransform");
+        assert_eq!(frame_command_count(&xf), 3);
+        // Header (12) + translate (9) = transform at 21, `e`/`f` at 38/42.
+        assert_eq!(xf[21], crate::canvas2d::OP_TRANSFORM);
+        assert_eq!((frame_f32(&xf, 38), frame_f32(&xf, 42)), (-5.0, 5.0), "inv(T(10,0)) * T(5,5)");
+
+        let readback = draw_canvas("c_rb", "readback", &store, 0.0);
+        assert!(readback.as_ref().is_err_and(|e| e.contains("not supported")), "{readback:?}");
+
+        let huge = draw_canvas("c_huge", "huge", &store, 0.0).expect("capped frame still presents");
+        let flags = u16::from_le_bytes([huge[6], huge[7]]);
+        assert_eq!(
+            flags & crate::canvas2d::AE2D_FLAG_FRAME_TRUNCATED,
+            crate::canvas2d::AE2D_FLAG_FRAME_TRUNCATED
+        );
+        assert!(huge.len() <= SECURITY_CANVAS_MAX_BYTES);
+
+        let arcs = draw_canvas("c_arc", "arcTo", &store, 0.0).expect("arcTo + ellipse");
+        let ops: Vec<u8> = {
+            // Walk the fixed-size path opcodes this draw emits.
+            let mut v = Vec::new();
+            let mut i = crate::canvas2d::AE2D_HEADER_BYTES;
+            while i < arcs.len() {
+                let op = arcs[i];
+                v.push(op);
+                i += 1 + match op {
+                    crate::canvas2d::OP_MOVE_TO | crate::canvas2d::OP_LINE_TO => 8,
+                    crate::canvas2d::OP_CUBIC_TO => 24,
+                    _ => 0,
+                };
+            }
+            v
+        };
+        use crate::canvas2d::{OP_BEGIN_PATH, OP_CUBIC_TO, OP_LINE_TO, OP_MOVE_TO};
+        assert_eq!(
+            ops,
+            vec![
+                OP_BEGIN_PATH,
+                OP_MOVE_TO,
+                OP_LINE_TO,
+                OP_CUBIC_TO, // arcTo: line to tangent, 90° fillet
+                OP_LINE_TO,
+                OP_CUBIC_TO,
+                OP_CUBIC_TO,
+                OP_CUBIC_TO,
+                OP_CUBIC_TO, // ellipse
+            ]
+        );
+    }
+
+    #[test]
+    fn canvas_animation_defers_periodic_gc_sweep() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        register_canvas_fns(
+            &store,
+            r#"
+            __aether_register_canvas_draw__('seed', function(ctx, frame) {
+                if (frame.scratch[0] === 0) frame.scratch[0] = 42;
+                ctx.fillRect(frame.scratch[0], 0, 10, 10);
+            });
+            "#,
+        );
+        draw_canvas("c_anim", "seed", &store, 0.0).expect("initial canvas draw");
+
+        let created_before = BoaRuntime::contexts_created();
+        BoaRuntime::set_canvas_animating(true);
+        for i in 0..(BOA_GC_SWEEP_INTERVAL + 25) {
+            // Keep the deferral lease fresh, as a live 120Hz canvas would.
+            if i % 16 == 0 {
+                draw_canvas("c_anim", "seed", &store, 0.0).expect("tick");
+            }
+            let _ = BoaRuntime::execute_raw("1 + 1", store.clone(), None, "route".to_string());
+        }
+        assert_eq!(
+            BoaRuntime::contexts_created(),
+            created_before,
+            "Engine reset must be deferred while a canvas is actively animating"
+        );
+        *LAST_CANVAS_FRAMES.lock_recover() = None;
+        let frame = draw_canvas("c_anim", "seed", &store, 0.0).expect("scratch preserved");
+        assert_eq!(frame_f32(&frame, 13), 42.0);
+
+        BoaRuntime::set_canvas_animating(false);
+        assert_eq!(BoaRuntime::animating_canvas_count(), 0);
+        // Next normal script invocation now triggers the deferred sweep
+        let _ = BoaRuntime::execute_raw("1 + 1", store, None, "route".to_string());
+        assert!(
+            BoaRuntime::contexts_created() > created_before,
+            "Deferred sweep runs once animating canvas count drops to 0"
+        );
+    }
+
+    #[test]
+    fn state_storage_session_proxies_and_sys_theme_color_scheme_match_web() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        store.set_state("sys.colorScheme".to_string(), "dark".to_string());
+
+        let script = r#"
+            Aether.state.user = { name: 'Ada', count: 3 };
+            Aether.storage.prefs = { compact: true };
+            Aether.session.token = 'jwt-123';
+            const themeFromColorScheme = Aether.sys.theme;
+            const csInitial = Aether.sys.colorScheme;
+            Aether.write('sys.theme', 'light');
+            const themeAfterWrite = Aether.sys.theme;
+            return JSON.stringify({
+                legacyGetState: typeof globalThis.getState,
+                legacySetState: typeof globalThis.setState,
+                aetherGetState: typeof Aether.getState,
+                aetherSetState: typeof Aether.setState,
+                userName: Aether.state.user.name,
+                userCount: Aether.read('user').count,
+                prefsCompact: Aether.storage.prefs.compact,
+                storageRead: Aether.read('storage.prefs').compact,
+                sessionToken: Aether.session.token,
+                sessionRead: Aether.read('session.token'),
+                themeFromColorScheme: themeFromColorScheme,
+                csInitial: csInitial,
+                themeAfterWrite: themeAfterWrite
+            });
+        "#;
+
+        let out = BoaRuntime::execute(script, store, None, "parity_test".to_string())
+            .expect("parity script succeeds");
+        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid json");
+        assert_eq!(parsed["legacyGetState"], "undefined");
+        assert_eq!(parsed["legacySetState"], "undefined");
+        assert_eq!(parsed["aetherGetState"], "undefined");
+        assert_eq!(parsed["aetherSetState"], "undefined");
+        assert_eq!(parsed["userName"], "Ada");
+        assert_eq!(parsed["userCount"], 3);
+        assert_eq!(parsed["prefsCompact"], true);
+        assert_eq!(parsed["storageRead"], true);
+        assert_eq!(parsed["sessionToken"], "jwt-123");
+        assert_eq!(parsed["sessionRead"], "jwt-123");
+        assert_eq!(parsed["themeFromColorScheme"], "dark");
+        assert_eq!(parsed["csInitial"], "dark");
+        assert_eq!(parsed["themeAfterWrite"], "light");
+    }
+}

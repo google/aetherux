@@ -1,0 +1,1058 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/rtl_layout_parity"
+title: "RTL Layout Parity Fixture"
+root {
+  id: "rtl-parity-root"
+  children {
+    id: "n_AL26rU"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_WVkQnr"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-padding-logical"
+        children {
+          id: "rtl-padding-logical-inner"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            height {
+              dp: 28.0
+            }
+            background_color {
+              argb: 4280110808
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            start {
+              dp: 32.0
+            }
+            end {
+              dp: 4.0
+            }
+          }
+          background_color {
+            argb: 4292602622
+          }
+        }
+      }
+      children {
+        id: "rtl-padding-physical"
+        children {
+          id: "rtl-padding-physical-inner"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            height {
+              dp: 28.0
+            }
+            background_color {
+              argb: 4290007817
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 32.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          background_color {
+            argb: 4294898631
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_160HaA"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-margin-logical-track"
+        children {
+          id: "rtl-margin-logical"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              dp: 124.0
+            }
+            height {
+              dp: 28.0
+            }
+            margin {
+              top {
+                dp: 4.0
+              }
+              start {
+                dp: 32.0
+              }
+              end {
+                dp: 4.0
+              }
+            }
+            background_color {
+              argb: 4279599165
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          background_color {
+            argb: 4292672743
+          }
+        }
+      }
+      children {
+        id: "rtl-margin-physical-track"
+        children {
+          id: "rtl-margin-physical"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              dp: 124.0
+            }
+            height {
+              dp: 28.0
+            }
+            margin {
+              top {
+                dp: 4.0
+              }
+              left {
+                dp: 32.0
+              }
+              right {
+                dp: 4.0
+              }
+            }
+            background_color {
+              argb: 4290321436
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          background_color {
+            argb: 4294894306
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_K30wWw"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-inset-logical-track"
+        children {
+          id: "rtl-inset-logical"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              dp: 48.0
+            }
+            height {
+              dp: 28.0
+            }
+            background_color {
+              argb: 4286331629
+            }
+            position: POSITION_TYPE_ABSOLUTE
+            inset {
+              top {
+                dp: 6.0
+              }
+              start {
+                dp: 28.0
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4294174975
+          }
+          position: POSITION_TYPE_RELATIVE
+        }
+      }
+      children {
+        id: "rtl-inset-physical-track"
+        children {
+          id: "rtl-inset-physical"
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            width {
+              dp: 48.0
+            }
+            height {
+              dp: 28.0
+            }
+            background_color {
+              argb: 4290920716
+            }
+            position: POSITION_TYPE_ABSOLUTE
+            inset {
+              top {
+                dp: 6.0
+              }
+              left {
+                dp: 28.0
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4294962645
+          }
+          position: POSITION_TYPE_RELATIVE
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_FSkG9n"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-border-logical"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          background_color {
+            argb: 4292932350
+          }
+          border_sides {
+            start {
+              width: 16.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4278413729
+              }
+              width_dim {
+                dp: 16.0
+              }
+            }
+            end {
+              width: 2.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4287931320
+              }
+              width_dim {
+                dp: 2.0
+              }
+            }
+          }
+        }
+      }
+      children {
+        id: "rtl-border-physical"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 36.0
+          }
+          background_color {
+            argb: 4294764531
+          }
+          border_sides {
+            left {
+              width: 16.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4290648157
+              }
+              width_dim {
+                dp: 16.0
+              }
+            }
+            right {
+              width: 2.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4287931320
+              }
+              width_dim {
+                dp: 2.0
+              }
+            }
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_Tka3EB"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-radius-logical"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4279179050
+          }
+          radius {
+            top_start {
+              dp: 20.0
+            }
+            bottom_end {
+              dp: 20.0
+            }
+          }
+        }
+      }
+      children {
+        id: "rtl-radius-physical"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 160.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4281549141
+          }
+          radius {
+            top_left {
+              dp: 20.0
+            }
+            bottom_right {
+              dp: 20.0
+            }
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_XP4hrc"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-text-start"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "محاذاة البداية (start)"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4294967295
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4279179050
+            }
+            text_align: CSS_TEXT_ALIGN_START
+          }
+        }
+      }
+      children {
+        id: "rtl-text-end"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "محاذاة النهاية (end)"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4294967295
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4279179050
+            }
+            text_align: CSS_TEXT_ALIGN_END
+          }
+        }
+      }
+      children {
+        id: "rtl-text-left"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "Physical left alignment"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4294967295
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4279179050
+            }
+            text_align: CSS_TEXT_ALIGN_LEFT
+          }
+        }
+      }
+      children {
+        id: "rtl-text-right"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "Physical right alignment"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4294967295
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4279179050
+            }
+            text_align: CSS_TEXT_ALIGN_RIGHT
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "n_1ZK8el"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-dir-auto-ar"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "مرحبا Aether RTL"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          layout_direction: LAYOUT_DIRECTION_AUTO
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4293721589
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4278607686
+            }
+            text_align: CSS_TEXT_ALIGN_START
+          }
+        }
+      }
+      children {
+        id: "rtl-dir-auto-en"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "Hello بالعربية LTR"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          layout_direction: LAYOUT_DIRECTION_AUTO
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4293916415
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4280172719
+            }
+            text_align: CSS_TEXT_ALIGN_START
+          }
+        }
+      }
+      children {
+        id: "rtl-dir-auto-neutral"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "[2026] فقرة تبدأ برموز محايدة"
+        layout_style {
+          width {
+            dp: 336.0
+          }
+          layout_direction: LAYOUT_DIRECTION_AUTO
+          padding {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 4.0
+            }
+            right {
+              dp: 4.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4294900968
+          }
+          text_style {
+            font_size {
+              dp: 13.0
+            }
+            color {
+              argb: 4286926094
+            }
+            text_align: CSS_TEXT_ALIGN_START
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "n_ncNrqG"
+      type: NODE_TYPE_STACK
+      children {
+        id: "rtl-mirrored-img"
+        type: NODE_TYPE_IMAGE
+        semantic_tag: SEMANTIC_TAG_IMG
+        url: "/images/bath.png"
+        image_aspect_scale: "cover"
+        image_alt: "Mirrored directional image"
+        media_object_fit: "cover"
+        mirror_in_rtl: true
+        layout_style {
+          width {
+            dp: 64.0
+          }
+          height {
+            dp: 40.0
+          }
+        }
+        class_selectors: "rtl:-scale-x-100"
+      }
+      children {
+        id: "rtl-mirrored-svg"
+        type: NODE_TYPE_SVG
+        image_width: 64
+        image_height: 40
+        svg_element {
+          id: "rtl-mirrored-svg"
+          type: SVG_ELEMENT_TYPE_SVG
+          width {
+            const_expr {
+              string_value: "64"
+            }
+          }
+          height {
+            const_expr {
+              string_value: "40"
+            }
+          }
+          view_box: "0 0 64 40"
+          children {
+            type: SVG_ELEMENT_TYPE_RECT
+            x {
+              const_expr {
+                int64_value: 0
+              }
+            }
+            y {
+              const_expr {
+                int64_value: 0
+              }
+            }
+            width {
+              const_expr {
+                int64_value: 20
+              }
+            }
+            height {
+              const_expr {
+                int64_value: 40
+              }
+            }
+            fill {
+              const_expr {
+                string_value: "#dc2626"
+              }
+            }
+          }
+          children {
+            type: SVG_ELEMENT_TYPE_PATH
+            d {
+              const_expr {
+                string_value: "M 20 8 L 56 20 L 20 32 Z"
+              }
+            }
+            fill {
+              const_expr {
+                string_value: "#2563eb"
+              }
+            }
+          }
+        }
+        mirror_in_rtl: true
+        layout_style {
+          width {
+            dp: 64.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4293060848
+          }
+        }
+      }
+      children {
+        id: "rtl-unmirrored-svg"
+        type: NODE_TYPE_SVG
+        image_width: 64
+        image_height: 40
+        svg_element {
+          id: "rtl-unmirrored-svg"
+          type: SVG_ELEMENT_TYPE_SVG
+          width {
+            const_expr {
+              string_value: "64"
+            }
+          }
+          height {
+            const_expr {
+              string_value: "40"
+            }
+          }
+          view_box: "0 0 64 40"
+          children {
+            type: SVG_ELEMENT_TYPE_RECT
+            x {
+              const_expr {
+                int64_value: 0
+              }
+            }
+            y {
+              const_expr {
+                int64_value: 0
+              }
+            }
+            width {
+              const_expr {
+                int64_value: 20
+              }
+            }
+            height {
+              const_expr {
+                int64_value: 40
+              }
+            }
+            fill {
+              const_expr {
+                string_value: "#dc2626"
+              }
+            }
+          }
+          children {
+            type: SVG_ELEMENT_TYPE_PATH
+            d {
+              const_expr {
+                string_value: "M 20 8 L 56 20 L 20 32 Z"
+              }
+            }
+            fill {
+              const_expr {
+                string_value: "#16a34a"
+              }
+            }
+          }
+        }
+        layout_style {
+          width {
+            dp: 64.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4293060848
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+      gap {
+        dp: 8.0
+      }
+      direction: STACK_DIRECTION_VERTICAL
+    }
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  language_tag: "ar"
+  a11y_role: "main"
+  layout_style {
+    width {
+      dp: 360.0
+    }
+    height {
+      dp: 640.0
+    }
+    layout_direction: LAYOUT_DIRECTION_RTL
+    padding {
+      top {
+        dp: 12.0
+      }
+      bottom {
+        dp: 12.0
+      }
+      left {
+        dp: 12.0
+      }
+      right {
+        dp: 12.0
+      }
+    }
+    background_color {
+      argb: 4294507260
+    }
+  }
+}
+app_version: "1.0.0"
+description: "Cross-platform RTL vs. LTR parity fixture covering logical and physical box edges, text alignment, dir=auto, and directional icon mirroring."
+language_tag: "ar"
+layout_direction: LAYOUT_DIRECTION_RTL

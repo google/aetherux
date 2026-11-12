@@ -1,0 +1,25 @@
+{
+  "operations": [
+    {
+      "op": "replace",
+      "entity_type": "product",
+      "entity_id": "item_4",
+      "entity_properties": {
+        "id": "item_4",
+        "title": "Smart Watch Series 5",
+        "status": "New Arrival",
+        "price": "$249.99"
+      }
+    },
+    {
+      "op": "add",
+      "set_id": "inventory_items",
+      "entity_ids": ["product:item_4"]
+    },
+    {
+      "op": "replace",
+      "state_path": "resourceStatus",
+      "value": "➕ Appended Smart Watch Series 5 (Delta Payload)"
+    }
+  ]
+}

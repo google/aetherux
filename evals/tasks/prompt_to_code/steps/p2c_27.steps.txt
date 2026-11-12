@@ -1,0 +1,7 @@
+capture initial.png
+tap 330 175 +|Add|Increment
+tap 200 250 SAVE20|Promo|-20%|Apply
+tap 285 432 Next|Continue|Shipping
+tap 200 235 Express|$25|Air
+tap 285 432 Next|Review|Order|Place
+capture step_1.png

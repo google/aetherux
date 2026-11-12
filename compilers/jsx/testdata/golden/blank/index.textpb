@@ -1,0 +1,521 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/index"
+root {
+  id: "n_o1ijmi"
+  children {
+    id: "n_1QZzqL"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_FGGPve"
+      type: NODE_TYPE_TEXT
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_+_"
+            args {
+              call_expr {
+                function: "_+_"
+                args {
+                  const_expr {
+                    string_value: "Welcome to "
+                  }
+                }
+                args {
+                  struct_expr {
+                    entries {
+                      field_key: "APP_NAME"
+                      value {
+                        ident_expr {
+                          name: "APP_NAME"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: "! 🚀"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_VALUE
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "28px"
+        }
+      }
+      component_props {
+        key: "fontWeight"
+        value {
+          string_value: "700"
+        }
+      }
+    }
+    children {
+      id: "n_jwo5zH"
+      type: NODE_TYPE_TEXT
+      text_value: "Your clean, cross-platform AetherUX application is ready."
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text-muted)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "16px"
+        }
+      }
+    }
+    component_props {
+      key: "gap"
+      value {
+        string_value: "8px"
+      }
+    }
+  }
+  children {
+    id: "n_Xm5lEa"
+    children {
+      id: "n_BbMBID"
+      type: NODE_TYPE_TEXT
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_+_"
+            args {
+              call_expr {
+                function: "_+_"
+                args {
+                  const_expr {
+                    string_value: "Hello, "
+                  }
+                }
+                args {
+                  ident_expr {
+                    name: "userName"
+                  }
+                }
+              }
+            }
+            args {
+              const_expr {
+                string_value: "! 👋"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_VALUE
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "18px"
+        }
+      }
+      component_props {
+        key: "fontWeight"
+        value {
+          string_value: "600"
+        }
+      }
+    }
+    children {
+      id: "n_f1tRN6"
+      type: NODE_TYPE_TEXT
+      text_value: "Role: Developer"
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text-muted)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "14px"
+        }
+      }
+    }
+    lfh: "lfh_gFsG42VXcYZ"
+    component_props {
+      key: "background"
+      value {
+        string_value: "var(--color-surface)"
+      }
+    }
+    component_props {
+      key: "border"
+      value {
+        string_value: "1px solid var(--color-border)"
+      }
+    }
+    component_props {
+      key: "borderRadius"
+      value {
+        string_value: "12px"
+      }
+    }
+    component_props {
+      key: "gap"
+      value {
+        string_value: "8px"
+      }
+    }
+    component_props {
+      key: "padding"
+      value {
+        string_value: "16px"
+      }
+    }
+  }
+  children {
+    id: "n_Bw0YI5"
+    children {
+      id: "n_flIeMy"
+      type: NODE_TYPE_TEXT
+      text_value: "Interactive State Demo"
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "16px"
+        }
+      }
+      component_props {
+        key: "fontWeight"
+        value {
+          string_value: "600"
+        }
+      }
+    }
+    children {
+      id: "n_EPL6R0"
+      type: NODE_TYPE_TEXT
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_+_"
+            args {
+              const_expr {
+                string_value: "Current count: "
+              }
+            }
+            args {
+              ident_expr {
+                name: "count"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_VALUE
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text-muted)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "14px"
+        }
+      }
+    }
+    children {
+      id: "n_103QMx"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_Wv9CZW"
+        type: NODE_TYPE_ICON
+        text_value: "favorite"
+        size: COMPONENT_SIZE_LG
+        a11y_label: "Favorite"
+        component_props {
+          key: "name"
+          value {
+            string_value: "favorite"
+          }
+        }
+        component_props {
+          key: "tint"
+          value {
+            string_value: "var(--color-primary)"
+          }
+        }
+        form_field_name: "favorite"
+        layout_style {
+          width {
+            dp: 24.0
+          }
+          height {
+            dp: 24.0
+          }
+          text_style {
+            font_size {
+              dp: 24.0
+            }
+            color {
+              token_key: "color-primary"
+            }
+          }
+        }
+        icon_fill: ICON_FILL_OUTLINE
+      }
+      children {
+        id: "n_iFsmVt"
+        type: NODE_TYPE_ICON
+        text_value: "back"
+        a11y_hidden: true
+        component_props {
+          key: "name"
+          value {
+            string_value: "back"
+          }
+        }
+        form_field_name: "back"
+      }
+      component_props {
+        key: "gap"
+        value {
+          string_value: "8px"
+        }
+      }
+      layout_style {
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_5uY4z8"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_rFgOuF"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_namAI4"
+          type: NODE_TYPE_TEXT
+          text_value: "Increment Count"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            set_state_params {
+              key: "count"
+              value_expr {
+                call_expr {
+                  function: "_+_"
+                  args {
+                    ident_expr {
+                      name: "count"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      int64_value: 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        a11y_role: "button"
+        component_props {
+          key: "background"
+          value {
+            string_value: "var(--color-primary)"
+          }
+        }
+        component_props {
+          key: "borderRadius"
+          value {
+            string_value: "8px"
+          }
+        }
+        component_props {
+          key: "color"
+          value {
+            string_value: "#FFFFFF"
+          }
+        }
+        component_props {
+          key: "padding"
+          value {
+            string_value: "10px 16px"
+          }
+        }
+      }
+      children {
+        id: "n_JkFkDB"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_wab2hg"
+          type: NODE_TYPE_TEXT
+          text_value: "Reset"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            set_state_params {
+              key: "count"
+              value {
+                int_value: 0
+              }
+            }
+          }
+        }
+        a11y_role: "button"
+        component_props {
+          key: "background"
+          value {
+            string_value: "var(--color-surface)"
+          }
+        }
+        component_props {
+          key: "border"
+          value {
+            string_value: "1px solid var(--color-border)"
+          }
+        }
+        component_props {
+          key: "borderRadius"
+          value {
+            string_value: "8px"
+          }
+        }
+        component_props {
+          key: "color"
+          value {
+            string_value: "var(--color-text)"
+          }
+        }
+        component_props {
+          key: "padding"
+          value {
+            string_value: "10px 16px"
+          }
+        }
+      }
+      component_props {
+        key: "gap"
+        value {
+          string_value: "12px"
+        }
+      }
+      layout_style {
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    component_props {
+      key: "background"
+      value {
+        string_value: "var(--color-surface)"
+      }
+    }
+    component_props {
+      key: "border"
+      value {
+        string_value: "1px solid var(--color-border)"
+      }
+    }
+    component_props {
+      key: "borderRadius"
+      value {
+        string_value: "12px"
+      }
+    }
+    component_props {
+      key: "gap"
+      value {
+        string_value: "16px"
+      }
+    }
+    component_props {
+      key: "padding"
+      value {
+        string_value: "20px"
+      }
+    }
+  }
+  children {
+    id: "n_SktMcN"
+    type: NODE_TYPE_NATIVE_VIEW
+    custom_type: "CustomCard"
+    component_props {
+      key: "description"
+      value {
+        string_value: "This component is rendered inside an isolated native viewport sandbox."
+      }
+    }
+    component_props {
+      key: "title"
+      value {
+        string_value: "Custom Native View"
+      }
+    }
+  }
+  component_props {
+    key: "background"
+    value {
+      string_value: "var(--color-background)"
+    }
+  }
+  component_props {
+    key: "gap"
+    value {
+      string_value: "24px"
+    }
+  }
+  component_props {
+    key: "minHeight"
+    value {
+      string_value: "100vh"
+    }
+  }
+  component_props {
+    key: "padding"
+    value {
+      string_value: "32px"
+    }
+  }
+}
+initial_state {
+  key: "count"
+  value {
+    int_value: 0
+  }
+}
+initial_state {
+  key: "userName"
+  value {
+    string_value: "Aether Explorer"
+  }
+}
+component_dependencies {
+  key: "CustomCard"
+  value: "custom"
+}
+app_version: "1.0.0"

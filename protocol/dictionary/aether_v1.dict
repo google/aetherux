@@ -1,0 +1,835 @@
+<main id="ae-root" class="ae-screen"
+<div class="ae-layout-root ae-embed"
+ae-route="
+<style id="__AE_INLINE_STYLES__" ae-styles="
+<link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.
+as="style" ae-styles="
+onload="this.onload=null;this.rel='stylesheet'"
+<link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+<ae-dev-pill id="__ae_dev_pill__"></ae-dev-pill>
+<script id="__AE_BRIDGE__">
+window.__ae_page_start=performance.now();
+if(window.parent!==window||location.search.includes('debug=true')||location.host.includes('127.0.0.1')||location.host.includes('localhost'))window.AETHER_DEBUG=true;
+((e,p,t,s)=>{t=p.get('theme')||"system";s=p.get('scale')||p.get('font_scale');if(s)e.style.setProperty('--sys-font-scale',s);if(t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme:dark)').matches)){e.classList.add('theme-dark');e.style.colorScheme='dark';}else{e.classList.add('theme-light');e.style.colorScheme='light';}})(document.documentElement,new URLSearchParams(location.search));
+{"sys":{"theme":"light","scale":"1","font_scale":"1","platform":"web"}}
+@layer reset, tokens, components, app, atomic;
+
+:root, .theme-light, [data-theme="light"], [ae-theme="light"] {
+.theme-dark, [data-theme="dark"], [ae-theme="dark"] {
+--sys-color-surface
+--sys-color-primary
+--sys-color-on-primary
+--sys-color-secondary
+--sys-color-background
+Sec-Available-Dictionary
+Content-Encoding: dcb
+X-Aether-Dictionary: aether-v1
+use-as-dictionary
+ae_cache=js:
+|css:
+background-color:
+ae-col\
+border-radius:
+__ae_expr_err
+--color-text-muted
+navigateTo
+font-weight:
+ae-items-center\
+font-size:
+--color-border
+tutorial-nav-pill
+--color-surface-container
+ae-row
+align-items:
+application/json\
+eager_prefetch_targets
+ae-button-sm\
+revalidate_seconds
+g.Aether.state[\
+--color-primary
+window.__ae_expr_err
+flex-grow:
+tutorial-title-medium\
+justify-content:
+ae-click=\
+g.Aether?.state
+g.Aether?.haptic?.
+tutorial-screen-container
+tutorial-header-container
+dynamic_state
+ae-button-ghost\
+tutorial-card-interactive\
+html_content
+g.Aether?.clipboard?.writeText?.
+offline_mode
+ae-row\
+--color-surface-subtle
+g.Aether?.clipboard?.readText?.
+\nwindow.__ae_expr_manifest
+ae-transition=\
+g.Aether.state['sys.theme']
+__AE_MANIFEST__\
+style_hash
+page_title
+/_aether/docs/manifest.json
+ae-screen\
+ae-button-secondary
+tutorial-body-medium\
+canAskAgain:
+tutorial-title-large\
+space-between
+__AE_STATE__\
+Object.assign
+tutorial-title-small\
+--color-primary-subtle
+revalidateOnFocus
+g.Aether?.sys
+ae-scroll
+window.Aether?.state
+useWindowDimensions
+g.Aether.sys.theme
+ae-button-md\
+/jsx/00_overview_hub\
+ae-button-primary
+ae-route=\
+/_aether/styles/aether-camera.css
+retryBackoffMs
+docs_search_index
+state?.['window.location.pathname']
+props?.['window.location.pathname']
+g.Aether.helpers
+Haptics.NotificationFeedbackType
+'function'
+requestCameraPermissionsAsync:
+Promise.resolve
+props?.window?.location.pathname
+console.error
+Haptics.notificationAsync
+'undefined'
+__AE_EXPR__\
+Haptics.ImpactFeedbackStyle
+Expressions]
+state?.selectedId
+getCameraPermissionsAsync:
+Clipboard.setStringAsync
+staleTimeMs
+persistMode
+g.Aether?.dialog?.alert?.
+NotificationFeedbackType:
+Aether?.state?.selectedId
+Clipboard.getStringAsync
+--sys-color-if_
+navigation
+maxRetries
+loadingKey
+state?.['entities.product.status']
+props?.['entities.product.status']
+Haptics.impactAsync
+Haptics.selectionAsync
+imageUrl&quot
+category&quot
+props?.entities?.product.status
+state?.['item.status']
+useCameraPermissions
+sys?.theme
+props?.['sys.theme']
+globalThis
+g.Aether?.navigate?.
+ImpactFeedbackStyle:
+--sys-dim-leading-normal
+/images/bath.png\
+declarative
+entity:product:stateVar
+source&quot
+Aether?.getSession?.
+sys.viewportHeight
+notificationAsync:
+/images/bath.png&quot
+--color-accent-subtle
+description
+route_style_urls
+ae-prefetch=\
+sys.viewportWidth
+style.toLowerCase
+props?.sys?.theme
+g.Aether?.share?.
+title&quot
+decoding=\
+accessibility
+type.toLowerCase
+slide-right\
+g.Aether?.camera
+g.Aether?.back?.
+/images/aetherux_logo_black.svg\
+/images/aetherux_icon_black.svg\
+text-align:
+props?.statusCode
+state?.local_is_pressed
+props?.local_is_pressed
+__AE_MODULE__\
+Understanding
+Bidirectional
+setStringAsync:
+setColorScheme:
+selectionAsync:
+getStringAsync:
+slide-left\
+Array.isArray
+useColorScheme
+resolvedTheme:
+state?.['session.username']
+inventory_items\
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlaze
+ae-button-danger
+sys.fontScale
+placeholder=\
+multiplatform
+line-height:
+/jsx/05_scroll_repeating_feeds\
+props?.['item.status']
+Transcoding
+Client-Side
+errorMessage&quot
+/jsx/03_design_tokens_theming\
+sys.platform
+obj?.default
+obj?.android
+obj?.[_plat]
+obj.toString
+inventory_items_loading\
+impactAsync:
+g.StyleSheet
+g.Dimensions
+g.CameraView
+colorScheme:
+a11y_speech_log\
+/jsx/15_async_resources\
+state?.window
+--text-base
+item.imageUrl\
+/jsx/06_gestures_animations\
+/jsx/04_navigation_routing\
+/jsx/02_interactive_states\
+props?.item?.status
+pattern&quot
+obj?.aether
+obj.valueOf
+inventory_items_error\
+g.Clipboard
+...s.filter
+'selection'
+undefined\
+primitives
+/jsx/13_component_gallery\
+/jsx/11_inpage_navigation\
+g.Aether.helpers[\
+/images/brighton.png\
+--color-on-primary
+/images/brighton.png&quot
+https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3\
+/jsx/08_rich_third_party_views\
+setString:
+integrations
+getString:
+g.Platform
+fontScale:
+flex-wrap:
+cross-screen
+props?.selectedId
+ae-button-outline
+ruleType&quot
+/resources/initial_feed.json\
+/images/oxford.png&quot
+/images/oxford.png\
+checked:checked\
+/jsx/10_device_integrations\
+/jsx/01_layout_fundamentals\
+state?.['session.bio']
+Destructive
+Declarative
+?.includes
+/jsx/12_streaming_ssr\
+/jsx/07_vector_canvas\
+tutorial-nav-pill\
+aria-label=\
+tutorial-card-surface
+state?.['item.title']
+props?.item?.id
+columnheader\
+/compose/08_rich_third_party_views
+/compose/05_scroll_repeating_feeds
+revalidate_on_focus\
+news-feed\
+Navigation
+client-side
+Interactive
+/compose/03_design_tokens_theming
+selected_product_id&quot
+dialog_open\
+Performance&quot
+/images/aetherux_logo_white.svg\
+/images/aetherux_icon_white.svg\
+Aether?.state?.entities.product
+/compose/10_device_integrations
+/compose/06_gestures_animations
+/compose/01_layout_fundamentals
+checkbox_notifications\
+state?.username
+ae-image-zoomable\
+/compose/04_navigation_routing
+/compose/02_interactive_states
+selected_product_id\\\
+/compose/13_component_gallery
+/compose/11_inpage_navigation
+/_aether/docs/experimentation
+state?.draggedIdx
+retry_backoff_ms\
+/jsx/16_entities\
+tutorial-shimmer-card
+drawer_open\
+Aether.helpers.orElse
+/compose/15_async_resources
+/_aether/docs/compatibility
+viewports.
+state?.slider_volume
+showInpageModal\
+rowheader\
+resilience
+micro-animations
+Engineering&quot
+/jsx/14_offline\
+automatically
+CustomCommand
+/_aether/docs/native_views
+/_aether/docs/architecture
+state?.bar2
+persistence
+object-fit:
+state?.item?.status
+showCameraFallback\
+selected_frequency\
+navigator.vibrate?.
+checkbox_analytics\
+/jsx/lazy_feed_item
+/jsx/TutorialHeader
+state?.['item.completed']
+showLiveCamera\
+data-zoomable=\
+Technology&quot
+Frameworks&quot
+Developers&quot
+Aether?.state?.draggedIdx
+/compose/12_streaming_ssr
+/compose/07_vector_canvas
+/_aether/docs/prefetching
+state?.['item.id']
+state?.['item.category']
+props?.['item.id']
+https://vjs.zencdn.net/v/oceans.png\
+box-sizing:
+border-box
+--transition-fast
+border-color:
+font-family:
+box-shadow:
+transform:
+min-height:
+--font-sans
+!important
+transparent
+transition:
+--radius-md
+--radius-full
+cubic-bezier
+=========================================================================
+flex-direction:
+background:
+:root[data-transition=
+inline-flex
+--sys-color-primary-container:
+--shadow-1
+--color-border-hover
+--color-surface-overlay
+--leading-normal
+animation:
+user-select:
+translateY
+text-decoration:
+--color-text-disabled
+-webkit-overflow-scrolling:
+--sys-color-primary:
+max-width:
+border-bottom:
+@keyframes
+--color-primary-subtle:
+--color-primary-active:
+]::view-transition-old
+]::view-transition-new
+--radius-lg
+--color-primary-hover:
+vertical-align:
+outline-offset:
+[data-platform=
+--leading-tight
+--color-border-focus
+--sys-shape-corner-radius-md:
+--color-text-subtle
+--color-focus-ring:
+.ae-scroll
+--leading-snug
+overflow-x:
+not-allowed
+padding-left:
+animation-timing-function:
+--color-surface-container:
+--color-on-warning-subtle:
+--color-on-success-subtle:
+--color-error
+translateX
+--color-surface-elevated:
+flex-shrink:
+background-size:
+.ae-switch-thumb
+--color-surface-overlay:
+--color-on-error-subtle:
+--color-warning-subtle:
+--color-surface-subtle:
+--color-success-subtle:
+--color-on-info-subtle:
+linear-gradient
+align-self:
+--color-text-disabled:
+--color-border-subtle:
+--color-accent-subtle:
+--color-text-inverse:
+--color-error-subtle:
+--color-border-hover:
+--color-border-focus:
+background-position:
+--color-text-subtle:
+--color-info-subtle:
+Multiplatform
+content-visibility:
+--color-text-muted:
+--color-on-warning:
+--color-on-success:
+--color-on-primary:
+white-space:
+.ae-textarea:focus
+.ae-switch:checked
+--color-on-accent:
+.ae-switch.active
+--leading-relaxed
+--color-on-error:
+overflow-y:
+--font-mono
+list-style-type:
+backdrop-filter:
+.ae-select:focus
+--color-warning:
+--color-surface:
+--color-success:
+--color-primary:
+--color-on-info:
+--brand-primary:
+min-width:
+flex-start
+border-spacing:
+aeSlideOut
+.ae-screen
+.ae-input:focus
+--shadow-2
+--color-border:
+--color-accent:
+place-content:
+margin-bottom:
+justify-items:
+--color-error:
+touch-action:
+border-width:
+][data-theme=
+--color-text:
+--color-info:
+place-items:
+manipulation
+line-through
+grid-column:
+max-height:
+font-style:
+.ae-shimmer
+--shadow-4:
+--shadow-3:
+--shadow-2:
+--shadow-1:
+--radius-xl
+blockquote
+.ae-button
+--text-3xl
+--text-2xl
+--shadow-0
+data-track-id="
+data-track-desc="
+data-track-cl
+data-track-id="
+data-track-desc="
+data-track-click="
+ae-to="
+ae-route="
+ae-route-active="
+ae-route-style="
+ae-history="
+ae-prefetch="
+ae-initial="
+ae-bind="
+ae-click="
+ae-input="
+ae-change="
+ae-slot="
+ae-double-tap="
+ae-press="
+ae-drag-start="
+ae-drag-end="
+ae-drop="
+ae-lazy="
+ae-styles="
+ae-channels="
+ae-layout="
+ae-component="
+ae-props="
+ae-entity="
+ae-field="
+ae-col
+ae-row
+ae-screen
+ae-scroll
+.ae-col
+.ae-row
+.ae-screen
+.ae-scroll
+.ae-box
+.ae-stack
+.ae-text
+.ae-button
+.ae-button-primary
+.ae-button-secondary
+.ae-button-outline
+.ae-button-ghost
+.ae-button-danger
+rel="stylesheet" href="/_aether/styles/aether.
+<script id="__AE_RUNTIME__" src="/_aether/scripts/aether.
+data-track-id="
+data-track-desc="
+data-track-click="
+ae-to="
+ae-route="
+ae-route-active="
+ae-route-style="
+ae-history="
+ae-prefetch="
+ae-initial="
+ae-bind="
+ae-click="
+ae-input="
+ae-change="
+ae-slot="
+ae-double-tap="
+ae-press="
+ae-drag-start="
+ae-drag-end="
+ae-drop="
+ae-lazy="
+ae-styles="
+ae-channels="
+ae-layout="
+ae-component="
+ae-props="
+ae-entity="
+ae-field="
+ae-col
+ae-row
+ae-screen
+ae-scroll
+.ae-col
+.ae-row
+.ae-screen
+.ae-scroll
+.ae-box
+.ae-stack
+.ae-text
+.ae-button
+.ae-button-primary
+.ae-button-secondary
+.ae-button-outline
+.ae-button-ghost
+.ae-button-danger
+ick="
+ae-to="
+ae-route="
+ae-route-active="
+ae-route-style="
+ae-history="
+ae-prefetch="
+ae-initial="
+ae-bind="
+ae-click="
+ae-input="
+ae-change="
+ae-slot="
+ae-double-
+data-track-id="
+data-track-desc="
+data-track-click="
+ae-to="
+ae-route="
+ae-route-active="
+ae-route-style="
+ae-history="
+ae-prefetch="
+ae-initial="
+ae-bind="
+ae-click="
+ae-input="
+ae-change="
+ae-slot="
+ae-double-tap="
+ae-press="
+ae-drag-start="
+ae-drag-end="
+ae-drop="
+ae-lazy="
+ae-styles="
+ae-channels="
+ae-layout="
+ae-component="
+ae-props="
+ae-entity="
+ae-field="
+ae-col
+ae-row
+ae-screen
+ae-scroll
+.ae-col
+.ae-row
+.ae-screen
+.ae-scroll
+.ae-box
+.ae-stack
+.ae-text
+.ae-button
+.ae-button-primary
+.ae-button-secondary
+.ae-button-outline
+.ae-button-ghost
+.ae-button-danger
+rel="stylesheet" href="/_aether/styles/aether.
+<script id="__AE_RUNTIME__" src="/_aether/scripts/aether.
+tap="
+ae-press="
+ae-drag-start="
+ae-drag-end="
+ae-drop="
+ae-lazy="
+ae-styles="
+ae-channels="
+ae-layout="
+ae-component="
+ae-props="
+ae-entity="
+ae-field="
+ae-col
+ae-row
+ae-screen
+ae-scroll
+.ae-col
+.ae-row
+.ae-screen
+.ae-scroll
+.ae-box
+.ae-stack
+.ae-text
+.ae-button
+.ae-button-primary
+.ae-button-secondary
+.ae-button-outline
+.ae-button-ghost
+.ae-button-danger
+
+default_bundle1.0.0ìÌÌ‘"µ…aScript Libraries‘«
+ae-root_left®∞∫centerÍae-doc-pen = !state.sys.drawer_open;Çc_brand_appRAether˙
+onTap_search_triggerRüîç Search d documentation»–Úu
+ae_doc_gate('/')†S˙space-between†Úc-sidebar-homeÚ~
+ae_doc_sidebaavigate('/')†SÚÄ∞Íae-doc-ae-form-labelÚÄ∞Íae-doc-˙)
+onTap"
+/indexnavigaquickstartnavigate('/quickstarnavigate('/cli')†SÚkRReci†SÚâRJSX and CSS compatibimpatibility')†S†Ú™∞Íae-ae-form-labelÚØ∞Íae-doc-sutton-sm˙3
+onTap"
+/primiutton-sm˙3
+onTap"
+/compoae-button-sm˙-
+onTap"
+
+button-sm˙/
+onTap"
+	/overState and NavigationÍae-doc-caRState and reactivityÍ	ae-butt and gesturesÍ	ae-buttonÍae-band routingÍ	ae-buttonÍae-butingÍ	ae-buttonÍae-button-ghos and SWRÍ	ae-buttonÍae-buttongory-groupÍae-stackÍae-vertinavÍae-stackÍae-colÚzigate('/native_views')†SÚwRgate('/android')†SÚkRiOS inSÚgRWeb runtimeÍ	ae-buttonÍategory-groupÍae-stackÍae-vee-doc-sidebar-navÍae-stackÍa"	
+/servernavigate('/server')uctionnavigate('/production')†entationnavigate('/experimenta
+/architecturenavigate('/arcainÚ¿
+ae_doc_breadcrumbs®docs')†SÚR/Íae-form-help_doc_page_titleR"Aether SharedÚ:Rüìë On this page (2 sectse')†SÚMRAdding Files˙7
+okdown-bodyÚ©R/This directory.) that are shared across differÚ˛R˘: These libraries are lid/iOS) to be executed within ths.†9ÚøÚRPath Resolution†R configuration setting insides these assets under the ÚR static JS library or shared utilocal builds and client executioae-form-labelÚ∫
+ae_doc_toc_nadding Files˙7
+onTap"
+#adae-button-xs˙
+onTap"
+oc-sidebarÚªÍae-doc-sidebar-gate('/'); state.sys = state.syslÚERGetting StartedÍae-doc•ROverviewÍ	ae-buttonÍae-| {}; state.sys.drawer_open = faartTnavigate('/quickstart'); stÍae-button-ghostÍae-button-sfalse;†SÚ®RRecipesÍ	ae-bu = state.sys || {}; state.sys.dr-sm˙v
+onTap"
+/compatibilÚ¢∞Íae-doc-category-grou∞Íae-doc-sidebar-navÍae-sap"
+/primitivesTnavigate(omponentsÍ	ae-buttonÍae-buttosys || {}; state.sys.drawer_opennTap"
+
+/themingQnavigate('ialogsÍ	ae-buttonÍae-button-g{}; state.sys.drawer_open = fals-doc-category-titleÍae-textÍ	ae-buttonÍae-button-ghostÍadrawer_open = false;†SÚµRAgate('/actions'); state.sys = stbutton-ghostÍae-button-sm˙p
+_open = false;†SÚ¥RPrefetcetching'); state.sys = state.sysghostÍae-button-sm˙j
+onTap;†S†Ú˜∞Íae-doc-categorybelÚ˚∞Íae-doc-sidebar-navÍTap"
+/native_viewsVnavigaid integrationÍ	ae-buttonÍae-ys || {}; state.sys.drawer_open /iosMnavigate('/ios'); state.son-ghostÍae-button-sm˙b
+onTaÚµ∞Íae-doc-category-grouorm-labelÚÆ∞Íae-doc-sidebatton-sm˙h
+onTap"	
+/serverduction and CDNÍ	ae-buttonÍaestate.sys || {}; state.sys.drawe"
+/experimentationYnavigastem architectureÍ	ae-buttonÍsys = state.sys || {}; state.sys9bc5Ú‡Ë
+ae_search_modalÚ™Ë (Press Esc to exit)ísys.searc document !== 'undefined') { vartem]').forEach(function(el) { va(q) !== -1; if (match && count <} }); var emptyEl = document.getute('ae-hidden'); } else { emptytRNo matching documentation fROverviewÍae-form-labelÚARate.sys = state.sys || {}; stateords¶
+£Overview Overview Gettether is a modern multi-platformes and multi-platform reach. youynamic surface within an existin compose on android, swiftui on ch interactions, high frame rate build time and dynamically at rline of the aether engine, clienb with full search engine indexinstrained networks. target platfompose 1.5+ ios swiftui ios 15.0s authoring in either jsx or kotunter() { const [count, setcountyle={{ fontsize: 18, fontweight:/> </stack> ); } === "kotlin" imval count = rememberstate(0) ret $count", fontsize = 18.sp, fontart : create and run your first box , stack , and grid . state aher into existing android, ios, rdÍae-card-secondaryÚR¬ß adge-xs˙Ñ
+onTap{navigate('/irch_query = '';˙space-betweenö$
+ae-search-route
+/index#fet platformsÍae-form-labelÚL('/index#target-platforms'); staace-betweenöm
+ae-search-keyworae-search-item
+trueö,
+ae-seuthoringÍae-form-labelÚLRGndex#authoring'); state.sys = stö
+ae-search-item
+trueö_
+
+ae-search-route
+/index#authGetting Started > OverviewÍae-state.sys || {}; state.sys.searc
+ae-search-route
+/index#next started  ÚÏ ®∫centerÍae-badge-secondaryÍae-badge-xs˙false; state.sys.search_query = t   setup prerequisites environme getting started get up and runject, run the development or promes with a built-in diagnostic thttps://github.com/aetherux/aethset bundling & cli tooling) rustpescript & web runtime bundler) native mobile harnesses) if anythomebrew, apt, pacman, dnf). envt server start the local server s aether studio , the visual woreal-time hot reload. design tokeeaming without dev overhead): mat my-app cd my-app this creates and route mappings ‚îú‚îÄ‚îÄ srcsable ui components ‚îÇ ‚îî‚îÄ‚îs, and kotlin/swift artifacts cr button, usestate } from 'aetherrn ( <box style={{ backgroundcolment="center"> <text style={{ foze: 16, color: "#64748b" }}> likscreen </button> </stack> </box>escreen(): aethernode { val likeng(24.dp) .fillmaxheight() ) { sr = modifier.fontsize(24.sp).fonsp).color("#64748b")) button( vake screen") } } } } save the filobile === "android" # 1. compilected device with live hot reload2. launch on ios simulator with ®∫centerÍae-cardÍae-cardge-secondaryÍae-badge-xs˙Ü
+ false; state.sys.search_query =ng Started setup quickstart gettondaryÚ$R¬ß PrerequisitesÍè
+onTapÖnavigate('/quickstarearch_query = '';˙space-betweeordsU
+SPrerequisites Quickstartd-secondaryÚ0R¬ß EnvironmentyÍae-badge-xs˙õ
+onTapënavdal_open = false; state.sys.sear configuration Quickstart Gettinart#environment-configurationÚöGetting Started > QuickstartÍa'); state.sys = state.sys || {};-item
+trueöu
+ae-search-keywted  ö3
+ae-search-route 
+/quprojectÍae-form-labelÚNRGe/quickstart#scaffold-a-project')˙space-betweenöu
+ae-search-ktarted  ö3
+ae-search-route 
+secondaryÚ/R¬ß Create your fae-badge-xs˙ö
+onTapênavigaopen = false; state.sys.search_qg Started create your first screeate-your-first-screenÚê®∫tarted > QuickstartÍae-badgeÍys = state.sys || {}; state.sys.ueöq
+ae-search-keywords[
+YBuiarch-route
+/quickstart#build-lÚARGetting StartedÍae-badstate.sys.search_modal_open = faords¢'
+ü'CLI and Makefile CLI atibility modes and strict ci/cd  and makefile aether provides a r ergonomics, and the underlyingtcut bin/aether cli command descand catalog with category groupss, and mobile sdks with os-speciencies ( npm install ), and confompiles jsx and kotlin screens top\|restart\|status] boots localerver bin/aether server [start\| overhead. android launch make r emulator. ios launch make run-in/aether sync synchronizes code id bin/aether build --platform=a build-ios bin/aether build --plemon bin/aether daemon [start\|ssuite make test bin/aether test ity make lint or make format binse files. scaffold app ‚Äî bin/aacts make clean bin/aether cleanmized build with minification anandroid apk bin/aether build --prm ios # specify custom source aarget a specific app directory ierux --mode production # launch her application contains a clean_route": "/index", "offline": "erver/server_config.json as the s compatibility modes and strict r the compatibility key in aetheded use case warn (default) tranck $\rightarrow$ onpress ) and dropped.css . local development &, and drops unsupported selectorails bin/aether build immediatele detected. ci/cd build pipelinehat cannot be mapped to native mdist/_aether/styles/styles.droppo the aether installation root dommand referenceÍae-form-labelapÇnavigate('/cli#command-refey = '';˙space-betweenö+
+ae-sle Getting Started command referae-card-secondaryÚ"R¬ß BuilÍae-badge-xs˙Ö
+onTap|navig.sys.search_query = '';˙space-Build flags CLI and Makefile GetcenterÍae-cardÍae-card-seceÍae-badge-secondaryÍae-badgodal_open = false; state.sys.seaa
+_Configuration CLI and Makefi
+	ae-hidden
+trueÚ∑®∫form-labelÚTR"Getting Startedmpatibility-modes-and-strict-cicquery = '';˙space-betweenöE
+e-search-keywords†
+ùCompatibiict ci/cd linting cli and makefiER1¬ß Inspect dropped selecto-badge-secondaryÍae-badge-xs˙ || {}; state.sys.search_modal_oropped selectors (styles.droppedkefile getting started  öF
+ae-	ae-hidden
+trueÚƒ®∫ceStarted > CLI and MakefileÍae-ordsq
+oEnvironment variables CLidden
+trueö/
+ae-search-rout-secondaryÚRRecipesÍae-fo('/recipes'); state.sys = state.ae-search-item
+trueö
+	ae-hng Started recipes   layout primes and drag vector graphics cont caching asynchronous resources  actions and form state scoped ssnippets covering all core aetheive tutorial suite ( jsx ¬∑ kotl "jsx" <stack direction="horizonor-surface-container)", borderracolor: "var(--sys-color-on-surfaorizontal", spacing = 12.dp, aliface-container)").borderradius(8ry subtitle text", modifier = moson 1: layout primitives ( jsx ¬" const [count, setcount] = uses20, fontweight: "bold" }}>count:k={() => setcount(c => c - 1)} / = 8.dp, alignment = "center") {t = "+", onclick = { count.updatctive tutorial: lesson 2: state iables for automatic light and d "var(--sys-color-on-surface)", style={{ color: "var(--sys-colorvar(--sys-color-surface)") .colodius(12.dp) .padding(16.dp) ) { active tutorial: lesson 3: desigt-side spa transitions and hoverefetch: "hover" })} /> === "kotl) üëâ see full interactive tutoed repeating collections with dy="id"> {(item) => ( <box paddingitle}</text> <text color="var(--view(modifier = modifier.weight(p).borderbottom("1px solid var(-t(item("price"), modifier = modiated feeds and lists ( jsx ¬∑ kodouble taps. === "jsx" <box dragr.setstate("menu_open", true)} sox> === "kotlin" box( modifier =te("menu_open", true) } .transfotive tutorial: lesson 6: gesturehs with gpu-accelerated canvas iath" }, { type: "moveto", x: 10,e", color: "#2563eb", linewidth:oveto(10f, 140f) lineto(150f, 20torial: lesson 7: custom vector out boilerplate change handlers.> <input value={username} placehername || 'guest'}!</text> </sta 8.dp) { input( value = usernamell interactive tutorial: lesson e mapkit, google maps, avplayer,vel={14} style={{ width: "100%", -122.4194, zoomlevel = 14, moditorial: lesson 8: web sandboxes ptic feedback, geolocation, and ("heavy")} /> === "kotlin" buttoactive tutorial: lesson 10: deviith smooth viewport alignment. =padding={24}> <text fontweight="te("#pricing")) // ... box(id = eight("bold")) } üëâ see full iing ssr pre-fetch initial servers. === "jsx" export const loaderotlin" companion object { fun lo} üëâ see full interactive tutot screens for eager background p is auto-cached for offline acceor offline access } üëâ see fulnous resources fetch remote endpx" const [items, { loading, erroimems: 15000 } ); <stack directilick={refetch} />} <button text=val (items, meta) = useresource(direction = "vertical", spacing nclick = { meta.refetch() }) but) } üëâ see full interactive tue video playback with custom ove custom overlay <video src="httpspectratio: "16/9", borderradiusew extending video <drmvideoplaye.com/widevine" poster="https://== "kotlin" // standard video prcket/sample/bigbuckbunny.mp4", ppg", autoplay = true, muted = trbadge(color = "#ef4444", value =er( src = "https://cdn.example.crue, modifier = modifier.extendsdeo and media surfaces ( jsx ¬∑ ilient fallback ui across androi" />}> <suspense fallback={<feed { errorcard(message = "failed tractive tutorial: lesson 12: seromponents coordinate state acros [ !note ] in aether, theming, d ). the context api ( createcontpes. === "jsx" const tabcontext ate(0); return ( <tabcontext.prostack> </tabcontext.provider> );xt); const isselected = activeta() => setactivetab(index)} /> );): buttonnode { val isselected =mary else componentvariant.ghostthernode { val activetab = rememrver actions and form state binduseactionstate . === "jsx" constcal" spacing={12}> <textinput na disabled={ispending} onclick={s</text>} </stack> === "kotlin" vstate = null ) column(modifier =f (ispending) "saving..." else "l: lesson 15: async resources, s styling modifiers and parametertonprops} title="confirm" /> // } style={{ padding: 8 }}> <text>nfirm", modifier = sharedmodifieodifier = modifier.padding(8.dp)vesÍae-form-labelÚKRGettins#layout-primitives'); state.systweenöm
+ae-search-keywordsW
+Uden
+trueö/
+ae-search-routeecondaryÚ(R¬ß State and couns˙ê
+onTapÜnavigate('/recipeys.search_query = '';˙space-bestate and counter recipes gettin∫centerÍae-cardÍae-card-sae-badge-secondaryÍae-badge-search_modal_open = false; stateand tokens Recipes Getting Start
+/recipes#theming-and-tokensÚµRGetting Started > RecipesÍng'); state.sys = state.sys || {en
+trueö4
+ae-search-route!n and routing Recipes Getting StondaryÚ-R¬ß Scroll feeds ande-xs˙ï
+onTapãnavigate('/rec state.sys.search_query = '';˙s Getting Started scroll feeds afeeds-and-listsÚú®∫cente > RecipesÍae-badgeÍae-badgesys || {}; state.sys.search_modatures-and-dragöm
+ae-search-key
+ae-search-item
+trueö
+	aerm-labelÚKRGetting Started >aphics'); state.sys = state.sys hidden
+trueöi
+ae-search-keye-search-route
+/recipes#vectoontrolled inputsÍae-form-labelgate('/recipes#controlled-inputs';˙space-betweenö
+ae-searchStarted controlled inputs recipedÍae-card-secondaryÚ,R¬ß NdaryÍae-badge-xs˙î
+onTapäed native platform views recipespes#native-platform-viewsÚ¶®ting Started > RecipesÍae-badge.sys = state.sys || {}; state.sö1
+ae-search-route
+/recipese capabilities recipes getting spage navigationÍae-form-labelÚate('/recipes#in-page-navigation';˙space-betweenö
+	ae-hiddenvigation Recipes Getting StartedcardÍae-card-secondaryÚ$R¬ae-badge-xs˙å
+onTapÇnavigpes getting started  ö+
+ae-seacenterÍae-cardÍae-card-secondge-secondaryÍae-badge-xs˙é
+al_open = false; state.sys.searc
+trueöi
+ae-search-keywordsen
+trueÚµ®∫centerÍatate.sys || {}; state.sys.searchs#asynchronous-resourcesöw
+ae- getting started  ö
+ae-searcheo and mediaÍae-form-labelÚK('/recipes#video-and-media'); stpace-betweenö
+	ae-hidden
+tripes Getting Started video and msecondaryÚ;R'¬ß Fault isolaticondaryÍae-badge-xs˙£
+onTap.sys.search_modal_open = false; r boundaries Recipes Getting Sta
+	ae-hidden
+trueöB
+ae-searsecondaryÚ;R'¬ß Scoped state d components Recipes Getting StasecondaryÚ4R ¬ß Server actionÍae-badge-xs˙ú
+onTapínavi
+ae-search-keywordso
+mServer ated  ö
+	ae-hidden
+trueö
+ prop spreadingÍae-form-labelÚate('/recipes#scoped-slots-and-pd slots and prop spreading Recipueö
+ae-search-item
+trueÚ≈RGetting StartedÍae-badgeÍ|| {}; state.sys.search_modal_op≥j
+ae-search-keywordsúj
+ôjJSX igure compatibility modes html e@keyframes unsupported css selecss side-by-side comparison gettiform primitives like <box> , <steration robustness, aether incluutes, and css to native multiplauntime overhead. for informationfigure compatibility modes you ccss transcoders support three oprted mobile css rules with singlments and drops unsupported css ly if non-standard jsx tags or u { "name": "myaetherapp", "versiuse standard html elements in yoation. html element aether trans , <nav> , <aside> , <form> tran"submit"> ) use <box> or <stack hrough <h6> transcodes to <text glevel directly <button> , <inpuit> action if type="submit" ) ussynthesized navigate(href) for irectly <link href="..."> / <link="..."> <img> , <input type="ima , loading , decoding , fetchprides to <video> (injects "video" ine , preload , crossorigin ) uselector; preserves canonical srco> directly <iframe> transcodes ) use <html sourcehtml="..." /> vas" class selector; logs diagnotarea> transcodes to <textinput>eckbox> use <checkbox checked={. checked={...} onchange={...} /> directly <input type="date"> trle> , <thead> , <tbody> , <tfoot"tfoot" ) use <table> , <thead>  with a11yrole="row" (injects "tmnheader" (or "rowheader" if scobox> with a11yrole="cell" (injecyrole="caption" (injects "captioox> column definitions with spanectly html and web attribute aliorm properties: web attribute ae mode) use onpress={...} directl{...} / colspan="..." normalizedolspan or modifier.colspan(n) roier.rowspan(n) cellspacing={...}or cellspacing cellpadding={...}s scope="col\|row" normalized tor.tablescope("col") headers="...anscodes to a11ylabel use a11yladirectly role="..." transcodes tn={true} directly aria-descriptitranscodes to a11yheadinglevel uizontal" use <stack direction="hirectly supported hooks aether navior recommended approach usero() usenavigate supported; returnorted; normalizes to onappear orupported; unwrapped at compile torted; unwrapped at compile timey keys use component id or localstring identifiers (for example tions and @keyframes aether trann primitives: css / jsx pattern . } } parsed into strongly-typed stylesheet; compiled to animatitive rememberinfinitetransition ate(0deg) -> rotate(360deg) ). n scale: 1 -> 2 , opacity: 1 -> 0nsform: translatey(-25%) ). natiinto multi-track keyframe track  mobile native mobile engines (jhan a global css dom tree. the file targets: unsupported selectoectly or use compound class .carsibling combinators input + labee , .badge::after add explicit cchild , :has() apply conditionallect target standard classes: .ares advanced web styling that cace those rules in a companion fies/theme.css ), aether automaticstyles/ ‚îú‚îÄ‚îÄ theme.css # mukeyframes, ::after) styles in .wlation. inspect dropped styles w outputs single-line compiler distyles.dropped.css includes the selectors report * the selectorsswiftui / jetpack compose). * - m to a companion *.web.css file.upported on native mobile runtim { font-size: 20px; font-weight: all platforms, use standard aetding: 8px 16px; } side-by-side c versus canonical aether: === "iux'; export function productcardndcolor: "var(--color-surface)",le={{ width: "100%", height: 200 <text style={{ color: "var(--co+ 1)} /> </stack> </box> ); } ==ductcard({ item }) { const [likeerradius: 12, }} > <div style={{: "100%", height: 200, borderrad margin: 0 }} > {item.title} </hsetlikes(likes + 1)}>like</buttordÍae-card-secondaryÚ4R ¬ß ae-badgeÍae-badge-secondaryÍ state.sys || {}; state.sys.searConfigure compatibility modes J getting started  öA
+ae-search
+trueÚÔ®∫centerÍae-cX and CSS compatibilityÍae-bad
+trueö8
+ae-search-route%
+#element aliases JSX and CSS compnd CSS compatibilityÍae-badgeÍaliases'); state.sys = state.sys-hidden
+trueö≠
+ae-search-keb attribute aliases jsx and cssiasesö
+ae-search-item
+trueGetting Started > JSX and CSS cosupported-hooks'); state.sys = snö3
+ae-search-route 
+/compatw
+uSupported hooks JSX and CSS ∫centerÍae-cardÍae-card-arted > JSX and CSS compatibilitform-css-animations-and-keyframe'';˙space-betweenöO
+ae-searcö
+	ae-hidden
+trueö…
+ae-sng Started cross-platform css anae-card-secondaryÚAR-¬ß UnsatibilityÍae-badgeÍae-badge-e-mobile'); state.sys = state.sye-search-item
+trueöN
+ae-sea
+ae-search-keywordsÆ
+´Unsuppelectors on native mobile jsx aneb-only styles with .web.cssÍaae-badge-xs˙°
+onTapónaviga_modal_open = false; state.sys.s and CSS compatibility Getting Soute-
++/compatibility#web-only-Íae-card-secondaryÚER1¬ß In compatibilityÍae-badgeÍae-btyles-dropped-css'); state.sys =eenö
+	ae-hidden
+trueöÕ
+aGetting Started inspect dropped trueöR
+ae-search-route?
+=/co-secondaryÚ.R¬ß Side-by-sidedge-secondaryÍae-badge-xs˙ú
+sys.search_modal_open = false; somparisonö
+ae-search-item
+ted side-by-side comparison jsx ard-secondaryÚ%RLayout primiwnavigate('/primitives'); state.-betweenö 
+ae-search-route
+mitives Components layout primit (table, tablerow, tablecell) cod row ), scrollview , spacer , s compose into responsive layoutsand column hstack and vstack fletext() text text <span> and <h1><image /> / <img /> image() asyn audio <audio /> / <audio /> audrollstate scrollview overflow <d/ <iframe /> html() androidview(port native viewport <canvas> talerow() / tr() row (weighted celxt native <th> , <td> details <dmary <summary /> / <summary> sumgressbar() linearprogressindicate / progressview native <meter> alog> box box is the fundamentalion backgroundcolor string backgr \| string uniform padding (forr margin spacing. borderradius nspecification. border string borfffff", padding: 16, borderradiuox container</text> </box> === ") .border("1px solid #e2e8f0") .zontal or vertical axis. conveni "vertical" axis direction (defa "start" \| "center" \| "end" \|n-axis distribution. wrap boolealignment="center"> <image src="/pacing={4}> <text style={{ fontw</text> </stack> </stack> === "kr.png", modifier = modifier.sizeier = modifier.fontweight("bold" build multi-column responsive g== "jsx" <box style={{ display: " /> <card title="metric b" valu/box> === "kotlin" box( modifier "metric a", value = "98.2%") ca"metric d", value = "active") } prop type description direction  item virtualization for long feether to display platform scrollcal" spacing={16} style={{ paddicrollview(direction = "vertical"ing(16.dp)) { feedheader() feedl spacer empty flexible or fixed ding boundary with prioritizatiolled into viewport. lazytargeturpath , line , text , etc.). viewith playback bar. src , controlstml / srcdoc , src , sandbox . cdefines reusable template subtren="vertical"> <header title="dasvyanalyticschart data={props.chahboard") spacer(height = 16.dp) eton() } } } video video is aethes single-instance hardware decomping, and custom video overlaysp4, webm, hls, dash). supports de, detaching, or loading. recycln. autoplay boolean true automatam (required for web and mobile it string "cover" media surface  (for example, "16/9" , "9/16" ,ioned as overlay sdui layers overs. === "jsx" <video src={props.0%", aspectratio: "9/16", borderfycontent: "space-between", heiggnment="center"> <text style={{ ike(props.item.id)}>‚ù§Ô∏è {prop poster = props.item.thumbnailurh() .aspectratio("9/16") .border(16.dp).fillmaxheight(), justifycalalignment = "center") { text(ke", mapof("id" to props.item.idether supports multiplatform tab , rowheader , cell ): componentle container <stack> with "tablerowgroup layout <stack> with "thn="horizontal"> ( row / hstack )ntics and scope="col\|row" . tab <caption> tablecaption() / captolgroup() , col() none column wiial performance</caption> <colgr" }} /> </colgroup> <thead> <tr>/thead> <tbody> <tr> <th scope="ng</th> <td>$600,000</td> <td>$6d> </tr> </tfoot> </table> === "formance") } colgroup { col(modih("30%")) } thead { tablerow { tmodifier.tablescope("col")) { te tablerow { tableheader(modifierl { text("$1,150,000") } } table"$600,000") } tablecell { text("otal") } tablecell(modifier = modÍae-card-secondaryÚR¬ß Bge-xs˙Ñ
+onTap{navigate('/prih_query = '';˙space-betweenö[ae-hidden
+trueö$
+ae-search-aryÚR¬ß StackÍae-form-lab}navigate('/primitives#stack');space-betweenö
+	ae-hidden
+ Components stack layout primitiR¬ß GridÍae-form-labelÚPRe('/primitives#grid'); state.systweenö
+	ae-hidden
+trueö]
+ae-search-route
+/primitives#gewÍae-form-labelÚPRComponeimitives#scrollview'); state.systweenö
+	ae-hidden
+trueö
+iew layout primitives componentsÚ-R¬ß Specialized primitives-xs˙ò
+onTapénavigate('/prime; state.sys.search_query = '';˙ves#specialized-primitivesöÅ
+ layout primitives components  Ú> Layout primitivesÍae-badgeÍys || {}; state.sys.search_modaldden
+trueö_
+ae-search-keywote
+/primitives#videoÚ≈®ponents > Layout primitivesÍaeys'); state.sys = state.sys || {ch-keywordsi
+gCustom video overarch-route#
+!/primitives#custome-card-secondaryÚ@R,¬ß TabuladgeÍae-badge-secondaryÍae-baearch-route3
+1/primitives#tabul data (Table, TableRow, TableCelonents  Ú°ú®∫centerÍae = false; state.sys.search_queryrd components Standard componentmes canvas vector graphics (svg)cessibility native view inheritas that adapt to native platform json and tokens.map.json . for ig . typography <text> renders tepoints/pixels. weight "normal" \alignment "left" \| "center" \| { fontsize: 18, fontweight: "bolirmation #84920", modifier = modd navigation with built-in visuaestructive" visual style variantdisabled boolean disables intera"primary" size="lg" onclick={navvariant = componentvariant.primaoceed to checkout") } images <imnsity variants, and placeholdersresponsive image candidate strinstrategy. decoding "async" \| "s. contentmode "cover" \| "contaio banner" loading="lazy" style={es/hero_banner.png", alt = "hero"cover") ) video <video> (or <vi, and ios ( avplayer ). prop typ displayed while loading or paus automatically starts playback (. muted boolean mutes audio tracload "auto" \| "metadata" \| "nos.com/gtv-videos-bucket/sample/f{ width: "100%", height: 240, boos-bucket/sample/forbiggerblazesfier.fillmaxwidth().height(240.dht playback controls backed by mote audio url (mp3, aac, ogg). cally starts playback. loop boolenone" audio buffering hint. ===  preload="metadata" style={{ widong-1.mp3", controls = true, preframe> ) embeds sandboxed web vip type description src string reg to render in the webview. sandtml srcdoc="<div style='padding:height: 120, borderradius: 8 }} <h3>sandboxed embed</h3></div>",vas> ) is supported as a custom nscoder preserves canvas dimensior native views ( nativemapview as pixel height. vector graphicsose), and ios. all svg geometricorted svg child elements: <line>efs> , <lineargradient> , <radiainate viewport bounding box (fornce ( url(#gradientid) ). strokeline cap style. strokelinejoin "g (on <path> ). x , y , width , , rx , ry number \| string radii end coordinates (on <line> , <lgradient id="bargrad" x1="0%" y1"#1d4ed8" /> </lineargradient> </> {/* reactive bar */} <rect x=* trend curve */} <path d="m 60 } <text x={60} y={175} fill="#640", modifier = modifier.fillmaxw y2 = "100%") { stop(offset = "0, x2 = 300, y2 = 40, stroke = "#ght, fill = "url(#bargrad)", rx "none") text(text = "q1", x = 60inputs: <input> , <switch> , <chng placeholder text when value iary" \| "ghost" input style varig target state key to mutate on r" when client updates state binecs ( required , pattern , minle"outline" size="md" placeholder= true, message: "email is requird slider <stack direction="horiztnotificationsenabled} /> <slideiant = componentvariant.outline,martexpr("state.email"), synctrired"), validationrulespec(patteritems("center").gap(16.dp)) { swexpr("state.volume")) } badges a 1, backgroundcolor: "#e2e8f0", ze.medium) { text("completed") }bular data aether provides first , <th> , <td> , <caption> , <cor <table> table root table contaon accessible table title / summody> tbody , tbody primary data er. <tr> <tr> or <tablerow> tablableheader , th header cell withell with cell a11y role. <colgrol> or <col> col individual column style={{ fontweight: "bold", p}> <th scope="col" style={{ padd textalign: "right" }}>latency (</thead> <tbody> <tr> <td style= }}>18ms</td> <td style={{ paddix" }}>search api</td> <td style=ign: "right" }}>operational</td>odifier = modifier.fontweight("bor("#f8fafc")) { tablerow { tablscope = "col", modifier = modifi.padding("8px 12px")) { text("stgateway") } tablecell(modifier =)) { text("operational") } } tabfier = modifier.padding("8px 12p } } } interactive widgets and d platform adaptations on androidor <details open={true}> detailsry> or <summary> summary() disclprogressbar value={65} max={100}<meter> / <gauge> <meter value={= 0.0, max = 100.0, low = 20.0, > / <dialog> <dialog> or <dialogdal = true, dismissible = true, ummary disclosure card <details summary> <div style={{ paddingtoted failover. </div> </details> uge value={78} min={0} max={100}="is_modal_open" modal dismissibradius: 12 }}> <h3>confirm deplo & summary disclosure card detaiguration", fontweight = "bold") h automated failover.", color =  100.0, modifier = modifier.fill modifier = modifier.fillmaxwidtdropblur = 20) { box(modifier = text("confirm deployment", fontws declarative accessibility attrier target android (talkback) ioa-label screen reader accessibil ( "button" , "heading" , "switcadditional action instructions f‚Äì <h6> semantic heading rank (en aria-hidden="true" hides purelaced in src/native_views/{compo kotlin. when extending a primitntime optimizations (for example , or form validation when extene-instance hardware decoder recyxtends="i                                                          

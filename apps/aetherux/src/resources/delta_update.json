@@ -1,0 +1,18 @@
+{
+  "operations": [
+    {
+      "op": "replace",
+      "entity_type": "product",
+      "entity_id": "item_1",
+      "entity_properties": {
+        "title": "Coffee Maker Pro (20% OFF Sale!)",
+        "price": "$63.99"
+      }
+    },
+    {
+      "op": "replace",
+      "state_path": "resourceStatus",
+      "value": "✏️ Updated Item 1 (Sale price $63.99)"
+    }
+  ]
+}

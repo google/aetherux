@@ -1,0 +1,1068 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+@file:Suppress("PackageName")
+
+package com.google.aetherux
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
+import com.google.aetherux.render.AotEngine
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.handleProtoAction
+import com.google.aetherux.render.urlConnectionFactory
+import com.google.common.truth.Truth.assertThat
+import java.io.File
+import java.io.FileOutputStream
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Action dispatch policy: throttle and debounce, dual encodings, native plugin bridges, file
+ * pickers and the untrusted-route limits.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+class UiViewportCanvasActionPolicyTest : UiViewportCanvasTestBase() {
+
+  // --- Rate limiting ----------------------------------------------------------
+  //
+  // `Action.debounce_ms` and `Action.throttle_ms` had no coverage on either
+  // platform. Both are keyed on `actionKey` in process-wide maps, so each test
+  // uses a key of its own; sharing one would make these order-dependent.
+
+  @Test
+  fun testProtoActionThrottleDropsTheSecondCallInsideTheWindow() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val toggle =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_STATE) {
+        it.setToggleStateParams(
+          com.google.aetherux.protocol.ToggleStateParams.newBuilder().setKey("throttled")
+        )
+      }
+    val action = protoAction("onTap", toggle, throttleMs = 60_000)
+
+    repeat(3) {
+      handleProtoAction(
+        action = action,
+        stateStore = stateStore,
+        scope = scope,
+        actionKey = "throttle_window_test:onTap",
+      )
+    }
+
+    // Three taps, one execution: a second flip would read back "false".
+    assertThat(stateStore.getState("throttled")).isEqualTo("true")
+  }
+
+  @Test
+  fun testProtoActionWithoutThrottleRunsEveryTime() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val action =
+      protoAction(
+        "onTap",
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_STATE) {
+          it.setToggleStateParams(
+            com.google.aetherux.protocol.ToggleStateParams.newBuilder().setKey("unthrottled")
+          )
+        },
+      )
+
+    repeat(2) {
+      handleProtoAction(
+        action = action,
+        stateStore = stateStore,
+        scope = scope,
+        actionKey = "no_throttle_test:onTap",
+      )
+    }
+
+    // The control for the test above: without a throttle both taps land.
+    assertThat(stateStore.getState("unthrottled")).isEqualTo("false")
+  }
+
+  @Test
+  fun testProtoActionDebounceCollapsesABurstIntoOneRun() {
+    val stateStore = StateStore()
+    val action =
+      protoAction(
+        "onChange",
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+          it.setSetStateParams(
+            com.google.aetherux.protocol.SetStateParams.newBuilder()
+              .setKey("debounced")
+              .setValue(lit("settled"))
+          )
+        },
+        debounceMs = 20,
+      )
+
+    withAwaitedScope { scope ->
+      repeat(4) {
+        handleProtoAction(
+          action = action,
+          stateStore = stateStore,
+          scope = scope,
+          actionKey = "debounce_burst_test:onChange",
+        )
+      }
+      // Nothing has run yet: a debounced action is deferred, not merely deduped.
+      assertThat(stateStore.getState("debounced")).isNull()
+    }
+
+    assertThat(stateStore.getState("debounced")).isEqualTo("settled")
+  }
+
+  @Test
+  fun testProtoActionDebounceKeepsTheLastValueOfABurst() {
+    val stateStore = StateStore()
+
+    fun typed(value: String) =
+      protoAction(
+        "onChange",
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+          it.setSetStateParams(
+            com.google.aetherux.protocol.SetStateParams.newBuilder()
+              .setKey("query")
+              .setValue(lit(value))
+          )
+        },
+        debounceMs = 20,
+      )
+
+    withAwaitedScope { scope ->
+      for (value in listOf("a", "ab", "abc")) {
+        handleProtoAction(
+          action = typed(value),
+          stateStore = stateStore,
+          scope = scope,
+          actionKey = "debounce_last_test:onChange",
+        )
+      }
+    }
+
+    // Debounce must keep the newest payload, not the one that started the burst.
+    assertThat(stateStore.getState("query")).isEqualTo("abc")
+  }
+
+  /**
+   * `commands` and `script_payload` are two complete encodings of the **same** handler, so exactly
+   * one of them must run.
+   *
+   * The compiler lowers a handler all-or-nothing: `jsx_expr_to_typed_commands` returns an empty vec
+   * the moment any one statement fails to lower ([`compiler.rs:10491-10560`]). When lowering does
+   * succeed it *still* emits `script_payload = event_handler_to_script(effective_expr)` over the
+   * whole expression ([`compiler.rs:7115-7124`]) — a redundant re-encoding, not the leftover part.
+   * The compiler's own comment states the contract: "Declarative JSON wins over the script."
+   *
+   * Android used to run the command list and *then* the script, double-executing every fully
+   * lowered handler. That was invisible for SET_STATE but destructive for TOGGLE_STATE (flips back,
+   * so the handler looked dead), SERVER_ACTION (duplicate RPC), CLIPBOARD, SHARE and HAPTIC. iOS
+   * never had the bug — its `else if` already picked one.
+   *
+   * The script payload here is declarative JSON rather than JS, so this does not depend on Boa
+   * being present; `handleAction` parses it directly. `script_ran` is therefore a clean witness
+   * that the second path did *not* execute.
+   */
+  @Test
+  fun testProtoActionRunsCommandsOnlyWhenBothEncodingsArePresent() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    val action =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onTap")
+        .addCommands(
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_STATE) {
+            it.setToggleStateParams(
+              com.google.aetherux.protocol.ToggleStateParams.newBuilder().setKey("flag")
+            )
+          }
+        )
+        .setScriptPayload("Aether.state.script_ran = 'yes';")
+        .build()
+
+    handleProtoAction(
+      action = action,
+      stateStore = stateStore,
+      scope = scope,
+      actionKey = "both_paths_diagnostic:onTap",
+    )
+
+    assertThat(stateStore.getState("flag")).isEqualTo("true")
+    // The redundant script encoding must NOT also run.
+    assertThat(stateStore.getState("script_ran")).isNull()
+  }
+
+  /**
+   * Choosing commands over the script silently is not enough: an action carrying both encodings is
+   * a *compiler* defect, and the client is the only place it is observable.
+   *
+   * Without this test, `reportDualEncoding` could be deleted and
+   * `testProtoActionRunsCommandsOnlyWhenBothEncodingsArePresent` would still pass — precedence and
+   * reporting are independent behaviours.
+   *
+   * Also pins the dedupe, because the alternative is one log line per frame for a handler on a hot
+   * path, which buries the warning it is meant to raise.
+   */
+  @Test
+  fun testProtoActionReportsDualEncodingOnceAndPrefersCommands() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    com.google.aetherux.render.resetDualEncodingReports()
+    val reported = mutableListOf<String>()
+    com.google.aetherux.render.dualEncodingListener = { reported.add(it) }
+
+    try {
+      val dualEncoded =
+        com.google.aetherux.protocol.Action.newBuilder()
+          .setTrigger("onTap")
+          .addCommands(
+            cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+              it.setSetStateParams(
+                com.google.aetherux.protocol.SetStateParams.newBuilder()
+                  .setKey("from_command")
+                  .setValue(
+                    com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("1")
+                  )
+              )
+            }
+          )
+          .setScriptPayload("Aether.state.from_script = '1';")
+          .build()
+
+      repeat(3) {
+        handleProtoAction(
+          action = dualEncoded,
+          stateStore = stateStore,
+          scope = scope,
+          actionKey = "dual_encoded:onTap",
+        )
+      }
+
+      assertThat(reported).containsExactly("dual_encoded:onTap")
+      assertThat(stateStore.getState("from_command")).isEqualTo("1")
+      assertThat(stateStore.getState("from_script")).isNull()
+
+      // A single-encoding action must stay silent, or the warning means nothing.
+      val commandsOnly =
+        com.google.aetherux.protocol.Action.newBuilder()
+          .setTrigger("onTap")
+          .addCommands(
+            cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+              it.setSetStateParams(
+                com.google.aetherux.protocol.SetStateParams.newBuilder()
+                  .setKey("quiet")
+                  .setValue(
+                    com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue("1")
+                  )
+              )
+            }
+          )
+          .build()
+      handleProtoAction(
+        action = commandsOnly,
+        stateStore = stateStore,
+        scope = scope,
+        actionKey = "commands_only:onTap",
+      )
+      assertThat(reported).containsExactly("dual_encoded:onTap")
+    } finally {
+      com.google.aetherux.render.dualEncodingListener = null
+      com.google.aetherux.render.resetDualEncodingReports()
+    }
+  }
+
+  /**
+   * The other half of exclusive dispatch: with no commands, the script payload *must* still run.
+   *
+   * This is the path a partially-lowered handler takes — the compiler emits script only. It is also
+   * the branch the iOS resolver gate currently makes unreachable on that platform (`UpbTree.swift`
+   * requires `!commands.isEmpty` before it will return an Action at all), so this test is the
+   * Android-side statement of the behaviour iOS is being brought in line with.
+   */
+  @Test
+  fun testProtoActionRunsScriptWhenThereAreNoCommands() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    // A viewport vouches for the route; without one the dispatcher fails closed (as iOS does)
+    // and the script's write would land in the sandbox instead of `script_ran`.
+    val viewportState = trustedViewportState()
+
+    val action =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onTap")
+        .setScriptPayload("Aether.state.script_ran = 'yes';")
+        .build()
+
+    try {
+      handleProtoAction(
+        action = action,
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+        actionKey = "script_only:onTap",
+      )
+
+      awaitState(stateStore, "script_ran", "yes")
+    } finally {
+      viewportState.close()
+    }
+  }
+
+  /**
+   * Moves 9 & 10 parity: `dispatchNativePluginCall` is the single entry point the Boa plugin
+   * prelude calls into, and it splits into two families that this test pins separately.
+   *
+   * `focus`, `dialog`, and `router.pop` are *re-encoded as proto [Command]s* and handed to
+   * [handleProtoCommand], so they inherit its state-key contract and its guards for free. The
+   * remaining surfaces -- `device.showFilePicker` here -- are serviced directly inside
+   * `dispatchNativePluginCall` and therefore need their own `isTrusted` check, which is the part
+   * most likely to rot: a new direct-dispatch plugin that forgets the check is invisible to any
+   * test that only exercises the `handleProtoCommand` family. So the trust gate is asserted on the
+   * direct-dispatch side, in both the denied and the allowed direction.
+   */
+  @Test
+  fun testProtoNativePluginBridgeRoutesThroughProtoCommandAndEnforcesTrust() {
+    val stateStore = StateStore()
+    val engine = AotEngine(stateStore)
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val viewportState = trustedViewportState()
+    com.google.aetherux.render.NavigationHistoryStack.clear()
+
+    dispatchNativePluginCall(
+      call =
+        com.google.aetherux.protocol.PluginCall.newBuilder()
+          .setFocus(
+            com.google.aetherux.protocol.FocusNodeParams.newBuilder()
+              .setTargetNodeId("email-input")
+              .setSelectAll(true)
+              .build()
+          )
+          .build(),
+      engine = engine,
+      viewportState = viewportState,
+      scope = scope,
+      stateStore = stateStore,
+    )
+    assertThat(stateStore.getState("sys.focus_target_id")).isEqualTo("email-input")
+    assertThat(stateStore.getState("sys.focus.select_all")).isEqualTo("true")
+
+    // `router.pop` carries no path at all -- it is encoded purely as history_delta = -1 -- so the
+    // only observable proof that it reached handleProtoCommand is that the route it left is now
+    // on the forward stack, ready for a subsequent forward navigation.
+    stateStore.setState("sys.active_route", "/detail")
+    dispatchNativePluginCall(
+      call =
+        com.google.aetherux.protocol.PluginCall.newBuilder()
+          .setRouterPop(com.google.aetherux.protocol.RouterPopRequest.getDefaultInstance())
+          .build(),
+      engine = engine,
+      viewportState = viewportState,
+      scope = scope,
+      stateStore = stateStore,
+    )
+    assertThat(com.google.aetherux.render.NavigationHistoryStack.getForwardStack())
+      .contains("/detail")
+
+    dispatchNativePluginCall(
+      call =
+        com.google.aetherux.protocol.PluginCall.newBuilder()
+          .setDialog(
+            com.google.aetherux.protocol.DialogParams.newBuilder()
+              .setTargetNodeId("confirm-sheet")
+              .setOpen(true)
+              .build()
+          )
+          .build(),
+      engine = engine,
+      viewportState = viewportState,
+      scope = scope,
+      stateStore = stateStore,
+    )
+    assertThat(stateStore.getState("dialog.confirm-sheet.open")).isEqualTo("true")
+
+    // The picker is now adapter-backed, so the trust gate is asserted with an adapter installed:
+    // without one, "blocked" and "no picker exists" would both read as a missing state key and the
+    // test would pass even if the gate were removed.
+    val trustProbe =
+      RecordingFilePickerAdapter(listOf(com.google.aetherux.adapter.PickedFile("file:///t", "t")))
+    com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = trustProbe
+    try {
+      viewportState.isTrusted = false
+      dispatchNativePluginCall(
+        call =
+          com.google.aetherux.protocol.PluginCall.newBuilder()
+            .setFilePicker(com.google.aetherux.protocol.FilePickerRequest.getDefaultInstance())
+            .build(),
+        engine = engine,
+        viewportState = viewportState,
+        scope = scope,
+        stateStore = stateStore,
+      )
+      assertThat(stateStore.getState("sys.device.file_picker")).isNull()
+      assertThat(trustProbe.callCount).isEqualTo(0)
+
+      viewportState.isTrusted = true
+      dispatchNativePluginCall(
+        call =
+          com.google.aetherux.protocol.PluginCall.newBuilder()
+            .setFilePicker(com.google.aetherux.protocol.FilePickerRequest.getDefaultInstance())
+            .build(),
+        engine = engine,
+        viewportState = viewportState,
+        scope = scope,
+        stateStore = stateStore,
+      )
+      assertThat(stateStore.getState("sys.device.file_picker")).isEqualTo("picked")
+      assertThat(trustProbe.callCount).isEqualTo(1)
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = null
+    }
+    viewportState.close()
+  }
+
+  /**
+   * Test double for [com.google.aetherux.adapter.FilePickerAdapter].
+   *
+   * Answers synchronously, which is what lets these tests assert without an idling resource. The
+   * real `ActivityResultFilePickerAdapter` is inherently async, so the *dispatcher* is what is
+   * under test here, not the UI.
+   */
+  private class RecordingFilePickerAdapter(
+    private val result: List<com.google.aetherux.adapter.PickedFile>?
+  ) : com.google.aetherux.adapter.FilePickerAdapter {
+    var lastOptions: com.google.aetherux.adapter.FilePickerOptions? = null
+    var callCount = 0
+
+    override fun showFilePicker(
+      options: com.google.aetherux.adapter.FilePickerOptions,
+      onResult: (List<com.google.aetherux.adapter.PickedFile>?) -> Unit,
+    ) {
+      lastOptions = options
+      callCount++
+      onResult(result)
+    }
+  }
+
+  /**
+   * `device.showFilePicker` is adapter-backed, and its three outcomes are distinguishable.
+   *
+   * - **picked** → resolves, state `"picked"`, uri/name mirrored into state.
+   * - **cancelled** (empty list) → *resolves*, state `"cancelled"`. Declining is an ordinary
+   *   outcome; rejecting would force a `.catch` on every caller and invite swallowing real errors.
+   * - **unavailable** (no adapter) → state `"unavailable"`, and the promise rejects.
+   *
+   * Also pins that `mimeTypes`/`multiple` reach the adapter at all.
+   */
+  @Test
+  fun testDeviceFilePickerReportsPickedCancelledAndUnavailable() {
+    val stateStore = StateStore()
+    val engine = AotEngine(stateStore)
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val viewportState = trustedViewportState()
+
+    val picked =
+      RecordingFilePickerAdapter(
+        listOf(
+          com.google.aetherux.adapter.PickedFile("content://docs/1", "quarterly report.pdf"),
+          com.google.aetherux.adapter.PickedFile("content://docs/2", "notes.txt"),
+        )
+      )
+    com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = picked
+    try {
+      dispatchNativePluginCall(
+        call =
+          com.google.aetherux.protocol.PluginCall.newBuilder()
+            .setFilePicker(
+              com.google.aetherux.protocol.FilePickerRequest.newBuilder()
+                .addMimeTypes("application/pdf")
+                .addMimeTypes("text/plain")
+                .setMultiple(true)
+                .build()
+            )
+            .build(),
+        engine = engine,
+        viewportState = viewportState,
+        scope = scope,
+        stateStore = stateStore,
+      )
+      assertThat(stateStore.getState("sys.device.file_picker")).isEqualTo("picked")
+      assertThat(stateStore.getState("sys.device.file_picker.uri")).isEqualTo("content://docs/1")
+      assertThat(stateStore.getState("sys.device.file_picker.name"))
+        .isEqualTo("quarterly report.pdf")
+      assertThat(picked.lastOptions?.mimeTypes)
+        .containsExactly("application/pdf", "text/plain")
+        .inOrder()
+      assertThat(picked.lastOptions?.multiple).isTrue()
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = null
+    }
+
+    // Cancellation must be distinguishable from a successful pick.
+    com.google.aetherux.adapter.DeviceHardware.filePickerAdapter =
+      RecordingFilePickerAdapter(emptyList())
+    try {
+      dispatchNativePluginCall(
+        call =
+          com.google.aetherux.protocol.PluginCall.newBuilder()
+            .setFilePicker(com.google.aetherux.protocol.FilePickerRequest.getDefaultInstance())
+            .build(),
+        engine = engine,
+        viewportState = viewportState,
+        scope = scope,
+        stateStore = stateStore,
+      )
+      assertThat(stateStore.getState("sys.device.file_picker")).isEqualTo("cancelled")
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = null
+    }
+
+    // No adapter at all: neither a pick nor a cancellation.
+    dispatchNativePluginCall(
+      call =
+        com.google.aetherux.protocol.PluginCall.newBuilder()
+          .setFilePicker(com.google.aetherux.protocol.FilePickerRequest.getDefaultInstance())
+          .build(),
+      engine = engine,
+      viewportState = viewportState,
+      scope = scope,
+      stateStore = stateStore,
+    )
+    assertThat(stateStore.getState("sys.device.file_picker")).isEqualTo("unavailable")
+
+    viewportState.close()
+  }
+
+  /**
+   * PickedFiles proto resolution into the Boa runtime survives file names containing quotes,
+   * backslashes, and newlines without any JSON string interpolation.
+   */
+  @Test
+  fun testFilePickerResultEscapesHostileFileNames() {
+    val stateStore = StateStore()
+    val engine = AotEngine(stateStore)
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = true
+
+    val hostileName = "we\"ird\\name\n.txt"
+    com.google.aetherux.adapter.DeviceHardware.filePickerAdapter =
+      RecordingFilePickerAdapter(
+        listOf(com.google.aetherux.adapter.PickedFile("content://x/1", hostileName))
+      )
+    try {
+      val response =
+        engine.evaluateScript(
+          """
+          Aether.device.showFilePicker({ mimeTypes: ["text/plain"] }).then(function(r) {
+            Aether.write("picked.status", r.status);
+            Aether.write("picked.name", r.name);
+            Aether.write("picked.uri", r.files[0].uri);
+          });
+          """
+            .trimIndent(),
+          "global",
+          true,
+          listOf("*"),
+        )
+      assertThat(response.pluginCallsList.size).isEqualTo(1)
+
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call = response.pluginCallsList[0],
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+
+      assertThat(stateStore.getState("picked.status")).isEqualTo("picked")
+      assertThat(stateStore.getState("picked.name")).isEqualTo(hostileName)
+      assertThat(stateStore.getState("picked.uri")).isEqualTo("content://x/1")
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.filePickerAdapter = null
+      viewportState.close()
+      engine.close()
+      stateStore.close()
+    }
+  }
+
+  /**
+   * Boa `router.push` goes through the same enforcement as the proto NAVIGATE command: an untrusted
+   * script cannot push an unsafe scheme (no layout fetch, no history entry), while a trusted push
+   * fetches the layout and records history via NAVIGATE.
+   */
+  @Test
+  fun testProtoNativePluginRouterPushEnforcesSchemeAndRecordsHistoryViaNavigate() {
+    val stateStore = StateStore()
+    val engine = AotEngine(stateStore)
+    val viewportState = trustedViewportState()
+    com.google.aetherux.render.NavigationHistoryStack.clear()
+
+    val fetchedUrls = java.util.concurrent.CopyOnWriteArrayList<String>()
+    val originalFactory = urlConnectionFactory
+    urlConnectionFactory = { url ->
+      fetchedUrls.add(url.toString())
+      throw java.io.IOException("no layout server in unit tests")
+    }
+    try {
+      viewportState.isTrusted = false
+      withAwaitedScope { scope ->
+        for (hostile in listOf("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd")) {
+          dispatchNativePluginCall(
+            call =
+              com.google.aetherux.protocol.PluginCall.newBuilder()
+                .setRouterPush(
+                  com.google.aetherux.protocol.RouterPushRequest.newBuilder()
+                    .setPath(hostile)
+                    .build()
+                )
+                .build(),
+            engine = engine,
+            viewportState = viewportState,
+            scope = scope,
+            stateStore = stateStore,
+          )
+        }
+        // Privileged host routes are blocked before any fetch as well.
+        dispatchNativePluginCall(
+          call =
+            com.google.aetherux.protocol.PluginCall.newBuilder()
+              .setRouterPush(
+                com.google.aetherux.protocol.RouterPushRequest.newBuilder()
+                  .setPath("/settings/security")
+                  .build()
+              )
+              .build(),
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(fetchedUrls).isEmpty()
+      assertThat(com.google.aetherux.render.NavigationHistoryStack.getBackStack()).isEmpty()
+
+      // A trusted push to an in-page route is handled by NAVIGATE without a network round
+      // trip: it becomes the active route and is recorded in history.
+      viewportState.isTrusted = true
+      stateStore.setState("_aether_known_routes./demo/tabs/two", "true")
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call =
+            com.google.aetherux.protocol.PluginCall.newBuilder()
+              .setRouterPush(
+                com.google.aetherux.protocol.RouterPushRequest.newBuilder()
+                  .setPath("/demo/tabs/two")
+                  .setTransition(
+                    com.google.aetherux.protocol.ScreenTransition.SCREEN_TRANSITION_FADE
+                  )
+                  .build()
+              )
+              .build(),
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(stateStore.getState("sys.active_route")).isEqualTo("/demo/tabs/two")
+      assertThat(com.google.aetherux.render.NavigationHistoryStack.getBackStack())
+        .containsExactly("/demo/tabs/two")
+      assertThat(fetchedUrls).isEmpty()
+
+      // A trusted push to a route nothing has installed asks the *configured* layout server for
+      // that exact route (not the emulator loopback the SDK falls back to when no server is
+      // configured), at the route's own URL as the harness requests it.
+      viewportState.serverBaseUrl = "https://layouts.example.test/"
+      withAwaitedScope { scope ->
+        dispatchNativePluginCall(
+          call =
+            com.google.aetherux.protocol.PluginCall.newBuilder()
+              .setRouterPush(
+                com.google.aetherux.protocol.RouterPushRequest.newBuilder()
+                  .setPath("/demo/details")
+                  .build()
+              )
+              .build(),
+          engine = engine,
+          viewportState = viewportState,
+          scope = scope,
+          stateStore = stateStore,
+        )
+      }
+      assertThat(fetchedUrls).hasSize(1)
+      assertThat(fetchedUrls[0]).isEqualTo("https://layouts.example.test/demo/details")
+    } finally {
+      urlConnectionFactory = originalFactory
+      com.google.aetherux.render.NavigationHistoryStack.clear()
+    }
+    viewportState.close()
+  }
+
+  /** Move 6 security parity: untrusted `BATCH` truncates at `MAX_ACTION_BATCH_UNTRUSTED` (8). */
+  @Test
+  fun testProtoUntrustedBatchTruncatesAtMaxActionBatchUntrusted() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    val batch = com.google.aetherux.protocol.BatchParams.newBuilder()
+    for (i in 0 until 12) {
+      batch.addCommands(
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+          it.setSetStateParams(
+            com.google.aetherux.protocol.SetStateParams.newBuilder()
+              .setKey("batch_item_$i")
+              .setValue(lit("set"))
+          )
+        }
+      )
+    }
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_BATCH) {
+          it.setBatchParams(batch)
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    for (i in 0 until 8) {
+      assertThat(stateStore.getState("batch_item_$i")).isEqualTo("set")
+    }
+    for (i in 8 until 12) {
+      assertThat(stateStore.getState("batch_item_$i")).isNull()
+    }
+    viewportState.close()
+  }
+
+  /**
+   * Move 6 security parity: untrusted nested commands beyond `MAX_RECURSION_DEPTH_UNTRUSTED` (3)
+   * are rejected, while the same nesting on a trusted route still reaches the leaf.
+   */
+  @Test
+  fun testProtoUntrustedRecursionDepthLimitBlocksDeepNesting() {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    fun nested(): com.google.aetherux.protocol.Command {
+      var current =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+          it.setSetStateParams(
+            com.google.aetherux.protocol.SetStateParams.newBuilder()
+              .setKey("deep_leaf")
+              .setValue(lit("reached"))
+          )
+        }
+      // Wrap 4 levels deep (depth 0 -> 1 -> 2 -> 3 -> blocked on an untrusted route).
+      repeat(4) {
+        val inner = current
+        current =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_BATCH) { b ->
+            b.setBatchParams(
+              com.google.aetherux.protocol.BatchParams.newBuilder().addCommands(inner)
+            )
+          }
+      }
+      return current
+    }
+
+    val untrustedStore = StateStore()
+    val untrusted = trustedViewportState()
+    untrusted.isTrusted = false
+    handleProtoCommand(
+      cmd = nested(),
+      stateStore = untrustedStore,
+      scope = scope,
+      viewportState = untrusted,
+    )
+    assertThat(untrustedStore.getState("deep_leaf")).isNull()
+    untrusted.close()
+
+    val trustedStore = StateStore()
+    val trusted = trustedViewportState()
+    handleProtoCommand(
+      cmd = nested(),
+      stateStore = trustedStore,
+      scope = scope,
+      viewportState = trusted,
+    )
+    assertThat(trustedStore.getState("deep_leaf")).isEqualTo("reached")
+    trusted.close()
+  }
+
+  private fun setLit(key: String, value: String) =
+    cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+      it.setSetStateParams(
+        com.google.aetherux.protocol.SetStateParams.newBuilder().setKey(key).setValue(lit(value))
+      )
+    }
+
+  private fun batchOf(vararg cmds: com.google.aetherux.protocol.Command) =
+    cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_BATCH) {
+      it.setBatchParams(
+        com.google.aetherux.protocol.BatchParams.newBuilder().addAllCommands(cmds.toList())
+      )
+    }
+
+  /**
+   * An action's own commands run at depth 0, as on iOS and web (STATE_SEMANTICS.md §18): an
+   * untrusted route still runs a write nested two lists deep (depth 2) and refuses one at depth 3.
+   */
+  @Test
+  fun actionCommandsDispatchAtDepthZero() {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val action =
+      com.google.aetherux.protocol.Action.newBuilder()
+        .setTrigger("onClick")
+        .addCommands(batchOf(batchOf(setLit("depth2", "set"), batchOf(setLit("depth3", "set")))))
+        .build()
+    com.google.aetherux.handleProtoAction(
+      action,
+      stateStore,
+      viewportState = viewportState,
+      scope = scope,
+    )
+    assertThat(stateStore.getState("depth2")).isEqualTo("set")
+    assertThat(stateStore.getState("depth3")).isNull()
+    viewportState.close()
+  }
+
+  /** `PARALLEL` runs `on_success` after every child, so it reads their writes (§6). */
+  @Test
+  fun parallelOnSuccessRunsAfterItsChildren() {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val joined =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+        it.setSetStateParams(
+          com.google.aetherux.protocol.SetStateParams.newBuilder()
+            .setKey("children_done")
+            .setValue(lit("yes"))
+        )
+      }
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_PARALLEL) {
+          it.setParallelCommandParams(
+            com.google.aetherux.protocol.ParallelCommandParams.newBuilder()
+              .addCommands(setLit("left", "L"))
+              .addCommands(setLit("right", "R"))
+              .addOnSuccess(joined)
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+    // Synchronously, without running the scope: the children ran inline, then on_success.
+    assertThat(stateStore.getState("left")).isEqualTo("L")
+    assertThat(stateStore.getState("right")).isEqualTo("R")
+    assertThat(stateStore.getState("children_done")).isEqualTo("yes")
+    viewportState.close()
+  }
+
+  /**
+   * The `clipboard` plugin applies the CLIPBOARD command's untrusted rules: no reads, writes only
+   * after a gesture, and at most 10000 characters, an over-long write refused whole with the same
+   * message (STATE_SEMANTICS.md §6).
+   */
+  @Test
+  fun clipboardPluginRefusesUntrustedWritesOverTheCap() {
+    assertThat(
+        com.google.aetherux.render.untrustedClipboardPluginDenial(
+          isRead = false,
+          hasUserActivation = true,
+          textLength = 10_000,
+        )
+      )
+      .isNull()
+    assertThat(
+        com.google.aetherux.render.untrustedClipboardPluginDenial(
+          isRead = false,
+          hasUserActivation = true,
+          textLength = 10_001,
+        )
+      )
+      .isEqualTo("clipboard.writeText on an untrusted route is limited to 10000 characters")
+    assertThat(
+        com.google.aetherux.render.untrustedClipboardPluginDenial(
+          isRead = false,
+          hasUserActivation = false,
+          textLength = 1,
+        )
+      )
+      .isEqualTo("SecurityError: Clipboard write on an untrusted route needs a user gesture")
+    assertThat(
+        com.google.aetherux.render.untrustedClipboardPluginDenial(
+          isRead = true,
+          hasUserActivation = true,
+          textLength = 0,
+        )
+      )
+      .isEqualTo("SecurityError: Clipboard read is blocked on untrusted routes")
+  }
+
+  /** `HAPTIC` records the pattern it played, even with no vibrator (no context here). */
+  @Test
+  fun hapticRecordsLastTypeWithoutHardware() {
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_HAPTIC) {
+          it.setHapticParams(
+            com.google.aetherux.protocol.HapticParams.newBuilder()
+              .setPattern(
+                com.google.aetherux.protocol.HapticPattern.HAPTIC_PATTERN_NOTIFICATION_WARNING
+              )
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+    assertThat(stateStore.getState("sys.haptic.last_type")).isEqualTo("warning")
+    viewportState.close()
+  }
+
+  /** Move 6 security parity: untrusted `FETCH_RESOURCE` blocks endpoints off the RPC allowlist. */
+  @Test
+  fun testProtoUntrustedFetchResourceBlocksUnallowedRpc() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    viewportState.allowedRpc = listOf("https://api.example.com/*")
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_FETCH_RESOURCE) {
+          it.setFetchResourceParams(
+            com.google.aetherux.protocol.FetchResourceParams.newBuilder()
+              .setResourceId("secret_feed")
+              .setUrl("https://evil.example.com/steal")
+              .setForceRefetch(true)
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    // The fetch never starts: no loading status, no URL registration.
+    assertThat(stateStore.getState("resource.secret_feed.status")).isNull()
+    assertThat(stateStore.getState("resource.secret_feed.url")).isNull()
+    viewportState.close()
+  }
+
+  /**
+   * Move 6 security parity: untrusted `TOGGLE_STATE` isolates `storage.*` and `session.*` keys
+   * under `sandbox.*`, the same way SET_STATE does.
+   */
+  @Test
+  fun testProtoUntrustedToggleStateSandboxesStorageAndSessionKeys() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    stateStore.setState("storage.dark_mode", "false")
+
+    val toggle =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_STATE) {
+        it.setToggleStateParams(
+          com.google.aetherux.protocol.ToggleStateParams.newBuilder().setKey("storage.dark_mode")
+        )
+      }
+    handleProtoCommand(
+      cmd = toggle,
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    // The persisted key is untouched; the sandbox copy flips, and flips back on a second toggle.
+    assertThat(stateStore.getState("storage.dark_mode")).isEqualTo("false")
+    assertThat(stateStore.getState("sandbox.storage.dark_mode")).isEqualTo("true")
+    handleProtoCommand(
+      cmd = toggle,
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+    assertThat(stateStore.getState("sandbox.storage.dark_mode")).isEqualTo("false")
+    assertThat(stateStore.getState("storage.dark_mode")).isEqualTo("false")
+    viewportState.close()
+  }
+
+  /**
+   * `DELAYED` sleeps are clamped to a floor/ceiling so a layout cannot spin or park a coroutine.
+   */
+  @Test
+  fun testProtoDelayedClampsSleepToFloorAndCeiling() {
+    val c = com.google.aetherux.render.SecurityConstants
+    // Untrusted: floor at MIN_DELAY_MS_UNTRUSTED, ceiling at MAX_SLEEP_MS_UNTRUSTED.
+    assertThat(com.google.aetherux.render.clampDelayMs(0L, isTrusted = false))
+      .isEqualTo(c.MIN_DELAY_MS_UNTRUSTED)
+    assertThat(com.google.aetherux.render.clampDelayMs(-5L, isTrusted = false))
+      .isEqualTo(c.MIN_DELAY_MS_UNTRUSTED)
+    assertThat(com.google.aetherux.render.clampDelayMs(250L, isTrusted = false)).isEqualTo(250L)
+    assertThat(com.google.aetherux.render.clampDelayMs(Int.MAX_VALUE.toLong(), isTrusted = false))
+      .isEqualTo(c.MAX_SLEEP_MS_UNTRUSTED)
+    // Trusted: no floor, higher ceiling.
+    assertThat(com.google.aetherux.render.clampDelayMs(0L, isTrusted = true)).isEqualTo(0L)
+    assertThat(com.google.aetherux.render.clampDelayMs(Int.MAX_VALUE.toLong(), isTrusted = true))
+      .isEqualTo(c.MAX_SLEEP_MS_TRUSTED)
+    assertThat(c.MAX_SLEEP_MS_UNTRUSTED).isLessThan(c.MAX_SLEEP_MS_TRUSTED)
+  }
+
+  @Test
+  fun testSimpleCanvasDrawing() {
+    val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(android.graphics.Color.RED)
+
+    val paint = android.graphics.Paint()
+    paint.color = android.graphics.Color.BLUE
+    canvas.drawRect(10f, 10f, 90f, 90f, paint)
+
+    println("[Debug Pixel 50,50] color=${bitmap.getPixel(50, 50)}")
+    println("[Debug Pixel 5,5] color=${bitmap.getPixel(5, 5)}")
+
+    val localFile = File("/tmp/snapshots/test_simple_canvas.png")
+    localFile.parentFile?.mkdirs()
+    if (localFile.exists()) localFile.delete()
+    java.io.FileOutputStream(localFile).use { out ->
+      bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+    }
+    println("[Debug Simple Canvas] Saved to: ${localFile.absolutePath}")
+  }
+}

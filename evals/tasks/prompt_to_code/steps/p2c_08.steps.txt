@@ -1,0 +1,4 @@
+capture initial.png
+tap 190 48 Deep Work|Break|Pomodoro|Short Break|Long Break|Focus|Mode
+tap 190 275 Start|Pause|Play|Resume|Stop|Reset|▶|⏸
+capture step_1.png

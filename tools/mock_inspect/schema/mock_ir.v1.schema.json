@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aetherux.dev/schemas/mock_ir.v1.schema.json",
+  "title": "Aether MockIR v1",
+  "description": "Format-neutral description of an exported UI mock produced by `aether inspect`. Additive changes keep v1; breaking changes bump the major version.",
+  "type": "object",
+  "required": ["schema", "frame", "palette", "type_styles", "root", "assets", "perf", "detections"],
+  "properties": {
+    "schema": {"const": "aether.mock_ir.v1"},
+    "frame": {
+      "type": "object",
+      "required": ["name", "file", "width_px", "height_px", "width_dp", "height_dp", "scale", "scale_confidence", "scale_source", "mode", "canvas_hex", "font_family"],
+      "properties": {
+        "name": {"type": "string"},
+        "file": {"type": "string"},
+        "width_px": {"type": "integer"},
+        "height_px": {"type": "integer"},
+        "width_dp": {"type": "number"},
+        "height_dp": {"type": "number"},
+        "scale": {"type": "number", "exclusiveMinimum": 0},
+        "scale_confidence": {"enum": ["high", "medium", "low"]},
+        "scale_source": {"enum": ["explicit", "filename_suffix", "png_phys", "device_width", "default"]},
+        "mode": {"enum": ["light", "dark"]},
+        "canvas_hex": {"$ref": "#/$defs/hex"},
+        "canvas_token": {"type": "string"},
+        "transparent_canvas": {"type": "boolean"},
+        "font_family": {"type": "string"}
+      }
+    },
+    "palette": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "hex", "role", "uses"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^C[0-9]+$"},
+          "hex": {"$ref": "#/$defs/hex"},
+          "role": {"type": "string"},
+          "uses": {"type": "integer"},
+          "token": {"type": "string"},
+          "token_match": {"enum": ["exact", "near", "off-token"]}
+        }
+      }
+    },
+    "type_styles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "font_size_dp", "font_weight", "uses"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^TS[0-9]+$"},
+          "font_size_dp": {"type": "number"},
+          "font_weight": {"enum": [400, 500, 700]},
+          "line_height_dp": {"type": "number"},
+          "uses": {"type": "integer"},
+          "token": {"type": "string"}
+        }
+      }
+    },
+    "root": {"$ref": "#/$defs/node"},
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "native_px", "role", "located", "placements"],
+        "properties": {
+          "name": {"type": "string"},
+          "native_px": {"$ref": "#/$defs/size2"},
+          "role": {"type": "string"},
+          "located": {"type": "boolean"},
+          "located_in_state": {"type": "string"},
+          "placements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["bounds_dp"],
+              "properties": {
+                "bounds_dp": {"$ref": "#/$defs/rect"},
+                "radius_dp": {"type": "number"},
+                "tint_hex": {"$ref": "#/$defs/hex"},
+                "node_id": {"type": "string"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "states": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "file", "viewport_dp"],
+        "properties": {
+          "name": {"type": "string"},
+          "file": {"type": "string"},
+          "viewport_dp": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+          "changed_bbox_dp": {"$ref": "#/$defs/rect"},
+          "dominant_colors_hex": {"type": "array", "items": {"$ref": "#/$defs/hex"}},
+          "changes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "change", "bounds_dp"],
+              "properties": {
+                "id": {"type": "string"},
+                "kind": {"type": "string"},
+                "change": {"enum": ["fill", "color", "asset", "appeared", "disappeared", "moved", "resized"]},
+                "from": {"type": "string"},
+                "to": {"type": "string"},
+                "bounds_dp": {"$ref": "#/$defs/rect"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "responsive": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "file", "width_dp", "height_dp", "root_axis"],
+        "properties": {
+          "name": {"type": "string"},
+          "file": {"type": "string"},
+          "width_dp": {"type": "number"},
+          "height_dp": {"type": "number"},
+          "root_axis": {"type": "string"},
+          "notes": {"type": "array", "items": {"type": "string"}},
+          "elements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "width", "widths_dp"],
+              "properties": {
+                "id": {"type": "string"},
+                "width": {"enum": ["fill", "fixed", "changed"]},
+                "widths_dp": {"type": "array", "items": {"type": "number"}}
+              }
+            }
+          }
+        }
+      }
+    },
+    "ambiguities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "ids", "note"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^A[0-9]+$"},
+          "ids": {"type": "array", "items": {"type": "string"}},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "warnings": {"type": "array", "items": {"type": "string"}},
+    "perf": {
+      "type": "object",
+      "required": ["ms"],
+      "properties": {"ms": {"type": "integer"}, "degraded": {"type": "array", "items": {"type": "string"}}}
+    },
+    "detections": {"type": "object", "description": "Raw flat pixel detections for debugging; not a stable contract."}
+  },
+  "$defs": {
+    "hex": {"type": "string", "pattern": "^#[0-9A-F]{6}$"},
+    "rect": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "[x, y, width, height] in dp"},
+    "size2": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+    "node": {
+      "type": "object",
+      "required": ["id", "kind", "bounds_dp"],
+      "properties": {
+        "id": {"type": "string", "description": "Stable reading-order id: F frame, S surface, G group, T text, I icon, M image, D divider, R repeat."},
+        "kind": {"enum": ["frame", "surface", "stack", "text", "icon", "image", "divider", "repeat"]},
+        "bounds_dp": {"$ref": "#/$defs/rect"},
+        "fill": {
+          "type": "object",
+          "required": ["kind", "hex"],
+          "properties": {
+            "kind": {"enum": ["solid", "linear-gradient", "image"]},
+            "hex": {"$ref": "#/$defs/hex"},
+            "token": {"type": "string"},
+            "gradient": {
+              "type": "object",
+              "properties": {
+                "angle_deg": {"type": "number"},
+                "stops": {"type": "array", "items": {"type": "object", "properties": {"offset": {"type": "number"}, "hex": {"$ref": "#/$defs/hex"}}}}
+              }
+            }
+          }
+        },
+        "radius_dp": {"type": "number"},
+        "radii_dp": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "[top-left, top-right, bottom-right, bottom-left]"},
+        "radius_token": {"type": "string"},
+        "border": {"type": "object", "properties": {"width_dp": {"type": "number"}, "hex": {"$ref": "#/$defs/hex"}}},
+        "shadow": {"type": "object", "properties": {"x_dp": {"type": "number"}, "y_dp": {"type": "number"}, "blur_dp": {"type": "number"}, "color": {"type": "string"}}},
+        "layout": {
+          "type": "object",
+          "required": ["axis", "padding_dp", "align", "justify", "confidence"],
+          "properties": {
+            "axis": {"enum": ["vertical", "horizontal", "overlay", "none"]},
+            "padding_dp": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4, "description": "[top, right, bottom, left]"},
+            "gap_dp": {"type": "number"},
+            "gap_token": {"type": "string"},
+            "gaps_dp": {"type": "array", "items": {"type": "number"}},
+            "align": {"enum": ["start", "center", "end", "stretch", "mixed"], "description": "Cross-axis alignment (axis `none`: horizontal alignment of the single child)."},
+            "justify": {"enum": ["start", "center", "end", "space-between"], "description": "Main-axis distribution (axis `none`: vertical alignment of the single child)."},
+            "spacer_before": {"type": "array", "items": {"type": "integer"}},
+            "confidence": {"type": "number"}
+          }
+        },
+        "sizing": {"type": "object", "properties": {"width": {"enum": ["fill", "fixed"]}, "height": {"enum": ["fill", "fixed"]}}},
+        "text": {
+          "type": "object",
+          "required": ["style", "font_size_dp", "font_weight", "color_hex", "align"],
+          "properties": {
+            "style": {"type": "string"},
+            "font_size_dp": {"type": "number"},
+            "font_weight": {"enum": [400, 500, 700]},
+            "color_hex": {"$ref": "#/$defs/hex"},
+            "color_token": {"type": "string"},
+            "line_height_dp": {"type": "number"},
+            "align": {"enum": ["start", "center", "end"]},
+            "block": {"type": "integer"},
+            "glyphs": {"type": "integer"},
+            "confidence": {"type": "number"}
+          }
+        },
+        "icon": {"type": "object", "properties": {"asset": {"type": "string"}, "tint_hex": {"$ref": "#/$defs/hex"}, "tint_token": {"type": "string"}}},
+        "image": {"type": "object", "properties": {"asset": {"type": "string"}, "fit": {"type": "string"}}},
+        "repeat": {
+          "type": "object",
+          "required": ["count", "pitch_dp", "axis", "item_bounds_dp"],
+          "properties": {
+            "count": {"type": "integer"},
+            "pitch_dp": {"type": "number"},
+            "axis": {"enum": ["vertical", "horizontal"]},
+            "item_bounds_dp": {"type": "array", "items": {"$ref": "#/$defs/rect"}}
+          }
+        },
+        "virtual": {"type": "boolean", "description": "Inferred grouping with no visible surface."},
+        "children": {"type": "array", "items": {"$ref": "#/$defs/node"}}
+      }
+    }
+  }
+}

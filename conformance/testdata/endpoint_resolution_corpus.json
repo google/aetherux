@@ -1,0 +1,153 @@
+{
+  "description": "Server action endpoint resolution (`endpoints` in aether_app_config.json). Run by common/src/endpoints.rs (JSX compiler) and compilers/kt EndpointsResolverTest (Kotlin compiler); both must agree. A case either lists `resolve` checks for a valid `config`, or names the `expect_error` kind the config must be rejected with. An optional `app_auth` is the top-level `auth` mode, which URLs inherit when neither their rule nor `default` names `auth`.",
+  "cases": [
+    {
+      "name": "missing endpoints is http everywhere",
+      "config": null,
+      "resolve": [
+        {"url": "/api/checkout", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "exact, longest prefix, default",
+      "config": {
+        "default": {"mobile": "http", "web": "http", "timeout_ms": 4000},
+        "routes": {
+          "/api/*": {"mobile": "grpc"},
+          "/api/orders/*": {"mobile": "grpc", "web": "grpc", "grpc_service": "orders.v1.OrderService", "grpc_method": "MutateOrder", "origin": "https://orders-api.example.com", "timeout_ms": 5000},
+          "/api/orders/legacy": {"mobile": "http"}
+        }
+      },
+      "resolve": [
+        {"url": "/api/cart/add", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 4000}},
+        {"url": "/api", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 4000}},
+        {"url": "/apix", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 4000}},
+        {"url": "/api/orders/42?expand=1", "expect": {"mobile": "grpc", "web": "grpc", "grpc_path": "/orders.v1.OrderService/MutateOrder", "endpoint_origin": "https://orders-api.example.com", "timeout_ms": 5000}},
+        {"url": "/api/orders/legacy#top", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 4000}},
+        {"url": "/settings/save", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 4000}}
+      ]
+    },
+    {
+      "name": "url that is already a grpc path",
+      "config": {"routes": {"/payments.v1.PaymentService/*": {"mobile": "grpc"}}},
+      "resolve": [
+        {"url": "/payments.v1.PaymentService/Charge", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/payments.v1.PaymentService/Charge", "endpoint_origin": "", "timeout_ms": 0}},
+        {"url": "/payments.v1.PaymentService/Charge/extra", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "route inherits transport from default",
+      "config": {
+        "default": {"mobile": "grpc"},
+        "routes": {"/api/upload": {"mobile": "http"}, "/api/slow": {"timeout_ms": 30000}}
+      },
+      "resolve": [
+        {"url": "/api/slow", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 30000}},
+        {"url": "/api/upload", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "reserved _aether paths are never matched",
+      "config": {"default": {"mobile": "grpc"}, "routes": {"*": {"web": "grpc"}}},
+      "resolve": [
+        {"url": "/_aether/api/v1/state", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0}},
+        {"url": "/_aether", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0}},
+        {"url": "/_aetherish", "expect": {"mobile": "grpc", "web": "grpc", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "absolute urls match on path and carry their origin",
+      "config": {
+        "routes": {
+          "/v1/checkout": {"mobile": "grpc"},
+          "/v1/pinned/*": {"mobile": "grpc", "origin": "https://grpc.example.com:8443"}
+        }
+      },
+      "resolve": [
+        {"url": "https://api.example.com/v1/checkout", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "https://api.example.com", "timeout_ms": 0}},
+        {"url": "https://api.example.com/v1/pinned/a", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "https://grpc.example.com:8443", "timeout_ms": 0}},
+        {"url": "http://localhost:8080/other?q=1", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "http://localhost:8080", "timeout_ms": 0}},
+        {"url": "https://api.example.com", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "https://api.example.com", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "transport aliases",
+      "config": {
+        "routes": {
+          "/a": {"mobile": "grpc", "web": "grpc-web"},
+          "/b": {"mobile": "json", "web": "http-json"}
+        }
+      },
+      "resolve": [
+        {"url": "/a", "expect": {"mobile": "grpc", "web": "grpc", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "", "timeout_ms": 0}},
+        {"url": "/b", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "localhost origin is allowed for development",
+      "config": {"routes": {"/dev/*": {"mobile": "grpc", "origin": "http://localhost:50051"}}},
+      "resolve": [
+        {"url": "/dev/x", "expect": {"mobile": "grpc", "web": "http", "grpc_path": "/aetherux.protocol.AetherActionService/SubmitAction", "endpoint_origin": "http://localhost:50051", "timeout_ms": 0}}
+      ]
+    },
+    {
+      "name": "auth modes inherit from default and override per route",
+      "config": {
+        "default": {"auth": "cookie"},
+        "routes": {
+          "/api/public/*": {"auth": "none"},
+          "/api/token/*": {"auth": "bearer"},
+          "/api/session": {"auth": "session"}
+        }
+      },
+      "resolve": [
+        {"url": "/api/account", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "cookie"}},
+        {"url": "/api/public/ping", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "none"}},
+        {"url": "/api/token/refresh", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "bearer"}},
+        {"url": "/api/session", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "session"}}
+      ]
+    },
+    {
+      "name": "app_auth (the top-level auth mode) fills in where no rule names auth",
+      "app_auth": "bearer",
+      "config": {
+        "routes": {
+          "/api/public/*": {"auth": "none"},
+          "/api/session": {"auth": "session"}
+        }
+      },
+      "resolve": [
+        {"url": "/api/account", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "bearer"}},
+        {"url": "/api/public/ping", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "none"}},
+        {"url": "/api/session", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "session"}},
+        {"url": "/_aether/api/v1/state", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "bearer"}}
+      ]
+    },
+    {
+      "name": "default auth beats app_auth",
+      "app_auth": "bearer",
+      "config": {"default": {"auth": "none"}},
+      "resolve": [
+        {"url": "/api/account", "expect": {"mobile": "http", "web": "http", "grpc_path": "", "endpoint_origin": "", "timeout_ms": 0, "auth": "none"}}
+      ]
+    },
+    {"name": "endpoints not an object", "config": [], "expect_error": "invalid_shape"},
+    {"name": "routes not an object", "config": {"routes": ["/a"]}, "expect_error": "invalid_shape"},
+    {"name": "unknown top-level key", "config": {"rules": {}}, "expect_error": "unknown_field"},
+    {"name": "unknown rule key", "config": {"routes": {"/a": {"mobile": "grpc", "grpcService": "x.Y"}}}, "expect_error": "unknown_field"},
+    {"name": "origin not allowed on default", "config": {"default": {"origin": "https://a.example.com"}}, "expect_error": "unknown_field"},
+    {"name": "unknown transport", "config": {"routes": {"/a": {"mobile": "rest"}}}, "expect_error": "unknown_transport"},
+    {"name": "transport must be a string", "config": {"default": {"web": true}}, "expect_error": "invalid_shape"},
+    {"name": "grpc_service without grpc_method", "config": {"routes": {"/a": {"mobile": "grpc", "grpc_service": "x.v1.S"}}}, "expect_error": "partial_grpc_method"},
+    {"name": "grpc_method without grpc_service", "config": {"routes": {"/a": {"mobile": "grpc", "grpc_method": "M"}}}, "expect_error": "partial_grpc_method"},
+    {"name": "grpc fields on an http rule", "config": {"routes": {"/a": {"mobile": "http", "grpc_service": "x.v1.S", "grpc_method": "M"}}}, "expect_error": "grpc_fields_without_grpc"},
+    {"name": "reserved route key", "config": {"routes": {"/_aether/api/*": {"mobile": "grpc"}}}, "expect_error": "reserved_route"},
+    {"name": "plain http origin", "config": {"routes": {"/a": {"mobile": "grpc", "origin": "http://api.example.com"}}}, "expect_error": "invalid_origin"},
+    {"name": "origin with a path", "config": {"routes": {"/a": {"mobile": "grpc", "origin": "https://api.example.com/v1"}}}, "expect_error": "invalid_origin"},
+    {"name": "negative timeout", "config": {"default": {"timeout_ms": -1}}, "expect_error": "invalid_timeout"},
+    {"name": "fractional timeout", "config": {"routes": {"/a": {"timeout_ms": 1.5}}}, "expect_error": "invalid_timeout"},
+    {"name": "unknown auth mode on default", "config": {"default": {"auth": "oauth"}}, "expect_error": "unknown_auth"},
+    {"name": "unknown auth mode on route", "config": {"routes": {"/a": {"auth": "basic"}}}, "expect_error": "unknown_auth"},
+    {"name": "auth must be a string", "config": {"routes": {"/a": {"auth": true}}}, "expect_error": "invalid_shape"}
+  ]
+}

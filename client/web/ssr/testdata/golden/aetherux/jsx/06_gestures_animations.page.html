@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-rp9keg2RCOwbtZYgYUonvnf+DqNum6NFRIJQQ8I9/LY=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 6: Gestures and micro-animations</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 6: Gestures and micro-animations">
+  <meta name="description" content="Direct manipulation gestures, drag-drop physics, and declarative micro-animations in Aether.">
+  <meta property="og:description" content="Direct manipulation gestures, drag-drop physics, and declarative micro-animations in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/06_gestures_animations">
+  <meta property="og:url" content="https://aether.example/jsx/06_gestures_animations">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_3PS1dN { padding: 24px; }
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_4ndaK4 { padding: 14px; }
+  .ae_57k9WH { color: var(--color-on-primary); }
+  .ae_8Xw1P8 { overflow: hidden; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_AVHvVR { height: 60px; }
+  .ae_BEqX9q { cursor: grab; }
+  .ae_EhVEwj { display: flex; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_SkRYhc { height: 52px; }
+  .ae_UPvZ8Q { border: 3px solid currentColor; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_u5PWWx { padding: 4px; }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_zQ6K2J { width: 52px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_FNE5Ju { text-align: center; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_OVijWH { background-color: var(--color-surface-subtle); }
+  .ae_aiD2kC { font-size: var(--text-base); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_jEifZe { border-radius: 30px; }
+  .ae_kdRxuS { line-height: 100%; }
+  .ae_pYMqOx { font-size: var(--text-xl); }
+  .ae_q2Fmxe { background-color: var(--color-primary); }
+  .ae_s8YKqn { border-radius: 26px; }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_Vi8PT1 { align-self: center; }
+  .ae_YhSsaI { justify-items: center; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/gestures.gestures0000.js">
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/06_gestures_animations" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_CIKDy0rU8a"><button id="n_7rpu9m" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_bWjHVX" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/05_scroll_repeating_feeds">◀ Previous</button><button id="n_bC5kWv" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/07_vector_canvas">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 6: Gestures and micro-animations</h1><p class="tutorial-body-medium">Learn how to handle double taps, long presses, drag offsets, and drag-and-drop card reordering.</p></div></div><h2 class="tutorial-title-medium">Advanced interactions</h2><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae_9pumZh ae-stack ae-col"><h3>Tap gestures</h3><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Double-tap or long-press the card below.</p><span id="telemetry_label" class="ae_9efQOl ae_8T5f17 ae_Z0VW5L">Last Gesture: <!--ae-s:telemetry_label:lastGesture-->None<!--/ae-s:telemetry_label--></span><!--ae-attr:gesture_card:isPressed:style.backgroundColor:e_QqCaNl--><!--ae-attr:gesture_card:isPressed:style.borderColor:e_49k1rD--><div id="gesture_card" class="ae-self-center ae_3PS1dN ae_9pumZh ae_Vi8PT1 ae_YhSsaI ae_tsln3W ae_UPvZ8Q clickable ae-box" style="border-color: var(--color-primary); background-color: var(--color-surface-subtle)" ae-double-tap="a_FpZKSH" ae-press="a_jXU37V"><!--ae-attr:card_text:isPressed:style.color:e_oZAixg--><span id="card_text" class="ae_aiD2kC ae_8T5f17" style="color: var(--color-text)" ae-expr="e_falOJV"><!--ae-s:card_text:isPressed-->Double-tap or long-press<!--/ae-s:card_text--></span></div></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3>Horizontal swipe coordinates</h3><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Drag the card left and right to see reactive translation coordinates in real time.</p><div class="ae_O7yGva ae_AVHvVR ae_u5PWWx ae_OVijWH ae_jEifZe ae_8Xw1P8 ae-block"><!--ae-attr:n_nL2Os3:dragX:style.transform:e_k4StuL--><div id="n_nL2Os3" class="ae_zQ6K2J ae_SkRYhc ae_9pumZh ae_YhSsaI ae_q2Fmxe ae_s8YKqn ae-box" style="transform: translate(0px, 0px)" ae-drag-x="dragX"><span class="ae_pYMqOx ae_8T5f17 ae_kdRxuS ae_57k9WH ae_FNE5Ju">↔</span></div></div><span id="drag_offset_label" class="ae_ecBTzI ae_8T5f17 ae_Z0VW5L ae_FNE5Ju" ae-expr="e_cPU5fM"><!--ae-s:drag_offset_label:dragX-->Drag Offset: 0px<!--/ae-s:drag_offset_label--></span></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3>Drag and drop card reordering</h3><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Drag and drop the cards to reorder them in the list.</p><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><template id="ae-tpl:cards:n_f5sJSj" ae-as="card" ae-index-as="idx"><!--ae-attr:n_SV9ZWM:draggedIdx:style.backgroundColor:e_crQOpn--><!--ae-attr:n_SV9ZWM:idx:style.backgroundColor:e_crQOpn--><!--ae-attr:n_SV9ZWM:draggedIdx:style.border:e_rop7Sc--><!--ae-attr:n_SV9ZWM:idx:style.border:e_rop7Sc--><div class="ae_oydZKx ae_4ndaK4 ae_pJliTN ae_9pumZh ae_BEqX9q ae_sdJvwj ae_EhVEwj ae-box" style="border: 1px solid var(--color-border); background-color: var(--color-surface)" ae-drag-start="a_m6ydgT" ae-drag-end="a_0wuuDN" ae-drop="a_6jpdDq" draggable="true"><span class="ae_9efQOl ae_8T5f17 ae_NhauMQ"><!--ae-s:n_RDGce8:card--> <!--/ae-s:n_RDGce8--></span><span class="ae_ecBTzI ae_rLZak2">⋮⋮</span></div></template><!--ae-r:cards:n_f5sJSj--><div class="ae_oydZKx ae_4ndaK4 ae_pJliTN ae_9pumZh ae_BEqX9q ae_sdJvwj ae_EhVEwj ae-box" style="border: 1px solid var(--color-border); background-color: var(--color-surface)" ae-drag-start="a_m6ydgT" ae-drag-end="a_0wuuDN" ae-drop="a_6jpdDq" draggable="true"><span class="ae_9efQOl ae_8T5f17 ae_NhauMQ">1. Prioritize Tasks</span><span class="ae_ecBTzI ae_rLZak2">⋮⋮</span></div><div class="ae_oydZKx ae_4ndaK4 ae_pJliTN ae_9pumZh ae_BEqX9q ae_sdJvwj ae_EhVEwj ae-box" style="border: 1px solid var(--color-border); background-color: var(--color-surface)" ae-drag-start="a_m6ydgT" ae-drag-end="a_0wuuDN" ae-drop="a_6jpdDq" draggable="true"><span class="ae_9efQOl ae_8T5f17 ae_NhauMQ">2. Execute Implementation</span><span class="ae_ecBTzI ae_rLZak2">⋮⋮</span></div><div class="ae_oydZKx ae_4ndaK4 ae_pJliTN ae_9pumZh ae_BEqX9q ae_sdJvwj ae_EhVEwj ae-box" style="border: 1px solid var(--color-border); background-color: var(--color-surface)" ae-drag-start="a_m6ydgT" ae-drag-end="a_0wuuDN" ae-drop="a_6jpdDq" draggable="true"><span class="ae_9efQOl ae_8T5f17 ae_NhauMQ">3. Verify Across Platforms</span><span class="ae_ecBTzI ae_rLZak2">⋮⋮</span></div><!--/ae-r:cards:n_f5sJSj--></div></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"cards":["1. Prioritize Tasks","2. Execute Implementation","3. Verify Across Platforms"],"dragX":0,"draggedIdx":-1,"isPressed":false,"lastGesture":"None"}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_ifhli3s4Mjq","route":"/jsx/06_gestures_animations"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/06_gestures_animations.bc120c11.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"__eq:e_crQOpn":[["idx","draggedIdx"]],
+"__eq:e_rop7Sc":[["idx","draggedIdx"]],
+"a_0wuuDN":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["draggedIdx"] = -1; }},
+"a_6jpdDq":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["cards"] = (((((s?.draggedIdx ?? p?.draggedIdx ?? null)) >= (0)) && (((s?.draggedIdx ?? p?.draggedIdx ?? null)) !== ((s?.idx ?? p?.idx ?? null)))) ? (([])?.concat((([])?.concat(((s?.cards ?? p?.cards ?? null))?.slice(0, (s?.draggedIdx ?? p?.draggedIdx ?? 0)), ((s?.cards ?? p?.cards ?? null))?.slice(((((s?.draggedIdx ?? p?.draggedIdx ?? 0)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? 0))) + ((s?.draggedIdx ?? p?.draggedIdx ?? 0)), 0)) : ((s?.draggedIdx ?? p?.draggedIdx ?? 0))) + (Math.max(1, 0)))))?.slice(0, (s?.idx ?? p?.idx ?? 0)), [(((((s?.draggedIdx ?? p?.draggedIdx ?? null)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? 0))) + ((s?.draggedIdx ?? p?.draggedIdx ?? 0)), 0)) : ((s?.draggedIdx ?? p?.draggedIdx ?? null))) < (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? null)))) ? (((__ae_o, __ae_k) => __ae_k === "__proto__" || __ae_k === "constructor" || __ae_k === "prototype" ? undefined : __ae_o?.[__ae_k])((s?.cards ?? p?.cards ?? null), (((s?.draggedIdx ?? p?.draggedIdx ?? null)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? 0))) + ((s?.draggedIdx ?? p?.draggedIdx ?? 0)), 0)) : ((s?.draggedIdx ?? p?.draggedIdx ?? null)))) : (null)], (([])?.concat(((s?.cards ?? p?.cards ?? null))?.slice(0, (s?.draggedIdx ?? p?.draggedIdx ?? 0)), ((s?.cards ?? p?.cards ?? null))?.slice(((((s?.draggedIdx ?? p?.draggedIdx ?? 0)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? 0))) + ((s?.draggedIdx ?? p?.draggedIdx ?? 0)), 0)) : ((s?.draggedIdx ?? p?.draggedIdx ?? 0))) + (Math.max(1, 0)))))?.slice(((((s?.idx ?? p?.idx ?? 0)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(([])?.concat(((s?.cards ?? p?.cards ?? 0))?.slice(0, (s?.draggedIdx ?? p?.draggedIdx ?? 0)), ((s?.cards ?? p?.cards ?? 0))?.slice(((((s?.draggedIdx ?? p?.draggedIdx ?? 0)) < (0)) ? (Math.max((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.cards ?? p?.cards ?? 0))) + ((s?.draggedIdx ?? p?.draggedIdx ?? 0)), 0)) : ((s?.draggedIdx ?? p?.draggedIdx ?? 0))) + (Math.max(1, 0)))))) + ((s?.idx ?? p?.idx ?? 0)), 0)) : ((s?.idx ?? p?.idx ?? 0))) + (Math.max(0, 0))))) : ((s?.cards ?? p?.cards ?? null))); }; if(window.Aether?.state) { Aether.state["draggedIdx"] = -1; }},
+"a_FpZKSH":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["isPressed"] = true; }; if(window.Aether?.state) { Aether.state["lastGesture"] = "Double-tapped"; }},
+"a_jXU37V":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["isPressed"] = false; }; if(window.Aether?.state) { Aether.state["lastGesture"] = "Long-pressed"; }},
+"a_m6ydgT":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["draggedIdx"] = ((s?.idx ?? p?.idx ?? null)); }},
+"e_49k1rD":(s,p)=>(((s?.isPressed ?? p?.isPressed ?? null)) ? ("#fff") : ("var(--color-primary)")),
+"e_QqCaNl":(s,p)=>(((s?.isPressed ?? p?.isPressed ?? null)) ? ("var(--color-primary)") : ("var(--color-surface-subtle)")),
+"e_cPU5fM":(s,p)=>(("Drag Offset: ") + ((((s?.dragX ?? p?.dragX ?? null)) !== (null)) ? ((Math.round(Number((s?.dragX ?? p?.dragX ?? 0)))) + ("px")) : ("0px"))),
+"e_crQOpn":(s,p)=>((((s?.draggedIdx ?? p?.draggedIdx ?? null)) === ((s?.idx ?? p?.idx ?? null))) ? ("var(--color-surface-subtle)") : ("var(--color-surface)")),
+"e_d7Yeuo":(s,p)=>(("dnd_card_") + ((s?.idx ?? p?.idx ?? null))),
+"e_falOJV":(s,p)=>(((s?.isPressed ?? p?.isPressed ?? null)) ? ("Long press to reset") : ("Double-tap or long-press")),
+"e_k4StuL":(s,p)=>((("translate(") + (((s?.dragX ?? p?.dragX ?? null)) || (0))) + ("px, 0px)")),
+"e_oZAixg":(s,p)=>(((s?.isPressed ?? p?.isPressed ?? null)) ? ("#fff") : ("var(--color-text)")),
+"e_rop7Sc":(s,p)=>((((s?.draggedIdx ?? p?.draggedIdx ?? null)) === ((s?.idx ?? p?.idx ?? null))) ? ("2px dashed var(--color-primary)") : ("1px solid var(--color-border)"))
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

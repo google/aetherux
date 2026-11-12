@@ -1,0 +1,549 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/12_streaming_ssr"
+title: "Lesson 12: Server-side streaming and Suspense"
+root {
+  id: "n_f6qLIv"
+  children {
+    id: "n_BgJvE2"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_Xr2fzz"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_jBkZv6"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_FLDJqD"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_1VWtma"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_o6fdhH"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_KgxXde"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/11_inpage_navigation"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_6qQH8L"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_6ub85X"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/13_component_gallery"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_5fpBGRalIFG"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_KjSoaq"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_o9zEeT"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_1ZgUjm"
+          children {
+            id: "n_x9o5O5"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_aZ5lSy"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 12: Server-side streaming and Suspense"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_OOMBX1"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Learn how out-of-order HTML stream chunks and Suspense boundaries deliver fast initial time-to-first-byte (TTFB) shells with minimal layout shifts."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_sEtS1u"
+          children {
+            id: "n_XOB3wd"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_BEijAG"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H2
+              text_value: "Initial server shell"
+              a11y_heading_level: 2
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xl"
+                  }
+                  font_weight: 700
+                  color {
+                    token_key: "color-text"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_AmOvS2"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "The server delivers everything above the <Suspense /> boundary synchronously in the first HTTP response chunk, minimizing layout shifts and optimizing network efficiency."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_Wx7fNz"
+          type: NODE_TYPE_SUSPENSE
+          children {
+            id: "n_S2d20Y"
+            children {
+              id: "n_ecvLWv"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_9HBy9U"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "Streamed subtree with Suspense"
+                a11y_heading_level: 3
+                layout_style {
+                  margin {
+                    top {
+                      dp: 0.0
+                    }
+                    bottom {
+                      dp: 0.0
+                    }
+                    left {
+                      dp: 0.0
+                    }
+                    right {
+                      dp: 0.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-lg"
+                    }
+                    font_weight: 600
+                    color {
+                      token_key: "color-primary"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_vRUi5r"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "The server streams this section after initial paint using <template> and <script> DOM replacement without requiring client-side stream reader libraries."
+                layout_style {
+                  margin {
+                    top {
+                      dp: 0.0
+                    }
+                    bottom {
+                      dp: 0.0
+                    }
+                    left {
+                      dp: 0.0
+                    }
+                    right {
+                      dp: 0.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            layout_style {
+              padding {
+                top {
+                  dp: 16.0
+                }
+                bottom {
+                  dp: 16.0
+                }
+                left {
+                  dp: 16.0
+                }
+                right {
+                  dp: 16.0
+                }
+              }
+              background_color {
+                token_key: "color-surface-subtle"
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_DASHED
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 12.0
+                }
+                top_right {
+                  dp: 12.0
+                }
+                bottom_left {
+                  dp: 12.0
+                }
+                bottom_right {
+                  dp: 12.0
+                }
+              }
+            }
+          }
+          children {
+            id: "n_NxiOen"
+            type: NODE_TYPE_FALLBACK
+            children {
+              id: "n_rn04iQ"
+              semantic_tag: SEMANTIC_TAG_DIV
+              animation {
+                name: "ae-pulse"
+                duration_ms: 2000
+                curve: "cubic-bezier(0.4, 0, 0.6, 1)"
+                repeat_mode: ANIMATION_REPEAT_MODE_INFINITE
+                repeat_count: -1
+                tracks {
+                  property: ANIMATED_PROPERTY_OPACITY
+                  property_name: "opacity"
+                  stops {
+                    float_value: 1.0
+                  }
+                  stops {
+                    offset: 0.5
+                    float_value: 0.5
+                  }
+                  stops {
+                    offset: 1.0
+                    float_value: 1.0
+                  }
+                }
+              }
+              layout_style {
+                height {
+                  dp: 100.0
+                }
+                radius {
+                  top_left {
+                    dp: 12.0
+                  }
+                  top_right {
+                    dp: 12.0
+                  }
+                  bottom_left {
+                    dp: 12.0
+                  }
+                  bottom_right {
+                    dp: 12.0
+                  }
+                }
+              }
+              class_selectors: "tutorial-shimmer-card"
+              class_selectors: "animate-pulse"
+              class_selectors: "_c_2jed78"
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+app_version: "1.0.0"
+description: "Out-of-order HTML chunk streaming, Suspense boundaries, and zero-JS progressive hydration in Aether."

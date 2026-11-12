@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.google/aetherux",
+  "title": "AetherUX AI-First Native UI Compiler & Toolchain",
+  "description": "Compile, inspect, render, and audit AI-first native UI for Android, iOS, Web, Windows, and Flutter.",
+  "repository": {
+    "url": "https://github.com/google/aetherux",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "docker.io/google/aetherux:1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

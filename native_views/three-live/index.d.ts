@@ -1,0 +1,332 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import * as React from 'react';
+
+export interface ThreeLiveProps {
+  id?: string;
+  src?: string;
+  sceneSrc?: string;
+  iosSrc?: string;
+  scriptSrc?: string;
+  code?: string;
+  sandbox?: 'worker' | 'iframe' | 'none' | string;
+  poster?: string;
+  scale?: string;
+  cameraControls?: boolean | string;
+  cameraOrbit?: string;
+  camera?: string;
+  cameraTarget?: string;
+  minCameraOrbit?: string;
+  maxCameraOrbit?: string;
+  fieldOfView?: string;
+  selectedMesh?: string;
+  ar?: boolean | string;
+  arModes?: string;
+  arScale?: 'auto' | 'fixed' | string;
+  arPlacement?: 'floor' | 'wall' | string;
+  exposure?: number | string;
+  environmentIntensity?: number | string;
+  environmentImage?: string;
+  skyboxImage?: string;
+  shadowIntensity?: number | string;
+  shadowSoftness?: number | string;
+  toneMapping?: 'neutral' | 'aces' | 'agx' | 'reinhard' | 'none' | string;
+  /** Dual-Kawase HDR emissive bloom strength (`0` disables; `> 0` or `true` enables viewport bloom). */
+  bloom?: number | boolean | string;
+  /** Soft-knee luminance threshold for HDR bloom extraction (default `0.62`). */
+  bloomThreshold?: number | string;
+  /** Upsample filter spread radius for Dual-Kawase bloom (default `0.75`). */
+  bloomRadius?: number | string;
+  /** Silhouette outline pass configuration (e.g. `true`, `'#38bdf8'`, `'#38bdf8 3.5 pulse'`, or `'none'`). */
+  outline?: boolean | string;
+  /** Automatically draw a silhouette outline around `selectedMesh` when set. */
+  outlineSelected?: boolean | string;
+  /** Default `#rrggbb` silhouette outline color when `outline` or `outlineSelected` is active. */
+  outlineColor?: string;
+  autoplay?: boolean | string;
+  animationName?: string;
+  /** Active `KHR_materials_variants` material variant name (`""` or `"default"` restores the base look). */
+  variantName?: string;
+  autoRotate?: boolean | string;
+  plugins?: string;
+  /** Spatial session mode (web only); anything but "none" uses <xr-live>. */
+  xrMode?: 'none' | 'ar' | 'vr' | 'inline' | 'auto';
+  xrDepth?: 'none' | 'occlusion' | 'occlusion-physics' | 'mesh';
+  /** Hand tracking / gesture mode (`onGesture`). Native views poll the registered HandJointSource when != "none". */
+  xrHands?: 'none' | 'gestures' | 'joints' | 'pinch';
+  /** Desktop 3D room preview (web only; unrelated to the `xr-live-sim` props). */
+  xrSimulator?: 'none' | 'living-room' | 'office' | 'tabletop';
+  xrProfile?: 'auto' | 'quest3' | 'android-xr' | 'visionos';
+  soundFeedback?: boolean | string;
+  /** Loads the XRSpatial plugins on web; native views always apply XR traits. */
+  xrSpatial?: boolean | string;
+  /** Alias of `xrSpatial` for backward compatibility. */
+  xrBlocks?: boolean | string;
+  /** Plane detection; include "reticle" for a gaze reticle. */
+  worldUnderstanding?: string;
+  /** Drag (pinch on web) in empty space to paint 3D tubes; optional #rrggbb color. */
+  spatialPaint?: string;
+  allowRemoteSplats?: boolean | string;
+  /** wss:// Gemini Live endpoint (proxy or ephemeral-token URL; never an API key). */
+  geminiLiveUrl?: string;
+  /** JSON Live API `setup` message sent first. */
+  geminiLiveSetup?: string;
+  /** Stream what the user sees to Gemini Live (default true; set false for audio/text only). */
+  geminiStreamFrames?: boolean | string;
+  /** Frame cadence in ms (clamped 250-10000; default 1000). */
+  geminiFrameIntervalMs?: number | string;
+  /** Automatic onObjectDetected source (default "none"). */
+  objectDetection?: 'none' | 'gemini' | 'on-device';
+  /** JSON `[{label, box}]` 2D detections (0-1 or 0-1000); each update fires onObjectDetected. */
+  detections?: string;
+  /** Bounding-box dimension callouts and/or interactive point-to-point tape measure. */
+  spatialMeasure?: 'none' | 'bounds' | 'tape' | 'both' | boolean | string;
+  /** Display unit for `spatialMeasure` callouts and tape segments. */
+  measureUnit?: 'auto' | 'm' | 'cm' | 'mm' | 'in' | 'ft-in' | string;
+  /** Grid, surface, and socket snapping mode (`true`, `"grid"`, `"surface"`, `"socket"`). */
+  magneticSnap?: boolean | string;
+  /** Grid snap increment in meters (e.g. `0.05` for 5 cm). */
+  snapGrid?: number | string;
+  /** Rotation snap increment in degrees (e.g. `15`). */
+  snapAngle?: number | string;
+  /** Hands-free gaze-and-dwell activation mode (`"off"`, `"auto"`, `"on"`). */
+  gazeDwell?: 'off' | 'auto' | 'on' | boolean | string;
+  /** Default gaze dwell duration in ms (clamped 250-10000; default 1200). */
+  dwellTime?: number | string;
+  /** Assembly explosion factor in `[0..1]`. */
+  explode?: number | string;
+  /** Explosion layout trajectory mode. */
+  explodeMode?:
+    | 'radial'
+    | 'axial-x'
+    | 'axial-y'
+    | 'axial-z'
+    | 'hierarchical'
+    | string;
+  /** Multiplier (0..10) applied to exploded part travel distances (default 1.5). */
+  explodeScale?: number | string;
+  /** Cross-section cut plane specification (`"none"`, `"x:0.2"`, `"y:0.0"`, `"-z:0.1"`, `"interactive"`). */
+  sectionPlane?: string;
+  /** Persistence namespace for saving and restoring manipulated object poses across reloads. */
+  persistentAnchors?: string;
+  /** Sync persisted anchor poses into the URL `#xr-state=` hash (web only). */
+  persistUrlHash?: boolean | string;
+  /** Room-scale teleportation and snap-turn mode (`"none"`, `"teleport"`, `"snap-turn"`, `"smooth"`, `"teleport snap-turn"`). */
+  locomotion?: string;
+  /** Discrete yaw step in degrees (15..90) for thumbstick snap-turn (default 30). */
+  snapTurnDeg?: number | string;
+  /** 120ms peripheral comfort vignette during teleports and snap-turns (default true). */
+  comfortVignette?: boolean | string;
+  /** Co-presence room name or `wss://` relay URL for multi-user shared scenes. */
+  sharedRoom?: string;
+  /** Opt-in WebRTC spatial voice chat signaling and HRTF distance attenuation in `sharedRoom`. */
+  sharedRoomVoice?: boolean | string;
+  /** Local participant display name for `sharedRoom`. */
+  peerName?: string;
+  /** Local participant `#rrggbb` accent color for `sharedRoom`. */
+  peerColor?: string;
+  /**
+   * Camera mode for the node with a `character` trait: `""` keeps the trait's mode,
+   * `"none"` disables the controller. Keyboard, gamepad, and an on-screen joystick drive it.
+   */
+  characterController?:
+    | ''
+    | 'third-person'
+    | 'first-person'
+    | 'top-down'
+    | 'fixed-camera'
+    | 'none'
+    | string;
+  /** Character walk speed override in m/s (0.1-20). */
+  characterSpeed?: number | string;
+  /** Character jump velocity override in m/s (0-30). */
+  characterJump?: number | string;
+  /** On-screen joystick and buttons (`auto`: touch screens only). */
+  touchJoystick?: 'auto' | 'always' | 'none' | string;
+  /** Steps nodes with an `agent` trait (default true). */
+  steeringAgents?: boolean | string;
+  /** Firing mode for `integrity` targets. Contacts, zones, and spawners work in every mode. */
+  hitZones?: 'off' | 'projectile' | 'hitscan' | 'contact' | string;
+  /** Shots per second (0.1-30, default 4). */
+  fireRate?: number | string;
+  /** Projectile speed in m/s (default 14). */
+  projectileSpeed?: number | string;
+  /** Projectile gravity in m/s^2 (0 for straight shots). */
+  projectileGravity?: number | string;
+  /** Integrity removed per shot (default 25). */
+  hitAmount?: number | string;
+  /** Tracks objective nodes, score, attempts, and the timer, and shows the HUD. */
+  objectives?: boolean | string;
+  /** Countdown in seconds; reaching 0 ends the scenario with `timeout`. */
+  scenarioTimer?: number | string;
+  /** Score that ends the scenario with `pass`. */
+  targetScore?: number | string;
+  /** Allowed failures before `fail`; unlimited when unset. */
+  attempts?: number | string;
+  /** Score, timer, and attempts overlay. */
+  simHud?: 'auto' | 'minimal' | 'none' | string;
+  /** Procedural audio cues from `audioCues` traits. */
+  synthAudio?: boolean | string;
+  /** Cue volume 0-1 (default 0.7). */
+  synthVolume?: number | string;
+  /** Change this value to restart the simulation. */
+  scenarioResetKey?: number | string;
+  /** `mesh` is the glTF mesh name (node name when the node has no named mesh). */
+  onMeshClick?: (event: {mesh: string; nodeIndex: number}) => void;
+  /** `orbit` is a `camera-orbit` string; theta/phi in degrees, distance in meters. */
+  onCameraChange?: (event: {
+    orbit: string;
+    theta: number;
+    phi: number;
+    distance: number;
+    zoom: number;
+  }) => void;
+  /** Fired when a `KHR_materials_variants` material variant is applied (`variantName` is `""` for default). */
+  onVariantApplied?: (event: {variantName: string}) => void;
+  onInteractivityEvent?: (event: {event: string; payload: string}) => void;
+  onGesture?: (event: {
+    hand: string;
+    gesture: string;
+    confidence: number;
+  }) => void;
+  onObjectDetected?: (event: {
+    label: string;
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
+  onTranscript?: (event: {
+    speaker: string;
+    text: string;
+    isFinal: boolean;
+  }) => void;
+  onHoldToAsk?: (event: {
+    mesh: string;
+    transcript: string;
+    prompt: string;
+  }) => void;
+  onHandlesChange?: (event: {
+    mesh: string;
+    scale: number;
+    yawDeg: number;
+  }) => void;
+  onPaintStroke?: (event: {
+    index: number;
+    points: number;
+    lengthMeters: number;
+  }) => void;
+  onMeasureComplete?: (event: {
+    distanceMeters: number;
+    formatted: string;
+    startX: number;
+    startY: number;
+    startZ: number;
+    endX: number;
+    endY: number;
+    endZ: number;
+  }) => void;
+  onSnap?: (event: {
+    node: string;
+    socket: string;
+    mode: string;
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
+  onUnsnap?: (event: {node: string; socket: string}) => void;
+  onGazeDwell?: (event: {
+    node: string;
+    action: string;
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
+  onExplodeChange?: (event: {factor: number; source: string}) => void;
+  onAnchorsRestored?: (event: {count: number; source: string}) => void;
+  onTeleport?: (event: {
+    x: number;
+    y: number;
+    z: number;
+    yawDeg: number;
+  }) => void;
+  onPeerJoin?: (event: {peerId: string; name: string; color: string}) => void;
+  onPeerLeave?: (event: {peerId: string; name: string; color: string}) => void;
+  onPeerSync?: (event: {peerId: string; nodeId: string}) => void;
+  onPeerRtcSignal?: (event: {
+    peerId: string;
+    targetPeerId: string;
+    signalType: string;
+    sdp: string;
+    candidate: string;
+    sdpMid: string;
+    sdpMLineIndex: number;
+  }) => void;
+  onCharacterJump?: (event: {
+    node: string;
+    x: number;
+    y: number;
+    z: number;
+  }) => void;
+  onCharacterLand?: (event: {node: string; fallSpeed: number}) => void;
+  onAgentStateChange?: (event: {
+    node: string;
+    state: string;
+    target: string;
+  }) => void;
+  onAgentReach?: (event: {agent: string; target: string}) => void;
+  onHit?: (event: {
+    target: string;
+    source: string;
+    amount: number;
+    remaining: number;
+  }) => void;
+  onDepleted?: (event: {
+    target: string;
+    group: string;
+    scoreValue: number;
+  }) => void;
+  onZoneEnter?: (event: {zone: string; node: string; group: string}) => void;
+  onZoneExit?: (event: {zone: string; node: string; group: string}) => void;
+  onSpawn?: (event: {spawner: string; instance: string; index: number}) => void;
+  onObjective?: (event: {
+    node: string;
+    tag: string;
+    type: string;
+    amount: number;
+    totalScore: number;
+    remainingRequired: number;
+    outOfOrder: boolean;
+  }) => void;
+  /** `attemptsLeft` and `timeRemaining` are -1 when unlimited / untimed. */
+  onScoreChange?: (event: {
+    score: number;
+    delta: number;
+    attemptsLeft: number;
+    timeRemaining: number;
+  }) => void;
+  onScenarioEnd?: (event: {
+    outcome: 'pass' | 'fail' | 'timeout' | string;
+    finalScore: number;
+    elapsedSec: number;
+  }) => void;
+  width?: string | number;
+  height?: string | number;
+  style?: React.CSSProperties;
+  fallback?: React.ReactNode;
+  children?: React.ReactNode;
+}
+
+export declare const ThreeLive: React.FC<ThreeLiveProps>;
+export default ThreeLive;

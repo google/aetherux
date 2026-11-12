@@ -1,0 +1,78 @@
+{
+  "version": "1",
+  "app_name": "Aether",
+  "mount_route": "/docs",
+  "home_route": "/",
+  "product_name": "Aether",
+  "docs_label": "Developer Docs",
+  "docs_title": "Developer Docs",
+  "exit_label": "Back to App",
+  "title": "Developer Docs",
+  "categories": [
+    {
+      "category": "Getting Started",
+      "items": [
+        {
+          "file": "07_doc_shell_navigation.md",
+          "slug": "07_doc_shell_navigation",
+          "route": "/docs/07_doc_shell_navigation",
+          "title": "Overview",
+          "description": "Multi-platform architecture and rendering overview."
+        },
+        {
+          "file": "quickstart.md",
+          "slug": "quickstart",
+          "route": "/docs/quickstart",
+          "title": "Quickstart",
+          "description": "Build and run your first Aether surface."
+        },
+        {
+          "file": "recipes.md",
+          "slug": "recipes",
+          "route": "/docs/recipes",
+          "title": "Recipes",
+          "description": "Common layout, state, and navigation patterns."
+        }
+      ]
+    },
+    {
+      "category": "Components",
+      "items": [
+        {
+          "file": "layout.md",
+          "slug": "layout",
+          "route": "/docs/layout",
+          "title": "Layout primitives",
+          "description": "Stacks, boxes, lists, and responsive grids."
+        },
+        {
+          "file": "overlays.md",
+          "slug": "overlays",
+          "route": "/docs/overlays",
+          "title": "Overlays and dialogs",
+          "description": "Modal dialogs, sheets, and navigation drawers."
+        }
+      ]
+    }
+  ],
+  "search_index": [
+    {
+      "route": "/docs/07_doc_shell_navigation",
+      "title": "Overview",
+      "category": "Getting Started",
+      "description": "Multi-platform architecture and rendering overview.",
+      "keywords": "overview architecture android ios web windows flutter",
+      "display_title": "Overview",
+      "display_category": "Getting Started"
+    },
+    {
+      "route": "/docs/overlays",
+      "title": "Overlays and dialogs",
+      "category": "Components",
+      "description": "Modal dialogs, sheets, and navigation drawers.",
+      "keywords": "dialog drawer modal overlay scrim",
+      "display_title": "Overlays and dialogs",
+      "display_category": "Components"
+    }
+  ]
+}

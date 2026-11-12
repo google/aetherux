@@ -1,0 +1,4 @@
+capture initial.png
+drag 80 190 280 190
+tap 300 390 Reset|Preset|Flat|Rock|Pop|Jazz|Bass|Vocal|Boost|Bypass|Save|+
+capture step_1.png

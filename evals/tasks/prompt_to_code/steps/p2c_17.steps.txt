@@ -1,0 +1,5 @@
+capture initial.png
+tap 210 78 2x|Octave|3x|Fifth|Harmonic
+drag 80 138 290 138
+tap 345 28 Invert|180|Phase|Destructive
+capture step_1.png

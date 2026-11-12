@@ -1,0 +1,75 @@
+# ProGuard and R8 shrinking rules for AetherUX Android SDK
+#
+# Everything here exists because the native library resolves it *by name* at
+# runtime -- through RegisterNatives, FindClass, or GetMethodID -- so R8 cannot
+# see the reference and will happily rename or remove it. The symptom is a
+# release-only UnsatisfiedLinkError or NoSuchMethodError; debug builds, which
+# are not minified, hide all of it.
+
+# Every native method registered in JNI_OnLoad via RegisterNatives must be kept
+# unconditionally (not -keepclasseswithmembernames / allowshrinking). Otherwise
+# R8 removes any native method not directly invoked by the host app, causing
+# JNI_OnLoad to fail with NoSuchMethodError -> JNI_ERR -> UnsatisfiedLinkError.
+-keep,includedescriptorclasses class com.google.aetherux.render.JniSafe {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.StateStore {
+    native <methods>;
+    public static com.google.aetherux.render.AetherLocaleFormatter obtainDefaultLocaleFormatter();
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.AotEngine {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.Router {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.UiViewportState {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.LayoutCache {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.DirectJniBridge {
+    native <methods>;
+}
+# The generated node accessor bridge, split over UpbNodeBridge0, UpbNodeBridge1, ...
+-keep,includedescriptorclasses class com.google.aetherux.render.UpbNodeBridge* {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.UpbTreeBridge {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.FlatSceneBridge {
+    native <methods>;
+}
+-keep,includedescriptorclasses class com.google.aetherux.render.** {
+    native <methods>;
+}
+
+# Callback interfaces whose methods are resolved with GetMethodID by name and
+# signature. The previous rule here named
+# `com.google.aetherux.render.AetherStateStore$StateChangeListener`, which is not a
+# class that exists -- so the listener interface was never actually kept.
+#
+# Note the bridge resolves these with GetObjectClass(listener) followed by
+# GetMethodID, i.e. against the *runtime* class of whatever was passed in, not
+# against the interface. These rules are still the right ones because R8 keeps
+# overrides of a kept virtual method, so keeping the interface method transitively
+# keeps every implementation -- including the anonymous objects and lambdas
+# Kotlin generates at the call sites. That is the part worth re-checking if a
+# future R8 changes its override semantics, because the failure mode is a
+# release-only NoSuchMethodError at listener registration.
+-keep interface com.google.aetherux.render.StateStore$StateChangeListener { *; }
+-keep interface com.google.aetherux.render.UiViewportState$LayoutChangeListener { *; }
+-keep interface com.google.aetherux.render.DirectLayoutChangeListener { *; }
+
+# The storage provider passed into LayoutCache.initialize: native caches a
+# jmethodID for each of these four by name and signature, so neither the class
+# nor the four methods may be renamed. Resolved via GetObjectClass as above, so
+# a subclass that overrides any of the four is covered by the same override rule.
+-keep class com.google.aetherux.render.StorageProvider {
+    public byte[] getItem(java.lang.String, java.lang.String);
+    public void setItem(java.lang.String, java.lang.String, byte[], int);
+    public void removeItem(java.lang.String, java.lang.String);
+    public void clearNamespace(java.lang.String);
+}

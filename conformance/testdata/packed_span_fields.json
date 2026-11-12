@@ -1,0 +1,66 @@
+{
+  "actions": [
+    "PACKED_TEXT_SPAN_FLAG_HAS_ACTIONS",
+    "handleProtoAction"
+  ],
+  "background_color": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "background_radius": [
+    "PACKED_TEXT_SPAN_FLAG_ROUNDED_BG"
+  ],
+  "decoration_style": [
+    "PACKED_TEXT_SPAN_DECORATION_STYLE_SHIFT",
+    "PACKED_TEXT_SPAN_DECORATION_STYLE_MASK"
+  ],
+  "font_color": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "font_size": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "font_variations": [
+    "PACKED_TEXT_SPAN_FLAG_HAS_VARIATIONS"
+  ],
+  "italic": [
+    "PACKED_TEXT_SPAN_FLAG_ITALIC"
+  ],
+  "length": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "link_url": [
+    "PACKED_TEXT_SPAN_FLAG_LINK"
+  ],
+  "monospace": [
+    "PACKED_TEXT_SPAN_FLAG_MONOSPACE"
+  ],
+  "semantic_tag": [
+    "PACKED_TEXT_SPAN_FLAG_SMALL",
+    "PACKED_TEXT_SPAN_FLAG_SUB",
+    "PACKED_TEXT_SPAN_FLAG_SUP",
+    "PACKED_TEXT_SPAN_FLAG_CODE_PILL",
+    "PACKED_TEXT_SPAN_FLAG_MARK_PILL"
+  ],
+  "start_index": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "strikethrough": [
+    "PACKED_TEXT_SPAN_FLAG_STRIKETHROUGH"
+  ],
+  "style": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_INTS"
+  ],
+  "underline": [
+    "PACKED_TEXT_SPAN_FLAG_UNDERLINE"
+  ],
+  "weight": [
+    "packedTextSpans",
+    "PACKED_TEXT_SPAN_FLAG_BOLD"
+  ]
+}

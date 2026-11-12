@@ -1,0 +1,2519 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/docs/06_links_and_media"
+title: "Links and Media"
+root {
+  id: "ae-root"
+  type: NODE_TYPE_STACK
+  children {
+    id: "ae_doc_nav_bar"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_nav_left"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_hamburger"
+        type: NODE_TYPE_BUTTON
+        text_value: "☰"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_TOGGLE_STATE
+            toggle_state_params {
+              key: "__ae_doc_drawer_open"
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_label: "Toggle navigation menu"
+        class_selectors: "ae-doc-hamburger"
+      }
+      children {
+        id: "ae_doc_brand_group"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_brand_app"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Aether"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          url: "/"
+          class_selectors: "ae-doc-brand-link"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-brand-group"
+      }
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-left"
+    }
+    children {
+      id: "ae_doc_nav_right"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_lang_picker"
+        type: NODE_TYPE_PICKER
+        semantic_tag: SEMANTIC_TAG_SELECT
+        text_value: "en"
+        actions {
+          trigger: "onChange"
+          commands {
+            type: COMMAND_TYPE_SET_LOCALE
+            set_locale_params {
+              locale_expr {
+                ident_expr {
+                  name: "$event.value"
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        select_options {
+          label: "🌐 EN"
+          value: "en"
+        }
+        select_options {
+          label: "🌐 ES"
+          value: "es"
+        }
+        select_options {
+          label: "🌐 AR"
+          value: "ar"
+        }
+        select_options {
+          label: "🌐 JA"
+          value: "ja"
+        }
+        a11y_label: "Language"
+        class_selectors: "ae-doc-lang-picker"
+      }
+      children {
+        id: "ae_doc_copy_md_btn"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_copy_md_btn_icon_copy"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "false"
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_copy_md_btn_icon_check"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_copied_page_md"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_POLYLINE
+              points {
+                const_expr {
+                  string_value: "20 6 9 17 4 12"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "var(--color-success)"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.5
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_CLIPBOARD
+            clipboard_params {
+              action: WRITE
+              text: "/docs/06_links_and_media?format=md"
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_copied_page_md"
+              value {
+                string_value: "true"
+              }
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_DELAYED
+            delayed_command_params {
+              delay_ms: 3000
+              command {
+                set_state_params {
+                  key: "__ae_doc_copied_page_md"
+                  value {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Copy Markdown URL"
+        a11y_label: "Copy Markdown URL"
+        class_selectors: "ae-doc-copy-btn"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_theme_toggle"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_theme_icon_moon"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_theme_icon_sun"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 5.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "sys.theme"
+              value_expr {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "light"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "dark"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Toggle color theme"
+        a11y_label: "Toggle color theme"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_search_trigger"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_search_trigger_icon"
+          type: NODE_TYPE_SVG
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 8.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_LINE
+              x1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              y1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              x2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              y2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "__ae_doc_search_modal_open"
+              value {
+                bool_value: true
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Search"
+        a11y_label: "Search documentation"
+        class_selectors: "ae-doc-search-btn"
+      }
+      layout_style {
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-right"
+    }
+    semantic_tag: SEMANTIC_TAG_HEADER
+    layout_style {
+      direction: STACK_DIRECTION_HORIZONTAL
+      justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+      align_items: CSS_ALIGN_CENTER
+    }
+    class_selectors: "ae-doc-nav-bar"
+  }
+  children {
+    id: "ae_doc_layout"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_sidebar"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      lfh: "lfh_1Qd7E6CrppZ"
+      hidden: true
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-sidebar"
+      class_selectors: "ae-hide-mobile"
+    }
+    children {
+      id: "ae_doc_main"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_breadcrumbs"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_y2MGBr"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Docs"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs"
+              }
+            }
+          }
+          url: "/docs"
+          class_selectors: "ae-doc-helper"
+          class_selectors: "ae-doc-link"
+        }
+        children {
+          id: "n_bStWFU"
+          type: NODE_TYPE_TEXT
+          text_value: "/"
+          class_selectors: "ae-doc-helper"
+        }
+        children {
+          id: "n_gnoasv"
+          type: NODE_TYPE_TEXT
+          text_value: "Documentation"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-breadcrumbs"
+      }
+      children {
+        id: "ae_doc_page_header"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_page_title"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H1
+          text_value: "Links and Media"
+          a11y_heading_level: 1
+          class_selectors: "ae-doc-page-title"
+        }
+        children {
+          id: "n_Ud5qwY"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "Internal routes, external links, anchors and images."
+          class_selectors: "ae-doc-page-desc"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-page-header"
+      }
+      children {
+        id: "ae_doc_toc_accordion"
+        children {
+          id: "ae_doc_toc_summary"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SUMMARY
+          text_value: "📑 On this page (4 sections)"
+          class_selectors: "ae-doc-toc-summary"
+        }
+        children {
+          id: "ae_doc_toc_mobile_list"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_toc_m_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Link Shapes"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "link-shapes"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "link-shapes"
+                  }
+                }
+              }
+            }
+            url: "#link-shapes"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "link-shapes"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "link-shapes"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Images"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "images"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "images"
+                  }
+                }
+              }
+            }
+            url: "#images"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "images"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "images"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_2"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Autolink Style"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "autolink-style"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "autolink-style"
+                  }
+                }
+              }
+            }
+            url: "#autolink-style"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "autolink-style"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "autolink-style"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_3"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Mixed"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "mixed"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "mixed"
+                  }
+                }
+              }
+            }
+            url: "#mixed"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "mixed"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "mixed"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DETAILS
+        class_selectors: "ae-doc-toc-accordion"
+      }
+      children {
+        id: "content"
+        type: NODE_TYPE_STACK
+        children {
+          id: "link-shapes"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Link Shapes"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "link-shapes"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "link-shapes"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#link-shapes"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_0Q1bZx"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_YHZEjz"
+            type: NODE_TYPE_TEXT
+            text_value: "An "
+          }
+          children {
+            id: "n_n0jVV4"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "internal route"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/guide"
+                }
+              }
+            }
+            url: "/docs/guide"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_JaCFQB"
+            type: NODE_TYPE_TEXT
+            text_value: ", a "
+          }
+          children {
+            id: "n_5kVpM8"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "relative sibling"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/other"
+                }
+              }
+            }
+            url: "/docs/other"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_rve9HF"
+            type: NODE_TYPE_TEXT
+            text_value: ", an "
+          }
+          children {
+            id: "n_NFwTDc"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "external site"
+            url: "https://example.com/page"
+            target_context: TARGET_CONTEXT_NEW
+            link_relations: "noopener noreferrer"
+            a11y_hint: "Opens in external browser"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_9PPDyJ"
+            type: NODE_TYPE_TEXT
+            text_value: ", an "
+          }
+          children {
+            id: "n_NliwDK"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "anchor"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "images"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "images"
+                  }
+                }
+              }
+            }
+            url: "#images"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_9vBgzh"
+            type: NODE_TYPE_TEXT
+            text_value: " and a "
+          }
+          children {
+            id: "n_4xgXFn"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "bare fragment"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "link-shapes"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "link-shapes"
+                  }
+                }
+              }
+            }
+            url: "#link-shapes"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_ImYdJQ"
+            type: NODE_TYPE_TEXT
+            text_value: "."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "n_mcFtOj"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_CxGUo2"
+            type: NODE_TYPE_TEXT
+            text_value: "A dangerous "
+          }
+          children {
+            id: "n_02mJSM"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "script link"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "#"
+                }
+              }
+            }
+            url: "#"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_vctVnv"
+            type: NODE_TYPE_TEXT
+            text_value: " that must be sanitised."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "images"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Images"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "images"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "images"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#images"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_92bbrY"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_MRSrwr"
+            type: NODE_TYPE_IMAGE
+            semantic_tag: SEMANTIC_TAG_IMG
+            node_title: "Pipeline"
+            url: "/assets/pipeline.png"
+            image_alt: "A diagram of the pipeline"
+            loading_strategy: LOADING_STRATEGY_LAZY
+            a11y_label: "A diagram of the pipeline"
+            class_selectors: "ae-image"
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "n_qHzHAU"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_dcR2f7"
+            type: NODE_TYPE_IMAGE
+            semantic_tag: SEMANTIC_TAG_IMG
+            url: "/assets/plain.png"
+            image_alt: "An image with no title"
+            loading_strategy: LOADING_STRATEGY_LAZY
+            a11y_label: "An image with no title"
+            class_selectors: "ae-image"
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "n_R2yijA"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_H2B8aD"
+            type: NODE_TYPE_TEXT
+            text_value: "An inline "
+          }
+          children {
+            id: "n_N9dwFk"
+            type: NODE_TYPE_IMAGE
+            semantic_tag: SEMANTIC_TAG_IMG
+            url: "/assets/badge.svg"
+            image_alt: "badge"
+            loading_strategy: LOADING_STRATEGY_LAZY
+            a11y_label: "badge"
+            class_selectors: "ae-image"
+          }
+          children {
+            id: "n_9jwgAR"
+            type: NODE_TYPE_TEXT
+            text_value: " inside a sentence."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "autolink-style"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Autolink Style"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "autolink-style"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "autolink-style"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#autolink-style"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_4OC2Og"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_kSiof6"
+            type: NODE_TYPE_TEXT
+            text_value: "Visit "
+          }
+          children {
+            id: "n_qYUMJN"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "https://example.org/docs"
+            url: "https://example.org/docs"
+            target_context: TARGET_CONTEXT_NEW
+            link_relations: "noopener noreferrer"
+            a11y_hint: "Opens in external browser"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_mu0yXc"
+            type: NODE_TYPE_TEXT
+            text_value: " for more."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "mixed"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Mixed"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "mixed"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "mixed"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#mixed"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_IEjiSJ"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_jAOAws"
+            type: NODE_TYPE_TEXT
+            text_value: "A paragraph with a "
+          }
+          children {
+            id: "n_E9p568"
+            type: NODE_TYPE_TEXT
+            children {
+              id: "n_FL7krZ"
+              type: NODE_TYPE_TEXT
+              text_value: "link containing "
+            }
+            children {
+              id: "n_0jHP1F"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "code"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_A
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/api"
+                }
+              }
+            }
+            url: "/docs/api"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_VONBf4"
+            type: NODE_TYPE_TEXT
+            text_value: " and a "
+          }
+          children {
+            id: "n_hZ6laB"
+            type: NODE_TYPE_TEXT
+            children {
+              id: "n_1Vq4nw"
+              type: NODE_TYPE_TEXT
+              text_value: "link containing "
+            }
+            children {
+              id: "n_PIbcKn"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "bold"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_A
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs/api2"
+                }
+              }
+            }
+            url: "/docs/api2"
+            a11y_role: "link"
+            class_selectors: "ae-doc-link"
+          }
+          children {
+            id: "n_txSsOQ"
+            type: NODE_TYPE_TEXT
+            text_value: "."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        semantic_tag: SEMANTIC_TAG_ARTICLE
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-body"
+        class_selectors: "markdown-body"
+      }
+      semantic_tag: SEMANTIC_TAG_MAIN
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-main"
+    }
+    children {
+      id: "ae_doc_toc"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_toc_title"
+        type: NODE_TYPE_TEXT
+        text_value: "On This Page"
+        class_selectors: "ae-doc-toc-title"
+      }
+      children {
+        id: "ae_doc_toc_nav"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_toc_d_0"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Link Shapes"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "link-shapes"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "link-shapes"
+                }
+              }
+            }
+          }
+          url: "#link-shapes"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "link-shapes"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "link-shapes"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_1"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Images"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "images"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "images"
+                }
+              }
+            }
+          }
+          url: "#images"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "images"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "images"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_2"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Autolink Style"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "autolink-style"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "autolink-style"
+                }
+              }
+            }
+          }
+          url: "#autolink-style"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "autolink-style"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "autolink-style"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_3"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Mixed"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "mixed"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "mixed"
+                }
+              }
+            }
+          }
+          url: "#mixed"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "mixed"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "mixed"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_NAV
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-toc-nav"
+      }
+      children {
+        id: "ae_doc_back_top"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_A
+        text_value: "⬆ Back to top"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_SCROLL_NODE
+            scroll_node_params {
+              target_node_id: "ae_doc_main"
+              animated: true
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_active_section"
+              value {
+                string_value: ""
+              }
+            }
+          }
+        }
+        url: "#"
+        a11y_role: "button"
+        class_selectors: "ae-button"
+        class_selectors: "ae-button-ghost"
+        class_selectors: "ae-button-xs"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      hidden: true
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-toc"
+      class_selectors: "ae-hide-mobile"
+    }
+    layout_style {
+      gap {
+        dp: 24.0
+      }
+      direction: STACK_DIRECTION_HORIZONTAL
+    }
+    class_selectors: "ae-doc-layout"
+  }
+  children {
+    id: "ae_doc_drawer"
+    type: NODE_TYPE_DRAWER
+    children {
+      id: "ae_doc_mobile_inner"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-drawer-content"
+      class_selectors: "ae-doc-sidebar"
+    }
+    lfh: "lfh_lD1aRY5UaVL"
+    drawer_visible_key: "__ae_doc_drawer_open"
+    drawer_direction: "left"
+    drawer_modal: true
+    class_selectors: "ae-doc-drawer"
+  }
+  children {
+    id: "ae_search_modal"
+    type: NODE_TYPE_DIALOG
+    children {
+      id: "ae_doc_search_card"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_search_input"
+        type: NODE_TYPE_INPUT
+        input_type: INPUT_TYPE_SEARCH
+        input_placeholder: "Search documentation... (Press Esc to exit)"
+        input_state_key: "__ae_doc_search_query"
+        enter_key_hint: ENTER_KEY_HINT_SEARCH
+      }
+      children {
+        id: "ae_search_results"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_search_results_repeater"
+          type: NODE_TYPE_EACH
+          children {
+            id: "n_o5IOj3"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_SVBCOk"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_f5UmJR"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_title"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-form-label"
+                class_selectors: "ae-doc-search-item-title"
+              }
+              children {
+                id: "n_Bgd6Fo"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_category"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-badge"
+                class_selectors: "ae-badge-secondary"
+                class_selectors: "ae-badge-xs"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+              class_selectors: "ae-doc-search-item-header"
+            }
+            children {
+              id: "n_XqvQAV"
+              type: NODE_TYPE_TEXT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "item.description"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "ae-doc-helper"
+              class_selectors: "ae-doc-search-item-snippet"
+            }
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id_expr {
+                    ident_expr {
+                      name: "item.route"
+                    }
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_modal_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_query"
+                  value {
+                    string_value: ""
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 2.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+            class_selectors: "ae-doc-search-item"
+          }
+          repeater {
+            items_state_key: "docs_search_index"
+            item_variable_name: "item"
+            filter {
+              query_state_key: "__ae_doc_search_query"
+              match_fields: "title"
+              match_fields: "parent_title"
+              match_fields: "category"
+              match_fields: "description"
+              match_fields: "keywords"
+              match_mode: MATCH_MODE_SUBSTRING
+              max_results: 15
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            call_expr {
+              function: "_!=_"
+              args {
+                ident_expr {
+                  name: "state.__ae_doc_search_query"
+                }
+              }
+              args {
+                const_expr {
+                  string_value: ""
+                }
+              }
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        layout_style {
+          gap {
+            dp: 2.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-search-results"
+      }
+      children {
+        id: "ae_doc_search_footer"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_aVevWI"
+          type: NODE_TYPE_TEXT
+          text_value: "↑ ↓ Navigate  ↵ Select  ESC Close"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        }
+        class_selectors: "ae-doc-search-footer"
+      }
+      layout_style {
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-search-card"
+    }
+    dialog_visible_key: "__ae_doc_search_modal_open"
+    dialog_modal: true
+    dialog_dismissible: true
+    class_selectors: "ae-doc-search-modal"
+  }
+  layout_style {
+    width {
+      percentage: 1.0
+    }
+    height {
+      percentage: 1.0
+    }
+    direction: STACK_DIRECTION_VERTICAL
+  }
+  class_selectors: "ae-screen"
+}
+initial_state {
+  key: "__ae_doc_active_section"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "__ae_doc_copied_page_md"
+  value {
+    string_value: "false"
+  }
+}
+initial_state {
+  key: "__ae_doc_drawer_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_modal_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_query"
+  value {
+    string_value: ""
+  }
+}
+resources {
+  id: "docs_search_index"
+  fetch_url: "/docs/search_index.json"
+  stale_time_ms: 86400000
+  persist_mode: PERSIST_KEY_VALUE
+}
+description: "Internal routes, external links, anchors and images."

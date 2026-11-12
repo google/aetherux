@@ -1,0 +1,475 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+@file:Suppress("WildcardImport")
+
+package demo.compose
+
+import com.google.aetherux.dsl.*
+import com.google.aetherux.styles.*
+
+@Screen(
+  title = "Lesson 17: Internationalization",
+  description =
+    "Translated messages, plural and ordinal rules, locale-aware number and date formatting, right-to-left layout and localized validation messages.",
+)
+@Composable
+fun InternationalizationScreen() {
+  var count by remember { mutableIntStateOf(1) }
+  var place by remember { mutableIntStateOf(1) }
+  var gender by remember { mutableStateOf("other") }
+  val displayName by remember { mutableStateOf("") }
+  val sys = LocalAetherSys.current
+
+  Column(modifier = Modifier.tutorialScreenContainer()) {
+    TutorialHeader(
+      prevPath = "16_entities",
+      nextPath = "00_overview_hub",
+      homeLabel = stringResource("i18n_demo.nav_home"),
+      prevLabel = stringResource("i18n_demo.nav_prev"),
+      nextLabel = stringResource("i18n_demo.nav_next"),
+    )
+    Column(
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+      modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState()).padding(16.dp),
+    ) {
+      // Lesson intro
+      Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.title"),
+          modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
+        )
+        Paragraph(
+          text = stringResource("i18n_demo.intro"),
+          modifier = Modifier.tutorialBodyMedium(),
+        )
+      }
+
+      // 1. Language switcher
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-language").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.language.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.flexWrap("wrap"),
+        ) {
+          Button(
+            onClick = { setLocale("en") },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            modifier = Modifier.lang("en"),
+          ) {
+            Text("English")
+          }
+          Button(
+            onClick = { setLocale("es") },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            modifier = Modifier.lang("es"),
+          ) {
+            Text("Español")
+          }
+          Button(
+            onClick = { setLocale("ar") },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            modifier = Modifier.lang("ar"),
+          ) {
+            Text("العربية")
+          }
+          Button(
+            onClick = { setLocale("ja") },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            modifier = Modifier.lang("ja"),
+          ) {
+            Text("日本語")
+          }
+          Button(
+            onClick = { setLocale("") },
+            variant = ComponentVariant.Ghost,
+            size = ComponentSize.Small,
+          ) {
+            Text(stringResource("i18n_demo.language.deviceDefault"))
+          }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = stringResource("i18n_demo.language.active", "language" to sys.locale),
+            modifier = Modifier.tutorialBodySmall().paragraph(),
+          )
+          Text(
+            text = stringResource("i18n_demo.language.deviceLocale", "tag" to sys.deviceLocale),
+            modifier = Modifier.tutorialBodySmall().paragraph(),
+          )
+          Text(
+            text = stringResource("i18n_demo.language.direction", "dir" to sys.dir),
+            modifier = Modifier.tutorialBodySmall().paragraph(),
+          )
+        }
+      }
+
+      // 2. Cardinal plurals
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-plural").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.plural.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Paragraph(
+          text = stringResource("i18n_demo.plural.body"),
+          modifier = Modifier.tutorialBodySmall(),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.flexWrap("wrap"),
+        ) {
+          Button(
+            onClick = { count = if (count > 0) count - 1 else 0 },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            a11yLabel = stringResource("i18n_demo.plural.decrement"),
+          ) {
+            Text("−")
+          }
+          Text(
+            text = pluralStringResource("i18n_demo.plural.items", count),
+            modifier =
+              Modifier.id("i18n-plural-value").tutorialBodyMedium().paragraph().minWidth(220.dp),
+          )
+          Button(
+            onClick = { count = if (count < 12) count + 1 else 12 },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+            a11yLabel = stringResource("i18n_demo.plural.increment"),
+          ) {
+            Text("+")
+          }
+          Button(
+            onClick = { count = 100 },
+            variant = ComponentVariant.Ghost,
+            size = ComponentSize.Small,
+          ) {
+            Text(stringResource("i18n_demo.plural.hundred"))
+          }
+        }
+      }
+
+      // 3. Ordinals and context
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-ordinal").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.ordinal.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Button(
+            onClick = { place = if (place >= 24) 1 else place + 1 },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+          ) {
+            Text("+1")
+          }
+          Text(
+            text = stringResource("i18n_demo.ordinal.place", "count" to place, "ordinal" to true),
+            modifier = Modifier.tutorialBodyMedium().paragraph(),
+          )
+        }
+        Text(
+          text = stringResource("i18n_demo.context.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.flexWrap("wrap"),
+        ) {
+          Button(
+            onClick = { gender = "male" },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+          ) {
+            Text(stringResource("i18n_demo.context.male"))
+          }
+          Button(
+            onClick = { gender = "female" },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+          ) {
+            Text(stringResource("i18n_demo.context.female"))
+          }
+          Button(
+            onClick = { gender = "other" },
+            variant = ComponentVariant.Secondary,
+            size = ComponentSize.Small,
+          ) {
+            Text(stringResource("i18n_demo.context.other"))
+          }
+        }
+        Text(
+          text = stringResource("i18n_demo.context.invite", "context" to gender),
+          modifier = Modifier.tutorialBodyMedium().paragraph(),
+        )
+      }
+
+      // 4. Locale-aware formatting (device locale, not app language)
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-format").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.format.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Paragraph(
+          text = stringResource("i18n_demo.format.body", "tag" to sys.deviceLocale),
+          modifier = Modifier.tutorialBodySmall(),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.flexWrap("wrap"),
+          ) {
+            Text(
+              text = stringResource("i18n_demo.format.decimal"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = formatNumber(1234567.891),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.currency"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = formatNumber(1234.5, "currency:EUR"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.merchant"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            // `Modifier.locale` scopes formatting: always yen, in Japanese style.
+            Text(
+              text = formatNumber(1234.5, "currency:JPY"),
+              modifier = Modifier.locale("ja-JP").tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.percent"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = formatNumber(0.256, "percent"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.compact"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = formatNumber(1234567, "compact"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.date"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = formatDateTime(1767225600000L, "long"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.relative"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            // Lowers to formatRelativeTime(-1, "day", {numeric: "auto"}): "yesterday".
+            Text(
+              text =
+                RelativeDateTimeFormatter.getInstance()
+                  .format(
+                    RelativeDateTimeFormatter.Direction.LAST,
+                    RelativeDateTimeFormatter.AbsoluteUnit.DAY,
+                  ),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Row(horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(
+              text = stringResource("i18n_demo.format.list"),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+            Text(
+              text = ListFormatter.getInstance().format(listOf("Ada", "Grace", "Linus")),
+              modifier = Modifier.tutorialBodySmall().paragraph(),
+            )
+          }
+          Paragraph(
+            text = stringResource("i18n_demo.format.due", "days" to 3),
+            modifier = Modifier.tutorialBodySmall(),
+          )
+          Paragraph(
+            text =
+              stringResource(
+                "i18n_demo.format.basket",
+                "items" to "[\"tea\",\"milk\",\"bread\"]",
+              ),
+            modifier = Modifier.tutorialBodySmall(),
+          )
+          Paragraph(
+            text = stringResource("i18n_demo.format.nested"),
+            modifier = Modifier.tutorialBodySmall(),
+          )
+          Paragraph(
+            text =
+              annotatedStringResource(
+                "i18n_demo.format.rich",
+                "b" to SpanStyle(fontWeight = FontWeight.Bold),
+                "link" to LinkAnnotation.Url("/docs/i18n"),
+              ),
+            modifier = Modifier.tutorialBodySmall(),
+          )
+        }
+      }
+
+      // 5. Right-to-left layout
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-rtl").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.rtl.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Paragraph(
+          text = stringResource("i18n_demo.rtl.body"),
+          modifier = Modifier.tutorialBodySmall(),
+        )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier =
+            Modifier.className("ps-4")
+              .paddingStart(16.dp)
+              .borderStart(4.dp, AetherTheme.colors.primary),
+        ) {
+          Image(
+            src = "/images/aetherux_icon_black.svg",
+            alt = stringResource("i18n_demo.rtl.logoAlt"),
+            modifier = Modifier.size(24.dp).flexShrink(0f),
+          )
+          Text(
+            text = stringResource("i18n_demo.rtl.next"),
+            modifier = Modifier.tutorialBodyMedium().paragraph(),
+          )
+          Text(
+            text = "→",
+            modifier =
+              Modifier.id("i18n-rtl-arrow")
+                .className("ms-2 rtl:-scale-x-100")
+                .marginStart(8.dp)
+                .a11yHidden(true)
+                .mirrorInRtl(true),
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = stringResource("i18n_demo.rtl.mixedLabel"),
+            modifier = Modifier.tutorialBodySmall().paragraph(),
+          )
+          Paragraph(
+            text = stringResource("i18n_demo.rtl.mixedSample"),
+            modifier =
+              Modifier.id("i18n-rtl-mixed")
+                .dir("auto")
+                .tutorialBodyMedium()
+                .padding(8.dp)
+                .background(Color.Transparent, RoundedCornerShape(8.dp))
+                .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp)),
+          )
+        }
+      }
+
+      // 6. Localized framework validation messages
+      Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.id("i18n-form").tutorialCardSurface(),
+      ) {
+        Text(
+          text = stringResource("i18n_demo.form.heading"),
+          modifier = Modifier.a11yHeadingLevel(3),
+        )
+        Paragraph(
+          text = stringResource("i18n_demo.form.body"),
+          modifier = Modifier.tutorialBodySmall(),
+        )
+        Form {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Label(forId = "i18n-display-name", modifier = Modifier.tutorialBodySmall()) {
+              Text(stringResource("i18n_demo.form.nameLabel"))
+            }
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              OutlinedTextField(
+                value = displayName,
+                onValueChange = { displayName = it },
+                placeholder = { Text(stringResource("i18n_demo.form.namePlaceholder")) },
+                singleLine = true,
+                required = true,
+                minLength = 2,
+                modifier = Modifier.id("i18n-display-name").weight(1.0f),
+              )
+              Button(
+                type = "submit",
+                variant = ComponentVariant.Primary,
+                size = ComponentSize.Medium,
+              ) {
+                Text(stringResource("i18n_demo.form.submit"))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+capture initial.png
+resize 680 260
+capture step_1.png
+tap 520 198
+capture holdout.png

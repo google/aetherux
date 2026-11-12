@@ -1,0 +1,776 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/01_layout_fundamentals"
+title: "Lesson 1: Layout primitives"
+root {
+  id: "n_0QquGX"
+  children {
+    id: "n_n0JeCu"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_Jb1Yy1"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_e0UN3i"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_AbdwYP"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_WlwgUm"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_ivP0PT"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_w0xGbG"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/00_overview_hub"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_SaQq7d"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_PAEl8F"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/02_interactive_states"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_1Gkxn0RFrVY"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_tqlBd8"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_7g2RhB"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_L5K7m4"
+          children {
+            id: "n_oVrnqx"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_2L8Dv0"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 1: Layout primitives"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_GAPTzt"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_kqx9DW"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Layout structures"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_YgepIp"
+          children {
+            id: "n_C5VFMS"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_S9C1dI"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H4
+              text_value: "Horizontal stack (row layout)"
+              a11y_heading_level: 4
+            }
+            children {
+              id: "n_ejUL9f"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_9P0xmE"
+                semantic_tag: SEMANTIC_TAG_DIV
+                layout_style {
+                  width {
+                    dp: 60.0
+                  }
+                  height {
+                    dp: 40.0
+                  }
+                  background_color {
+                    argb: 4293870660
+                  }
+                  radius {
+                    top_left {
+                      dp: 6.0
+                    }
+                    top_right {
+                      dp: 6.0
+                    }
+                    bottom_left {
+                      dp: 6.0
+                    }
+                    bottom_right {
+                      dp: 6.0
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_vZjhib"
+                semantic_tag: SEMANTIC_TAG_DIV
+                layout_style {
+                  width {
+                    dp: 60.0
+                  }
+                  height {
+                    dp: 40.0
+                  }
+                  background_color {
+                    argb: 4282090230
+                  }
+                  radius {
+                    top_left {
+                      dp: 6.0
+                    }
+                    top_right {
+                      dp: 6.0
+                    }
+                    bottom_left {
+                      dp: 6.0
+                    }
+                    bottom_right {
+                      dp: 6.0
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_iOOYVQ"
+                semantic_tag: SEMANTIC_TAG_DIV
+                layout_style {
+                  width {
+                    dp: 60.0
+                  }
+                  height {
+                    dp: 40.0
+                  }
+                  background_color {
+                    argb: 4279286145
+                  }
+                  radius {
+                    top_left {
+                      dp: 6.0
+                    }
+                    top_right {
+                      dp: 6.0
+                    }
+                    bottom_left {
+                      dp: 6.0
+                    }
+                    bottom_right {
+                      dp: 6.0
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 12.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_EZ7IRn"
+          children {
+            id: "n_Audv4M"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_WEwf0j"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Style box containers"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_Ju1WDY"
+              children {
+                id: "n_5EkGzv"
+                type: NODE_TYPE_IMAGE
+                semantic_tag: SEMANTIC_TAG_IMG
+                url: "/images/bath.png"
+                image_aspect_scale: "cover"
+                image_alt: "Scenic view of the historic Roman Baths"
+                media_object_fit: "cover"
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                height {
+                  dp: 120.0
+                }
+                background_color {
+                  argb: 4291548641
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            children {
+              id: "n_ALyAdF"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_eBfQi8"
+          children {
+            id: "n_j6a44J"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_WVRk9c"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H4
+              text_value: "Format text and font sizes"
+              a11y_heading_level: 4
+            }
+            children {
+              id: "n_a6lCvx"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Headline (2xl / bold)"
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-2xl"
+                  }
+                  font_weight: 700
+                  line_height {
+                    token_key: "leading-tight"
+                  }
+                  color {
+                    token_key: "color-primary"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_NW2SA0"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Subheadline (lg / semibold)"
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-lg"
+                  }
+                  font_weight: 600
+                  line_height {
+                    token_key: "leading-snug"
+                  }
+                  color {
+                    token_key: "color-text"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_SqX6mB"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Body text (base / regular)"
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-base"
+                  }
+                  font_weight: 400
+                  line_height {
+                    token_key: "leading-normal"
+                  }
+                  color {
+                    token_key: "color-text"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_wgEmr4"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Caption or secondary metadata (xs / muted)"
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  font_weight: 500
+                  line_height {
+                    token_key: "leading-normal"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+app_version: "1.0.0"
+description: "Master flexbox, responsive stacks, and alignment in Aether."

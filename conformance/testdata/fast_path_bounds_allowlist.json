@@ -1,0 +1,4 @@
+{
+  "description": "Nodes whose production fast-path bounds still differ from the standard tree by more than 1dp/pt (FlexLayoutBoundsTest evaluateFastPathFlexLayoutCorpus), keyed <platform>/<route or zoo:case>/<node id>. Unlisted divergences and listed nodes that agree both fail.",
+  "divergences": {}
+}

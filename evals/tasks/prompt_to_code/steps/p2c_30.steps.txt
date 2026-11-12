@@ -1,0 +1,4 @@
+capture initial.png
+tap 335 165 Advance|Promote|Move|->|Start
+tap 210 77 Active|In Progress|WIP
+capture step_1.png

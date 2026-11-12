@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "aether": {
+      "command": "./bin/aether",
+      "args": ["mcp"]
+    }
+  }
+}

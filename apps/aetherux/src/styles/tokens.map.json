@@ -1,0 +1,12 @@
+{
+  "": "https://aetherux.dev/schemas/tokens.map.v1.json",
+  "": "Example tutorial app token mapping demonstrating proprietary token aliases mapped to standard system slots.",
+  "mappings": {
+    "brand.primary": "color.primary",
+    "brand.primary-hover": "color.primary-hover",
+    "brand.primary-active": "color.primary-active",
+    "brand.primary-subtle": "color.primary-subtle",
+    "brand.focus-ring": "color.focus-ring",
+    "demo.swatch-size": "shape.swatch-size"
+  }
+}

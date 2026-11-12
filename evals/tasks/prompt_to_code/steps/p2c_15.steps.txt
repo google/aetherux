@@ -1,0 +1,4 @@
+capture initial.png
+tap 85 145 PR|Review|Approve|Merge|Diff|File|Comment|Open|Branch|Commit|#
+tap 180 240 Approve|Merge|Comment|Resolve|Submit|Close|LGTM|Review|+
+capture step_1.png

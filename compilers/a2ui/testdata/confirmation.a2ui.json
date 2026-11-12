@@ -1,0 +1,30 @@
+[
+  {
+    "version": "v1.0",
+    "createSurface": {
+      "surfaceId": "confirmation",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+        {"id": "root", "component": "Card", "child": "confirmation-column"},
+        {"id": "confirmation-column", "component": "Column", "children": ["confirm-title", "confirm-image", "divider1", "confirm-details", "divider2", "confirm-dietary", "divider3", "confirm-text", "new-search-button"]},
+        {"id": "confirm-title", "component": "Text", "text": {"@call": "formatString", "args": {"value": "## Booked: ${/restaurantName}"}}},
+        {"id": "confirm-image", "component": "Image", "variant": "header", "fit": "cover", "url": {"@path": "/imageUrl"}},
+        {"id": "divider1", "component": "Divider"},
+        {"id": "confirm-details", "component": "Text", "text": {"@call": "formatString", "args": {"value": "${pluralize(value:${/partySize}, one:'1 guest', other:'${/partySize} guests')} at ${/reservationTime}"}}},
+        {"id": "divider2", "component": "Divider"},
+        {"id": "confirm-dietary", "component": "Text", "text": {"@call": "formatString", "args": {"value": "**Dietary requirements:** ${/dietary}"}}},
+        {"id": "divider3", "component": "Divider"},
+        {"id": "confirm-text", "component": "Text", "text": "##### We look forward to seeing you!"},
+        {"id": "new-search-button", "component": "Button", "child": "new-search-text", "variant": "borderless", "action": {"event": {"name": "new_search"}}},
+        {"id": "new-search-text", "component": "Text", "text": "Find another restaurant"}
+      ],
+      "dataModel": {
+        "restaurantName": "Xi'an Famous Foods",
+        "imageUrl": "https://picsum.photos/seed/xian/400/300",
+        "partySize": "2",
+        "reservationTime": "2026-11-14T19:30",
+        "dietary": "None"
+      }
+    }
+  }
+]

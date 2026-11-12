@@ -1,0 +1,762 @@
+{
+  "cases": [
+    {
+      "id": "wire_alias_and_nested_object",
+      "description": "AE1098 >30-char wire aliases remap nested object properties, support both wireName and author-name invocation, and preserve React render-snapshot reads in value-returning execute.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ch0vd2lyZV9hbGlhc19hbmRfbmVzdGVkX29iamVjdBodCghuX29TdTZsQRACSg8SCyIJCgdzdW1tYXJ5KAEiCwoFY2FsbHMSAiAAIg8KBm9yaWdpbhIFCgNMQVgiDQoHc3VtbWFyeRICCgBSBTEuMC4w6gHnBwowc2VhcmNoX2F2YWlsYWJsZV9mbGlnaHRzX2Fjcm9zc19wYXJ0bmVyX2NhcnJpZXJzEh5zZWFyY2hfYXZhaWxhYmxlX2ZsaWdodHNfX1EwNFUaPVNlYXJjaCBmbGlnaHRzIGFjcm9zcyBwYXJ0bmVyIGNhcnJpZXJzIHdpdGggcGFzc2VuZ2VyIGNvdW50cy4iegokZGVwYXJ0dXJlX2FpcnBvcnRfaWF0YV9sb2NhdGlvbl9jb2RlEh5kZXBhcnR1cmVfYWlycG9ydF9pYXRhX2xvXzluWkwaJlRocmVlLWxldHRlciBJQVRBIG9yaWdpbiBhaXJwb3J0IGNvZGUuIAEoAUoGb3JpZ2luIsUBCh9wYXNzZW5nZXJfaXRpbmVyYXJ5X3ByZWZlcmVuY2VzEh5wYXNzZW5nZXJfaXRpbmVyYXJ5X3ByZWZlX0UzYUcaGFBhc3NlbmdlciBjb3VudCBkZXRhaWxzLiAGUmYKJmFkdWx0c190cmF2ZWxpbmdfb25fdGhpc19ib29raW5nX3RvZGF5Eh5hZHVsdHNfdHJhdmVsaW5nX29uX3RoaXNfX0F4dG4aGk51bWJlciBvZiBhZHVsdCB0cmF2ZWxlcnMuIAMqtQIKCW9uRXhlY3V0ZRIdEhsKDl9hZV9zbmFwX2NhbGxzGgkiBwoFY2FsbHMSLBIqCgVjYWxscxohMh8SA18rXxoSIhAKDl9hZV9zbmFwX2NhbGxzGgQaAhgBEtoBEtcBCgdzdW1tYXJ5GssBMsgBEgNfK18aaTJnEgNfK18aWTJXEgNfK18aGjIYEgNfK18aCiIICgZvcmlnaW4aBRoDMgE6GjQiMgowJGV2ZW50LmFyZ3MuZGVwYXJ0dXJlX2FpcnBvcnRfaWF0YV9sb2NhdGlvbl9jb2RlGgUaAzIBOhpWIlQKUiRldmVudC5hcmdzLnBhc3Nlbmdlcl9pdGluZXJhcnlfcHJlZmVyZW5jZXMuYWR1bHRzX3RyYXZlbGluZ19vbl90aGlzX2Jvb2tpbmdfdG9kYXky0wEy0AESA18rXxpxMm8SA18rXxphMl8SA18rXxoiMiASA18rXxoSIhAKDl9hZV9zbmFwX2NhbGxzGgUaAzIBOho0IjIKMCRldmVudC5hcmdzLmRlcGFydHVyZV9haXJwb3J0X2lhdGFfbG9jYXRpb25fY29kZRoFGgMyAToaViJUClIkZXZlbnQuYXJncy5wYXNzZW5nZXJfaXRpbmVyYXJ5X3ByZWZlcmVuY2VzLmFkdWx0c190cmF2ZWxpbmdfb25fdGhpc19ib29raW5nX3RvZGF5QAFwAQ==",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/wire_alias_and_nested_object\"><span id=\"n_oSu6lA\"><!--ae-s:n_oSu6lA:summary--> <!--/ae-s:n_oSu6lA--></span><script type=\"application/json\" data-ae-tools>[{\"name\":\"search_available_flights_across_partner_carriers\",\"wireName\":\"search_available_flights__Q04U\",\"description\":\"Search flights across partner carriers with passenger counts.\",\"params\":[{\"name\":\"departure_airport_iata_location_code\",\"wireName\":\"departure_airport_iata_lo_9nZL\",\"description\":\"Three-letter IATA origin airport code.\",\"type\":\"string\",\"required\":true,\"boundStateKey\":\"origin\"},{\"name\":\"passenger_itinerary_preferences\",\"wireName\":\"passenger_itinerary_prefe_E3aG\",\"description\":\"Passenger count details.\",\"type\":\"object\",\"properties\":[{\"name\":\"adults_traveling_on_this_booking_today\",\"wireName\":\"adults_traveling_on_this__Axtn\",\"description\":\"Number of adult travelers.\",\"type\":\"integer\"}]}],\"result\":\"e_Wkh97P\",\"execute\":\"a_zU0kg8\",\"readOnlyHint\":true}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"a_zU0kg8\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      if(window.Aether?.state) { Aether.state[\"_ae_snap_calls\"] = ((__ae_state?.calls ?? __ae_props?.calls ?? null)); }; if(window.Aether?.state) { Aether.state[\"calls\"] = (((__ae_state?._ae_snap_calls ?? __ae_props?._ae_snap_calls ?? null)) + (1)); }; if(window.Aether?.state) { Aether.state[\"summary\"] = ((((((__ae_state?.origin ?? __ae_props?.origin ?? null)) + (\":\")) + ((__ae_state?.['$event.args.departure_airport_iata_location_code'] ?? __ae_props?.['$event.args.departure_airport_iata_location_code'] ?? __ae_props?.$event?.args?.departure_airport_iata_location_code ?? null))) + (\":\")) + ((__ae_state?.['$event.args.passenger_itinerary_preferences.adults_traveling_on_this_booking_today'] ?? __ae_props?.['$event.args.passenger_itinerary_preferences.adults_traveling_on_this_booking_today'] ?? __ae_props?.$event?.args?.passenger_itinerary_preferences?.adults_traveling_on_this_booking_today ?? null))); };\n    } catch(err) {\n      __ae_expr_err(\"a_zU0kg8\", err);\n      return '';\n    }\n  },\n  \"e_Wkh97P\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((((__ae_state?._ae_snap_calls ?? __ae_props?._ae_snap_calls ?? null)) + (\":\")) + ((__ae_state?.['$event.args.departure_airport_iata_location_code'] ?? __ae_props?.['$event.args.departure_airport_iata_location_code'] ?? __ae_props?.$event?.args?.departure_airport_iata_location_code ?? null))) + (\":\")) + ((__ae_state?.['$event.args.passenger_itinerary_preferences.adults_traveling_on_this_booking_today'] ?? __ae_props?.['$event.args.passenger_itinerary_preferences.adults_traveling_on_this_booking_today'] ?? __ae_props?.$event?.args?.passenger_itinerary_preferences?.adults_traveling_on_this_booking_today ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_Wkh97P\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{\"calls\":0,\"origin\":\"LAX\",\"summary\":\"\"}",
+      "expected_ssr_substrings": [
+        "data-ae-tools",
+        "search_available_flights__Q04U",
+        "adults_traveling_on_this__Axtn"
+      ],
+      "steps": [
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "search_available_flights__Q04U"
+          ],
+          "available_wire_names": [
+            "search_available_flights__Q04U"
+          ],
+          "expected_tools": [
+            {
+              "name": "search_available_flights_across_partner_carriers",
+              "wire_name": "search_available_flights__Q04U",
+              "description": "Search flights across partner carriers with passenger counts.",
+              "available": true,
+              "read_only_hint": true
+            }
+          ]
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "search_available_flights__Q04U",
+          "args_json": "{\"departure_airport_iata_lo_9nZL\":\"SFO\",\"passenger_itinerary_prefe_E3aG\":{\"adults_traveling_on_this__Axtn\":2,\"stray_nested\":99},\"stray_top\":true}",
+          "expected_result": "0:SFO:2"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "calls": "1",
+            "origin": "SFO",
+            "summary": "SFO:SFO:2"
+          }
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "search_available_flights_across_partner_carriers",
+          "args_json": "{\"departure_airport_iata_location_code\":\"NRT\",\"passenger_itinerary_preferences\":{\"adults_traveling_on_this_booking_today\":3}}",
+          "expected_result": "1:NRT:3"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "calls": "2",
+            "origin": "NRT",
+            "summary": "NRT:NRT:3"
+          }
+        }
+      ]
+    },
+    {
+      "id": "result_budget_truncation",
+      "description": "Null results format as empty string, structured objects format as JSON, and strings over 1500 Unicode scalar code points truncate to 1499 code points plus ellipsis without splitting astral UTF-16 surrogate pairs.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChkvcmVzdWx0X2J1ZGdldF90cnVuY2F0aW9uGhMKCG5fR1o4NE43EAI6BVJlYWR5UgUxLjAuMOoBNQoLcmV0dXJuX251bGwaHFJldHVybiBhbiBlbXB0eSBudWxsIHJlc3VsdC4yBBoCCABAAXAB6gF8Cg1yZXR1cm5fb2JqZWN0GiBSZXR1cm4gYSBzdHJ1Y3R1cmVkIEpTT04gb2JqZWN0LiIXCgRlY2hvGgtFY2hvIHZhbHVlLiABKAEyLEIqEhwSBGVjaG8iFCISChAkZXZlbnQuYXJncy5lY2hvEgoSAm9rIgQaAhABQAFwAeoBbAoMZWNob19wYXlsb2FkGh9SZXR1cm4gcGF5bG9hZCBzdHJpbmcgdmVyYmF0aW0uIh4KB3BheWxvYWQaD1BheWxvYWQgc3RyaW5nLiABKAEyFyIVChMkZXZlbnQuYXJncy5wYXlsb2FkQAFwAQ==",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/result_budget_truncation\"><span>Ready</span><script type=\"application/json\" data-ae-tools>[{\"name\":\"return_null\",\"description\":\"Return an empty null result.\",\"params\":[],\"result\":\"e_vpM9Y8\",\"readOnlyHint\":true},{\"name\":\"return_object\",\"description\":\"Return a structured JSON object.\",\"params\":[{\"name\":\"echo\",\"description\":\"Echo value.\",\"type\":\"string\",\"required\":true}],\"result\":\"e_YoDV1I\",\"readOnlyHint\":true},{\"name\":\"echo_payload\",\"description\":\"Return payload string verbatim.\",\"params\":[{\"name\":\"payload\",\"description\":\"Payload string.\",\"type\":\"string\",\"required\":true}],\"result\":\"e_Xn9AhK\",\"readOnlyHint\":true}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_Xn9AhK\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.['$event.args.payload'] ?? __ae_props?.['$event.args.payload'] ?? __ae_props?.$event?.args?.payload ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_Xn9AhK\", err);\n      return '';\n    }\n  },\n  \"e_YoDV1I\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return ({echo: (__ae_state?.['$event.args.echo'] ?? __ae_props?.['$event.args.echo'] ?? __ae_props?.$event?.args?.echo ?? null), ok: true});\n    } catch(err) {\n      __ae_expr_err(\"e_YoDV1I\", err);\n      return '';\n    }\n  },\n  \"e_vpM9Y8\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return null;\n    } catch(err) {\n      __ae_expr_err(\"e_vpM9Y8\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{}",
+      "expected_ssr_substrings": [
+        "data-ae-tools"
+      ],
+      "steps": [
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "return_null",
+            "return_object",
+            "echo_payload"
+          ],
+          "available_wire_names": [
+            "return_null",
+            "return_object",
+            "echo_payload"
+          ]
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "return_null",
+          "args_json": "{}",
+          "expected_result": ""
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "return_object",
+          "args_json": "{\"echo\":\"hi\"}",
+          "expected_result": "{\"echo\":\"hi\",\"ok\":true}"
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "echo_payload",
+          "args_json": "{\"payload\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+          "expected_result": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "echo_payload",
+          "args_json": "{\"payload\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+          "expected_result": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "echo_payload",
+          "args_json": "{\"payload\":\"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀\"}",
+          "expected_result": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀…"
+        }
+      ]
+    },
+    {
+      "id": "availability_guard_and_refusals",
+      "description": "Reactive availability_guard toggles tool availability dynamically, and refused calls (unavailable, unknown, non-object JSON, missing required parameter) perform zero state writes.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CiAvYXZhaWxhYmlsaXR5X2d1YXJkX2FuZF9yZWZ1c2FscxohCghuX2hMeVNaRhACShMSDyINCgthcHBsaWVkQ29kZSgBIhEKC2FwcGxpZWRDb2RlEgIKACIOCghsb2dnZWRJbhICGABSBTEuMC4w6gGbAQoLYXBwbHlfcHJvbW8aIkFwcGx5IGEgcHJvbW8gY29kZSB3aGVuIHNpZ25lZCBpbi4iKwoEY29kZRoSUHJvbW8gY29kZSBzdHJpbmcuIAEoAUoLYXBwbGllZENvZGUyKzIpEgNfK18aDBoKMghhcHBsaWVkOhoUIhIKECRldmVudC5hcmdzLmNvZGU6DCIKCghsb2dnZWRJbnAB",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/availability_guard_and_refusals\"><span id=\"n_hLySZF\"><!--ae-s:n_hLySZF:appliedCode--> <!--/ae-s:n_hLySZF--></span><script type=\"application/json\" data-ae-tools>[{\"name\":\"apply_promo\",\"description\":\"Apply a promo code when signed in.\",\"params\":[{\"name\":\"code\",\"description\":\"Promo code string.\",\"type\":\"string\",\"required\":true,\"boundStateKey\":\"appliedCode\"}],\"guard\":\"e_Ux285a\",\"result\":\"e_DLGryy\"}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_DLGryy\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"applied:\") + ((__ae_state?.['$event.args.code'] ?? __ae_props?.['$event.args.code'] ?? __ae_props?.$event?.args?.code ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_DLGryy\", err);\n      return '';\n    }\n  },\n  \"e_Ux285a\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.loggedIn ?? __ae_props?.loggedIn ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_Ux285a\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{\"appliedCode\":\"\",\"loggedIn\":false}",
+      "expected_ssr_substrings": [
+        "data-ae-tools"
+      ],
+      "forbidden_ssr_substrings": [
+        "toolname="
+      ],
+      "steps": [
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "apply_promo"
+          ],
+          "available_wire_names": [],
+          "expected_tools": [
+            {
+              "name": "apply_promo",
+              "wire_name": "apply_promo",
+              "description": "Apply a promo code when signed in.",
+              "available": false
+            }
+          ]
+        },
+        {
+          "op": "invoke_err",
+          "tool": "apply_promo",
+          "args_json": "{\"code\":\"SAVE10\"}",
+          "expected_error_substring": "not available"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "appliedCode": ""
+          }
+        },
+        {
+          "op": "invoke_err",
+          "tool": "unknown_tool",
+          "args_json": "{}",
+          "expected_error_substring": "Unknown tool"
+        },
+        {
+          "op": "set_state",
+          "key": "loggedIn",
+          "value": "true",
+          "is_json": true
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "apply_promo"
+          ],
+          "available_wire_names": [
+            "apply_promo"
+          ],
+          "expected_tools": [
+            {
+              "name": "apply_promo",
+              "wire_name": "apply_promo",
+              "description": "Apply a promo code when signed in.",
+              "available": true
+            }
+          ]
+        },
+        {
+          "op": "invoke_err",
+          "tool": "apply_promo",
+          "args_json": "[1]",
+          "expected_error_substring": "JSON object"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "appliedCode": ""
+          }
+        },
+        {
+          "op": "invoke_err",
+          "tool": "apply_promo",
+          "args_json": "{}",
+          "expected_error_substring": "Missing required argument: code"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "appliedCode": ""
+          }
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "apply_promo",
+          "args_json": "{\"code\":\"SAVE10\"}",
+          "expected_result": "applied:SAVE10"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "appliedCode": "SAVE10"
+          }
+        },
+        {
+          "op": "set_state",
+          "key": "loggedIn",
+          "value": "false",
+          "is_json": true
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "apply_promo"
+          ],
+          "available_wire_names": []
+        },
+        {
+          "op": "invoke_err",
+          "tool": "apply_promo",
+          "args_json": "{\"code\":\"LATE\"}",
+          "expected_error_substring": "not available"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "appliedCode": "SAVE10"
+          }
+        }
+      ]
+    },
+    {
+      "id": "form_bound_and_unbound_autosubmit",
+      "description": "Form-linked tool with autoSubmit stamps declarative WebMCP attributes (deduplicating toolparamdescription when <label> matches), fills bound and unbound controls, runs onSubmit immediately, and evaluates result.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CiIvZm9ybV9ib3VuZF9hbmRfdW5ib3VuZF9hdXRvc3VibWl0GrACCglhdXRvX2Zvcm0afQoJb3JpZ2luX2luEAVKDhIKIggKBm9yaWdpbigB8gIGb3JpZ2lusgQ1CghyZXF1aXJlZBopMicSA18+XxoaMhgSBHNpemUaECIOCgxzdGF0ZS5vcmlnaW4aBBoCGACCCQZvcmlnaW76ChNPcmlnaW4gYWlycG9ydCBjb2RlGiQKCHNlYXRzX2luEAXgAgSyBAoKCHJlcXVpcmVkggkFc2VhdHMaMwoPYXV0b19zdWJtaXRfYnRuEAMaEgoIbl9HalExNU4QAjoEQm9va7IHBmJ1dHRvbtAIAjAMUkAKCG9uU3VibWl0EjQSMgoOc3VibWl0dGVkUm91dGUaIDIeEgNfK18aCxoJMgdib29rZWQ6GgoiCAoGb3JpZ2lusgcEZm9ybSIPCgZvcmlnaW4SBQoDTEFYIhQKDnN1Ym1pdHRlZFJvdXRlEgIKAFIFMS4wLjDqAaoCCgpxdWlja19ib29rGhxRdWlja2x5IGJvb2sgYSBmbGlnaHQgcm91dGUuIjIKBXNlYXRzGhtTZWF0IGNvdW50IGZvciB0aGUgYm9va2luZy4gAygBQghzZWF0c19pbiI0CgZvcmlnaW4aE09yaWdpbiBhaXJwb3J0IGNvZGUgASgBQglvcmlnaW5faW5KBm9yaWdpbipBCglvbkV4ZWN1dGUSNBIyCg5zdWJtaXR0ZWRSb3V0ZRogMh4SA18rXxoLGgkyB2Jvb2tlZDoaCiIICgZvcmlnaW4yQjJAEgNfK18aIjIgEgNfK18aEiIQCg5zdWJtaXR0ZWRSb3V0ZRoFGgMyAToaFSITChEkZXZlbnQuYXJncy5zZWF0c2IJYXV0b19mb3JtaAFwAQ==",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/form_bound_and_unbound_autosubmit\"><form id=\"auto_form\" class=\"ae-block\" ae-submit=\"a_uuvQOv\" role=\"form\" toolname=\"quick_book\" tooldescription=\"Quickly book a flight route.\" toolautosubmit><input type=\"text\" id=\"origin_in\" class=\"ae-input\" required placeholder=\"\" value=\"LAX\" ae-bind=\"origin\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_lyo1fa&quot;}]\" data-validate-cel=\"e_lyo1fa\" name=\"origin\" /><input type=\"number\" id=\"seats_in\" class=\"ae-input\" required placeholder=\"\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;}]\" name=\"seats\" toolparamdescription=\"Seat count for the booking.\" /><button id=\"auto_submit_btn\" type=\"submit\">Book</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"quick_book\",\"description\":\"Quickly book a flight route.\",\"params\":[{\"name\":\"seats\",\"description\":\"Seat count for the booking.\",\"type\":\"integer\",\"required\":true,\"boundNodeId\":\"seats_in\",\"stamp\":true},{\"name\":\"origin\",\"description\":\"Origin airport code\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"origin_in\",\"boundStateKey\":\"origin\"}],\"result\":\"e_Q0LkBC\",\"execute\":\"a_uuvQOv\",\"form\":\"auto_form\",\"autoSubmit\":true,\"stamp\":true,\"submits\":true}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"a_uuvQOv\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      if(window.Aether?.state) { Aether.state[\"submittedRoute\"] = ((\"booked:\") + ((__ae_state?.origin ?? __ae_props?.origin ?? null))); };\n    } catch(err) {\n      __ae_expr_err(\"a_uuvQOv\", err);\n      return '';\n    }\n  },\n  \"e_C3oJH1\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.origin ?? __ae_props?.origin ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_C3oJH1\", err);\n      return '';\n    }\n  },\n  \"e_Q0LkBC\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_state?.submittedRoute ?? __ae_props?.submittedRoute ?? null)) + (\":\")) + ((__ae_state?.['$event.args.seats'] ?? __ae_props?.['$event.args.seats'] ?? __ae_props?.$event?.args?.seats ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_Q0LkBC\", err);\n      return '';\n    }\n  },\n  \"e_lyo1fa\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.origin ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_lyo1fa\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{\"origin\":\"LAX\",\"submittedRoute\":\"\"}",
+      "expected_ssr_substrings": [
+        "toolname=\"quick_book\"",
+        "tooldescription=\"Quickly book a flight route.\"",
+        "toolautosubmit",
+        "toolparamdescription=\"Seat count for the booking.\""
+      ],
+      "forbidden_ssr_substrings": [
+        "toolparamdescription=\"Origin airport code\""
+      ],
+      "steps": [
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "quick_book"
+          ],
+          "available_wire_names": [
+            "quick_book"
+          ]
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "quick_book",
+          "args_json": "{\"origin\":\"SFO\",\"seats\":4}",
+          "expected_result": "booked:SFO:4"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "origin": "SFO",
+            "submittedRoute": "booked:SFO"
+          }
+        }
+      ]
+    },
+    {
+      "id": "form_fill_and_wait_lifecycle",
+      "description": "Form-linked tool without autoSubmit waits for user submission, supersedes older calls, ignores non-matching forms, coerces user-edited unbound integer controls from string '7' to 7, and cancels pending waits when the screen changes.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ch0vZm9ybV9maWxsX2FuZF93YWl0X2xpZmVjeWNsZRqsAgoKb3JkZXJfZm9ybRptCgdub3RlX2luEAVKDBIIIgYKBG5vdGUoAfICBG5vdGWyBDMKCHJlcXVpcmVkGicyJRIDXz5fGhgyFhIEc2l6ZRoOIgwKCnN0YXRlLm5vdGUaBBoCGACCCQRub3Rl+goNRGVsaXZlcnkgbm90ZRomCglhbW91bnRfaW4QBeACBLIECgoIcmVxdWlyZWSCCQZhbW91bnQaOwoQb3JkZXJfc3VibWl0X2J0bhADGhkKCG5fTUZWV0p2EAI6C1BsYWNlIE9yZGVysgcGYnV0dG9u0AgCMAxSQQoIb25TdWJtaXQSNRIzCg5zdWJtaXR0ZWRDb3VudBohMh8SA18rXxoSIhAKDnN1Ym1pdHRlZENvdW50GgQaAhgBsgcEZm9ybSIKCgRub3RlEgIKACIUCg5zdWJtaXR0ZWRDb3VudBICIABSBTEuMC4w6gHlAQoNcHJlcGFyZV9vcmRlchouUHJlcGFyZSBhbiBvcmRlciBmb3IgcmV2aWV3IGJlZm9yZSBzdWJtaXR0aW5nLiIoCgZhbW91bnQaD09yZGVyIHF1YW50aXR5LiADKAFCCWFtb3VudF9pbiIoCgRub3RlGg1EZWxpdmVyeSBub3RlIAEoAUIHbm90ZV9pbkoEbm90ZSpCCglvbkV4ZWN1dGUSNRIzCg5zdWJtaXR0ZWRDb3VudBohMh8SA18rXxoSIhAKDnN1Ym1pdHRlZENvdW50GgQaAhgBYgpvcmRlcl9mb3JtcAE=",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/form_fill_and_wait_lifecycle\"><form id=\"order_form\" class=\"ae-block\" ae-submit=\"a_4GvLMi\" role=\"form\" toolname=\"prepare_order\" tooldescription=\"Prepare an order for review before submitting.\"><input type=\"text\" id=\"note_in\" class=\"ae-input\" required placeholder=\"\" ae-bind=\"note\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_ZCOEjY&quot;}]\" data-validate-cel=\"e_ZCOEjY\" name=\"note\" /><input type=\"number\" id=\"amount_in\" class=\"ae-input\" required placeholder=\"\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;}]\" name=\"amount\" toolparamdescription=\"Order quantity.\" /><button id=\"order_submit_btn\" type=\"submit\">Place Order</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"prepare_order\",\"description\":\"Prepare an order for review before submitting.\",\"params\":[{\"name\":\"amount\",\"description\":\"Order quantity.\",\"type\":\"integer\",\"required\":true,\"boundNodeId\":\"amount_in\",\"stamp\":true},{\"name\":\"note\",\"description\":\"Delivery note\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"note_in\",\"boundStateKey\":\"note\"}],\"execute\":\"a_4GvLMi\",\"form\":\"order_form\",\"stamp\":true,\"submits\":true}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"a_4GvLMi\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      if(window.Aether?.state) { Aether.state[\"submittedCount\"] = (((__ae_state?.submittedCount ?? __ae_props?.submittedCount ?? null)) + (1)); };\n    } catch(err) {\n      __ae_expr_err(\"a_4GvLMi\", err);\n      return '';\n    }\n  },\n  \"e_LiEt4N\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.note ?? __ae_props?.note ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_LiEt4N\", err);\n      return '';\n    }\n  },\n  \"e_ZCOEjY\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.note ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_ZCOEjY\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{\"note\":\"\",\"submittedCount\":0}",
+      "sub_screens": {
+        "replacement_root": {
+          "screen_pb_base64": "ChEvcmVwbGFjZW1lbnRfcm9vdBoWCghuX0E3NGhvSBACOghDb21wbGV0ZVIFMS4wLjA=",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/replacement_root\"><span>Complete</span></main>",
+          "ssr_page_js": "",
+          "ssr_state_json": "{}"
+        }
+      },
+      "expected_ssr_substrings": [
+        "toolname=\"prepare_order\""
+      ],
+      "forbidden_ssr_substrings": [
+        "toolautosubmit"
+      ],
+      "steps": [
+        {
+          "op": "start_pending_invoke",
+          "call_id": "c1",
+          "tool": "prepare_order",
+          "args_json": "{\"note\":\"first\",\"amount\":2}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "c1"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "note": "first",
+            "submittedCount": "0"
+          }
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "c2",
+          "tool": "prepare_order",
+          "args_json": "{\"note\":\"ring bell\",\"amount\":3}"
+        },
+        {
+          "op": "await_call_err",
+          "call_id": "c1",
+          "expected_error_substring": "Superseded"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "c2"
+        },
+        {
+          "op": "submit_form",
+          "viewport": "root",
+          "form_id": "other_form"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "c2"
+        },
+        {
+          "op": "edit_control",
+          "viewport": "root",
+          "form_id": "order_form",
+          "node_id": "note_in",
+          "state_key": "note",
+          "implicit_state_key": "",
+          "value": "leave at door"
+        },
+        {
+          "op": "edit_control",
+          "viewport": "root",
+          "form_id": "order_form",
+          "node_id": "amount_in",
+          "state_key": "",
+          "implicit_state_key": "amount",
+          "value": "7"
+        },
+        {
+          "op": "submit_form",
+          "viewport": "root",
+          "form_id": "order_form"
+        },
+        {
+          "op": "await_call_ok",
+          "call_id": "c2",
+          "expected_result": "The user submitted the form with {\"amount\":7,\"note\":\"leave at door\"}."
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "note": "leave at door",
+            "submittedCount": "1"
+          }
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "c3",
+          "tool": "prepare_order",
+          "args_json": "{\"note\":\"late\",\"amount\":1}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "c3"
+        },
+        {
+          "op": "replace_root_screen",
+          "sub_screen_id": "replacement_root"
+        },
+        {
+          "op": "await_call_err",
+          "call_id": "c3",
+          "expected_error_substring": "The screen changed"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [],
+          "available_wire_names": []
+        }
+      ]
+    },
+    {
+      "id": "untrusted_consequential_policy",
+      "description": "On an untrusted route, consequential execute-only tools are refused without touching state, consequential form tools omit toolautosubmit in SSR and force fill-and-wait at runtime, and storage.* writes stay isolated in sandbox.storage.* without leaking host storage.* values.",
+      "is_trusted": false,
+      "initial_state": {
+        "storage.memo": "HostSecretMemo",
+        "storage.payee": "HostPayee"
+      },
+      "screen_pb_base64": "Ch8vdW50cnVzdGVkX2NvbnNlcXVlbnRpYWxfcG9saWN5GpgCCghwYXlfZm9ybRqHAQoIcGF5ZWVfaW4QBUoVEhEiDwoNc3RvcmFnZS5wYXllZSgB8gINc3RvcmFnZS5wYXllZbIEPAoIcmVxdWlyZWQaMDIuEgNfPl8aITIfEgRzaXplGhciFQoTc3RhdGUuc3RvcmFnZS5wYXllZRoEGgIYAIIJBXBheWVl+goKUGF5ZWUgbmFtZRpGCgdtZW1vX2luEAVKFBIQIg4KDHN0b3JhZ2UubWVtbygB8gIMc3RvcmFnZS5tZW1vggkEbWVtb/oKDFBheW1lbnQgbWVtbxoxCg5wYXlfc3VibWl0X2J0bhADGhEKCG5fSjVxckZaEAI6A1BhebIHBmJ1dHRvbtAIAjAMsgcEZm9ybSIPCgdkZWxldGVkEgQKAm5vIhIKDHN0b3JhZ2UubWVtbxICCgAiEwoNc3RvcmFnZS5wYXllZRICCgBSBTEuMC4w6gGqAQoLcGF5X2ludm9pY2UaKlN1Ym1pdCBpbnZvaWNlIHBheW1lbnQgYWZ0ZXIgY29uZmlybWF0aW9uLiIwCgVwYXllZRoKUGF5ZWUgbmFtZSABKAFCCHBheWVlX2luSg1zdG9yYWdlLnBheWVlIi0KBG1lbW8aDFBheW1lbnQgbWVtbyABQgdtZW1vX2luSgxzdG9yYWdlLm1lbW9IAWIIcGF5X2Zvcm1oAXAB6gFWCg5kZWxldGVfYWNjb3VudBofRGVsZXRlIHRoZSBhY2NvdW50IHBlcm1hbmVudGx5LiofCglvbkV4ZWN1dGUSEhIQCgdkZWxldGVkEgUKA3llc0gBcAE=",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/untrusted_consequential_policy\"><form id=\"pay_form\" class=\"ae-block\" role=\"form\" toolname=\"pay_invoice\" tooldescription=\"Submit invoice payment after confirmation.\"><input type=\"text\" id=\"payee_in\" class=\"ae-input\" required placeholder=\"\" ae-bind=\"storage.payee\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_QSgCJn&quot;}]\" data-validate-cel=\"e_QSgCJn\" name=\"payee\" /><input type=\"text\" id=\"memo_in\" class=\"ae-input\" placeholder=\"\" ae-bind=\"storage.memo\" name=\"memo\" /><button id=\"pay_submit_btn\" type=\"submit\">Pay</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"pay_invoice\",\"description\":\"Submit invoice payment after confirmation.\",\"params\":[{\"name\":\"payee\",\"description\":\"Payee name\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"payee_in\",\"boundStateKey\":\"storage.payee\"},{\"name\":\"memo\",\"description\":\"Payment memo\",\"type\":\"string\",\"boundNodeId\":\"memo_in\",\"boundStateKey\":\"storage.memo\"}],\"consequentialHint\":true,\"untrusted\":true,\"form\":\"pay_form\",\"stamp\":true},{\"name\":\"delete_account\",\"description\":\"Delete the account permanently.\",\"params\":[],\"execute\":\"a_Lmoody\",\"consequentialHint\":true,\"untrusted\":true}]</script></main>",
+      "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"a_Lmoody\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      if(window.Aether?.state) { Aether.state[\"deleted\"] = \"yes\"; };\n    } catch(err) {\n      __ae_expr_err(\"a_Lmoody\", err);\n      return '';\n    }\n  },\n  \"e_QSgCJn\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.['storage.payee'] ?? __ae_state?.storage?.payee ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_QSgCJn\", err);\n      return '';\n    }\n  },\n  \"e_nONoZk\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (Aether?.storage?.memo ?? __ae_state?.['storage.memo'] ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_nONoZk\", err);\n      return '';\n    }\n  },\n  \"e_x5a0wk\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (Aether?.storage?.payee ?? __ae_state?.['storage.payee'] ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_x5a0wk\", err);\n      return '';\n    }\n  }\n});",
+      "ssr_state_json": "{\"deleted\":\"no\",\"storage.memo\":\"\",\"storage.payee\":\"\"}",
+      "expected_ssr_substrings": [
+        "toolname=\"pay_invoice\""
+      ],
+      "forbidden_ssr_substrings": [
+        "toolautosubmit"
+      ],
+      "steps": [
+        {
+          "op": "invoke_err",
+          "tool": "delete_account",
+          "args_json": "{}",
+          "expected_error_substring": "This tool needs a trusted screen."
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "deleted": "no",
+            "sandbox.storage.memo": "__ABSENT__",
+            "sandbox.storage.payee": "__ABSENT__",
+            "storage.memo": "HostSecretMemo",
+            "storage.payee": "HostPayee"
+          }
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "pay1",
+          "tool": "pay_invoice",
+          "args_json": "{\"payee\":\"Acme\"}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "pay1"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "sandbox.storage.memo": "__ABSENT__",
+            "sandbox.storage.payee": "Acme",
+            "storage.memo": "HostSecretMemo",
+            "storage.payee": "HostPayee"
+          }
+        },
+        {
+          "op": "submit_form",
+          "viewport": "root",
+          "form_id": "pay_form"
+        },
+        {
+          "op": "await_call_ok",
+          "call_id": "pay1",
+          "expected_result": "The user submitted the form with {\"payee\":\"Acme\"}."
+        }
+      ]
+    },
+    {
+      "id": "lazy_view_subscreen_precedence",
+      "description": "LazyView sub-screens merge tools in mount order with root winning on duplicate wireName even when guarded off, isolate same-id forms across sub-viewports, and cancel pending calls on unmount or in-place reload.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ch8vbGF6eV92aWV3X3N1YnNjcmVlbl9wcmVjZWRlbmNlGjgKCG5fNHZyUEltGhQKBGx2X2EQD7oEBi9zdWJfYdgFARoUCgRsdl9iEA+6BAYvc3ViX2LYBQEwAVIFMS4wLjA=",
+      "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/lazy_view_subscreen_precedence\"><div class=\"ae-block\"><div id=\"lv_a\" class=\"ae-lazy-view ae-block\" ae-lazy=\"/sub_a\" loading=\"eager\"></div><div id=\"lv_b\" class=\"ae-lazy-view ae-block\" ae-lazy=\"/sub_b\" loading=\"eager\"></div></div></main>",
+      "ssr_page_js": "",
+      "ssr_state_json": "{}",
+      "sub_screens": {
+        "root_with_guarded_dup": {
+          "screen_pb_base64": "ChYvcm9vdF93aXRoX2d1YXJkZWRfZHVwGjgKCG5fT2pGcVNTGhQKBGx2X2EQD7oEBi9zdWJfYdgFARoUCgRsdl9iEA+6BAYvc3ViX2LYBQEwASIOCghsb2dnZWRJbhICGAAiDAoGb3JpZ2luEgIKAFIFMS4wLjDqAXsKDnNlYXJjaF9mbGlnaHRzGglyb290X2Rlc2MiIgoGb3JpZ2luGgxPcmlnaW4gY29kZS4gASgBSgZvcmlnaW4yKjIoEgNfK18aCRoHMgVyb290OhoWIhQKEiRldmVudC5hcmdzLm9yaWdpbjoMIgoKCGxvZ2dlZElucAE=",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/root_with_guarded_dup\"><div class=\"ae-block\"><div id=\"lv_a\" class=\"ae-lazy-view ae-block\" ae-lazy=\"/sub_a\" loading=\"eager\"></div><div id=\"lv_b\" class=\"ae-lazy-view ae-block\" ae-lazy=\"/sub_b\" loading=\"eager\"></div></div><script type=\"application/json\" data-ae-tools>[{\"name\":\"search_flights\",\"description\":\"root_desc\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin code.\",\"type\":\"string\",\"required\":true,\"boundStateKey\":\"origin\"}],\"guard\":\"e_Ux285a\",\"result\":\"e_OumGXk\"}]</script></main>",
+          "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_OumGXk\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"root:\") + ((__ae_state?.['$event.args.origin'] ?? __ae_props?.['$event.args.origin'] ?? __ae_props?.$event?.args?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_OumGXk\", err);\n      return '';\n    }\n  },\n  \"e_Ux285a\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.loggedIn ?? __ae_props?.loggedIn ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_Ux285a\", err);\n      return '';\n    }\n  }\n});",
+          "ssr_state_json": "{\"loggedIn\":false,\"origin\":\"\"}"
+        },
+        "sub_a": {
+          "screen_pb_base64": "CgYvc3ViX2EavAEKC3NoYXJlZF9mb3JtGnYKD3NoYXJlZF9vcmlnaW5fYRAFSg4SCiIICgZvcmlnaW4oAfICBm9yaWdpbrIENQoIcmVxdWlyZWQaKTInEgNfPl8aGjIYEgRzaXplGhAiDgoMc3RhdGUub3JpZ2luGgQaAhgAggkGb3JpZ2lu+goGT3JpZ2luGiwKCHN1Ym1pdF9hEAMaEgoIbl9pdzlSZTMQAjoER28gQbIHBmJ1dHRvbtAIAjAMsgcEZm9ybSIMCgZvcmlnaW4SAgoAUgUxLjAuMOoBcwoOc2VhcmNoX2ZsaWdodHMaCnN1Yl9hX2Rlc2MiIgoGb3JpZ2luGgxPcmlnaW4gY29kZS4gASgBSgZvcmlnaW4yLzItEgNfK18aDhoMMgpzdWJfYV9kdXA6GhYiFAoSJGV2ZW50LmFyZ3Mub3JpZ2lucAHqAXgKC3NoYXJlZF9sYXp5GgpmaXJzdF9sYXp5Ii0KBm9yaWdpbhoGT3JpZ2luIAEoAUIPc2hhcmVkX29yaWdpbl9hSgZvcmlnaW4yHzIdEgNfK18aChoIMgZzdWJfYToaCiIICgZvcmlnaW5iC3NoYXJlZF9mb3JtcAE=",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/sub_a\"><form id=\"shared_form\" class=\"ae-block\" role=\"form\" toolname=\"shared_lazy\" tooldescription=\"first_lazy\"><input type=\"text\" id=\"shared_origin_a\" class=\"ae-input\" required placeholder=\"\" ae-bind=\"origin\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_lyo1fa&quot;}]\" data-validate-cel=\"e_lyo1fa\" name=\"origin\" /><button id=\"submit_a\" type=\"submit\">Go A</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"search_flights\",\"description\":\"sub_a_desc\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin code.\",\"type\":\"string\",\"required\":true,\"boundStateKey\":\"origin\"}],\"result\":\"e_ywGX2q\"},{\"name\":\"shared_lazy\",\"description\":\"first_lazy\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"shared_origin_a\",\"boundStateKey\":\"origin\"}],\"result\":\"e_Zb2okR\",\"form\":\"shared_form\",\"stamp\":true}]</script></main>",
+          "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_C3oJH1\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.origin ?? __ae_props?.origin ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_C3oJH1\", err);\n      return '';\n    }\n  },\n  \"e_Zb2okR\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"sub_a:\") + ((__ae_state?.origin ?? __ae_props?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_Zb2okR\", err);\n      return '';\n    }\n  },\n  \"e_lyo1fa\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.origin ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_lyo1fa\", err);\n      return '';\n    }\n  },\n  \"e_ywGX2q\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"sub_a_dup:\") + ((__ae_state?.['$event.args.origin'] ?? __ae_props?.['$event.args.origin'] ?? __ae_props?.$event?.args?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_ywGX2q\", err);\n      return '';\n    }\n  }\n});",
+          "ssr_state_json": "{\"origin\":\"\"}"
+        },
+        "sub_b": {
+          "screen_pb_base64": "CgYvc3ViX2IavAEKC3NoYXJlZF9mb3JtGnYKD3NoYXJlZF9vcmlnaW5fYhAFSg4SCiIICgZvcmlnaW4oAfICBm9yaWdpbrIENQoIcmVxdWlyZWQaKTInEgNfPl8aGjIYEgRzaXplGhAiDgoMc3RhdGUub3JpZ2luGgQaAhgAggkGb3JpZ2lu+goGT3JpZ2luGiwKCHN1Ym1pdF9iEAMaEgoIbl94bmlUWEEQAjoER28gQrIHBmJ1dHRvbtAIAjAMsgcEZm9ybSIMCgZvcmlnaW4SAgoAUgUxLjAuMOoBeQoLc2hhcmVkX2xhenkaC3NlY29uZF9sYXp5Ii0KBm9yaWdpbhoGT3JpZ2luIAEoAUIPc2hhcmVkX29yaWdpbl9iSgZvcmlnaW4yHzIdEgNfK18aChoIMgZzdWJfYjoaCiIICgZvcmlnaW5iC3NoYXJlZF9mb3JtcAE=",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/sub_b\"><form id=\"shared_form\" class=\"ae-block\" role=\"form\" toolname=\"shared_lazy\" tooldescription=\"second_lazy\"><input type=\"text\" id=\"shared_origin_b\" class=\"ae-input\" required placeholder=\"\" ae-bind=\"origin\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_lyo1fa&quot;}]\" data-validate-cel=\"e_lyo1fa\" name=\"origin\" /><button id=\"submit_b\" type=\"submit\">Go B</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"shared_lazy\",\"description\":\"second_lazy\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"shared_origin_b\",\"boundStateKey\":\"origin\"}],\"result\":\"e_VSJ1Hu\",\"form\":\"shared_form\",\"stamp\":true}]</script></main>",
+          "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_C3oJH1\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.origin ?? __ae_props?.origin ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_C3oJH1\", err);\n      return '';\n    }\n  },\n  \"e_VSJ1Hu\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"sub_b:\") + ((__ae_state?.origin ?? __ae_props?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_VSJ1Hu\", err);\n      return '';\n    }\n  },\n  \"e_lyo1fa\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.origin ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_lyo1fa\", err);\n      return '';\n    }\n  }\n});",
+          "ssr_state_json": "{\"origin\":\"\"}"
+        },
+        "sub_guarded": {
+          "screen_pb_base64": "Cgwvc3ViX2d1YXJkZWQaHAoIbl94VTlOUloQAkoOEgoiCAoGb3JpZ2luKAEiDgoIbG9nZ2VkSW4SAhgAIgwKBm9yaWdpbhICCgBSBTEuMC4w6gGTAQoLbGF6eV9zZWFyY2gaJEd1YXJkZWQgc2VhcmNoIGluIGEgbGF6eSBzdWItc2NyZWVuLiIiCgZvcmlnaW4aDE9yaWdpbiBjb2RlLiABKAFKBm9yaWdpbjIqMigSA18rXxoJGgcyBWxhenk6GhYiFAoSJGV2ZW50LmFyZ3Mub3JpZ2luOgwiCgoIbG9nZ2VkSW5wAQ==",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/sub_guarded\"><span id=\"n_xU9NRZ\"><!--ae-s:n_xU9NRZ:origin--> <!--/ae-s:n_xU9NRZ--></span><script type=\"application/json\" data-ae-tools>[{\"name\":\"lazy_search\",\"description\":\"Guarded search in a lazy sub-screen.\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin code.\",\"type\":\"string\",\"required\":true,\"boundStateKey\":\"origin\"}],\"guard\":\"e_Ux285a\",\"result\":\"e_Jztd0I\"}]</script></main>",
+          "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_Jztd0I\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"lazy:\") + ((__ae_state?.['$event.args.origin'] ?? __ae_props?.['$event.args.origin'] ?? __ae_props?.$event?.args?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_Jztd0I\", err);\n      return '';\n    }\n  },\n  \"e_Ux285a\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.loggedIn ?? __ae_props?.loggedIn ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_Ux285a\", err);\n      return '';\n    }\n  }\n});",
+          "ssr_state_json": "{\"loggedIn\":false,\"origin\":\"\"}"
+        },
+        "sub_reloaded": {
+          "screen_pb_base64": "Cg0vc3ViX3JlbG9hZGVkGr0BCg1yZWxvYWRlZF9mb3JtGnEKCnJlbF9vcmlnaW4QBUoOEgoiCAoGb3JpZ2luKAHyAgZvcmlnaW6yBDUKCHJlcXVpcmVkGikyJxIDXz5fGhoyGBIEc2l6ZRoQIg4KDHN0YXRlLm9yaWdpbhoEGgIYAIIJBm9yaWdpbvoKBk9yaWdpbhowCgpzdWJtaXRfcmVsEAMaFAoIbl91dmgwMDIQAjoGR28gUmVssgcGYnV0dG9u0AgCMAyyBwRmb3JtIgwKBm9yaWdpbhICCgBSBTEuMC4w6gF9Cg1yZWxvYWRlZF9sYXp5Gg1yZWxvYWRlZF9kZXNjIigKBm9yaWdpbhoGT3JpZ2luIAEoAUIKcmVsX29yaWdpbkoGb3JpZ2luMiIyIBIDXytfGg0aCzIJcmVsb2FkZWQ6GgoiCAoGb3JpZ2luYg1yZWxvYWRlZF9mb3JtcAE=",
+          "ssr_html": "<main id=\"ae-root\" class=\"ae-screen\" ae-route=\"/conformance/sub_reloaded\"><form id=\"reloaded_form\" class=\"ae-block\" role=\"form\" toolname=\"reloaded_lazy\" tooldescription=\"reloaded_desc\"><input type=\"text\" id=\"rel_origin\" class=\"ae-input\" required placeholder=\"\" ae-bind=\"origin\" ae-rules=\"[{&quot;ruleType&quot;:&quot;required&quot;,&quot;errorMessage&quot;:&quot;&quot;,&quot;pattern&quot;:&quot;&quot;,&quot;celCondition&quot;:&quot;e_lyo1fa&quot;}]\" data-validate-cel=\"e_lyo1fa\" name=\"origin\" /><button id=\"submit_rel\" type=\"submit\">Go Rel</button></form><script type=\"application/json\" data-ae-tools>[{\"name\":\"reloaded_lazy\",\"description\":\"reloaded_desc\",\"params\":[{\"name\":\"origin\",\"description\":\"Origin\",\"type\":\"string\",\"required\":true,\"boundNodeId\":\"rel_origin\",\"boundStateKey\":\"origin\"}],\"result\":\"e_lZM4jx\",\"form\":\"reloaded_form\",\"stamp\":true}]</script></main>",
+          "ssr_page_js": "window.__ae_expr_err = window.__ae_expr_err || function(id, e) {\n  console.error(\"[Aether Expressions] \" + ((e && e.name) ? e.name : \"Error\") + \" in \" + id + \": \" + ((e && e.message) ? e.message : e));\n};\nwindow.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {\n  \"e_C3oJH1\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (__ae_state?.origin ?? __ae_props?.origin ?? null);\n    } catch(err) {\n      __ae_expr_err(\"e_C3oJH1\", err);\n      return '';\n    }\n  },\n  \"e_lZM4jx\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (\"reloaded:\") + ((__ae_state?.origin ?? __ae_props?.origin ?? null));\n    } catch(err) {\n      __ae_expr_err(\"e_lZM4jx\", err);\n      return '';\n    }\n  },\n  \"e_lyo1fa\": function(__ae_state, __ae_props, Aether, __ae_event) {\n    try {\n      return (((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((__ae_state?.origin ?? null))) > (0);\n    } catch(err) {\n      __ae_expr_err(\"e_lyo1fa\", err);\n      return '';\n    }\n  }\n});",
+          "ssr_state_json": "{\"origin\":\"\"}"
+        }
+      },
+      "forbidden_ssr_substrings": [
+        "data-ae-tools"
+      ],
+      "steps": [
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [],
+          "available_wire_names": []
+        },
+        {
+          "op": "mount_sub_screen",
+          "slot": "lv_a",
+          "sub_screen_id": "sub_guarded"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "lazy_search"
+          ],
+          "available_wire_names": []
+        },
+        {
+          "op": "set_state",
+          "key": "loggedIn",
+          "value": "true",
+          "is_json": true
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "lazy_search"
+          ],
+          "available_wire_names": [
+            "lazy_search"
+          ]
+        },
+        {
+          "op": "invoke_ok",
+          "tool": "lazy_search",
+          "args_json": "{\"origin\":\"DEN\"}",
+          "expected_result": "lazy:DEN"
+        },
+        {
+          "op": "assert_state",
+          "expected": {
+            "origin": "DEN"
+          }
+        },
+        {
+          "op": "unmount_sub_screen",
+          "slot": "lv_a"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [],
+          "available_wire_names": []
+        },
+        {
+          "op": "set_state",
+          "key": "loggedIn",
+          "value": "false",
+          "is_json": true
+        },
+        {
+          "op": "replace_root_screen",
+          "sub_screen_id": "root_with_guarded_dup"
+        },
+        {
+          "op": "mount_sub_screen",
+          "slot": "lv_a",
+          "sub_screen_id": "sub_a"
+        },
+        {
+          "op": "mount_sub_screen",
+          "slot": "lv_b",
+          "sub_screen_id": "sub_b"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "search_flights",
+            "shared_lazy"
+          ],
+          "available_wire_names": [
+            "shared_lazy"
+          ],
+          "expected_tools": [
+            {
+              "name": "search_flights",
+              "wire_name": "search_flights",
+              "description": "root_desc",
+              "available": false
+            },
+            {
+              "name": "shared_lazy",
+              "wire_name": "shared_lazy",
+              "description": "first_lazy",
+              "available": true
+            }
+          ]
+        },
+        {
+          "op": "invoke_err",
+          "tool": "search_flights",
+          "args_json": "{\"origin\":\"SFO\"}",
+          "expected_error_substring": "not available"
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "w_a",
+          "tool": "shared_lazy",
+          "args_json": "{\"origin\":\"PDX\"}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "w_a"
+        },
+        {
+          "op": "submit_form",
+          "viewport": "lv_b",
+          "form_id": "shared_form"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "w_a"
+        },
+        {
+          "op": "unmount_sub_screen",
+          "slot": "lv_a"
+        },
+        {
+          "op": "await_call_err",
+          "call_id": "w_a",
+          "expected_error_substring": "The screen changed"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "search_flights",
+            "shared_lazy"
+          ],
+          "available_wire_names": [
+            "shared_lazy"
+          ],
+          "expected_tools": [
+            {
+              "name": "search_flights",
+              "wire_name": "search_flights",
+              "description": "root_desc",
+              "available": false
+            },
+            {
+              "name": "shared_lazy",
+              "wire_name": "shared_lazy",
+              "description": "second_lazy",
+              "available": true
+            }
+          ]
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "w_b",
+          "tool": "shared_lazy",
+          "args_json": "{\"origin\":\"SEA\"}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "w_b"
+        },
+        {
+          "op": "submit_form",
+          "viewport": "lv_b",
+          "form_id": "shared_form"
+        },
+        {
+          "op": "await_call_ok",
+          "call_id": "w_b",
+          "expected_result": "sub_b:SEA"
+        },
+        {
+          "op": "mount_sub_screen",
+          "slot": "lv_b",
+          "sub_screen_id": "sub_reloaded"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "search_flights",
+            "reloaded_lazy"
+          ],
+          "available_wire_names": [
+            "reloaded_lazy"
+          ]
+        },
+        {
+          "op": "start_pending_invoke",
+          "call_id": "w_rel",
+          "tool": "reloaded_lazy",
+          "args_json": "{\"origin\":\"BOS\"}"
+        },
+        {
+          "op": "assert_pending",
+          "call_id": "w_rel"
+        },
+        {
+          "op": "mount_sub_screen",
+          "slot": "lv_b",
+          "sub_screen_id": "sub_b"
+        },
+        {
+          "op": "await_call_err",
+          "call_id": "w_rel",
+          "expected_error_substring": "The screen changed"
+        },
+        {
+          "op": "assert_catalog",
+          "all_wire_names": [
+            "search_flights",
+            "shared_lazy"
+          ],
+          "available_wire_names": [
+            "shared_lazy"
+          ]
+        }
+      ]
+    }
+  ]
+}

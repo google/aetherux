@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "tools": [
+    {
+      "name": "search_flights",
+      "wireName": "search_flights",
+      "title": "Search flights",
+      "description": "Search available flights for an origin city.",
+      "executionScope": "foreground",
+      "readOnlyHint": true,
+      "consequentialHint": false,
+      "untrustedContentHint": false,
+      "exposedTo": [],
+      "parameters": [
+        {
+          "name": "origin",
+          "wireName": "origin",
+          "description": "Airport IATA code.",
+          "type": "string",
+          "required": true,
+          "enumValues": [],
+          "properties": []
+        },
+        {
+          "name": "passengers",
+          "wireName": "passengers",
+          "description": "Adult passenger count.",
+          "type": "integer",
+          "required": false,
+          "enumValues": [],
+          "properties": []
+        },
+        {
+          "name": "tags",
+          "wireName": "tags",
+          "description": "Preference tags.",
+          "type": "string_array",
+          "required": false,
+          "enumValues": [],
+          "properties": []
+        },
+        {
+          "name": "filters",
+          "wireName": "filters",
+          "description": "Structured JSON filter object.",
+          "type": "object",
+          "required": false,
+          "enumValues": [],
+          "properties": []
+        }
+      ]
+    },
+    {
+      "name": "clear_results",
+      "wireName": "clear_results",
+      "title": "Clear results",
+      "description": "Clear cached flight results.",
+      "executionScope": "background",
+      "readOnlyHint": false,
+      "consequentialHint": false,
+      "untrustedContentHint": false,
+      "exposedTo": [],
+      "parameters": []
+    }
+  ]
+}

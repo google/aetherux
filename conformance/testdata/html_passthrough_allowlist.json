@@ -1,0 +1,12 @@
+{
+  "_comment": [
+    "Every key an AetherUX compiler may write into UINode.html_passthrough for",
+    "the reference application corpus, with the reason it has no typed field.",
+    "Enforced by conformance:corpus_invariants_test.",
+    "",
+    "Adding an entry here is a deliberate statement that the attribute has no",
+    "cross-platform meaning and that Kotlin and Swift lose nothing by seeing it",
+    "only as a raw string. If that is not true, add a field to layout.proto",
+    "instead. Keys beginning with '_' are ignored by the test."
+  ]
+}

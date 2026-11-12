@@ -1,0 +1,231 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Scroll view semantics shared by every client (STATE_SEMANTICS.md §13).
+//!
+//! The clients own the geometry (Compose `LazyListState.layoutInfo`, SwiftUI geometry, the
+//! DOM) and mirror these functions. This module is the reference that the shared vectors
+//! ([`ACTIVE_ITEM_VECTORS`], [`ALIGN_VECTORS`], [`ADVANCE_VECTORS`]) pin; the Kotlin, Swift
+//! and TypeScript code replays the same tables.
+//!
+//! All positions are along the scroll axis, in the content's coordinate space, measured from
+//! the logical leading edge (so RTL horizontal scrolls are already flipped).
+
+/// Where an index scroll puts the item (`ScrollNodeParams.align`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    /// The item's leading edge at the viewport's leading edge.
+    Start,
+    /// The item's centre at the viewport's centre.
+    Center,
+    /// The item's trailing edge at the viewport's trailing edge.
+    End,
+    /// No scroll when the item is fully visible; otherwise the smallest scroll that shows it
+    /// (`Start` when it is before the viewport or larger than it, `End` when it is after).
+    Nearest,
+}
+
+/// `ScrollSnapMode` values (layout.proto).
+pub const SNAP_NONE: i32 = 0;
+pub const SNAP_START: i32 = 1;
+pub const SNAP_CENTER: i32 = 2;
+pub const SNAP_END: i32 = 3;
+
+/// `ScrollNodeParams.align`; empty or unknown falls back to the target's snap alignment, else
+/// `Start`.
+pub fn resolve_align(align: &str, snap_mode: i32) -> Align {
+    match align {
+        "start" => Align::Start,
+        "center" => Align::Center,
+        "end" => Align::End,
+        "nearest" => Align::Nearest,
+        _ => match snap_mode {
+            SNAP_CENTER => Align::Center,
+            SNAP_END => Align::End,
+            _ => Align::Start,
+        },
+    }
+}
+
+/// Clamps an index scroll target to `[0, count - 1]`; `None` when there are no items.
+pub fn clamp_index(index: i64, count: usize) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    Some(index.clamp(0, count as i64 - 1) as usize)
+}
+
+/// The scroll offset that puts the item `[item_start, item_end)` where `align` asks, in a
+/// viewport of `viewport_len` currently scrolled to `offset`, clamped to
+/// `[0, max(0, content_len - viewport_len)]`.
+pub fn align_offset(
+    item_start: f32,
+    item_end: f32,
+    offset: f32,
+    viewport_len: f32,
+    content_len: f32,
+    align: Align,
+) -> f32 {
+    let target = match align {
+        Align::Start => item_start,
+        Align::Center => (item_start + item_end) / 2.0 - viewport_len / 2.0,
+        Align::End => item_end - viewport_len,
+        Align::Nearest => {
+            if item_start >= offset && item_end <= offset + viewport_len {
+                offset
+            } else if item_start < offset || item_end - item_start > viewport_len {
+                item_start
+            } else {
+                item_end - viewport_len
+            }
+        }
+    };
+    let max = (content_len - viewport_len).max(0.0);
+    target.clamp(0.0, max)
+}
+
+/// The active item (`scroll_active_item_state_key`): with snap CENTER, the item that
+/// intersects the viewport centre; otherwise the first item, in logical order, that is at
+/// least partly visible in `[viewport_start, viewport_end)`. `-1` when none is.
+///
+/// `items` are `(start, end)` in logical order; an item touching the viewport only at an edge
+/// is not visible.
+pub fn active_item(
+    items: &[(f32, f32)],
+    viewport_start: f32,
+    viewport_end: f32,
+    snap_mode: i32,
+) -> i32 {
+    if snap_mode == SNAP_CENTER {
+        let centre = (viewport_start + viewport_end) / 2.0;
+        // The centre may fall in a gap between items: then the nearest visible item wins,
+        // the earlier one on a tie.
+        let mut best: Option<(usize, f32)> = None;
+        for (i, &(s, e)) in items.iter().enumerate() {
+            if s <= centre && centre < e {
+                return i as i32;
+            }
+            if e <= viewport_start || s >= viewport_end {
+                continue;
+            }
+            let d = if centre < s { s - centre } else { centre - e };
+            if best.map_or(true, |(_, bd)| d < bd) {
+                best = Some((i, d));
+            }
+        }
+        return best.map_or(-1, |(i, _)| i as i32);
+    }
+    for (i, &(s, e)) in items.iter().enumerate() {
+        if e > viewport_start && s < viewport_end {
+            return i as i32;
+        }
+    }
+    -1
+}
+
+/// The next auto-advance index after `current`, or `None` to stop.
+pub fn next_auto_advance(current: usize, count: usize, looping: bool) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    if current + 1 < count {
+        Some(current + 1)
+    } else if looping && count > 1 {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// `(items, viewport_start, viewport_end, snap_mode, expected)`.
+pub const ACTIVE_ITEM_VECTORS: &[(&[(f32, f32)], f32, f32, i32, i32)] = &[
+    // Leading-edge rule: the first partly visible item.
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 0.0, 150.0, SNAP_NONE, 0),
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 99.0, 249.0, SNAP_NONE, 0),
+    // Touching only at the edge is not visible.
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 100.0, 250.0, SNAP_NONE, 1),
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 105.0, 255.0, SNAP_START, 1),
+    // Centre rule.
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 60.0, 210.0, SNAP_CENTER, 1),
+    // Centre in a gap: the nearest visible item, the earlier one on a tie.
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 30.0, 180.0, SNAP_CENTER, 0),
+    (&[(0.0, 100.0), (110.0, 210.0), (220.0, 320.0)], 31.0, 181.0, SNAP_CENTER, 1),
+    // Nothing visible.
+    (&[(0.0, 100.0)], 200.0, 300.0, SNAP_NONE, -1),
+    (&[(0.0, 100.0)], 200.0, 300.0, SNAP_CENTER, -1),
+    (&[], 0.0, 100.0, SNAP_NONE, -1),
+];
+
+/// `(item_start, item_end, offset, viewport_len, content_len, align, expected)`.
+pub const ALIGN_VECTORS: &[(f32, f32, f32, f32, f32, Align, f32)] = &[
+    (300.0, 400.0, 0.0, 200.0, 1000.0, Align::Start, 300.0),
+    (300.0, 400.0, 0.0, 200.0, 1000.0, Align::Center, 250.0),
+    (300.0, 400.0, 0.0, 200.0, 1000.0, Align::End, 200.0),
+    // Clamped to the scroll range.
+    (900.0, 1000.0, 0.0, 200.0, 1000.0, Align::Start, 800.0),
+    (0.0, 100.0, 500.0, 200.0, 1000.0, Align::Center, 0.0),
+    // Nearest: visible stays, before aligns start, after aligns end.
+    (300.0, 400.0, 250.0, 200.0, 1000.0, Align::Nearest, 250.0),
+    (300.0, 400.0, 350.0, 200.0, 1000.0, Align::Nearest, 300.0),
+    (300.0, 400.0, 0.0, 200.0, 1000.0, Align::Nearest, 200.0),
+    // Content shorter than the viewport never scrolls.
+    (50.0, 100.0, 0.0, 200.0, 150.0, Align::End, 0.0),
+];
+
+/// `(current, count, looping, expected)`.
+pub const ADVANCE_VECTORS: &[(usize, usize, bool, Option<usize>)] = &[
+    (0, 3, false, Some(1)),
+    (2, 3, false, None),
+    (2, 3, true, Some(0)),
+    (0, 1, true, None),
+    (0, 0, true, None),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_item_vectors() {
+        for (i, &(items, s, e, snap, want)) in ACTIVE_ITEM_VECTORS.iter().enumerate() {
+            assert_eq!(active_item(items, s, e, snap), want, "vector {i}");
+        }
+    }
+
+    #[test]
+    fn align_vectors() {
+        for (i, &(s, e, off, vp, content, align, want)) in ALIGN_VECTORS.iter().enumerate() {
+            assert_eq!(align_offset(s, e, off, vp, content, align), want, "vector {i}");
+        }
+    }
+
+    #[test]
+    fn advance_vectors() {
+        for (i, &(cur, count, looping, want)) in ADVANCE_VECTORS.iter().enumerate() {
+            assert_eq!(next_auto_advance(cur, count, looping), want, "vector {i}");
+        }
+    }
+
+    #[test]
+    fn align_and_clamp_defaults() {
+        assert_eq!(resolve_align("", SNAP_NONE), Align::Start);
+        assert_eq!(resolve_align("", SNAP_CENTER), Align::Center);
+        assert_eq!(resolve_align("", SNAP_END), Align::End);
+        assert_eq!(resolve_align("nearest", SNAP_CENTER), Align::Nearest);
+        assert_eq!(resolve_align("bogus", SNAP_START), Align::Start);
+        assert_eq!(clamp_index(-3, 4), Some(0));
+        assert_eq!(clamp_index(9, 4), Some(3));
+        assert_eq!(clamp_index(0, 0), None);
+    }
+}

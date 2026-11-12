@@ -1,0 +1,544 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/style_effects_parity"
+title: "Style Effects Parity Fixture"
+root {
+  id: "fx-parity-root"
+  children {
+    id: "n_bigqad"
+    type: NODE_TYPE_STACK
+    children {
+      id: "fx-text-shadow"
+      type: NODE_TYPE_TEXT
+      text_value: "Style effects"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 24.0
+          }
+          font_weight: 700
+          color {
+            argb: 4279179050
+          }
+          text_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: 2.0
+            }
+            blur_radius {
+              dp: 3.0
+            }
+            color {
+              argb: 1930368810
+            }
+          }
+        }
+      }
+    }
+    children {
+      id: "fx-text-glow"
+      type: NODE_TYPE_TEXT
+      text_value: "Glow layers"
+      layout_style {
+        text_style {
+          font_size {
+            dp: 18.0
+          }
+          font_weight: 600
+          color {
+            argb: 4294967295
+          }
+          text_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: 0.0
+            }
+            blur_radius {
+              dp: 6.0
+            }
+            color {
+              argb: 4280640491
+            }
+          }
+          text_shadows {
+            offset_x {
+              dp: 1.0
+            }
+            offset_y {
+              dp: 1.0
+            }
+            blur_radius {
+              dp: 0.0
+            }
+            color {
+              argb: 4279179050
+            }
+          }
+        }
+      }
+    }
+    children {
+      id: "fx-z-track"
+      children {
+        id: "fx-z-a"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 140.0
+          }
+          height {
+            dp: 72.0
+          }
+          background_color {
+            argb: 4292617766
+          }
+          position: POSITION_TYPE_ABSOLUTE
+          inset {
+            top {
+              dp: 12.0
+            }
+            left {
+              dp: 16.0
+            }
+          }
+          z_index: 2
+        }
+      }
+      children {
+        id: "fx-z-b"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 140.0
+          }
+          height {
+            dp: 72.0
+          }
+          background_color {
+            argb: 4280640491
+          }
+          position: POSITION_TYPE_ABSOLUTE
+          inset {
+            top {
+              dp: 28.0
+            }
+            left {
+              dp: 96.0
+            }
+          }
+          z_index: -1
+        }
+      }
+      children {
+        id: "fx-z-c"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 140.0
+          }
+          height {
+            dp: 72.0
+          }
+          background_color {
+            argb: 4279673674
+          }
+          position: POSITION_TYPE_ABSOLUTE
+          inset {
+            top {
+              dp: 40.0
+            }
+            left {
+              dp: 176.0
+            }
+          }
+          z_index: 1
+        }
+      }
+      semantic_tag: SEMANTIC_TAG_DIV
+      layout_style {
+        width {
+          dp: 336.0
+        }
+        height {
+          dp: 120.0
+        }
+        background_color {
+          argb: 4293060848
+        }
+        position: POSITION_TYPE_RELATIVE
+        z_index: 0
+      }
+    }
+    children {
+      id: "fx-z-flow"
+      type: NODE_TYPE_STACK
+      children {
+        id: "fx-z-flow-raised"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 120.0
+          }
+          height {
+            dp: 40.0
+          }
+          background_color {
+            argb: 4286331629
+          }
+          z_index: 1
+        }
+      }
+      children {
+        id: "fx-z-flow-under"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 120.0
+          }
+          height {
+            dp: 40.0
+          }
+          margin {
+            left {
+              dp: -40.0
+            }
+          }
+          background_color {
+            argb: 4294286859
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        height {
+          dp: 40.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_hRdT4O"
+      type: NODE_TYPE_STACK
+      children {
+        id: "fx-inset-field"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 56.0
+          }
+          background_color {
+            argb: 4294967295
+          }
+          radius {
+            top_left {
+              dp: 8.0
+            }
+            top_right {
+              dp: 8.0
+            }
+            bottom_left {
+              dp: 8.0
+            }
+            bottom_right {
+              dp: 8.0
+            }
+          }
+          box_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: 3.0
+            }
+            blur_radius {
+              dp: 6.0
+            }
+            color {
+              argb: 1493172224
+            }
+            inset: true
+          }
+        }
+      }
+      children {
+        id: "fx-inset-card"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 56.0
+          }
+          background_color {
+            argb: 4294898631
+          }
+          radius {
+            top_left {
+              dp: 16.0
+            }
+            top_right {
+              dp: 16.0
+            }
+            bottom_left {
+              dp: 16.0
+            }
+            bottom_right {
+              dp: 16.0
+            }
+          }
+          box_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: 4.0
+            }
+            blur_radius {
+              dp: 8.0
+            }
+            color {
+              argb: 1073741824
+            }
+          }
+          box_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: -4.0
+            }
+            blur_radius {
+              dp: 8.0
+            }
+            color {
+              argb: 2159301385
+            }
+            inset: true
+          }
+        }
+      }
+      children {
+        id: "fx-inset-ring"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 56.0
+          }
+          background_color {
+            argb: 4293916415
+          }
+          radius {
+            top_left {
+              dp: 12.0
+            }
+            top_right {
+              dp: 12.0
+            }
+            bottom_left {
+              dp: 12.0
+            }
+            bottom_right {
+              dp: 12.0
+            }
+          }
+          box_shadows {
+            offset_x {
+              dp: 0.0
+            }
+            offset_y {
+              dp: 0.0
+            }
+            blur_radius {
+              dp: 0.0
+            }
+            spread_radius {
+              dp: 3.0
+            }
+            color {
+              argb: 4280640491
+            }
+            inset: true
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    children {
+      id: "n_IwqQMW"
+      type: NODE_TYPE_STACK
+      children {
+        id: "fx-tile-dots"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 80.0
+          }
+          background_color {
+            argb: 4294967295
+          }
+          css_passthrough {
+            key: "background-image"
+            value: "radial-gradient(#64748b 20%, transparent 35%)"
+          }
+          background_gradient {
+            kind: GRADIENT_KIND_RADIAL
+            angle_deg: 180.0
+            stops {
+              color {
+                argb: 4284773515
+              }
+              offset: 0.2
+            }
+            stops {
+              color {
+                argb: 0
+              }
+              offset: 0.35
+            }
+          }
+          background_size: "16px 16px"
+        }
+      }
+      children {
+        id: "fx-tile-stripes"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 80.0
+          }
+          css_passthrough {
+            key: "background-image"
+            value: "linear-gradient(90deg, #0ea5e9 50%, #e0f2fe 50%)"
+          }
+          background_gradient {
+            kind: GRADIENT_KIND_LINEAR
+            angle_deg: 90.0
+            stops {
+              color {
+                argb: 4279150057
+              }
+              offset: 0.5
+            }
+            stops {
+              color {
+                argb: 4292932350
+              }
+              offset: 0.5
+            }
+          }
+          background_size: "20px 20px"
+        }
+      }
+      children {
+        id: "fx-tile-percent"
+        semantic_tag: SEMANTIC_TAG_DIV
+        layout_style {
+          width {
+            dp: 104.0
+          }
+          height {
+            dp: 80.0
+          }
+          css_passthrough {
+            key: "background-image"
+            value: "linear-gradient(180deg, #f43f5e 0%, #fde68a 100%)"
+          }
+          background_gradient {
+            kind: GRADIENT_KIND_LINEAR
+            angle_deg: 180.0
+            stops {
+              color {
+                argb: 4294197086
+              }
+            }
+            stops {
+              color {
+                argb: 4294829706
+              }
+              offset: 1.0
+            }
+          }
+          background_size: "50% 50%"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+      gap {
+        dp: 12.0
+      }
+      direction: STACK_DIRECTION_VERTICAL
+    }
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+  layout_style {
+    width {
+      dp: 360.0
+    }
+    height {
+      dp: 640.0
+    }
+    padding {
+      top {
+        dp: 12.0
+      }
+      bottom {
+        dp: 12.0
+      }
+      left {
+        dp: 12.0
+      }
+      right {
+        dp: 12.0
+      }
+    }
+    background_color {
+      argb: 4294507260
+    }
+  }
+}
+app_version: "1.0.0"
+description: "Cross-platform parity fixture for z-index stacking, inset box shadows, background-size gradient tiles, and text shadows."

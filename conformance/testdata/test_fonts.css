@@ -1,0 +1,43 @@
+/*
+ * The faces every cross-platform layout comparison draws text with (the web reference,
+ * Android and iOS): one font, so the comparison measures layout, not each platform's system
+ * font. Hermetic files from //core:hermetic_test_fonts,
+ * their `src` relative to the workspace root (the runfiles root).
+ *
+ * `aether_bundler --native-tokens <app src> <out> --fonts-css <this file>` writes the native
+ * test tokens with these faces and the `:root` defaults below; the web reference
+ * (`flex_layout_conformance_test.rs`) inlines the same rules. Native-font rendering keeps its
+ * own checks (the fast path vs standard comparisons, raster fingerprints), with each
+ * platform's system fonts.
+ */
+@font-face {
+  font-family: "Aether Test Sans";
+  src: url("conformance/testdata/fonts/Roboto-Regular.ttf") format("truetype");
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Aether Test Sans";
+  src: url("conformance/testdata/fonts/Roboto-Medium.ttf") format("truetype");
+  font-weight: 500;
+}
+@font-face {
+  font-family: "Aether Test Sans";
+  src: url("conformance/testdata/fonts/Roboto-Bold.ttf") format("truetype");
+  font-weight: 700;
+}
+@font-face {
+  font-family: "Aether Test Sans";
+  src: url("conformance/testdata/fonts/Roboto-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+}
+@font-face {
+  font-family: "Aether Test Mono";
+  src: url("third_party/googlefonts/api/ofl/notosansmono/NotoSansMono[wdth,wght].ttf") format("truetype");
+  font-weight: 100 900;
+}
+
+:root {
+  --font-sans: "Aether Test Sans", sans-serif;
+  --font-mono: "Aether Test Mono", monospace;
+}

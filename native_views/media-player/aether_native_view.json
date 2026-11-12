@@ -1,0 +1,79 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/media-player",
+  "version": "1.0.0",
+  "contract": "^2",
+  "component": "MediaPlayer",
+  "description": "Advanced adaptive streaming media player (ExoPlayer / Media3 on Android, AVFoundation on iOS, Shaka Player on Web) with DASH/HLS, tracks, captions, and PiP.",
+  "props": {
+    "src": {"type": "string", "format": "url", "reactive": true, "doc": "Media or manifest URL (.mpd, .m3u8, .mp4, .webm)"},
+    "manifestType": {"type": "enum", "values": ["auto", "dash", "hls", "progressive"], "default": "auto", "reactive": true},
+    "poster": {"type": "image", "reactive": true, "doc": "Poster image shown before playback starts"},
+    "autoPlay": {"type": "boolean", "default": false, "reactive": true},
+    "muted": {"type": "boolean", "default": false, "reactive": true},
+    "loop": {"type": "boolean", "default": false, "reactive": true},
+    "controls": {"type": "boolean", "default": true, "reactive": true},
+    "playsInline": {"type": "boolean", "default": true},
+    "playbackRate": {"type": "number", "default": 1, "reactive": true, "doc": "Playback speed multiplier (0.25..4.0)"},
+    "startPosition": {"type": "number", "default": 0, "reactive": true, "doc": "Initial playback position in seconds"},
+    "objectFit": {"type": "enum", "values": ["contain", "cover", "fill"], "default": "contain"},
+    "aspectRatio": {"type": "number", "doc": "Intrinsic width/height ratio (e.g. 1.7778 for 16:9)"},
+    "subtitles": {"type": "list", "items": "MediaSubtitleTrack", "reactive": true},
+    "selectedSubtitleLang": {"type": "string", "reactive": true, "doc": "BCP-47 language tag of active subtitle track (empty string disables captions)"},
+    "selectedAudioLang": {"type": "string", "reactive": true, "doc": "BCP-47 language tag of preferred audio track"},
+    "maxBitrateBps": {"type": "integer", "reactive": true, "doc": "Optional ABR bitrate cap in bits per second"},
+    "pipEnabled": {"type": "boolean", "default": false, "reactive": true},
+    "pip": {"type": "enum", "values": ["none", "manual", "auto"], "default": "none"},
+    "background": {"type": "enum", "values": ["none", "audio"], "default": "none"},
+    "remotePlayback": {"type": "boolean", "default": false},
+    "drmLicenseUrl": {"type": "string", "format": "url", "reactive": true, "doc": "Optional Widevine / FairPlay DRM license server URL"},
+    "drmScheme": {"type": "enum", "values": ["none", "widevine", "fairplay", "clearkey"], "default": "none"}
+  },
+  "types": {
+    "MediaSubtitleTrack": {
+      "src": {"type": "string", "format": "url", "doc": "WebVTT or TTML subtitle track URL"},
+      "srclang": {"type": "string", "doc": "BCP-47 language code (e.g. 'en', 'es')"},
+      "label": {"type": "string", "doc": "Human-readable track label"},
+      "kind": {"type": "enum", "values": ["subtitles", "captions", "descriptions", "chapters"]},
+      "isDefault": {"type": "boolean"}
+    }
+  },
+  "events": {
+    "onLoadedMetadata": {"duration": "number", "width": "number", "height": "number"},
+    "onTimeUpdate": {"currentTime": "number", "duration": "number", "buffered": "number", "playbackRate": "number"},
+    "onPlay": {"currentTime": "number"},
+    "onPause": {"currentTime": "number"},
+    "onEnded": {"currentTime": "number", "duration": "number"},
+    "onWaiting": {"currentTime": "number"},
+    "onPlaying": {"currentTime": "number"},
+    "onRateChange": {"playbackRate": "number"},
+    "onQualityChange": {"width": "number", "height": "number", "bitrate": "number"},
+    "onTrackChange": {"subtitleLang": "string", "audioLang": "string"},
+    "onFullscreenChange": {"fullscreen": "boolean"},
+    "onPipChange": {"pip": "boolean"},
+    "onRemotePlaybackChange": {"remote": "boolean", "deviceName": "string"},
+    "onNextTrack": {},
+    "onPreviousTrack": {},
+    "onError": {"code": "string", "message": "string"}
+  },
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.mediaplayer.registerMediaPlayer",
+    "maven": [
+      "androidx.media3:media3-exoplayer:1.4.1",
+      "androidx.media3:media3-exoplayer-dash:1.4.1",
+      "androidx.media3:media3-exoplayer-hls:1.4.1",
+      "androidx.media3:media3-ui:1.4.1"
+    ]
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerMediaPlayer"
+  },
+  "web": {
+    "entry": "web/web.html",
+    "assets": ["web/media_player_view.mjs"],
+    "preload": "auto"
+  },
+  "security": {"untrusted_routes": "allowed", "network": ["https"]}
+}

@@ -1,0 +1,2791 @@
+{
+  "cases": [
+    {
+      "id": "initial_screen_state_hydration",
+      "description": "UIScreen.initial_state hydrates string, int, and bool literals into StateStore identically across platforms.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChBoeWRyYXRpb25fc2NyZWVuEg5IeWRyYXRpb24gVGVzdBo1Cg5oeWRyYXRpb25fcm9vdBojCg9oeWRyYXRpb25fbGFiZWwQAjoOSHlkcmF0ZWQgTGFiZWwiEQoLcmV0cnlfY291bnQSAiADIh4KDHdlbGNvbWVfdGV4dBIOCgxIZWxsbyBBZXRoZXIiDwoJZGFya19tb2RlEgIYAQ==",
+      "expected_state": {
+        "dark_mode": "true",
+        "retry_count": "3",
+        "welcome_text": "Hello Aether"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"hydration_root\"",
+        "Hydrated Label"
+      ]
+    },
+    {
+      "id": "command_set_state_literal_and_toggle",
+      "description": "COMMAND_TYPE_SET_STATE (string & int literals) and COMMAND_TYPE_TOGGLE_STATE mutate StateStore identically.",
+      "is_trusted": true,
+      "initial_state": {
+        "drawer_open": "false"
+      },
+      "screen_pb_base64": "ChFzZXRfdG9nZ2xlX3NjcmVlbhIMU2V0ICYgVG9nZ2xlGmoKCHJvb3RfYm94Gl4KDmJ0bl9zZXRfdG9nZ2xlEAM6ClJ1biBBY3Rpb25SPgoHb25DbGljaxISEhAKA3RhYhIJCgdwcm9maWxlEgwSCgoEc3RlcBICIAcSEQgBGg0KC2RyYXdlcl9vcGVu",
+      "trigger": {
+        "node_id": "btn_set_toggle",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "drawer_open": "true",
+        "step": "7",
+        "tab": "profile"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_set_toggle\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"tab\"] = \"profile\"",
+        "Aether.state[\"step\"] = 7",
+        "Aether.state[\"drawer_open\"] = !Aether.state[\"drawer_open\"]"
+      ]
+    },
+    {
+      "id": "command_set_state_string_value_state_ref",
+      "description": "COMMAND_TYPE_SET_STATE with string_value='state.source_name' stores the literal string ('state.source_name') on Android, iOS, and Web; only value_expr is evaluated.",
+      "is_trusted": true,
+      "initial_state": {
+        "source_name": "Alice"
+      },
+      "screen_pb_base64": "ChBzdGF0ZV9yZWZfc2NyZWVuEglTdGF0ZSBSZWYaWgoIcm9vdF9ib3gaTgoNYnRuX3N0YXRlX3JlZhADOgpSdW4gQWN0aW9uUi8KB29uQ2xpY2sSJBIiCgtjb3BpZWRfbmFtZRITChFzdGF0ZS5zb3VyY2VfbmFtZQ==",
+      "trigger": {
+        "node_id": "btn_state_ref",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "copied_name": "state.source_name",
+        "source_name": "Alice"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_state_ref\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"copied_name\"] = \"state.source_name\""
+      ]
+    },
+    {
+      "id": "command_batch_and_parallel_execution",
+      "description": "COMMAND_TYPE_BATCH and nested COMMAND_TYPE_PARALLEL execute all child commands across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "parallel_flag": "false"
+      },
+      "screen_pb_base64": "ChViYXRjaF9wYXJhbGxlbF9zY3JlZW4SEEJhdGNoICYgUGFyYWxsZWwagwEKCHJvb3RfYm94GncKEmJ0bl9iYXRjaF9wYXJhbGxlbBADOgpSdW4gQWN0aW9uUlMKB29uQ2xpY2sSSAgVugFDChISEAoHYmF0Y2hfYRIFCgNvbmUKEhIQCgdiYXRjaF9iEgUKA3R3bwoZCAQyFQoTCAEaDwoNcGFyYWxsZWxfZmxhZw==",
+      "trigger": {
+        "node_id": "btn_batch_parallel",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "batch_a": "one",
+        "batch_b": "two",
+        "parallel_flag": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_batch_parallel\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.beginBatch?.()",
+        "Aether.state[\"batch_a\"] = \"one\"",
+        "Aether.state[\"batch_b\"] = \"two\"",
+        "Promise.all([",
+        "Aether.state[\"parallel_flag\"] = !Aether.state[\"parallel_flag\"]"
+      ]
+    },
+    {
+      "id": "command_focus_and_stale_blur_preservation",
+      "description": "COMMAND_TYPE_FOCUS_NODE sets sys.focus_target_id, sys.focused_node_id, and sys.focus.select_all, and a subsequent COMMAND_TYPE_BLUR_NODE for a different target does not clobber the active focus.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChFmb2N1c19ibHVyX3NjcmVlbhIMRm9jdXMgJiBCbHVyGl0KCHJvb3RfYm94GlEKDmJ0bl9mb2N1c19ibHVyEAM6ClJ1biBBY3Rpb25SMQoHb25DbGljaxITCAhSDwoLZW1haWxfaW5wdXQQARIRCAlaDQoLb3RoZXJfaW5wdXQ=",
+      "trigger": {
+        "node_id": "btn_focus_blur",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sys.blur_target_id": "other_input",
+        "sys.focus.select_all": "true",
+        "sys.focus_target_id": "email_input",
+        "sys.focused_node_id": "email_input"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_focus_blur\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"email_input\")?.select?.()",
+        "document.getElementById(\"other_input\")?.blur()"
+      ]
+    },
+    {
+      "id": "command_scroll_into_view_and_scroll_node",
+      "description": "COMMAND_TYPE_SCROLL_INTO_VIEW and COMMAND_TYPE_SCROLL_NODE state-store observability across Android and iOS.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Cg1zY3JvbGxfc2NyZWVuEg9TY3JvbGwgQ29tbWFuZHMaZAoIcm9vdF9ib3gaWAoKYnRuX3Njcm9sbBADOgpSdW4gQWN0aW9uUjwKB29uQ2xpY2sSGwgKYhcKC3NlY19wcmljaW5nEAEaBmNlbnRlchIUCAtqEAoJbWFpbl9mZWVkHQAAcEM=",
+      "trigger": {
+        "node_id": "btn_scroll",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "scroll.main_feed.x": "0.0",
+        "scroll.main_feed.y": "240.0",
+        "scroll.sec_pricing.align_block": "center"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_scroll\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"sec_pricing\")?.scrollIntoView({ behavior: \"smooth\", block: \"center\" })",
+        "document.getElementById(\"main_feed\")?.scrollTo({ left: 0, top: 240, behavior: \"auto\" })"
+      ]
+    },
+    {
+      "id": "command_media_control_play_and_seek",
+      "description": "COMMAND_TYPE_MEDIA_CONTROL (PLAY followed by SEEK) state keys across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CgxtZWRpYV9zY3JlZW4SDU1lZGlhIENvbnRyb2waWwoIcm9vdF9ib3gaTwoJYnRuX21lZGlhEAM6ClJ1biBBY3Rpb25SNAoHb25DbGljaxIQCAxyDAoKaGVyb192aWRlbxIXCAxyEwoKaGVyb192aWRlbxADHQAAKkI=",
+      "trigger": {
+        "node_id": "btn_media",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "media.hero_video.command": "seek",
+        "media.hero_video.playing": "true",
+        "media.hero_video.seekTimeSeconds": "42.5",
+        "media.hero_video.time": "42.5"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_media\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const id = \"hero_video\"",
+        "el.play?.()",
+        "el.currentTime = Math.max(0, 42.5)"
+      ]
+    },
+    {
+      "id": "command_custom_dialog_open_with_target_state_key",
+      "description": "COMMAND_TYPE_DIALOG (DialogType::Custom with target_node_id and target_state_key) across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Cg1kaWFsb2dfc2NyZWVuEg1DdXN0b20gRGlhbG9nGlsKCHJvb3RfYm94Gk8KCmJ0bl9kaWFsb2cQAzoKUnVuIEFjdGlvblIzCgdvbkNsaWNrEigIDXokCAISDWNvbmZpcm1fc2hlZXQYASABOg1zaGVldF9pc19vcGVu",
+      "trigger": {
+        "node_id": "btn_dialog",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "confirm_sheet_visible": "true",
+        "dialog.confirm_sheet.modal": "true",
+        "dialog.confirm_sheet.open": "true",
+        "modal.confirm_sheet.open": "true",
+        "sheet_is_open": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_dialog\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"confirm_sheet\")?.showModal?.()",
+        "sheet_is_open"
+      ]
+    },
+    {
+      "id": "command_toggle_class_and_set_metadata",
+      "description": "COMMAND_TYPE_TOGGLE_CLASS and COMMAND_TYPE_SET_METADATA update class.<node>.<cls> and sys.screen_title identically.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChFjbGFzc19tZXRhX3NjcmVlbhIQQ2xhc3MgJiBNZXRhZGF0YRptCghyb290X2JveBphCg5idG5fY2xhc3NfbWV0YRADOgpSdW4gQWN0aW9uUkEKB29uQ2xpY2sSHAgOggEXCgZjYXJkXzESC2hpZ2hsaWdodGVkGAESGAgPigETChFDaGVja291dCBDb21wbGV0ZQ==",
+      "trigger": {
+        "node_id": "btn_class_meta",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "class.card_1.highlighted": "true",
+        "sys.screen_title": "Checkout Complete"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_class_meta\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"card_1\")?.classList.toggle(\"highlighted\", true)",
+        "document.title = \"Checkout Complete\""
+      ]
+    },
+    {
+      "id": "command_camera_capture_state_keys",
+      "description": "COMMAND_TYPE_CAMERA state key contract: the same 'sys.camera.*' keys on every platform.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Cg1jYW1lcmFfc2NyZWVuEg5DYW1lcmEgQ29tbWFuZBpRCghyb290X2JveBpFCgpidG5fY2FtZXJhEAM6ClJ1biBBY3Rpb25SKQoHb25DbGljaxIeCBOqARkIARIMY2FwdHVyZWRfdXJpGAIlAACqQigB",
+      "trigger": {
+        "node_id": "btn_camera",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "captured_uri": "__ABSENT__",
+        "sys.camera.action": "capture_photo",
+        "sys.camera.allow_editing": "true",
+        "sys.camera.facing": "front",
+        "sys.camera.quality": "85.0"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_camera\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.camera?.capturePhoto?.({ facing: \"front\", quality: 85, allowEditing: true, targetStateKey: \"captured_uri\", targetBinding: \"\" })"
+      ]
+    },
+    {
+      "id": "command_serialize_form_target_state_key",
+      "description": "COMMAND_TYPE_SERIALIZE_FORM writes serialized JSON to target_state_key and default '$form' binding.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChVzZXJpYWxpemVfZm9ybV9zY3JlZW4SDlNlcmlhbGl6ZSBGb3JtGmEKCHJvb3RfYm94GlUKEmJ0bl9zZXJpYWxpemVfZm9ybRADOgpSdW4gQWN0aW9uUjEKB29uQ2xpY2sSJggUsgEhCgpsb2dpbl9mb3JtGhNzdWJtaXR0ZWRfZm9ybV9qc29u",
+      "trigger": {
+        "node_id": "btn_serialize_form",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "$form": "{}",
+        "submitted_form_json": "{}"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_serialize_form\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"submitted_form_json\"] = __d",
+        "Aether.state[\"$form\"] = __d"
+      ]
+    },
+    {
+      "id": "untrusted_route_storage_sandboxing",
+      "description": "On an untrusted route (is_trusted=false), SET_STATE and TOGGLE_STATE targeting 'storage.*' or 'session.*' are sandboxed under 'sandbox.' without mutating the real storage/session keys.",
+      "is_trusted": false,
+      "initial_state": {
+        "session.is_admin": "false",
+        "storage.auth_token": "real_secret"
+      },
+      "screen_pb_base64": "Chh1bnRydXN0ZWRfc2FuZGJveF9zY3JlZW4SEVVudHJ1c3RlZCBTYW5kYm94GqABCghyb290X2JveBqTAQoTYnRuX3VudHJ1c3RlZF93cml0ZRADOgpSdW4gQWN0aW9uUm4KB29uQ2xpY2sSKBImChJzdG9yYWdlLmF1dGhfdG9rZW4SEAoOaGlqYWNrZWRfdG9rZW4SFggBGhIKEHNlc3Npb24uaXNfYWRtaW4SIRIfCg5yZWd1bGFyX3VpX2tleRINCgthbGxvd2VkX3ZhbA==",
+      "trigger": {
+        "node_id": "btn_untrusted_write",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "regular_ui_key": "allowed_val",
+        "sandbox.session.is_admin": "true",
+        "sandbox.storage.auth_token": "hijacked_token",
+        "session.is_admin": "false",
+        "storage.auth_token": "real_secret"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_write\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.storage[\"auth_token\"] = \"hijacked_token\"",
+        "Aether.session[\"is_admin\"] = !Aether.session[\"is_admin\"]",
+        "Aether.state[\"regular_ui_key\"] = \"allowed_val\""
+      ]
+    },
+    {
+      "id": "untrusted_route_clipboard_read_blocked",
+      "description": "On an untrusted route (is_trusted=false), COMMAND_TYPE_CLIPBOARD (READ) is blocked from reading the system clipboard into target_state_key, and subsequent commands in the action still execute.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "ChV1bnRydXN0ZWRfY2xpcF9zY3JlZW4SE1VudHJ1c3RlZCBDbGlwYm9hcmQabQoIcm9vdF9ib3gaYQoSYnRuX3VudHJ1c3RlZF9jbGlwEAM6ClJ1biBBY3Rpb25SPQoHb25DbGljaxIXCBGaARIaEHN0b2xlbl9jbGlwYm9hcmQSGRIXCgphZnRlcl9jbGlwEgkKB3JlYWNoZWQ=",
+      "trigger": {
+        "node_id": "btn_untrusted_clip",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after_clip": "reached",
+        "stolen_clipboard": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_clip\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigator.clipboard?.readText?.()",
+        "Aether.state[\"after_clip\"] = \"reached\""
+      ]
+    },
+    {
+      "id": "repeater_filter_prefix_and_max_results",
+      "description": "NODE_TYPE_EACH with RepeaterInfo + FilterInfo (PREFIX match on 'name' with query 'ap' and max_results=2 over 4 items ['apricot', 'banana', 'apple', 'apogee']) filters visible children down to 2.",
+      "is_trusted": true,
+      "initial_state": {
+        "products": "[{\"name\":\"apricot\"},{\"name\":\"banana\"},{\"name\":\"apple\"},{\"name\":\"apogee\"}]",
+        "products.0.name": "apricot",
+        "products.1.name": "banana",
+        "products.2.name": "apple",
+        "products.3.name": "apogee",
+        "products.length": "4",
+        "q": "ap"
+      },
+      "screen_pb_base64": "ChZyZXBlYXRlcl9maWx0ZXJfc2NyZWVuEg9SZXBlYXRlciBGaWx0ZXIaXgoNcmVwZWF0ZXJfcm9vdBpNCgxwcm9kdWN0X2xpc3QQBxoZCgtwcm9kdWN0X3JvdxACOghyb3dfaXRlbdoHHwoIcHJvZHVjdHMSBGl0ZW0qDQoBcRIEbmFtZSACKAI=",
+      "repeater_check": {
+        "repeater_node_id": "product_list",
+        "expected_visible_count": 2
+      },
+      "expected_state": {
+        "products.length": "4",
+        "q": "ap"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"ae-tpl:products:product_list\"",
+        "ae-filter-query=\"q\"",
+        "ae-filter-mode=\"prefix\"",
+        "ae-filter-max=\"2\""
+      ]
+    },
+    {
+      "id": "command_toggle_state_numeric_one_truthiness",
+      "description": "COMMAND_TYPE_TOGGLE_STATE on a key whose current value is '1' (truthy in CEL/JS) toggles to 'false' across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "flag_num": "1"
+      },
+      "screen_pb_base64": "ChF0b2dnbGVfb25lX3NjcmVlbhISVG9nZ2xlIE51bWVyaWMgT25lGkUKCHJvb3RfYm94GjkKDmJ0bl90b2dnbGVfb25lEAM6ClJ1biBBY3Rpb25SGQoHb25DbGljaxIOCAEaCgoIZmxhZ19udW0=",
+      "trigger": {
+        "node_id": "btn_toggle_one",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "flag_num": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_toggle_one\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"flag_num\"] = !Aether.state[\"flag_num\"]"
+      ]
+    },
+    {
+      "id": "command_navigate_in_page_route_switch",
+      "description": "COMMAND_TYPE_NAVIGATE to a declared in-page route ('_aether_known_routes.settings/security' = 'true') switches 'sys.active_route' in place without fetching a new screen, and records prefetch bookkeeping on Android.",
+      "is_trusted": true,
+      "initial_state": {
+        "_aether_known_routes.settings/security": "true",
+        "sys.active_route": "/settings/profile"
+      },
+      "screen_pb_base64": "ChJuYXZfaW5fcGFnZV9zY3JlZW4SEE5hdmlnYXRlIEluLVBhZ2UaUgoIcm9vdF9ib3gaRgoPYnRuX25hdl9pbl9wYWdlEAM6ClJ1biBBY3Rpb25SJQoHb25DbGljaxIaCAIiFgoSL3NldHRpbmdzL3NlY3VyaXR5KAI=",
+      "trigger": {
+        "node_id": "btn_nav_in_page",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "prefetch.route./settings/security": "true",
+        "sys.active_route": "/settings/security"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_nav_in_page\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigateTo(\"/settings/security\"",
+        "prefetchStrategy: \"hover\""
+      ]
+    },
+    {
+      "id": "command_navigate_untrusted_unsafe_scheme_blocked",
+      "description": "COMMAND_TYPE_NAVIGATE to 'javascript:alert(1)' on an untrusted route is blocked across platforms: it neither switches sys.active_route nor purges the sandbox write before it, and the Web SSR href sink is sanitized.",
+      "is_trusted": false,
+      "initial_state": {
+        "_aether_known_routes.javascript:alert(1)": "true",
+        "sys.active_route": "/home"
+      },
+      "screen_pb_base64": "ChhuYXZfdW5zYWZlX3NjaGVtZV9zY3JlZW4SDVVuc2FmZSBTY2hlbWUabgoIcm9vdF9ib3gaYgoOYnRuX25hdl91bnNhZmUQAzoKUnVuIEFjdGlvblJCCgdvbkNsaWNrEhwSGgoNc3RvcmFnZS5kcmFmdBIJCgd1bnNhdmVkEhkIAiIVChNqYXZhc2NyaXB0OmFsZXJ0KDEp",
+      "trigger": {
+        "node_id": "btn_nav_unsafe",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sandbox.storage.draft": "unsaved",
+        "sys.active_route": "/home"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_nav_unsafe\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.storage[\"draft\"] = \"unsaved\"",
+        "about:invalid#zAetherz"
+      ]
+    },
+    {
+      "id": "command_navigate_untrusted_privileged_route_blocked",
+      "description": "On an untrusted route, COMMAND_TYPE_NAVIGATE to privileged host route '/admin/users' is rejected before modifying sys.active_route or purging sandbox state.",
+      "is_trusted": false,
+      "initial_state": {
+        "_aether_known_routes.admin/users": "true",
+        "sys.active_route": "/public"
+      },
+      "screen_pb_base64": "ChVuYXZfcHJpdl9yb3V0ZV9zY3JlZW4SEFByaXZpbGVnZWQgUm91dGUaagoIcm9vdF9ib3gaXgoMYnRuX25hdl9wcml2EAM6ClJ1biBBY3Rpb25SQAoHb25DbGljaxIhEh8KDXN0b3JhZ2UuZHJhZnQSDgoMdW5zYXZlZF93b3JrEhIIAiIOCgwvYWRtaW4vdXNlcnM=",
+      "trigger": {
+        "node_id": "btn_nav_priv",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sandbox.storage.draft": "unsaved_work",
+        "sys.active_route": "/public"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_nav_priv\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.storage[\"draft\"] = \"unsaved_work\"",
+        "navigateTo(\"/admin/users\")"
+      ]
+    },
+    {
+      "id": "command_fetch_resource_empty_url_status_loaded",
+      "description": "COMMAND_TYPE_FETCH_RESOURCE with empty url synchronously sets resource.<id>.url='', resource.<id>.forceRefetch='true', and resource.<id>.status='loaded' across Android and iOS.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChZmZXRjaF9lbXB0eV91cmxfc2NyZWVuEg9GZXRjaCBFbXB0eSBVUkwaTAoIcm9vdF9ib3gaQAoPYnRuX2ZldGNoX2VtcHR5EAM6ClJ1biBBY3Rpb25SHwoHb25DbGljaxIUCAZCEAoMcHJvZmlsZV9jYXJkGAE=",
+      "trigger": {
+        "node_id": "btn_fetch_empty",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "resource.profile_card.forceRefetch": "true",
+        "resource.profile_card.status": "loaded",
+        "resource.profile_card.url": ""
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_fetch_empty\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.fetchResource(\"profile_card\", \"\", true)"
+      ]
+    },
+    {
+      "id": "command_fetch_resource_untrusted_blocked_url",
+      "description": "On an untrusted route, COMMAND_TYPE_FETCH_RESOURCE targeting an unallowed external URL is blocked before writing resource.<id>.* state keys.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "Ch5mZXRjaF91bnRydXN0ZWRfYmxvY2tlZF9zY3JlZW4SF0ZldGNoIFVudHJ1c3RlZCBCbG9ja2VkGoMBCghyb290X2JveBp3ChFidG5fZmV0Y2hfYmxvY2tlZBADOgpSdW4gQWN0aW9uUlQKB29uQ2xpY2sSMQgGQi0KC3NlY3JldF9mZWVkEhxodHRwczovL2V2aWwuZXhhbXBsZS5jb20vYXBpGAESFhIUCgpwb3N0X2ZldGNoEgYKBGRvbmU=",
+      "trigger": {
+        "node_id": "btn_fetch_blocked",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "post_fetch": "done",
+        "resource.secret_feed.status": "__ABSENT__",
+        "resource.secret_feed.url": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_fetch_blocked\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.fetchResource(\"secret_feed\", \"https://evil.example.com/api\", true)",
+        "Aether.state[\"post_fetch\"] = \"done\""
+      ]
+    },
+    {
+      "id": "command_invalidate_resources_tag_pattern",
+      "description": "COMMAND_TYPE_INVALIDATE_RESOURCES with tag_pattern='user_profile' records sys.resources.invalidated='user_profile'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChVpbnZhbGlkYXRlX3Jlc19zY3JlZW4SFEludmFsaWRhdGUgUmVzb3VyY2VzGk0KCHJvb3RfYm94GkEKEmJ0bl9pbnZhbGlkYXRlX3JlcxADOgpSdW4gQWN0aW9uUh0KB29uQ2xpY2sSEggHSg4KDHVzZXJfcHJvZmlsZQ==",
+      "trigger": {
+        "node_id": "btn_invalidate_res",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sys.resources.invalidated": "user_profile"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_invalidate_res\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.invalidateResources?.(\"user_profile\")"
+      ]
+    },
+    {
+      "id": "command_invalidate_resources_empty_pattern_wildcard",
+      "description": "COMMAND_TYPE_INVALIDATE_RESOURCES with empty tag_pattern='' is a no-op everywhere: nothing is invalidated or recorded.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChppbnZhbGlkYXRlX3dpbGRjYXJkX3NjcmVlbhITSW52YWxpZGF0ZSBXaWxkY2FyZBphCghyb290X2JveBpVChdidG5faW52YWxpZGF0ZV93aWxkY2FyZBADOgpSdW4gQWN0aW9uUiwKB29uQ2xpY2sSBAgHSgASGxIZChBhZnRlcl9pbnZhbGlkYXRlEgUKA3Jhbg==",
+      "trigger": {
+        "node_id": "btn_invalidate_wildcard",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after_invalidate": "ran",
+        "sys.resources.invalidated": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_invalidate_wildcard\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.invalidateResources?.(\"\")"
+      ]
+    },
+    {
+      "id": "command_media_control_pause_and_stop",
+      "description": "COMMAND_TYPE_MEDIA_CONTROL (PAUSE) sets media.<id>.command='pause' and media.<id>.playing='false'.",
+      "is_trusted": true,
+      "initial_state": {
+        "media.podcast_audio.playing": "true"
+      },
+      "screen_pb_base64": "ChJtZWRpYV9wYXVzZV9zY3JlZW4SC01lZGlhIFBhdXNlGk0KCHJvb3RfYm94GkEKD2J0bl9tZWRpYV9wYXVzZRADOgpSdW4gQWN0aW9uUiAKB29uQ2xpY2sSFQgMchEKDXBvZGNhc3RfYXVkaW8QAQ==",
+      "trigger": {
+        "node_id": "btn_media_pause",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "media.podcast_audio.command": "pause",
+        "media.podcast_audio.playing": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_media_pause\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const id = \"podcast_audio\"",
+        "el.pause?.()"
+      ]
+    },
+    {
+      "id": "command_media_control_set_muted_then_set_volume_clobber",
+      "description": "Dispatching MEDIA_COMMAND_SET_MUTED (muted=true) followed by MEDIA_COMMAND_SET_VOLUME (volume=0.75) preserves media.<id>.muted='true' and sets media.<id>.volume='0.75'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChVtZWRpYV9tdXRlX3ZvbF9zY3JlZW4SE01lZGlhIE11dGUgJiBWb2x1bWUaaAoIcm9vdF9ib3gaXAoSYnRuX21lZGlhX211dGVfdm9sEAM6ClJ1biBBY3Rpb25SOAoHb25DbGljaxIUCAxyEAoKaGVyb192aWRlbxAEIAESFwgMchMKCmhlcm9fdmlkZW8QBS0AAEA/",
+      "trigger": {
+        "node_id": "btn_media_mute_vol",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "media.hero_video.command": "setVolume",
+        "media.hero_video.muted": "true",
+        "media.hero_video.volume": "0.75"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_media_mute_vol\""
+      ],
+      "expected_web_action_js_substrings": [
+        "el.muted = true",
+        "el.volume = 0.75"
+      ]
+    },
+    {
+      "id": "command_scroll_node_relative_delta",
+      "description": "COMMAND_TYPE_SCROLL_NODE with relative=true writes delta_x/delta_y to scroll.<id>.x / scroll.<id>.y and lowers to scrollBy on Web SSR.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChFzY3JvbGxfcmVsX3NjcmVlbhIPU2Nyb2xsIFJlbGF0aXZlGlYKCHJvb3RfYm94GkoKDmJ0bl9zY3JvbGxfcmVsEAM6ClJ1biBBY3Rpb25SKgoHb25DbGljaxIfCAtqGwoLZmVlZF9zY3JvbGwlAABwQS0AAPBCMAE4AQ==",
+      "trigger": {
+        "node_id": "btn_scroll_rel",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "scroll.feed_scroll.x": "15.0",
+        "scroll.feed_scroll.y": "120.0"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_scroll_rel\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"feed_scroll\")?.scrollBy({ left: 15, top: 120, behavior: \"smooth\" })"
+      ]
+    },
+    {
+      "id": "command_toggle_class_explicit_true_and_false",
+      "description": "COMMAND_TYPE_TOGGLE_CLASS with explicit toggle=true (idempotent classList.add) and toggle=false (explicit classList.remove) behaves identically across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "class.chip_1.active": "true",
+        "class.chip_2.selected": "true"
+      },
+      "screen_pb_base64": "Chx0b2dnbGVfY2xhc3NfZXhwbGljaXRfc2NyZWVuEhVUb2dnbGUgQ2xhc3MgRXhwbGljaXQacgoIcm9vdF9ib3gaZgoXYnRuX3RvZ2dsZV9jbHNfZXhwbGljaXQQAzoKUnVuIEFjdGlvblI9CgdvbkNsaWNrEhcIDoIBEgoGY2hpcF8xEgZhY3RpdmUYARIZCA6CARQKBmNoaXBfMhIIc2VsZWN0ZWQYAA==",
+      "trigger": {
+        "node_id": "btn_toggle_cls_explicit",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "class.chip_1.active": "true",
+        "class.chip_2.selected": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_toggle_cls_explicit\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"chip_1\")?.classList.toggle(\"active\", true)",
+        "document.getElementById(\"chip_2\")?.classList.toggle(\"selected\", false)"
+      ]
+    },
+    {
+      "id": "command_dialog_custom_close_with_target_state_key",
+      "description": "COMMAND_TYPE_DIALOG (CUSTOM, open=false, target_state_key='sheet_is_open') closes modal.sheet_1.open / dialog.sheet_1.open / sheet_1_visible and updates target_state_key='false' across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "dialog.sheet_1.open": "true",
+        "modal.sheet_1.open": "true",
+        "sheet_is_open": "true"
+      },
+      "screen_pb_base64": "ChNkaWFsb2dfY2xvc2Vfc2NyZWVuEgxEaWFsb2cgQ2xvc2UaVwoIcm9vdF9ib3gaSwoQYnRuX2RpYWxvZ19jbG9zZRADOgpSdW4gQWN0aW9uUikKB29uQ2xpY2sSHggNehoIAhIHc2hlZXRfMToNc2hlZXRfaXNfb3Blbg==",
+      "trigger": {
+        "node_id": "btn_dialog_close",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "dialog.sheet_1.modal": "false",
+        "dialog.sheet_1.open": "false",
+        "modal.sheet_1.open": "false",
+        "sheet_1_visible": "false",
+        "sheet_is_open": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_dialog_close\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"sheet_1\")?.close?.()",
+        "Aether.state[\"sheet_is_open\"]"
+      ]
+    },
+    {
+      "id": "repeater_filter_substring_case_insensitive",
+      "description": "NODE_TYPE_EACH with FilterInfo (MATCH_MODE_SUBSTRING across ['name', 'role'] with uppercase query 'ENG') matches 2 of 4 items case-insensitively across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "role_q": "ENG",
+        "team": "[{\"name\":\"Alice\",\"role\":\"Engineering\"},{\"name\":\"Bob\",\"role\":\"Design\"},{\"name\":\"Carol\",\"role\":\"Staff Engineer\"},{\"name\":\"Dave\",\"role\":\"Marketing\"}]",
+        "team.0.name": "Alice",
+        "team.0.role": "Engineering",
+        "team.1.name": "Bob",
+        "team.1.role": "Design",
+        "team.2.name": "Carol",
+        "team.2.role": "Staff Engineer",
+        "team.3.name": "Dave",
+        "team.3.role": "Marketing",
+        "team.length": "4"
+      },
+      "screen_pb_base64": "ChlyZXBlYXRlcl9zdWJzdHJpbmdfc2NyZWVuEhJSZXBlYXRlciBTdWJzdHJpbmcaYwoRcmVwZWF0ZXJfc3ViX3Jvb3QaTgoJdGVhbV9saXN0EAcaFgoIdGVhbV9yb3cQAjoIcm93X2l0ZW3aByYKBHRlYW0SBm1lbWJlcioWCgZyb2xlX3ESBG5hbWUSBHJvbGUgAQ==",
+      "repeater_check": {
+        "repeater_node_id": "team_list",
+        "expected_visible_count": 2
+      },
+      "expected_state": {
+        "role_q": "ENG",
+        "team.length": "4"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"ae-tpl:team:team_list\"",
+        "ae-filter-query=\"role_q\"",
+        "ae-filter-fields=\"[&quot;name&quot;,&quot;role&quot;]\""
+      ]
+    },
+    {
+      "id": "repeater_filter_exact_match_mode",
+      "description": "NODE_TYPE_EACH with FilterInfo (MATCH_MODE_EXACT on 'tier' with query 'pro' over ['free', 'pro', 'pro_plus', 'PRO']) matches exactly 2 items ('pro' and 'PRO', excluding 'pro_plus') across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "tier_q": "pro",
+        "tiers": "[{\"tier\":\"free\"},{\"tier\":\"pro\"},{\"tier\":\"pro_plus\"},{\"tier\":\"PRO\"}]",
+        "tiers.0.tier": "free",
+        "tiers.1.tier": "pro",
+        "tiers.2.tier": "pro_plus",
+        "tiers.3.tier": "PRO",
+        "tiers.length": "4"
+      },
+      "screen_pb_base64": "ChVyZXBlYXRlcl9leGFjdF9zY3JlZW4SDlJlcGVhdGVyIEV4YWN0GlsKE3JlcGVhdGVyX2V4YWN0X3Jvb3QaRAoJdGllcl9saXN0EAcaFgoIdGllcl9yb3cQAjoIcm93X2l0ZW3aBxwKBXRpZXJzEgF0KhAKBnRpZXJfcRIEdGllciAD",
+      "repeater_check": {
+        "repeater_node_id": "tier_list",
+        "expected_visible_count": 2
+      },
+      "expected_state": {
+        "tier_q": "pro",
+        "tiers.length": "4"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"ae-tpl:tiers:tier_list\"",
+        "ae-filter-mode=\"exact\""
+      ]
+    },
+    {
+      "id": "repeater_filter_empty_query_passes_all_with_max_results",
+      "description": "NODE_TYPE_EACH with FilterInfo where query_state_key is empty ('') passes all items regardless of match_mode=EXACT, while still enforcing max_results=3 over a 5-item list across Android, iOS, and Web SSR.",
+      "is_trusted": true,
+      "initial_state": {
+        "catalog": "[{\"title\":\"One\"},{\"title\":\"Two\"},{\"title\":\"Three\"},{\"title\":\"Four\"},{\"title\":\"Five\"}]",
+        "catalog.0.title": "One",
+        "catalog.1.title": "Two",
+        "catalog.2.title": "Three",
+        "catalog.3.title": "Four",
+        "catalog.4.title": "Five",
+        "catalog.length": "5",
+        "empty_q": ""
+      },
+      "screen_pb_base64": "ChdyZXBlYXRlcl9lbXB0eV9xX3NjcmVlbhIgUmVwZWF0ZXIgRW1wdHkgUXVlcnkgTWF4IFJlc3VsdHMabQoVcmVwZWF0ZXJfZW1wdHlfcV9yb290GlQKDGNhdGFsb2dfbGlzdBAHGhkKC2NhdGFsb2dfcm93EAI6CHJvd19pdGVt2gcmCgdjYXRhbG9nEgVlbnRyeSoUCgdlbXB0eV9xEgV0aXRsZSADKAM=",
+      "repeater_check": {
+        "repeater_node_id": "catalog_list",
+        "expected_visible_count": 3
+      },
+      "expected_state": {
+        "catalog.length": "5",
+        "empty_q": ""
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"ae-tpl:catalog:catalog_list\"",
+        "ae-filter-max=\"3\""
+      ]
+    },
+    {
+      "id": "command_conditional_true_runs_then",
+      "description": "COMMAND_TYPE_CONDITIONAL with a condition that evaluates to true runs only then_commands, and the command after it still runs.",
+      "is_trusted": true,
+      "initial_state": {
+        "flag": "true"
+      },
+      "screen_pb_base64": "ChVjb25kaXRpb25hbF9zY3JlZW5fMzESC0NvbmRpdGlvbmFsGoMBCghyb290X2JveBp3CgtidG5fY29uZF8zMRADOgpSdW4gQWN0aW9uUloKB29uQ2xpY2sSPQgZ6gE4Cg4iDAoKc3RhdGUuZmxhZxISEhAKBmJyYW5jaBIGCgR0aGVuGhISEAoGYnJhbmNoEgYKBGVsc2USEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_cond_31",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "branch": "then",
+        "flag": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_cond_31\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (__c === true || __c === 'true') { if(window.Aether?.state) { Aether.state[\"branch\"] = \"then\"; }; } else { if(window.Aether?.state) { Aether.state[\"branch\"] = \"else\"; }; }",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_conditional_false_runs_else",
+      "description": "COMMAND_TYPE_CONDITIONAL with a condition that evaluates to false runs only else_commands.",
+      "is_trusted": true,
+      "initial_state": {
+        "flag": "false"
+      },
+      "screen_pb_base64": "ChVjb25kaXRpb25hbF9zY3JlZW5fMzISC0NvbmRpdGlvbmFsGoMBCghyb290X2JveBp3CgtidG5fY29uZF8zMhADOgpSdW4gQWN0aW9uUloKB29uQ2xpY2sSPQgZ6gE4Cg4iDAoKc3RhdGUuZmxhZxISEhAKBmJyYW5jaBIGCgR0aGVuGhISEAoGYnJhbmNoEgYKBGVsc2USEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_cond_32",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "branch": "else",
+        "flag": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_cond_32\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (__c === true || __c === 'true') { if(window.Aether?.state) { Aether.state[\"branch\"] = \"then\"; }; } else { if(window.Aether?.state) { Aether.state[\"branch\"] = \"else\"; }; }",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_conditional_non_boolean_runs_else",
+      "description": "COMMAND_TYPE_CONDITIONAL treats a truthy non-boolean value ('yes') as not true: only else_commands run.",
+      "is_trusted": true,
+      "initial_state": {
+        "flag": "yes"
+      },
+      "screen_pb_base64": "ChVjb25kaXRpb25hbF9zY3JlZW5fMzMSC0NvbmRpdGlvbmFsGoMBCghyb290X2JveBp3CgtidG5fY29uZF8zMxADOgpSdW4gQWN0aW9uUloKB29uQ2xpY2sSPQgZ6gE4Cg4iDAoKc3RhdGUuZmxhZxISEhAKBmJyYW5jaBIGCgR0aGVuGhISEAoGYnJhbmNoEgYKBGVsc2USEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_cond_33",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "branch": "else",
+        "flag": "yes"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_cond_33\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (__c === true || __c === 'true') { if(window.Aether?.state) { Aether.state[\"branch\"] = \"then\"; }; } else { if(window.Aether?.state) { Aether.state[\"branch\"] = \"else\"; }; }",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_conditional_nested_and_missing_condition",
+      "description": "A COMMAND_TYPE_CONDITIONAL nested in a then list runs at depth + 1 and evaluates its own condition; a conditional without a condition runs only else_commands.",
+      "is_trusted": true,
+      "initial_state": {
+        "inner": "true"
+      },
+      "screen_pb_base64": "Chljb25kaXRpb25hbF9uZXN0ZWRfc2NyZWVuEhJOZXN0ZWQgQ29uZGl0aW9uYWwajgIKCHJvb3RfYm94GoECCg9idG5fY29uZF9uZXN0ZWQQAzoKUnVuIEFjdGlvblLfAQoHb25DbGljaxKUAQgZ6gGOAQoEGgIQARIYEhYKDG91dGVyX2JyYW5jaBIGCgR0aGVuElIIGeoBTQoXMhUSAiFfGg8iDQoLc3RhdGUuaW5uZXISGBIWCgxpbm5lcl9icmFuY2gSBgoEdGhlbhoYEhYKDGlubmVyX2JyYW5jaBIGCgRlbHNlGhgSFgoMb3V0ZXJfYnJhbmNoEgYKBGVsc2USPQgZ6gE4EhoSGAoObWlzc2luZ19icmFuY2gSBgoEdGhlbhoaEhgKDm1pc3NpbmdfYnJhbmNoEgYKBGVsc2U=",
+      "trigger": {
+        "node_id": "btn_cond_nested",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "inner": "true",
+        "inner_branch": "else",
+        "missing_branch": "else",
+        "outer_branch": "then"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_cond_nested\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"outer_branch\"] = \"then\"",
+        "Aether.state[\"inner_branch\"] = \"else\"",
+        "__c = (false);"
+      ]
+    },
+    {
+      "id": "command_conditional_untrusted_batch_cap",
+      "description": "On an untrusted route, the chosen branch of a COMMAND_TYPE_CONDITIONAL runs at most SECURITY_MAX_ACTION_BATCH_UNTRUSTED (8) commands, like COMMAND_TYPE_BATCH.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "ChZjb25kaXRpb25hbF9jYXBfc2NyZWVuEg9Db25kaXRpb25hbCBDYXAa5gEKCHJvb3RfYm94GtkBCgxidG5fY29uZF9jYXAQAzoKUnVuIEFjdGlvblK6AQoHb25DbGljaxKuAQgZ6gGoAQoEGgIQARIQEg4KBWNhcF8wEgUKA3NldBIQEg4KBWNhcF8xEgUKA3NldBIQEg4KBWNhcF8yEgUKA3NldBIQEg4KBWNhcF8zEgUKA3NldBIQEg4KBWNhcF80EgUKA3NldBIQEg4KBWNhcF81EgUKA3NldBIQEg4KBWNhcF82EgUKA3NldBIQEg4KBWNhcF83EgUKA3NldBIQEg4KBWNhcF84EgUKA3NldA==",
+      "trigger": {
+        "node_id": "btn_cond_cap",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "cap_0": "set",
+        "cap_1": "set",
+        "cap_2": "set",
+        "cap_3": "set",
+        "cap_4": "set",
+        "cap_5": "set",
+        "cap_6": "set",
+        "cap_7": "set"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_cond_cap\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"cap_0\"] = \"set\""
+      ]
+    },
+    {
+      "id": "command_camera_unavailable_runs_on_error",
+      "description": "COMMAND_TYPE_CAMERA without a camera adapter writes 'CameraUnavailable' to error_state_key and runs only on_error.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ch1jYW1lcmFfY29udGludWF0aW9uX3NjcmVlbl8zNhIUQ2FtZXJhIENvbnRpbnVhdGlvbnManQEKCHJvb3RfYm94GpABCg1idG5fY2FtZXJhXzM2EAM6ClJ1biBBY3Rpb25ScQoHb25DbGljaxJNCBOqAUgSB3NjYW5uZWQ6GRIXCgpjYW1fYnJhbmNoEgkKB3N1Y2Nlc3NCFxIVCgpjYW1fYnJhbmNoEgcKBWVycm9ySgljYW1fZXJyb3ISFxIVCgxhZnRlcl9jYW1lcmESBQoDcmFu",
+      "trigger": {
+        "node_id": "btn_camera_36",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after_camera": "ran",
+        "cam_branch": "error",
+        "cam_error": "CameraUnavailable",
+        "scanned": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_camera_36\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.isCurrentRouteTrusted?.()",
+        "throw new Error('CameraUnavailable')",
+        "Aether.state[\"cam_branch\"] = \"success\"",
+        "Aether.state[\"cam_error\"] = String(__e?.message ?? __e)",
+        "Aether.state[\"cam_branch\"] = \"error\""
+      ]
+    },
+    {
+      "id": "command_camera_untrusted_runs_neither_list",
+      "description": "COMMAND_TYPE_CAMERA on an untrusted route is blocked: neither on_success nor on_error runs and error_state_key is not written.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "Ch1jYW1lcmFfY29udGludWF0aW9uX3NjcmVlbl8zNxIUQ2FtZXJhIENvbnRpbnVhdGlvbnManQEKCHJvb3RfYm94GpABCg1idG5fY2FtZXJhXzM3EAM6ClJ1biBBY3Rpb25ScQoHb25DbGljaxJNCBOqAUgSB3NjYW5uZWQ6GRIXCgpjYW1fYnJhbmNoEgkKB3N1Y2Nlc3NCFxIVCgpjYW1fYnJhbmNoEgcKBWVycm9ySgljYW1fZXJyb3ISFxIVCgxhZnRlcl9jYW1lcmESBQoDcmFu",
+      "trigger": {
+        "node_id": "btn_camera_37",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after_camera": "ran",
+        "cam_branch": "__ABSENT__",
+        "cam_error": "__ABSENT__",
+        "scanned": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_camera_37\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.isCurrentRouteTrusted?.()",
+        "throw new Error('CameraUnavailable')",
+        "Aether.state[\"cam_branch\"] = \"success\"",
+        "Aether.state[\"cam_error\"] = String(__e?.message ?? __e)",
+        "Aether.state[\"cam_branch\"] = \"error\""
+      ]
+    },
+    {
+      "id": "untrusted_custom_dialog_target_state_key_sandboxing",
+      "description": "On an untrusted route (is_trusted=false), COMMAND_TYPE_DIALOG (DialogType::Custom) routes target_state_key and target_binding writes through writeGatedState so 'storage.*' and 'session.*' keys are sandboxed under 'sandbox.' without mutating host storage/session keys.",
+      "is_trusted": false,
+      "initial_state": {
+        "session.sheet_seen": "false",
+        "storage.sheet_pref": "host_val"
+      },
+      "screen_pb_base64": "Ch91bnRydXN0ZWRfZGlhbG9nX3NhbmRib3hfc2NyZWVuEhhVbnRydXN0ZWQgRGlhbG9nIFNhbmRib3gagAEKCHJvb3RfYm94GnQKFGJ0bl91bnRydXN0ZWRfZGlhbG9nEAM6ClJ1biBBY3Rpb25STgoHb25DbGljaxJDCA16PwgCEg91bnRydXN0ZWRfc2hlZXQYASABOhJzdG9yYWdlLnNoZWV0X3ByZWZCEnNlc3Npb24uc2hlZXRfc2Vlbg==",
+      "trigger": {
+        "node_id": "btn_untrusted_dialog",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "dialog.untrusted_sheet.open": "true",
+        "modal.untrusted_sheet.open": "true",
+        "sandbox.session.sheet_seen": "true",
+        "sandbox.storage.sheet_pref": "true",
+        "session.sheet_seen": "false",
+        "storage.sheet_pref": "host_val",
+        "untrusted_sheet_visible": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_dialog\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"untrusted_sheet\")?.showModal?.()",
+        "Aether.state[\"storage.sheet_pref\"] = true",
+        "Aether.state[\"session.sheet_seen\"] = true"
+      ]
+    },
+    {
+      "id": "command_dialog_close_top_most_by_presentation",
+      "description": "Opening a modal dialog with target_state_key and target_binding followed by an empty-target COMMAND_TYPE_DIALOG { open=false, presentation=MODAL } closes the top-most modal dialog and resets modal.<id>.open, dialog.<id>.open, <id>_visible, target_state_key, and target_binding to 'false'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "ChdkaWFsb2dfY2xvc2VfdG9wX3NjcmVlbhIQRGlhbG9nIENsb3NlIFRvcBp9Cghyb290X2JveBpxChRidG5fZGlhbG9nX2Nsb3NlX3RvcBADOgpSdW4gQWN0aW9uUksKB29uQ2xpY2sSOAgNejQIAhIJdG9wX21vZGFsGAEgAToOdG9wX21vZGFsX29wZW5CD3RvcF9tb2RhbF9ib3VuZGgBEgYIDXoCaAE=",
+      "trigger": {
+        "node_id": "btn_dialog_close_top",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "dialog.top_modal.open": "false",
+        "modal.top_modal.open": "false",
+        "top_modal_bound": "false",
+        "top_modal_open": "false",
+        "top_modal_visible": "false"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_dialog_close_top\""
+      ],
+      "expected_web_action_js_substrings": [
+        "document.getElementById(\"top_modal\")?.showModal?.()",
+        "window.Aether?.overlays?.closeTopDialog?.(\"modal\")"
+      ]
+    },
+    {
+      "id": "command_set_state_value_expr_int_arithmetic",
+      "description": "SET_STATE value_expr 'state.count + 1' over a hydrated int, then 'state.count * 2' reads the write before it in the same action.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjZidG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl9pbnRfYXJpdGhtZXRpY19zY3JlZW4SC0NvbmZvcm1hbmNlGq8BCghyb290X2JveBqiAQovYnRuX2NvbW1hbmRfc2V0X3N0YXRlX3ZhbHVlX2V4cHJfaW50X2FyaXRobWV0aWMQAzoKUnVuIEFjdGlvblJhCgdvbkNsaWNrEikSJwoFY291bnQaHjIcEgNfK18aDyINCgtzdGF0ZS5jb3VudBoEGgIYARIrEikKB2RvdWJsZWQaHjIcEgNfKl8aDyINCgtzdGF0ZS5jb3VudBoEGgIYAiILCgVjb3VudBICIAQ=",
+      "trigger": {
+        "node_id": "btn_command_set_state_value_expr_int_arithmetic",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "count": "5",
+        "doubled": "10"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_value_expr_int_arithmetic\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"count\"] = (((__ae_state?.count ?? null)) + (1))",
+        "Aether.state[\"doubled\"] = (((__ae_state?.count ?? 0)) * (2))"
+      ]
+    },
+    {
+      "id": "command_set_state_value_expr_string_concat",
+      "description": "SET_STATE value_expr concatenates string literals with a state string.",
+      "is_trusted": true,
+      "initial_state": {
+        "first": "Ada"
+      },
+      "screen_pb_base64": "CjVidG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl9zdHJpbmdfY29uY2F0X3NjcmVlbhILQ29uZm9ybWFuY2UamwEKCHJvb3RfYm94Go4BCi5idG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl9zdHJpbmdfY29uY2F0EAM6ClJ1biBBY3Rpb25STgoHb25DbGljaxJDEkEKCGdyZWV0aW5nGjUyMxIDXytfGiUyIxIDXytfGgsaCTIHSGVsbG8sIBoPIg0KC3N0YXRlLmZpcnN0GgUaAzIBIQ==",
+      "trigger": {
+        "node_id": "btn_command_set_state_value_expr_string_concat",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "greeting": "Hello, Ada!"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_value_expr_string_concat\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"greeting\"] = (((\"Hello, \") + ((__ae_state?.first ?? null))) + (\"!\"))"
+      ]
+    },
+    {
+      "id": "command_set_state_value_expr_ternary",
+      "description": "SET_STATE value_expr ternaries select their then branch for a true bool and their else branch for a false one.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ci9idG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl90ZXJuYXJ5X3NjcmVlbhILQ29uZm9ybWFuY2Ua1QEKCHJvb3RfYm94GsgBCihidG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl90ZXJuYXJ5EAM6ClJ1biBBY3Rpb25SjQEKB29uQ2xpY2sSORI3CgV0aGVtZRouMiwSBV8/XzpfGg4iDAoKc3RhdGUuZGFyaxoIGgYyBGRhcmsaCRoHMgVsaWdodBJHEkUKB2RlbnNpdHkaOjI4EgVfP186XxoRIg8KDXN0YXRlLmNvbXBhY3QaCxoJMgdjb21wYWN0Gg8aDTILY29tZm9ydGFibGUiCgoEZGFyaxICGAEiDQoHY29tcGFjdBICGAA=",
+      "trigger": {
+        "node_id": "btn_command_set_state_value_expr_ternary",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "density": "comfortable",
+        "theme": "dark"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_value_expr_ternary\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"theme\"] = (((__ae_state?.dark ?? null)) ? (\"dark\") : (\"light\"))",
+        "Aether.state[\"density\"] = (((__ae_state?.compact ?? null)) ? (\"compact\") : (\"comfortable\"))"
+      ]
+    },
+    {
+      "id": "command_set_state_value_expr_missing_key_fallbacks",
+      "description": "SET_STATE value_expr reading a missing key: '??' falls back on null, '||' falls back on an empty string, and 'missing ?? 0' takes part in arithmetic.",
+      "is_trusted": true,
+      "initial_state": {
+        "empty_name": ""
+      },
+      "screen_pb_base64": "Cj1idG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl9taXNzaW5nX2tleV9mYWxsYmFja3Nfc2NyZWVuEgtDb25mb3JtYW5jZRqSAgoIcm9vdF9ib3gahQIKNmJ0bl9jb21tYW5kX3NldF9zdGF0ZV92YWx1ZV9leHByX21pc3Npbmdfa2V5X2ZhbGxiYWNrcxADOgpSdW4gQWN0aW9uUrwBCgdvbkNsaWNrEjcSNQoIbmlja25hbWUaKTInEgI/PxoWIhQKEnN0YXRlLm5pY2tuYW1lX3JhdxoJGgcyBWd1ZXN0EjUSMwoHZGlzcGxheRooMiYSBF98fF8aFCISChBzdGF0ZS5lbXB0eV9uYW1lGggaBjIEYW5vbhJBEj8KBnZpc2l0cxo1MjMSA18rXxomMiQSAj8/GhgiFgoUc3RhdGUubWlzc2luZ192aXNpdHMaBBoCGAAaBBoCGAE=",
+      "trigger": {
+        "node_id": "btn_command_set_state_value_expr_missing_key_fallbacks",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "display": "anon",
+        "nickname": "guest",
+        "nickname_raw": "__ABSENT__",
+        "visits": "1"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_value_expr_missing_key_fallbacks\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"nickname\"] = (((__ae_state?.nickname_raw ?? null)) ?? (\"guest\"))",
+        "Aether.state[\"display\"] = (((__ae_state?.empty_name ?? null)) || (\"anon\"))",
+        "Aether.state[\"visits\"] = ((((__ae_state?.missing_visits ?? null)) ?? (0)) + (1))"
+      ]
+    },
+    {
+      "id": "command_set_state_value_expr_list_and_object_as_json",
+      "description": "SET_STATE value_expr producing a list or an object stores its JSON text, not JavaScript's toString ('a,b' / '[object Object]').",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Cj9idG5fY29tbWFuZF9zZXRfc3RhdGVfdmFsdWVfZXhwcl9saXN0X2FuZF9vYmplY3RfYXNfanNvbl9zY3JlZW4SC0NvbmZvcm1hbmNlGpYBCghyb290X2JveBqJAQo4YnRuX2NvbW1hbmRfc2V0X3N0YXRlX3ZhbHVlX2V4cHJfbGlzdF9hbmRfb2JqZWN0X2FzX2pzb24QAzoKUnVuIEFjdGlvblI/CgdvbkNsaWNrEhoSGAoEdGFncxoQOg4KBRoDMgFhCgUaAzIBYhIYEhYKBXBvaW50Gg1CCxIJEgF4IgQaAhgB",
+      "trigger": {
+        "node_id": "btn_command_set_state_value_expr_list_and_object_as_json",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "point": "{\"x\":1}",
+        "tags": "[\"a\",\"b\"]"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_value_expr_list_and_object_as_json\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"tags\"] = ([\"a\", \"b\"])",
+        "Aether.state[\"point\"] = ({x: 1})"
+      ]
+    },
+    {
+      "id": "command_set_state_key_expr_storage_only",
+      "description": "SET_STATE key_expr (STATE_SEMANTICS.md §21) writes a dynamic 'storage.*' key and drops a dynamic key outside storage./session.",
+      "is_trusted": true,
+      "initial_state": {
+        "slot": "theme"
+      },
+      "screen_pb_base64": "CjJidG5fY29tbWFuZF9zZXRfc3RhdGVfa2V5X2V4cHJfc3RvcmFnZV9vbmx5X3NjcmVlbhILQ29uZm9ybWFuY2UavgEKCHJvb3RfYm94GrEBCitidG5fY29tbWFuZF9zZXRfc3RhdGVfa2V5X2V4cHJfc3RvcmFnZV9vbmx5EAM6ClJ1biBBY3Rpb25SdAoHb25DbGljaxIxEi8SBgoEZGFyayIlMiMSA18rXxoMGgoyCHN0b3JhZ2UuGg4iDAoKc3RhdGUuc2xvdBIkEiISCQoHZHJvcHBlZCIVGhMyEXBsYWluX2R5bmFtaWNfa2V5EhASDgoFYWZ0ZXISBQoDcmFu",
+      "trigger": {
+        "node_id": "btn_command_set_state_key_expr_storage_only",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "plain_dynamic_key": "__ABSENT__",
+        "storage.theme": "dark"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_state_key_expr_storage_only\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __k = String(((\"storage.\") + ((__ae_state?.slot ?? null))) ?? '');",
+        "if (__k.startsWith('storage.') && window.Aether?.storage) { Aether.storage[__k.slice(8)] = \"dark\"; }",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "untrusted_set_state_key_expr_storage_sandboxed",
+      "description": "On an untrusted route a dynamic 'storage.*' key_expr write is redirected to 'sandbox.storage.*' and the host's storage key is untouched.",
+      "is_trusted": false,
+      "initial_state": {
+        "slot": "theme",
+        "storage.theme": "host"
+      },
+      "screen_pb_base64": "CjlidG5fdW50cnVzdGVkX3NldF9zdGF0ZV9rZXlfZXhwcl9zdG9yYWdlX3NhbmRib3hlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGo0BCghyb290X2JveBqAAQoyYnRuX3VudHJ1c3RlZF9zZXRfc3RhdGVfa2V5X2V4cHJfc3RvcmFnZV9zYW5kYm94ZWQQAzoKUnVuIEFjdGlvblI8CgdvbkNsaWNrEjESLxIGCgRldmlsIiUyIxIDXytfGgwaCjIIc3RvcmFnZS4aDiIMCgpzdGF0ZS5zbG90",
+      "trigger": {
+        "node_id": "btn_untrusted_set_state_key_expr_storage_sandboxed",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sandbox.storage.theme": "evil",
+        "storage.theme": "host"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_set_state_key_expr_storage_sandboxed\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (__k.startsWith('storage.') && window.Aether?.storage) { Aether.storage[__k.slice(8)] = \"evil\"; }"
+      ]
+    },
+    {
+      "id": "untrusted_set_state_reserved_keys_dropped",
+      "description": "On an untrusted route SET_STATE and TOGGLE_STATE on renderer bookkeeping ('sys.*', '_aether*') are dropped while an ordinary key is written.",
+      "is_trusted": false,
+      "initial_state": {
+        "sys.debug": "false",
+        "sys.screen_title": "Host Title"
+      },
+      "screen_pb_base64": "CjRidG5fdW50cnVzdGVkX3NldF9zdGF0ZV9yZXNlcnZlZF9rZXlzX2Ryb3BwZWRfc2NyZWVuEgtDb25mb3JtYW5jZRrGAQoIcm9vdF9ib3gauQEKLWJ0bl91bnRydXN0ZWRfc2V0X3N0YXRlX3Jlc2VydmVkX2tleXNfZHJvcHBlZBADOgpSdW4gQWN0aW9uUnoKB29uQ2xpY2sSHxIdChBzeXMuc2NyZWVuX3RpdGxlEgkKB1Nwb29mZWQSJhIkChpfYWV0aGVyX2tub3duX3JvdXRlcy5hZG1pbhIGCgR0cnVlEg8IARoLCglzeXMuZGVidWcSFRITCgZ1aV9rZXkSCQoHd3JpdHRlbg==",
+      "trigger": {
+        "node_id": "btn_untrusted_set_state_reserved_keys_dropped",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "_aether_known_routes.admin": "__ABSENT__",
+        "sys.debug": "false",
+        "sys.screen_title": "Host Title",
+        "ui_key": "written"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_set_state_reserved_keys_dropped\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"sys.screen_title\"] = \"Spoofed\"",
+        "Aether.state[\"ui_key\"] = \"written\""
+      ]
+    },
+    {
+      "id": "untrusted_toggle_state_storage_reads_sandbox_copy",
+      "description": "On an untrusted route TOGGLE_STATE on 'storage.flag' reads and writes the sandbox copy (absent, so false -> true), never the host's 'true'.",
+      "is_trusted": false,
+      "initial_state": {
+        "storage.flag": "true"
+      },
+      "screen_pb_base64": "CjxidG5fdW50cnVzdGVkX3RvZ2dsZV9zdGF0ZV9zdG9yYWdlX3JlYWRzX3NhbmRib3hfY29weV9zY3JlZW4SC0NvbmZvcm1hbmNlGnAKCHJvb3RfYm94GmQKNWJ0bl91bnRydXN0ZWRfdG9nZ2xlX3N0YXRlX3N0b3JhZ2VfcmVhZHNfc2FuZGJveF9jb3B5EAM6ClJ1biBBY3Rpb25SHQoHb25DbGljaxISCAEaDgoMc3RvcmFnZS5mbGFn",
+      "trigger": {
+        "node_id": "btn_untrusted_toggle_state_storage_reads_sandbox_copy",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sandbox.storage.flag": "true",
+        "storage.flag": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_toggle_state_storage_reads_sandbox_copy\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.storage[\"flag\"] = !Aether.storage[\"flag\"]"
+      ]
+    },
+    {
+      "id": "command_delayed_runs_after_dispatch",
+      "description": "COMMAND_TYPE_DELAYED schedules its child: right after dispatch only the synchronous command has run; once settled the delayed child has too.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ci5idG5fY29tbWFuZF9kZWxheWVkX3J1bnNfYWZ0ZXJfZGlzcGF0Y2hfc2NyZWVuEgtDb25mb3JtYW5jZRp+Cghyb290X2JveBpyCididG5fY29tbWFuZF9kZWxheWVkX3J1bnNfYWZ0ZXJfZGlzcGF0Y2gQAzoKUnVuIEFjdGlvblI5CgdvbkNsaWNrEhgIAyoUCHgSEBIOCgVmaXJlZBIFCgN5ZXMSFBISCglpbW1lZGlhdGUSBQoDeWVz",
+      "trigger": {
+        "node_id": "btn_command_delayed_runs_after_dispatch",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "fired": "__ABSENT__",
+        "immediate": "yes"
+      },
+      "expected_state": {
+        "fired": "yes",
+        "immediate": "yes"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_delayed_runs_after_dispatch\""
+      ],
+      "expected_web_action_js_substrings": [
+        "setTimeout(() => { if(window.Aether?.state) { Aether.state[\"fired\"] = \"yes\"; }; }, 120)",
+        "Aether.state[\"immediate\"] = \"yes\""
+      ]
+    },
+    {
+      "id": "command_delayed_delay_ms_expr_and_negative_clamp",
+      "description": "DELAYED delay_ms_expr reads its delay from state, and a negative delay clamps to 0 but is still deferred past the dispatch.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjtidG5fY29tbWFuZF9kZWxheWVkX2RlbGF5X21zX2V4cHJfYW5kX25lZ2F0aXZlX2NsYW1wX3NjcmVlbhILQ29uZm9ybWFuY2UavAEKCHJvb3RfYm94Gq8BCjRidG5fY29tbWFuZF9kZWxheWVkX2RlbGF5X21zX2V4cHJfYW5kX25lZ2F0aXZlX2NsYW1wEAM6ClJ1biBBY3Rpb25SaQoHb25DbGljaxIuCAMqKhIVEhMKCmV4cHJfZmlyZWQSBQoDeWVzGhEiDwoNc3RhdGUud2FpdF9tcxIuCAMqKhIZEhcKDm5lZ2F0aXZlX2ZpcmVkEgUKA3llcxoNGgsYjPz/////////ASINCgd3YWl0X21zEgIgUA==",
+      "trigger": {
+        "node_id": "btn_command_delayed_delay_ms_expr_and_negative_clamp",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "expr_fired": "__ABSENT__",
+        "negative_fired": "__ABSENT__"
+      },
+      "expected_state": {
+        "expr_fired": "yes",
+        "negative_fired": "yes"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_delayed_delay_ms_expr_and_negative_clamp\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Math.max(0, Number(((__ae_state?.wait_ms ?? null))) || 0)",
+        "Math.max(0, Number((-500)) || 0)"
+      ]
+    },
+    {
+      "id": "command_delayed_children_run_in_deadline_order",
+      "description": "Two DELAYED commands run in deadline order, not authoring order: the 200 ms child appends after the 60 ms child.",
+      "is_trusted": true,
+      "initial_state": {
+        "log": "_"
+      },
+      "screen_pb_base64": "CjlidG5fY29tbWFuZF9kZWxheWVkX2NoaWxkcmVuX3J1bl9pbl9kZWFkbGluZV9vcmRlcl9zY3JlZW4SC0NvbmZvcm1hbmNlGrsBCghyb290X2JveBquAQoyYnRuX2NvbW1hbmRfZGVsYXllZF9jaGlsZHJlbl9ydW5faW5fZGVhZGxpbmVfb3JkZXIQAzoKUnVuIEFjdGlvblJqCgdvbkNsaWNrEi8IAyorCMgBEiYSJAoDbG9nGh0yGxIDXytfGg0iCwoJc3RhdGUubG9nGgUaAzIBQhIuCAMqKgg8EiYSJAoDbG9nGh0yGxIDXytfGg0iCwoJc3RhdGUubG9nGgUaAzIBQQ==",
+      "trigger": {
+        "node_id": "btn_command_delayed_children_run_in_deadline_order",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "log": "_AB"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_delayed_children_run_in_deadline_order\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"log\"] = (((__ae_state?.log ?? null)) + (\"B\")); }; }, 200)",
+        "Aether.state[\"log\"] = (((__ae_state?.log ?? null)) + (\"A\")); }; }, 60)"
+      ]
+    },
+    {
+      "id": "untrusted_delayed_depth_cap",
+      "description": "On an untrusted route a DELAYED of 0 ms still runs (clamped up to 50 ms), a child nested two DELAYEDs deep (depth 2) runs, and one nested three deep (depth 3) is refused by the untrusted depth cap.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CiZidG5fdW50cnVzdGVkX2RlbGF5ZWRfZGVwdGhfY2FwX3NjcmVlbhILQ29uZm9ybWFuY2UawAEKCHJvb3RfYm94GrMBCh9idG5fdW50cnVzdGVkX2RlbGF5ZWRfZGVwdGhfY2FwEAM6ClJ1biBBY3Rpb25SgQEKB29uQ2xpY2sSGAgDKhQSEhIQCgdzaGFsbG93EgUKA3llcxIaCAMqFhIUCAMqEBIOEgwKA21pZBIFCgN5ZXMSIQgDKh0SGwgDKhcSFQgDKhESDxINCgRkZWVwEgUKA3llcxIdCAMqGQjYBBIUEhIKCHNlbnRpbmVsEgYKBGRvbmU=",
+      "trigger": {
+        "node_id": "btn_untrusted_delayed_depth_cap",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "shallow": "__ABSENT__"
+      },
+      "expected_state": {
+        "deep": "__ABSENT__",
+        "mid": "yes",
+        "sentinel": "done",
+        "shallow": "yes"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_delayed_depth_cap\""
+      ],
+      "expected_web_action_js_substrings": [
+        "setTimeout(() => { setTimeout(() => { setTimeout(() => { if(window.Aether?.state) { Aether.state[\"deep\"] = \"yes\"; }; }, 0); }, 0); }, 0)"
+      ]
+    },
+    {
+      "id": "command_set_timer_one_shot_runs_once",
+      "description": "COMMAND_TYPE_SET_TIMER without repeat runs its commands exactly once (STATE_SEMANTICS.md §11.2).",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ci9idG5fY29tbWFuZF9zZXRfdGltZXJfb25lX3Nob3RfcnVuc19vbmNlX3NjcmVlbhILQ29uZm9ybWFuY2UargEKCHJvb3RfYm94GqEBCihidG5fY29tbWFuZF9zZXRfdGltZXJfb25lX3Nob3RfcnVuc19vbmNlEAM6ClJ1biBBY3Rpb25SZwoHb25DbGljaxI9CBryATgKCWNvbmZfb25jZRg8MikSJwoFdGlja3MaHjIcEgNfK18aDyINCgtzdGF0ZS50aWNrcxoEGgIYARIdCAMqGQjYBBIUEhIKCHNlbnRpbmVsEgYKBGRvbmUiCwoFdGlja3MSAiAA",
+      "trigger": {
+        "node_id": "btn_command_set_timer_one_shot_runs_once",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "ticks": "0"
+      },
+      "expected_state": {
+        "sentinel": "done",
+        "ticks": "1"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_timer_one_shot_runs_once\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.setTimer?.(\"conf_once\", 60, false, () => {"
+      ]
+    },
+    {
+      "id": "command_cancel_timer_before_it_fires",
+      "description": "COMMAND_TYPE_CANCEL_TIMER cancels a pending timer by id before it fires; cancelling an id that is not active is a no-op.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ci9idG5fY29tbWFuZF9jYW5jZWxfdGltZXJfYmVmb3JlX2l0X2ZpcmVzX3NjcmVlbhILQ29uZm9ybWFuY2UaxgEKCHJvb3RfYm94GrkBCihidG5fY29tbWFuZF9jYW5jZWxfdGltZXJfYmVmb3JlX2l0X2ZpcmVzEAM6ClJ1biBBY3Rpb25SfwoHb25DbGljaxImCBryASEKC2NvbmZfY2FuY2VsGGQyEBIOCgVmaXJlZBIFCgN5ZXMSEggb+gENCgtjb25mX2NhbmNlbBIZCBv6ARQKEmNvbmZfbmV2ZXJfc3RhcnRlZBIdCAMqGQjYBBIUEhIKCHNlbnRpbmVsEgYKBGRvbmU=",
+      "trigger": {
+        "node_id": "btn_command_cancel_timer_before_it_fires",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "fired": "__ABSENT__",
+        "sentinel": "done"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_cancel_timer_before_it_fires\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.setTimer?.(\"conf_cancel\", 100, false,",
+        "window.Aether?.cancelTimer?.(\"conf_cancel\")",
+        "window.Aether?.cancelTimer?.(\"conf_never_started\")"
+      ]
+    },
+    {
+      "id": "command_set_timer_restart_same_id_replaces",
+      "description": "Starting a SET_TIMER with the id of an active timer cancels the first: only the restarted timer runs.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjVidG5fY29tbWFuZF9zZXRfdGltZXJfcmVzdGFydF9zYW1lX2lkX3JlcGxhY2VzX3NjcmVlbhILQ29uZm9ybWFuY2UayQEKCHJvb3RfYm94GrwBCi5idG5fY29tbWFuZF9zZXRfdGltZXJfcmVzdGFydF9zYW1lX2lkX3JlcGxhY2VzEAM6ClJ1biBBY3Rpb25SfAoHb25DbGljaxInCBryASIKDGNvbmZfcmVzdGFydBhkMhASDgoFZmlyc3QSBQoDeWVzEikIGvIBJAoMY29uZl9yZXN0YXJ0GJYBMhESDwoGc2Vjb25kEgUKA3llcxIdCAMqGQjYBBIUEhIKCHNlbnRpbmVsEgYKBGRvbmU=",
+      "trigger": {
+        "node_id": "btn_command_set_timer_restart_same_id_replaces",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "first": "__ABSENT__",
+        "second": "yes",
+        "sentinel": "done"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_timer_restart_same_id_replaces\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.setTimer?.(\"conf_restart\", 100, false,",
+        "window.Aether?.setTimer?.(\"conf_restart\", 150, false,"
+      ]
+    },
+    {
+      "id": "command_set_timer_repeat_until_cancelled",
+      "description": "A repeating SET_TIMER runs every interval until a CANCEL_TIMER inside its own commands stops it at the third tick.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjNidG5fY29tbWFuZF9zZXRfdGltZXJfcmVwZWF0X3VudGlsX2NhbmNlbGxlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGvMBCghyb290X2JveBrmAQosYnRuX2NvbW1hbmRfc2V0X3RpbWVyX3JlcGVhdF91bnRpbF9jYW5jZWxsZWQQAzoKUnVuIEFjdGlvblKnAQoHb25DbGljaxJ9CBryAXgKC2NvbmZfcmVwZWF0GCgoATIpEicKBXRpY2tzGh4yHBIDXytfGg8iDQoLc3RhdGUudGlja3MaBBoCGAEyOggZ6gE1Ch8yHRIEXz49XxoPIg0KC3N0YXRlLnRpY2tzGgQaAhgDEhIIG/oBDQoLY29uZl9yZXBlYXQSHQgDKhkI2AQSFBISCghzZW50aW5lbBIGCgRkb25lIgsKBXRpY2tzEgIgAA==",
+      "trigger": {
+        "node_id": "btn_command_set_timer_repeat_until_cancelled",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sentinel": "done",
+        "ticks": "3"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_timer_repeat_until_cancelled\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.setTimer?.(\"conf_repeat\", 40, true, () => {",
+        "__c = (((__ae_state?.ticks ?? null)) >= (3));",
+        "window.Aether?.cancelTimer?.(\"conf_repeat\")"
+      ]
+    },
+    {
+      "id": "command_let_bindings_chain_and_shadow_state",
+      "description": "COMMAND_TYPE_LET (STATE_SEMANTICS.md §18.1): a binding sees the ones before it and shadows a state key of the same name for the nested commands only.",
+      "is_trusted": true,
+      "initial_state": {
+        "name": "State"
+      },
+      "screen_pb_base64": "CjZidG5fY29tbWFuZF9sZXRfYmluZGluZ3NfY2hhaW5fYW5kX3NoYWRvd19zdGF0ZV9zY3JlZW4SC0NvbmZvcm1hbmNlGusBCghyb290X2JveBreAQovYnRuX2NvbW1hbmRfbGV0X2JpbmRpbmdzX2NoYWluX2FuZF9zaGFkb3dfc3RhdGUQAzoKUnVuIEFjdGlvblKcAQoHb25DbGljaxJ4CB2KAnMKEQoEbmFtZRIJGgcyBUJvdW5kCiYKCGdyZWV0aW5nEhoyGBIDXytfGgcaBTIDSGkgGggiBgoEbmFtZRIeEhwKDG91dF9ncmVldGluZxoMIgoKCGdyZWV0aW5nEhYSFAoIb3V0X25hbWUaCCIGCgRuYW1lEhcSFQoJb3V0X2FmdGVyGggiBgoEbmFtZQ==",
+      "trigger": {
+        "node_id": "btn_command_let_bindings_chain_and_shadow_state",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "name": "State",
+        "out_after": "State",
+        "out_greeting": "Hi Bound",
+        "out_name": "Bound"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_let_bindings_chain_and_shadow_state\""
+      ],
+      "expected_web_action_js_substrings": [
+        "let name = null; try { name = (\"Bound\") ?? null; } catch (_) {}",
+        "greeting = ((\"Hi \") + (name)) ?? null;",
+        "Aether.state[\"out_after\"] = ((__ae_state?.name ?? __ae_props?.name ?? null))"
+      ]
+    },
+    {
+      "id": "command_for_each_list_literal_with_index",
+      "description": "COMMAND_TYPE_FOR_EACH runs its commands once per element in order with the item and index bound; each iteration sees the previous one's write.",
+      "is_trusted": true,
+      "initial_state": {
+        "log": ">"
+      },
+      "screen_pb_base64": "CjNidG5fY29tbWFuZF9mb3JfZWFjaF9saXN0X2xpdGVyYWxfd2l0aF9pbmRleF9zY3JlZW4SC0NvbmZvcm1hbmNlGsABCghyb290X2JveBqzAQosYnRuX2NvbW1hbmRfZm9yX2VhY2hfbGlzdF9saXRlcmFsX3dpdGhfaW5kZXgQAzoKUnVuIEFjdGlvblJ1CgdvbkNsaWNrEmoIHIICZQoXOhUKBRoDMgFhCgUaAzIBYgoFGgMyAWMSAml0GgFpIkMSQQoDbG9nGjoyOBIDXytfGh4yHBIDXytfGg0iCwoJc3RhdGUubG9nGgYiBAoCaXQaETIPEgZTdHJpbmcaBSIDCgFp",
+      "trigger": {
+        "node_id": "btn_command_for_each_list_literal_with_index",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "log": ">a0b1c2"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_for_each_list_literal_with_index\""
+      ],
+      "expected_web_action_js_substrings": [
+        "__l.slice(0, 256).forEach((it, i) => {",
+        "Aether.state[\"log\"] = ((((__ae_state?.log ?? null)) + (it)) + (String(i)))"
+      ]
+    },
+    {
+      "id": "command_for_each_over_hydrated_state_list",
+      "description": "FOR_EACH over a hydrated state list sums its elements.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjRidG5fY29tbWFuZF9mb3JfZWFjaF9vdmVyX2h5ZHJhdGVkX3N0YXRlX2xpc3Rfc2NyZWVuEgtDb25mb3JtYW5jZRqoAQoIcm9vdF9ib3gamwEKLWJ0bl9jb21tYW5kX2Zvcl9lYWNoX292ZXJfaHlkcmF0ZWRfc3RhdGVfbGlzdBADOgpSdW4gQWN0aW9uUlwKB29uQ2xpY2sSUQgcggJMChEiDwoNc3RhdGUuYW1vdW50cxIGYW1vdW50Ii8SLQoFdG90YWwaJDIiEgNfK18aDyINCgtzdGF0ZS50b3RhbBoKIggKBmFtb3VudCIZCgdhbW91bnRzEg4qDAoCIAIKAiADCgIgBSILCgV0b3RhbBICIAA=",
+      "trigger": {
+        "node_id": "btn_command_for_each_over_hydrated_state_list",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "total": "10"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_for_each_over_hydrated_state_list\""
+      ],
+      "expected_web_action_js_substrings": [
+        "__l = ((__ae_state?.amounts ?? null));",
+        "__l.slice(0, 256).forEach((amount) => {"
+      ]
+    },
+    {
+      "id": "command_for_each_non_list_runs_nothing",
+      "description": "FOR_EACH whose list_expr is not a list (a string) runs nothing, and the next command still runs.",
+      "is_trusted": true,
+      "initial_state": {
+        "not_a_list": "abc"
+      },
+      "screen_pb_base64": "CjFidG5fY29tbWFuZF9mb3JfZWFjaF9ub25fbGlzdF9ydW5zX25vdGhpbmdfc2NyZWVuEgtDb25mb3JtYW5jZRqZAQoIcm9vdF9ib3gajAEKKmJ0bl9jb21tYW5kX2Zvcl9lYWNoX25vbl9saXN0X3J1bnNfbm90aGluZxADOgpSdW4gQWN0aW9uUlAKB29uQ2xpY2sSMwgcggIuChQiEgoQc3RhdGUubm90X2FfbGlzdBIBeCITEhEKCGxvb3BfcmFuEgUKA3llcxIQEg4KBWFmdGVyEgUKA3Jhbg==",
+      "trigger": {
+        "node_id": "btn_command_for_each_non_list_runs_nothing",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "loop_ran": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_for_each_non_list_runs_nothing\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (!Array.isArray(__l)) return;",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "untrusted_nested_batch_depth_cap",
+      "description": "Dispatch depth (STATE_SEMANTICS.md §18): an action's commands run at depth 0 and each nested list one deeper; an untrusted route refuses depth 3, so SET l3 (four levels down) never runs.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CitidG5fdW50cnVzdGVkX25lc3RlZF9iYXRjaF9kZXB0aF9jYXBfc2NyZWVuEgtDb25mb3JtYW5jZRqzAQoIcm9vdF9ib3gapgEKJGJ0bl91bnRydXN0ZWRfbmVzdGVkX2JhdGNoX2RlcHRoX2NhcBADOgpSdW4gQWN0aW9uUnAKB29uQ2xpY2sSDRILCgJsMBIFCgNzZXQSVggVugFRCg0SCwoCbDESBQoDc2V0CkAIFboBOwoNEgsKAmwyEgUKA3NldAoqCBW6ASUKDRILCgJsMxIFCgNzZXQKFAgVugEPCg0SCwoCbDQSBQoDc2V0",
+      "trigger": {
+        "node_id": "btn_untrusted_nested_batch_depth_cap",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "l0": "set",
+        "l1": "set",
+        "l2": "set",
+        "l3": "__ABSENT__",
+        "l4": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_nested_batch_depth_cap\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"l2\"] = \"set\"",
+        "window.Aether?.beginBatch?.(); try {"
+      ]
+    },
+    {
+      "id": "command_nested_batch_trusted_depth_cap",
+      "description": "A trusted route refuses dispatch past depth 16: in a chain of 18 nested lists SET l16 runs and SET l17 does not.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjFidG5fY29tbWFuZF9uZXN0ZWRfYmF0Y2hfdHJ1c3RlZF9kZXB0aF9jYXBfc2NyZWVuEgtDb25mb3JtYW5jZRr4AwoIcm9vdF9ib3ga6wMKKmJ0bl9jb21tYW5kX25lc3RlZF9iYXRjaF90cnVzdGVkX2RlcHRoX2NhcBADOgpSdW4gQWN0aW9uUq4DCgdvbkNsaWNrEg0SCwoCbDASBQoDc2V0EpMDCBW6AY0DCg0SCwoCbDESBQoDc2V0CvsCCBW6AfUCCg0SCwoCbDISBQoDc2V0CuMCCBW6Ad0CCg0SCwoCbDMSBQoDc2V0CssCCBW6AcUCCg0SCwoCbDQSBQoDc2V0CrMCCBW6Aa0CCg0SCwoCbDUSBQoDc2V0CpsCCBW6AZUCCg0SCwoCbDYSBQoDc2V0CoMCCBW6Af0BCg0SCwoCbDcSBQoDc2V0CusBCBW6AeUBCg0SCwoCbDgSBQoDc2V0CtMBCBW6Ac0BCg0SCwoCbDkSBQoDc2V0CrsBCBW6AbUBCg4SDAoDbDEwEgUKA3NldAqiAQgVugGcAQoOEgwKA2wxMRIFCgNzZXQKiQEIFboBgwEKDhIMCgNsMTISBQoDc2V0CnEIFboBbAoOEgwKA2wxMxIFCgNzZXQKWggVugFVCg4SDAoDbDE0EgUKA3NldApDCBW6AT4KDhIMCgNsMTUSBQoDc2V0CiwIFboBJwoOEgwKA2wxNhIFCgNzZXQKFQgVugEQCg4SDAoDbDE3EgUKA3NldA==",
+      "trigger": {
+        "node_id": "btn_command_nested_batch_trusted_depth_cap",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "l0": "set",
+        "l1": "set",
+        "l10": "set",
+        "l11": "set",
+        "l12": "set",
+        "l13": "set",
+        "l14": "set",
+        "l15": "set",
+        "l16": "set",
+        "l17": "__ABSENT__",
+        "l2": "set",
+        "l3": "set",
+        "l4": "set",
+        "l5": "set",
+        "l6": "set",
+        "l7": "set",
+        "l8": "set",
+        "l9": "set"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_nested_batch_trusted_depth_cap\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"l16\"] = \"set\"",
+        "Aether.state[\"l17\"] = \"set\""
+      ]
+    },
+    {
+      "id": "untrusted_batch_truncated_to_eight_commands",
+      "description": "On an untrusted route a COMMAND_TYPE_BATCH runs at most SECURITY_MAX_ACTION_BATCH_UNTRUSTED (8) of its commands.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjZidG5fdW50cnVzdGVkX2JhdGNoX3RydW5jYXRlZF90b19laWdodF9jb21tYW5kc19zY3JlZW4SC0NvbmZvcm1hbmNlGvcBCghyb290X2JveBrqAQovYnRuX3VudHJ1c3RlZF9iYXRjaF90cnVuY2F0ZWRfdG9fZWlnaHRfY29tbWFuZHMQAzoKUnVuIEFjdGlvblKoAQoHb25DbGljaxKcAQgVugGWAQoNEgsKAmIwEgUKA3NldAoNEgsKAmIxEgUKA3NldAoNEgsKAmIyEgUKA3NldAoNEgsKAmIzEgUKA3NldAoNEgsKAmI0EgUKA3NldAoNEgsKAmI1EgUKA3NldAoNEgsKAmI2EgUKA3NldAoNEgsKAmI3EgUKA3NldAoNEgsKAmI4EgUKA3NldAoNEgsKAmI5EgUKA3NldA==",
+      "trigger": {
+        "node_id": "btn_untrusted_batch_truncated_to_eight_commands",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "b0": "set",
+        "b1": "set",
+        "b2": "set",
+        "b3": "set",
+        "b4": "set",
+        "b5": "set",
+        "b6": "set",
+        "b7": "set",
+        "b8": "__ABSENT__",
+        "b9": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_batch_truncated_to_eight_commands\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"b7\"] = \"set\""
+      ]
+    },
+    {
+      "id": "command_parallel_on_success_after_all_children",
+      "description": "COMMAND_TYPE_PARALLEL runs on_success once, after every child (STATE_SEMANTICS.md §6), so on_success reads both children's writes.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjlidG5fY29tbWFuZF9wYXJhbGxlbF9vbl9zdWNjZXNzX2FmdGVyX2FsbF9jaGlsZHJlbl9zY3JlZW4SC0NvbmZvcm1hbmNlGrUBCghyb290X2JveBqoAQoyYnRuX2NvbW1hbmRfcGFyYWxsZWxfb25fc3VjY2Vzc19hZnRlcl9hbGxfY2hpbGRyZW4QAzoKUnVuIEFjdGlvblJkCgdvbkNsaWNrElkIBDJVCg0SCwoEbGVmdBIDCgFMCg4SDAoFcmlnaHQSAwoBUhI0EjIKBmpvaW5lZBooMiYSA18rXxoOIgwKCnN0YXRlLmxlZnQaDyINCgtzdGF0ZS5yaWdodA==",
+      "trigger": {
+        "node_id": "btn_command_parallel_on_success_after_all_children",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "joined": "LR",
+        "left": "L",
+        "right": "R"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_parallel_on_success_after_all_children\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Promise.all([Promise.resolve().then(() => { if(window.Aether?.state) { Aether.state[\"left\"] = \"L\"; }; })",
+        ".then(() => { if(window.Aether?.state) { Aether.state[\"joined\"] = (((__ae_state?.left ?? null)) + ((__ae_state?.right ?? null))); }; })"
+      ]
+    },
+    {
+      "id": "command_once_key_fires_once_per_key",
+      "description": "Command.once with once_key (STATE_SEMANTICS.md §12): the second command claiming the same key is skipped; a different key still runs.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Ci5idG5fY29tbWFuZF9vbmNlX2tleV9maXJlc19vbmNlX3Blcl9rZXlfc2NyZWVuEgtDb25mb3JtYW5jZRrvAQoIcm9vdF9ib3ga4gEKJ2J0bl9jb21tYW5kX29uY2Vfa2V5X2ZpcmVzX29uY2VfcGVyX2tleRADOgpSdW4gQWN0aW9uUqgBCgdvbkNsaWNrEjQSEQoGd2lubmVyEgcKBWZpcnN02AEB4gEbGhkyF2NvbmZvcm1hbmNlLm9uY2Uuc2hhcmVkEjUSEgoGd2lubmVyEggKBnNlY29uZNgBAeIBGxoZMhdjb25mb3JtYW5jZS5vbmNlLnNoYXJlZBIwEg4KBW90aGVyEgUKA3JhbtgBAeIBGhoYMhZjb25mb3JtYW5jZS5vbmNlLm90aGVy",
+      "trigger": {
+        "node_id": "btn_command_once_key_fires_once_per_key",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "other": "ran",
+        "winner": "first"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_once_key_fires_once_per_key\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.claimOnce?.(String((\"conformance.once.shared\"))) !== false",
+        "window.Aether?.claimOnce?.(String((\"conformance.once.other\"))) !== false"
+      ]
+    },
+    {
+      "id": "command_commands_ref_runs_table_entry_after_commands",
+      "description": "Action.commands_ref (STATE_SEMANTICS.md §8) evaluates to a command-table key and runs that entry after the action's own commands, which it can read.",
+      "is_trusted": true,
+      "initial_state": {
+        "cmd_key": "greet"
+      },
+      "screen_pb_base64": "Cj9idG5fY29tbWFuZF9jb21tYW5kc19yZWZfcnVuc190YWJsZV9lbnRyeV9hZnRlcl9jb21tYW5kc19zY3JlZW4SC0NvbmZvcm1hbmNlGocBCghyb290X2JveBp7CjhidG5fY29tbWFuZF9jb21tYW5kc19yZWZfcnVuc190YWJsZV9lbnRyeV9hZnRlcl9jb21tYW5kcxADOgpSdW4gQWN0aW9uUjEKB29uQ2xpY2sSExIRCgVmaXJzdBIICgZpbmxpbmVCESIPCg1zdGF0ZS5jbWRfa2V52gE8CgVncmVldBIzCjESLwoHb3JkZXJlZBokMiISA18rXxoPIg0KC3N0YXRlLmZpcnN0GgoaCDIGK3RhYmxl",
+      "trigger": {
+        "node_id": "btn_command_commands_ref_runs_table_entry_after_commands",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "first": "inline",
+        "ordered": "inline+table"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_commands_ref_runs_table_entry_after_commands\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"first\"] = \"inline\"; }; window.Aether?.runCommandsRef?.(((__ae_state?.cmd_key ?? null)), event)"
+      ]
+    },
+    {
+      "id": "command_commands_ref_unknown_key_runs_nothing",
+      "description": "Action.commands_ref naming a key the command table does not have runs nothing; the action's own commands still run.",
+      "is_trusted": true,
+      "initial_state": {
+        "cmd_key": "missing_entry"
+      },
+      "screen_pb_base64": "CjhidG5fY29tbWFuZF9jb21tYW5kc19yZWZfdW5rbm93bl9rZXlfcnVuc19ub3RoaW5nX3NjcmVlbhILQ29uZm9ybWFuY2UagAEKCHJvb3RfYm94GnQKMWJ0bl9jb21tYW5kX2NvbW1hbmRzX3JlZl91bmtub3duX2tleV9ydW5zX25vdGhpbmcQAzoKUnVuIEFjdGlvblIxCgdvbkNsaWNrEhMSEQoFZmlyc3QSCAoGaW5saW5lQhEiDwoNc3RhdGUuY21kX2tledoBPAoFZ3JlZXQSMwoxEi8KB29yZGVyZWQaJDIiEgNfK18aDyINCgtzdGF0ZS5maXJzdBoKGggyBit0YWJsZQ==",
+      "trigger": {
+        "node_id": "btn_command_commands_ref_unknown_key_runs_nothing",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "first": "inline",
+        "ordered": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_commands_ref_unknown_key_runs_nothing\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"first\"] = \"inline\"; }; window.Aether?.runCommandsRef?.(((__ae_state?.cmd_key ?? null)), event)"
+      ]
+    },
+    {
+      "id": "untrusted_server_action_unallowlisted_blocked",
+      "description": "On an untrusted route a SERVER_ACTION whose URL is not on the RPC allowlist is refused before anything is written or sent: no optimistic write, no error key, neither continuation; the next command runs.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjhidG5fdW50cnVzdGVkX3NlcnZlcl9hY3Rpb25fdW5hbGxvd2xpc3RlZF9ibG9ja2VkX3NjcmVlbhILQ29uZm9ybWFuY2UahwIKCHJvb3RfYm94GvoBCjFidG5fdW50cnVzdGVkX3NlcnZlcl9hY3Rpb25fdW5hbGxvd2xpc3RlZF9ibG9ja2VkEAM6ClJ1biBBY3Rpb25StgEKB29uQ2xpY2sSeggFOnYKHWh0dHBzOi8vYXBpLmV4YW1wbGUudGVzdC9zYXZlGgVzYXZlZCIVEhMKBmJyYW5jaBIJCgdzdWNjZXNzKhMSEQoGYnJhbmNoEgcKBWVycm9yMgpzYXZlX2Vycm9yOhZCFBISEgdwZW5kaW5nIgcaBTIDeWVzEhASDgoFYWZ0ZXISBQoDcmFuEh0IAyoZCNgEEhQSEgoIc2VudGluZWwSBgoEZG9uZQ==",
+      "mock_http_response": {
+        "status": 200,
+        "body": "{\"state_delta\":{\"leaked\":\"yes\"},\"result\":\"ok\"}"
+      },
+      "trigger": {
+        "node_id": "btn_untrusted_server_action_unallowlisted_blocked",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "branch": "__ABSENT__",
+        "leaked": "__ABSENT__",
+        "pending": "__ABSENT__",
+        "save_error": "__ABSENT__",
+        "saved": "__ABSENT__",
+        "sentinel": "done"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_server_action_unallowlisted_blocked\""
+      ],
+      "expected_web_action_js_substrings": [
+        "if (!__trusted && !window.Aether?.isRpcAllowed?.(__url)) { console.warn('[Aether] server action blocked: untrusted routes may only call allowlisted endpoints'); return Promise.resolve(); }",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_server_action_success_applies_delta_then_target",
+      "description": "A 2xx SERVER_ACTION with a JSON envelope (STATE_SEMANTICS.md §20) applies the state_delta, binds 'result' to target_state_key, then runs on_success.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkJidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX3N1Y2Nlc3NfYXBwbGllc19kZWx0YV90aGVuX3RhcmdldF9zY3JlZW4SC0NvbmZvcm1hbmNlGs0BCghyb290X2JveBrAAQo7YnRuX2NvbW1hbmRfc2VydmVyX2FjdGlvbl9zdWNjZXNzX2FwcGxpZXNfZGVsdGFfdGhlbl90YXJnZXQQAzoKUnVuIEFjdGlvblJzCgdvbkNsaWNrEmgIBTpkCh1odHRwczovL2FwaS5leGFtcGxlLnRlc3Qvc2F2ZRoLc2F2ZV9yZXN1bHQiFRITCgZicmFuY2gSCQoHc3VjY2VzcyoTEhEKBmJyYW5jaBIHCgVlcnJvcjIKc2F2ZV9lcnJvcg==",
+      "mock_http_response": {
+        "status": 200,
+        "body": "{\"state_delta\":{\"server_count\":7},\"result\":\"saved\"}"
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_success_applies_delta_then_target",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "success",
+        "save_error": "__ABSENT__",
+        "save_result": "saved",
+        "server_count": "7"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_success_applies_delta_then_target\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __v = window.Aether.applyServerActionBody(data, !!\"save_result\");",
+        "Aether.state[\"branch\"] = \"success\""
+      ]
+    },
+    {
+      "id": "command_server_action_http_error_rolls_back_optimistic",
+      "description": "A SERVER_ACTION's optimistic_state is visible right after dispatch; an HTTP 500 rolls it back, writes the canonical error and status (STATE_SEMANTICS.md §6) in the same batch, then runs on_error, which sees the restored value.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkFidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX2h0dHBfZXJyb3Jfcm9sbHNfYmFja19vcHRpbWlzdGljX3NjcmVlbhILQ29uZm9ybWFuY2UajgIKCHJvb3RfYm94GoECCjpidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX2h0dHBfZXJyb3Jfcm9sbHNfYmFja19vcHRpbWlzdGljEAM6ClJ1biBBY3Rpb25StAEKB29uQ2xpY2sSqAEIBTqjAQodaHR0cHM6Ly9hcGkuZXhhbXBsZS50ZXN0L2xpa2UiFRITCgZicmFuY2gSCQoHc3VjY2VzcyowEi4KBmJyYW5jaBokMiISA18rXxoKGggyBmVycm9yOhoPIg0KC3N0YXRlLmxpa2VzMgpsaWtlX2Vycm9yOitCKRInEgVsaWtlcyIeMhwSA18rXxoPIg0KC3N0YXRlLmxpa2VzGgQaAhgBQAEiCwoFbGlrZXMSAiAK",
+      "mock_http_response": {
+        "status": 500,
+        "body": "{\"error\":\"boom\"}",
+        "latency_ms": 150
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_http_error_rolls_back_optimistic",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "like_error": "__ABSENT__",
+        "likes": "11"
+      },
+      "expected_state": {
+        "branch": "error:10",
+        "like_error": "HTTP 500 Internal Server Error",
+        "like_error_status": "500",
+        "likes": "10"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_http_error_rolls_back_optimistic\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __o = ({likes: ((__ae_state?.likes ?? null)) + (1)});",
+        "for (const __k of Object.keys(__o)) { if (!(__k in __snap)) __snap[__k] = Aether.state[__k]; Aether.state[__k] = __o[__k]; }",
+        "if (true && window.Aether?.state) { for (const __k of Object.keys(__snap)) Aether.state[__k] = __snap[__k]; }",
+        "Aether.state[\"like_error\" + '_status'] = __f.status;"
+      ]
+    },
+    {
+      "id": "command_server_action_optimistic_kept_on_success",
+      "description": "On a 2xx response the optimistic write is kept (nothing to roll back) and on_success runs.",
+      "is_trusted": true,
+      "initial_state": {
+        "following": "false"
+      },
+      "screen_pb_base64": "CjtidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX29wdGltaXN0aWNfa2VwdF9vbl9zdWNjZXNzX3NjcmVlbhILQ29uZm9ybWFuY2UatwEKCHJvb3RfYm94GqoBCjRidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX29wdGltaXN0aWNfa2VwdF9vbl9zdWNjZXNzEAM6ClJ1biBBY3Rpb25SZAoHb25DbGljaxJZCAU6VQofaHR0cHM6Ly9hcGkuZXhhbXBsZS50ZXN0L2ZvbGxvdyIVEhMKBmJyYW5jaBIJCgdzdWNjZXNzOhlCFxIVEglmb2xsb3dpbmciCBoGMgR0cnVlQAE=",
+      "mock_http_response": {
+        "status": 200,
+        "body": "{}",
+        "latency_ms": 100
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_optimistic_kept_on_success",
+        "event": "onClick"
+      },
+      "expected_state_immediate": {
+        "branch": "__ABSENT__",
+        "following": "true"
+      },
+      "expected_state": {
+        "branch": "success",
+        "following": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_optimistic_kept_on_success\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __o = ({following: \"true\"});",
+        "Aether.state[\"branch\"] = \"success\""
+      ]
+    },
+    {
+      "id": "command_server_action_response_binding_http_errors_succeed",
+      "description": "With http_errors_succeed a 404 still runs on_success, after response_binding holds {ok: false, status: 404}.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkVidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX3Jlc3BvbnNlX2JpbmRpbmdfaHR0cF9lcnJvcnNfc3VjY2VlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGtQBCghyb290X2JveBrHAQo+YnRuX2NvbW1hbmRfc2VydmVyX2FjdGlvbl9yZXNwb25zZV9iaW5kaW5nX2h0dHBfZXJyb3JzX3N1Y2NlZWQQAzoKUnVuIEFjdGlvblJ3CgdvbkNsaWNrEmwIBTpoCh9odHRwczovL2FwaS5leGFtcGxlLnRlc3QvbG9va3VwIiYSJAoLc2Vlbl9zdGF0dXMaFSITChFzdGF0ZS5yZXNwLnN0YXR1cyoTEhEKBmJyYW5jaBIHCgVlcnJvcroBBHJlc3DAAQE=",
+      "mock_http_response": {
+        "status": 404,
+        "body": "{}"
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_response_binding_http_errors_succeed",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "__ABSENT__",
+        "resp": "{\"ok\":false,\"status\":404}",
+        "seen_status": "404"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_response_binding_http_errors_succeed\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"resp\"] = { ok: r.ok, status: r.status }; __rbw = true;",
+        "Aether.state[\"seen_status\"] = ("
+      ]
+    },
+    {
+      "id": "command_server_action_raw_get_response_as_text",
+      "description": "ACTION_RESPONSE_MODE_RAW with response_as_text binds the body exactly as received (JS 'await res.text()') and applies no state delta.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjlidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX3Jhd19nZXRfcmVzcG9uc2VfYXNfdGV4dF9zY3JlZW4SC0NvbmZvcm1hbmNlGpEBCghyb290X2JveBqEAQoyYnRuX2NvbW1hbmRfc2VydmVyX2FjdGlvbl9yYXdfZ2V0X3Jlc3BvbnNlX2FzX3RleHQQAzoKUnVuIEFjdGlvblJACgdvbkNsaWNrEjUIBToxChxodHRwczovL2FwaS5leGFtcGxlLnRlc3QvcmF3GghyYXdfYm9keYgBApABAcgBAQ==",
+      "mock_http_response": {
+        "status": 200,
+        "body": "{\"state_delta\":{\"injected\":\"yes\"}}"
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_raw_get_response_as_text",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "injected": "__ABSENT__",
+        "raw_body": "{\"state_delta\":{\"injected\":\"yes\"}}"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_raw_get_response_as_text\""
+      ],
+      "expected_web_action_js_substrings": [
+        "method: \"GET\"",
+        "return r.text();",
+        "const __v = data;"
+      ]
+    },
+    {
+      "id": "command_server_action_dns_failure_network_error",
+      "description": "A SERVER_ACTION whose request fails before any response writes 'Network error: dns' and status 0 (STATE_SEMANTICS.md §6), then runs on_error.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjpidG5fY29tbWFuZF9zZXJ2ZXJfYWN0aW9uX2Ruc19mYWlsdXJlX25ldHdvcmtfZXJyb3Jfc2NyZWVuEgtDb25mb3JtYW5jZRqgAQoIcm9vdF9ib3gakwEKM2J0bl9jb21tYW5kX3NlcnZlcl9hY3Rpb25fZG5zX2ZhaWx1cmVfbmV0d29ya19lcnJvchADOgpSdW4gQWN0aW9uUk4KB29uQ2xpY2sSQwgFOj8KHWh0dHBzOi8vYXBpLmV4YW1wbGUudGVzdC9zYXZlKhMSEQoGYnJhbmNoEgcKBWVycm9yMgluZXRfZXJyb3I=",
+      "mock_http_response": {
+        "status": 0,
+        "body": "",
+        "dns_failure": true
+      },
+      "trigger": {
+        "node_id": "btn_command_server_action_dns_failure_network_error",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "error",
+        "net_error": "Network error: dns",
+        "net_error_status": "0"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_server_action_dns_failure_network_error\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __f = Aether.actionFailure(err); Aether.state[\"net_error\"] = __f.message; Aether.state[\"net_error\" + '_status'] = __f.status;"
+      ]
+    },
+    {
+      "id": "untrusted_server_action_allowlisted_response_gated",
+      "description": "On an untrusted route an allowlisted SERVER_ACTION is sent, and its response passes the server-response gate (STATE_SEMANTICS.md §5): only 'sandbox.*' keys of the state_delta are written (no plain, 'storage.*' or 'sys.*' key), while target_state_key (the server-action gate) receives 'result'.",
+      "is_trusted": false,
+      "initial_state": {
+        "storage.token": "host_secret"
+      },
+      "screen_pb_base64": "Cj1idG5fdW50cnVzdGVkX3NlcnZlcl9hY3Rpb25fYWxsb3dsaXN0ZWRfcmVzcG9uc2VfZ2F0ZWRfc2NyZWVuEgtDb25mb3JtYW5jZRquAQoIcm9vdF9ib3gaoQEKNmJ0bl91bnRydXN0ZWRfc2VydmVyX2FjdGlvbl9hbGxvd2xpc3RlZF9yZXNwb25zZV9nYXRlZBADOgpSdW4gQWN0aW9uUlkKB29uQ2xpY2sSTggFOkoKJGh0dHBzOi8vYXBpLmV4YW1wbGUudGVzdC9wdWJsaWMvc2F2ZRoLc2F2ZV9yZXN1bHQiFRITCgZicmFuY2gSCQoHc3VjY2Vzcw==",
+      "allowed_rpc": [
+        "https://api.example.test/public/save"
+      ],
+      "mock_http_response": {
+        "status": 200,
+        "body": "{\"state_delta\":{\"sandbox.note\":\"ok\",\"plain\":\"blocked\",\"storage.token\":\"evil\",\"sys.locale\":\"xx\"},\"result\":\"saved\"}"
+      },
+      "trigger": {
+        "node_id": "btn_untrusted_server_action_allowlisted_response_gated",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "success",
+        "plain": "__ABSENT__",
+        "sandbox.note": "ok",
+        "sandbox.storage.token": "__ABSENT__",
+        "save_result": "saved",
+        "storage.token": "host_secret",
+        "sys.locale": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_server_action_allowlisted_response_gated\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __url = \"https://api.example.test/public/save\";",
+        "credentials: 'omit'",
+        "window.Aether.applyServerActionBody(data, !!\"save_result\")"
+      ]
+    },
+    {
+      "id": "command_fetch_resource_success_binds_target",
+      "description": "A FETCH_RESOURCE 2xx JSON body is written under the resource id (STATE_SEMANTICS.md §3), copied to target_binding, then on_success runs.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjZidG5fY29tbWFuZF9mZXRjaF9yZXNvdXJjZV9zdWNjZXNzX2JpbmRzX3RhcmdldF9zY3JlZW4SC0NvbmZvcm1hbmNlGsoBCghyb290X2JveBq9AQovYnRuX2NvbW1hbmRfZmV0Y2hfcmVzb3VyY2Vfc3VjY2Vzc19iaW5kc190YXJnZXQQAzoKUnVuIEFjdGlvblJ8CgdvbkNsaWNrEnEIBkJtCgljb25mX2ZlZWQSHWh0dHBzOi8vYXBpLmV4YW1wbGUudGVzdC9mZWVkKglmZWVkX2NvcHkyFRITCgZicmFuY2gSCQoHc3VjY2VzczoTEhEKBmJyYW5jaBIHCgVlcnJvckIKZmVlZF9lcnJvcg==",
+      "mock_http_response": {
+        "status": 200,
+        "body": "{\"items\":[\"a\",\"b\"]}"
+      },
+      "trigger": {
+        "node_id": "btn_command_fetch_resource_success_binds_target",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "success",
+        "conf_feed": "{\"items\":[\"a\",\"b\"]}",
+        "feed_copy": "{\"items\":[\"a\",\"b\"]}",
+        "feed_error": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_fetch_resource_success_binds_target\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.fetchResource(\"conf_feed\", \"https://api.example.test/feed\", false)",
+        "Aether.state[\"feed_copy\"] = __v;"
+      ]
+    },
+    {
+      "id": "command_fetch_resource_http_error_writes_canonical_message",
+      "description": "A FETCH_RESOURCE 404 writes 'HTTP 404 Not Found' to resource.<id>.error and error_state_key, then runs on_error.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkVidG5fY29tbWFuZF9mZXRjaF9yZXNvdXJjZV9odHRwX2Vycm9yX3dyaXRlc19jYW5vbmljYWxfbWVzc2FnZV9zY3JlZW4SC0NvbmZvcm1hbmNlGtcBCghyb290X2JveBrKAQo+YnRuX2NvbW1hbmRfZmV0Y2hfcmVzb3VyY2VfaHR0cF9lcnJvcl93cml0ZXNfY2Fub25pY2FsX21lc3NhZ2UQAzoKUnVuIEFjdGlvblJ6CgdvbkNsaWNrEm8IBkJrCgxjb25mX21pc3NpbmcSIGh0dHBzOi8vYXBpLmV4YW1wbGUudGVzdC9taXNzaW5nMhUSEwoGYnJhbmNoEgkKB3N1Y2Nlc3M6ExIRCgZicmFuY2gSBwoFZXJyb3JCDW1pc3NpbmdfZXJyb3I=",
+      "mock_http_response": {
+        "status": 404,
+        "body": "{}"
+      },
+      "trigger": {
+        "node_id": "btn_command_fetch_resource_http_error_writes_canonical_message",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "branch": "error",
+        "missing_error": "HTTP 404 Not Found",
+        "resource.conf_missing.error": "HTTP 404 Not Found"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_fetch_resource_http_error_writes_canonical_message\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"missing_error\"] = String(err?.message || err);",
+        "Aether.state[\"branch\"] = \"error\""
+      ]
+    },
+    {
+      "id": "command_patch_entities_merge_updates_entity_binding",
+      "description": "COMMAND_TYPE_PATCH_ENTITIES KIND_MERGE creates 'product:p1' and the screen's EntityBinding projects it (STATE_SEMANTICS.md §4), readable by the next command.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "Cj5idG5fY29tbWFuZF9wYXRjaF9lbnRpdGllc19tZXJnZV91cGRhdGVzX2VudGl0eV9iaW5kaW5nX3NjcmVlbhILQ29uZm9ybWFuY2Ua1AEKCHJvb3RfYm94GscBCjdidG5fY29tbWFuZF9wYXRjaF9lbnRpdGllc19tZXJnZV91cGRhdGVzX2VudGl0eV9iaW5kaW5nEAM6ClJ1biBBY3Rpb25SfgoHb25DbGljaxI9CBfKATgKNggBEgdwcm9kdWN0GghtZXJnZV9wMSoQCgRuYW1lEggaBjIETGFtcCoNCgVwcmljZRIEGgIYDBI0EjIKDnByb2plY3RlZF9uYW1lGiAiHgocc3RhdGUuZW50aXRpZXMubWVyZ2VfcDEubmFtZdIBKgoRZW50aXRpZXMubWVyZ2VfcDESB3Byb2R1Y3QaDBoKMghtZXJnZV9wMQ==",
+      "trigger": {
+        "node_id": "btn_command_patch_entities_merge_updates_entity_binding",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "projected_name": "Lamp"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_patch_entities_merge_updates_entity_binding\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.entities?.applyPatches?.([{ kind: \"merge\", entityType: \"product\", id: \"merge_p1\", fields: { \"name\": __ep_f_0_0, \"price\": __ep_f_0_1 } }])"
+      ]
+    },
+    {
+      "id": "command_patch_entities_remove_fields_and_delete",
+      "description": "PATCH_ENTITIES remove_fields tombstones a field and KIND_DELETE removes a record; the projections update before the next command.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjpidG5fY29tbWFuZF9wYXRjaF9lbnRpdGllc19yZW1vdmVfZmllbGRzX2FuZF9kZWxldGVfc2NyZWVuEgtDb25mb3JtYW5jZRqhAwoIcm9vdF9ib3galAMKM2J0bl9jb21tYW5kX3BhdGNoX2VudGl0aWVzX3JlbW92ZV9maWVsZHNfYW5kX2RlbGV0ZRADOgpSdW4gQWN0aW9uUs4CCgdvbkNsaWNrEmAIF8oBWwozCAESB3Byb2R1Y3QaBXJtX3AxKhAKBG5hbWUSCBoGMgRMYW1wKg0KBXByaWNlEgQaAhgMCiQIARIHcHJvZHVjdBoFcm1fcDIqEAoEbmFtZRIIGgYyBERlc2sSNAgXygEvChkIARIHcHJvZHVjdBoFcm1fcDEyBXByaWNlChIIAhIHcHJvZHVjdBoFcm1fcDISPhI8CghwMV9wcmljZRowMi4SAj8/Gh4iHAoac3RhdGUuZW50aXRpZXMucm1fcDEucHJpY2UaCBoGMgRub25lEioSKAoHcDFfbmFtZRodIhsKGXN0YXRlLmVudGl0aWVzLnJtX3AxLm5hbWUSPxI9CgdwMl9uYW1lGjIyMBICPz8aHSIbChlzdGF0ZS5lbnRpdGllcy5ybV9wMi5uYW1lGgsaCTIHZGVsZXRlZNIBJAoOZW50aXRpZXMucm1fcDESB3Byb2R1Y3QaCRoHMgVybV9wMdIBJAoOZW50aXRpZXMucm1fcDISB3Byb2R1Y3QaCRoHMgVybV9wMg==",
+      "trigger": {
+        "node_id": "btn_command_patch_entities_remove_fields_and_delete",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "p1_name": "Lamp",
+        "p1_price": "none",
+        "p2_name": "deleted"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_patch_entities_remove_fields_and_delete\""
+      ],
+      "expected_web_action_js_substrings": [
+        "{ kind: \"merge\", entityType: \"product\", id: \"rm_p1\", removeFields: [\"price\"] }",
+        "{ kind: \"delete\", entityType: \"product\", id: \"rm_p2\" }"
+      ]
+    },
+    {
+      "id": "command_patch_entities_invalid_id_aborts_whole_command",
+      "description": "A PATCH_ENTITIES whose second patch has an id containing ':' aborts as a whole: the valid first patch is not applied either.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkFidG5fY29tbWFuZF9wYXRjaF9lbnRpdGllc19pbnZhbGlkX2lkX2Fib3J0c193aG9sZV9jb21tYW5kX3NjcmVlbhILQ29uZm9ybWFuY2Ua/gEKCHJvb3RfYm94GvEBCjpidG5fY29tbWFuZF9wYXRjaF9lbnRpdGllc19pbnZhbGlkX2lkX2Fib3J0c193aG9sZV9jb21tYW5kEAM6ClJ1biBBY3Rpb25SpAEKB29uQ2xpY2sSVQgXygFQCicIARIHcHJvZHVjdBoIYWJvcnRfcDEqEAoEbmFtZRIIGgYyBExhbXAKJQgBEgdwcm9kdWN0GgZiYWQ6aWQqEAoEbmFtZRIIGgYyBE5vcGUSQhJACgdwMV9uYW1lGjUyMxICPz8aICIeChxzdGF0ZS5lbnRpdGllcy5hYm9ydF9wMS5uYW1lGgsaCTIHYWJvcnRlZNIBKgoRZW50aXRpZXMuYWJvcnRfcDESB3Byb2R1Y3QaDBoKMghhYm9ydF9wMQ==",
+      "trigger": {
+        "node_id": "btn_command_patch_entities_invalid_id_aborts_whole_command",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "p1_name": "aborted"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_patch_entities_invalid_id_aborts_whole_command\""
+      ],
+      "expected_web_action_js_substrings": [
+        "id: \"bad:id\""
+      ]
+    },
+    {
+      "id": "untrusted_patch_entities_dropped",
+      "description": "On an untrusted route PATCH_ENTITIES is dropped (gated as a layout command); the next command still runs.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CitidG5fdW50cnVzdGVkX3BhdGNoX2VudGl0aWVzX2Ryb3BwZWRfc2NyZWVuEgtDb25mb3JtYW5jZRrJAQoIcm9vdF9ib3gavAEKJGJ0bl91bnRydXN0ZWRfcGF0Y2hfZW50aXRpZXNfZHJvcHBlZBADOgpSdW4gQWN0aW9uUoUBCgdvbkNsaWNrEjIIF8oBLQorCAESB3Byb2R1Y3QaDHVudHJ1c3RlZF9wMSoQCgRuYW1lEggaBjIETGFtcBJGEkQKB3AxX25hbWUaOTI3EgI/PxokIiIKIHN0YXRlLmVudGl0aWVzLnVudHJ1c3RlZF9wMS5uYW1lGgsaCTIHZHJvcHBlZNIBMgoVZW50aXRpZXMudW50cnVzdGVkX3AxEgdwcm9kdWN0GhAaDjIMdW50cnVzdGVkX3Ax",
+      "trigger": {
+        "node_id": "btn_untrusted_patch_entities_dropped",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "p1_name": "dropped"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_patch_entities_dropped\""
+      ],
+      "expected_web_action_js_substrings": [
+        "id: \"untrusted_p1\""
+      ]
+    },
+    {
+      "id": "command_invoke_host_function_unregistered_skipped",
+      "description": "INVOKE_HOST_FUNCTION with an id no handler is registered under is logged and skipped, never an error: the next command runs.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjxidG5fY29tbWFuZF9pbnZva2VfaG9zdF9mdW5jdGlvbl91bnJlZ2lzdGVyZWRfc2tpcHBlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGpcBCghyb290X2JveBqKAQo1YnRuX2NvbW1hbmRfaW52b2tlX2hvc3RfZnVuY3Rpb25fdW5yZWdpc3RlcmVkX3NraXBwZWQQAzoKUnVuIEFjdGlvblJDCgdvbkNsaWNrEiYIGNIBIQoTY29uZm9ybWFuY2UubWlzc2luZxoKCgFhEgUaAzIBeBIQEg4KBWFmdGVyEgUKA3Jhbg==",
+      "trigger": {
+        "node_id": "btn_command_invoke_host_function_unregistered_skipped",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "host.a": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_invoke_host_function_unregistered_skipped\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.host?.invoke?.({ functionId: \"conformance.missing\"",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_invoke_host_function_applies_returned_delta",
+      "description": "INVOKE_HOST_FUNCTION evaluates its args at dispatch and applies the StateDelta the handler returns.",
+      "is_trusted": true,
+      "initial_state": {
+        "name": "Ada"
+      },
+      "screen_pb_base64": "Cj5idG5fY29tbWFuZF9pbnZva2VfaG9zdF9mdW5jdGlvbl9hcHBsaWVzX3JldHVybmVkX2RlbHRhX3NjcmVlbhILQ29uZm9ybWFuY2UapgEKCHJvb3RfYm94GpkBCjdidG5fY29tbWFuZF9pbnZva2VfaG9zdF9mdW5jdGlvbl9hcHBsaWVzX3JldHVybmVkX2RlbHRhEAM6ClJ1biBBY3Rpb25SUAoHb25DbGljaxJFCBjSAUAKEGNvbmZvcm1hbmNlLmVjaG8aLAoIZ3JlZXRpbmcSIDIeEgNfK18aBxoFMgNIaSAaDiIMCgpzdGF0ZS5uYW1l",
+      "host_functions": [
+        {
+          "function_id": "conformance.echo",
+          "allow_untrusted": false
+        }
+      ],
+      "trigger": {
+        "node_id": "btn_command_invoke_host_function_applies_returned_delta",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "host.greeting": "Hi Ada"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_invoke_host_function_applies_returned_delta\""
+      ],
+      "expected_web_action_js_substrings": [
+        "functionId: \"conformance.echo\", instanceId: \"\", args: { \"greeting\": ((\"Hi \") + ((__ae_state?.name ?? null))) }"
+      ]
+    },
+    {
+      "id": "untrusted_invoke_host_function_requires_allow_untrusted",
+      "description": "On an untrusted route only a host function registered with allowUntrusted runs.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CkJidG5fdW50cnVzdGVkX2ludm9rZV9ob3N0X2Z1bmN0aW9uX3JlcXVpcmVzX2FsbG93X3VudHJ1c3RlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGsUBCghyb290X2JveBq4AQo7YnRuX3VudHJ1c3RlZF9pbnZva2VfaG9zdF9mdW5jdGlvbl9yZXF1aXJlc19hbGxvd191bnRydXN0ZWQQAzoKUnVuIEFjdGlvblJrCgdvbkNsaWNrEjAIGNIBKwoTY29uZm9ybWFuY2UucHJpdmF0ZRoUCgtwcml2YXRlX2FyZxIFGgMyAXgSLggY0gEpChJjb25mb3JtYW5jZS5wdWJsaWMaEwoKcHVibGljX2FyZxIFGgMyAXk=",
+      "host_functions": [
+        {
+          "function_id": "conformance.private",
+          "allow_untrusted": false
+        },
+        {
+          "function_id": "conformance.public",
+          "allow_untrusted": true
+        }
+      ],
+      "trigger": {
+        "node_id": "btn_untrusted_invoke_host_function_requires_allow_untrusted",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "host.private_arg": "__ABSENT__",
+        "host.public_arg": "y"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_invoke_host_function_requires_allow_untrusted\""
+      ],
+      "expected_web_action_js_substrings": [
+        "functionId: \"conformance.private\"",
+        "functionId: \"conformance.public\""
+      ]
+    },
+    {
+      "id": "command_auth_without_provider_runs_on_error_unavailable",
+      "description": "COMMAND_TYPE_AUTH (SIGN_OUT) with no CredentialProvider registered runs only on_error, with $event.error = 'unavailable' (STATE_SEMANTICS.md §22).",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkJidG5fY29tbWFuZF9hdXRoX3dpdGhvdXRfcHJvdmlkZXJfcnVuc19vbl9lcnJvcl91bmF2YWlsYWJsZV9zY3JlZW4SC0NvbmZvcm1hbmNlGqoBCghyb290X2JveBqdAQo7YnRuX2NvbW1hbmRfYXV0aF93aXRob3V0X3Byb3ZpZGVyX3J1bnNfb25fZXJyb3JfdW5hdmFpbGFibGUQAzoKUnVuIEFjdGlvblJQCgdvbkNsaWNrEkUIHpICQAgBKhoSGAoLYXV0aF9icmFuY2gSCQoHc3VjY2VzczIgEh4KCmF1dGhfZXJyb3IaECIOCgwkZXZlbnQuZXJyb3I=",
+      "trigger": {
+        "node_id": "btn_command_auth_without_provider_runs_on_error_unavailable",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "auth_branch": "__ABSENT__",
+        "auth_error": "unavailable"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_auth_without_provider_runs_on_error_unavailable\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.auth?._dispatch?.({ op: \"sign_out\"",
+        "error: __err"
+      ]
+    },
+    {
+      "id": "command_auth_sign_in_consumes_user_gesture",
+      "description": "AUTH SIGN_IN uses up the click's user gesture (then fails 'unavailable' without a provider), so a following SWITCH_ACCOUNT fails 'user_activation_required'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjVidG5fY29tbWFuZF9hdXRoX3NpZ25faW5fY29uc3VtZXNfdXNlcl9nZXN0dXJlX3NjcmVlbhILQ29uZm9ybWFuY2UarQEKCHJvb3RfYm94GqABCi5idG5fY29tbWFuZF9hdXRoX3NpZ25faW5fY29uc3VtZXNfdXNlcl9nZXN0dXJlEAM6ClJ1biBBY3Rpb25SYAoHb25DbGljaxIoCB6SAiMyIRIfCgtmaXJzdF9lcnJvchoQIg4KDCRldmVudC5lcnJvchIrCB6SAiYIAjIiEiAKDHNlY29uZF9lcnJvchoQIg4KDCRldmVudC5lcnJvcg==",
+      "trigger": {
+        "node_id": "btn_command_auth_sign_in_consumes_user_gesture",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "first_error": "unavailable",
+        "second_error": "user_activation_required"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_auth_sign_in_consumes_user_gesture\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"sign_in\"",
+        "op: \"switch_account\""
+      ]
+    },
+    {
+      "id": "command_auth_sign_in_without_gesture_refused",
+      "description": "AUTH SIGN_IN from a trigger that is not a user gesture (onVisible) fails with $event.error = 'user_activation_required'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjdidG5fY29tbWFuZF9hdXRoX3NpZ25faW5fd2l0aG91dF9nZXN0dXJlX3JlZnVzZWRfc2NyZWVuEgtDb25mb3JtYW5jZRqCAQoIcm9vdF9ib3gadgowYnRuX2NvbW1hbmRfYXV0aF9zaWduX2luX3dpdGhvdXRfZ2VzdHVyZV9yZWZ1c2VkEAM6ClJ1biBBY3Rpb25SNAoJb25WaXNpYmxlEicIHpICIjIgEh4KCmF1dGhfZXJyb3IaECIOCgwkZXZlbnQuZXJyb3I=",
+      "trigger": {
+        "node_id": "btn_command_auth_sign_in_without_gesture_refused",
+        "event": "onVisible"
+      },
+      "expected_state": {
+        "auth_error": "user_activation_required"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_auth_sign_in_without_gesture_refused\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"sign_in\"",
+        "Aether.state[\"auth_error\"] ="
+      ]
+    },
+    {
+      "id": "untrusted_auth_refused_runs_neither_list",
+      "description": "On an untrusted route COMMAND_TYPE_AUTH is refused: neither on_success nor on_error runs; the next command does.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjNidG5fdW50cnVzdGVkX2F1dGhfcmVmdXNlZF9ydW5zX25laXRoZXJfbGlzdF9zY3JlZW4SC0NvbmZvcm1hbmNlGqUBCghyb290X2JveBqYAQosYnRuX3VudHJ1c3RlZF9hdXRoX3JlZnVzZWRfcnVuc19uZWl0aGVyX2xpc3QQAzoKUnVuIEFjdGlvblJaCgdvbkNsaWNrEj0IHpICOAgBKhoSGAoLYXV0aF9icmFuY2gSCQoHc3VjY2VzczIYEhYKC2F1dGhfYnJhbmNoEgcKBWVycm9yEhASDgoFYWZ0ZXISBQoDcmFu",
+      "trigger": {
+        "node_id": "btn_untrusted_auth_refused_runs_neither_list",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "auth_branch": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_auth_refused_runs_neither_list\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"sign_out\"",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_notifications_without_adapter_runs_on_error_unavailable",
+      "description": "COMMAND_TYPE_NOTIFICATIONS (REGISTER) with no notifications adapter registered runs only on_error, with $event.error = 'unavailable' (STATE_SEMANTICS.md §25).",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CkpidG5fY29tbWFuZF9ub3RpZmljYXRpb25zX3dpdGhvdXRfYWRhcHRlcl9ydW5zX29uX2Vycm9yX3VuYXZhaWxhYmxlX3NjcmVlbhILQ29uZm9ybWFuY2UatAEKCHJvb3RfYm94GqcBCkNidG5fY29tbWFuZF9ub3RpZmljYXRpb25zX3dpdGhvdXRfYWRhcHRlcl9ydW5zX29uX2Vycm9yX3VuYXZhaWxhYmxlEAM6ClJ1biBBY3Rpb25SUgoHb25DbGljaxJHCB+aAkIIARIbEhkKDG5vdGlmX2JyYW5jaBIJCgdzdWNjZXNzGiESHwoLbm90aWZfZXJyb3IaECIOCgwkZXZlbnQuZXJyb3I=",
+      "trigger": {
+        "node_id": "btn_command_notifications_without_adapter_runs_on_error_unavailable",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "notif_branch": "__ABSENT__",
+        "notif_error": "unavailable"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_notifications_without_adapter_runs_on_error_unavailable\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.notifications?._dispatch?.({ op: \"register\"",
+        "error: __err"
+      ]
+    },
+    {
+      "id": "command_notifications_request_permission_consumes_user_gesture",
+      "description": "NOTIFICATIONS REQUEST_PERMISSION uses up the click's user gesture (then fails 'unavailable' without an adapter), so a second REQUEST_PERMISSION fails 'user_activation_required'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CklidG5fY29tbWFuZF9ub3RpZmljYXRpb25zX3JlcXVlc3RfcGVybWlzc2lvbl9jb25zdW1lc191c2VyX2dlc3R1cmVfc2NyZWVuEgtDb25mb3JtYW5jZRq/AQoIcm9vdF9ib3gasgEKQmJ0bl9jb21tYW5kX25vdGlmaWNhdGlvbnNfcmVxdWVzdF9wZXJtaXNzaW9uX2NvbnN1bWVzX3VzZXJfZ2VzdHVyZRADOgpSdW4gQWN0aW9uUl4KB29uQ2xpY2sSKAgfmgIjGiESHwoLZmlyc3RfZXJyb3IaECIOCgwkZXZlbnQuZXJyb3ISKQgfmgIkGiISIAoMc2Vjb25kX2Vycm9yGhAiDgoMJGV2ZW50LmVycm9y",
+      "trigger": {
+        "node_id": "btn_command_notifications_request_permission_consumes_user_gesture",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "first_error": "unavailable",
+        "second_error": "user_activation_required"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_notifications_request_permission_consumes_user_gesture\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"request_permission\""
+      ]
+    },
+    {
+      "id": "command_notifications_request_permission_without_gesture_refused",
+      "description": "NOTIFICATIONS REQUEST_PERMISSION from a trigger that is not a user gesture (onVisible) fails with $event.error = 'user_activation_required'.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CktidG5fY29tbWFuZF9ub3RpZmljYXRpb25zX3JlcXVlc3RfcGVybWlzc2lvbl93aXRob3V0X2dlc3R1cmVfcmVmdXNlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGpgBCghyb290X2JveBqLAQpEYnRuX2NvbW1hbmRfbm90aWZpY2F0aW9uc19yZXF1ZXN0X3Blcm1pc3Npb25fd2l0aG91dF9nZXN0dXJlX3JlZnVzZWQQAzoKUnVuIEFjdGlvblI1CglvblZpc2libGUSKAgfmgIjGiESHwoLbm90aWZfZXJyb3IaECIOCgwkZXZlbnQuZXJyb3I=",
+      "trigger": {
+        "node_id": "btn_command_notifications_request_permission_without_gesture_refused",
+        "event": "onVisible"
+      },
+      "expected_state": {
+        "notif_error": "user_activation_required"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_notifications_request_permission_without_gesture_refused\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"request_permission\"",
+        "Aether.state[\"notif_error\"] ="
+      ]
+    },
+    {
+      "id": "untrusted_notifications_refused_runs_neither_list",
+      "description": "On an untrusted route COMMAND_TYPE_NOTIFICATIONS is refused: neither on_success nor on_error runs; the next command does.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjxidG5fdW50cnVzdGVkX25vdGlmaWNhdGlvbnNfcmVmdXNlZF9ydW5zX25laXRoZXJfbGlzdF9zY3JlZW4SC0NvbmZvcm1hbmNlGrABCghyb290X2JveBqjAQo1YnRuX3VudHJ1c3RlZF9ub3RpZmljYXRpb25zX3JlZnVzZWRfcnVuc19uZWl0aGVyX2xpc3QQAzoKUnVuIEFjdGlvblJcCgdvbkNsaWNrEj8IH5oCOggCEhsSGQoMbm90aWZfYnJhbmNoEgkKB3N1Y2Nlc3MaGRIXCgxub3RpZl9icmFuY2gSBwoFZXJyb3ISEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_untrusted_notifications_refused_runs_neither_list",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "notif_branch": "__ABSENT__"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_notifications_refused_runs_neither_list\""
+      ],
+      "expected_web_action_js_substrings": [
+        "op: \"unregister\"",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_haptic_records_last_type",
+      "description": "COMMAND_TYPE_HAPTIC records the pattern it played in 'sys.haptic.last_type' (selection, light, medium, heavy) on every platform, hardware or not.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CitidG5fY29tbWFuZF9oYXB0aWNfcmVjb3Jkc19sYXN0X3R5cGVfc2NyZWVuEgtDb25mb3JtYW5jZRr7AQoIcm9vdF9ib3ga7gEKJGJ0bl9jb21tYW5kX2hhcHRpY19yZWNvcmRzX2xhc3RfdHlwZRADOgpSdW4gQWN0aW9uUrcBCgdvbkNsaWNrEgUIEJIBABIvEi0KC2hfc2VsZWN0aW9uGh4iHAoac3RhdGUuc3lzLmhhcHRpYy5sYXN0X3R5cGUSBwgQkgECCAESKxIpCgdoX2xpZ2h0Gh4iHAoac3RhdGUuc3lzLmhhcHRpYy5sYXN0X3R5cGUSBwgQkgECCAISLBIqCghoX21lZGl1bRoeIhwKGnN0YXRlLnN5cy5oYXB0aWMubGFzdF90eXBlEgcIEJIBAggD",
+      "trigger": {
+        "node_id": "btn_command_haptic_records_last_type",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "h_light": "light",
+        "h_medium": "medium",
+        "h_selection": "selection",
+        "sys.haptic.last_type": "heavy"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_haptic_records_last_type\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"sys.haptic.last_type\"] = \"selection\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"light\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"medium\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"heavy\""
+      ]
+    },
+    {
+      "id": "command_haptic_notification_and_custom_last_type",
+      "description": "HAPTIC notification patterns record success / warning / error, and a CUSTOM pattern with a duration records custom.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjtidG5fY29tbWFuZF9oYXB0aWNfbm90aWZpY2F0aW9uX2FuZF9jdXN0b21fbGFzdF90eXBlX3NjcmVlbhILQ29uZm9ybWFuY2UakwIKCHJvb3RfYm94GoYCCjRidG5fY29tbWFuZF9oYXB0aWNfbm90aWZpY2F0aW9uX2FuZF9jdXN0b21fbGFzdF90eXBlEAM6ClJ1biBBY3Rpb25SvwEKB29uQ2xpY2sSBwgQkgECCAQSLRIrCgloX3N1Y2Nlc3MaHiIcChpzdGF0ZS5zeXMuaGFwdGljLmxhc3RfdHlwZRIHCBCSAQIIBRItEisKCWhfd2FybmluZxoeIhwKGnN0YXRlLnN5cy5oYXB0aWMubGFzdF90eXBlEgcIEJIBAggGEisSKQoHaF9lcnJvchoeIhwKGnN0YXRlLnN5cy5oYXB0aWMubGFzdF90eXBlEg4IEJIBCQgHEHgdAAAAPw==",
+      "trigger": {
+        "node_id": "btn_command_haptic_notification_and_custom_last_type",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "h_error": "error",
+        "h_success": "success",
+        "h_warning": "warning",
+        "sys.haptic.last_type": "custom"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_haptic_notification_and_custom_last_type\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"sys.haptic.last_type\"] = \"success\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"warning\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"error\"",
+        "Aether.state[\"sys.haptic.last_type\"] = \"custom\"",
+        "Aether.haptics(\"custom\", { durationMs: 120,"
+      ]
+    },
+    {
+      "id": "command_clipboard_write_literal_runs_on_success",
+      "description": "COMMAND_TYPE_CLIPBOARD WRITE puts the literal text on the system clipboard, then runs on_success.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjpidG5fY29tbWFuZF9jbGlwYm9hcmRfd3JpdGVfbGl0ZXJhbF9ydW5zX29uX3N1Y2Nlc3Nfc2NyZWVuEgtDb25mb3JtYW5jZRqzAQoIcm9vdF9ib3gapgEKM2J0bl9jb21tYW5kX2NsaXBib2FyZF93cml0ZV9saXRlcmFsX3J1bnNfb25fc3VjY2VzcxADOgpSdW4gQWN0aW9uUmEKB29uQ2xpY2sSVggRmgFRCAESC0NvcGllZCB0ZXh0MhoSGAoLY2xpcF9icmFuY2gSCQoHc3VjY2VzczoYEhYKC2NsaXBfYnJhbmNoEgcKBWVycm9yQgpjbGlwX2Vycm9y",
+      "trigger": {
+        "node_id": "btn_command_clipboard_write_literal_runs_on_success",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "success",
+        "clip_error": "__ABSENT__"
+      },
+      "expected_clipboard_text": "Copied text",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_clipboard_write_literal_runs_on_success\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigator.clipboard?.writeText?.(\"Copied text\")",
+        "Aether.state[\"clip_branch\"] = \"success\""
+      ]
+    },
+    {
+      "id": "command_clipboard_write_text_expr",
+      "description": "CLIPBOARD WRITE text_expr is evaluated against state at dispatch.",
+      "is_trusted": true,
+      "initial_state": {
+        "order_id": "42"
+      },
+      "screen_pb_base64": "CixidG5fY29tbWFuZF9jbGlwYm9hcmRfd3JpdGVfdGV4dF9leHByX3NjcmVlbhILQ29uZm9ybWFuY2UanAEKCHJvb3RfYm94Go8BCiVidG5fY29tbWFuZF9jbGlwYm9hcmRfd3JpdGVfdGV4dF9leHByEAM6ClJ1biBBY3Rpb25SWAoHb25DbGljaxJNCBGaAUgIASooMiYSA18rXxoLGgkyB09yZGVyICMaEiIQCg5zdGF0ZS5vcmRlcl9pZDIaEhgKC2NsaXBfYnJhbmNoEgkKB3N1Y2Nlc3M=",
+      "trigger": {
+        "node_id": "btn_command_clipboard_write_text_expr",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "success"
+      },
+      "expected_clipboard_text": "Order #42",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_clipboard_write_text_expr\""
+      ],
+      "expected_web_action_js_substrings": [
+        "const __t = String(((\"Order #\") + ((__ae_state?.order_id ?? null))) ?? '');",
+        "navigator.clipboard?.writeText?.(__t)"
+      ]
+    },
+    {
+      "id": "untrusted_clipboard_write_with_gesture_allowed",
+      "description": "On an untrusted route a CLIPBOARD WRITE right after a user gesture (a click) is allowed.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjlidG5fdW50cnVzdGVkX2NsaXBib2FyZF93cml0ZV93aXRoX2dlc3R1cmVfYWxsb3dlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGrEBCghyb290X2JveBqkAQoyYnRuX3VudHJ1c3RlZF9jbGlwYm9hcmRfd3JpdGVfd2l0aF9nZXN0dXJlX2FsbG93ZWQQAzoKUnVuIEFjdGlvblJgCgdvbkNsaWNrElUIEZoBUAgBEgpndWVzdCBjb3B5MhoSGAoLY2xpcF9icmFuY2gSCQoHc3VjY2VzczoYEhYKC2NsaXBfYnJhbmNoEgcKBWVycm9yQgpjbGlwX2Vycm9y",
+      "trigger": {
+        "node_id": "btn_untrusted_clipboard_write_with_gesture_allowed",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "success",
+        "clip_error": "__ABSENT__"
+      },
+      "expected_clipboard_text": "guest copy",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_clipboard_write_with_gesture_allowed\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true",
+        "navigator.clipboard?.writeText?.(\"guest copy\")"
+      ]
+    },
+    {
+      "id": "untrusted_clipboard_write_without_gesture_blocked",
+      "description": "On an untrusted route a CLIPBOARD WRITE without a user gesture (onVisible) is refused: error_state_key gets the canonical message, on_error runs, the clipboard is untouched.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjxidG5fdW50cnVzdGVkX2NsaXBib2FyZF93cml0ZV93aXRob3V0X2dlc3R1cmVfYmxvY2tlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGrIBCghyb290X2JveBqlAQo1YnRuX3VudHJ1c3RlZF9jbGlwYm9hcmRfd3JpdGVfd2l0aG91dF9nZXN0dXJlX2Jsb2NrZWQQAzoKUnVuIEFjdGlvblJeCglvblZpc2libGUSUQgRmgFMCAESBnNuZWFreTIaEhgKC2NsaXBfYnJhbmNoEgkKB3N1Y2Nlc3M6GBIWCgtjbGlwX2JyYW5jaBIHCgVlcnJvckIKY2xpcF9lcnJvcg==",
+      "trigger": {
+        "node_id": "btn_untrusted_clipboard_write_without_gesture_blocked",
+        "event": "onVisible"
+      },
+      "expected_state": {
+        "clip_branch": "error",
+        "clip_error": "clipboard.writeText on an untrusted route needs a user gesture"
+      },
+      "expected_clipboard_text": "",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_clipboard_write_without_gesture_blocked\""
+      ],
+      "expected_web_action_js_substrings": [
+        "'clipboard.writeText on an untrusted route needs a user gesture'",
+        "(navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true) && 6 <= 10000",
+        "Aether.state[\"clip_error\"] = String(err?.message || err);"
+      ]
+    },
+    {
+      "id": "untrusted_clipboard_write_at_cap_allowed",
+      "description": "On an untrusted route a CLIPBOARD WRITE of exactly SECURITY_MAX_CLIPBOARD_CHARS_UNTRUSTED (10000) characters after a gesture is allowed.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjNidG5fdW50cnVzdGVkX2NsaXBib2FyZF93cml0ZV9hdF9jYXBfYWxsb3dlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGrVPCghyb290X2JveBqoTwosYnRuX3VudHJ1c3RlZF9jbGlwYm9hcmRfd3JpdGVfYXRfY2FwX2FsbG93ZWQQAzoKUnVuIEFjdGlvblLpTgoHb25DbGljaxLdTggRmgHXTggBEpBOYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYTIaEhgKC2NsaXBfYnJhbmNoEgkKB3N1Y2Nlc3M6GBIWCgtjbGlwX2JyYW5jaBIHCgVlcnJvckIKY2xpcF9lcnJvcg==",
+      "trigger": {
+        "node_id": "btn_untrusted_clipboard_write_at_cap_allowed",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "success",
+        "clip_error": "__ABSENT__"
+      },
+      "expected_clipboard_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_clipboard_write_at_cap_allowed\""
+      ],
+      "expected_web_action_js_substrings": [
+        "&& 10000 <= 10000)) && navigator.clipboard?.writeText?.(\"aaaa",
+        "'clipboard.writeText on an untrusted route is limited to 10000 characters'"
+      ]
+    },
+    {
+      "id": "untrusted_clipboard_write_over_cap_refused",
+      "description": "On an untrusted route a CLIPBOARD WRITE one character over the cap (10001) is refused whole, not truncated: error_state_key gets the canonical message, on_error runs, the clipboard is untouched.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjVidG5fdW50cnVzdGVkX2NsaXBib2FyZF93cml0ZV9vdmVyX2NhcF9yZWZ1c2VkX3NjcmVlbhILQ29uZm9ybWFuY2UauE8KCHJvb3RfYm94GqtPCi5idG5fdW50cnVzdGVkX2NsaXBib2FyZF93cml0ZV9vdmVyX2NhcF9yZWZ1c2VkEAM6ClJ1biBBY3Rpb25S6k4KB29uQ2xpY2sS3k4IEZoB2E4IARKRTmFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhMhoSGAoLY2xpcF9icmFuY2gSCQoHc3VjY2VzczoYEhYKC2NsaXBfYnJhbmNoEgcKBWVycm9yQgpjbGlwX2Vycm9y",
+      "trigger": {
+        "node_id": "btn_untrusted_clipboard_write_over_cap_refused",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "error",
+        "clip_error": "clipboard.writeText on an untrusted route is limited to 10000 characters"
+      },
+      "expected_clipboard_text": "",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_clipboard_write_over_cap_refused\""
+      ],
+      "expected_web_action_js_substrings": [
+        "&& 10001 <= 10000)) && navigator.clipboard?.writeText?.(\"aaaa",
+        "'clipboard.writeText on an untrusted route is limited to 10000 characters'"
+      ]
+    },
+    {
+      "id": "command_clipboard_write_trusted_over_cap_allowed",
+      "description": "A trusted route has no clipboard cap: a 10001-character CLIPBOARD WRITE succeeds.",
+      "is_trusted": true,
+      "initial_state": {},
+      "screen_pb_base64": "CjtidG5fY29tbWFuZF9jbGlwYm9hcmRfd3JpdGVfdHJ1c3RlZF9vdmVyX2NhcF9hbGxvd2VkX3NjcmVlbhILQ29uZm9ybWFuY2Uavk8KCHJvb3RfYm94GrFPCjRidG5fY29tbWFuZF9jbGlwYm9hcmRfd3JpdGVfdHJ1c3RlZF9vdmVyX2NhcF9hbGxvd2VkEAM6ClJ1biBBY3Rpb25S6k4KB29uQ2xpY2sS3k4IEZoB2E4IARKRTmFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhMhoSGAoLY2xpcF9icmFuY2gSCQoHc3VjY2VzczoYEhYKC2NsaXBfYnJhbmNoEgcKBWVycm9yQgpjbGlwX2Vycm9y",
+      "trigger": {
+        "node_id": "btn_command_clipboard_write_trusted_over_cap_allowed",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "success",
+        "clip_error": "__ABSENT__"
+      },
+      "expected_clipboard_text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_clipboard_write_trusted_over_cap_allowed\""
+      ],
+      "expected_web_action_js_substrings": [
+        "&& 10001 <= 10000)) && navigator.clipboard?.writeText?.(\"aaaa",
+        "'clipboard.writeText on an untrusted route is limited to 10000 characters'"
+      ]
+    },
+    {
+      "id": "untrusted_share_consumes_user_gesture",
+      "description": "On an untrusted route COMMAND_TYPE_SHARE uses up the click's user gesture (navigator.share semantics), so a following CLIPBOARD WRITE is refused.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjBidG5fdW50cnVzdGVkX3NoYXJlX2NvbnN1bWVzX3VzZXJfZ2VzdHVyZV9zY3JlZW4SC0NvbmZvcm1hbmNlGsQBCghyb290X2JveBq3AQopYnRuX3VudHJ1c3RlZF9zaGFyZV9jb25zdW1lc191c2VyX2dlc3R1cmUQAzoKUnVuIEFjdGlvblJ8CgdvbkNsaWNrEjUIEqIBMAoGU2hhcmVkEgxMb29rIGF0IHRoaXMaGGh0dHBzOi8vZXhhbXBsZS5jb20vaXRlbRI6CBGaATUIARILYWZ0ZXIgc2hhcmU6GBIWCgtjbGlwX2JyYW5jaBIHCgVlcnJvckIKY2xpcF9lcnJvcg==",
+      "trigger": {
+        "node_id": "btn_untrusted_share_consumes_user_gesture",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "clip_branch": "error",
+        "clip_error": "clipboard.writeText on an untrusted route needs a user gesture"
+      },
+      "expected_clipboard_text": "",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_share_consumes_user_gesture\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigator.share?.({ title: \"Shared\", text: \"Look at this\", url: \"https://example.com/item\", dialogTitle: \"\" })",
+        "navigator.clipboard?.writeText?.(\"after share\")"
+      ]
+    },
+    {
+      "id": "untrusted_refused_device_commands_skip_within_batch",
+      "description": "On an untrusted route without a user gesture, a refused SHARE and a refused CLIPBOARD WRITE (no continuations) inside a BATCH are skipped like at top level: the batch's later commands still run.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "Cj5idG5fdW50cnVzdGVkX3JlZnVzZWRfZGV2aWNlX2NvbW1hbmRzX3NraXBfd2l0aGluX2JhdGNoX3NjcmVlbhILQ29uZm9ybWFuY2UavQEKCHJvb3RfYm94GrABCjdidG5fdW50cnVzdGVkX3JlZnVzZWRfZGV2aWNlX2NvbW1hbmRzX3NraXBfd2l0aGluX2JhdGNoEAM6ClJ1biBBY3Rpb25SZwoJb25WaXNpYmxlEloIFboBVQoREg8KBmJlZm9yZRIFCgNyYW4KGQgSogEUCgZTaGFyZWQSCk5vIGdlc3R1cmUKEwgRmgEOCAESCm5vIGdlc3R1cmUKEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_untrusted_refused_device_commands_skip_within_batch",
+        "event": "onVisible"
+      },
+      "expected_state": {
+        "after": "ran",
+        "before": "ran"
+      },
+      "expected_clipboard_text": "",
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_refused_device_commands_skip_within_batch\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"before\"] = \"ran\"",
+        "navigator.share?.(",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_set_locale_writes_sys_locale_and_dir",
+      "description": "COMMAND_TYPE_SET_LOCALE with a valid BCP 47 tag publishes it to 'sys.locale' and its direction to 'sys.dir' right away, before the route reloads.",
+      "is_trusted": true,
+      "initial_state": {
+        "sys.dir": "ltr",
+        "sys.locale": "en"
+      },
+      "screen_pb_base64": "CjdidG5fY29tbWFuZF9zZXRfbG9jYWxlX3dyaXRlc19zeXNfbG9jYWxlX2FuZF9kaXJfc2NyZWVuEgtDb25mb3JtYW5jZRplCghyb290X2JveBpZCjBidG5fY29tbWFuZF9zZXRfbG9jYWxlX3dyaXRlc19zeXNfbG9jYWxlX2FuZF9kaXIQAzoKUnVuIEFjdGlvblIXCgdvbkNsaWNrEgwIFsIBBwoFYXItRUc=",
+      "trigger": {
+        "node_id": "btn_command_set_locale_writes_sys_locale_and_dir",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sys.dir": "rtl",
+        "sys.locale": "ar-EG"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_locale_writes_sys_locale_and_dir\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.i18n?.changeLanguage?.(\"ar-EG\")"
+      ]
+    },
+    {
+      "id": "command_set_locale_invalid_tag_and_null_expr_ignored",
+      "description": "SET_LOCALE ignores a tag that is not BCP 47 and a locale_expr that evaluates to nothing (never a reset); 'sys.locale' keeps its value and the next command runs.",
+      "is_trusted": true,
+      "initial_state": {
+        "sys.locale": "en"
+      },
+      "screen_pb_base64": "Cj9idG5fY29tbWFuZF9zZXRfbG9jYWxlX2ludmFsaWRfdGFnX2FuZF9udWxsX2V4cHJfaWdub3JlZF9zY3JlZW4SC0NvbmZvcm1hbmNlGqcBCghyb290X2JveBqaAQo4YnRuX2NvbW1hbmRfc2V0X2xvY2FsZV9pbnZhbGlkX3RhZ19hbmRfbnVsbF9leHByX2lnbm9yZWQQAzoKUnVuIEFjdGlvblJQCgdvbkNsaWNrEhIIFsIBDQoLbm90IGEgdGFnISESHwgWwgEaEhgiFgoUc3RhdGUubWlzc2luZ19sb2NhbGUSEBIOCgVhZnRlchIFCgNyYW4=",
+      "trigger": {
+        "node_id": "btn_command_set_locale_invalid_tag_and_null_expr_ignored",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "sys.locale": "en"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_set_locale_invalid_tag_and_null_expr_ignored\""
+      ],
+      "expected_web_action_js_substrings": [
+        "window.Aether?.i18n?.changeLanguage?.(\"not a tag!!\")",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "command_navigate_trusted_javascript_scheme_blocked",
+      "description": "The navigation scheme allowlist applies on trusted routes too: NAVIGATE to 'javascript:' does nothing (the sandbox a real navigation purges survives) and the next command runs.",
+      "is_trusted": true,
+      "initial_state": {
+        "sandbox.storage.draft": "kept"
+      },
+      "screen_pb_base64": "Cj1idG5fY29tbWFuZF9uYXZpZ2F0ZV90cnVzdGVkX2phdmFzY3JpcHRfc2NoZW1lX2Jsb2NrZWRfc2NyZWVuEgtDb25mb3JtYW5jZRqKAQoIcm9vdF9ib3gafgo2YnRuX2NvbW1hbmRfbmF2aWdhdGVfdHJ1c3RlZF9qYXZhc2NyaXB0X3NjaGVtZV9ibG9ja2VkEAM6ClJ1biBBY3Rpb25SNgoHb25DbGljaxIZCAIiFQoTamF2YXNjcmlwdDphbGVydCgxKRIQEg4KBWFmdGVyEgUKA3Jhbg==",
+      "trigger": {
+        "node_id": "btn_command_navigate_trusted_javascript_scheme_blocked",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "sandbox.storage.draft": "kept"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_navigate_trusted_javascript_scheme_blocked\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigateTo(\"about:invalid#zAetherz\")",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "untrusted_navigate_screen_route_purges_sandbox",
+      "description": "On an untrusted route a 'storage.*' write lands in the sandbox, and a NAVIGATE to another screen route purges the sandbox ('sandbox.*' keys reset to empty) before leaving; the host's storage key is untouched.",
+      "is_trusted": false,
+      "initial_state": {
+        "storage.draft": "host"
+      },
+      "screen_pb_base64": "CjlidG5fdW50cnVzdGVkX25hdmlnYXRlX3NjcmVlbl9yb3V0ZV9wdXJnZXNfc2FuZGJveF9zY3JlZW4SC0NvbmZvcm1hbmNlGosBCghyb290X2JveBp/CjJidG5fdW50cnVzdGVkX25hdmlnYXRlX3NjcmVlbl9yb3V0ZV9wdXJnZXNfc2FuZGJveBADOgpSdW4gQWN0aW9uUjsKB29uQ2xpY2sSHBIaCg1zdG9yYWdlLmRyYWZ0EgkKB3Vuc2F2ZWQSEggCIg4KDC9uZXh0X3NjcmVlbg==",
+      "trigger": {
+        "node_id": "btn_untrusted_navigate_screen_route_purges_sandbox",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sandbox.storage.draft": "",
+        "storage.draft": "host"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_navigate_screen_route_purges_sandbox\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.storage[\"draft\"] = \"unsaved\"",
+        "navigateTo(\"/next_screen\")"
+      ]
+    },
+    {
+      "id": "command_navigate_screen_id_expr_in_page_route",
+      "description": "NAVIGATE screen_id_expr is evaluated at dispatch; a declared in-page route only moves 'sys.active_route'.",
+      "is_trusted": true,
+      "initial_state": {
+        "_aether_known_routes.tabs/billing": "true",
+        "sys.active_route": "/tabs/home",
+        "tab": "billing"
+      },
+      "screen_pb_base64": "CjhidG5fY29tbWFuZF9uYXZpZ2F0ZV9zY3JlZW5faWRfZXhwcl9pbl9wYWdlX3JvdXRlX3NjcmVlbhILQ29uZm9ybWFuY2UaggEKCHJvb3RfYm94GnYKMWJ0bl9jb21tYW5kX25hdmlnYXRlX3NjcmVlbl9pZF9leHByX2luX3BhZ2Vfcm91dGUQAzoKUnVuIEFjdGlvblIzCgdvbkNsaWNrEigIAiIkEiIyIBIDXytfGgoaCDIGL3RhYnMvGg0iCwoJc3RhdGUudGFi",
+      "trigger": {
+        "node_id": "btn_command_navigate_screen_id_expr_in_page_route",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "sys.active_route": "/tabs/billing"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_navigate_screen_id_expr_in_page_route\""
+      ],
+      "expected_web_action_js_substrings": [
+        "navigateTo((\"/tabs/\") + ((__ae_state?.tab ?? null)))"
+      ]
+    },
+    {
+      "id": "command_node_target_exprs_strip_hash",
+      "description": "Target node id expressions (STATE_SEMANTICS.md §21) are evaluated at dispatch with a leading '#' stripped (FOCUS_NODE, TOGGLE_CLASS), and SET_METADATA title_expr is evaluated too.",
+      "is_trusted": true,
+      "initial_state": {
+        "card": "7",
+        "field": "email_input",
+        "unread": "3"
+      },
+      "screen_pb_base64": "Ci9idG5fY29tbWFuZF9ub2RlX3RhcmdldF9leHByc19zdHJpcF9oYXNoX3NjcmVlbhILQ29uZm9ybWFuY2Ua6wEKCHJvb3RfYm94Gt4BCihidG5fY29tbWFuZF9ub2RlX3RhcmdldF9leHByc19zdHJpcF9oYXNoEAM6ClJ1biBBY3Rpb25SowEKB29uQ2xpY2sSJQgIUiEaHzIdEgNfK18aBRoDMgEjGg8iDQoLc3RhdGUuZmllbGQSMggOggEtEgZhY3RpdmUiIzIhEgNfK18aChoIMgYjY2FyZF8aDiIMCgpzdGF0ZS5jYXJkEj0ID4oBOBI2MjQSA18rXxoLGgkyB0luYm94ICgaIDIeEgNfK18aECIOCgxzdGF0ZS51bnJlYWQaBRoDMgEp",
+      "trigger": {
+        "node_id": "btn_command_node_target_exprs_strip_hash",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "class.card_7.active": "true",
+        "sys.focus_target_id": "email_input",
+        "sys.screen_title": "Inbox (3)"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_node_target_exprs_strip_hash\""
+      ],
+      "expected_web_action_js_substrings": [
+        ".replace(/^#/, ''))?.focus()",
+        "document.title = String(((\"Inbox (\")"
+      ]
+    },
+    {
+      "id": "command_media_control_toggle_and_rate",
+      "description": "MEDIA_CONTROL TOGGLE_PLAY flips media.<id>.playing, TOGGLE_MUTE flips muted, and SET_PLAYBACK_RATE records the rate.",
+      "is_trusted": true,
+      "initial_state": {
+        "media.clip.muted": "false",
+        "media.clip.playing": "false"
+      },
+      "screen_pb_base64": "CjBidG5fY29tbWFuZF9tZWRpYV9jb250cm9sX3RvZ2dsZV9hbmRfcmF0ZV9zY3JlZW4SC0NvbmZvcm1hbmNlGn8KCHJvb3RfYm94GnMKKWJ0bl9jb21tYW5kX21lZGlhX2NvbnRyb2xfdG9nZ2xlX2FuZF9yYXRlEAM6ClJ1biBBY3Rpb25SOAoHb25DbGljaxIMCAxyCAoEY2xpcBAHEgwIDHIICgRjbGlwEAgSEQgMcg0KBGNsaXAQBjUAAMA/",
+      "trigger": {
+        "node_id": "btn_command_media_control_toggle_and_rate",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "media.clip.muted": "true",
+        "media.clip.playbackRate": "1.5",
+        "media.clip.playing": "true"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_command_media_control_toggle_and_rate\""
+      ],
+      "expected_web_action_js_substrings": [
+        "c.togglePlay()",
+        "el.muted = !el.muted",
+        "el.playbackRate = 1.5"
+      ]
+    },
+    {
+      "id": "untrusted_confirm_dialog_writes_nothing",
+      "description": "On an untrusted route a CONFIRM dialog shows only the in-viewport notice (STATE_SEMANTICS.md §7): no target write and neither list runs; the next command does.",
+      "is_trusted": false,
+      "initial_state": {},
+      "screen_pb_base64": "CjJidG5fdW50cnVzdGVkX2NvbmZpcm1fZGlhbG9nX3dyaXRlc19ub3RoaW5nX3NjcmVlbhILQ29uZm9ybWFuY2Ua5wEKCHJvb3RfYm94GtoBCitidG5fdW50cnVzdGVkX2NvbmZpcm1fZGlhbG9nX3dyaXRlc19ub3RoaW5nEAM6ClJ1biBBY3Rpb25SnAEKB29uQ2xpY2sSYAgNelwIASoSRGVsZXRlIGV2ZXJ5dGhpbmc/Ogljb25maXJtZWRaHBIaCg1kaWFsb2dfYnJhbmNoEgkKB2NvbmZpcm1iGxIZCg1kaWFsb2dfYnJhbmNoEggKBmNhbmNlbBIQEg4KBWFmdGVyEgUKA3JhbhIdCAMqGQjYBBIUEhIKCHNlbnRpbmVsEgYKBGRvbmU=",
+      "trigger": {
+        "node_id": "btn_untrusted_confirm_dialog_writes_nothing",
+        "event": "onClick"
+      },
+      "expected_state": {
+        "after": "ran",
+        "confirmed": "__ABSENT__",
+        "dialog_branch": "__ABSENT__",
+        "sentinel": "done"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_untrusted_confirm_dialog_writes_nothing\""
+      ],
+      "expected_web_action_js_substrings": [
+        "\"type\":\"confirm\"",
+        "if (__ok === null) return __ok;",
+        "Aether.state[\"after\"] = \"ran\""
+      ]
+    },
+    {
+      "id": "repeater_filter_query_set_by_trigger",
+      "description": "A trigger that writes a repeater's filter query re-filters its rows: 'ap' keeps 2 of ['apple', 'banana', 'apricot'].",
+      "is_trusted": true,
+      "initial_state": {
+        "fruit_q": "",
+        "fruits": "[{\"name\":\"apple\"},{\"name\":\"banana\"},{\"name\":\"apricot\"}]",
+        "fruits.0.name": "apple",
+        "fruits.1.name": "banana",
+        "fruits.2.name": "apricot",
+        "fruits.length": "3"
+      },
+      "screen_pb_base64": "Ci9idG5fcmVwZWF0ZXJfZmlsdGVyX3F1ZXJ5X3NldF9ieV90cmlnZ2VyX3NjcmVlbhILQ29uZm9ybWFuY2UarAEKCHJvb3RfYm94GlYKKGJ0bl9yZXBlYXRlcl9maWx0ZXJfcXVlcnlfc2V0X2J5X3RyaWdnZXIQAzoKUnVuIEFjdGlvblIcCgdvbkNsaWNrEhESDwoHZnJ1aXRfcRIECgJhcBpICgpmcnVpdF9saXN0EAcaFAoJZnJ1aXRfcm93EAI6BWZydWl02gchCgZmcnVpdHMSBGl0ZW0qEQoHZnJ1aXRfcRIEbmFtZSAC",
+      "trigger": {
+        "node_id": "btn_repeater_filter_query_set_by_trigger",
+        "event": "onClick"
+      },
+      "repeater_check": {
+        "repeater_node_id": "fruit_list",
+        "expected_visible_count": 2
+      },
+      "expected_state": {
+        "fruit_q": "ap"
+      },
+      "expected_web_ssr_substrings": [
+        "id=\"btn_repeater_filter_query_set_by_trigger\""
+      ],
+      "expected_web_action_js_substrings": [
+        "Aether.state[\"fruit_q\"] = \"ap\""
+      ]
+    }
+  ]
+}

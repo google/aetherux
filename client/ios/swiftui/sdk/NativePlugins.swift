@@ -1,0 +1,1211 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Native plugin dispatcher for script `aether.*` calls.
+
+import Foundation
+import SwiftUI
+import aether_client_core_shared
+import os
+
+#if canImport(UIKit)
+  import UIKit
+#elseif canImport(AppKit)
+  import AppKit
+#endif
+
+#if canImport(LocalAuthentication)
+  import LocalAuthentication
+#endif
+
+/// Re-navigates to `currentRoute` with `replace: true` through `handleProtoCommand`, so the
+/// host's NavigationListener re-fetches the route under the same trust rules as any NAVIGATE.
+/// The fallback for `router.reload` when there is no shared-engine router to reload on. Reports
+/// an error when there is no route.
+private func reloadCurrentRouteViaNavigate(context: PluginCallContext, callbackId: String) {
+  let route = context.trust.currentRoute.trimmingCharacters(in: .whitespacesAndNewlines)
+  guard !route.isEmpty else {
+    RuntimeEnv.shared.logger.debug("[NativePlugin] reload/refresh ignored: no current route")
+    resolvePluginCallback(
+      context, callbackId: callbackId, success: false,
+      resultJson: jsonErrorPayload("No current route to reload"))
+    return
+  }
+  var np = ClientNavigateParams()
+  np.screenID = route
+  np.replace = true
+  var cmd = ClientCommand()
+  cmd.type = .navigate
+  cmd.navigateParams = np
+  handleProtoCommand(
+    cmd,
+    stateStore: context.stateStore,
+    navigationListener: context.navigationListener,
+    layoutCache: context.layoutCache,
+    namespace: context.namespace,
+    trust: context.trust,
+    scheduler: context.scheduler
+  )
+  resolvePluginCallback(
+    context, callbackId: callbackId, success: true,
+    resultJson: jsonObjectLiteral(["status": "ok"]))
+}
+
+/// JSON-encodes `text` as a string literal (quotes, backslashes and control characters escaped).
+func jsonStringLiteral(_ text: String) -> String {
+  if let data = try? JSONSerialization.data(withJSONObject: [text]),
+    let arr = String(data: data, encoding: .utf8),
+    arr.count >= 2
+  {
+    return String(arr.dropFirst().dropLast())
+  }
+  return "\"\""
+}
+
+/// JSON-encodes `object` through `JSONSerialization`, so a value that came from a script, a server
+/// or the OS can never break out of the payload handed back to the script runtime.
+func jsonObjectLiteral(_ object: [String: Any]) -> String {
+  if JSONSerialization.isValidJSONObject(object),
+    let data = try? JSONSerialization.data(withJSONObject: object),
+    let text = String(data: data, encoding: .utf8)
+  {
+    return text
+  }
+  return "{}"
+}
+
+/// `{"error": message}` built through `jsonObjectLiteral`.
+func jsonErrorPayload(_ message: String) -> String {
+  return jsonObjectLiteral(["error": message])
+}
+
+/// Request headers a script may never set on `http.fetch`: they carry ambient credentials or
+/// are owned by the transport. Compared case-insensitively; `Sec-*` and `Proxy-*` are prefixes.
+let forbiddenScriptRequestHeaders: Set<String> = [
+  "cookie", "authorization", "host", "origin", "referer", "set-cookie", "content-length",
+  "connection", "transfer-encoding",
+]
+
+func isForbiddenScriptRequestHeader(_ name: String) -> Bool {
+  let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+  return forbiddenScriptRequestHeaders.contains(lower) || lower.hasPrefix("sec-")
+    || lower.hasPrefix("proxy-")
+}
+
+/// The `SecurityError` an untrusted route receives for a plugin method it may not call now, or
+/// `nil`. Reading the clipboard is never allowed (it would expose what other apps copied). Writing
+/// it (at most `maxClipboardSize` characters) and opening the share sheet are allowed only right
+/// after a user gesture
+/// (`hasUserActivation`, see `UserActivation`), as browsers require; the SHARE command then
+/// consumes the gesture. Checked by `dispatchNativePluginCall` before any parameter is read or
+/// command routed. The same rule as Android and web.
+func untrustedRouteDenial(
+  plugin: String, method: String, hasUserActivation: Bool = false, textLength: Int = 0
+) -> String? {
+  switch (plugin, method) {
+  case ("clipboard", "readText"):
+    return "SecurityError: Clipboard read is blocked on untrusted routes"
+  case ("clipboard", "writeText"):
+    if !hasUserActivation {
+      return "SecurityError: Clipboard write on an untrusted route needs a user gesture"
+    }
+    // At most `maxClipboardSize` UTF-16 code units; a longer write is refused whole with the
+    // CLIPBOARD command's message, never truncated (STATE_SEMANTICS.md §6).
+    return textLength > SecurityConstants.maxClipboardSize
+      ? "clipboard.writeText on an untrusted route is limited to 10000 characters" : nil
+  case ("share", "send"):
+    return hasUserActivation
+      ? nil : "SecurityError: Share on an untrusted route needs a user gesture"
+  default:
+    return nil
+  }
+}
+
+/// The sensitive capabilities an app a developer host opened in a session of its own
+/// (`RouteTrust.sessionOrigin`) must ask for (`RuntimeEnv.capabilityConsent`). The same
+/// names as Android's `CapabilityConsent`.
+public enum Capability {
+  public static let camera = "camera"
+  public static let clipboardRead = "clipboard_read"
+  public static let location = "location"
+}
+
+/// Runs `granted` once `capability` may be used under `trust`: right away (on the calling thread)
+/// for the host's own routes, on the main actor after the user allows it for a session's app, and
+/// never -- running `denied` instead -- when the user refuses or no consent handler is installed
+/// to ask. Exactly one of the two runs, once, even if the host answers twice.
+func withCapabilityConsent(
+  _ capability: String,
+  trust: RouteTrust,
+  denied: @escaping () -> Void,
+  granted: @escaping () -> Void
+) {
+  guard let origin = trust.sessionOrigin else {
+    granted()
+    return
+  }
+  guard let consent = RuntimeEnv.shared.capabilityConsent else {
+    RuntimeEnv.shared.logger.warning(
+      "[Security] No consent handler is installed; refusing \(capability, privacy: .public)"
+    )
+    denied()
+    return
+  }
+  // Handed to the main actor and run there only, once.
+  let outcome = UncheckedSendableBox(value: (denied: denied, granted: granted))
+  let settled = CapabilityConsentSettled()
+  onMainActor {
+    consent(origin, capability) { allowed in
+      guard settled.claim() else { return }
+      if allowed {
+        outcome.value.granted()
+      } else {
+        RuntimeEnv.shared.logger.warning(
+          "[Security] The user refused \(capability, privacy: .public) to a session's app")
+        outcome.value.denied()
+      }
+    }
+  }
+}
+
+/// Makes a consent answer count once.
+private final class CapabilityConsentSettled: @unchecked Sendable {
+  private let lock = NSLock()
+  private var settled = false
+
+  func claim() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    if settled { return false }
+    settled = true
+    return true
+  }
+}
+
+/// The checks every hop of a script `http.fetch` must pass, the request the script issued and each
+/// 3xx target alike, so an allowlisted endpoint cannot bounce the request to a host the route may
+/// not reach or step it down to plain http.
+struct ScriptFetchPolicy {
+  let trust: RouteTrust
+  /// Scheme of the request the script issued; no later hop may downgrade from https.
+  let initialScheme: String
+  /// Whether this fetch runs inside a native `.pb` MCP App guest (`connectDomains` applies, no redirects).
+  var isMcpGuest: Bool = false
+  /// The guest `StateStore` carrying `connectDomains`, when `isMcpGuest` is true.
+  var stateStore: StateStore? = nil
+
+  /// The `SecurityError` message for a hop to `url`, or `nil` when the hop is allowed.
+  func denialReason(for url: URL) -> String? {
+    guard let scheme = url.scheme?.lowercased(), NormalizedRoute.webSchemes.contains(scheme) else {
+      return "SecurityError: Only http(s) URLs may be fetched"
+    }
+    if scheme != "https" && !RuntimeEnv.shared.isDevMode {
+      return "SecurityError: Only https URLs may be fetched"
+    }
+    if initialScheme == "https" && scheme != "https" {
+      return "SecurityError: Redirect from https to http is not allowed"
+    }
+    if isMcpGuest {
+      guard let store = stateStore, store.mcpAppIsConnectAllowed(url: url.absoluteString) else {
+        return "SecurityError: Network request is blocked by MCP App connectDomains"
+      }
+      return nil
+    }
+    if !trust.isTrusted && !isRpcAllowed(url: url, allowedRpc: trust.allowedRpc) {
+      return "SecurityError: Network request is blocked by the RPC allowlist"
+    }
+    return nil
+  }
+}
+
+/// Redirect guard for script `http.fetch` tasks. URLSession follows 3xx responses on its own, so
+/// every task carries one of these as its task-specific delegate and each redirect target is
+/// checked against the same policy as the first hop; a denied hop is answered with `nil`, which
+/// stops the redirect and delivers the 3xx response itself to the script. The instance installed
+/// as `scriptFetchSession`'s own delegate has no policy and follows no redirect at all, so a task
+/// that was started without its own guard fails closed.
+final class ScriptFetchRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+  /// `nil` only on the session-level fallback.
+  let policy: ScriptFetchPolicy?
+
+  init(policy: ScriptFetchPolicy?) {
+    self.policy = policy
+    super.init()
+  }
+
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    guard let policy = policy, let target = request.url else {
+      RuntimeEnv.shared.logger.error(
+        "[Security] Redirect blocked: fetch task carries no policy")
+      completionHandler(nil)
+      return
+    }
+    if policy.isMcpGuest {
+      RuntimeEnv.shared.logger.error(
+        "[Security] Redirect blocked: MCP App guest fetch does not follow HTTP redirects")
+      completionHandler(nil)
+      return
+    }
+    if let reason = policy.denialReason(for: target) {
+      RuntimeEnv.shared.logger.error(
+        "[Security] Redirect blocked: \(reason, privacy: .public)")
+      completionHandler(nil)
+      return
+    }
+    completionHandler(request)
+  }
+}
+
+/// The one session every script `http.fetch` goes through: ephemeral, so nothing a script fetches
+/// shares cookies, credentials or cache with the host app's own traffic. Each task installs its
+/// own `ScriptFetchRedirectGuard`; the session-level one only ever sees a task that did not.
+let scriptFetchSession: URLSession = {
+  let config = URLSessionConfiguration.ephemeral
+  config.httpShouldSetCookies = false
+  config.httpCookieAcceptPolicy = .never
+  return URLSession(
+    configuration: config, delegate: ScriptFetchRedirectGuard(policy: nil), delegateQueue: nil)
+}()
+
+/// Runs the device biometric prompt for the `biometrics.authenticate` plugin call.
+///
+/// Fails closed with `Unsupported plugin` when LocalAuthentication is not linkable on this
+/// platform; there is deliberately no simulated success path.
+private func performBiometricAuthentication(
+  reason: String, completion: @escaping @Sendable (_ success: Bool, _ error: String?) -> Void
+) {
+  #if canImport(LocalAuthentication)
+    let context = LAContext()
+    var availabilityError: NSError?
+    guard
+      context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &availabilityError)
+    else {
+      completion(false, availabilityError?.localizedDescription ?? "Biometrics unavailable")
+      return
+    }
+    context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) {
+      success, error in
+      completion(success, success ? nil : (error?.localizedDescription ?? "Authentication failed"))
+    }
+  #else
+    completion(false, "Unsupported plugin biometrics")
+  #endif
+}
+
+// MARK: - Plugin callback resolution
+
+/// Everything a plugin call needs to be dispatched -- and, when its callback's continuation
+/// queues further plugin calls, everything *those* need to be dispatched under the same trust and
+/// canvas context. Built once per `dispatchNativePluginCall` and carried through the callback.
+public struct PluginCallContext: @unchecked Sendable {
+  public let engine: AotEngine
+  public let trust: RouteTrust
+  public let stateStore: StateStore
+  public let navigationListener: NavigationListener?
+  public let layoutCache: LayoutCache?
+  public let namespace: String
+  public let scheduler: ActionScheduler?
+  /// Number of callback → plugin-call hops that led to this call; see `maxPluginChainDepth`.
+  public var chainDepth: Int
+
+  public init(
+    engine: AotEngine,
+    trust: RouteTrust,
+    stateStore: StateStore,
+    navigationListener: NavigationListener? = nil,
+    layoutCache: LayoutCache? = nil,
+    namespace: String = "global",
+    scheduler: ActionScheduler? = nil,
+    chainDepth: Int = 0
+  ) {
+    self.engine = engine
+    self.trust = trust
+    self.stateStore = stateStore
+    self.navigationListener = navigationListener
+    self.layoutCache = layoutCache
+    self.namespace = namespace
+    self.scheduler = scheduler
+    self.chainDepth = chainDepth
+  }
+}
+
+/// The one executor every plugin callback is resolved on -- the counterpart of Android's
+/// single-thread `jsDispatcher` (UiViewportCanvas.kt `resolveCallbackOnJsThread`).
+///
+/// `AotEngine.resolvePluginCallback*` is itself thread-safe: it posts a job to the Boa script
+/// thread and blocks until the realm has run the continuation (boa_runtime.rs `post` / `wait`),
+/// and the engine's pending-call queue is a `Mutex`. Funnelling through one serial queue buys two
+/// things on top of that: resolutions keep the order they were requested in regardless of which
+/// thread produced them (main, a `URLSession` delegate queue, LocalAuthentication's queue, a
+/// timer), and no caller -- in particular the main thread -- ever waits on the script thread.
+let pluginCallbackQueue = DispatchQueue(
+  label: "com.google.aetherux.plugin_callbacks", qos: .userInitiated)
+
+/// Longest chain of *synchronous* callback → plugin call → callback hops: hops whose plugin
+/// resolves its callback before `dispatchNativePluginCall` returns (`haptic.trigger`,
+/// `clipboard.writeText`, a parameter rejection). A continuation that always queues another such
+/// call would otherwise keep `pluginCallbackQueue` busy forever; beyond this depth the calls are
+/// dropped with one error log. A plugin that resolves later -- a timer firing, a network response,
+/// a picker result -- starts a fresh chain, exactly as a JS `setTimeout` callback starts a fresh
+/// stack, so a countdown built from chained timers is not cut off. Sixteen is far above anything
+/// a real flow needs (a fetch that chains a timer that chains a toast is three).
+let maxPluginChainDepth = SecurityConstants.maxRecursionDepthTrusted
+
+/// Open while `dispatchNativePluginCall` is running the plugin, closed when it returns. A plugin
+/// that resolves while the window is open made a synchronous hop (counted against
+/// `maxPluginChainDepth`); one that resolves after it closed did not. Read from whichever thread
+/// the plugin resolves on, hence the lock.
+private final class PluginDispatchWindow: @unchecked Sendable {
+  private let lock = NSLock()
+  private var open = true
+
+  var isOpen: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return open
+  }
+
+  func close() {
+    lock.lock()
+    open = false
+    lock.unlock()
+  }
+}
+
+/// Resolves `callbackId` in the script runtime and dispatches every plugin call the continuation
+/// queued, under `context`. Every plugin callback in the SDK goes through here; nothing else may
+/// call `engine.resolvePluginCallback` directly.
+///
+/// The flush matters: a continuation typically chains into another plugin call (`await fetch`
+/// then `setTimeout`, a picker result then `share.send`). `resolvePluginCallback` alone leaves
+/// those in the engine's pending queue until the next unrelated script response drains it, which
+/// could be never. `resolvePluginCallbackAndFlush` returns them immediately. The queue is
+/// engine-wide, so a call queued by a concurrent script may be flushed here too -- exactly as it
+/// would be by whichever script response happened to drain it, which is the pre-existing model.
+public func resolvePluginResult(
+  _ context: PluginCallContext, _ result: ClientPluginResult
+) {
+  guard !result.callbackID.isEmpty else { return }
+  pluginCallbackQueue.async {
+    let resultBytes = result.serializedData()
+    guard !resultBytes.isEmpty else { return }
+    let bytes = context.engine.resolvePluginResultAndFlush(resultBytes: resultBytes)
+    // The continuation may have navigated (router queue) or written state; same wake-up as after
+    // a script action.
+    wakeCanvasDrain()
+    McpAppGuestRegistry.shared.notifyOutbox(for: context.stateStore)
+    guard let response = try? ClientScriptExecutionResponse(serializedBytes: bytes),
+      !response.pluginCalls.isEmpty
+    else { return }
+    guard context.chainDepth < maxPluginChainDepth else {
+      RuntimeEnv.shared.logger.error(
+        "[NativePlugin] Dropping \(response.pluginCalls.count) chained plugin call(s): callback chain exceeded depth \(maxPluginChainDepth)"
+      )
+      return
+    }
+    var next = context
+    next.chainDepth += 1
+    for call in response.pluginCalls {
+      dispatchNativePluginCall(call: call, context: next)
+    }
+  }
+}
+
+public func resolvePluginCallback(
+  _ context: PluginCallContext, callbackId: String, success: Bool, resultJson: String
+) {
+  guard !callbackId.isEmpty else { return }
+  var res = ClientPluginResult()
+  res.callbackID = callbackId
+  if !success {
+    if let data = resultJson.data(using: .utf8),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let err = obj["error"] as? String
+    {
+      res.payload = .error(err)
+    } else {
+      res.payload = .error(resultJson)
+    }
+  } else {
+    res.payload = .ack(.pluginAckStatusSuccess)
+  }
+  resolvePluginResult(context, res)
+}
+
+public func dispatchNativePluginCall(
+  call: ClientPluginCall,
+  engine: AotEngine,
+  trust: RouteTrust,
+  stateStore: StateStore,
+  navigationListener: NavigationListener? = nil,
+  layoutCache: LayoutCache? = nil,
+  namespace: String = "global",
+  scheduler: ActionScheduler? = nil
+) {
+  dispatchNativePluginCall(
+    call: call,
+    context: PluginCallContext(
+      engine: engine, trust: trust, stateStore: stateStore,
+      navigationListener: navigationListener, layoutCache: layoutCache,
+      namespace: namespace, scheduler: scheduler))
+}
+
+/// Typed counterpart of `untrustedRouteDenial(plugin:method:)`: the same methods, the same
+/// messages, decided from the typed request so no parameter has to be read first.
+func untrustedRouteDenial(
+  _ request: ClientPluginCall.OneOf_Request, hasUserActivation: Bool = false
+) -> String? {
+  switch request {
+  case .clipboard(let req):
+    return untrustedRouteDenial(
+      plugin: "clipboard", method: req.action == .read ? "readText" : "writeText",
+      hasUserActivation: hasUserActivation, textLength: req.text.utf16.count)
+  case .share:
+    return untrustedRouteDenial(
+      plugin: "share", method: "send", hasUserActivation: hasUserActivation)
+  default:
+    return nil
+  }
+}
+
+/// `plugin.method` spelling of a typed request, for logs. These are the script API's names
+/// (`aether.clipboard.readText` and so on), so a log line reads the same as the call that made it.
+func pluginCallName(_ request: ClientPluginCall.OneOf_Request) -> String {
+  switch request {
+  case .routerPush: return "router.push"
+  case .routerPop: return "router.pop"
+  case .routerReload: return "router.reload"
+  case .systemRefresh: return "system.refresh"
+  case .openURL: return "open_url.open"
+  case .camera: return "camera"
+  case .location: return "location.getCurrentLocation"
+  case .biometricAuth: return "biometrics.authenticate"
+  case .timerSet: return "timer.setTimeout"
+  case .timerClear: return "timer.clearTimeout"
+  case .httpFetch: return "http.fetch"
+  case .clipboard(let req):
+    return req.action == .read ? "clipboard.readText" : "clipboard.writeText"
+  case .dialog: return "dialog.show"
+  case .haptic: return "haptic.trigger"
+  case .share: return "share.send"
+  case .focus: return "focus.request"
+  case .filePicker: return "device.showFilePicker"
+  case .nodeMethod: return "node"
+  case .setLocale: return "i18n.setLocale"
+  }
+}
+
+/// Dispatches a typed `PluginCall` -- the one implementation every script plugin call goes
+/// through. The request's own fields are read directly, as on Android (`NativePlugins.kt`); there
+/// is no JSON step in between, so nothing the proto carries (a haptic pattern, a dialog type, a
+/// screen transition, a set_locale expression) is lost on the way to the command it becomes.
+public func dispatchNativePluginCall(
+  call: ClientPluginCall,
+  context: PluginCallContext
+) {
+  let callbackId = call.callbackID
+  let trust = context.trust
+  let store = context.stateStore
+  let scheduler = context.scheduler
+  let logger = RuntimeEnv.shared.logger
+
+  // See `maxPluginChainDepth`: closed as soon as this dispatch returns.
+  let dispatchWindow = PluginDispatchWindow()
+  defer { dispatchWindow.close() }
+
+  /// Resolves the callback (when one exists) with a ready-made JSON literal. A resolution after
+  /// the dispatch returned (timer, network, UI) starts a fresh chain; one during it extends the
+  /// current chain.
+  @Sendable func resolveJson(success: Bool, _ resultJson: String) {
+    var next = context
+    if !dispatchWindow.isOpen { next.chainDepth = 0 }
+    resolvePluginCallback(next, callbackId: callbackId, success: success, resultJson: resultJson)
+  }
+  /// Resolves with a payload built through `jsonObjectLiteral`.
+  @Sendable func resolve(success: Bool, _ payload: [String: Any]) {
+    resolveJson(success: success, jsonObjectLiteral(payload))
+  }
+  @Sendable func reject(_ message: String) {
+    resolve(success: false, ["error": message])
+  }
+  /// Routes a typed command through the proto dispatcher under this call's trust.
+  func route(_ cmd: ClientCommand) {
+    handleProtoCommand(
+      cmd,
+      stateStore: store,
+      navigationListener: context.navigationListener,
+      layoutCache: context.layoutCache,
+      namespace: context.namespace,
+      trust: trust,
+      scheduler: scheduler
+    )
+  }
+
+  guard let request = call.request else {
+    // Nothing to dispatch; the caller is still answered rather than left waiting.
+    reject("Unsupported plugin call")
+    return
+  }
+  let name = pluginCallName(request)
+  logger.debug("[NativePlugin] Invoked \(name, privacy: .public)")
+
+  if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store),
+    let denial = untrustedRouteDenial(
+      request, hasUserActivation: UserActivation.shared.isActive(for: store))
+  {
+    logger.error("[Security] \(name, privacy: .public) is blocked on untrusted route")
+    reject(denial)
+    return
+  }
+
+  switch request {
+  case .openURL(let req):
+    guard let url = URL(string: req.url) else {
+      reject("Invalid url parameters")
+      return
+    }
+    if let guestHandle = McpAppGuestRegistry.shared.handle(for: store) {
+      guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+        reject("SecurityError: Only http(s) links are allowed in MCP App guests")
+        return
+      }
+      DispatchQueue.main.async {
+        guestHandle.onOpenLink(url.absoluteString)
+        resolve(success: true, ["status": "success"])
+      }
+      return
+    }
+    if !trust.allowsScheme(of: req.url) {
+      logger.error("[Security] URL scheme not in allowlist for open_url")
+      reject("SecurityError: URL scheme is not allowed")
+      return
+    }
+    DispatchQueue.main.async {
+      PlatformShim.openURL(url) { success in
+        resolve(success: success, ["status": success ? "success" : "failed"])
+      }
+    }
+
+  case .clipboard(let req):
+    if req.action == .read {
+      let targetStateKey = req.targetStateKey
+      let targetBinding = req.targetBinding
+      // A session's app asks the user first (`withCapabilityConsent`).
+      withCapabilityConsent(
+        Capability.clipboardRead, trust: trust,
+        denied: { reject("NotAllowedError: the user did not allow this app to read the clipboard") }
+      ) {
+        // One pasteboard read serves the state writes and the callback alike; UIPasteboard
+        // access shows the paste banner, so it must not happen twice per call.
+        onMainActor {
+          let clipText = commandPasteboard().string ?? ""
+          if !targetStateKey.isEmpty {
+            store.setState(key: targetStateKey, value: clipText)
+          }
+          if !targetBinding.isEmpty {
+            store.setState(key: targetBinding, value: clipText)
+          }
+          resolve(success: true, ["text": clipText])
+        }
+      }
+    } else {
+      var cmd = ClientCommand()
+      cmd.type = .clipboard
+      cmd.clipboardParams = req
+      route(cmd)
+      resolve(success: true, ["status": "success"])
+    }
+
+  case .dialog(let req):
+    // Passed through as sent: the DIALOG command applies the same defaults Android's plugin does
+    // (no type + a target node is CUSTOM, otherwise ALERT; an empty title is "Alert"/"Confirm").
+    var cmd = ClientCommand()
+    cmd.type = .dialog
+    cmd.dialogParams = req
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .haptic(let req):
+    // The pattern is the script's own (`aether.haptics(type)`); only the numbers are clamped, so
+    // an out-of-range value reaches `Float`/`Int32` without trapping.
+    var hp = req
+    hp.intensity = hp.intensity.isFinite ? min(max(hp.intensity, 0), 1) : 0
+    hp.durationMs = Int32(clamping: clampedMilliseconds(Double(req.durationMs)))
+    var cmd = ClientCommand()
+    cmd.type = .haptic
+    cmd.hapticParams = hp
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .share(let req):
+    var cmd = ClientCommand()
+    cmd.type = .share
+    cmd.shareParams = req
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .focus(let req):
+    // Same as Android: a focus request without a target is an error, not a no-op success.
+    guard !req.targetNodeID.isEmpty else {
+      reject("targetId empty")
+      return
+    }
+    var cmd = ClientCommand()
+    cmd.type = .focusNode
+    cmd.focusNodeParams = req
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .routerPush(let req):
+    if !trust.allowsScheme(of: req.path) {
+      logger.error("[Security] Navigation scheme not in allowlist for router.push")
+      reject("SecurityError: Unsafe navigation scheme")
+      return
+    }
+    var np = ClientNavigateParams()
+    np.screenID = req.path
+    // The proto's transition enum, carried as is (the JSON shim used to keep only `fade`).
+    np.transition = req.transition
+    var cmd = ClientCommand()
+    cmd.type = .navigate
+    cmd.navigateParams = np
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .routerPop:
+    var np = ClientNavigateParams()
+    np.historyDelta = -1
+    var cmd = ClientCommand()
+    cmd.type = .navigate
+    cmd.navigateParams = np
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .routerReload:
+    // Parity with Android (UiViewportCanvas.kt): reload the current route on the
+    // shared engine's router and wake the drain, which turns the `ReloadScreen` into the
+    // canvas' `onRefreshRequired`. The Rust `reload()` throws when its back stack is empty
+    // (static mode, nothing bootstrapped or pushed); the NAVIGATE-replace of the host's
+    // current route is then the only way to re-fetch it.
+    do {
+      try getOrCreateAotEngine(for: store).getRouter().reload()
+      wakeCanvasDrain()
+      resolve(success: true, ["status": "ok"])
+    } catch {
+      if McpAppGuestRegistry.shared.isGuest(store) {
+        resolve(success: true, ["status": "ok"])
+        return
+      }
+      logger.debug(
+        "[NativePlugin] router.reload has no current route on the shared router; falling back to a NAVIGATE-replace"
+      )
+      reloadCurrentRouteViaNavigate(context: context, callbackId: callbackId)
+    }
+
+  case .systemRefresh:
+    // Parity with Android (UiViewportCanvas.kt): queue `RefreshViewport` on the
+    // shared engine's router and wake the drain, which calls the canvas' `onRefreshRequired`
+    // for the screen on show. Looked up by state store rather than taken from `engine` because
+    // that is the engine the canvas for this store drains; any other router goes unread.
+    getOrCreateAotEngine(for: store).refreshViewport()
+    wakeCanvasDrain()
+    resolve(success: true, ["status": "ok"])
+
+  case .setLocale(let req):
+    // The whole params message, `locale_expr` included, as Android routes it.
+    var cmd = ClientCommand()
+    cmd.type = .setLocale
+    cmd.setLocaleParams = req
+    route(cmd)
+    resolve(success: true, ["status": "ok"])
+
+  case .filePicker(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error("[Security] File picker is blocked on untrusted route or MCP App guest")
+      reject("SecurityError: File picker is blocked on untrusted routes")
+      return
+    }
+    // Options come straight from `aether.device.showFilePicker(opts)`; see `FilePickerOptions`
+    // in `aether.d.ts`.
+    let pickerOptions = FilePickerOptions(mimeTypes: req.mimeTypes, multiple: req.multiple)
+
+    // `sys.device.file_picker` is written on *completion*, not on invocation. It used to be
+    // stamped "picked" the instant the plugin was called, which meant it reported success for
+    // a picker that had not been shown yet -- and could never report a cancellation.
+    DeviceHardware.shared.showFilePicker(options: pickerOptions) { files in
+      guard let files = files else {
+        // No adapter installed, or the picker could not be presented. This is distinct from a
+        // cancellation, and is surfaced as a rejected promise so a script can tell the
+        // difference between "the user declined" and "this platform cannot do it".
+        store.setState(key: "sys.device.file_picker", value: "unavailable")
+        reject(
+          "No file picker is available. Install a FilePickerAdapter via DeviceHardware.shared.filePickerAdapter."
+        )
+        return
+      }
+
+      // Cancellation resolves rather than rejects: the user declining is an ordinary outcome,
+      // and forcing every caller to write a `.catch` for it invites swallowing real errors.
+      store.setState(
+        key: "sys.device.file_picker", value: files.isEmpty ? "cancelled" : "picked")
+      if let first = files.first {
+        store.setState(key: "sys.device.file_picker.uri", value: first.uri)
+        store.setState(key: "sys.device.file_picker.name", value: first.name)
+      }
+      resolveJson(success: true, aetherFilePickerResultJson(files))
+    }
+
+  case .camera(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error("[Security] Camera access is blocked on untrusted route or MCP App guest")
+      reject("SecurityError: Camera access is blocked on untrusted routes")
+      return
+    }
+    // Routed to the host's `CameraAdapter`; when none is installed the call is rejected rather
+    // than answered with placeholder data.
+    let deliver: (String?) -> Void = { result in
+      if let uri = result, !uri.isEmpty {
+        resolve(success: true, ["uri": uri])
+      } else {
+        reject(
+          "No camera adapter is available. Install a CameraAdapter via DeviceHardware.shared.cameraAdapter."
+        )
+      }
+    }
+    switch req.action {
+    case .capturePhoto, .pickImage, .scanQr:
+      // A session's app asks the user first (`withCapabilityConsent`).
+      let action = req.action
+      withCapabilityConsent(
+        Capability.camera, trust: trust,
+        denied: { reject("NotAllowedError: the user did not allow this app to use the camera") }
+      ) {
+        switch action {
+        case .capturePhoto:
+          DeviceHardware.shared.capturePhoto(completion: deliver)
+        case .pickImage:
+          DeviceHardware.shared.pickImage(completion: deliver)
+        default:
+          DeviceHardware.shared.scanQrCode(completion: deliver)
+        }
+      }
+    case .requestPermission:
+      // Not a capture: answering it by opening the camera would do something the script did not
+      // ask for. (The JSON shim used to turn it into `takePhoto`.)
+      reject("Unsupported camera action requestPermission")
+    }
+
+  case .location:
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error("[Security] Location access is blocked on untrusted route or MCP App guest")
+      reject("SecurityError: Location access is blocked on untrusted routes")
+      return
+    }
+    // No location adapter exists on this platform yet; report that honestly instead of a
+    // fixed coordinate. A session's app still asks first, so an adapter added later inherits
+    // the gate.
+    withCapabilityConsent(
+      Capability.location, trust: trust,
+      denied: { reject("NotAllowedError: the user did not allow this app to use your location") }
+    ) {
+      reject("Location is not available on this platform")
+    }
+
+  case .biometricAuth(let req):
+    if !trust.isTrusted || McpAppGuestRegistry.shared.isGuest(store) {
+      logger.error(
+        "[Security] Biometric authentication is blocked on untrusted route or MCP App guest")
+      reject("SecurityError: Biometric authentication is blocked on untrusted routes")
+      return
+    }
+    let reason = req.reason.isEmpty ? "Authenticate to continue" : req.reason
+    performBiometricAuthentication(reason: reason) { success, error in
+      if success {
+        resolve(success: true, ["status": "success"])
+      } else {
+        resolve(success: false, ["status": "error", "error": error ?? "Authentication failed"])
+      }
+    }
+
+  case .timerSet(let req):
+    let owner = scheduler ?? ActionScheduler.shared
+    let floorMs = trust.isTrusted ? 0.0 : Double(SecurityConstants.minDelayMsUntrusted)
+    let safeDelayMs = clampedMilliseconds(Double(req.delayMs), min: floorMs)
+    // The callback id doubles as the timer id (`clearTimeout` is called with it); a call without
+    // one gets a fresh id so it cannot cancel another id-less timer.
+    let timerId = callbackId.isEmpty ? owner.nextTimerId() : callbackId
+    // A timer always resolves on a fresh turn, even if a zero-delay Task runs on the main actor
+    // before `dispatchNativePluginCall` returns on a preempted background thread.
+    dispatchWindow.close()
+    owner.setTimeout(id: timerId, delayMs: safeDelayMs) {
+      resolve(success: true, [:])
+    }
+
+  case .timerClear(let req):
+    let owner = scheduler ?? ActionScheduler.shared
+    let cancelled = owner.clearTimeout(id: req.timerID)
+    resolve(success: true, ["cancelled": cancelled])
+
+  case .httpFetch(let req):
+    guard let url = URL(string: req.url),
+      let scheme = url.scheme?.lowercased(),
+      NormalizedRoute.webSchemes.contains(scheme)
+    else {
+      reject("Invalid url parameters")
+      return
+    }
+    // One policy for the first hop and every redirect after it, checked against the parsed URL
+    // the request is built from rather than the script's string.
+    let policy = ScriptFetchPolicy(
+      trust: trust, initialScheme: scheme,
+      isMcpGuest: McpAppGuestRegistry.shared.isGuest(store), stateStore: store)
+    if let reason = policy.denialReason(for: url) {
+      logger.error("[Security] Fetch blocked: \(reason, privacy: .public)")
+      reject(reason)
+      return
+    }
+    var urlRequest = URLRequest(url: url)
+    urlRequest.httpMethod = req.method.isEmpty ? "GET" : req.method
+    for (key, val) in req.headers where !isForbiddenScriptRequestHeader(key) {
+      urlRequest.setValue(val, forHTTPHeaderField: key)
+    }
+    if !req.body.isEmpty {
+      urlRequest.httpBody = Data(req.body.utf8)
+    }
+
+    let task = scriptFetchSession.dataTask(with: urlRequest) { data, response, error in
+      if let error = error {
+        reject(error.localizedDescription)
+        return
+      }
+
+      let httpResponse = response as? HTTPURLResponse
+      let statusCode = httpResponse?.statusCode ?? 200
+      let responseText = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+
+      resolve(
+        success: true,
+        [
+          "status": statusCode,
+          "body": responseText,
+        ])
+    }
+    // A task-specific delegate is consulted before the session's, so this guard sees every
+    // redirect of this request and no other; the task keeps it alive until it completes.
+    task.delegate = ScriptFetchRedirectGuard(policy: policy)
+    task.resume()
+
+  case .nodeMethod(let req):
+    // `Aether.ref(id).blur()` / `.scrollIntoView()` / `.click()`, as on Android and web.
+    let targetID = req.targetNodeID
+    guard !targetID.isEmpty else {
+      reject("targetId empty")
+      return
+    }
+    switch req.method {
+    case .nodeMethodBlur:
+      var params = ClientBlurNodeParams()
+      params.targetNodeID = targetID
+      var cmd = ClientCommand()
+      cmd.type = .blurNode
+      cmd.blurNodeParams = params
+      route(cmd)
+    case .nodeMethodScrollIntoView:
+      var params = req.scrollIntoView
+      params.targetNodeID = targetID
+      var cmd = ClientCommand()
+      cmd.type = .scrollIntoView
+      cmd.scrollIntoViewParams = params
+      route(cmd)
+    case .nodeMethodClick:
+      // Runs the node's tap action, as `element.click()` runs its click handler. It is not a user
+      // gesture (`userInitiated: false`), so it grants no `UserActivation`: a script cannot click
+      // its way to the clipboard or the share sheet.
+      let navigationListener = context.navigationListener
+      let layoutCache = context.layoutCache
+      let namespace = context.namespace
+      onMainActor {
+        guard let viewport = ViewportRegistry.shared.viewportState(for: store),
+          let node = viewport.findNodeById(targetID)
+        else { return }
+        let vp = viewport.getRawPointerOrZero()
+        let action = ["onTap", "onPress", "onClick"].lazy
+          .compactMap { node.protoAction(forTrigger: $0, vp: vp) }
+          .first
+        guard let action else { return }
+        handleProtoAction(
+          action,
+          stateStore: store,
+          navigationListener: navigationListener,
+          layoutCache: layoutCache,
+          namespace: namespace,
+          trust: trust,
+          actionKey: "\(targetID):onTap",
+          scheduler: scheduler,
+          userInitiated: false)
+      }
+    case .UNRECOGNIZED:
+      reject("Unsupported node method")
+      return
+    }
+    resolve(success: true, ["status": "ok"])
+  }
+}
+
+public func dispatchNativePluginCall(
+  plugin: String,
+  method: String,
+  callbackId: String,
+  params: String,
+  engine: AotEngine,
+  trust: RouteTrust,
+  stateStore: StateStore,
+  navigationListener: NavigationListener? = nil,
+  layoutCache: LayoutCache? = nil,
+  namespace: String = "global",
+  scheduler: ActionScheduler? = nil
+) {
+  dispatchNativePluginCall(
+    plugin: plugin, method: method, callbackId: callbackId, params: params,
+    context: PluginCallContext(
+      engine: engine, trust: trust, stateStore: stateStore,
+      navigationListener: navigationListener, layoutCache: layoutCache,
+      namespace: namespace, scheduler: scheduler))
+}
+
+/// A legacy `(plugin, method, params JSON)` call, translated into the typed request -- or the
+/// error the caller gets back when it does not name one.
+private enum LegacyPluginRequest {
+  case request(ClientPluginCall.OneOf_Request)
+  case invalid(String)
+}
+
+/// Maps the script API's `plugin.method(params)` spelling onto `ClientPluginCall.OneOf_Request`.
+/// Pure translation: every policy decision is the typed dispatcher's.
+private func legacyPluginRequest(
+  plugin: String, method: String, params: [String: Any]
+) -> LegacyPluginRequest {
+  let unsupportedMethod = LegacyPluginRequest.invalid("Unsupported method \(method)")
+  switch plugin {
+  case "open_url":
+    guard method == "open" else { return unsupportedMethod }
+    guard let url = params["url"] as? String else { return .invalid("Invalid url parameters") }
+    var req = ClientPluginCall.OpenUrlRequest()
+    req.url = url
+    return .request(.openURL(req))
+
+  case "clipboard":
+    var req = ClientClipboardParams()
+    switch method {
+    case "readText":
+      req.action = .read
+      req.targetStateKey = params["targetStateKey"] as? String ?? ""
+      req.targetBinding = params["targetBinding"] as? String ?? ""
+    case "writeText":
+      guard let text = params["text"] as? String else { return .invalid("Invalid text parameter") }
+      req.action = .write
+      req.text = text
+    default:
+      return unsupportedMethod
+    }
+    return .request(.clipboard(req))
+
+  case "dialog":
+    guard method == "show" else { return unsupportedMethod }
+    var req = ClientDialogParams()
+    if let title = params["title"] as? String { req.title = title }
+    if let message = params["message"] as? String { req.message = message }
+    if let targetNodeId = params["targetNodeId"] as? String { req.targetNodeID = targetNodeId }
+    if let open = params["open"] as? Bool { req.open = open }
+    if let modal = params["modal"] as? Bool { req.modal = modal }
+    return .request(.dialog(req))
+
+  case "haptic":
+    guard method == "trigger" else { return unsupportedMethod }
+    var req = ClientHapticParams()
+    // The Boa prelude sends `type: type || 'impact'` (`boa_runtime.rs:604`), so "impact" -- not
+    // "light" -- is the token that arrives when a script calls `haptics()` with no argument.
+    switch (params["type"] as? String ?? "impact").lowercased() {
+    case "selection": req.pattern = .selection
+    case "light": req.pattern = .impactLight
+    case "medium", "impact": req.pattern = .impactMedium
+    case "heavy": req.pattern = .impactHeavy
+    case "success": req.pattern = .notificationSuccess
+    case "warning": req.pattern = .notificationWarning
+    case "error": req.pattern = .notificationError
+    case "custom": req.pattern = .custom
+    default: req.pattern = .impactMedium
+    }
+    if let intensity = params["intensity"] as? Double, intensity.isFinite {
+      req.intensity = Float(min(max(intensity, 0), 1))
+    }
+    if let durationMs = params["durationMs"] as? Double {
+      req.durationMs = Int32(clamping: clampedMilliseconds(durationMs))
+    }
+    return .request(.haptic(req))
+
+  case "share":
+    guard method == "send" else { return unsupportedMethod }
+    var req = ClientShareParams()
+    if let title = params["title"] as? String { req.title = title }
+    if let text = params["text"] as? String { req.text = text }
+    if let url = params["url"] as? String { req.url = url }
+    if let dialogTitle = params["dialogTitle"] as? String { req.dialogTitle = dialogTitle }
+    return .request(.share(req))
+
+  case "focus":
+    guard method == "request" else { return unsupportedMethod }
+    var req = ClientFocusNodeParams()
+    if let targetId = params["targetId"] as? String { req.targetNodeID = targetId }
+    if let selectAll = params["selectAll"] as? Bool { req.selectAll = selectAll }
+    return .request(.focus(req))
+
+  case "router":
+    switch method {
+    case "push":
+      var req = ClientPluginCall.RouterPushRequest()
+      req.path = params["path"] as? String ?? ""
+      // Same token vocabulary as Android; an unknown token is `.unspecified`.
+      if let token = params["transition"] as? String, !token.isEmpty {
+        req.transition = screenTransitionFromToken(token)
+      }
+      return .request(.routerPush(req))
+    case "pop":
+      return .request(.routerPop)
+    case "reload":
+      return .request(.routerReload)
+    default:
+      return unsupportedMethod
+    }
+
+  case "system":
+    guard method == "refresh" else { return unsupportedMethod }
+    return .request(.systemRefresh)
+
+  case "i18n":
+    guard method == "setLocale" || method == "changeLanguage" else { return unsupportedMethod }
+    var req = ClientSetLocaleParams()
+    req.locale = params["locale"] as? String ?? ""
+    return .request(.setLocale(req))
+
+  case "device":
+    guard method == "showFilePicker" else { return unsupportedMethod }
+    var req = ClientPluginCall.FilePickerRequest()
+    req.mimeTypes = (params["mimeTypes"] as? [Any])?.compactMap { $0 as? String } ?? []
+    req.multiple = params["multiple"] as? Bool ?? false
+    return .request(.filePicker(req))
+
+  case "camera":
+    var req = ClientCameraParams()
+    switch method {
+    case "takePhoto": req.action = .capturePhoto
+    case "pickImage": req.action = .pickImage
+    case "scanQrCode": req.action = .scanQr
+    default: return unsupportedMethod
+    }
+    return .request(.camera(req))
+
+  case "location":
+    guard method == "getCurrentLocation" else { return unsupportedMethod }
+    return .request(.location)
+
+  case "biometrics":
+    guard method == "authenticate" else { return unsupportedMethod }
+    var req = ClientPluginCall.BiometricAuthRequest()
+    req.reason = params["reason"] as? String ?? ""
+    return .request(.biometricAuth(req))
+
+  case "timer":
+    switch method {
+    case "setTimeout":
+      guard let delayMs = params["delayMs"] as? Double else {
+        return .invalid("Invalid delay parameter")
+      }
+      // Clamped here only to fit `Int64` without trapping; the trust floor is the dispatcher's.
+      var req = ClientPluginCall.TimerSetRequest()
+      req.delayMs = Int64(clampedMilliseconds(delayMs))
+      return .request(.timerSet(req))
+    case "clearTimeout":
+      guard let timerId = params["timerId"] as? String else {
+        return .invalid("Invalid timerId parameter")
+      }
+      var req = ClientPluginCall.TimerClearRequest()
+      req.timerID = timerId
+      return .request(.timerClear(req))
+    default:
+      return unsupportedMethod
+    }
+
+  case "http":
+    guard method == "fetch" else { return unsupportedMethod }
+    guard let url = params["url"] as? String else { return .invalid("Invalid url parameters") }
+    let options = params["options"] as? [String: Any] ?? [:]
+    var req = ClientPluginCall.HttpFetchRequest()
+    req.url = url
+    req.method = options["method"] as? String ?? ""
+    req.headers = options["headers"] as? [String: String] ?? [:]
+    req.body = options["body"] as? String ?? ""
+    return .request(.httpFetch(req))
+
+  default:
+    return .invalid("Unsupported plugin \(plugin)")
+  }
+}
+
+/// The script API's string spelling of a plugin call (`plugin: "clipboard", method: "readText"`,
+/// params as JSON). A thin adapter: the call is translated into a `ClientPluginCall` and
+/// dispatched by the typed function above, so both spellings share one implementation.
+public func dispatchNativePluginCall(
+  plugin: String,
+  method: String,
+  callbackId: String,
+  params: String,
+  context: PluginCallContext
+) {
+  // Denied before a parameter is read, so a malformed denied call still reads as denied.
+  if !context.trust.isTrusted,
+    let denial = untrustedRouteDenial(
+      plugin: plugin, method: method,
+      hasUserActivation: UserActivation.shared.isActive(for: context.stateStore))
+  {
+    RuntimeEnv.shared.logger.error(
+      "[Security] \(plugin, privacy: .public).\(method, privacy: .public) is blocked on untrusted route"
+    )
+    resolvePluginCallback(
+      context, callbackId: callbackId, success: false, resultJson: jsonErrorPayload(denial))
+    return
+  }
+  let parsedJson: [String: Any] = {
+    guard let data = params.data(using: .utf8),
+      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return [:] }
+    return obj
+  }()
+  switch legacyPluginRequest(plugin: plugin, method: method, params: parsedJson) {
+  case .request(let request):
+    var call = ClientPluginCall()
+    call.callbackID = callbackId
+    call.request = request
+    dispatchNativePluginCall(call: call, context: context)
+  case .invalid(let message):
+    resolvePluginCallback(
+      context, callbackId: callbackId, success: false, resultJson: jsonErrorPayload(message))
+  }
+}

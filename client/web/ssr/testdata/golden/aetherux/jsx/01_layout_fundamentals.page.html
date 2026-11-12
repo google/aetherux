@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 1: Layout primitives</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 1: Layout primitives">
+  <meta name="description" content="Master flexbox, responsive stacks, and alignment in Aether.">
+  <meta property="og:description" content="Master flexbox, responsive stacks, and alignment in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/01_layout_fundamentals">
+  <meta property="og:url" content="https://aether.example/jsx/01_layout_fundamentals">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+  .ae_4D6qqd { object-fit: cover; }
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_8Xw1P8 { overflow: hidden; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_WNqcgE { width: 60px; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_azP4ko { height: 120px; }
+  .ae_bbgIlt { height: 100%; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_lQNOXv { height: 40px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_02i8Y2 { background-color: #ef4444; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_A9n67h { line-height: var(--leading-tight); }
+  .ae_Drz9yh { border-radius: 6px; }
+  .ae_LUxh9o { font-size: var(--text-lg); }
+  .ae_MoCL5o { line-height: var(--leading-snug); }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_V7sE92 { line-height: var(--leading-normal); }
+  .ae_aiD2kC { font-size: var(--text-base); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_g9taId { font-size: var(--text-2xl); }
+  .ae_iKBjpq { font-weight: 400; }
+  .ae_q05EiK { background-color: #10b981; }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_y0MFdf { background-color: #cbd5e1; }
+  .ae_yxs987 { font-weight: 500; }
+  .ae_zXsdvc { background-color: #3b82f6; }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/01_layout_fundamentals" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_1Gkxn0RFrVY"><button id="n_e0UN3i" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_ivP0PT" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/00_overview_hub">◀ Previous</button><button id="n_SaQq7d" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/02_interactive_states">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 1: Layout primitives</h1><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights.</p></div></div><h2 class="tutorial-title-medium">Layout structures</h2><div class="ae_g6Tq7s ae_sdJvwj ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h4>Horizontal stack (row layout)</h4><div class="ae_oydZKx ae_vD7m4t ae-stack ae-row"><div class="ae_WNqcgE ae_lQNOXv ae_02i8Y2 ae_Drz9yh ae-block"></div><div class="ae_WNqcgE ae_lQNOXv ae_zXsdvc ae_Drz9yh ae-block"></div><div class="ae_WNqcgE ae_lQNOXv ae_q05EiK ae_Drz9yh ae-block"></div></div></div></div><div class="ae_g6Tq7s ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3>Style box containers</h3><div class="ae_azP4ko ae_y0MFdf ae_sdJvwj ae_8Xw1P8 ae-block"><img class="ae_O7yGva ae_bbgIlt ae_4D6qqd" src="/images/bath.png" alt="Scenic view of the historic Roman Baths" loading="lazy" decoding="async" /></div><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling.</p></div></div><div class="ae_g6Tq7s ae_sdJvwj ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h4>Format text and font sizes</h4><p class="ae_wOkZSo ae_g9taId ae_8T5f17 ae_A9n67h ae_Z0VW5L">Headline (2xl / bold)</p><p class="ae_wOkZSo ae_LUxh9o ae_e7ScFQ ae_MoCL5o ae_NhauMQ">Subheadline (lg / semibold)</p><p class="ae_wOkZSo ae_aiD2kC ae_iKBjpq ae_V7sE92 ae_NhauMQ">Body text (base / regular)</p><p class="ae_wOkZSo ae_ecBTzI ae_yxs987 ae_V7sE92 ae_rLZak2">Caption or secondary metadata (xs / muted)</p></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_3OfLCMfzElz","route":"/jsx/01_layout_fundamentals"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

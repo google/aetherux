@@ -1,0 +1,239 @@
+{
+  "name": "AetherUX",
+  "version": "1.2.0",
+  "client_version": "v1",
+  "app_kind": "dev_host",
+  "site_url": "https://aetherux.dev",
+  "android": {
+    "application_id": "dev.aetherux.app",
+    "version_code": 1
+  },
+  "ios": {
+    "bundle_id": "dev.aetherux.app",
+    "team_id": "YB8Z4T3273",
+    "build_number": "2"
+  },
+  "icon": {
+    "light": "/images/aetherux_icon_black.svg",
+    "dark": "/images/aetherux_icon_white.svg"
+  },
+  "logo": {
+    "light": "/images/aetherux_logo_black.svg",
+    "dark": "/images/aetherux_logo_white.svg"
+  },
+  "i18n": {
+    "default_locale": "en",
+    "supported_locales": ["en", "es", "ar", "ja", "en-XA", "ar-XB"],
+    "locales_dir": "locales",
+    "direction": "auto",
+    "url_strategy": "prefix",
+    "prefix_default_locale": false
+  },
+  "compiler": {
+    "profile": "parity"
+  },
+  "scripting": "enabled",
+  "kotlin_compiler": {
+    "enabled": true
+  },
+  "base_path": "/_aether",
+  "default_route": "/",
+  "prefetch": "hover",
+  "offline": "eager",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8080,
+    "pid_file": ".aether.pid",
+    "tls": {
+      "enabled": false,
+      "cert": "",
+      "key": ""
+    },
+    "compression_dictionary": true
+  },
+  "framework_styles": {
+    "color_scheme": true,
+    "reset": true,
+    "tokens": true,
+    "base": true,
+    "components": true,
+    "inline": "cold"
+  },
+  "framework_scripts": {
+    "inline": "cold"
+  },
+  "errors": {
+    "debug": "/debug",
+    "404": "/404",
+    "500": "/500",
+    "default": "/error"
+  },
+  "styles_dir": "_aether/styles",
+  "bundles_dir": "_aether/bundles",
+  "markdown_mounts": [
+    {
+      "dir": "docs",
+      "route": "/docs",
+      "home_route": "/index",
+      "product_name": "Aether",
+      "title": "Developer Docs",
+      "title_key": "docs.title",
+      "docs_label": "Docs",
+      "docs_label_key": "docs.label",
+      "navigation": [
+        {
+          "category": "Getting Started",
+          "key": "docs.nav.getting_started",
+          "items": [
+            "index.md",
+            "quickstart.md",
+            "ai_codegen.md",
+            "a2ui.md",
+            "cli.md",
+            "recipes.md",
+            "compatibility.md"
+          ]
+        },
+        {
+          "category": "Components",
+          "key": "docs.nav.components",
+          "items": [
+            "primitives.md",
+            "components.md",
+            "media.md",
+            "graphics.md",
+            "webviews.md",
+            "gestures.md",
+            "theming.md",
+            "overlays.md"
+          ]
+        },
+        {
+          "category": "State and Navigation",
+          "key": "docs.nav.state_and_navigation",
+          "items": [
+            "state.md",
+            "i18n.md",
+            "navigation.md",
+            "prefetching.md",
+            "caching.md"
+          ]
+        },
+        {
+          "category": "Client SDKs",
+          "key": "docs.nav.client_sdks",
+          "items": [
+            "device.md",
+            "native_views.md",
+            "host_functions.md",
+            "auth.md",
+            "notifications.md",
+            "android.md",
+            "ios.md",
+            "web.md",
+            "flutter.md"
+          ]
+        },
+        {
+          "category": "Backend and Operations",
+          "key": "docs.nav.backend_and_operations",
+          "items": [
+            "server.md",
+            "production.md",
+            "experimentation.md",
+            "architecture.md",
+            "privacy.md"
+          ]
+        }
+      ]
+    }
+  ],
+  "sandbox": {
+    "trusted_routes": [
+      "index.tsx",
+      "dev_menu.tsx",
+      "compose/*",
+      "swiftui/*",
+      "jsx/*",
+      "flutter/*",
+      "studio",
+      "studio.tsx",
+      "studio/*"
+    ],
+    "allowed_rpc": [
+      "/resources/delta_append.json"
+    ],
+    "external_routes": {
+      "allow": ["*"],
+      "trust": "per_origin",
+      "store": {
+        "allow": ["local_network", "https://aetherux.dev", "https://google.github.io"]
+      }
+    }
+  },
+  "web": {
+    "head": {
+      "open_graph": true,
+      "twitter": true,
+      "canonical": true,
+      "favicons": true
+    },
+    "sdk_dir": "_aether/scripts",
+    "plugins": {
+      "common": true,
+      "i18n": true,
+      "hooks": true,
+      "spa": true,
+      "route_cache": true,
+      "forms": true,
+      "storage": true,
+      "state": true,
+      "range_patching": true,
+      "range_stream": true,
+      "lazy_views": true,
+      "gestures": "lazy",
+      "device": true,
+      "overlays": true,
+      "images": true,
+      "offline": "lazy",
+      "component_cache": true,
+      "actions": true,
+      "rpc": true,
+      "entities": true,
+      "reactive_graph": false,
+      "concurrent_scheduler": false,
+      "virtual_list": "lazy",
+      "subtree": false,
+      "experiments": false,
+      "resize": false,
+      "sse": true,
+      "media": "lazy",
+      "iframe": "lazy",
+      "error_boundary": true,
+      "canvas2d": "lazy",
+      "svg_motion": "lazy",
+      "text_fit": "lazy",
+      "transitions": "lazy",
+      "rich_text": "lazy",
+      "playback": "lazy",
+      "system": "lazy",
+      "notifications": "lazy",
+      "rate_limit": "lazy",
+      "style_switch": "lazy",
+      "webmcp": "lazy",
+      "react_bridge": {
+        "load": "lazy",
+        "imports": {
+          "react": "https://esm.sh/react@19",
+          "react-dom/client": "https://esm.sh/react-dom@19/client"
+        }
+      }
+    },
+    "custom_plugins": []
+  },
+  "native_views": {
+    "@aether/three-live": "^1.0",
+    "@aether/maps": "^1.0",
+    "./src/native_views/CustomCard": {}
+  }
+}

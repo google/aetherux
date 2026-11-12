@@ -1,0 +1,690 @@
+{
+  "description": "Cross-platform state semantics corpus (see conformance/STATE_SEMANTICS.md). Every case runs on the core (JSON and protobuf encodings), Android, iOS, and web. Values are JSON; `expected_state` compares with deep equality and `expected_absent` lists keys that must not exist. A `resource` step with status 304 carries no body: the client replays its cached body only when the cache holds that resource for the same URL.",
+  "cases": [
+    {
+      "id": "append_first_page_sets_cursor",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items",
+            "cursor_key": "cursor"
+          },
+          "url": "/api/feed?pageSize=2",
+          "status": 200,
+          "body": {
+            "items": [
+              {
+                "id": "a",
+                "n": 1
+              },
+              {
+                "id": "b",
+                "n": 2
+              }
+            ],
+            "nextCursor": "c1"
+          }
+        }
+      ],
+      "expected_state": {
+        "items": [
+          {
+            "id": "a",
+            "n": 1
+          },
+          {
+            "id": "b",
+            "n": 2
+          }
+        ],
+        "cursor": "c1"
+      }
+    },
+    {
+      "id": "append_second_page_preserves_order",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          {
+            "id": "a"
+          }
+        ],
+        "cursor": "c1"
+      },
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items",
+            "cursor_key": "cursor"
+          },
+          "url": "/api/feed?cursor=c1",
+          "status": 200,
+          "body": {
+            "items": [
+              {
+                "id": "b"
+              },
+              {
+                "id": "c"
+              }
+            ],
+            "nextCursor": "c2"
+          }
+        }
+      ],
+      "expected_state": {
+        "items": [
+          {
+            "id": "a"
+          },
+          {
+            "id": "b"
+          },
+          {
+            "id": "c"
+          }
+        ],
+        "cursor": "c2"
+      }
+    },
+    {
+      "id": "append_bare_array_body",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          1
+        ],
+        "cursor": "c1"
+      },
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items",
+            "cursor_key": "cursor"
+          },
+          "url": "/api/feed?cursor=c1",
+          "status": 200,
+          "body": [
+            2,
+            3
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          1,
+          2,
+          3
+        ],
+        "cursor": "c1"
+      }
+    },
+    {
+      "id": "append_reads_items_fallback_key",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "posts"
+          },
+          "url": "/api/feed",
+          "status": 200,
+          "body": {
+            "items": [
+              "x",
+              "y"
+            ]
+          }
+        }
+      ],
+      "expected_state": {
+        "posts": [
+          "x",
+          "y"
+        ]
+      }
+    },
+    {
+      "id": "last_page_without_cursor_keeps_cursor",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          1
+        ],
+        "cursor": "c1"
+      },
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items",
+            "cursor_key": "cursor"
+          },
+          "url": "/api/feed?cursor=c1",
+          "status": 200,
+          "body": {
+            "items": [
+              2
+            ]
+          }
+        }
+      ],
+      "expected_state": {
+        "items": [
+          1,
+          2
+        ],
+        "cursor": "c1"
+      }
+    },
+    {
+      "id": "non_append_object_body_lands_under_id",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "profile"
+          },
+          "url": "/api/profile",
+          "status": 200,
+          "body": {
+            "name": "Ada",
+            "tags": [
+              "x",
+              "y"
+            ],
+            "age": 36,
+            "score": 1.5
+          }
+        }
+      ],
+      "expected_state": {
+        "profile": {
+          "name": "Ada",
+          "tags": [
+            "x",
+            "y"
+          ],
+          "age": 36,
+          "score": 1.5
+        }
+      }
+    },
+    {
+      "id": "non_append_scalar_array_body_lands_under_id",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "numbers"
+          },
+          "url": "/api/numbers",
+          "status": 200,
+          "body": [
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "expected_state": {
+        "numbers": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "not_modified_same_url_replays_cache",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "profile"
+          },
+          "url": "/api/profile?u=1",
+          "status": 200,
+          "body": {
+            "v": 1
+          }
+        },
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "profile",
+              "value": {
+                "v": 2
+              }
+            }
+          ]
+        },
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "profile"
+          },
+          "url": "/api/profile?u=1",
+          "status": 304
+        }
+      ],
+      "expected_state": {
+        "profile": {
+          "v": 1
+        }
+      }
+    },
+    {
+      "id": "not_modified_different_url_does_not_replay",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "profile"
+          },
+          "url": "/api/profile?u=1",
+          "status": 200,
+          "body": {
+            "v": 1
+          }
+        },
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "profile",
+              "value": {
+                "v": 2
+              }
+            }
+          ]
+        },
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "profile"
+          },
+          "url": "/api/profile?u=2",
+          "status": 304
+        }
+      ],
+      "expected_state": {
+        "profile": {
+          "v": 2
+        }
+      }
+    },
+    {
+      "id": "append_responses_are_not_cached",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items"
+          },
+          "url": "/api/feed",
+          "status": 200,
+          "body": {
+            "items": [
+              1
+            ]
+          }
+        },
+        {
+          "kind": "resource",
+          "spec": {
+            "id": "feed",
+            "append_key": "items"
+          },
+          "url": "/api/feed",
+          "status": 304
+        }
+      ],
+      "expected_state": {
+        "items": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "add_list_value_spreads",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          1
+        ]
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "add",
+              "path": "items",
+              "value": [
+                2,
+                3
+              ]
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "add_scalar_value_pushes",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          1
+        ]
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "add",
+              "path": "items",
+              "value": 4
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          1,
+          4
+        ]
+      }
+    },
+    {
+      "id": "add_object_value_pushes_one_item",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          {
+            "id": "a"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "add",
+              "path": "items",
+              "value": {
+                "id": "b"
+              }
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          {
+            "id": "a"
+          },
+          {
+            "id": "b"
+          }
+        ]
+      }
+    },
+    {
+      "id": "add_to_missing_key_starts_a_list",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "add",
+              "path": "tags",
+              "value": "a"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "tags": [
+          "a"
+        ]
+      }
+    },
+    {
+      "id": "remove_object_by_deep_value",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          {
+            "id": "a",
+            "n": 1
+          },
+          {
+            "id": "b",
+            "n": 2
+          },
+          {
+            "id": "a",
+            "n": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "remove",
+              "path": "items",
+              "value": {
+                "id": "a",
+                "n": 1
+              }
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          {
+            "id": "b",
+            "n": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "remove_scalar_by_value",
+      "is_trusted": true,
+      "initial_state": {
+        "items": [
+          "x",
+          "y",
+          "x"
+        ]
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "remove",
+              "path": "items",
+              "value": "x"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "items": [
+          "y"
+        ]
+      }
+    },
+    {
+      "id": "remove_without_value_deletes_key",
+      "is_trusted": true,
+      "initial_state": {
+        "flag": true,
+        "keep": 1
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "remove",
+              "path": "flag"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "keep": 1
+      },
+      "expected_absent": [
+        "flag"
+      ]
+    },
+    {
+      "id": "replace_sets_structured_value",
+      "is_trusted": true,
+      "initial_state": {
+        "o": {
+          "a": 1
+        }
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "o",
+              "value": {
+                "b": [
+                  true,
+                  2.5
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "o": {
+          "b": [
+            true,
+            2.5
+          ]
+        }
+      }
+    },
+    {
+      "id": "json_looking_string_stays_a_string",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "s",
+              "value": "[1,2]"
+            },
+            {
+              "op": "replace",
+              "path": "t",
+              "value": "{\"a\":1}"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "s": "[1,2]",
+        "t": "{\"a\":1}"
+      }
+    },
+    {
+      "id": "leading_zero_string_stays_a_string",
+      "is_trusted": true,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "code",
+              "value": "007"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "code": "007"
+      }
+    },
+    {
+      "id": "untrusted_storage_write_is_sandboxed",
+      "is_trusted": false,
+      "initial_state": {},
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "storage.token",
+              "value": "x"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "sandbox.storage.token": "x"
+      },
+      "expected_absent": [
+        "storage.token"
+      ]
+    }
+  ]
+}

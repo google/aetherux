@@ -1,0 +1,5 @@
+capture initial.png
+tap 285 77 15-Year|15 yr|15|Term
+tap 325 133 30% Down|30%|10%
+tap 200 189 +$300|300|+$600|600|Extra
+capture step_1.png

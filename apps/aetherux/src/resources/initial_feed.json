@@ -1,0 +1,5 @@
+[
+  { "id": "item_1", "title": "Coffee Maker Pro", "status": "In Stock", "price": "$79.99" },
+  { "id": "item_2", "title": "Wireless Noise-Canceling Earbuds", "status": "Low Stock", "price": "$129.99" },
+  { "id": "item_3", "title": "Mechanical Ergonomic Keyboard", "status": "In Stock", "price": "$159.00" }
+]

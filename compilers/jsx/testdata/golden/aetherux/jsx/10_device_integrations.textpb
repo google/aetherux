@@ -1,0 +1,1805 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/10_device_integrations"
+title: "Lesson 10: Device and OS integrations"
+root {
+  id: "n_6uomuq"
+  children {
+    id: "root_scope"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_o9MSDm"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_TjU485"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_x9Bkcy"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_aZiAh1"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_OOZQlu"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_jZ71Qd"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/09_todomvc"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_XOOhUG"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_iLhQEG"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/11_inpage_navigation"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_adt6rUNP2IR"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_EVAAAd"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_AqGmNC"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_WAZ6J9"
+          children {
+            id: "n_S64SWy"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_egnCS5"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 10: Device and OS integrations"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_9Ltp5u"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Test hardware and system integrations across Android, iOS, macOS, Windows, and Web using Web Standards, Expo, React Native, or Canonical Aether."
+              class_selectors: "tutorial-body-medium"
+            }
+            children {
+              id: "n_vVM911"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_a5HM4W"
+                type: NODE_TYPE_TEXT
+                text_value: "Running on platform: "
+              }
+              children {
+                id: "n_wg0w0t"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_STRONG
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "sys.platform"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_SPAN
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_OSEsSB"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_sIlIX4"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Haptic feedback"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_6y2Z1x"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Trigger vibrations using Web Standards (navigator.vibrate), Expo (Haptics.*), or Aether (Aether.haptics(...))."
+            styled_runs {
+              start_index: 40
+              length: 17
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            styled_runs {
+              start_index: 66
+              length: 9
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            styled_runs {
+              start_index: 89
+              length: 19
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_KnKf60"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_fxRqAJ"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_TnyGFc"
+                type: NODE_TYPE_TEXT
+                text_value: "Vibrate (Web)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_CUSTOM
+                    duration_ms: 60
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_xdfWJF"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_b2XcO8"
+                type: NODE_TYPE_TEXT
+                text_value: "Heavy Impact (Expo)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_IMPACT_HEAVY
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_Gd4oiR"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_k2LEnk"
+                type: NODE_TYPE_TEXT
+                text_value: "Success (Expo)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_l0156w"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_HajP23"
+                type: NODE_TYPE_TEXT
+                text_value: "Error Haptic (Aether)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_NOTIFICATION_ERROR
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_3kCyXA"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_puViT7"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Share and clipboard"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_LFe2OE"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Access system clipboard and native sharing via standard navigator, Expo Clipboard, or Aether."
+            styled_runs {
+              start_index: 56
+              length: 9
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            styled_runs {
+              start_index: 72
+              length: 9
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_7PwMKb"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_tZPwFI"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_Qa8gBf"
+                type: NODE_TYPE_TEXT
+                text_value: "Share Link"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SHARE
+                  share_params {
+                    title: "Aether UX Web"
+                    url: "https://aetherux.dev"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_ckr0wM"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_yuJKsj"
+                type: NODE_TYPE_TEXT
+                text_value: "Copy Text (Web)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_CLIPBOARD
+                  clipboard_params {
+                    action: WRITE
+                    text: "Aether Web Standard Code"
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                  }
+                }
+                commands {
+                  set_state_params {
+                    key: "clipboardStatus"
+                    value {
+                      string_value: "✅ Copied \"Aether Web Standard Code\" to clipboard!"
+                    }
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_DELAYED
+                  delayed_command_params {
+                    delay_ms: 2000
+                    command {
+                      set_state_params {
+                        key: "clipboardStatus"
+                        value {
+                          string_value: ""
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_vA6f3V"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_9pNv8o"
+                type: NODE_TYPE_TEXT
+                text_value: "Copy Text (Expo)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_CLIPBOARD
+                  clipboard_params {
+                    action: WRITE
+                    text: "Expo Clipboard Text"
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                  }
+                }
+                commands {
+                  set_state_params {
+                    key: "clipboardStatus"
+                    value {
+                      string_value: "✅ Copied \"Expo Clipboard Text\" to clipboard!"
+                    }
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_DELAYED
+                  delayed_command_params {
+                    delay_ms: 2000
+                    command {
+                      set_state_params {
+                        key: "clipboardStatus"
+                        value {
+                          string_value: ""
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          children {
+            id: "n_dUHIUZ"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "clipboardStatus"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "_>_"
+                  args {
+                    call_expr {
+                      function: "size"
+                      args {
+                        ident_expr {
+                          name: "clipboardStatus"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      int64_value: 0
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_CONDITIONAL_RENDER
+            }
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                color {
+                  token_key: "color-primary"
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_RKoYZs"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_4UThlN"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Programmatic field focus"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_IKAxqg"
+            type: NODE_TYPE_STACK
+            children {
+              id: "target_input_field"
+              type: NODE_TYPE_INPUT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "targetInputField"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              input_type: INPUT_TYPE_TEXT
+              input_placeholder: "Type anything here"
+              input_state_key: "targetInputField"
+              layout_style {
+                flex_grow: 1.0
+                flex_shrink: 1.0
+              }
+            }
+            children {
+              id: "n_r5c1hk"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_mUwaub"
+                type: NODE_TYPE_TEXT
+                text_value: "Focus input"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_FOCUS_NODE
+                  focus_node_params {
+                    target_node_id: "target_input_field"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_0KdqyE"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_1HsRhQ"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "System modal dialog"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_nRLBdn"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "dialogResult"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                color {
+                  token_key: "color-primary"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_jmRnqM"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_Fxa7mj"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_smFOZY"
+                type: NODE_TYPE_TEXT
+                text_value: "Confirm Dialog (Aether)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_DIALOG
+                  dialog_params {
+                    dialog_type: CONFIRM
+                    open: true
+                    message: "Do you want to save your progress?"
+                    title: "Unsaved Changes"
+                    confirm_label: "Confirm"
+                    cancel_label: "Cancel"
+                    on_confirm {
+                      set_state_params {
+                        key: "dialogResult"
+                        value {
+                          string_value: "✅ Dialog changes confirmed!"
+                        }
+                      }
+                    }
+                    on_confirm {
+                      type: COMMAND_TYPE_HAPTIC
+                      haptic_params {
+                        pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_OwYyVv"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_K24l8U"
+                type: NODE_TYPE_TEXT
+                text_value: "System Alert (RN)"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_DIALOG
+                  dialog_params {
+                    dialog_type: ALERT
+                    open: true
+                    message: "Triggered natively across platforms!"
+                    title: "React Native Alert"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_6cn54r"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_T1SMI6"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "In-page modal dialog"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_fcbwDD"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "This declarative in-page overlay renders directly in the component tree."
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_Z8vbcN"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_CYcrhg"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_gNTHlJ"
+                type: NODE_TYPE_TEXT
+                text_value: "Open in-page modal"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "showInpageModal"
+                    value {
+                      bool_value: true
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          children {
+            id: "n_UDAXqc"
+            type: NODE_TYPE_DIALOG
+            children {
+              id: "n_ytiduF"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_ciZtz8"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H2
+                text_value: "In-page modal component"
+                a11y_heading_level: 2
+                class_selectors: "tutorial-title-medium"
+              }
+              children {
+                id: "n_Q8GJDB"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "This is a custom declarative modal dialog rendered directly inside the Aether component tree."
+                class_selectors: "tutorial-body-medium"
+              }
+              children {
+                id: "n_tYnZI4"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_7O5fMx"
+                  type: NODE_TYPE_BUTTON
+                  children {
+                    id: "n_LDMvR0"
+                    type: NODE_TYPE_TEXT
+                    text_value: "Close modal"
+                  }
+                  actions {
+                    trigger: "onClick"
+                    commands {
+                      set_state_params {
+                        key: "showInpageModal"
+                        value {
+                          bool_value: false
+                        }
+                      }
+                    }
+                  }
+                  variant: COMPONENT_VARIANT_SECONDARY
+                  size: COMPONENT_SIZE_SM
+                  a11y_role: "button"
+                }
+                layout_style {
+                  margin {
+                    top {
+                      dp: 8.0
+                    }
+                  }
+                  direction: STACK_DIRECTION_HORIZONTAL
+                  justify_content: CSS_JUSTIFY_CONTENT_FLEX_END
+                }
+              }
+              layout_style {
+                width {
+                  percentage: 0.9
+                }
+                max_width {
+                  dp: 320.0
+                }
+                gap {
+                  dp: 12.0
+                }
+                padding {
+                  top {
+                    dp: 20.0
+                  }
+                  bottom {
+                    dp: 20.0
+                  }
+                  left {
+                    dp: 20.0
+                  }
+                  right {
+                    dp: 20.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface"
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 12.0
+                  }
+                  top_right {
+                    dp: 12.0
+                  }
+                  bottom_left {
+                    dp: 12.0
+                  }
+                  bottom_right {
+                    dp: 12.0
+                  }
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "showInpageModal"
+                }
+              }
+              field: BINDING_FIELD_DETAILS_OPEN
+            }
+            dialog_visible_key: "showInpageModal"
+            dialog_modal: true
+            a11y_modal: true
+            class_selectors: "tutorial-dialog"
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_vfRNqI"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_Rqaxmf"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Live camera and viewfinder (<CameraView>)"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_dAthhM"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Cross-platform Expo <CameraView> compiling to native camera surface on mobile and zero-VDOM video stream on Web."
+            styled_runs {
+              start_index: 20
+              length: 12
+              monospace: true
+              semantic_tag: SEMANTIC_TAG_CODE
+            }
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+              }
+            }
+          }
+          children {
+            id: "n_zKM1dj"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_4AEPIA"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_qKXzE7"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "showLiveCamera"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Hide camera"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Show live camera"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_TOGGLE_STATE
+                  toggle_state_params {
+                    key: "showLiveCamera"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_MVgjzE"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_95z3vb"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_+_"
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            const_expr {
+                              string_value: "Switch to "
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_?_:_"
+                              args {
+                                call_expr {
+                                  function: "_==_"
+                                  args {
+                                    ident_expr {
+                                      name: "cameraFacing"
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      string_value: "back"
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "Front"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "Back"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: " Camera"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "showLiveCamera"
+                  }
+                }
+                field: BINDING_FIELD_CONDITIONAL_RENDER
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "cameraFacing"
+                    value_expr {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "cameraFacing"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "back"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "front"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "back"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          children {
+            id: "n_DVrS0s"
+            children {
+              id: "n_05KBVZ"
+              type: NODE_TYPE_CAMERA_VIEW
+              children {
+                id: "n_ewhfH5"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_SlYvLy"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  state_bindings {
+                    ast {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          ident_expr {
+                            name: "cameraBarcode"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              const_expr {
+                                string_value: "Scanned: "
+                              }
+                            }
+                            args {
+                              ident_expr {
+                                name: "cameraBarcode"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  const_expr {
+                                    string_value: "Live Viewfinder ("
+                                  }
+                                }
+                                args {
+                                  ident_expr {
+                                    name: "cameraFacing"
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: " camera)"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    field: BINDING_FIELD_VALUE
+                  }
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-xs"
+                      }
+                      color {
+                        argb: 4294967295
+                      }
+                      text_align: CSS_TEXT_ALIGN_CENTER
+                    }
+                  }
+                }
+                layout_style {
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 8.0
+                    }
+                    right {
+                      dp: 8.0
+                    }
+                  }
+                  background_color {
+                    argb: 2566914048
+                  }
+                  radius {
+                    top_left {
+                      dp: 8.0
+                    }
+                    top_right {
+                      dp: 8.0
+                    }
+                    bottom_left {
+                      dp: 8.0
+                    }
+                    bottom_right {
+                      dp: 8.0
+                    }
+                  }
+                  position: POSITION_TYPE_ABSOLUTE
+                  inset {
+                    bottom {
+                      dp: 12.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  direction: STACK_DIRECTION_VERTICAL
+                }
+              }
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "cameraFacing"
+                  }
+                }
+                field: BINDING_FIELD_CAMERA_FACING
+              }
+              actions {
+                trigger: "onBarcodeScanned"
+                commands {
+                  set_state_params {
+                    key: "cameraBarcode"
+                    value_expr {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "$event.data"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "Detected barcode"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_HAPTIC
+                  haptic_params {
+                    pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                  }
+                }
+              }
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+                height {
+                  percentage: 1.0
+                }
+              }
+              class_selectors: "camera-view"
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "showLiveCamera"
+                }
+              }
+              field: BINDING_FIELD_CONDITIONAL_RENDER
+            }
+            layout_style {
+              width {
+                percentage: 1.0
+              }
+              height {
+                dp: 240.0
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 12.0
+                }
+                top_right {
+                  dp: 12.0
+                }
+                bottom_left {
+                  dp: 12.0
+                }
+                bottom_right {
+                  dp: 12.0
+                }
+              }
+              overflow: OVERFLOW_MODE_HIDDEN
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "cameraBarcode"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "cameraFacing"
+  value {
+    string_value: "back"
+  }
+}
+initial_state {
+  key: "clipboardStatus"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "dialogResult"
+  value {
+    string_value: "No action triggered yet."
+  }
+}
+initial_state {
+  key: "showInpageModal"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "showLiveCamera"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "targetInputField"
+  value {
+    string_value: ""
+  }
+}
+app_version: "1.0.0"
+description: "Native haptics, biometrics, camera/QR scanning, native sharing, and platform APIs in Aether."

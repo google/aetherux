@@ -1,0 +1,2390 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/debug"
+title: "Compilation Error"
+root {
+  id: "ae_debug_root"
+  type: NODE_TYPE_STACK
+  children {
+    id: "n_vInQ7S"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_RSGA3p"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_EIchH4"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_0Sv1CB"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "HTTP 500"
+          layout_style {
+            padding {
+              top {
+                dp: 2.0
+              }
+              bottom {
+                dp: 2.0
+              }
+              left {
+                dp: 8.0
+              }
+              right {
+                dp: 8.0
+              }
+            }
+            background_color {
+              argb: 4282128410
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4294463817
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 4.0
+              }
+              top_right {
+                dp: 4.0
+              }
+              bottom_left {
+                dp: 4.0
+              }
+              bottom_right {
+                dp: 4.0
+              }
+            }
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              font_weight: 700
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4294933362
+              }
+            }
+          }
+        }
+        children {
+          id: "n_WnANQ0"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "compilerTitle"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_size {
+                dp: 16.0
+              }
+              font_weight: 600
+              line_height {
+                dp: 22.0
+              }
+              color {
+                argb: 4293981948
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      children {
+        id: "n_ixTxLx"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_5npfpc"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "Profile:"
+          layout_style {
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4287337630
+              }
+            }
+          }
+        }
+        children {
+          id: "n_rxHZkJ"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "profile"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 2.0
+              }
+              bottom {
+                dp: 2.0
+              }
+              left {
+                dp: 8.0
+              }
+              right {
+                dp: 8.0
+              }
+            }
+            background_color {
+              argb: 4280036674
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4281895933
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 4.0
+              }
+              top_right {
+                dp: 4.0
+              }
+              bottom_left {
+                dp: 4.0
+              }
+              bottom_right {
+                dp: 4.0
+              }
+            }
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              font_weight: 600
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4283999999
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 8.0
+        }
+        flex_wrap: true
+        padding {
+          top {
+            dp: 12.0
+          }
+          bottom {
+            dp: 12.0
+          }
+          left {
+            dp: 16.0
+          }
+          right {
+            dp: 16.0
+          }
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+    }
+    children {
+      id: "n_8KpgsH"
+      type: NODE_TYPE_STACK
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        height {
+          dp: 1.0
+        }
+        background_color {
+          argb: 4281349693
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "n_MA6wxa"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_R50KjL"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_uUI0oe"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "Route"
+          layout_style {
+            width {
+              dp: 48.0
+            }
+            flex_shrink: 0.0
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 18.0
+              }
+              color {
+                argb: 4287337630
+              }
+            }
+          }
+        }
+        children {
+          id: "n_zpCeaP"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_CODE
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    target {
+                      ident_expr {
+                        name: "route"
+                      }
+                    }
+                    function: "startsWith"
+                    args {
+                      const_expr {
+                        string_value: "/"
+                      }
+                    }
+                  }
+                }
+                args {
+                  ident_expr {
+                    name: "route"
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      const_expr {
+                        string_value: "/"
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "route"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 1.0
+              }
+              bottom {
+                dp: 1.0
+              }
+              left {
+                dp: 6.0
+              }
+              right {
+                dp: 6.0
+              }
+            }
+            background_color {
+              argb: 4279638818
+            }
+            radius {
+              top_left {
+                dp: 4.0
+              }
+              top_right {
+                dp: 4.0
+              }
+              bottom_left {
+                dp: 4.0
+              }
+              bottom_right {
+                dp: 4.0
+              }
+            }
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4286169343
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          flex_wrap: true
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      children {
+        id: "n_dfjufi"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_hKdI1T"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "Source"
+          layout_style {
+            width {
+              dp: 48.0
+            }
+            flex_shrink: 0.0
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 18.0
+              }
+              color {
+                argb: 4287337630
+              }
+            }
+          }
+        }
+        children {
+          id: "n_VzUY6m"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_CODE
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "filePath"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 1.0
+              }
+              bottom {
+                dp: 1.0
+              }
+              left {
+                dp: 6.0
+              }
+              right {
+                dp: 6.0
+              }
+            }
+            background_color {
+              argb: 4279638818
+            }
+            radius {
+              top_left {
+                dp: 4.0
+              }
+              top_right {
+                dp: 4.0
+              }
+              bottom_left {
+                dp: 4.0
+              }
+              bottom_right {
+                dp: 4.0
+              }
+            }
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4293324275
+              }
+              word_break: CSS_WORD_BREAK_BREAK_ALL
+            }
+          }
+        }
+        children {
+          id: "n_hpZl2r"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_+_"
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      call_expr {
+                        function: "_+_"
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              const_expr {
+                                string_value: "Jump to line "
+                              }
+                            }
+                            args {
+                              ident_expr {
+                                name: "errorLine"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ", col "
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "errorCol"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: " in editor"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_NODE_TITLE
+          }
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_+_"
+                args {
+                  call_expr {
+                    function: "_+_"
+                    args {
+                      call_expr {
+                        function: "_+_"
+                        args {
+                          const_expr {
+                            string_value: "line "
+                          }
+                        }
+                        args {
+                          ident_expr {
+                            name: "errorLine"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ":"
+                      }
+                    }
+                  }
+                }
+                args {
+                  ident_expr {
+                    name: "errorCol"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          actions {
+            trigger: "onClick"
+            script_payload: "Aether.helpers.handleFocusDiagnostic(event);"
+          }
+          a11y_role: "link"
+          layout_style {
+            text_style {
+              font_size {
+                dp: 11.0
+              }
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4281908728
+              }
+              text_decoration: TEXT_DECORATION_UNDERLINE
+            }
+            cursor: CSS_CURSOR_POINTER
+          }
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          flex_wrap: true
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 6.0
+        }
+        padding {
+          top {
+            dp: 10.0
+          }
+          bottom {
+            dp: 10.0
+          }
+          left {
+            dp: 16.0
+          }
+          right {
+            dp: 16.0
+          }
+        }
+        background_color {
+          argb: 4278783251
+        }
+        text_style {
+          font_size {
+            dp: 12.0
+          }
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "n_VfGB6U"
+      type: NODE_TYPE_STACK
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        height {
+          dp: 1.0
+        }
+        background_color {
+          argb: 4281349693
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "n_snbVUA"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_OxuFQ7"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_aHNpLE"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_wS69Hb"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "errorCode"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            layout_style {
+              flex_shrink: 0.0
+              padding {
+                top {
+                  dp: 2.0
+                }
+                bottom {
+                  dp: 2.0
+                }
+                left {
+                  dp: 8.0
+                }
+                right {
+                  dp: 8.0
+                }
+              }
+              background_color {
+                argb: 4282128410
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  argb: 4294463817
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 4.0
+                }
+                top_right {
+                  dp: 4.0
+                }
+                bottom_left {
+                  dp: 4.0
+                }
+                bottom_right {
+                  dp: 4.0
+                }
+              }
+              text_style {
+                font_size {
+                  dp: 11.0
+                }
+                font_weight: 700
+                line_height {
+                  dp: 16.0
+                }
+                color {
+                  argb: 4294933362
+                }
+              }
+            }
+          }
+          children {
+            id: "n_T2oTCI"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "errorTitle"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            layout_style {
+              text_style {
+                font_size {
+                  dp: 14.0
+                }
+                font_weight: 600
+                line_height {
+                  dp: 20.0
+                }
+                color {
+                  argb: 4293981948
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            flex_wrap: true
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
+          }
+        }
+        children {
+          id: "n_fcHDyf"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "errorMessage"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_size {
+                dp: 12.0
+              }
+              line_height {
+                dp: 18.0
+              }
+              color {
+                argb: 4291416537
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      children {
+        id: "n_Bn0ntM"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Xxj7pj"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_jHBRkQ"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            text_value: "CODEFRAME"
+            layout_style {
+              text_style {
+                font_size {
+                  dp: 11.0
+                }
+                font_weight: 600
+                color {
+                  argb: 4287337630
+                }
+                letter_spacing {
+                  dp: 0.5
+                }
+              }
+            }
+          }
+          children {
+            id: "n_FRUBgn"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_WfPjGF"
+              type: NODE_TYPE_SVG
+              image_width: 12
+              image_height: 12
+              svg_element {
+                type: SVG_ELEMENT_TYPE_SVG
+                width {
+                  const_expr {
+                    string_value: "12"
+                  }
+                }
+                height {
+                  const_expr {
+                    string_value: "12"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                view_box: "0 0 24 24"
+                children {
+                  type: SVG_ELEMENT_TYPE_PATH
+                  d {
+                    const_expr {
+                      string_value: "M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                width {
+                  dp: 12.0
+                }
+                height {
+                  dp: 12.0
+                }
+              }
+            }
+            children {
+              id: "n_A5wzL8"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      ident_expr {
+                        name: "aiCopied"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Copied"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Copy"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_CLIPBOARD
+                clipboard_params {
+                  action: WRITE
+                  text_expr {
+                    ident_expr {
+                      name: "aiPrompt"
+                    }
+                  }
+                }
+              }
+              commands {
+                type: COMMAND_TYPE_HAPTIC
+                haptic_params {
+                  pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "aiCopied"
+                  value {
+                    bool_value: true
+                  }
+                }
+              }
+              commands {
+                type: COMMAND_TYPE_DELAYED
+                delayed_command_params {
+                  delay_ms: 2000
+                  command {
+                    set_state_params {
+                      key: "aiCopied"
+                      value {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+              }
+              trusted_web_script: "Aether.helpers.handleCopyAiPrompt(event);"
+            }
+            a11y_role: "button"
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              padding {
+                top {
+                  dp: 3.0
+                }
+                bottom {
+                  dp: 3.0
+                }
+                left {
+                  dp: 8.0
+                }
+                right {
+                  dp: 8.0
+                }
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  argb: 4281349693
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 4.0
+                }
+                top_right {
+                  dp: 4.0
+                }
+                bottom_left {
+                  dp: 4.0
+                }
+                bottom_right {
+                  dp: 4.0
+                }
+              }
+              text_style {
+                font_size {
+                  dp: 11.0
+                }
+                line_height {
+                  dp: 14.0
+                }
+                color {
+                  argb: 4291416537
+                }
+              }
+              css_passthrough {
+                key: "font-family"
+                value: "inherit"
+              }
+              align_items: CSS_ALIGN_CENTER
+              cursor: CSS_CURSOR_POINTER
+              display: CSS_DISPLAY_FLEX
+            }
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    ident_expr {
+                      name: "aiCopied"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#238636"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#21262d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 6.0
+              }
+              bottom {
+                dp: 6.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              argb: 4279638818
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  argb: 4281349693
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+            align_items: CSS_ALIGN_CENTER
+          }
+        }
+        children {
+          id: "n_dVdPPB"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_PRE
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "errorCodeframe"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            margin {
+              top {
+                dp: 0.0
+              }
+              bottom {
+                dp: 0.0
+              }
+              left {
+                dp: 0.0
+              }
+              right {
+                dp: 0.0
+              }
+            }
+            background_color {
+              argb: 0
+            }
+            text_style {
+              font_family: "var(--font-mono)"
+              font_size {
+                dp: 12.0
+              }
+              line_height {
+                dp: 18.0
+              }
+              color {
+                argb: 4293324275
+              }
+              white_space: CSS_WHITE_SPACE_PRE
+            }
+            overflow_x: OVERFLOW_MODE_AUTO
+          }
+        }
+        layout_style {
+          background_color {
+            argb: 4278783251
+          }
+          border {
+            width: 1.0
+            style: BORDER_STYLE_SOLID
+            color {
+              argb: 4281349693
+            }
+            width_dim {
+              dp: 1.0
+            }
+          }
+          radius {
+            top_left {
+              dp: 6.0
+            }
+            top_right {
+              dp: 6.0
+            }
+            bottom_left {
+              dp: 6.0
+            }
+            bottom_right {
+              dp: 6.0
+            }
+          }
+          overflow: OVERFLOW_MODE_HIDDEN
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      children {
+        id: "n_RKV5U4"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_mV2hoN"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "💡 Suggested Fix"
+          layout_style {
+            text_style {
+              font_size {
+                dp: 12.0
+              }
+              font_weight: 600
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4294102112
+              }
+            }
+          }
+        }
+        children {
+          id: "n_0KJxtg"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "errorFix"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+          layout_style {
+            text_style {
+              font_size {
+                dp: 12.0
+              }
+              line_height {
+                dp: 18.0
+              }
+              color {
+                argb: 4291991842
+              }
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            ident_expr {
+              name: "hasFix"
+            }
+          }
+          field: BINDING_FIELD_DIALOG_VISIBLE_KEY
+        }
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          padding {
+            top {
+              dp: 10.0
+            }
+            bottom {
+              dp: 10.0
+            }
+            left {
+              dp: 12.0
+            }
+            right {
+              dp: 12.0
+            }
+          }
+          background_color {
+            argb: 4280687630
+          }
+          border {
+            width: 1.0
+            style: BORDER_STYLE_SOLID
+            color {
+              argb: 4288571907
+            }
+            width_dim {
+              dp: 1.0
+            }
+          }
+          radius {
+            top_left {
+              dp: 6.0
+            }
+            top_right {
+              dp: 6.0
+            }
+            bottom_left {
+              dp: 6.0
+            }
+            bottom_right {
+              dp: 6.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      children {
+        id: "n_EAqNxJ"
+        type: NODE_TYPE_STACK
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          height {
+            dp: 1.0
+          }
+          margin {
+            top {
+              dp: 4.0
+            }
+            bottom {
+              dp: 4.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          background_color {
+            argb: 4281349693
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      children {
+        id: "n_iq83Cc"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_NAff6V"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "🛠️ Actionable Next Steps:"
+          layout_style {
+            text_style {
+              font_size {
+                dp: 12.0
+              }
+              font_weight: 600
+              line_height {
+                dp: 16.0
+              }
+              color {
+                argb: 4293981948
+              }
+            }
+          }
+        }
+        children {
+          id: "n_rpWvbo"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_94DI5U"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_veWs1r"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "1."
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  font_weight: 600
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4283999999
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_qK2eeQ"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_MUkYan"
+                type: NODE_TYPE_TEXT
+                text_value: "Inspect all diagnostics and filter by severity in the "
+              }
+              children {
+                id: "n_zJQFO2"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_STRONG
+                text_value: "Compiler tab"
+                actions {
+                  trigger: "onClick"
+                  script_payload: "Aether.helpers.handleFocusCompiler(event);"
+                }
+                layout_style {
+                  text_style {
+                    color {
+                      argb: 4293981948
+                    }
+                  }
+                }
+                style_overrides {
+                  field: STYLE_FIELD_CURSOR
+                  value {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "isEmbedded"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "pointer"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "default"
+                        }
+                      }
+                    }
+                  }
+                }
+                style_overrides {
+                  field: STYLE_FIELD_TEXT_DECORATION
+                  value {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "isEmbedded"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "underline"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "none"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_VU9pJz"
+                type: NODE_TYPE_TEXT
+                text_value: " in Studio console panel 👉"
+              }
+              semantic_tag: SEMANTIC_TAG_SPAN
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4291416537
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_FLEX_START
+            }
+          }
+          children {
+            id: "n_RpfbWY"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_dzxVSv"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "2."
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  font_weight: 600
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4283999999
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_0p3Dwa"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_mzmnrH"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "isEmbedded"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Jump to "
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Open in "
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              children {
+                id: "n_CXh5RZ"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_A
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "isEmbedded"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                call_expr {
+                                  function: "_+_"
+                                  args {
+                                    call_expr {
+                                      function: "_+_"
+                                      args {
+                                        const_expr {
+                                          string_value: "Jump to line "
+                                        }
+                                      }
+                                      args {
+                                        ident_expr {
+                                          name: "errorLine"
+                                        }
+                                      }
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      string_value: ", col "
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                ident_expr {
+                                  name: "errorCol"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: " in editor"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Open in Aether Studio"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_NODE_TITLE
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        ident_expr {
+                          name: "isEmbedded"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                call_expr {
+                                  function: "_+_"
+                                  args {
+                                    call_expr {
+                                      function: "_+_"
+                                      args {
+                                        const_expr {
+                                          string_value: "Error in Editor (line "
+                                        }
+                                      }
+                                      args {
+                                        ident_expr {
+                                          name: "errorLine"
+                                        }
+                                      }
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      string_value: ":"
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                ident_expr {
+                                  name: "errorCol"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ")"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Aether Studio"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                actions {
+                  trigger: "onClick"
+                  script_payload: "Aether.helpers.handleFocusDiagnostic(event);"
+                }
+                a11y_role: "link"
+                layout_style {
+                  text_style {
+                    color {
+                      argb: 4283999999
+                    }
+                    text_decoration: TEXT_DECORATION_UNDERLINE
+                  }
+                  cursor: CSS_CURSOR_POINTER
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_SPAN
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4291416537
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_FLEX_START
+            }
+          }
+          children {
+            id: "n_gMYlWs"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_lhSzJ3"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "3."
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  font_weight: 600
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4283999999
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_Z7zPNw"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_ci489R"
+                type: NODE_TYPE_TEXT
+                text_value: "Quick Bypass: Switch profile to "
+              }
+              children {
+                id: "n_Q7Loek"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_CODE
+                text_value: "permissive"
+                layout_style {
+                  padding {
+                    top {
+                      dp: 1.0
+                    }
+                    bottom {
+                      dp: 1.0
+                    }
+                    left {
+                      dp: 5.0
+                    }
+                    right {
+                      dp: 5.0
+                    }
+                  }
+                  background_color {
+                    argb: 4278783251
+                  }
+                  radius {
+                    top_left {
+                      dp: 4.0
+                    }
+                    top_right {
+                      dp: 4.0
+                    }
+                    bottom_left {
+                      dp: 4.0
+                    }
+                    bottom_right {
+                      dp: 4.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 11.0
+                    }
+                    color {
+                      argb: 4286169343
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_UCFC0V"
+                type: NODE_TYPE_TEXT
+                text_value: " to drop non-portable code during prototyping."
+              }
+              semantic_tag: SEMANTIC_TAG_SPAN
+              layout_style {
+                text_style {
+                  font_size {
+                    dp: 12.0
+                  }
+                  line_height {
+                    dp: 18.0
+                  }
+                  color {
+                    argb: 4291416537
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_FLEX_START
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              left {
+                dp: 4.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_ysmS5o"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_uhH1if"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            text_value: "$"
+            layout_style {
+              text_style {
+                font_size {
+                  dp: 12.0
+                }
+                line_height {
+                  dp: 20.0
+                }
+                color {
+                  argb: 4287337630
+                }
+              }
+              css_passthrough {
+                key: "user-select"
+                value: "none"
+              }
+            }
+          }
+          children {
+            id: "n_87ohmI"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_CODE
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "reproCommand"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            layout_style {
+              min_width {
+                dp: 0.0
+              }
+              flex_grow: 1.0
+              flex_shrink: 1.0
+              text_style {
+                font_size {
+                  dp: 12.0
+                }
+                line_height {
+                  dp: 20.0
+                }
+                color {
+                  argb: 4286169343
+                }
+                max_lines: 1
+                white_space: CSS_WHITE_SPACE_NOWRAP
+              }
+              overflow_x: OVERFLOW_MODE_AUTO
+            }
+          }
+          children {
+            id: "n_CD2EeM"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_YNloaj"
+              type: NODE_TYPE_SVG
+              image_width: 12
+              image_height: 12
+              svg_element {
+                type: SVG_ELEMENT_TYPE_SVG
+                width {
+                  const_expr {
+                    string_value: "12"
+                  }
+                }
+                height {
+                  const_expr {
+                    string_value: "12"
+                  }
+                }
+                fill {
+                  const_expr {
+                    string_value: "none"
+                  }
+                }
+                stroke {
+                  const_expr {
+                    string_value: "currentColor"
+                  }
+                }
+                stroke_width {
+                  const_expr {
+                    string_value: "2"
+                  }
+                }
+                stroke_linecap: SVG_STROKE_LINECAP_ROUND
+                stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+                view_box: "0 0 24 24"
+                children {
+                  type: SVG_ELEMENT_TYPE_RECT
+                  x {
+                    const_expr {
+                      string_value: "9"
+                    }
+                  }
+                  y {
+                    const_expr {
+                      string_value: "9"
+                    }
+                  }
+                  width {
+                    const_expr {
+                      string_value: "13"
+                    }
+                  }
+                  height {
+                    const_expr {
+                      string_value: "13"
+                    }
+                  }
+                  rx {
+                    const_expr {
+                      string_value: "2"
+                    }
+                  }
+                  ry {
+                    const_expr {
+                      string_value: "2"
+                    }
+                  }
+                }
+                children {
+                  type: SVG_ELEMENT_TYPE_PATH
+                  d {
+                    const_expr {
+                      string_value: "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"
+                    }
+                  }
+                }
+              }
+              component_props {
+                key: "strokeLinecap"
+                value {
+                  string_value: "round"
+                }
+              }
+              component_props {
+                key: "strokeLinejoin"
+                value {
+                  string_value: "round"
+                }
+              }
+              component_props {
+                key: "strokeWidth"
+                value {
+                  string_value: "2"
+                }
+              }
+              layout_style {
+                width {
+                  dp: 12.0
+                }
+                height {
+                  dp: 12.0
+                }
+              }
+            }
+            children {
+              id: "n_kXE85Q"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      ident_expr {
+                        name: "copied"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Copied"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "Copy"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_CLIPBOARD
+                clipboard_params {
+                  action: WRITE
+                  text_expr {
+                    ident_expr {
+                      name: "reproCommand"
+                    }
+                  }
+                }
+              }
+              commands {
+                type: COMMAND_TYPE_HAPTIC
+                haptic_params {
+                  pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "copied"
+                  value {
+                    bool_value: true
+                  }
+                }
+              }
+              commands {
+                type: COMMAND_TYPE_DELAYED
+                delayed_command_params {
+                  delay_ms: 2000
+                  command {
+                    set_state_params {
+                      key: "copied"
+                      value {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+              }
+              trusted_web_script: "Aether.helpers.handleCopy(event);"
+            }
+            a11y_role: "button"
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              flex_shrink: 0.0
+              padding {
+                top {
+                  dp: 4.0
+                }
+                bottom {
+                  dp: 4.0
+                }
+                left {
+                  dp: 10.0
+                }
+                right {
+                  dp: 10.0
+                }
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  argb: 4281349693
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 4.0
+                }
+                top_right {
+                  dp: 4.0
+                }
+                bottom_left {
+                  dp: 4.0
+                }
+                bottom_right {
+                  dp: 4.0
+                }
+              }
+              text_style {
+                font_size {
+                  dp: 12.0
+                }
+                line_height {
+                  dp: 16.0
+                }
+                color {
+                  argb: 4291416537
+                }
+              }
+              css_passthrough {
+                key: "font-family"
+                value: "inherit"
+              }
+              align_items: CSS_ALIGN_CENTER
+              cursor: CSS_CURSOR_POINTER
+              display: CSS_DISPLAY_FLEX
+            }
+            style_overrides {
+              field: STYLE_FIELD_BACKGROUND
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    ident_expr {
+                      name: "copied"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#238636"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "#21262d"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            width {
+              percentage: 1.0
+            }
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 8.0
+              }
+              bottom {
+                dp: 8.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            margin {
+              top {
+                dp: 4.0
+              }
+            }
+            background_color {
+              argb: 4278783251
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                argb: 4281349693
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 6.0
+              }
+              top_right {
+                dp: 6.0
+              }
+              bottom_left {
+                dp: 6.0
+              }
+              bottom_right {
+                dp: 6.0
+              }
+            }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
+          }
+        }
+        layout_style {
+          gap {
+            dp: 10.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 14.0
+        }
+        padding {
+          top {
+            dp: 16.0
+          }
+          bottom {
+            dp: 16.0
+          }
+          left {
+            dp: 16.0
+          }
+          right {
+            dp: 16.0
+          }
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+      max_width {
+        dp: 720.0
+      }
+      margin {
+        top {
+          dp: 0.0
+        }
+        bottom {
+          dp: 0.0
+        }
+        left {
+          auto: true
+        }
+        right {
+          auto: true
+        }
+      }
+      background_color {
+        argb: 4279638818
+      }
+      border {
+        width: 1.0
+        style: BORDER_STYLE_SOLID
+        color {
+          argb: 4281349693
+        }
+        width_dim {
+          dp: 1.0
+        }
+      }
+      radius {
+        top_left {
+          dp: 8.0
+        }
+        top_right {
+          dp: 8.0
+        }
+        bottom_left {
+          dp: 8.0
+        }
+        bottom_right {
+          dp: 8.0
+        }
+      }
+      overflow: OVERFLOW_MODE_HIDDEN
+      direction: STACK_DIRECTION_VERTICAL
+    }
+  }
+  actions {
+    trigger: "onAppear"
+    script_payload: "Aether.helpers.handleCheckEmbedded(event);"
+  }
+  layout_style {
+    min_height {
+      vh: 1.0
+    }
+    padding {
+      top {
+        dp: 24.0
+      }
+      bottom {
+        dp: 24.0
+      }
+      left {
+        dp: 16.0
+      }
+      right {
+        dp: 16.0
+      }
+    }
+    background_color {
+      argb: 4279046423
+    }
+    text_style {
+      font_family: "var(--font-sans)"
+      font_size {
+        dp: 13.0
+      }
+      line_height {
+        dp: 20.0
+      }
+      color {
+        argb: 4291416537
+      }
+    }
+    direction: STACK_DIRECTION_VERTICAL
+  }
+}
+initial_state {
+  key: "aiCopied"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "aiPrompt"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "compilerTitle"
+  value {
+    string_value: "JSX Compilation Failure"
+  }
+}
+initial_state {
+  key: "copied"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "diagnostics"
+  value {
+    list_value {
+    }
+  }
+}
+initial_state {
+  key: "errorCode"
+  value {
+    string_value: "AE1000"
+  }
+}
+initial_state {
+  key: "errorCodeframe"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "errorCol"
+  value {
+    int_value: 1
+  }
+}
+initial_state {
+  key: "errorFix"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "errorLine"
+  value {
+    int_value: 1
+  }
+}
+initial_state {
+  key: "errorMessage"
+  value {
+    string_value: "Compilation failed"
+  }
+}
+initial_state {
+  key: "errorTitle"
+  value {
+    string_value: "Compiler Error"
+  }
+}
+initial_state {
+  key: "filePath"
+  value {
+    string_value: "unknown_source"
+  }
+}
+initial_state {
+  key: "hasFix"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "isEmbedded"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "primaryDiagnostic"
+  value {
+  }
+}
+initial_state {
+  key: "profile"
+  value {
+    string_value: "parity"
+  }
+}
+initial_state {
+  key: "reproCommand"
+  value {
+    string_value: "bin/aether build"
+  }
+}
+initial_state {
+  key: "route"
+  value {
+    string_value: "/"
+  }
+}
+initial_state {
+  key: "studioUrl"
+  value {
+    string_value: "/_aether/studio"
+  }
+}
+script_module: "(function(){const g=typeof globalThis!==`undefined`?globalThis:typeof window!==`undefined`?window:this;const __ae_g=g;g.Aether=g.Aether||{};g.Aether.helpers=g.Aether.helpers||{};const Aether=g.Aether;{const handleCheckEmbedded=()=>{const g=typeof globalThis!==`undefined`?globalThis:null;const p=g?g.parent:null;if(p&&p!==g){Aether.write(`isEmbedded`,true)}};const handleCopy=()=>{Aether.clipboard?.writeText(Aether.read(`reproCommand`));Aether.haptics?.(`success`);Aether.write(`copied`,true);setTimeout(()=>Aether.write(`copied`,false),2e3)};const handleCopyAiPrompt=()=>{Aether.clipboard?.writeText(Aether.read(`aiPrompt`));Aether.haptics?.(`success`);Aether.write(`aiCopied`,true);setTimeout(()=>Aether.write(`aiCopied`,false),2e3)};const handleFocusDiagnostic=e=>{if(e&&typeof e.preventDefault===`function`){e.preventDefault()}const g=typeof globalThis!==`undefined`?globalThis:null;const p=g?g.parent:null;if(p&&p!==g){try{if(typeof p.setLeftCollapsed===`function`){p.setLeftCollapsed(false)}}catch(err){}try{const ed=p.CodeEditor||p.editor||p.monaco;if(ed&&typeof ed.jumpToLine===`function`){if(typeof ed.refresh===`function`){ed.refresh()}ed.jumpToLine(Aether.read(`errorLine`),Aether.read(`errorCol`))}}catch(err){}try{p.postMessage({type:`AETHER_FOCUS_DIAGNOSTIC`,file:Aether.read(`filePath`),line:Aether.read(`errorLine`),col:Aether.read(`errorCol`)},`*`)}catch(err){}}else{try{if(typeof Aether?.navigate===`function`){Aether.navigate(Aether.read(`studioUrl`))}else if(g&&typeof g.open===`function`){g.open(Aether.read(`studioUrl`),`_blank`,`noopener,noreferrer`)}}catch(err){}}};const handleFocusCompiler=e=>{if(e&&typeof e.preventDefault===`function`){e.preventDefault()}const g=typeof globalThis!==`undefined`?globalThis:null;const p=g?g.parent:null;if(p&&p!==g){p.postMessage({type:`AETHER_FOCUS_TAB`,tab:`compiler`},`*`)}};try{Object.assign(__ae_g.Aether.helpers,{handleCheckEmbedded,handleCopy,handleCopyAiPrompt,handleFocusDiagnostic,handleFocusCompiler})}catch(e){}};})();"
+app_version: "1.0.0"
+description: "Aether development compiler error diagnostics and actionable next steps."

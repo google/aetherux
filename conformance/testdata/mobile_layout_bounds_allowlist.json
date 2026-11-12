@@ -1,0 +1,4 @@
+{
+  "description": "Android-vs-iOS structural container bounds that still diverge beyond the mobile_layout_bounds_golden.json tolerance, keyed <route>/<node id>. Both FlexLayoutBoundsTests fail on a divergence not listed here and on an entry that no longer diverges, so the list only shrinks.",
+  "divergences": {}
+}

@@ -1,0 +1,51 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// esbuild entry for the runtime specs: every *_spec.ts is imported here so
+// one bundle carries the whole suite (see tools/testing/run_web_specs.py).
+
+import './aria_state_spec';
+import './attributed_spec';
+import './auth_spec';
+import './booted_page_spec';
+import './bound_color_spec';
+import './canvas2d_spec';
+import './class_spec_spec';
+import './dialog_spec';
+import './golden_contract_spec';
+import './grpc_spec';
+import './keyed_row_reuse_spec';
+import './lazy_view_loading_spec';
+import './lazy_view_reactive_spec';
+import './lifecycle_spec';
+import './lottie_view_spec';
+import './mcp_app_host_spec';
+import './media_session_spec';
+import './notifications_spec';
+import './offline_queue_spec';
+import './playback_spec';
+import './route_document_spec';
+import './route_policy_spec';
+import './route_trust_spec';
+import './sandbox_spec';
+import './sep1865_guest_spec';
+import './state_semantics_spec';
+import './suspense_spec';
+import './sw_offline_spec';
+import './text_fit_spec';
+import './trusted_types_spec';
+import './url_policy_spec';
+import './virtual_scroll_spec';
+import './webmcp_spec';
+import './windowed_range_spec';

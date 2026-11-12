@@ -1,0 +1,413 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package aetherux.protocol;
+
+import "protocol/layout.proto";
+import "google/api/expr/v1alpha1/syntax.proto";
+
+option go_package = "com.google.aetherux.protocol";
+option java_multiple_files = true;
+option java_package = "com.google.aetherux.protocol";
+
+// Metadata and binary payload for an individual layout template.
+message ProtoLayoutTemplate {
+  // Unique layout footprint hash identifier.
+  string lfh = 1;
+  // External component or module dependencies.
+  repeated string dependencies = 2;
+  // Serialized binary visual tree representation.
+  bytes visual_tree = 3;
+  // Hash of associated stylesheet classes.
+  string style_hash = 4;
+  // Hashes of nested sub-templates referenced by this layout.
+  repeated string sub_tree_hashes = 5;
+  // Hash of the design token bundle.
+  string token_hash = 6;
+  // Platform-specific design token hashes.
+  PlatformTokenHashes platform_token_hashes = 7;
+  // Whether this layout is explicitly trusted to execute in the host process
+  // (default false: sandboxed).
+  bool is_trusted = 8;
+  // Allowed RPC endpoints/patterns for sandboxed execution.
+  repeated string allowed_rpcs = 9;
+
+  // The Canonical Requirement Triad (Cross-Platform):
+  // 1. Runtime system engines / native extensions (e.g. "react_bridge",
+  // "media", "gestures")
+  repeated string required_plugins = 10;
+  // 2. Custom UI component symbols to mount (e.g. "NativeMapView",
+  // "UserAvatar", "CheckoutCard")
+  repeated string required_components = 11;
+  // 3. Static asset URLs to prefetch (e.g. "/models/car.glb",
+  // "/fonts/inter.woff2", "/styles/theme.css")
+  repeated string required_assets = 12;
+
+  // Optional initial state delta (e.g. `<route>.mock.json` sidecar state in
+  // development or showcase builds) layered over `UIScreen.initial_state`
+  // without mutating `visual_tree` or `lfh`.
+  StateDelta state_delta = 13;
+}
+
+// Encapsulated stylesheet definition with hashed identifier.
+message ProtoStylesheet {
+  // Hash identifying this stylesheet version.
+  string style_hash = 1;
+  // Raw stylesheet CSS content.
+  string style_content = 2;
+}
+
+// Pre-rendered slot fragment for deferred suspense boundaries on web.
+message ProtoWebSlotFragment {
+  string slot_id = 1;
+  string html_content = 2;
+  // Was fragment expression text run as a classic script; a fragment's
+  // expressions ship in its route's script.
+  reserved 3;
+  reserved "expressions";
+  string repeater_key = 4;
+}
+
+// Pre-computed byte-offset slot in `shell_root_html` for zero-rescan state
+// splicing.
+message ProtoWebStateSlot {
+  uint32 start = 1;
+  uint32 end = 2;
+  string state_key = 3;
+  // 0 = HtmlText, 1 = HtmlAttrValue, 2 = SelectOptionSelected, 3 =
+  // CheckedBooleanAttr
+  uint32 kind = 4;
+  string option_value = 5;
+}
+
+// One part of a pre-recorded `RowTemplate` for Phase 2 repeater splicing.
+message ProtoWebRowPart {
+  // 0 = Static(text), 1 = ItemIndex (` ae-item="{index}"`), 2 =
+  // Slot(slot_index)
+  uint32 kind = 1;
+  string text = 2;
+  uint32 slot_index = 3;
+}
+
+// One item read recorded by a `RowTemplate`.
+message ProtoWebRowRead {
+  // 0 = Eval, 1 = Text
+  uint32 kind = 1;
+  google.api.expr.v1alpha1.Expr expr = 2;
+  bool value_present = 3;
+  string value = 4;
+  // 0 = None (compared read), 1 = Html, 2 = Url, 3 = ImageUrl
+  uint32 slot_escape = 5;
+  string raw = 6;
+  bool raw_present = 7;
+  string prefix = 8;
+  string bind_key = 9;
+  bool bind_key_present = 10;
+  string suffix = 11;
+  bool transparent = 12;
+}
+
+// Pre-recorded row template for a repeater slot.
+message ProtoWebRowTemplate {
+  repeated ProtoWebRowRead reads = 1;
+  repeated ProtoWebRowPart parts = 2;
+}
+
+// Pre-computed byte-offset repeater slot in `shell_root_html` for Phase 2
+// zero-UPB repeater row stamping.
+message ProtoWebRepeaterSlot {
+  uint32 rows_start = 1;
+  uint32 rows_end = 2;
+  bool has_total_attr_span = 3;
+  uint32 total_attr_start = 4;
+  uint32 total_attr_end = 5;
+  string items_state_key = 6;
+  string item_var_name = 7;
+  string index_var_name = 8;
+  bool filter_present = 9;
+  FilterInfo filter = 10;
+  bool window_present = 11;
+  uint32 window = 12;
+  uint32 item_weight = 13;
+  bool virtualized = 14;
+  repeated ProtoWebRowTemplate templates = 15;
+}
+
+// Web-optimized layout template containing precomputed SSR chunks and page
+// metadata.
+message ProtoWebLayoutTemplate {
+  // Unique layout footprint hash identifier.
+  string lfh = 1;
+  // Associated stylesheet hash.
+  string style_hash = 2;
+  // Document title.
+  string page_title = 3;
+  // Pre-rendered HTML skeleton for #ae-root.
+  string shell_root_html = 4;
+  // Were `shell_html`, the legacy `__AE_EXPR__` / `__AE_MODULE__` script tags,
+  // and `canonical_json`.
+  reserved 5, 6, 7, 9;
+  reserved "shell_html", "manifest_tag", "script_module_tag", "canonical_json";
+  // Pre-rendered deferred suspense fragments.
+  repeated ProtoWebSlotFragment deferred_fragments = 8;
+  // Default dynamic state JSON bytes.
+  bytes default_state_json = 10;
+  // Design token bundle hash.
+  string token_hash = 11;
+  // Component/module dependencies.
+  repeated string dependencies = 12;
+  // Whether this web layout is explicitly trusted to execute in the host
+  // process (default false: sandboxed).
+  bool is_trusted = 13;
+  // Allowed RPC endpoints/patterns for sandboxed execution.
+  repeated string allowed_rpcs = 14;
+
+  // The Canonical Requirement Triad (Web SSR & SPA):
+  // 1. Runtime system engines (e.g. "react_bridge", "media", "gestures")
+  repeated string required_plugins = 15;
+  // 2. Custom UI component symbols to mount (e.g. "NativeMapView",
+  // "UserAvatar", "CheckoutCard")
+  repeated string required_components = 16;
+  // 3. Static asset URLs to prefetch (e.g. "/models/car.glb",
+  // "/fonts/inter.woff2", "/styles/theme.css")
+  repeated string required_assets = 17;
+
+  // The page's `useMedia` queries, as parallel arrays: `media_query_keys[i]`
+  // is the derived state key answered by `media_query_texts[i]`.
+  //
+  // Carried through the bundle because the head script that answers these is
+  // emitted only for pages that have them. A page restored from a bundle
+  // without them would render every query as unmatched and never correct
+  // itself, since nothing would be listening.
+  //
+  // Parallel arrays rather than a map because the pairing is ordered and
+  // small, and a map field would change the wire shape for readers that only
+  // want the keys.
+  repeated string media_query_keys = 18;
+  repeated string media_query_texts = 19;
+
+  // Whether anything on the page reads a live viewport dimension. Gates the
+  // resize half of the same script, independently of the queries above.
+  bool needs_viewport = 20;
+
+  // The route's code as the files it ships in (`html::RouteScripts`): the
+  // page script, served as `/_aether/scripts/routes/<route>.<hash>.js` and
+  // inlined into navigations, and -- on an untrusted route with script only
+  // -- the sandbox script, loaded only by the sandbox frame. Hashes are 8-hex
+  // FNV-1a of the text; empty when the route has no such script.
+  string route_script_js = 21;
+  string route_script_hash = 22;
+  string sandbox_script_js = 23;
+  string sandbox_script_hash = 24;
+
+  // JSON data tags the SSR emits beside the shell: offline mode, resources,
+  // and the page manifest (route, lfh, transition, revalidation) -- ids
+  // `ID_OFFLINE_MODE`, `ID_RESOURCES`, `ID_MANIFEST`. A page restored from a
+  // bundle without them would lose all three.
+  string offline_tag = 25;
+  string resources_tag = 26;
+  string lfh_manifest_tag = 27;
+
+  // Authoritative UIScreen protobuf node count and maximum tree depth (root =
+  // 1).
+  uint32 node_count = 28;
+  uint32 tree_depth = 29;
+
+  // Typed page metadata and pre-computed state slots for direct UPB
+  // restoration.
+  repeated string route_style_urls = 30;
+  string description = 31;
+  string og_image = 32;
+  string canonical = 33;
+  repeated string script_urls = 34;
+  bool embedded = 35;
+  string prefetch = 36;
+  repeated ProtoWebStateSlot state_slots = 37;
+  string language_tag = 38;
+  string layout_direction = 39;
+  // JSON map of the screen's message ASTs (`UIScreen.messages`), emitted into
+  // `__AE_SYSTEM__.messages` so `t()` re-evaluates on the client. Empty when
+  // the screen references no messages.
+  string messages_json = 40;
+  repeated ProtoWebRepeaterSlot repeater_slots = 41;
+}
+
+// Pre-compiled multi-screen repository bundle artifact for client distribution.
+message ProtoRepositoryBundle {
+  // Unique bundle identifier.
+  string bundle_id = 1;
+  // Semantic bundle version string.
+  string version = 2;
+  // Timestamp in milliseconds when the bundle was compiled.
+  int64 compiled_at_timestamp = 3;
+  // Map of screen ID to compiled layout template.
+  map<string, ProtoLayoutTemplate> layouts = 4;
+  // Map of sub-template ID to compiled layout template.
+  map<string, ProtoLayoutTemplate> sub_templates = 5;
+  // Map of style hash to compiled stylesheet.
+  map<string, ProtoStylesheet> stylesheets = 6;
+  // Set of all layout footprint hashes contained in this bundle.
+  repeated string all_contained_lfhs = 7;
+  // Map of token hash to design token bundles.
+  map<string, DesignTokens> tokens = 8;
+  // Map of screen ID to web-optimized pre-rendered layout template.
+  map<string, ProtoWebLayoutTemplate> web_layouts = 9;
+  // Global or repository-level allowed RPC endpoints/patterns for sandboxed
+  // execution.
+  repeated string allowed_rpcs = 10;
+  // Android and iOS bundles only: the app's `StyleTable` and the platform's
+  // design tokens, byte-identical to what the server sends in
+  // `LayoutResponse.style_table` / `tokens`. Mobile bundles carry no CSS.
+  NativeAssetSeed native_assets = 11;
+  // The app's policy for routes from origins it does not own (`app_kind` and
+  // `sandbox.external_routes` in aether_app_config.json). Clients read it only
+  // from the bundle the app ships, never from a server response: it decides
+  // how far servers are believed in the first place.
+  AppPolicy app_policy = 12;
+  // The path the app's server mounts its routes under (`base_path` in
+  // aether_app_config.json, normalized: leading `/`, no trailing `/`, empty
+  // at the root). Native clients prefix it to the app's own route and lazy
+  // view requests (`aether_common::route::apply_base_path`), as the web
+  // runtime does to its navigation targets.
+  string base_path = 13;
+}
+
+// See `aether_common::app_policy` for the config it is built from. Every
+// default is the closed one: an ordinary app that opens no foreign origin
+// in-app.
+message AppPolicy {
+  enum AppKind {
+    // An ordinary app, built for its own users.
+    APP_KIND_UNSPECIFIED = 0;
+    // A developer host, an app that exists to open other developers' apps.
+    APP_KIND_DEV_HOST = 1;
+  }
+
+  enum ExternalTrust {
+    // Allowed foreign origins run untrusted.
+    EXTERNAL_TRUST_UNSPECIFIED = 0;
+    // Each allowed origin's own server decides its routes' trust, in a
+    // session of its own. Only for APP_KIND_DEV_HOST.
+    EXTERNAL_TRUST_PER_ORIGIN = 1;
+  }
+
+  AppKind app_kind = 1;
+  // Origins the app may open in-app: "*", "https://host[:port]",
+  // "https://*.host", or "local_network" (this device and the local network).
+  // Empty: every foreign origin opens in the system browser.
+  repeated string external_allow = 2;
+  ExternalTrust external_trust = 3;
+  // The app's default credentials (`auth.mode` in aether_app_config.json) for
+  // its own route, layout, lazy-view and resource requests. Server actions
+  // carry their own `ServerActionParams.auth`. See `aether_common::auth`.
+  EndpointAuth auth = 4;
+  // Origins besides the app's own that may receive credentials
+  // (`auth.origins`, plus every `endpoints` route `origin` whose `auth` is
+  // enabled), as `scheme://host[:port]`, lowercase. Credentials never go
+  // anywhere else.
+  repeated string auth_origins = 5;
+  // The media capabilities the app opts into (`media` in
+  // aether_app_config.json; see `aether_common::media`). Clients clamp
+  // `UINode.media_background` / `media_pip` / `media_remote_playback` to it.
+  MediaPolicy media = 6;
+  // The push notification configuration the app opts into (`notifications` in
+  // aether_app_config.json; see `aether_common::notifications`).
+  NotificationsPolicy notifications = 7;
+  // The server actions the app queues while offline (`offline.queue` in
+  // aether_app_config.json; see `aether_common::offline` and
+  // STATE_SEMANTICS.md §6a). Unset: none.
+  OfflinePolicy offline = 8;
+}
+
+// `offline` in aether_app_config.json, as native clients use it. A developer
+// host queues nothing.
+message OfflinePolicy {
+  // Server-action path patterns: an absolute path (`/api/todos`), or one
+  // ending in `*` for every path under it (`/api/todos/*`).
+  repeated string queue = 1;
+}
+
+// `media` in aether_app_config.json. Every default is off; a developer host
+// can enable none of it.
+message MediaPolicy {
+  // The session owner may keep playing audio in the background (Android
+  // foreground service, iOS `UIBackgroundModes: audio`).
+  bool background_audio = 1;
+  // Picture-in-picture (Android `supportsPictureInPicture`, iOS
+  // `AVPictureInPictureController`, web `requestPictureInPicture`).
+  bool pip = 2;
+  // Remote playback routes the app allows: "airplay", "web" (the Remote
+  // Playback API) and "cast". Empty: none.
+  repeated string remote_playback = 3;
+  // The Cast receiver application id (`cast_receiver_app_id`); empty is the
+  // Default Media Receiver.
+  string cast_receiver_app_id = 4;
+  // Set by the bundler when any compiled node sets `media_remote_playback`:
+  // the build links the Cast modules only when this is set and
+  // `remote_playback` lists "cast".
+  bool remote_playback_used = 5;
+}
+
+// One Android notification channel declared under
+// `notifications.android.channels` in aether_app_config.json.
+message NotificationChannelPolicy {
+  string id = 1;
+  string name = 2;
+  // "min", "low", "default" or "high".
+  string importance = 3;
+  string description = 4;
+}
+
+// `notifications` in aether_app_config.json. Every default is off; a developer
+// host can enable none of it.
+message NotificationsPolicy {
+  bool enabled = 1;
+  // Defaults to "/_aether/api/v1/push/register" when `enabled` is true.
+  string register_endpoint = 2;
+  // Defaults to "/_aether/api/v1/push/unregister" when `enabled` is true.
+  string unregister_endpoint = 3;
+  // "banner" (default) or "action" (run root `onNotification` action instead).
+  string foreground = 4;
+  // Android push transport name ("fcm" by default when enabled, or custom).
+  string android_transport = 5;
+  repeated NotificationChannelPolicy android_channels = 6;
+  // Base64url-encoded P-256 public key for Web Push VAPID subscriptions.
+  string web_vapid_public_key = 7;
+  // Canonical route patterns compiled into the app, used to validate
+  // tap-routing payloads even when `layouts` holds only eager offline
+  // templates.
+  repeated string app_routes = 8;
+}
+
+// The app-global native assets for one platform. Each names itself by the
+// hash it embeds (`StyleTable.styles_hash`, `DesignTokens.token_hash`).
+//
+// The bundler writes one per platform
+// (`_aether/bundles/aether_seed.<platform>.pb`); the app packages it, and the
+// core loads it at SDK init so the very first request already reports real
+// `X-Aether-Styles-Hash` / `X-Aether-Tokens-Hash` values. The same message
+// rides in the mobile bundles (`native_assets`).
+message NativeAssetSeed {
+  // "android" or "ios".
+  string platform = 1;
+  // Serialized `StyleTable`.
+  bytes style_table = 2;
+  // Serialized `DesignTokens` for `platform`.
+  bytes tokens = 3;
+  // The wire protocol epoch of `style_table` (`LayoutResponse.protocol_epoch`).
+  // The core ignores a seed of another epoch; 0 means unstamped.
+  uint32 protocol_epoch = 4;
+}

@@ -1,0 +1,426 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/dev_menu"
+title: "Aether Dev Menu"
+root {
+  id: "dev_menu_root"
+  children {
+    id: "n_Bkz6ty"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_XuRQp5"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_Kkny2K"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_SPAN
+        text_value: "⚡"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-3xl"
+            }
+          }
+        }
+      }
+      children {
+        id: "n_6uGhYh"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_H2
+        text_value: "Aether Developer Menu"
+        a11y_heading_level: 2
+        layout_style {
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          text_style {
+            font_size {
+              token_key: "text-xl"
+            }
+            font_weight: 700
+          }
+        }
+      }
+      children {
+        id: "n_1ZM4bG"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_P
+        text_value: "Active Session and Controls"
+        layout_style {
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              dp: 0.0
+            }
+            right {
+              dp: 0.0
+            }
+          }
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            color {
+              token_key: "color-text-muted"
+              fallback {
+                argb: 4285231744
+              }
+            }
+          }
+        }
+      }
+      layout_style {
+        gap {
+          dp: 6.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+        align_items: CSS_ALIGN_CENTER
+      }
+    }
+    children {
+      id: "n_oa4O7d"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_skKEUm"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_Ov3oPT"
+          type: NODE_TYPE_TEXT
+          text_value: "🔄 Reload layout"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_HAPTIC
+            haptic_params {
+              pattern: HAPTIC_PATTERN_IMPACT_MEDIUM
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/dev_menu"
+              replace: true
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_PRIMARY
+        size: COMPONENT_SIZE_LG
+        a11y_role: "button"
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+        }
+      }
+      children {
+        id: "n_y5ATzt"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_bVi9DW"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Return to launcher"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_HAPTIC
+            haptic_params {
+              pattern: HAPTIC_PATTERN_IMPACT_MEDIUM
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/index"
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_SECONDARY
+        size: COMPONENT_SIZE_LG
+        a11y_role: "button"
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+        }
+      }
+      children {
+        id: "n_gqcnqx"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_UfTDv0"
+          type: NODE_TYPE_TEXT
+          text_value: "Dismiss"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              history_delta: -1
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_MD
+        a11y_role: "button"
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          margin {
+            top {
+              dp: 4.0
+            }
+          }
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 10.0
+        }
+        margin {
+          top {
+            dp: 8.0
+          }
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    children {
+      id: "dev_menu_pseudo_locales"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_CAv7m4"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_SPAN
+        text_value: "Pseudo-locales"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            color {
+              token_key: "color-text-muted"
+              fallback {
+                argb: 4285231744
+              }
+            }
+          }
+        }
+      }
+      children {
+        id: "n_H5pl8F"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_kV6Bd8"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_pq0OZJ"
+            type: NODE_TYPE_TEXT
+            text_value: "en-XA"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_SET_LOCALE
+              set_locale_params {
+                locale: "en-XA"
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_SECONDARY
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+        }
+        children {
+          id: "n_3fI54c"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_j23gIo"
+            type: NODE_TYPE_TEXT
+            text_value: "ar-XB"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_SET_LOCALE
+              set_locale_params {
+                locale: "ar-XB"
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_SECONDARY
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+        }
+        children {
+          id: "n_Fcm0DV"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_1mEKzs"
+            type: NODE_TYPE_TEXT
+            text_value: "Device default"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_SET_LOCALE
+              set_locale_params {
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          flex_wrap: true
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_CENTER
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+      max_width {
+        dp: 420.0
+      }
+      gap {
+        dp: 18.0
+      }
+      padding {
+        top {
+          dp: 24.0
+        }
+        bottom {
+          dp: 24.0
+        }
+        left {
+          dp: 24.0
+        }
+        right {
+          dp: 24.0
+        }
+      }
+      background_color {
+        token_key: "color-surface-container"
+        fallback {
+          argb: 4294967295
+        }
+      }
+      border {
+        width: 1.0
+        style: BORDER_STYLE_SOLID
+        color {
+          token_key: "color-border"
+          fallback {
+            argb: 4293257195
+          }
+        }
+        width_dim {
+          dp: 1.0
+        }
+      }
+      radius {
+        top_left {
+          token_key: "radius-lg"
+        }
+        top_right {
+          token_key: "radius-lg"
+        }
+        bottom_left {
+          token_key: "radius-lg"
+        }
+        bottom_right {
+          token_key: "radius-lg"
+        }
+      }
+      box_shadows {
+        offset_x {
+          dp: 0.0
+        }
+        offset_y {
+          dp: 12.0
+        }
+        blur_radius {
+          dp: 32.0
+        }
+        color {
+          argb: 520093696
+        }
+      }
+      text_style {
+        text_align: CSS_TEXT_ALIGN_CENTER
+      }
+      direction: STACK_DIRECTION_VERTICAL
+    }
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+  layout_style {
+    min_height {
+      percentage: 1.0
+    }
+    padding {
+      top {
+        dp: 24.0
+      }
+      bottom {
+        dp: 24.0
+      }
+      left {
+        dp: 16.0
+      }
+      right {
+        dp: 16.0
+      }
+    }
+    background_color {
+      token_key: "color-surface"
+    }
+    justify_content: CSS_JUSTIFY_CONTENT_CENTER
+    align_items: CSS_ALIGN_CENTER
+    display: CSS_DISPLAY_FLEX
+  }
+}
+app_version: "1.0.0"
+description: "In-app developer menu for reloading layout and returning to launcher."

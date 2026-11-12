@@ -1,0 +1,5 @@
+capture initial.png
+tap 322 78 10%|Growth|4%|Conservative
+drag 90 136 300 136
+tap 200 191 Real|Inflation|2.5%|Adjust
+capture step_1.png

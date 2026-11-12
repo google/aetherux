@@ -1,0 +1,1363 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Embedded JS runtime bootstrap (`BOOTSTRAP_JS`) and sandbox intrinsics freeze (`FREEZE_JS`).
+
+#![allow(dead_code)]
+
+/// Standard bootstrap evaluated once per realm. The storage functions pass
+/// an empty namespace on purpose: the namespace is bound in Rust from the
+/// invocation, never taken from the script.
+#[cfg(feature = "boa_scripting")]
+pub(crate) const BOOTSTRAP_JS: &str = r#"
+globalThis.console = globalThis.console || {
+  _fmt: function(args) {
+    return Array.prototype.slice.call(args).map(function(a) {
+      if (typeof a === 'object' && a !== null) {
+        try { return JSON.stringify(a); } catch (_) { return String(a); }
+      }
+      return String(a);
+    }).join(' ');
+  },
+  log: function() { __aether_console_log__('log', this._fmt(arguments)); },
+  info: function() { __aether_console_log__('info', this._fmt(arguments)); },
+  warn: function() { __aether_console_log__('warn', this._fmt(arguments)); },
+  error: function() { __aether_console_log__('error', this._fmt(arguments)); },
+  debug: function() { __aether_console_log__('debug', this._fmt(arguments)); }
+};
+
+globalThis._aether_callbacks = {};
+globalThis._aether_plugin_queue = {
+  push: function(item) {
+    if (item && item.plugin) {
+      __aether_enqueue_plugin__(item.plugin, item.method || '', item.callbackId || '', item.params || {});
+    }
+  }
+};
+// Returns whether a callback with that id was registered in this realm, so
+// the host can find the realm a pending callback belongs to.
+globalThis._aether_resolve_callback = function(callbackId, success, result) {
+  const cb = globalThis._aether_callbacks[callbackId];
+  if (cb) {
+    try {
+      cb(success, result || {});
+    } catch(e) {
+      if (globalThis.console && globalThis.console.error) globalThis.console.error(e);
+    }
+    if (String(callbackId).indexOf('interval_') !== 0) {
+      delete globalThis._aether_callbacks[callbackId];
+    }
+    return true;
+  }
+  return false;
+};
+
+globalThis.Aether = {
+  state: new Proxy({}, {
+    get(target, prop) { return typeof prop === 'symbol' ? undefined : globalThis.Aether.read(String(prop)); },
+    set(target, prop, val) { if (typeof prop === 'symbol') return false; globalThis.Aether.write(String(prop), val); return true; },
+    deleteProperty(target, prop) { if (typeof prop === 'symbol') return false; globalThis.Aether.write(String(prop), null); return true; }
+  }),
+  // Published onto by compiled screen modules; deliberately left unfrozen.
+  helpers: {},
+  storage: new Proxy({}, {
+    get(target, prop) { return typeof prop === 'symbol' ? undefined : globalThis.Aether.read('storage.' + String(prop)); },
+    set(target, prop, val) { if (typeof prop === 'symbol') return false; globalThis.Aether.write('storage.' + String(prop), val); return true; },
+    deleteProperty(target, prop) { if (typeof prop === 'symbol') return false; globalThis.Aether.write('storage.' + String(prop), null); return true; }
+  }),
+  session: new Proxy({}, {
+    get(target, prop) { return typeof prop === 'symbol' ? undefined : globalThis.Aether.read('session.' + String(prop)); },
+    set(target, prop, val) { if (typeof prop === 'symbol') return false; globalThis.Aether.write('session.' + String(prop), val); return true; },
+    deleteProperty(target, prop) { if (typeof prop === 'symbol') return false; globalThis.Aether.write('session.' + String(prop), null); return true; }
+  }),
+  http: {
+    get: function(url) { return globalThis.fetch(url).then(function(r) { return r.text(); }); },
+    post: function(url, body) { return globalThis.fetch(url, {method: 'POST', body: body}).then(function(r) { return r.text(); }); }
+  },
+  router: {
+    push: function(path, options) {
+      var transition = (options && options.transition) || '';
+      globalThis._aether_plugin_queue.push({plugin: 'router', method: 'push', callbackId: '', params: {path: path, transition: transition}});
+    },
+    pop: function() {
+      globalThis._aether_plugin_queue.push({plugin: 'router', method: 'pop', callbackId: '', params: {}});
+    },
+    reload: function() {
+      globalThis._aether_plugin_queue.push({plugin: 'router', method: 'reload', callbackId: '', params: {}});
+    }
+  },
+  refresh: function() {
+    globalThis._aether_plugin_queue.push({plugin: 'system', method: 'refresh', callbackId: '', params: {}});
+  },
+  sys: {
+    get theme() {
+      const direct = __aether_read_value__('sys.theme') || __aether_read_value__('sys.colorScheme');
+      if (direct) return direct;
+      const hc = __aether_read_value__('mcp.hostContext');
+      if (hc && (hc.theme === 'dark' || hc.theme === 'light')) return hc.theme;
+      return 'light';
+    },
+    get colorScheme() {
+      const direct = __aether_read_value__('sys.colorScheme') || __aether_read_value__('sys.theme');
+      if (direct) return direct;
+      const hc = __aether_read_value__('mcp.hostContext');
+      if (hc && (hc.theme === 'dark' || hc.theme === 'light')) return hc.theme;
+      return 'light';
+    },
+    get fontScale() { return parseFloat(__aether_read_value__('sys.fontScale') || '1.0'); },
+    get viewportWidth() { return parseFloat(__aether_read_value__('sys.viewportWidth') || '0'); },
+    get viewportHeight() { return parseFloat(__aether_read_value__('sys.viewportHeight') || '0'); },
+    get platform() { return __aether_read_value__('sys.platform') || 'mobile'; },
+    get os() { return __aether_read_value__('sys.os') || __aether_read_value__('sys.platform') || 'mobile'; },
+    get locale() { return __aether_read_value__('sys.locale') || 'en'; },
+    get dir() { return __aether_read_value__('sys.dir') || 'ltr'; },
+    get deviceLocale() { return __aether_read_value__('sys.deviceLocale') || __aether_read_value__('sys.locale') || 'en'; },
+    auth: Object.freeze({
+      get status() { return __aether_read_value__('sys.auth.status') || 'unknown'; },
+      get account() { const v = __aether_read_value__('sys.auth.account'); return v === undefined ? null : v; },
+      get accounts() { const v = __aether_read_value__('sys.auth.accounts'); return Array.isArray(v) ? v : []; }
+    }),
+    notifications: Object.freeze({
+      get permission() { return __aether_read_value__('sys.notifications.permission') || 'default'; },
+      get registered() { return Boolean(__aether_read_value__('sys.notifications.registered')); }
+    })
+  },
+  i18n: {
+    get language() { return __aether_read_value__('sys.locale') || 'en'; },
+    get resolvedLanguage() { return __aether_read_value__('sys.locale') || 'en'; },
+    t: function(key, params) {
+      return __aether_format_message__(key, params);
+    },
+    exists: function(key) {
+      return __aether_message_exists__(key);
+    },
+    dir: function(lng) {
+      if (lng === undefined || lng === null || String(lng).trim() === '') {
+        return __aether_read_value__('sys.dir') === 'rtl' ? 'rtl' : 'ltr';
+      }
+      return __aether_locale_direction__(String(lng).trim());
+    },
+    changeLanguage: function(lng) {
+      const raw = (lng === undefined || lng === null) ? '' : String(lng).trim();
+      const tag = raw === '' ? '' : __aether_canonical_locale__(raw);
+      if (raw !== '' && tag === '') {
+        return Promise.resolve(globalThis.Aether.i18n.language);
+      }
+      return new Promise(function(resolve) {
+        const id = 'i18n_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function() {
+          resolve(tag || globalThis.Aether.i18n.language);
+        };
+        globalThis._aether_plugin_queue.push({
+          plugin: 'i18n',
+          method: 'setLocale',
+          callbackId: id,
+          params: { locale: tag }
+        });
+      });
+    }
+  },
+  camera: {
+    capturePhoto: function(options) {
+      return new Promise(function(resolve, reject) {
+        const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (typeof options === 'function') { options(success, result); }
+          if (success) { resolve((result && result.dataUrl) || result || ''); }
+          else { reject(new Error((result && result.error) || 'Camera error')); }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'camera', method: 'takePhoto', callbackId: id, params: {}});
+      });
+    },
+    pickImage: function(options) {
+      return new Promise(function(resolve, reject) {
+        const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (typeof options === 'function') { options(success, result); }
+          if (success) { resolve((result && result.dataUrl) || result || ''); }
+          else { reject(new Error((result && result.error) || 'Camera error')); }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'camera', method: 'pickImage', callbackId: id, params: {}});
+      });
+    },
+    scanQrCode: function(options) {
+      return new Promise(function(resolve, reject) {
+        const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (typeof options === 'function') { options(success, result); }
+          if (success) { resolve((result && result.code) || (result && result.text) || result || ''); }
+          else { reject(new Error((result && result.error) || 'Camera error')); }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'camera', method: 'scanQrCode', callbackId: id, params: {}});
+      });
+    },
+    takePhoto: function(callback) {
+      const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[id] = callback;
+      globalThis._aether_plugin_queue.push({plugin: 'camera', method: 'takePhoto', callbackId: id, params: {}});
+    }
+  },
+  location: {
+    getCurrentLocation: function(callback) {
+      const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[id] = callback;
+      globalThis._aether_plugin_queue.push({plugin: 'location', method: 'getCurrentLocation', callbackId: id, params: {}});
+    }
+  },
+  biometrics: {
+    authenticate: function(callback) {
+      const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+      globalThis._aether_callbacks[id] = callback;
+      globalThis._aether_plugin_queue.push({plugin: 'biometrics', method: 'authenticate', callbackId: id, params: {}});
+    }
+  },
+  openUrl: function(url) {
+    globalThis._aether_plugin_queue.push({plugin: 'open_url', method: 'open', callbackId: '', params: {url: url}});
+  },
+  device: {
+    showFilePicker: function(options) {
+      return new Promise(function(resolve, reject) {
+        const id = 'cb_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { resolve(result); } else { reject(result); }
+        };
+        globalThis._aether_plugin_queue.push({
+          plugin: 'device',
+          method: 'showFilePicker',
+          callbackId: id,
+          params: options || {}
+        });
+      });
+    }
+  },
+  haptics: function(type, options) {
+    var opts = options || {};
+    globalThis._aether_plugin_queue.push({
+      plugin: 'haptic',
+      method: 'trigger',
+      callbackId: '',
+      params: { type: type || 'impact', intensity: opts.intensity, durationMs: opts.durationMs }
+    });
+  },
+  share: function(options) {
+    globalThis._aether_plugin_queue.push({plugin: 'share', method: 'send', callbackId: '', params: options || {}});
+  },
+  clipboard: {
+    writeText: function(text) {
+      globalThis._aether_plugin_queue.push({plugin: 'clipboard', method: 'writeText', callbackId: '', params: { text: text }});
+    },
+    readText: function(callback) {
+      return new Promise(function(resolve, reject) {
+        const id = 'clip_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          const text = (result && result.text) || '';
+          if (typeof callback === 'function') { callback(text); }
+          if (success) { resolve(text); } else { reject(new Error((result && result.error) || 'Clipboard error')); }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'clipboard', method: 'readText', callbackId: id, params: {}});
+      });
+    }
+  },
+  focus: function(targetId) {
+    globalThis._aether_plugin_queue.push({plugin: 'focus', method: 'request', callbackId: '', params: { targetId: targetId }});
+  },
+  dialog: {
+    show: function(title, message, buttons) {
+      globalThis._aether_plugin_queue.push({plugin: 'dialog', method: 'show', callbackId: '', params: { title: title, message: message, buttons: buttons || [] }});
+    }
+  },
+  auth: {
+    get status() { return __aether_read_value__('sys.auth.status') || 'unknown'; },
+    get account() { const v = __aether_read_value__('sys.auth.account'); return v === undefined ? null : v; },
+    get accounts() { const v = __aether_read_value__('sys.auth.accounts'); return Array.isArray(v) ? v : []; },
+    signIn: function(hintOrOpts, maybeOpts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'auth_' + Math.random().toString(36).substring(2, 9);
+        const hint = typeof hintOrOpts === 'string' ? hintOrOpts : (hintOrOpts && (hintOrOpts.hint || hintOrOpts.loginHint)) || '';
+        const opts = (typeof hintOrOpts === 'object' && hintOrOpts) ? hintOrOpts : (maybeOpts || {});
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'auth', method: 'signIn', callbackId: id, params: {loginHint: String(hint)}});
+      });
+    },
+    signOut: function(opts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'auth_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'auth', method: 'signOut', callbackId: id, params: {}});
+      });
+    },
+    switchAccount: function(idOrOpts, maybeOpts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'auth_' + Math.random().toString(36).substring(2, 9);
+        const accountId = typeof idOrOpts === 'string' ? idOrOpts : (idOrOpts && idOrOpts.accountId) || '';
+        const opts = (typeof idOrOpts === 'object' && idOrOpts) ? idOrOpts : (maybeOpts || {});
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'auth', method: 'switchAccount', callbackId: id, params: {accountId: String(accountId)}});
+      });
+    },
+    refresh: function(opts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'auth_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'auth', method: 'refresh', callbackId: id, params: {}});
+      });
+    }
+  },
+  notifications: {
+    get permission() { return __aether_read_value__('sys.notifications.permission') || 'default'; },
+    get registered() { return Boolean(__aether_read_value__('sys.notifications.registered')); },
+    requestPermission: function(opts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'notif_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'notifications', method: 'requestPermission', callbackId: id, params: {}});
+      });
+    },
+    register: function(opts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'notif_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'notifications', method: 'register', callbackId: id, params: {}});
+      });
+    },
+    unregister: function(opts) {
+      return new Promise(function(resolve, reject) {
+        const id = 'notif_' + Math.random().toString(36).substring(2, 9);
+        globalThis._aether_callbacks[id] = function(success, result) {
+          if (success) { if (opts && typeof opts.onSuccess === 'function') opts.onSuccess(); resolve(); }
+          else {
+            const err = { error: (result && result.error) || 'failed', message: (result && result.error) || 'failed' };
+            if (opts && typeof opts.onError === 'function') { opts.onError(err); resolve(); }
+            else { reject(err); }
+          }
+        };
+        globalThis._aether_plugin_queue.push({plugin: 'notifications', method: 'unregister', callbackId: id, params: {}});
+      });
+    }
+  }
+};
+
+// The script tier's store contract -- `Aether.read`, `Aether.write`,
+// `Aether.ref` (compilers/jsx, plan item 4.4). A compiled script module or
+// handler payload spells every state read as `Aether.read("k")`, every write
+// as `Aether.write("k", v)` and every `useRef` binding as `Aether.ref("id")`,
+// and each executor of that text defines the three against its own store:
+// this engine here, and on the web the main window (client/web/runtime/src/
+// aether.ts) and the sandbox iframe (client/web/runtime/src/plugins/
+// sandbox.ts). Keep the three in step.
+//
+// `StateStore` holds strings, flat, alongside an optional parsed JSON cache
+// (`parsed_json_cache`) so `Aether.read` and `globalThis.input` return an
+// opaque `JsData`-backed `AetherNativeView` proxy in O(1) without eager
+// JS-side `JSON.parse` object graph allocation.
+(function() {
+  const Aether = globalThis.Aether;
+  // `sys.*` reads the flat state key, then the `Aether.sys` object, whose
+  // getters supply the platform defaults.
+  Aether.read = function(key) {
+    key = String(key);
+    const value = __aether_read_value__(key);
+    if (value === undefined && key === 'sys') return Aether.sys;
+    if (value === undefined && key.startsWith('sys.')) return Aether.sys[key.slice(4)];
+    return value;
+  };
+  // `value` may be an updater of the current value, as a `useState` setter
+  // accepts. Returns the value written. An untrusted namespace's writes are
+  // confined by `native_write_value` (`confine_state_key`) as every write is.
+  Aether.write = function(key, value) {
+    key = String(key);
+    const next = typeof value === 'function' ? value(Aether.read(key)) : value;
+    __aether_write_value__(key, next);
+    return next;
+  };
+  Aether.getEntity = function(entityType, id) {
+    return __aether_get_entity__(String(entityType || ''), id !== undefined && id !== null ? String(id) : '');
+  };
+  Aether.formatNumber = function(value, optionsOrLocale, maybeOptions) {
+    return __aether_format_number__(value, optionsOrLocale, maybeOptions);
+  };
+  Aether.parseNumber = function(value, optionsOrLocale) {
+    return __aether_parse_number__(value, optionsOrLocale);
+  };
+  Aether.formatDateTime = function(ts, optionsOrLocale, maybeOptions) {
+    return __aether_format_date_time__(ts, optionsOrLocale, maybeOptions);
+  };
+  Aether.formatRelativeTime = function(value, unit, options) {
+    return __aether_format_relative_time__(value, unit, options);
+  };
+  Aether.formatList = function(items, options) {
+    return __aether_format_list__(items, options);
+  };
+  Aether.formatMessage = function(key, params) {
+    return __aether_format_message__(key, params);
+  };
+  Aether.toFixed = function(value, digits) {
+    return __aether_to_fixed__(value, digits);
+  };
+  globalThis.formatNumber = Aether.formatNumber;
+  globalThis.parseNumber = Aether.parseNumber;
+  globalThis.formatDateTime = Aether.formatDateTime;
+  globalThis.formatRelativeTime = Aether.formatRelativeTime;
+  globalThis.formatList = Aether.formatList;
+  globalThis.formatMessage = Aether.formatMessage;
+  globalThis.toFixed = Aether.toFixed;
+  globalThis.i18n = Aether.i18n;
+  // Mirrors `window.useTranslation` in client/web/runtime/src/sandbox_runner.ts:
+  // the namespace is a string or `ns[0]`, `options.keyPrefix` prefixes the key,
+  // and `ns:key` is normalized by the shared Rust walker (`translation:` -> bare).
+  globalThis.useTranslation = function(ns, options) {
+    const nsRaw = typeof ns === 'string' ? ns : (Array.isArray(ns) && typeof ns[0] === 'string' ? ns[0] : '');
+    const nsPrefix = nsRaw.trim();
+    const keyPrefix = (options && typeof options === 'object' && typeof options.keyPrefix === 'string')
+      ? options.keyPrefix.trim() : '';
+    const tFn = function(key, params) {
+      let k = String(key == null ? '' : key);
+      if (keyPrefix && k.indexOf(':') === -1) k = keyPrefix + '.' + k;
+      if (nsPrefix && k.indexOf(':') === -1) k = nsPrefix + ':' + k;
+      return Aether.formatMessage(k, params);
+    };
+    return { t: tFn, i18n: Aether.i18n, ready: true };
+  };
+  globalThis.useAuth = function() {
+    return Aether.auth;
+  };
+  globalThis.useNotifications = function() {
+    return Aether.notifications;
+  };
+  // A `useRef` binding as a handle on the node the id names: `{ current }`
+  // with the element methods the web sandbox's handle has (its
+  // `SANDBOX_NODE_METHODS`). `focus` and `select` are the `focus` plugin the
+  // shells run as a FocusNode command; `blur`, `click` and `scrollIntoView`
+  // are queued on a `node` plugin, which a shell answers as unsupported
+  // until it serves them. There is no query for whether the node is
+  // mounted, so `current` is never `null` here; a call on an absent node is
+  // dropped by the shell.
+  const focusCall = function(id, selectAll) {
+    globalThis._aether_plugin_queue.push({ plugin: 'focus', method: 'request', callbackId: '', params: selectAll ? { targetId: id, selectAll: true } : { targetId: id } });
+  };
+  const nodeCall = function(id, method, options) {
+    var params = Object.assign({}, options || {}, { targetId: id });
+    globalThis._aether_plugin_queue.push({ plugin: 'node', method: method, callbackId: '', params: params });
+  };
+  Aether.ref = function(id) {
+    const target = String(id);
+    return { current: {
+      id: target,
+      focus: function() { focusCall(target, false); },
+      select: function() { focusCall(target, true); },
+      blur: function() { nodeCall(target, 'blur', {}); },
+      click: function() { nodeCall(target, 'click', {}); },
+      scrollIntoView: function(options) { nodeCall(target, 'scrollIntoView', options || {}); }
+    } };
+  };
+
+  // SEP-1865 MCP App guest bridge (`Aether.mcpApp`), matching
+  // `createMcpAppApi` in client/web/runtime/src/plugins/mcp_app_guest.ts.
+  let _mcpStopped = false;
+  const _mcpTeardownHandlers = [];
+  const _mcpPending = Object.create(null);
+  function makeMcpError(message, code, data) {
+    const err = new Error(String(message || 'MCP host error'));
+    err.name = 'McpAppError';
+    err.code = typeof code === 'number' ? code : -32000;
+    if (data !== undefined) err.data = data;
+    return err;
+  }
+  function isMcpActive() {
+    return !_mcpStopped && __aether_read_value__('mcp.active') === true;
+  }
+  function isArrayLike(val) {
+    if (Array.isArray(val)) return true;
+    if (!val || typeof val !== 'object') return false;
+    const len = val.length;
+    return typeof len === 'number' && isFinite(len) && len >= 0 && Math.floor(len) === len
+      && Object.prototype.toString.call(val) === '[object Array]';
+  }
+  function isPlainObj(val) {
+    return !!val && typeof val === 'object' && !isArrayLike(val);
+  }
+  function sendMcpRequest(method, params) {
+    if (_mcpStopped) {
+      return Promise.reject(makeMcpError('The MCP App was torn down', -32000));
+    }
+    if (__aether_read_value__('mcp.active') !== true) {
+      return Promise.reject(makeMcpError('This page is not running as an MCP App', -32000));
+    }
+    const cbId = __aether_mcp_app_call__(method, params || {}, true);
+    if (!cbId) {
+      return Promise.reject(makeMcpError('MCP request dropped by runtime limits', -32000));
+    }
+    return new Promise(function(resolve, reject) {
+      _mcpPending[cbId] = reject;
+      globalThis._aether_callbacks[cbId] = function(success, res) {
+        delete _mcpPending[cbId];
+        if (!success) {
+          reject(makeMcpError((res && res.error) || 'MCP host error', -32000));
+          return;
+        }
+        let msg = null;
+        try {
+          msg = __aether_parse_json_view__(String((res && res.body) || '{}'));
+        } catch (_) {
+          reject(makeMcpError('Invalid JSON-RPC reply from MCP host', -32700));
+          return;
+        }
+        if (msg && msg.error !== undefined && msg.error !== null) {
+          const errObj = msg.error;
+          reject(makeMcpError(
+            (errObj && errObj.message) || 'MCP host error',
+            errObj && typeof errObj.code === 'number' ? errObj.code : -32000,
+            errObj ? errObj.data : undefined
+          ));
+          return;
+        }
+        resolve(msg && msg.result !== undefined ? msg.result : {});
+      };
+    });
+  }
+  Aether.mcpApp = {
+    get isActive() { return isMcpActive(); },
+    get hostContext() {
+      const v = __aether_read_value__('mcp.hostContext');
+      return v === undefined ? null : v;
+    },
+    callTool: function(name, args) {
+      if (typeof name !== 'string' || !name) {
+        return Promise.reject(makeMcpError('callTool: a tool name is required', -32602));
+      }
+      const cleanArgs = args === undefined || args === null ? {} : args;
+      if (!isPlainObj(cleanArgs)) {
+        return Promise.reject(makeMcpError('callTool: arguments must be an object', -32602));
+      }
+      return sendMcpRequest('tools/call', { name: name, arguments: cleanArgs });
+    },
+    sendMessage: function(content) {
+      let blocks;
+      if (typeof content === 'string') {
+        blocks = [{ type: 'text', text: content }];
+      } else if (Array.isArray(content) || isArrayLike(content)) {
+        blocks = content;
+      } else {
+        return Promise.reject(
+          makeMcpError('sendMessage: content must be text or content blocks', -32602)
+        );
+      }
+      return sendMcpRequest('ui/message', { role: 'user', content: blocks });
+    },
+    updateModelContext: function(ctx) {
+      let params;
+      if (typeof ctx === 'string') {
+        params = { content: [{ type: 'text', text: ctx }] };
+      } else if (isPlainObj(ctx)) {
+        params = ctx;
+      } else {
+        return Promise.reject(
+          makeMcpError('updateModelContext: expected text or {content, structuredContent}', -32602)
+        );
+      }
+      return sendMcpRequest('ui/update-model-context', params);
+    },
+    requestDisplayMode: function(mode) {
+      if (mode !== 'inline' && mode !== 'fullscreen' && mode !== 'pip') {
+        return Promise.reject(
+          makeMcpError('requestDisplayMode: unknown mode ' + JSON.stringify(mode), -32602)
+        );
+      }
+      return sendMcpRequest('ui/request-display-mode', { mode: mode });
+    },
+    openLink: function(url) {
+      const raw = String(url == null ? '' : url).trim();
+      const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*:)(.*)$/.exec(raw);
+      if (!schemeMatch || /[\u0000-\u001f\u007f\s]/.test(raw)) {
+        return Promise.reject(makeMcpError('openLink: not an absolute URL', -32602));
+      }
+      const proto = schemeMatch[1].toLowerCase();
+      const rest = schemeMatch[2];
+      if (proto === 'http:' || proto === 'https:') {
+        if (!/^\/\/[^/?#]+/.test(rest)) {
+          return Promise.reject(makeMcpError('openLink: not an absolute URL', -32602));
+        }
+      } else if (proto === 'mailto:' || proto === 'tel:') {
+        if (!rest) {
+          return Promise.reject(makeMcpError('openLink: not an absolute URL', -32602));
+        }
+      } else {
+        return Promise.reject(makeMcpError('openLink: ' + proto + ' URLs are not allowed', -32602));
+      }
+      return sendMcpRequest('ui/open-link', { url: raw });
+    },
+    downloadFile: function(contents) {
+      if (!Array.isArray(contents) && !isArrayLike(contents)) {
+        return Promise.reject(makeMcpError('downloadFile: contents must be an array', -32602));
+      }
+      return sendMcpRequest('ui/download-file', { contents: contents });
+    },
+    requestTeardown: function() {
+      if (!isMcpActive()) return;
+      __aether_mcp_app_call__('ui/notifications/request-teardown', {}, false);
+    },
+    onTeardown: function(fn) {
+      if (typeof fn !== 'function' || !isMcpActive()) {
+        return function() { return false; };
+      }
+      if (_mcpTeardownHandlers.indexOf(fn) === -1) {
+        _mcpTeardownHandlers.push(fn);
+      }
+      return function() {
+        const idx = _mcpTeardownHandlers.indexOf(fn);
+        if (idx === -1) return false;
+        _mcpTeardownHandlers.splice(idx, 1);
+        return true;
+      };
+    }
+  };
+  Aether.host = function(functionId, args) {
+    const id = String(functionId == null ? '' : functionId);
+    const cleanArgs = (args && typeof args === 'object') ? args : {};
+    if (id === 'callTool' && isMcpActive()) {
+      return Aether.mcpApp.callTool(cleanArgs.name, cleanArgs.arguments);
+    }
+    globalThis._aether_plugin_queue.push({
+      plugin: 'host',
+      method: 'invoke',
+      callbackId: '',
+      params: { functionId: id, args: cleanArgs }
+    });
+    return undefined;
+  };
+  globalThis.__aether_invoke_mcp_teardown__ = function() {
+    if (_mcpStopped) return;
+    const handlers = _mcpTeardownHandlers.slice();
+    _mcpTeardownHandlers.length = 0;
+    for (let i = 0; i < handlers.length; i++) {
+      try {
+        const p = handlers[i]();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function(err) {
+            if (globalThis.console && globalThis.console.warn) {
+              globalThis.console.warn('[Aether MCP App] teardown callback failed:', err);
+            }
+          });
+        }
+      } catch (err) {
+        if (globalThis.console && globalThis.console.warn) {
+          globalThis.console.warn('[Aether MCP App] teardown callback failed:', err);
+        }
+      }
+    }
+    _mcpStopped = true;
+    const ids = Object.keys(_mcpPending);
+    for (let j = 0; j < ids.length; j++) {
+      const id = ids[j];
+      const rej = _mcpPending[id];
+      delete _mcpPending[id];
+      delete globalThis._aether_callbacks[id];
+      if (typeof rej === 'function') {
+        try { rej(makeMcpError('The MCP App was torn down', -32000)); } catch (_) {}
+      }
+    }
+  };
+})();
+globalThis.aether = globalThis.Aether;
+
+globalThis.setTimeout = function(callback, delayMs) {
+  const id = 'timer_' + Math.random().toString(36).substring(2, 9);
+  globalThis._aether_callbacks[id] = function(success, result) {
+    if (success) { callback(); }
+  };
+  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'setTimeout', callbackId: id, params: { delayMs: delayMs }});
+  return id;
+};
+globalThis.clearTimeout = function(id) {
+  if (!id) return;
+  delete globalThis._aether_callbacks[id];
+  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'clearTimeout', callbackId: '', params: { timerId: id }});
+};
+globalThis.setInterval = function(callback, delayMs) {
+  const id = 'interval_' + Math.random().toString(36).substring(2, 9);
+  globalThis._aether_callbacks[id] = function(success, result) {
+    if (success) { callback(); }
+  };
+  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'setInterval', callbackId: id, params: { delayMs: delayMs }});
+  return id;
+};
+globalThis.clearInterval = function(id) {
+  if (!id) return;
+  delete globalThis._aether_callbacks[id];
+  globalThis._aether_plugin_queue.push({plugin: 'timer', method: 'clearInterval', callbackId: '', params: { timerId: id }});
+};
+globalThis.fetch = function(url, options) {
+  return new Promise(function(resolve, reject) {
+    const id = 'fetch_' + Math.random().toString(36).substring(2, 9);
+    globalThis._aether_callbacks[id] = function(success, result) {
+      if (success) {
+        resolve({
+          ok: result.status >= 200 && result.status < 300,
+          status: result.status,
+          json: function() { return Promise.resolve(__aether_parse_json_view__(result.body)); },
+          text: function() { return Promise.resolve(result.body); }
+        });
+      } else {
+        reject(new Error(result.error || 'Network error'));
+      }
+    };
+    globalThis._aether_plugin_queue.push({plugin: 'http', method: 'fetch', callbackId: id, params: { url: url, options: options || {} }});
+  });
+};
+
+globalThis.input = new Proxy({}, {
+  get(target, prop) {
+    if (typeof prop === 'symbol') return undefined;
+    return __aether_read_value__(String(prop));
+  },
+  set(target, prop, val) {
+    if (typeof prop === 'symbol') return false;
+    __aether_write_value__(String(prop), val);
+    return true;
+  }
+});
+
+// Canvas 2D immediate-mode host context (`ctx`) and per-canvas state caches.
+// Everything canvas-related is private to this closure; the only globals are
+// the frozen `ctx`, the invoke entry point, and the draw-fn registration hook.
+(function() {
+  // The host op, captured once: a closure variable is much cheaper in Boa than
+  // a global lookup per call, and a draw fn can't swap it out.
+  var OP = __aether_canvas_op__;
+  // Mirrors `SECURITY_CANVAS_MAX_SAVE_DEPTH` (asserted in Rust next to this
+  // bootstrap) so the property mirror stack drops the same saves the
+  // encoder drops.
+  var MAX_SAVE_DEPTH = 64;
+  var hasOwn = Object.prototype.hasOwnProperty;
+  // Per-canvas `Float64Array` scratch and frame counters, keyed by canvas id.
+  var scratchById = Object.create(null);
+  var frameCountById = Object.create(null);
+  // Closed draw-fn registry (see `__aether_register_canvas_draw__`).
+  var drawRegistry = Object.create(null);
+
+  var DEFAULTS = {
+    fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1, lineCap: 'butt',
+    lineJoin: 'miter', miterLimit: 10, lineDashOffset: 0, globalAlpha: 1,
+    globalCompositeOperation: 'source-over', font: '10px sans-serif',
+    textAlign: 'start', textBaseline: 'alphabetic', shadowColor: 'rgba(0, 0, 0, 0)',
+    shadowBlur: 0, shadowOffsetX: 0, shadowOffsetY: 0
+  };
+  var props = {};
+  var lineDash = [];
+  var stack = [];
+  var droppedSaves = 0;
+  // Current point and subpath start (`hasCur` is false when there is no
+  // subpath), kept for `arcTo` / `ellipse`, which the display list has no
+  // opcode for. Plain numbers rather than `[x, y]` arrays: path calls are the
+  // hottest thing a draw fn does, and Boa allocates every array literal.
+  var hasCur = false;
+  var curX = 0, curY = 0, startX = 0, startY = 0;
+  var _width = 300;
+  var _height = 150;
+
+  function resetProps() {
+    for (var k in DEFAULTS) props[k] = DEFAULTS[k];
+    lineDash = [];
+    stack = [];
+    droppedSaves = 0;
+    hasCur = false;
+  }
+  resetProps();
+
+  globalThis.__aether_canvas_reset_js_state__ = function(w, h) {
+    resetProps();
+    _width = +w || 300;
+    _height = +h || 150;
+  };
+
+  // Finiteness without `arguments` or a call per value: `v - v` is 0 for a
+  // finite number and NaN for NaN / ±Infinity. Callers coerce with unary `+`
+  // first, which (unlike `Number()`) also rejects BigInt, as WebIDL does.
+  function fin2(a, b) { return a - a === 0 && b - b === 0; }
+  function fin4(a, b, c, d) { return a - a === 0 && b - b === 0 && c - c === 0 && d - d === 0; }
+  function fin() {
+    for (var i = 0; i < arguments.length; i++) {
+      if (!isFinite(arguments[i])) return false;
+    }
+    return true;
+  }
+  function moveTo(x, y) {
+    OP(31, x, y);
+    curX = startX = x;
+    curY = startY = y;
+    hasCur = true;
+  }
+  function lineTo(x, y) {
+    if (!hasCur) { moveTo(x, y); return; }
+    OP(32, x, y);
+    curX = x;
+    curY = y;
+  }
+  // Appends an elliptical arc as cubic Béziers (<= 90° each), so it does not
+  // depend on native arc conventions. Starts with a line from the current
+  // point, as `arc` / `ellipse` do.
+  function arcCubics(cx, cy, rx, ry, rot, a0, sweep) {
+    var cr = Math.cos(rot), sr = Math.sin(rot);
+    function pt(a) {
+      var u = rx * Math.cos(a), v = ry * Math.sin(a);
+      return [cx + u * cr - v * sr, cy + u * sr + v * cr];
+    }
+    function tan(a, k) {
+      var u = -rx * Math.sin(a) * k, v = ry * Math.cos(a) * k;
+      return [u * cr - v * sr, u * sr + v * cr];
+    }
+    var p0 = pt(a0);
+    if (!hasCur) moveTo(p0[0], p0[1]); else lineTo(p0[0], p0[1]);
+    var n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+    var step = sweep / n;
+    var k = 4 / 3 * Math.tan(step / 4);
+    for (var i = 0; i < n; i++) {
+      var s = a0 + step * i, e = s + step;
+      var ps = pt(s), pe = pt(e), ts = tan(s, k), te = tan(e, k);
+      OP(34, ps[0] + ts[0], ps[1] + ts[1], pe[0] - te[0], pe[1] - te[1], pe[0], pe[1]);
+      curX = pe[0];
+      curY = pe[1];
+    }
+  }
+  // Canvas `arc`/`ellipse` sweep normalization.
+  function arcSweep(a0, a1, ccw) {
+    var TAU = Math.PI * 2;
+    var d = a1 - a0;
+    if (!ccw) {
+      if (d >= TAU) return TAU;
+      d = d % TAU;
+      return d < 0 ? d + TAU : d;
+    }
+    if (-d >= TAU) return -TAU;
+    d = d % TAU;
+    return d > 0 ? d - TAU : d;
+  }
+  function unsupported(name) {
+    return function() {
+      throw new TypeError('ctx.' + name + ' is not supported in Aether <canvas>');
+    };
+  }
+
+  function makeGradient(gradId) {
+    var g = {
+      __aether_grad_id__: gradId,
+      addColorStop: function(offset, color) {
+        OP(14, gradId, +offset, String(color));
+        return g;
+      }
+    };
+    return Object.freeze(g);
+  }
+
+  var ctx = {
+    save: function() {
+      OP(1);
+      if (stack.length >= MAX_SAVE_DEPTH) { droppedSaves++; return; }
+      var snap = {};
+      for (var k in DEFAULTS) snap[k] = props[k];
+      snap.lineDash = lineDash.slice();
+      stack.push(snap);
+    },
+    restore: function() {
+      OP(2);
+      if (droppedSaves > 0) { droppedSaves--; return; }
+      var snap = stack.pop();
+      if (!snap) return;
+      for (var k in DEFAULTS) props[k] = snap[k];
+      lineDash = snap.lineDash;
+    },
+    transform: function(a, b, c, d, e, f) {
+      OP(3, +a, +b, +c, +d, +e, +f);
+    },
+    setTransform: function(a, b, c, d, e, f) {
+      if (a !== null && typeof a === 'object') {
+        var m = a;
+        a = m.a !== undefined ? m.a : 1; b = m.b || 0; c = m.c || 0;
+        d = m.d !== undefined ? m.d : 1; e = m.e || 0; f = m.f || 0;
+      } else if (arguments.length === 0) {
+        a = 1; b = 0; c = 0; d = 1; e = 0; f = 0;
+      }
+      OP(9, +a, +b, +c, +d, +e, +f);
+    },
+    resetTransform: function() { OP(26); },
+    translate: function(tx, ty) { OP(4, +tx, +ty); },
+    rotate: function(angle) { OP(5, +angle); },
+    scale: function(sx, sy) { OP(6, +sx, sy !== undefined ? +sy : +sx); },
+    beginPath: function() { OP(30); hasCur = false; },
+    // The path methods are inlined (no helper call) because they dominate
+    // draw time; keep them in step with `moveTo` / `lineTo` above.
+    moveTo: function(x, y) {
+      x = +x; y = +y;
+      if (x - x !== 0 || y - y !== 0) return;
+      OP(31, x, y);
+      curX = startX = x;
+      curY = startY = y;
+      hasCur = true;
+    },
+    lineTo: function(x, y) {
+      x = +x; y = +y;
+      if (x - x !== 0 || y - y !== 0) return;
+      if (hasCur) {
+        OP(32, x, y);
+        curX = x;
+        curY = y;
+      } else {
+        OP(31, x, y);
+        curX = startX = x;
+        curY = startY = y;
+        hasCur = true;
+      }
+    },
+    quadraticCurveTo: function(cpx, cpy, x, y) {
+      cpx = +cpx; cpy = +cpy; x = +x; y = +y;
+      if (!fin4(cpx, cpy, x, y)) return;
+      if (!hasCur) moveTo(cpx, cpy);
+      OP(33, cpx, cpy, x, y);
+      curX = x;
+      curY = y;
+    },
+    bezierCurveTo: function(cp1x, cp1y, cp2x, cp2y, x, y) {
+      cp1x = +cp1x; cp1y = +cp1y; cp2x = +cp2x; cp2y = +cp2y; x = +x; y = +y;
+      if (!fin4(cp1x, cp1y, cp2x, cp2y) || !fin2(x, y)) return;
+      if (!hasCur) moveTo(cp1x, cp1y);
+      OP(34, cp1x, cp1y, cp2x, cp2y, x, y);
+      curX = x;
+      curY = y;
+    },
+    arc: function(x, y, r, startAngle, endAngle, ccw) {
+      x = +x; y = +y; r = +r;
+      startAngle = +startAngle; endAngle = +endAngle;
+      if (!fin(x, y, r, startAngle, endAngle)) return;
+      if (r < 0) throw new RangeError('IndexSizeError: negative radius');
+      arcCubics(x, y, r, r, 0, startAngle, arcSweep(startAngle, endAngle, Boolean(ccw)));
+    },
+    ellipse: function(x, y, rx, ry, rot, startAngle, endAngle, ccw) {
+      x = +x; y = +y; rx = +rx; ry = +ry;
+      rot = +rot; startAngle = +startAngle; endAngle = +endAngle;
+      if (!fin(x, y, rx, ry, rot, startAngle, endAngle)) return;
+      if (rx < 0 || ry < 0) throw new RangeError('IndexSizeError: negative radius');
+      arcCubics(x, y, rx, ry, rot, startAngle, arcSweep(startAngle, endAngle, Boolean(ccw)));
+    },
+    arcTo: function(x1, y1, x2, y2, r) {
+      x1 = +x1; y1 = +y1; x2 = +x2; y2 = +y2; r = +r;
+      if (!fin(x1, y1, x2, y2, r)) return;
+      if (r < 0) throw new RangeError('IndexSizeError: negative radius');
+      if (!hasCur) moveTo(x1, y1);
+      var x0 = curX, y0 = curY;
+      var ax = x0 - x1, ay = y0 - y1, bx = x2 - x1, by = y2 - y1;
+      var la = Math.sqrt(ax * ax + ay * ay), lb = Math.sqrt(bx * bx + by * by);
+      var cross = ax * by - ay * bx;
+      if (r === 0 || la === 0 || lb === 0 || Math.abs(cross) < 1e-9 * la * lb) {
+        lineTo(x1, y1);
+        return;
+      }
+      ax /= la; ay /= la; bx /= lb; by /= lb;
+      var cosT = Math.max(-1, Math.min(1, ax * bx + ay * by));
+      var half = Math.acos(cosT) / 2;
+      var dist = r / Math.tan(half);
+      var t1x = x1 + ax * dist, t1y = y1 + ay * dist;
+      var t2x = x1 + bx * dist, t2y = y1 + by * dist;
+      var mx = ax + bx, my = ay + by, ml = Math.sqrt(mx * mx + my * my);
+      var cd = r / Math.sin(half);
+      var cx = x1 + mx / ml * cd, cy = y1 + my / ml * cd;
+      var a0 = Math.atan2(t1y - cy, t1x - cx), a1 = Math.atan2(t2y - cy, t2x - cx);
+      // The fillet always takes the short way round (< 180°).
+      var sweep = a1 - a0;
+      while (sweep > Math.PI) sweep -= Math.PI * 2;
+      while (sweep < -Math.PI) sweep += Math.PI * 2;
+      arcCubics(cx, cy, r, r, 0, a0, sweep);
+    },
+    rect: function(x, y, w, h) {
+      x = +x; y = +y; w = +w; h = +h;
+      if (!fin4(x, y, w, h)) return;
+      moveTo(x, y);
+      OP(32, x + w, y);
+      OP(32, x + w, y + h);
+      OP(32, x, y + h);
+      OP(36);
+    },
+    roundRect: function(x, y, w, h, radii) {
+      x = +x; y = +y; w = +w; h = +h;
+      var r = Array.isArray(radii) ? radii[0] : radii;
+      if (r !== null && typeof r === 'object') r = r.x;
+      r = +(r || 0);
+      if (!fin(x, y, w, h, r)) return;
+      if (r < 0) throw new RangeError('IndexSizeError: negative radius');
+      r = Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2);
+      if (r === 0) { ctx.rect(x, y, w, h); return; }
+      var sx = w < 0 ? -1 : 1, sy = h < 0 ? -1 : 1;
+      var rx = r * sx, ry = r * sy;
+      moveTo(x + rx, y);
+      lineTo(x + w - rx, y);
+      ctx.arcTo(x + w, y, x + w, y + ry, r);
+      lineTo(x + w, y + h - ry);
+      ctx.arcTo(x + w, y + h, x + w - rx, y + h, r);
+      lineTo(x + rx, y + h);
+      ctx.arcTo(x, y + h, x, y + h - ry, r);
+      lineTo(x, y + ry);
+      ctx.arcTo(x, y, x + rx, y, r);
+      OP(36);
+      curX = startX = x;
+      curY = startY = y;
+    },
+    closePath: function() {
+      OP(36);
+      if (hasCur) {
+        curX = startX;
+        curY = startY;
+      }
+    },
+    fill: function(fillRule) { OP(37, typeof fillRule === 'string' ? fillRule : 'nonzero'); },
+    stroke: function() { OP(38); },
+    clip: function(fillRule) { OP(39, typeof fillRule === 'string' ? fillRule : 'nonzero'); },
+    clearRect: function(x, y, w, h) { OP(40, +x, +y, +w, +h); },
+    fillRect: function(x, y, w, h) { OP(41, +x, +y, +w, +h); },
+    strokeRect: function(x, y, w, h) { OP(42, +x, +y, +w, +h); },
+    fillRoundRect: function(x, y, w, h, rx, ry) {
+      OP(43, +x, +y, +w, +h, +(rx || 0), +(ry !== undefined ? ry : (rx || 0)));
+    },
+    fillText: function(text, x, y) { OP(44, String(text), +x, +y); },
+    // There is no stroked-text opcode; outlines are drawn filled.
+    strokeText: function(text, x, y) { OP(44, String(text), +x, +y); },
+    measureText: function(text) { return __aether_canvas_measure_text__(String(text)); },
+    setLineDash: function(segments) {
+      if (!Array.isArray(segments)) return;
+      var copy = [];
+      for (var i = 0; i < segments.length; i++) {
+        var n = +segments[i];
+        if (!isFinite(n) || n < 0) return;
+        copy.push(n);
+      }
+      if (copy.length % 2 === 1) copy = copy.concat(copy);
+      lineDash = copy;
+      OP(20, copy);
+    },
+    getLineDash: function() { return lineDash.slice(); },
+    createLinearGradient: function(x0, y0, x1, y1) {
+      return makeGradient(OP(12, +x0, +y0, +x1, +y1));
+    },
+    createRadialGradient: function(x0, y0, r0, x1, y1, r1) {
+      return makeGradient(OP(13, +x0, +y0, +r0, +x1, +y1, +r1));
+    },
+    drawPath: function(d) {
+      OP(48, String(d));
+      // The path data's end point isn't tracked here.
+      hasCur = false;
+    },
+    // Intentionally absent (readback / fingerprinting / cross-origin surfaces).
+    getImageData: unsupported('getImageData'),
+    putImageData: unsupported('putImageData'),
+    createImageData: unsupported('createImageData'),
+    drawImage: unsupported('drawImage'),
+    createPattern: unsupported('createPattern'),
+    isPointInPath: unsupported('isPointInPath'),
+    isPointInStroke: unsupported('isPointInStroke'),
+    toDataURL: unsupported('toDataURL'),
+    toBlob: unsupported('toBlob')
+  };
+
+  // Property mirrors. Invalid values are ignored, as the canvas spec requires.
+  function numProp(name, op, valid) {
+    return {
+      get: function() { return props[name]; },
+      set: function(v) {
+        var n = +v;
+        if (!isFinite(n) || (valid && !valid(n))) return;
+        props[name] = n;
+        OP(op, n);
+      },
+      enumerable: true
+    };
+  }
+  function strProp(name, op) {
+    return {
+      get: function() { return props[name]; },
+      set: function(v) { props[name] = String(v); OP(op, props[name]); },
+      enumerable: true
+    };
+  }
+  Object.defineProperties(ctx, {
+    width: { get: function() { return _width; }, enumerable: true },
+    height: { get: function() { return _height; }, enumerable: true },
+    fillStyle: {
+      get: function() { return props.fillStyle; },
+      set: function(v) {
+        if (v && typeof v === 'object' && typeof v.__aether_grad_id__ === 'number') {
+          if (v.__aether_grad_id__ < 0) return;
+          props.fillStyle = v;
+          OP(15, v.__aether_grad_id__);
+        } else {
+          props.fillStyle = String(v);
+          OP(10, props.fillStyle);
+        }
+      },
+      enumerable: true
+    },
+    strokeStyle: strProp('strokeStyle', 11),
+    lineWidth: numProp('lineWidth', 16, function(n) { return n > 0; }),
+    lineCap: strProp('lineCap', 17),
+    lineJoin: strProp('lineJoin', 18),
+    miterLimit: numProp('miterLimit', 19, function(n) { return n > 0; }),
+    lineDashOffset: numProp('lineDashOffset', 21),
+    globalAlpha: numProp('globalAlpha', 7, function(n) { return n >= 0 && n <= 1; }),
+    globalCompositeOperation: strProp('globalCompositeOperation', 8),
+    font: strProp('font', 45),
+    textAlign: strProp('textAlign', 46),
+    textBaseline: strProp('textBaseline', 47),
+    shadowBlur: numProp('shadowBlur', 22, function(n) { return n >= 0; }),
+    shadowOffsetX: numProp('shadowOffsetX', 23),
+    shadowOffsetY: numProp('shadowOffsetY', 24),
+    shadowColor: strProp('shadowColor', 25)
+  });
+
+  globalThis.__aether_canvas_ctx__ = Object.freeze(ctx);
+
+  // Draw functions register themselves here (first registration wins). The
+  // map is closed over, so no other script can read or replace an entry.
+  globalThis.__aether_register_canvas_draw__ = function(name, fn) {
+    if (typeof name !== 'string' || typeof fn !== 'function') {
+      throw new TypeError('__aether_register_canvas_draw__(name: string, fn: function)');
+    }
+    if (hasOwn.call(drawRegistry, name)) return false;
+    drawRegistry[name] = fn;
+    return true;
+  };
+
+  var HOST_NAMES = {
+    eval: 1, Function: 1, getState: 1, setState: 1, fetch: 1,
+    setTimeout: 1, clearTimeout: 1, setInterval: 1, clearInterval: 1
+  };
+  // Resolves a draw fn by name: the registry first, then (for compiled
+  // modules that publish by name) a same-named function in `Aether.helpers`
+  // or on the global object. Only plain identifiers qualify, and never host
+  // entry points. Draw fn source text is never evaluated.
+  function resolveDrawFn(name) {
+    if (hasOwn.call(drawRegistry, name)) return drawRegistry[name];
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) || hasOwn.call(HOST_NAMES, name)) return undefined;
+    if (name.indexOf('_aether_') === 0) return undefined;
+    if (name.indexOf('__aether_') === 0
+        && (name.indexOf('__aether_canvas_') !== 0 || /__$/.test(name))) {
+      return undefined;
+    }
+    var helpers = globalThis.Aether && globalThis.Aether.helpers;
+    var fn = helpers && hasOwn.call(helpers, name) ? helpers[name] : undefined;
+    if (typeof fn !== 'function' && hasOwn.call(globalThis, name)) fn = globalThis[name];
+    return typeof fn === 'function' ? fn : undefined;
+  }
+
+  // `frame.format`: the page's locale-aware formatters (the same functions
+  // as the `formatNumber` / `formatDateTime` / `toFixed` globals), so a draw
+  // function labels axes and readouts exactly as SSR and the web do.
+  var formatBundle = null;
+  function canvasFormat() {
+    if (formatBundle === null) {
+      // An untrusted realm may not carry every formatter; a missing one
+      // falls back to String() rather than failing the frame.
+      var A = globalThis.Aether || {};
+      var pick = function(name) {
+        if (typeof A[name] === 'function') return A[name];
+        if (typeof globalThis[name] === 'function') return globalThis[name];
+        return function(v) { return String(v); };
+      };
+      formatBundle = Object.freeze({
+        number: pick('formatNumber'), dateTime: pick('formatDateTime'), toFixed: pick('toFixed')
+      });
+    }
+    return formatBundle;
+  }
+
+  globalThis.__aether_invoke_canvas_draw__ = function(
+    canvasId, drawFn, scratchFloats, t, dt, width, height, dpr, px, py, pdown, pvx, pvy
+  ) {
+    globalThis.__aether_canvas_reset_js_state__(width, height);
+    var id = String(canvasId);
+    var scratch = scratchById[id];
+    if (!scratch || scratch.length !== scratchFloats) {
+      scratch = new Float64Array(scratchFloats);
+      scratchById[id] = scratch;
+      frameCountById[id] = 0;
+    }
+    var frameCount = frameCountById[id]++;
+    var fn = resolveDrawFn(String(drawFn));
+    if (typeof fn !== 'function') {
+      throw new Error('Canvas draw function not found: ' + drawFn);
+    }
+    var down = Boolean(pdown);
+    var pointer = Object.freeze({
+      x: px, y: py, isDown: down, velocityX: pvx, velocityY: pvy,
+      down: down, vx: pvx, vy: pvy
+    });
+    // `frame` is frozen but `frame.scratch` stays writable: it is the one
+    // piece of state that persists across frames.
+    var frame = Object.freeze({
+      t: t, dt: dt, frameCount: frameCount, width: width, height: height,
+      dpr: dpr, pointer: pointer, scratch: scratch, format: canvasFormat()
+    });
+    var state = new Proxy({}, {
+      get: function(target, prop) {
+        if (typeof prop === 'symbol') return undefined;
+        return globalThis.Aether.read(String(prop));
+      },
+      set: function() {
+        throw new TypeError('State writes are forbidden inside a Canvas draw function');
+      },
+      defineProperty: function() {
+        throw new TypeError('State writes are forbidden inside a Canvas draw function');
+      },
+      deleteProperty: function() {
+        throw new TypeError('State writes are forbidden inside a Canvas draw function');
+      }
+    });
+    // `(ctx, frame, state, props)`. A throw is returned as its description,
+    // not rethrown: Boa 0.21 leaves the stack slots of every frame between
+    // the thrower and the host behind when an error unwinds out of the
+    // host's call, and those add up across frames until no script has stack
+    // left. Returning normally from here releases them.
+    try {
+      fn(globalThis.__aether_canvas_ctx__, frame, state, EMPTY_PROPS);
+    } catch (e) {
+      return describeError(e);
+    }
+    return undefined;
+  };
+  function describeError(e) {
+    try {
+      var text = String(e);
+      return text === '' ? 'Error' : text;
+    } catch (ignored) {
+      return 'Error';
+    }
+  }
+  var EMPTY_PROPS = Object.freeze({});
+})();
+"#;
+
+/// Locks the host surface after the bootstrap.
+///
+/// `Object.freeze` is shallow, so every object a script could otherwise
+/// monkey-patch is frozen individually: the `Aether` namespace and each of
+/// its sub-objects, `console`, the plugin queue and the callback resolver,
+/// and the native `__aether_*__` entry points. The global *bindings* are also
+/// made non-writable and non-configurable so `globalThis.Aether = {...}`
+/// cannot swap the whole object out. Two things stay mutable by design:
+/// `Aether.helpers`, which compiled screen modules publish onto, and
+/// `_aether_callbacks`, which is the registry of pending host callbacks.
+#[cfg(feature = "boa_scripting")]
+pub(crate) const FREEZE_JS: &str = r#"
+(function() {
+  const g = globalThis;
+  const lock = function(name) {
+    Object.defineProperty(g, name, { writable: false, configurable: false });
+  };
+  const deepFreeze = function(obj) {
+    if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) return;
+    if (Object.isFrozen(obj)) return;
+    Object.freeze(obj);
+    for (const key of Object.getOwnPropertyNames(obj)) {
+      if (key === 'helpers' || key === 'state' || key === 'storage' || key === 'session') continue;
+      const desc = Object.getOwnPropertyDescriptor(obj, key);
+      if (desc && 'value' in desc) deepFreeze(desc.value);
+    }
+  };
+  deepFreeze(g.Aether);
+  deepFreeze(g.console);
+  deepFreeze(g._aether_plugin_queue);
+  deepFreeze(g.__aether_canvas_ctx__);
+  Object.freeze(g._aether_resolve_callback);
+  Object.freeze(g.__aether_canvas_reset_js_state__);
+  Object.freeze(g.__aether_invoke_canvas_draw__);
+  Object.freeze(g.__aether_register_canvas_draw__);
+  Object.freeze(g.__aether_invoke_mcp_teardown__);
+  Object.freeze(g.formatNumber);
+  Object.freeze(g.formatDateTime);
+  Object.freeze(g.formatRelativeTime);
+  Object.freeze(g.formatList);
+  Object.freeze(g.formatMessage);
+  Object.freeze(g.toFixed);
+  Object.freeze(g.useTranslation);
+  Object.freeze(g.useAuth);
+  Object.freeze(g.useNotifications);
+  Object.freeze(g.setTimeout);
+  Object.freeze(g.clearTimeout);
+  Object.freeze(g.setInterval);
+  Object.freeze(g.clearInterval);
+  Object.freeze(g.fetch);
+  const names = [
+    'Aether', 'aether', 'console', 'input',
+    'formatNumber', 'parseNumber', 'formatDateTime', 'formatRelativeTime', 'formatList',
+    'formatMessage', 'toFixed', 'i18n', 'useTranslation', 'useAuth', 'useNotifications',
+    '_aether_callbacks', '_aether_plugin_queue', '_aether_resolve_callback',
+    '__aether_canvas_ctx__', '__aether_canvas_reset_js_state__',
+    '__aether_invoke_canvas_draw__', '__aether_register_canvas_draw__',
+    '__aether_invoke_mcp_teardown__',
+    'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'fetch',
+    '__aether_read_value__', '__aether_write_value__',
+    '__aether_get_entity__', '__aether_parse_json_view__',
+    '__aether_enqueue_plugin__', '__aether_mcp_app_call__', '__aether_console_log__',
+    '__aether_format_number__', '__aether_parse_number__', '__aether_format_date_time__',
+    '__aether_format_relative_time__', '__aether_format_list__',
+    '__aether_format_message__', '__aether_message_exists__', '__aether_to_fixed__',
+    '__aether_locale_direction__', '__aether_canonical_locale__',
+    '__aether_canvas_op__', '__aether_canvas_measure_text__'
+  ];
+  for (const name of names) {
+    if (Object.prototype.hasOwnProperty.call(g, name)) {
+      Object.freeze(g[name] && typeof g[name] === 'function' ? g[name] : undefined);
+      lock(name);
+    }
+  }
+})();
+"#;

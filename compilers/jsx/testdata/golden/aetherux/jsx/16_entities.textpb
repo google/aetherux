@@ -1,0 +1,2456 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/16_entities"
+title: "Lesson 16: Normalized entities and cross-screen sync"
+root {
+  id: "n_xYJlf9"
+  children {
+    id: "n_U925aG"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_gjkP6d"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_L9dDBu"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_7jwnx1"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_ttP7sy"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_PE7Ro5"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_ku0FTm"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/15_async_resources"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_GEjpOT"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_wwAGnb"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/17_i18n"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_5REnrEPs8d3"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_amhWrE"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_ObZcw7"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_s1GsAA"
+          children {
+            id: "n_5RnIF3"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_JH4YJw"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 16: Normalized entities and cross-screen sync"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_nwMeNZ"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Lesson 15 and this screen share the inventory_items entity set, so each product is stored once. Save an edit here and Lesson 15 shows it immediately, before the server answers. If the server rejects the change, it is rolled back on both screens."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_1mtuSs"
+          children {
+            id: "n_nR0BNr"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_1GHRRU"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "Product"
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-base"
+                  }
+                  font_weight: 600
+                  color {
+                    token_key: "color-text"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_0pe49g"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_mzwO4N"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_i4CAic"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Coffee Maker"
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "session.selectedId"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "item_1"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "item_1"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "primary"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "outline"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VARIANT
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "session.selectedId"
+                      value_expr {
+                        const_expr {
+                          string_value: "item_1"
+                        }
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftPrice"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveState"
+                      value {
+                        string_value: "idle"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveMessage"
+                      value {
+                        string_value: "Change the price or the stock status, then save."
+                      }
+                    }
+                  }
+                }
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+              }
+              children {
+                id: "n_EeVkdJ"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_r4r1Ro"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Earbuds"
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "session.selectedId"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "item_1"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "item_2"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "primary"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "outline"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VARIANT
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "session.selectedId"
+                      value_expr {
+                        const_expr {
+                          string_value: "item_2"
+                        }
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftPrice"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveState"
+                      value {
+                        string_value: "idle"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveMessage"
+                      value {
+                        string_value: "Change the price or the stock status, then save."
+                      }
+                    }
+                  }
+                }
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+              }
+              children {
+                id: "n_NeJLMV"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_IJPy0k"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Keyboard"
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "session.selectedId"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "item_1"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "item_3"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "primary"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "outline"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VARIANT
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "session.selectedId"
+                      value_expr {
+                        const_expr {
+                          string_value: "item_3"
+                        }
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftPrice"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveState"
+                      value {
+                        string_value: "idle"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveMessage"
+                      value {
+                        string_value: "Change the price or the stock status, then save."
+                      }
+                    }
+                  }
+                }
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                flex_wrap: true
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface-subtle"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_4U8hVR"
+          children {
+            id: "n_94O8J0"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_vf6SEx"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_uhRrVl"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H2
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        ident_expr {
+                          name: "entities.product.title"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_==_"
+                              args {
+                                ident_expr {
+                                  name: "session.selectedId"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "item_2"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "Wireless Noise-Canceling Earbuds"
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_?_:_"
+                              args {
+                                call_expr {
+                                  function: "_==_"
+                                  args {
+                                    ident_expr {
+                                      name: "session.selectedId"
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      string_value: "item_3"
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "Mechanical Ergonomic Keyboard"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "Coffee Maker Pro"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                a11y_heading_level: 2
+                layout_style {
+                  margin {
+                    top {
+                      dp: 0.0
+                    }
+                    bottom {
+                      dp: 0.0
+                    }
+                    left {
+                      dp: 0.0
+                    }
+                    right {
+                      dp: 0.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-lg"
+                    }
+                    font_weight: 700
+                    color {
+                      token_key: "color-text"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_87yHZO"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_+_"
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                const_expr {
+                                  string_value: "Saved: "
+                                }
+                              }
+                              args {
+                                call_expr {
+                                  function: "_||_"
+                                  args {
+                                    ident_expr {
+                                      name: "entities.product.price"
+                                    }
+                                  }
+                                  args {
+                                    call_expr {
+                                      function: "_?_:_"
+                                      args {
+                                        call_expr {
+                                          function: "_==_"
+                                          args {
+                                            ident_expr {
+                                              name: "session.selectedId"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "item_2"
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        const_expr {
+                                          string_value: "$129.99"
+                                        }
+                                      }
+                                      args {
+                                        call_expr {
+                                          function: "_?_:_"
+                                          args {
+                                            call_expr {
+                                              function: "_==_"
+                                              args {
+                                                ident_expr {
+                                                  name: "session.selectedId"
+                                                }
+                                              }
+                                              args {
+                                                const_expr {
+                                                  string_value: "item_3"
+                                                }
+                                              }
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "$159.00"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "$79.99"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: " · "
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_||_"
+                          args {
+                            ident_expr {
+                              name: "entities.product.status"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "In Stock"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 4.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            children {
+              id: "n_cCsVMp"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_QsabQS"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                text_value: "Price"
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    font_weight: 600
+                    color {
+                      token_key: "color-text"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_3CEudd"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_HslKhG"
+                  type: NODE_TYPE_BUTTON
+                  children {
+                    id: "n_LXfY4h"
+                    type: NODE_TYPE_TEXT
+                    text_value: "− $10"
+                  }
+                  actions {
+                    trigger: "onClick"
+                    commands {
+                      set_state_params {
+                        key: "draftPrice"
+                        value_expr {
+                          call_expr {
+                            function: "formatNumber"
+                            args {
+                              call_expr {
+                                function: "max"
+                                args {
+                                  const_expr {
+                                    int64_value: 10
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_-_"
+                                    args {
+                                      call_expr {
+                                        function: "??"
+                                        args {
+                                          call_expr {
+                                            function: "parseNumber"
+                                            args {
+                                              call_expr {
+                                                function: "_||_"
+                                                args {
+                                                  ident_expr {
+                                                    name: "draftPrice"
+                                                  }
+                                                }
+                                                args {
+                                                  call_expr {
+                                                    function: "_||_"
+                                                    args {
+                                                      ident_expr {
+                                                        name: "entities.product.price"
+                                                      }
+                                                    }
+                                                    args {
+                                                      call_expr {
+                                                        function: "_?_:_"
+                                                        args {
+                                                          call_expr {
+                                                            function: "_==_"
+                                                            args {
+                                                              ident_expr {
+                                                                name: "session.selectedId"
+                                                              }
+                                                            }
+                                                            args {
+                                                              const_expr {
+                                                                string_value: "item_2"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                        args {
+                                                          const_expr {
+                                                            string_value: "$129.99"
+                                                          }
+                                                        }
+                                                        args {
+                                                          call_expr {
+                                                            function: "_?_:_"
+                                                            args {
+                                                              call_expr {
+                                                                function: "_==_"
+                                                                args {
+                                                                  ident_expr {
+                                                                    name: "session.selectedId"
+                                                                  }
+                                                                }
+                                                                args {
+                                                                  const_expr {
+                                                                    string_value: "item_3"
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                            args {
+                                                              const_expr {
+                                                                string_value: "$159.00"
+                                                              }
+                                                            }
+                                                            args {
+                                                              const_expr {
+                                                                string_value: "$79.99"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            args {
+                                              struct_expr {
+                                                entries {
+                                                  field_key: "style"
+                                                  value {
+                                                    const_expr {
+                                                      string_value: "currency"
+                                                    }
+                                                  }
+                                                }
+                                                entries {
+                                                  field_key: "currency"
+                                                  value {
+                                                    const_expr {
+                                                      string_value: "USD"
+                                                    }
+                                                  }
+                                                }
+                                                entries {
+                                                  field_key: "locale"
+                                                  value {
+                                                    const_expr {
+                                                      string_value: "en-US"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            int64_value: 50
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 10
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              struct_expr {
+                                entries {
+                                  field_key: "style"
+                                  value {
+                                    const_expr {
+                                      string_value: "currency"
+                                    }
+                                  }
+                                }
+                                entries {
+                                  field_key: "currency"
+                                  value {
+                                    const_expr {
+                                      string_value: "USD"
+                                    }
+                                  }
+                                }
+                                entries {
+                                  field_key: "locale"
+                                  value {
+                                    const_expr {
+                                      string_value: "en-US"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  variant: COMPONENT_VARIANT_OUTLINE
+                  size: COMPONENT_SIZE_SM
+                  a11y_role: "button"
+                }
+                children {
+                  id: "n_pMXe8K"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  state_bindings {
+                    ast {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "draftPrice"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "entities.product.price"
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_?_:_"
+                                args {
+                                  call_expr {
+                                    function: "_==_"
+                                    args {
+                                      ident_expr {
+                                        name: "session.selectedId"
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        string_value: "item_2"
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    string_value: "$129.99"
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_?_:_"
+                                    args {
+                                      call_expr {
+                                        function: "_==_"
+                                        args {
+                                          ident_expr {
+                                            name: "session.selectedId"
+                                          }
+                                        }
+                                        args {
+                                          const_expr {
+                                            string_value: "item_3"
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        string_value: "$159.00"
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        string_value: "$79.99"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    field: BINDING_FIELD_VALUE
+                  }
+                  layout_style {
+                    min_width {
+                      dp: 72.0
+                    }
+                    text_style {
+                      font_size {
+                        token_key: "text-base"
+                      }
+                      font_weight: 700
+                      color {
+                        token_key: "color-text"
+                      }
+                      text_align: CSS_TEXT_ALIGN_CENTER
+                    }
+                  }
+                }
+                children {
+                  id: "n_CXrwv5"
+                  type: NODE_TYPE_BUTTON
+                  children {
+                    id: "n_gN8Mzy"
+                    type: NODE_TYPE_TEXT
+                    text_value: "+ $10"
+                  }
+                  actions {
+                    trigger: "onClick"
+                    commands {
+                      set_state_params {
+                        key: "draftPrice"
+                        value_expr {
+                          call_expr {
+                            function: "formatNumber"
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  call_expr {
+                                    function: "??"
+                                    args {
+                                      call_expr {
+                                        function: "parseNumber"
+                                        args {
+                                          call_expr {
+                                            function: "_||_"
+                                            args {
+                                              ident_expr {
+                                                name: "draftPrice"
+                                              }
+                                            }
+                                            args {
+                                              call_expr {
+                                                function: "_||_"
+                                                args {
+                                                  ident_expr {
+                                                    name: "entities.product.price"
+                                                  }
+                                                }
+                                                args {
+                                                  call_expr {
+                                                    function: "_?_:_"
+                                                    args {
+                                                      call_expr {
+                                                        function: "_==_"
+                                                        args {
+                                                          ident_expr {
+                                                            name: "session.selectedId"
+                                                          }
+                                                        }
+                                                        args {
+                                                          const_expr {
+                                                            string_value: "item_2"
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                    args {
+                                                      const_expr {
+                                                        string_value: "$129.99"
+                                                      }
+                                                    }
+                                                    args {
+                                                      call_expr {
+                                                        function: "_?_:_"
+                                                        args {
+                                                          call_expr {
+                                                            function: "_==_"
+                                                            args {
+                                                              ident_expr {
+                                                                name: "session.selectedId"
+                                                              }
+                                                            }
+                                                            args {
+                                                              const_expr {
+                                                                string_value: "item_3"
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                        args {
+                                                          const_expr {
+                                                            string_value: "$159.00"
+                                                          }
+                                                        }
+                                                        args {
+                                                          const_expr {
+                                                            string_value: "$79.99"
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          struct_expr {
+                                            entries {
+                                              field_key: "style"
+                                              value {
+                                                const_expr {
+                                                  string_value: "currency"
+                                                }
+                                              }
+                                            }
+                                            entries {
+                                              field_key: "currency"
+                                              value {
+                                                const_expr {
+                                                  string_value: "USD"
+                                                }
+                                              }
+                                            }
+                                            entries {
+                                              field_key: "locale"
+                                              value {
+                                                const_expr {
+                                                  string_value: "en-US"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                    args {
+                                      const_expr {
+                                        int64_value: 50
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  const_expr {
+                                    int64_value: 10
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              struct_expr {
+                                entries {
+                                  field_key: "style"
+                                  value {
+                                    const_expr {
+                                      string_value: "currency"
+                                    }
+                                  }
+                                }
+                                entries {
+                                  field_key: "currency"
+                                  value {
+                                    const_expr {
+                                      string_value: "USD"
+                                    }
+                                  }
+                                }
+                                entries {
+                                  field_key: "locale"
+                                  value {
+                                    const_expr {
+                                      string_value: "en-US"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  variant: COMPONENT_VARIANT_OUTLINE
+                  size: COMPONENT_SIZE_SM
+                  a11y_role: "button"
+                }
+                layout_style {
+                  gap {
+                    dp: 8.0
+                  }
+                  flex_wrap: true
+                  direction: STACK_DIRECTION_HORIZONTAL
+                  align_items: CSS_ALIGN_CENTER
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 12.0
+                }
+                flex_wrap: true
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+            }
+            children {
+              id: "n_jHMhXW"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_FS51Tt"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                text_value: "Stock status"
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    font_weight: 600
+                    color {
+                      token_key: "color-text"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_22nLP0"
+                type: NODE_TYPE_SEGMENTED_CONTROL
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        ident_expr {
+                          name: "draftStatus"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_||_"
+                          args {
+                            ident_expr {
+                              name: "entities.product.status"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "In Stock"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                actions {
+                  trigger: "onChange"
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value_expr {
+                        ident_expr {
+                          name: "$event.value"
+                        }
+                      }
+                    }
+                  }
+                }
+                select_options {
+                  label: "In Stock"
+                }
+                select_options {
+                  label: "Low Stock"
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            children {
+              id: "n_ocGvKx"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_KmZfG4"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "n_6xhZBB"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  text_value: "Simulate server error (404)"
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-sm"
+                      }
+                      font_weight: 600
+                      color {
+                        token_key: "color-text"
+                      }
+                    }
+                  }
+                }
+                children {
+                  id: "n_sHAJx8"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_SPAN
+                  text_value: "Save to an endpoint that does not exist, so the change is rolled back."
+                  layout_style {
+                    text_style {
+                      font_size {
+                        token_key: "text-xs"
+                      }
+                      color {
+                        token_key: "color-text-muted"
+                      }
+                    }
+                  }
+                }
+                layout_style {
+                  gap {
+                    dp: 2.0
+                  }
+                  flex_shrink: 1.0
+                  direction: STACK_DIRECTION_VERTICAL
+                }
+              }
+              children {
+                id: "n_ORTtsF"
+                type: NODE_TYPE_SWITCH
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "simulateError"
+                    }
+                  }
+                  field: BINDING_FIELD_CHECKED
+                }
+                input_state_key: "simulateError"
+                a11y_label: "Simulate server error"
+              }
+              layout_style {
+                gap {
+                  dp: 12.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+            }
+            children {
+              id: "n_snmmxG"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_OxF6td"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_NApFK1"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Discard"
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "!_"
+                      args {
+                        call_expr {
+                          function: "_||_"
+                          args {
+                            call_expr {
+                              function: "_!=_"
+                              args {
+                                ident_expr {
+                                  name: "draftPrice"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: ""
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_!=_"
+                              args {
+                                ident_expr {
+                                  name: "draftStatus"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: ""
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_DISABLED
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "draftPrice"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveState"
+                      value {
+                        string_value: "idle"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveMessage"
+                      value {
+                        string_value: "Changes discarded."
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_GHOST
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+              }
+              children {
+                id: "n_rq6VOu"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_5fObSX"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Save changes"
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "!_"
+                      args {
+                        call_expr {
+                          function: "_||_"
+                          args {
+                            call_expr {
+                              function: "_!=_"
+                              args {
+                                ident_expr {
+                                  name: "draftPrice"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: ""
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_!=_"
+                              args {
+                                ident_expr {
+                                  name: "draftStatus"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: ""
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_DISABLED
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    type: COMMAND_TYPE_PATCH_ENTITIES
+                    patch_entities_params {
+                      patches {
+                        kind: KIND_MERGE
+                        entity_type: "product"
+                        entity_id_expr {
+                          call_expr {
+                            function: "_||_"
+                            args {
+                              ident_expr {
+                                name: "session.selectedId"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "item_1"
+                              }
+                            }
+                          }
+                        }
+                        fields {
+                          name: "price"
+                          value_expr {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "draftPrice"
+                                }
+                              }
+                              args {
+                                call_expr {
+                                  function: "_||_"
+                                  args {
+                                    ident_expr {
+                                      name: "entities.product.price"
+                                    }
+                                  }
+                                  args {
+                                    call_expr {
+                                      function: "_?_:_"
+                                      args {
+                                        call_expr {
+                                          function: "_==_"
+                                          args {
+                                            ident_expr {
+                                              name: "session.selectedId"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "item_2"
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        const_expr {
+                                          string_value: "$129.99"
+                                        }
+                                      }
+                                      args {
+                                        call_expr {
+                                          function: "_?_:_"
+                                          args {
+                                            call_expr {
+                                              function: "_==_"
+                                              args {
+                                                ident_expr {
+                                                  name: "session.selectedId"
+                                                }
+                                              }
+                                              args {
+                                                const_expr {
+                                                  string_value: "item_3"
+                                                }
+                                              }
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "$159.00"
+                                            }
+                                          }
+                                          args {
+                                            const_expr {
+                                              string_value: "$79.99"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        fields {
+                          name: "status"
+                          value_expr {
+                            call_expr {
+                              function: "_||_"
+                              args {
+                                ident_expr {
+                                  name: "draftStatus"
+                                }
+                              }
+                              args {
+                                call_expr {
+                                  function: "_||_"
+                                  args {
+                                    ident_expr {
+                                      name: "entities.product.status"
+                                    }
+                                  }
+                                  args {
+                                    const_expr {
+                                      string_value: "In Stock"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        rollback_id: "lesson16_save"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftPrice"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "draftStatus"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveState"
+                      value {
+                        string_value: "pending"
+                      }
+                    }
+                  }
+                  commands {
+                    set_state_params {
+                      key: "saveMessage"
+                      value {
+                        string_value: "Saving… Lesson 15 already shows the new values."
+                      }
+                    }
+                  }
+                  commands {
+                    type: COMMAND_TYPE_SERVER_ACTION
+                    server_action_params {
+                      on_success {
+                        set_state_params {
+                          key: "saveState"
+                          value {
+                            string_value: "saved"
+                          }
+                        }
+                      }
+                      on_success {
+                        set_state_params {
+                          key: "saveMessage"
+                          value {
+                            string_value: "✓ Saved on every screen."
+                          }
+                        }
+                      }
+                      on_error {
+                        set_state_params {
+                          key: "saveState"
+                          value {
+                            string_value: "failed"
+                          }
+                        }
+                      }
+                      on_error {
+                        set_state_params {
+                          key: "saveMessage"
+                          value_expr {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                call_expr {
+                                  function: "_+_"
+                                  args {
+                                    const_expr {
+                                      string_value: "✕ "
+                                    }
+                                  }
+                                  args {
+                                    ident_expr {
+                                      name: "__ae_action_error"
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: ". The change was rolled back on every screen."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                      error_state_key: "__ae_action_error"
+                      rollback_on_error: true
+                      rollback_id: "lesson16_save"
+                      url_expr {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            ident_expr {
+                              name: "simulateError"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "/api/products/mutate_nonexistent_endpoint_404"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "/resources/mutation_ack.json"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                flex_wrap: true
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_FLEX_END
+              }
+            }
+            children {
+              id: "n_J5vrXq"
+              children {
+                id: "n_efCDs9"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "saveMessage"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                    font_weight: 600
+                  }
+                }
+                style_overrides {
+                  field: STYLE_FIELD_COLOR
+                  value {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "saveState"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "saved"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "var(--color-success, #047857)"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_==_"
+                              args {
+                                ident_expr {
+                                  name: "saveState"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "failed"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "var(--color-error, #b91c1c)"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "var(--color-text, #334155)"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              a11y_live: A11Y_LIVE_POLITE
+              layout_style {
+                min_height {
+                  dp: 38.0
+                }
+                padding {
+                  top {
+                    dp: 10.0
+                  }
+                  bottom {
+                    dp: 10.0
+                  }
+                  left {
+                    dp: 14.0
+                  }
+                  right {
+                    dp: 14.0
+                  }
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                align_items: CSS_ALIGN_CENTER
+                display: CSS_DISPLAY_FLEX
+              }
+              style_overrides {
+                field: STYLE_FIELD_BACKGROUND
+                value {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "saveState"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "saved"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "var(--color-success-subtle, #ecfdf5)"
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "saveState"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "failed"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "var(--color-error-subtle, #fef2f2)"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "var(--color-surface-container, #f1f5f9)"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              style_overrides {
+                field: STYLE_FIELD_BORDER_COLOR
+                value {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "saveState"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "saved"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "var(--color-success, #059669)"
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "saveState"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "failed"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "var(--color-error, #dc2626)"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "var(--color-border, #e2e8f0)"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 16.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_S5jTwC"
+          children {
+            id: "n_vV19B5"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_9KIpFy"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "See it on Lesson 15"
+              a11y_heading_level: 3
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-base"
+                  }
+                  font_weight: 700
+                  color {
+                    token_key: "color-text"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_WfZKjL"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "The catalog there reads the same entities, so saved prices and Low Stock badges are already live without a network fetch. This demo is served from static files: Reload from server on Lesson 15 fetches the original catalog again, where a real backend would return the saved values."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_A5H0oe"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_ht33w6"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_DDlNrD"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Open Lesson 15 →"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    type: COMMAND_TYPE_NAVIGATE
+                    navigate_params {
+                      screen_id: "/jsx/15_async_resources"
+                      prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                      transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_OUTLINE
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+              }
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            layout_style {
+              gap {
+                dp: 10.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface-subtle"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "draftPrice"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "draftStatus"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "inventory_items_error"
+  value {
+  }
+}
+initial_state {
+  key: "inventory_items_loading"
+  value {
+    bool_value: true
+  }
+}
+initial_state {
+  key: "saveMessage"
+  value {
+    string_value: "Change the price or the stock status, then save."
+  }
+}
+initial_state {
+  key: "saveState"
+  value {
+    string_value: "idle"
+  }
+}
+initial_state {
+  key: "session.selectedId"
+  value {
+    string_value: "item_1"
+  }
+}
+initial_state {
+  key: "simulateError"
+  value {
+    bool_value: false
+  }
+}
+resources {
+  id: "inventory_items"
+  fetch_url: "/resources/initial_feed.json"
+  stale_time_ms: 300000
+  loading_key: "inventory_items_loading"
+  error_key: "inventory_items_error"
+  entity_type: "product"
+}
+app_version: "1.0.0"
+description: "Edit a normalized entity once and see it change on every screen, with optimistic saves that roll back when the server rejects them."
+entity_bindings {
+  state_key: "entities.product"
+  entity_type: "product"
+  entity_id_expr {
+    call_expr {
+      function: "_||_"
+      args {
+        ident_expr {
+          name: "session.selectedId"
+        }
+      }
+      args {
+        const_expr {
+          string_value: "item_1"
+        }
+      }
+    }
+  }
+}

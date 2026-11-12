@@ -1,0 +1,26 @@
+{
+  "android": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {}
+      }
+    }
+  },
+  "ios": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {}
+      }
+    }
+  },
+  "web": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {}
+      }
+    }
+  }
+}

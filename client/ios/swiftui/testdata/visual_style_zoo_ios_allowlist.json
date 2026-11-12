@@ -1,0 +1,4 @@
+{
+ "description": "Visual Style Zoo cases iOS still draws differently from the shared golden (conformance/testdata/visual_style_zoo_rgba.json, recorded on Android). RenderParityTest.swift fails on an unlisted divergence and on a listed case that matches.",
+ "divergences": {}
+}

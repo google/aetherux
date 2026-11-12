@@ -1,0 +1,8 @@
+{
+  "name": "AE2113 fixture",
+  "web": {
+    "plugins": {
+      "hooks": false
+    }
+  }
+}

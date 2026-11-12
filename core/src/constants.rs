@@ -1,0 +1,279 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Centralized SRE Resilience and Security Guardrails for Core Scripting & Runtimes.
+
+/// Wall-clock ceiling for a single script invocation (50 milliseconds).
+///
+/// Enforced at every JS→Rust boundary crossing (see
+/// `boa_runtime::check_script_budget`) and re-checked once evaluation returns.
+/// It is **not** preemptive: Boa 0.21 exposes no opcode-level interrupt, so a
+/// pure-JS loop that never calls into the host is bounded by
+/// [`SECURITY_SCRIPT_MAX_LOOP_ITERATIONS`], not by this.
+pub const SECURITY_SCRIPT_EXECUTION_CEILING_MS: u64 = 50;
+
+/// Maximum iterations of any single JS loop, via Boa's `loop_iteration_limit`.
+///
+/// Previously named `SECURITY_SCRIPT_INTERRUPT_CHECK_OPCODES` and documented as
+/// an "opcode check interval before verifying execution deadline". No such
+/// deadline check existed, and the value was always passed to
+/// `RuntimeLimits::set_loop_iteration_limit`. The name now matches the effect.
+pub const SECURITY_SCRIPT_MAX_LOOP_ITERATIONS: u64 = 10_000;
+
+/// Maximum recursion depth allowed in ECMAScript execution (64 frames).
+pub const SECURITY_SCRIPT_MAX_RECURSION_DEPTH: usize = 64;
+
+/// Maximum size of a single `ArrayBuffer`/`TypedArray` allocation (16 MiB).
+///
+/// Enforced through `HostHooks::max_buffer_size`, whose Boa default is 1.5 GiB
+/// -- a browser-scale number that is meaningless on a phone.
+///
+/// This is a **per-buffer** cap, not a total-heap cap. Boa 0.21 has no
+/// total-heap accounting, so strings, objects, and arrays are bounded only
+/// indirectly, by the source-size, loop-iteration, recursion, and native
+/// work-unit limits. Previously named `SECURITY_SCRIPT_MAX_HEAP_BYTES`, which
+/// promised an enforcement the engine cannot provide -- and which nothing read.
+pub const SECURITY_SCRIPT_MAX_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+
+/// Maximum script payload length (1 MB).
+pub const SECURITY_SCRIPT_MAX_SOURCE_BYTES: usize = 1024 * 1024;
+
+/// Maximum number of plugin calls permitted in a single script evaluation batch.
+pub const SECURITY_MAX_PLUGIN_CALLS_PER_BATCH: usize = 64;
+
+/// Cumulative cost ceiling for native (Rust) work in a single script invocation.
+///
+/// Each JS→Rust crossing charges a cost: 1 for the cheap host callbacks,
+/// size-proportional for future stdlib kernels that do real work on behalf of a
+/// script. The counter lives in `boa_runtime::ActiveState`, which is rebuilt per
+/// invocation, so the budget resets on every call.
+///
+/// Storing it on the Boa `Context` instead would be a bug: `BOA_CONTEXT` is a
+/// persistent per-thread `thread_local!` reused across every script on that
+/// thread, so a context-resident counter would permanently exhaust itself after
+/// enough user interactions and then fail every subsequent script.
+pub const SECURITY_SCRIPT_MAX_NATIVE_WORK_UNITS: u64 = 1_000_000;
+
+/// Maximum incoming `UIScreen` protobuf wire payload size (4 MiB).
+pub const SECURITY_MAX_LAYOUT_PROTO_BYTES: usize = 4 * 1024 * 1024;
+
+/// Default byte budget for `PreDerivedLayoutCache` on mobile clients (2 MiB).
+pub const DEFAULT_PRE_DERIVED_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// Default byte budget for `GLOBAL_ENTITY_ARENA` (4 MiB).
+pub const DEFAULT_ENTITY_ARENA_MAX_BYTES: usize = 4 * 1024 * 1024;
+
+/// Maximum number of mutation rollback frames retained in `EntityArena`.
+pub const MAX_ENTITY_ROLLBACK_FRAMES: usize = 16;
+
+/// Maximum number of dotted state paths a `StateStore` watches for per-field
+/// invalidation (`StateStore::watch_path`). Past it, an expression that reads
+/// into a structured value subscribes to the whole key, as before.
+pub const MAX_WATCHED_STATE_PATHS: usize = 8192;
+
+/// Sliding expiration window for rollback frames in `EntityArena` (30 seconds).
+pub const ENTITY_ROLLBACK_TTL_MS: u64 = 30_000;
+
+/// Number of script invocations between automatic Boa garbage collection sweeps.
+pub const BOA_GC_SWEEP_INTERVAL: u64 = 100;
+
+/// Invocations ending in an uncatchable error (Boa's loop, recursion, or
+/// stack limits) after which the engine is rebuilt. Boa 0.21 leaks roughly
+/// 40 stack slots per such error, so 16 keeps the leak well inside
+/// `SECURITY_CANVAS_MAX_STACK_SLOTS`.
+pub const BOA_UNCATCHABLE_ABORT_RECYCLE: u32 = 16;
+
+/// Largest single value a script may write through `setState` or
+/// `Aether.storage.setItem` (256 KiB). Larger writes are rejected, not
+/// truncated, so a script cannot silently persist a corrupted prefix.
+pub const SECURITY_SCRIPT_MAX_VALUE_BYTES: usize = 256 * 1024;
+
+/// Largest console message a script may emit (1 KiB). Longer messages are
+/// truncated at a character boundary before they reach the log.
+pub const SECURITY_SCRIPT_MAX_CONSOLE_BYTES: usize = 1024;
+
+/// Maximum VM value-stack depth for the script engine, via Boa's
+/// `set_stack_size_limit`. Boa's default is 1024 * 1024 slots, which is far
+/// more than any handler needs and enough to make a pathological script
+/// allocate tens of megabytes before the recursion limit trips.
+pub const SECURITY_SCRIPT_MAX_STACK_SLOTS: usize = 64 * 1024;
+
+/// How far past `SECURITY_SCRIPT_EXECUTION_CEILING_MS` a script may run
+/// before the caller gives up waiting and poisons the namespace.
+///
+/// Boa 0.21 has no opcode-level interrupt, so a runaway script cannot be
+/// stopped; the watchdog only bounds how long the *caller* blocks and makes
+/// sure the namespace that produced the runaway never runs again in this
+/// process. See `boa_runtime::ScriptWorker`.
+pub const SECURITY_SCRIPT_WATCHDOG_MULTIPLIER: u32 = 5;
+
+/// Maximum number of items a repeater will expand from `<key>.length`.
+///
+/// `length` is state-supplied, so without a clamp a single delta could ask
+/// the client to build ten million nodes.
+pub const SECURITY_MAX_REPEATER_ITEMS: usize = 10_000;
+
+/// Maximum recursion depth for any walk over a server-supplied node tree
+/// (parse, splice, mutate, dependency extraction, CEL evaluation).
+pub const SECURITY_MAX_TREE_DEPTH: u32 = 64;
+
+/// Wall-clock budget for evaluating a single CEL binding (50 ms, generous
+/// for a binding but far below what a hostile expression would need) and the
+/// step counter that backs it up when the clock is coarse.
+pub const SECURITY_AST_EVAL_DEADLINE_MS: u64 = 50;
+pub const SECURITY_AST_EVAL_MAX_STEPS: u64 = 200_000;
+
+/// Limits on the CEL `matches` built-in. `regex_lite` is backtracking-free,
+/// but a large pattern still costs compile time and NFA memory, and a huge
+/// haystack costs linear scan time per binding evaluation.
+pub const SECURITY_REGEX_MAX_PATTERN_CHARS: usize = 256;
+pub const SECURITY_REGEX_MAX_HAYSTACK_BYTES: usize = 64 * 1024;
+pub const SECURITY_REGEX_SIZE_LIMIT_BYTES: usize = 64 << 10;
+pub const SECURITY_REGEX_NEST_LIMIT: u32 = 32;
+pub const SECURITY_REGEX_CACHE_ENTRIES: usize = 64;
+
+/// Largest single entity or state-delta payload the entity arena accepts
+/// (1 MiB), and the ceiling on any TTL / max-age the client will honour
+/// (one year, in seconds).
+pub const SECURITY_MAX_ENTITY_PAYLOAD_BYTES: usize = 1024 * 1024;
+pub const SECURITY_MAX_TTL_SECS: i64 = 365 * 24 * 60 * 60;
+
+// -----------------------------------------------------------------------------
+// 120Hz Canvas 2D & Vector Animation Guardrails
+// -----------------------------------------------------------------------------
+
+/// Size of the pre-allocated per-canvas `Float64Array` scratch buffer (`ctx.scratch`)
+/// exposed to `draw_fn` for frame-to-frame simulation state (16 KiB = 2,048 `f64` slots).
+/// Defined as a single named constant so it is easy to find and adjust later.
+pub const CANVAS_SCRATCH_BYTES: usize = 16 * 1024;
+
+/// Wall-clock ceiling for a single 120Hz canvas `draw_fn` tick (4 milliseconds).
+/// Applies to draws the UI thread waits for: static canvases, and every canvas
+/// on the web. Animating canvases on Android and iOS, whose ticks are
+/// pipelined, get `SECURITY_CANVAS_PIPELINED_CPU_BUDGET_MS` instead.
+pub const SECURITY_CANVAS_EXECUTION_CEILING_MS: u64 = 4;
+
+/// Script-thread CPU time an animating (pipelined) mobile canvas tick may use:
+/// one 60 Hz frame. Nobody waits on a pipelined tick, so a draw slower than a
+/// 120 Hz frame isn't stopped: the canvas just presents new frames less often
+/// (it drops frames), down to about 60 fps at this budget. Thread CPU time,
+/// not wall time, so a draw preempted by the OS isn't charged for time it
+/// didn't run. (8 ms was too tight: the synthetic `stress_canvas` scene takes
+/// 8-9 ms on a Pixel 8 and never produced a frame.)
+pub const SECURITY_CANVAS_PIPELINED_CPU_BUDGET_MS: u64 = 16;
+
+/// Wall-clock backstop for a pipelined canvas tick, however little CPU it got.
+pub const SECURITY_CANVAS_PIPELINED_WALL_CEILING_MS: u64 = 64;
+
+/// Tick rate of a canvas whose `target_fps` is 0 (unset).
+pub const CANVAS_DEFAULT_TARGET_FPS: i32 = 120;
+
+/// A pipelined mobile canvas whose draws take more than this fraction of its
+/// current frame interval for `CANVAS_RATE_STEP_DOWN_TICKS` ticks in a row
+/// halves its tick rate (120 -> 60 -> 30 fps at the default `target_fps`).
+pub const CANVAS_RATE_STEP_DOWN_FRACTION: f64 = 0.7;
+
+/// Below full rate a canvas steps down again only if its draws take more than
+/// this fraction of the (longer) interval: they still fit, and draw times
+/// measured at a lower rate overstate the cost (see `CANVAS_RATE_PROBE_MIN_MS`).
+/// At 0.7, `stress_canvas` on a Pixel 8 (9.5 ms at 120 fps, 13 ms at 60) fell
+/// to 30 fps.
+pub const CANVAS_RATE_STEP_DOWN_FRACTION_REDUCED: f64 = 0.9;
+
+/// Consecutive slow ticks before a canvas steps its tick rate down.
+pub const CANVAS_RATE_STEP_DOWN_TICKS: u32 = 8;
+
+/// A stepped-down canvas steps back up once its smoothed draw time has stayed
+/// under this fraction of the faster rate's interval for
+/// `CANVAS_RATE_STEP_UP_MS`. (0.35 was too strict on a Pixel 8: one p99 spike
+/// in the smoothed time reset the streak, so `wave_canvas` never got back to
+/// 120 fps.)
+pub const CANVAS_RATE_STEP_UP_FRACTION: f64 = 0.5;
+
+/// How long draws must stay fast before a canvas steps its rate back up.
+pub const CANVAS_RATE_STEP_UP_MS: u64 = 2_000;
+
+/// A stepped-down canvas also tries the faster rate again this long after its
+/// last rate change, even if its draws look too slow for it. Draw times
+/// measured at the lower rate overstate the cost: the script thread idles
+/// longer between ticks, so the CPU clocks it down (on a Pixel 8,
+/// `stress_canvas` took 9.5 ms per draw at full rate and 15 ms once stepped
+/// down; unboosted `wave_canvas`, 6 ms and 9.5 ms). A probe that fails
+/// steps back down after `CANVAS_RATE_STEP_DOWN_TICKS` and doubles the wait,
+/// up to `CANVAS_RATE_PROBE_MAX_MS`.
+pub const CANVAS_RATE_PROBE_MIN_MS: u64 = 2_000;
+
+/// The longest wait between probes of a canvas that can't sustain the faster
+/// rate.
+pub const CANVAS_RATE_PROBE_MAX_MS: u64 = 16_000;
+
+/// The lowest rate a canvas steps down to, as a divisor of `target_fps`
+/// (4: 30 fps at 120). There is no pause: the pipelined CPU budget already
+/// bounds what a slow draw costs.
+pub const CANVAS_RATE_MAX_DIVISOR: u32 = 4;
+
+/// Maximum loop iterations permitted inside a single canvas `draw_fn` tick.
+pub const SECURITY_CANVAS_MAX_LOOP_ITERATIONS: u64 = 4_096;
+
+/// Maximum recursion depth permitted inside a single canvas `draw_fn` tick.
+pub const SECURITY_CANVAS_MAX_RECURSION_DEPTH: usize = 16;
+
+/// Maximum VM stack slots permitted inside a single canvas `draw_fn` tick.
+pub const SECURITY_CANVAS_MAX_STACK_SLOTS: usize = 4_096;
+
+/// Maximum native work units permitted inside a single canvas `draw_fn` tick.
+pub const SECURITY_CANVAS_MAX_NATIVE_WORK_UNITS: u64 = 100_000;
+
+/// Maximum number of `AE2D` opcodes permitted in a single frame's display list.
+pub const SECURITY_CANVAS_MAX_COMMANDS: u32 = 4_096;
+
+/// Maximum byte size of a single frame's `AE2D` display list (64 KiB).
+pub const SECURITY_CANVAS_MAX_BYTES: usize = 64 * 1024;
+
+/// Maximum entries in the per-process LRU cache for `ctx.measureText(text)`.
+pub const CANVAS_TEXT_METRICS_CACHE_ENTRIES: usize = 4_096;
+
+/// Maximum uncached platform font-measurement callouts permitted in a single
+/// canvas frame before falling back to the approximate width table.
+pub const CANVAS_TEXT_MEASURE_MAX_MISSES_PER_FRAME: u32 = 32;
+
+/// Maximum `<animate>` / `<animateTransform>` elements evaluated in one `<svg>`
+/// frame; further animations are ignored (their attributes keep base values).
+pub const SECURITY_SVG_MAX_ANIMATIONS: usize = 256;
+
+/// Maximum `<g>` / `<svg>` nesting depth compiled into an `AE2D` display list.
+pub const SECURITY_SVG_MAX_DEPTH: usize = 32;
+
+/// Maximum `ctx.createLinearGradient` / `ctx.createRadialGradient` objects per
+/// canvas frame.
+pub const SECURITY_CANVAS_MAX_GRADIENTS: usize = 256;
+
+/// Maximum `ctx.setLineDash` entries kept (after an odd list is doubled, as
+/// the canvas spec does). The web runtime mirrors this (constants.ts).
+pub const CANVAS_MAX_DASH_ENTRIES: usize = 16;
+
+/// Maximum color stops kept per canvas gradient; later stops are dropped. The
+/// web runtime mirrors this (constants.ts).
+pub const CANVAS_MAX_GRADIENT_STOPS: usize = 32;
+
+/// Maximum nested `ctx.save()` depth per canvas frame. Deeper saves (and their
+/// matching restores) are dropped rather than emitted, so decoders never see
+/// an unbalanced `RESTORE`.
+pub const SECURITY_CANVAS_MAX_SAVE_DEPTH: usize = 64;
+
+/// How long after the most recent canvas tick an "animating" canvas keeps
+/// deferring the periodic `BOA_GC_SWEEP_INTERVAL` engine reset. A renderer that
+/// leaks its animating registration (never calls `set_canvas_animating(false)`)
+/// therefore cannot suppress sweeps forever once its ticks stop.
+pub const CANVAS_GC_DEFER_LEASE_MS: u64 = 2_000;

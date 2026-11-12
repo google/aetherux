@@ -1,0 +1,4 @@
+capture initial.png
+tap 285 105 +|Add|5m|1m|Duration|Extend|Next|Play|Start
+tap 190 405 Play|Start|Pause|Next|Skip|Reset|Add|+
+capture step_1.png

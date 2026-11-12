@@ -1,0 +1,40 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: aether_app_bundle
+description: Staged AetherUX Flutter client bundle for greenfield and brownfield apps.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  aether_flutter:
+    path: {{AETHER_FLUTTER_SDK_PATH}}
+# BEGIN AETHER_NATIVE_VIEW_DEPS
+# END AETHER_NATIVE_VIEW_DEPS
+
+flutter:
+  assets:
+    - assets/aether_network_config.json
+    - assets/aether_native_views.json
+    - assets/routes_manifest.json
+    - assets/aether/
+    - assets/_aether/bundles/
+    - assets/_aether/styles/
+    - assets/routes/

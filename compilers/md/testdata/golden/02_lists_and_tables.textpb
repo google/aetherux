@@ -1,0 +1,3640 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/docs/02_lists_and_tables"
+title: "Lists and Tables"
+root {
+  id: "ae-root"
+  type: NODE_TYPE_STACK
+  children {
+    id: "ae_doc_nav_bar"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_nav_left"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_hamburger"
+        type: NODE_TYPE_BUTTON
+        text_value: "☰"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_TOGGLE_STATE
+            toggle_state_params {
+              key: "__ae_doc_drawer_open"
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_label: "Toggle navigation menu"
+        class_selectors: "ae-doc-hamburger"
+      }
+      children {
+        id: "ae_doc_brand_group"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_brand_app"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Aether"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          url: "/"
+          class_selectors: "ae-doc-brand-link"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-brand-group"
+      }
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-left"
+    }
+    children {
+      id: "ae_doc_nav_right"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_lang_picker"
+        type: NODE_TYPE_PICKER
+        semantic_tag: SEMANTIC_TAG_SELECT
+        text_value: "en"
+        actions {
+          trigger: "onChange"
+          commands {
+            type: COMMAND_TYPE_SET_LOCALE
+            set_locale_params {
+              locale_expr {
+                ident_expr {
+                  name: "$event.value"
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        select_options {
+          label: "🌐 EN"
+          value: "en"
+        }
+        select_options {
+          label: "🌐 ES"
+          value: "es"
+        }
+        select_options {
+          label: "🌐 AR"
+          value: "ar"
+        }
+        select_options {
+          label: "🌐 JA"
+          value: "ja"
+        }
+        a11y_label: "Language"
+        class_selectors: "ae-doc-lang-picker"
+      }
+      children {
+        id: "ae_doc_copy_md_btn"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_copy_md_btn_icon_copy"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "false"
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_copy_md_btn_icon_check"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_copied_page_md"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_POLYLINE
+              points {
+                const_expr {
+                  string_value: "20 6 9 17 4 12"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "var(--color-success)"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.5
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_CLIPBOARD
+            clipboard_params {
+              action: WRITE
+              text: "/docs/02_lists_and_tables?format=md"
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_copied_page_md"
+              value {
+                string_value: "true"
+              }
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_DELAYED
+            delayed_command_params {
+              delay_ms: 3000
+              command {
+                set_state_params {
+                  key: "__ae_doc_copied_page_md"
+                  value {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Copy Markdown URL"
+        a11y_label: "Copy Markdown URL"
+        class_selectors: "ae-doc-copy-btn"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_theme_toggle"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_theme_icon_moon"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_theme_icon_sun"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 5.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "sys.theme"
+              value_expr {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "light"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "dark"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Toggle color theme"
+        a11y_label: "Toggle color theme"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_search_trigger"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_search_trigger_icon"
+          type: NODE_TYPE_SVG
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 8.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_LINE
+              x1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              y1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              x2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              y2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "__ae_doc_search_modal_open"
+              value {
+                bool_value: true
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Search"
+        a11y_label: "Search documentation"
+        class_selectors: "ae-doc-search-btn"
+      }
+      layout_style {
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-right"
+    }
+    semantic_tag: SEMANTIC_TAG_HEADER
+    layout_style {
+      direction: STACK_DIRECTION_HORIZONTAL
+      justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+      align_items: CSS_ALIGN_CENTER
+    }
+    class_selectors: "ae-doc-nav-bar"
+  }
+  children {
+    id: "ae_doc_layout"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_sidebar"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      lfh: "lfh_1Qd7E6CrppZ"
+      hidden: true
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-sidebar"
+      class_selectors: "ae-hide-mobile"
+    }
+    children {
+      id: "ae_doc_main"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_breadcrumbs"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_I78xUA"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Docs"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs"
+              }
+            }
+          }
+          url: "/docs"
+          class_selectors: "ae-doc-helper"
+          class_selectors: "ae-doc-link"
+        }
+        children {
+          id: "n_MC2LHb"
+          type: NODE_TYPE_TEXT
+          text_value: "/"
+          class_selectors: "ae-doc-helper"
+        }
+        children {
+          id: "n_qrK1LE"
+          type: NODE_TYPE_TEXT
+          text_value: "Documentation"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-breadcrumbs"
+      }
+      children {
+        id: "ae_doc_page_header"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_page_title"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H1
+          text_value: "Lists and Tables"
+          a11y_heading_level: 1
+          class_selectors: "ae-doc-page-title"
+        }
+        children {
+          id: "n_DCek7Z"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "Ordered, unordered and task lists, plus aligned tables."
+          class_selectors: "ae-doc-page-desc"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-page-header"
+      }
+      children {
+        id: "ae_doc_toc_accordion"
+        children {
+          id: "ae_doc_toc_summary"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SUMMARY
+          text_value: "📑 On this page (6 sections)"
+          class_selectors: "ae-doc-toc-summary"
+        }
+        children {
+          id: "ae_doc_toc_mobile_list"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_toc_m_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Unordered"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "unordered"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "unordered"
+                  }
+                }
+              }
+            }
+            url: "#unordered"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "unordered"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "unordered"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Ordered"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "ordered"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "ordered"
+                  }
+                }
+              }
+            }
+            url: "#ordered"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "ordered"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "ordered"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_2"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Starting Elsewhere"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "starting-elsewhere"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "starting-elsewhere"
+                  }
+                }
+              }
+            }
+            url: "#starting-elsewhere"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "starting-elsewhere"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "starting-elsewhere"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_3"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Tasks"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "tasks"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "tasks"
+                  }
+                }
+              }
+            }
+            url: "#tasks"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "tasks"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "tasks"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_4"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Aligned Table"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "aligned-table"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "aligned-table"
+                  }
+                }
+              }
+            }
+            url: "#aligned-table"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "aligned-table"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "aligned-table"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_5"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Single Column Table"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "single-column-table"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "single-column-table"
+                  }
+                }
+              }
+            }
+            url: "#single-column-table"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "single-column-table"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "single-column-table"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DETAILS
+        class_selectors: "ae-doc-toc-accordion"
+      }
+      children {
+        id: "content"
+        type: NODE_TYPE_STACK
+        children {
+          id: "unordered"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Unordered"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "unordered"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "unordered"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#unordered"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_rIc8t2"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_wd6mfD"
+            children {
+              id: "n_a2NCk6"
+              type: NODE_TYPE_TEXT
+              text_value: "First item"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_exHQ6H"
+            children {
+              id: "n_Snp6ba"
+              type: NODE_TYPE_TEXT
+              text_value: "Second item with "
+            }
+            children {
+              id: "n_WSjjXL"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_CODE
+              text_value: "code"
+              layout_style {
+                padding {
+                  top {
+                    dp: 1.0
+                  }
+                  bottom {
+                    dp: 1.0
+                  }
+                  left {
+                    dp: 4.0
+                  }
+                  right {
+                    dp: 4.0
+                  }
+                }
+                background_color {
+                  token_key: "color-surface-container"
+                }
+                radius {
+                  top_left {
+                    dp: 4.0
+                  }
+                  top_right {
+                    dp: 4.0
+                  }
+                  bottom_left {
+                    dp: 4.0
+                  }
+                  bottom_right {
+                    dp: 4.0
+                  }
+                }
+                text_style {
+                  font_family: "monospace"
+                }
+              }
+            }
+            children {
+              id: "n_AI0A2e"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_Wy4WYj"
+                children {
+                  id: "n_AnMd2M"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Nested item"
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              children {
+                id: "n_kmz5AQ"
+                children {
+                  id: "n_GwRPwn"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Another nested item"
+                }
+                semantic_tag: SEMANTIC_TAG_LI
+                a11y_role: "listitem"
+              }
+              semantic_tag: SEMANTIC_TAG_UL
+              a11y_role: "list"
+              list_marker {
+                style: LIST_MARKER_STYLE_DISC
+              }
+              layout_style {
+                gap {
+                  dp: 4.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_2HazrU"
+            children {
+              id: "n_oRtjnr"
+              type: NODE_TYPE_TEXT
+              text_value: "Third item"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          semantic_tag: SEMANTIC_TAG_UL
+          a11y_role: "list"
+          list_marker {
+            style: LIST_MARKER_STYLE_DISC
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "ordered"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Ordered"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "ordered"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "ordered"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#ordered"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_L1M3iY"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_7c4Nev"
+            children {
+              id: "n_tmnxa2"
+              type: NODE_TYPE_TEXT
+              text_value: "Step one"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_PwGh5z"
+            children {
+              id: "n_t29aaA"
+              type: NODE_TYPE_TEXT
+              text_value: "Step two"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_PcrU67"
+            children {
+              id: "n_kGNxe3"
+              type: NODE_TYPE_TEXT
+              text_value: "Step three"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          semantic_tag: SEMANTIC_TAG_OL
+          a11y_role: "list"
+          list_marker {
+            start: 1
+            style: LIST_MARKER_STYLE_DECIMAL
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "starting-elsewhere"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Starting Elsewhere"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "starting-elsewhere"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "starting-elsewhere"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#starting-elsewhere"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_YwuNiw"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_31p157"
+            children {
+              id: "n_GR6h9A"
+              type: NODE_TYPE_TEXT
+              text_value: "Fifth"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          children {
+            id: "n_Lm0uWb"
+            children {
+              id: "n_pbHL0E"
+              type: NODE_TYPE_TEXT
+              text_value: "Sixth"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+          }
+          semantic_tag: SEMANTIC_TAG_OL
+          a11y_role: "list"
+          list_marker {
+            start: 5
+            style: LIST_MARKER_STYLE_DECIMAL
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "tasks"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Tasks"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "tasks"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "tasks"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#tasks"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_tGBYNf"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_7wjeRI"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_c1dsEj"
+              type: NODE_TYPE_CHECKBOX
+              semantic_tag: SEMANTIC_TAG_INPUT
+              disabled: true
+              read_only: true
+              checked: true
+              a11y_checked: true
+            }
+            children {
+              id: "n_PQUIIM"
+              type: NODE_TYPE_TEXT
+              text_value: "A completed task"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+            list_marker {
+              style: LIST_MARKER_STYLE_NONE
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_i7PR90"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_Ei8B4x"
+              type: NODE_TYPE_CHECKBOX
+              semantic_tag: SEMANTIC_TAG_INPUT
+              disabled: true
+              read_only: true
+              checked: false
+              a11y_checked: false
+            }
+            children {
+              id: "n_zNenhW"
+              type: NODE_TYPE_TEXT
+              text_value: "An open task"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+            list_marker {
+              style: LIST_MARKER_STYLE_NONE
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_VXx7dt"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_RsCTqS"
+              type: NODE_TYPE_CHECKBOX
+              semantic_tag: SEMANTIC_TAG_INPUT
+              disabled: true
+              read_only: true
+              checked: false
+              a11y_checked: false
+            }
+            children {
+              id: "n_dCVDmp"
+              type: NODE_TYPE_TEXT
+              text_value: "An open task with "
+            }
+            children {
+              id: "n_981pzO"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "bold"
+              layout_style {
+                text_style {
+                  font_weight: 700
+                }
+              }
+            }
+            children {
+              id: "n_vik9vl"
+              type: NODE_TYPE_TEXT
+              text_value: " text"
+            }
+            semantic_tag: SEMANTIC_TAG_LI
+            a11y_role: "listitem"
+            list_marker {
+              style: LIST_MARKER_STYLE_NONE
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_UL
+          a11y_role: "list"
+          list_marker {
+            style: LIST_MARKER_STYLE_DISC
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "aligned-table"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Aligned Table"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "aligned-table"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "aligned-table"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#aligned-table"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_qNpVIK"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_MXIFEh"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_xbnu05"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_b14K4y"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TH
+                text_value: "Left"
+                a11y_role: "columnheader"
+                table_cell {
+                  scope: TABLE_HEADER_SCOPE_COL
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    font_weight: 600
+                    text_align: CSS_TEXT_ALIGN_LEFT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 2.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 2.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_OQM091"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TH
+                text_value: "Centre"
+                a11y_role: "columnheader"
+                table_cell {
+                  scope: TABLE_HEADER_SCOPE_COL
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    font_weight: 600
+                    text_align: CSS_TEXT_ALIGN_CENTER
+                  }
+                  border_sides {
+                    bottom {
+                      width: 2.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 2.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_sGtgdu"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TH
+                text_value: "Right"
+                a11y_role: "columnheader"
+                table_cell {
+                  scope: TABLE_HEADER_SCOPE_COL
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    font_weight: 600
+                    text_align: CSS_TEXT_ALIGN_RIGHT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 2.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 2.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              semantic_tag: SEMANTIC_TAG_TR
+              a11y_role: "row"
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_THEAD
+            a11y_role: "rowgroup"
+            layout_style {
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          children {
+            id: "n_6wawhX"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_KlRMmq"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_obz2qT"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TD
+                text_value: "a"
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_LEFT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_21givm"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TD
+                text_value: "b"
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_CENTER
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_ovNpql"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TD
+                text_value: "c"
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_RIGHT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              semantic_tag: SEMANTIC_TAG_TR
+              a11y_role: "row"
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            children {
+              id: "n_2luFuO"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_3iK6e0"
+                type: NODE_TYPE_TEXT
+                children {
+                  id: "n_pt2Q9x"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_CODE
+                  text_value: "x"
+                  layout_style {
+                    padding {
+                      top {
+                        dp: 1.0
+                      }
+                      bottom {
+                        dp: 1.0
+                      }
+                      left {
+                        dp: 4.0
+                      }
+                      right {
+                        dp: 4.0
+                      }
+                    }
+                    background_color {
+                      token_key: "color-surface-container"
+                    }
+                    radius {
+                      top_left {
+                        dp: 4.0
+                      }
+                      top_right {
+                        dp: 4.0
+                      }
+                      bottom_left {
+                        dp: 4.0
+                      }
+                      bottom_right {
+                        dp: 4.0
+                      }
+                    }
+                    text_style {
+                      font_family: "monospace"
+                    }
+                  }
+                }
+                children {
+                  id: "n_LDlA54"
+                  type: NODE_TYPE_TEXT
+                }
+                semantic_tag: SEMANTIC_TAG_TD
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_LEFT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_7NEk0B"
+                type: NODE_TYPE_TEXT
+                children {
+                  id: "n_CDx8vS"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_STRONG
+                  text_value: "y"
+                  layout_style {
+                    text_style {
+                      font_weight: 700
+                    }
+                  }
+                }
+                children {
+                  id: "n_YNPSrp"
+                  type: NODE_TYPE_TEXT
+                }
+                semantic_tag: SEMANTIC_TAG_TD
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_CENTER
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              children {
+                id: "n_kY8CmW"
+                type: NODE_TYPE_TEXT
+                children {
+                  id: "n_H8rmit"
+                  type: NODE_TYPE_TEXT
+                  semantic_tag: SEMANTIC_TAG_A
+                  text_value: "z"
+                  actions {
+                    trigger: "onTap"
+                    commands {
+                      type: COMMAND_TYPE_NAVIGATE
+                      navigate_params {
+                        screen_id: "/docs/z"
+                      }
+                    }
+                  }
+                  url: "/docs/z"
+                  a11y_role: "link"
+                  class_selectors: "ae-doc-link"
+                }
+                semantic_tag: SEMANTIC_TAG_TD
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    text_align: CSS_TEXT_ALIGN_RIGHT
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              semantic_tag: SEMANTIC_TAG_TR
+              a11y_role: "row"
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_TBODY
+            a11y_role: "rowgroup"
+            layout_style {
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_TABLE
+          a11y_role: "table"
+          tracking_type: "Table"
+          layout_style {
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "single-column-table"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Single Column Table"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "single-column-table"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "single-column-table"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#single-column-table"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_UDa1Eg"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_gNsLzN"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_uWEfyf"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_8MlvCI"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TH
+                text_value: "Only"
+                a11y_role: "columnheader"
+                table_cell {
+                  scope: TABLE_HEADER_SCOPE_COL
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                    font_weight: 600
+                  }
+                  border_sides {
+                    bottom {
+                      width: 2.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 2.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              semantic_tag: SEMANTIC_TAG_TR
+              a11y_role: "row"
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_THEAD
+            a11y_role: "rowgroup"
+            layout_style {
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          children {
+            id: "n_dhfJpj"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_R6WZtM"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_4hrhQ7"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_TD
+                text_value: "one"
+                a11y_role: "cell"
+                table_cell {
+                }
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 8.0
+                    }
+                    bottom {
+                      dp: 8.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      dp: 14.0
+                    }
+                  }
+                  border_sides {
+                    bottom {
+                      width: 1.0
+                      style: BORDER_STYLE_SOLID
+                      color {
+                        token_key: "color-border"
+                      }
+                      width_dim {
+                        dp: 1.0
+                      }
+                    }
+                  }
+                }
+                class_selectors: "ae-doc-table-cell"
+              }
+              semantic_tag: SEMANTIC_TAG_TR
+              a11y_role: "row"
+              layout_style {
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_TBODY
+            a11y_role: "rowgroup"
+            layout_style {
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_TABLE
+          a11y_role: "table"
+          tracking_type: "Table"
+          layout_style {
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_ARTICLE
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-body"
+        class_selectors: "markdown-body"
+      }
+      semantic_tag: SEMANTIC_TAG_MAIN
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-main"
+    }
+    children {
+      id: "ae_doc_toc"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_toc_title"
+        type: NODE_TYPE_TEXT
+        text_value: "On This Page"
+        class_selectors: "ae-doc-toc-title"
+      }
+      children {
+        id: "ae_doc_toc_nav"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_toc_d_0"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Unordered"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "unordered"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "unordered"
+                }
+              }
+            }
+          }
+          url: "#unordered"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "unordered"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "unordered"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_1"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Ordered"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "ordered"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "ordered"
+                }
+              }
+            }
+          }
+          url: "#ordered"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "ordered"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "ordered"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_2"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Starting Elsewhere"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "starting-elsewhere"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "starting-elsewhere"
+                }
+              }
+            }
+          }
+          url: "#starting-elsewhere"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "starting-elsewhere"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "starting-elsewhere"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_3"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Tasks"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "tasks"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "tasks"
+                }
+              }
+            }
+          }
+          url: "#tasks"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "tasks"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "tasks"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_4"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Aligned Table"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "aligned-table"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "aligned-table"
+                }
+              }
+            }
+          }
+          url: "#aligned-table"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "aligned-table"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "aligned-table"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_5"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Single Column Table"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "single-column-table"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "single-column-table"
+                }
+              }
+            }
+          }
+          url: "#single-column-table"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "single-column-table"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "single-column-table"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_NAV
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-toc-nav"
+      }
+      children {
+        id: "ae_doc_back_top"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_A
+        text_value: "⬆ Back to top"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_SCROLL_NODE
+            scroll_node_params {
+              target_node_id: "ae_doc_main"
+              animated: true
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_active_section"
+              value {
+                string_value: ""
+              }
+            }
+          }
+        }
+        url: "#"
+        a11y_role: "button"
+        class_selectors: "ae-button"
+        class_selectors: "ae-button-ghost"
+        class_selectors: "ae-button-xs"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      hidden: true
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-toc"
+      class_selectors: "ae-hide-mobile"
+    }
+    layout_style {
+      gap {
+        dp: 24.0
+      }
+      direction: STACK_DIRECTION_HORIZONTAL
+    }
+    class_selectors: "ae-doc-layout"
+  }
+  children {
+    id: "ae_doc_drawer"
+    type: NODE_TYPE_DRAWER
+    children {
+      id: "ae_doc_mobile_inner"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-drawer-content"
+      class_selectors: "ae-doc-sidebar"
+    }
+    lfh: "lfh_lD1aRY5UaVL"
+    drawer_visible_key: "__ae_doc_drawer_open"
+    drawer_direction: "left"
+    drawer_modal: true
+    class_selectors: "ae-doc-drawer"
+  }
+  children {
+    id: "ae_search_modal"
+    type: NODE_TYPE_DIALOG
+    children {
+      id: "ae_doc_search_card"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_search_input"
+        type: NODE_TYPE_INPUT
+        input_type: INPUT_TYPE_SEARCH
+        input_placeholder: "Search documentation... (Press Esc to exit)"
+        input_state_key: "__ae_doc_search_query"
+        enter_key_hint: ENTER_KEY_HINT_SEARCH
+      }
+      children {
+        id: "ae_search_results"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_search_results_repeater"
+          type: NODE_TYPE_EACH
+          children {
+            id: "n_hrVAcs"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_140RMa"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_nejBHH"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_title"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-form-label"
+                class_selectors: "ae-doc-search-item-title"
+              }
+              children {
+                id: "n_iJpnV6"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_category"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-badge"
+                class_selectors: "ae-badge-secondary"
+                class_selectors: "ae-badge-xs"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+              class_selectors: "ae-doc-search-item-header"
+            }
+            children {
+              id: "n_ETI7QD"
+              type: NODE_TYPE_TEXT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "item.description"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "ae-doc-helper"
+              class_selectors: "ae-doc-search-item-snippet"
+            }
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id_expr {
+                    ident_expr {
+                      name: "item.route"
+                    }
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_modal_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_query"
+                  value {
+                    string_value: ""
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 2.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+            class_selectors: "ae-doc-search-item"
+          }
+          repeater {
+            items_state_key: "docs_search_index"
+            item_variable_name: "item"
+            filter {
+              query_state_key: "__ae_doc_search_query"
+              match_fields: "title"
+              match_fields: "parent_title"
+              match_fields: "category"
+              match_fields: "description"
+              match_fields: "keywords"
+              match_mode: MATCH_MODE_SUBSTRING
+              max_results: 15
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            call_expr {
+              function: "_!=_"
+              args {
+                ident_expr {
+                  name: "state.__ae_doc_search_query"
+                }
+              }
+              args {
+                const_expr {
+                  string_value: ""
+                }
+              }
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        layout_style {
+          gap {
+            dp: 2.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-search-results"
+      }
+      children {
+        id: "ae_doc_search_footer"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_rJdPui"
+          type: NODE_TYPE_TEXT
+          text_value: "↑ ↓ Navigate  ↵ Select  ESC Close"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        }
+        class_selectors: "ae-doc-search-footer"
+      }
+      layout_style {
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-search-card"
+    }
+    dialog_visible_key: "__ae_doc_search_modal_open"
+    dialog_modal: true
+    dialog_dismissible: true
+    class_selectors: "ae-doc-search-modal"
+  }
+  layout_style {
+    width {
+      percentage: 1.0
+    }
+    height {
+      percentage: 1.0
+    }
+    direction: STACK_DIRECTION_VERTICAL
+  }
+  class_selectors: "ae-screen"
+}
+initial_state {
+  key: "__ae_doc_active_section"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "__ae_doc_copied_page_md"
+  value {
+    string_value: "false"
+  }
+}
+initial_state {
+  key: "__ae_doc_drawer_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_modal_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_query"
+  value {
+    string_value: ""
+  }
+}
+resources {
+  id: "docs_search_index"
+  fetch_url: "/docs/search_index.json"
+  stale_time_ms: 86400000
+  persist_mode: PERSIST_KEY_VALUE
+}
+description: "Ordered, unordered and task lists, plus aligned tables."

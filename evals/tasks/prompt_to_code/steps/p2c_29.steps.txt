@@ -1,0 +1,5 @@
+capture initial.png
+tap 165 40 7D|30D|Week|Month
+resize 820 480
+tap 260 40 30D|7D|Month
+capture step_1.png

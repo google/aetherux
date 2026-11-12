@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-t5b8tn7XeQsAjMOhSaMdQjCruKoMW/6De+TJMgEy6y4=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 10: Device and OS integrations</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 10: Device and OS integrations">
+  <meta name="description" content="Native haptics, biometrics, camera/QR scanning, native sharing, and platform APIs in Aether.">
+  <meta property="og:description" content="Native haptics, biometrics, camera/QR scanning, native sharing, and platform APIs in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/10_device_integrations">
+  <meta property="og:url" content="https://aether.example/jsx/10_device_integrations">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_8Xw1P8 { overflow: hidden; }
+  .ae_8wTPRl { padding: 20px; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_NBCaU2 { color: #ffffff; }
+  .ae_O7yGva { width: 100%; }
+  .ae_WIsLE0 { position: absolute; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_bbgIlt { height: 100%; }
+  .ae_dQkUkF { padding: 8px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_k7vNuM { width: 90%; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_nsMbqb { height: 240px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_7SBuzi { max-width: 320px; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_BE7Wwy { margin-top: 8px; }
+  .ae_FNE5Ju { text-align: center; }
+  .ae_JyQm6M { flex-shrink: 1; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_gLXSq8 { left: 12px; }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_u6EIJR { right: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_zqQuAS { bottom: 12px; }
+  .ae_zuAqTj { background-color: rgba(0, 0, 0, 0.60); }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_Pq2mmd { justify-content: flex-end; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  <link id="__AE_CAMERA_STYLES__" rel="stylesheet" href="/_aether/styles/aether-camera.css">
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/10_device_integrations" class="ae-screen" role="main"><div id="root_scope" class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_adt6rUNP2IR"><button id="n_TjU485" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_OOZQlu" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/09_todomvc">◀ Previous</button><button id="n_XOOhUG" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/11_inpage_navigation">Next ▶</button></div></div><div class="ae_O7yGva ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_O7yGva ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 10: Device and OS integrations</h1><p class="tutorial-body-medium">Test hardware and system integrations across Android, iOS, macOS, Windows, and Web using Web Standards, Expo, React Native, or Canonical Aether.</p><span class="ae_ecBTzI ae_rLZak2"><span>Running on platform: </span><strong id="n_wg0w0t"><!--ae-s:n_wg0w0t:sys.platform--> <!--/ae-s:n_wg0w0t--></strong></span></div></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">Haptic feedback</h2><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Trigger vibrations using Web Standards (<code>navigator.vibrate</code>), Expo (<code>Haptics.*</code>), or Aether (<code>Aether.haptics(...)</code>).</p><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_fxRqAJ" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_vRvJak">Vibrate (Web)</button><button id="n_xdfWJF" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_I2FRWT">Heavy Impact (Expo)</button><button id="n_Gd4oiR" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_Vu35qQ">Success (Expo)</button><button id="n_l0156w" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_XThEba">Error Haptic (Aether)</button></div></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">Share and clipboard</h2><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Access system clipboard and native sharing via standard <code>navigator</code>, Expo <code>Clipboard</code>, or Aether.</p><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_tZPwFI" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_XLfxSf">Share Link</button><button id="n_ckr0wM" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_9M8oCq">Copy Text (Web)</button><button id="n_vA6f3V" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_787kmj">Copy Text (Expo)</button></div><!--ae-attr:n_dUHIUZ:clipboardStatus:visibleKey:e_aPWeVE--><span id="n_dUHIUZ" class="ae_ecBTzI ae_Z0VW5L" style="display: none"><!--ae-s:n_dUHIUZ:clipboardStatus--> <!--/ae-s:n_dUHIUZ--></span></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">Programmatic field focus</h2><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><input type="text" id="target_input_field" class="ae_N7KoYm ae_0qdEmb ae_JyQm6M ae-input" placeholder="Type anything here" ae-bind="targetInputField" /><button id="n_r5c1hk" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_rbO65a">Focus input</button></div></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">System modal dialog</h2><span id="n_nRLBdn" class="ae_9efQOl ae_Z0VW5L"><!--ae-s:n_nRLBdn:dialogResult-->No action triggered yet.<!--/ae-s:n_nRLBdn--></span><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_Fxa7mj" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_h8oEzb">Confirm Dialog (Aether)</button><button id="n_OwYyVv" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_ipoMpW">System Alert (RN)</button></div></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">In-page modal dialog</h2><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">This declarative in-page overlay renders directly in the component tree.</p><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_CYcrhg" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_slVyKC">Open in-page modal</button></div><!--ae-attr:n_UDAXqc:showInpageModal:visibleKey--><dialog id="n_UDAXqc" class="tutorial-dialog" ae-show="showInpageModal" ae-modal="true" ae-dismiss="true" aria-modal="true"><div class="ae_k7vNuM ae_7SBuzi ae_J5u2vp ae_8wTPRl ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">In-page modal component</h2><p class="tutorial-body-medium">This is a custom declarative modal dialog rendered directly inside the Aether component tree.</p><div class="ae_oydZKx ae_BE7Wwy ae_Pq2mmd ae-stack ae-row"><button id="n_7O5fMx" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_KGqZJd">Close modal</button></div></div></dialog></div><div class="ae_J5u2vp ae_g6Tq7s ae_vD7m4t ae_w08h3p ae_tsln3W ae_4SKqd2 ae-stack ae-col"><h2 class="tutorial-title-medium">Live camera and viewfinder (&lt;CameraView&gt;)</h2><p class="ae_wOkZSo ae_9efQOl ae_rLZak2">Cross-platform Expo <code>&lt;CameraView&gt;</code> compiling to native camera surface on mobile and zero-VDOM video stream on Web.</p><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae-stack ae-row"><button id="n_4AEPIA" class="ae-button-secondary ae-button-sm" type="button" ae-click="a_GXZKAL"><span id="n_qKXzE7" ae-expr="e_wOGt3h"><!--ae-s:n_qKXzE7:showLiveCamera-->Show live camera<!--/ae-s:n_qKXzE7--></span></button><!--ae-attr:n_MVgjzE:showLiveCamera:visibleKey:e_6SWdpz--><button id="n_MVgjzE" class="ae-button-secondary ae-button-sm" type="button" style="display: none" ae-click="a_xHjY0L"><span id="n_95z3vb" ae-expr="e_kWZaiJ"><!--ae-s:n_95z3vb:cameraFacing-->Switch to Front Camera<!--/ae-s:n_95z3vb--></span></button></div><!--ae-attr:n_DVrS0s:showLiveCamera:visibleKey:e_6SWdpz--><div id="n_DVrS0s" class="ae_O7yGva ae_nsMbqb ae_tsln3W ae_4SKqd2 ae_8Xw1P8 ae-block" style="display: none"><div id="n_05KBVZ" class="ae_O7yGva ae_bbgIlt camera-view ae-camera-viewfinder" ae-camera="" data-facing="back" data-barcode-scan="true"><video class="ae-camera-video" playsinline autoplay muted></video><div class="ae-camera-content"><div class="ae_J5u2vp ae_dQkUkF ae_zuAqTj ae_sdJvwj ae_WIsLE0 ae_u6EIJR ae_zqQuAS ae_gLXSq8 ae-stack ae-col"><!--ae-td:n_SlYvLy:cameraFacing--><span id="n_SlYvLy" class="ae_ecBTzI ae_NBCaU2 ae_FNE5Ju" ae-expr="e_Iugo8i"><!--ae-s:n_SlYvLy:cameraBarcode-->Live Viewfinder (back camera)<!--/ae-s:n_SlYvLy--></span></div></div></div></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"cameraBarcode":"","cameraFacing":"back","clipboardStatus":"","dialogResult":"No action triggered yet.","showInpageModal":false,"showLiveCamera":false,"targetInputField":""}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_13O3djpjIHD","route":"/jsx/10_device_integrations"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/10_device_integrations.fc2ca184.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_787kmj":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.isCurrentRouteTrusted?.() || ((navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true) && 19 <= 10000)) && navigator.clipboard?.writeText?.("Expo Clipboard Text")); ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "selection")), (window.Aether?.haptics ? Aether.haptics("selection", { intensity: 0 }) : navigator.vibrate?.(10))); if(window.Aether?.state) { Aether.state["clipboardStatus"] = "✅ Copied \"Expo Clipboard Text\" to clipboard!"; }; setTimeout(() => { if(window.Aether?.state) { Aether.state["clipboardStatus"] = ""; }; }, 2000)},
+"a_9M8oCq":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.isCurrentRouteTrusted?.() || ((navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true) && 24 <= 10000)) && navigator.clipboard?.writeText?.("Aether Web Standard Code")); ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20]))); if(window.Aether?.state) { Aether.state["clipboardStatus"] = "✅ Copied \"Aether Web Standard Code\" to clipboard!"; }; setTimeout(() => { if(window.Aether?.state) { Aether.state["clipboardStatus"] = ""; }; }, 2000)},
+"a_GXZKAL":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["showLiveCamera"] = !Aether.state["showLiveCamera"]; }},
+"a_I2FRWT":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "heavy")), (window.Aether?.haptics ? Aether.haptics("heavy", { intensity: 0 }) : navigator.vibrate?.(50)))},
+"a_KGqZJd":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["showInpageModal"] = false; }},
+"a_Vu35qQ":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20])))},
+"a_XLfxSf":(s,p,Aether)=>{return ((window.Aether?.isCurrentRouteTrusted?.() || (navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true)) && navigator.share?.({ title: "Aether UX Web", text: "", url: "https://aetherux.dev", dialogTitle: "" }))
+},
+"a_XThEba":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "error")), (window.Aether?.haptics ? Aether.haptics("error", { intensity: 0 }) : navigator.vibrate?.([50, 100, 50, 100])))},
+"a_h8oEzb":(s,p,Aether)=>{var sys = Aether && Aether.sys;{(() => { const __present = window.Aether?.dialog?.present; if (typeof __present !== 'function') { console.warn('[Aether] dialog: the runtime has no Aether.dialog.present'); return Promise.resolve(null); } return __present({"type":"confirm","title":"Unsaved Changes","message":"Do you want to save your progress?","confirmLabel":"Confirm","cancelLabel":"Cancel"}).then(__ok => { if (__ok === null) return __ok; if (__ok) { if(window.Aether?.state) { Aether.state["dialogResult"] = "✅ Dialog changes confirmed!"; }; ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20]))); } else {  } return __ok; }); })()}},
+"a_ipoMpW":(s,p,Aether)=>{{(() => { const __present = window.Aether?.dialog?.present; if (typeof __present !== 'function') { console.warn('[Aether] dialog: the runtime has no Aether.dialog.present'); return Promise.resolve(null); } return __present({"type":"alert","title":"React Native Alert","message":"Triggered natively across platforms!","confirmLabel":"","cancelLabel":""}).then(__ok => { if (__ok === null) return __ok;  return __ok; }); })()}},
+"a_rbO65a":()=>(document.getElementById("target_input_field")?.focus()),
+"a_slVyKC":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["showInpageModal"] = true; }},
+"a_vRvJak":(s,p,Aether)=>{var sys = Aether && Aether.sys;((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "custom")), (window.Aether?.haptics ? Aether.haptics("custom", { durationMs: 60, intensity: 0 }) : navigator.vibrate?.(60)))},
+"a_xHjY0L":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["cameraFacing"] = ((((s?.cameraFacing ?? p?.cameraFacing ?? null)) === ("back")) ? ("front") : ("back")); }},
+"e_6SWdpz":(s,p)=>((s?.showLiveCamera ?? p?.showLiveCamera ?? null)),
+"e_FpJZGo":(s,p)=>((s?.targetInputField ?? p?.targetInputField ?? null)),
+"e_Iugo8i":(s,p)=>(((s?.cameraBarcode ?? p?.cameraBarcode ?? null)) ? (("Scanned: ") + ((s?.cameraBarcode ?? p?.cameraBarcode ?? null))) : ((("Live Viewfinder (") + ((s?.cameraFacing ?? p?.cameraFacing ?? null))) + (" camera)"))),
+"e_aPWeVE":(s,p)=>((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?.clipboardStatus ?? p?.clipboardStatus ?? null))) > (0)),
+"e_aswYet":(s,p)=>((s?.showInpageModal ?? p?.showInpageModal ?? null)),
+"e_kWZaiJ":(s,p)=>((("Switch to ") + ((((s?.cameraFacing ?? p?.cameraFacing ?? null)) === ("back")) ? ("Front") : ("Back"))) + (" Camera")),
+"e_nIAAQU":(s,p)=>((s?.cameraFacing ?? p?.cameraFacing ?? null)),
+"e_wOGt3h":(s,p)=>(((s?.showLiveCamera ?? p?.showLiveCamera ?? null)) ? ("Hide camera") : ("Show live camera"))
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

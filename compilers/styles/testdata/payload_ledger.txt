@@ -1,0 +1,38 @@
+# Style payload ledger (design doc §8.3). Regenerate with AETHER_UPDATE_LEDGER=1
+# (compilers/styles/tests/equivalence_test.rs).
+aetherux/debug.pb  compiled=8839  linked=9325  linked_brotli=3526  native=6211  native_brotli=2653  route_table=157
+aetherux/dev_menu.pb  compiled=1473  linked=2110  linked_brotli=1032  native=1499  native_brotli=853  route_table=592
+aetherux/error.pb  compiled=4732  linked=6328  linked_brotli=1935  native=4240  native_brotli=1354  route_table=799
+aetherux/index.pb  compiled=7375  linked=9510  linked_brotli=3558  native=7513  native_brotli=3077  route_table=1985
+aetherux/jsx/00_overview_hub.pb  compiled=6770  linked=9225  linked_brotli=2989  native=7277  native_brotli=2742  route_table=2278
+aetherux/jsx/01_layout_fundamentals.pb  compiled=3149  linked=3671  linked_brotli=1605  native=2152  native_brotli=1226  route_table=442
+aetherux/jsx/02_interactive_states.pb  compiled=3499  linked=4088  linked_brotli=1922  native=2669  native_brotli=1523  route_table=411
+aetherux/jsx/03_design_tokens_theming.pb  compiled=5716  linked=6465  linked_brotli=2271  native=4253  native_brotli=1878  route_table=628
+aetherux/jsx/04_navigation_routing.pb  compiled=3363  linked=3800  linked_brotli=1667  native=2520  native_brotli=1368  route_table=352
+aetherux/jsx/05_scroll_repeating_feeds.pb  compiled=3713  linked=4169  linked_brotli=1776  native=2516  native_brotli=1385  route_table=334
+aetherux/jsx/06_gestures_animations.pb  compiled=5878  linked=6942  linked_brotli=2600  native=4823  native_brotli=2093  route_table=751
+aetherux/jsx/07_vector_canvas.pb  compiled=7830  linked=8630  linked_brotli=3170  native=6804  native_brotli=2868  route_table=634
+aetherux/jsx/08_rich_third_party_views.pb  compiled=4889  linked=5394  linked_brotli=2125  native=3475  native_brotli=1836  route_table=403
+aetherux/jsx/09_todomvc.pb  compiled=5974  linked=7071  linked_brotli=2727  native=5540  native_brotli=2334  route_table=870
+aetherux/jsx/10_device_integrations.pb  compiled=7202  linked=7822  linked_brotli=2985  native=5500  native_brotli=2636  route_table=467
+aetherux/jsx/11_inpage_navigation.pb  compiled=4978  linked=5754  linked_brotli=2336  native=4426  native_brotli=2014  route_table=707
+aetherux/jsx/12_streaming_ssr.pb  compiled=2636  linked=2924  linked_brotli=1322  native=1846  native_brotli=1017  route_table=233
+aetherux/jsx/13_component_gallery.pb  compiled=9077  linked=12301  linked_brotli=4100  native=7988  native_brotli=3629  route_table=1238
+aetherux/jsx/14_offline.pb  compiled=4037  linked=4114  linked_brotli=1755  native=2678  native_brotli=1387  route_table=0
+aetherux/jsx/15_async_resources.pb  compiled=4581  linked=5461  linked_brotli=2260  native=3430  native_brotli=1696  route_table=455
+aetherux/jsx/16_entities.pb  compiled=9070  linked=10175  linked_brotli=3453  native=7963  native_brotli=2883  route_table=564
+aetherux/jsx/17_i18n.pb  compiled=12045  linked=12952  linked_brotli=4478  native=11092  native_brotli=4169  route_table=594
+aetherux/jsx/TutorialHeader.pb  compiled=602  linked=627  linked_brotli=364  native=441  native_brotli=241  route_table=0
+aetherux/jsx/lazy_feed_item.pb  compiled=771  linked=1029  linked_brotli=583  native=608  native_brotli=410  route_table=231
+aetherux/jsx/rtl_layout_parity.pb  compiled=3404  linked=4994  linked_brotli=1737  native=3220  native_brotli=1430  route_table=1484
+aetherux/jsx/style_effects_parity.pb  compiled=1824  linked=3016  linked_brotli=1178  native=1743  native_brotli=902  route_table=1136
+aetherux/studio/index.pb  compiled=85233  linked=107461  linked_brotli=25452  native=80781  native_brotli=22024  route_table=13189
+blank/debug.pb  compiled=8871  linked=9345  linked_brotli=3544  native=6199  native_brotli=2657  route_table=145
+blank/error.pb  compiled=6004  linked=7960  linked_brotli=1933  native=5673  native_brotli=1422  route_table=736
+blank/index.pb  compiled=2160  linked=2272  linked_brotli=1015  native=2215  native_brotli=999  route_table=84
+blank/login.pb  compiled=1864  linked=1889  linked_brotli=889  native=1873  native_brotli=876  route_table=0
+TOTAL screens  compiled=237559  linked=286824  linked_brotli=68893  native=209168  native_brotli=60458
+TOTAL app_table  bytes=9318  brotli=2645  sets=114  layout=75  text=52  paint=88
+TOTAL route_tables  routes=28  bytes=31899  brotli=7650  sets=556
+TOTAL unpartitioned_table  bytes=40446  brotli=9289  sets=670  layout=411  text=139  paint=321
+TOTAL paint_split  paints=321  paint_bytes=11628  surfaces=250  inks=59  split_bytes=9918

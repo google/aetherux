@@ -1,0 +1,37 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package aetherux.protocol;
+
+import "protocol/layout.proto";
+
+option go_package = "aetherux/protocol/proto";
+option java_multiple_files = true;
+option java_package = "com.google.aetherux.protocol";
+
+// Default gRPC contract for server actions whose endpoint is configured with
+// `"mobile": "grpc"` in the `endpoints` section of `aether_app_config.json`.
+//
+// Developers implement this service in their own backend (any language with
+// gRPC support). Aether never hosts it. A route that sets `grpc_service` and
+// `grpc_method` may call a developer-defined method instead, as long as it
+// accepts `FormData` and returns `ActionResponse`.
+service AetherActionService {
+  // `FormData.action` carries the layout's action URL so a single handler can
+  // dispatch every action. Failures are reported as gRPC status codes, which
+  // clients route to the action's `on_error` / rollback handling.
+  rpc SubmitAction(FormData) returns (ActionResponse);
+}

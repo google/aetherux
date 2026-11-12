@@ -1,0 +1,5 @@
+capture initial.png
+tap 210 75 WARN|ERROR|Severity
+tap 210 128 api-gw|ledger-db|auth-svc
+tap 210 190 ERROR|WARN|api-gw|ledger-db|trace|500|502|504
+capture step_1.png

@@ -1,0 +1,1359 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Native plugin capability checks, ICU/i18n host callbacks, and 2D canvas recording.
+
+#![allow(dead_code)]
+use super::*;
+
+/// Plugins every namespace may call regardless of its allowlist.
+///
+/// `timer` backs `setTimeout`/`clearTimeout` and `system` carries
+/// `Aether.refresh()`. Both are handled by the shell itself, neither reaches a
+/// device capability or the network, and every compiled screen uses them, so
+/// requiring each route to list them would only teach authors to allowlist
+/// by reflex.
+#[cfg(feature = "boa_scripting")]
+pub(crate) const ALWAYS_ALLOWED_PLUGINS: &[&str] = &["timer", "system", "i18n"];
+
+/// Whether an untrusted namespace may invoke `plugin.method`.
+///
+/// Fail-closed: an empty allowlist permits nothing beyond
+/// `ALWAYS_ALLOWED_PLUGINS`. The previous shape treated an empty list as
+/// "allow everything", which turned a route that simply forgot to declare its
+/// capabilities into one with all of them.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn plugin_allowed(allowed_rpc: &[String], plugin: &str, method: &str) -> bool {
+    if ALWAYS_ALLOWED_PLUGINS.contains(&plugin) {
+        return true;
+    }
+    allowed_rpc.iter().any(|p| {
+        p == plugin
+            || p.split_once('.').map_or(false, |(allowed_plugin, allowed_method)| {
+                allowed_plugin == plugin && allowed_method == method
+            })
+    })
+}
+
+/// Returns the `(plugin, method)` capability pair a typed [`PluginCall`] represents.
+pub fn plugin_call_capability(call: &PluginCall) -> (&'static str, &'static str) {
+    use crate::layout_proto::plugin_call::RequestOneof;
+    match call.request() {
+        RequestOneof::RouterPush(_) => ("router", "push"),
+        RequestOneof::RouterPop(_) => ("router", "pop"),
+        RequestOneof::RouterReload(_) => ("router", "reload"),
+        RequestOneof::SystemRefresh(_) => ("system", "refresh"),
+        RequestOneof::OpenUrl(_) => ("open_url", "open"),
+        RequestOneof::Camera(cam) => match cam.action() {
+            crate::layout_proto::camera_params::Action::PickImage => ("camera", "pickImage"),
+            crate::layout_proto::camera_params::Action::ScanQr => ("camera", "scanQrCode"),
+            _ => ("camera", "takePhoto"),
+        },
+        RequestOneof::Location(_) => ("location", "getCurrentLocation"),
+        RequestOneof::BiometricAuth(_) => ("biometrics", "authenticate"),
+        RequestOneof::TimerSet(_) => ("timer", "setTimeout"),
+        RequestOneof::TimerClear(_) => ("timer", "clearTimeout"),
+        RequestOneof::HttpFetch(_) => ("http", "fetch"),
+        RequestOneof::Clipboard(clip) => match clip.action() {
+            crate::layout_proto::clipboard_params::Action::Read => ("clipboard", "readText"),
+            _ => ("clipboard", "writeText"),
+        },
+        RequestOneof::Dialog(_) => ("dialog", "show"),
+        RequestOneof::Haptic(_) => ("haptic", "trigger"),
+        RequestOneof::Share(_) => ("share", "send"),
+        RequestOneof::Focus(_) => ("focus", "request"),
+        RequestOneof::FilePicker(_) => ("device", "showFilePicker"),
+        RequestOneof::NodeMethod(nm) => match nm.method() {
+            crate::layout_proto::node_method_request::Method::NodeMethodBlur => ("node", "blur"),
+            crate::layout_proto::node_method_request::Method::NodeMethodClick => ("node", "click"),
+            _ => ("node", "scrollIntoView"),
+        },
+        RequestOneof::SetLocale(_) => ("i18n", "setLocale"),
+        _ => ("", ""),
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn screen_transition_from_token(token: &str) -> crate::layout_proto::ScreenTransition {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "fade" => crate::layout_proto::ScreenTransition::Fade,
+        "slide-left" | "slide_left" => crate::layout_proto::ScreenTransition::SlideLeft,
+        "slide-right" | "slide_right" => crate::layout_proto::ScreenTransition::SlideRight,
+        "zoom" => crate::layout_proto::ScreenTransition::Zoom,
+        "none" => crate::layout_proto::ScreenTransition::None,
+        _ => crate::layout_proto::ScreenTransition::Unspecified,
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn haptic_pattern_from_token(token: &str) -> crate::layout_proto::HapticPattern {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "selection" => crate::layout_proto::HapticPattern::Selection,
+        "light" => crate::layout_proto::HapticPattern::ImpactLight,
+        "medium" | "impact" | "" => crate::layout_proto::HapticPattern::ImpactMedium,
+        "heavy" => crate::layout_proto::HapticPattern::ImpactHeavy,
+        "success" => crate::layout_proto::HapticPattern::NotificationSuccess,
+        "warning" => crate::layout_proto::HapticPattern::NotificationWarning,
+        "error" => crate::layout_proto::HapticPattern::NotificationError,
+        "custom" => crate::layout_proto::HapticPattern::Custom,
+        _ => crate::layout_proto::HapticPattern::ImpactMedium,
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn obj_string(
+    obj: Option<&JsObject>,
+    key: &str,
+    context: &mut Context,
+) -> JsResult<Option<String>> {
+    let Some(obj) = obj else { return Ok(None) };
+    let val = obj.get(JsString::from(key), context)?;
+    if val.is_null_or_undefined() {
+        return Ok(None);
+    }
+    let s = val.to_string(context)?.to_std_string_escaped();
+    check_value_size("native_enqueue_plugin", &s)?;
+    Ok(Some(s))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn obj_bool(
+    obj: Option<&JsObject>,
+    key: &str,
+    context: &mut Context,
+) -> JsResult<Option<bool>> {
+    let Some(obj) = obj else { return Ok(None) };
+    let val = obj.get(JsString::from(key), context)?;
+    if val.is_null_or_undefined() {
+        return Ok(None);
+    }
+    Ok(Some(val.to_boolean()))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn obj_f64(
+    obj: Option<&JsObject>,
+    key: &str,
+    context: &mut Context,
+) -> JsResult<Option<f64>> {
+    let Some(obj) = obj else { return Ok(None) };
+    let val = obj.get(JsString::from(key), context)?;
+    if val.is_null_or_undefined() {
+        return Ok(None);
+    }
+    let n = val.to_number(context)?;
+    Ok(if n.is_finite() { Some(n) } else { None })
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn obj_string_vec(
+    obj: Option<&JsObject>,
+    key: &str,
+    context: &mut Context,
+) -> JsResult<Vec<String>> {
+    let Some(obj) = obj else { return Ok(Vec::new()) };
+    let val = obj.get(JsString::from(key), context)?;
+    let Some(arr_obj) = val.as_object() else { return Ok(Vec::new()) };
+    let len =
+        arr_obj.get(JsString::from("length"), context)?.to_number(context).unwrap_or(0.0) as usize;
+    let mut out = Vec::with_capacity(len.min(64));
+    for i in 0..len.min(64) {
+        let elem = arr_obj.get(i, context)?;
+        if !elem.is_null_or_undefined() {
+            let s = elem.to_string(context)?.to_std_string_escaped();
+            check_value_size("native_enqueue_plugin", &s)?;
+            out.push(s);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn build_plugin_call(
+    plugin: &str,
+    method: &str,
+    callback_id: &str,
+    params_obj: Option<&JsObject>,
+    context: &mut Context,
+) -> JsResult<Option<(PluginCall, u64)>> {
+    let mut call = PluginCall::new();
+    call.set_callback_id(callback_id);
+    let mut extra_bytes: usize = 0;
+
+    match (plugin, method) {
+        ("router", "push") => {
+            let path = obj_string(params_obj, "path", context)?.unwrap_or_default();
+            let transition_str = obj_string(params_obj, "transition", context)?.unwrap_or_default();
+            extra_bytes += path.len() + transition_str.len();
+            let mut req = crate::layout_proto::RouterPushRequest::new();
+            req.set_path(path);
+            req.set_transition(screen_transition_from_token(&transition_str));
+            call.set_router_push(req);
+        }
+        ("router", "pop") => {
+            call.set_router_pop(crate::layout_proto::RouterPopRequest::new());
+        }
+        ("router", "reload") => {
+            call.set_router_reload(crate::layout_proto::RouterReloadRequest::new());
+        }
+        ("system", "refresh") => {
+            call.set_system_refresh(crate::layout_proto::SystemRefreshRequest::new());
+        }
+        ("open_url", "open") => {
+            let url = obj_string(params_obj, "url", context)?.unwrap_or_default();
+            extra_bytes += url.len();
+            let mut req = crate::layout_proto::OpenUrlRequest::new();
+            req.set_url(url);
+            call.set_open_url(req);
+        }
+        ("camera", "takePhoto" | "capturePhoto" | "pickImage" | "scanQrCode") => {
+            let mut cam = crate::layout_proto::CameraParams::new();
+            let action = match method {
+                "pickImage" => crate::layout_proto::camera_params::Action::PickImage,
+                "scanQrCode" => crate::layout_proto::camera_params::Action::ScanQr,
+                _ => crate::layout_proto::camera_params::Action::CapturePhoto,
+            };
+            cam.set_action(action);
+            call.set_camera(cam);
+        }
+        ("location", "getCurrentLocation") => {
+            call.set_location(crate::layout_proto::LocationRequest::new());
+        }
+        ("biometrics", "authenticate") => {
+            let reason = obj_string(params_obj, "reason", context)?.unwrap_or_default();
+            extra_bytes += reason.len();
+            let mut req = crate::layout_proto::BiometricAuthRequest::new();
+            req.set_reason(reason);
+            call.set_biometric_auth(req);
+        }
+        ("timer", "setTimeout") => {
+            let delay_ms = obj_f64(params_obj, "delayMs", context)?.unwrap_or(0.0) as i64;
+            let mut req = crate::layout_proto::TimerSetRequest::new();
+            req.set_delay_ms(delay_ms);
+            call.set_timer_set(req);
+        }
+        ("timer", "clearTimeout") => {
+            let timer_id = obj_string(params_obj, "timerId", context)?.unwrap_or_default();
+            extra_bytes += timer_id.len();
+            let mut req = crate::layout_proto::TimerClearRequest::new();
+            req.set_timer_id(timer_id);
+            call.set_timer_clear(req);
+        }
+        ("http", "fetch") => {
+            let url = obj_string(params_obj, "url", context)?.unwrap_or_default();
+            let options_val = match params_obj {
+                Some(obj) => Some(obj.get(JsString::from("options"), context)?),
+                None => None,
+            };
+            let options_obj = options_val.as_ref().and_then(|v| v.as_object());
+            let method_str = match obj_string(options_obj.as_ref(), "method", context)? {
+                Some(m) if !m.is_empty() => m,
+                _ => obj_string(params_obj, "method", context)?
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or_else(|| "GET".to_string()),
+            };
+            let body = match obj_string(options_obj.as_ref(), "body", context)? {
+                Some(b) => b,
+                None => obj_string(params_obj, "body", context)?.unwrap_or_default(),
+            };
+            extra_bytes += url.len() + method_str.len() + body.len();
+            let mut req = crate::layout_proto::HttpFetchRequest::new();
+            req.set_url(url);
+            req.set_method(method_str);
+            req.set_body(body);
+            let headers_val = match options_obj {
+                Some(opt) => Some(opt.get(JsString::from("headers"), context)?),
+                None => match params_obj {
+                    Some(p) => Some(p.get(JsString::from("headers"), context)?),
+                    None => None,
+                },
+            };
+            if let Some(hdr_obj) = headers_val.as_ref().and_then(|v| v.as_object()) {
+                for key in hdr_obj.own_property_keys(context)? {
+                    let k_str = key.to_string();
+                    let val = hdr_obj.get(key, context)?;
+                    if !val.is_null_or_undefined() {
+                        let v_str = val.to_string(context)?.to_std_string_escaped();
+                        check_value_size("native_enqueue_plugin", &v_str)?;
+                        extra_bytes += k_str.len() + v_str.len();
+                        req.headers_mut().insert(k_str.as_str(), v_str.as_str());
+                    }
+                }
+            }
+            call.set_http_fetch(req);
+        }
+        ("clipboard", "readText") => {
+            let target_state_key =
+                obj_string(params_obj, "targetStateKey", context)?.unwrap_or_default();
+            let target_binding =
+                obj_string(params_obj, "targetBinding", context)?.unwrap_or_default();
+            extra_bytes += target_state_key.len() + target_binding.len();
+            let mut req = crate::layout_proto::ClipboardParams::new();
+            req.set_action(crate::layout_proto::clipboard_params::Action::Read);
+            req.set_target_state_key(target_state_key);
+            req.set_target_binding(target_binding);
+            call.set_clipboard(req);
+        }
+        ("clipboard", "writeText") => {
+            let text = obj_string(params_obj, "text", context)?.unwrap_or_default();
+            extra_bytes += text.len();
+            let mut req = crate::layout_proto::ClipboardParams::new();
+            req.set_action(crate::layout_proto::clipboard_params::Action::Write);
+            req.set_text(text);
+            call.set_clipboard(req);
+        }
+        ("dialog", "show") => {
+            let title =
+                obj_string(params_obj, "title", context)?.unwrap_or_else(|| "Alert".to_string());
+            let message = obj_string(params_obj, "message", context)?.unwrap_or_default();
+            let target_node_id = match obj_string(params_obj, "targetNodeId", context)? {
+                Some(id) if !id.is_empty() => id,
+                _ => obj_string(params_obj, "targetId", context)?.unwrap_or_default(),
+            };
+            let open = obj_bool(params_obj, "open", context)?.unwrap_or(true);
+            let modal = obj_bool(params_obj, "modal", context)?.unwrap_or(false);
+            extra_bytes += title.len() + message.len() + target_node_id.len();
+            let mut req = crate::layout_proto::DialogParams::new();
+            req.set_title(title);
+            req.set_message(message);
+            req.set_target_node_id(target_node_id.clone());
+            req.set_open(open);
+            req.set_modal(modal);
+            if !target_node_id.is_empty() {
+                req.set_dialog_type(crate::layout_proto::dialog_params::DialogType::Custom);
+            } else {
+                req.set_dialog_type(crate::layout_proto::dialog_params::DialogType::Alert);
+            }
+            call.set_dialog(req);
+        }
+        ("haptic", "trigger") => {
+            let type_str =
+                obj_string(params_obj, "type", context)?.unwrap_or_else(|| "impact".to_string());
+            let intensity = obj_f64(params_obj, "intensity", context)?.unwrap_or(0.0) as f32;
+            let duration_ms = obj_f64(params_obj, "durationMs", context)?.unwrap_or(0.0) as i32;
+            extra_bytes += type_str.len();
+            let mut req = crate::layout_proto::HapticParams::new();
+            req.set_pattern(haptic_pattern_from_token(&type_str));
+            req.set_intensity(intensity);
+            req.set_duration_ms(duration_ms);
+            call.set_haptic(req);
+        }
+        ("share", "send") => {
+            let title = obj_string(params_obj, "title", context)?.unwrap_or_default();
+            let text = obj_string(params_obj, "text", context)?.unwrap_or_default();
+            let url = obj_string(params_obj, "url", context)?.unwrap_or_default();
+            let dialog_title = obj_string(params_obj, "dialogTitle", context)?
+                .unwrap_or_else(|| "Share".to_string());
+            extra_bytes += title.len() + text.len() + url.len() + dialog_title.len();
+            let mut req = crate::layout_proto::ShareParams::new();
+            req.set_title(title);
+            req.set_text(text);
+            req.set_url(url);
+            req.set_dialog_title(dialog_title);
+            call.set_share(req);
+        }
+        ("focus", "request") => {
+            let target_id = match obj_string(params_obj, "targetId", context)? {
+                Some(id) if !id.is_empty() => id,
+                _ => obj_string(params_obj, "targetNodeId", context)?.unwrap_or_default(),
+            };
+            let select_all = obj_bool(params_obj, "selectAll", context)?.unwrap_or(false);
+            extra_bytes += target_id.len();
+            let mut req = crate::layout_proto::FocusNodeParams::new();
+            req.set_target_node_id(target_id);
+            req.set_select_all(select_all);
+            call.set_focus(req);
+        }
+        ("device", "showFilePicker") => {
+            let mime_types = obj_string_vec(params_obj, "mimeTypes", context)?;
+            let multiple = obj_bool(params_obj, "multiple", context)?.unwrap_or(false);
+            let mut req = crate::layout_proto::FilePickerRequest::new();
+            for mime in mime_types {
+                extra_bytes += mime.len();
+                req.mime_types_mut().push(mime);
+            }
+            req.set_multiple(multiple);
+            call.set_file_picker(req);
+        }
+        ("node", "blur" | "click" | "scrollIntoView") => {
+            let target_id = obj_string(params_obj, "targetId", context)?.unwrap_or_default();
+            extra_bytes += target_id.len();
+            let mut req = crate::layout_proto::NodeMethodRequest::new();
+            req.set_target_node_id(target_id.clone());
+            match method {
+                "blur" => {
+                    req.set_method(crate::layout_proto::node_method_request::Method::NodeMethodBlur)
+                }
+                "click" => req
+                    .set_method(crate::layout_proto::node_method_request::Method::NodeMethodClick),
+                _ => {
+                    req.set_method(
+                        crate::layout_proto::node_method_request::Method::NodeMethodScrollIntoView,
+                    );
+                    let mut siv = crate::layout_proto::ScrollIntoViewParams::new();
+                    siv.set_target_node_id(target_id);
+                    siv.set_animated(obj_bool(params_obj, "animated", context)?.unwrap_or(true));
+                    if let Some(block) = obj_string(params_obj, "block", context)? {
+                        siv.set_align_block(block);
+                    }
+                    req.set_scroll_into_view(siv);
+                }
+            }
+            call.set_node_method(req);
+        }
+        ("i18n", "setLocale" | "changeLanguage") => {
+            let mut req = crate::layout_proto::SetLocaleParams::new();
+            let locale = obj_string(params_obj, "locale", context)?.unwrap_or_default();
+            let trimmed = locale.trim();
+            let canonical = if trimmed.is_empty() {
+                String::new()
+            } else if let Some(tag) = aether_common::locale_direction::canonicalize_tag(trimmed) {
+                tag
+            } else {
+                aether_debug!("i18n.setLocale dropped malformed locale tag");
+                return Ok(None);
+            };
+            extra_bytes += canonical.len();
+            req.set_locale(canonical);
+            call.set_set_locale(req);
+        }
+        _ => {
+            aether_debug!("unknown plugin call {}.{} dropped", plugin, method);
+            return Ok(None);
+        }
+    }
+
+    let cost = (plugin.len() + method.len() + callback_id.len() + extra_bytes + 16) as u64;
+    Ok(Some((call, cost)))
+}
+
+#[cfg(feature = "boa_scripting")]
+static NEXT_MCP_GUEST_REQ_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+#[cfg(feature = "boa_scripting")]
+fn reject_blocked_callback(callback_id: &str, message: &str, context: &mut Context) {
+    if callback_id.is_empty() {
+        return;
+    }
+    let err_obj = ObjectInitializer::new(context)
+        .property(JsString::from("status"), JsString::from("error"), Attribute::all())
+        .property(JsString::from("error"), JsString::from(message), Attribute::all())
+        .build();
+    if let Ok(val) =
+        context.global_object().get(JsString::from("_aether_resolve_callback"), context)
+    {
+        if let Some(fn_obj) = val.as_object() {
+            let _ = fn_obj.call(
+                &JsValue::undefined(),
+                &[
+                    JsValue::from(JsString::from(callback_id)),
+                    JsValue::from(false),
+                    JsValue::from(err_obj),
+                ],
+                context,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_mcp_app_call(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    ensure_mutable_invocation_mode("Aether.mcpApp")?;
+    let method = arg_string(args, 0, context)?.unwrap_or_default();
+    let expects_reply = args.get(2).is_some_and(|v| v.to_boolean());
+    let params_val = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?
+            .unwrap_or_else(|| serde_json::Value::Object(Default::default())),
+        _ => serde_json::Value::Object(Default::default()),
+    };
+    let params_bytes = params_val.to_string();
+    check_value_size("native_mcp_app_call", &params_bytes)?;
+    check_script_budget("native_mcp_app_call", byte_cost(&method, &params_bytes) + 16)?;
+    if method.is_empty() {
+        return Ok(JsValue::from(JsString::from("")));
+    }
+    let (callback_id, message) = if expects_reply {
+        let req_id = NEXT_MCP_GUEST_REQ_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cb_id = format!("mcp_cb_{req_id}");
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": method,
+            "params": params_val,
+        })
+        .to_string();
+        (cb_id, msg)
+    } else {
+        let msg = serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params_val,
+        })
+        .to_string();
+        (String::new(), msg)
+    };
+    let queued = CURRENT_STATE.with(|cell| {
+        if let Some(ref mut state) = *cell.borrow_mut() {
+            state.touched_state = true;
+            state.state_store.mcp_app_enqueue_guest_request(callback_id.clone(), message)
+        } else {
+            false
+        }
+    });
+    if !queued {
+        return Ok(JsValue::from(JsString::from("")));
+    }
+    if expects_reply {
+        Ok(JsValue::from(JsString::from(callback_id)))
+    } else {
+        Ok(JsValue::from(JsString::from("ok")))
+    }
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_enqueue_plugin(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    ensure_mutable_invocation_mode("pluginCall")?;
+    let plugin = arg_string(args, 0, context)?.unwrap_or_default();
+    let method = arg_string(args, 1, context)?.unwrap_or_default();
+    let callback_id = arg_string(args, 2, context)?.unwrap_or_default();
+    let params_obj = args.get(3).and_then(|v| v.as_object());
+    let fetch_url = if plugin == "http" && method == "fetch" {
+        Some(obj_string(params_obj.as_ref(), "url", context)?.unwrap_or_default())
+    } else {
+        None
+    };
+
+    let mut blocked_mcp_fetch = false;
+    let allowed = CURRENT_STATE.with(|cell| {
+        if let Some(ref state) = *cell.borrow() {
+            if !state.is_trusted && state.state_store.is_mcp_app_guest() {
+                if let Some(ref url) = fetch_url {
+                    if !state.state_store.mcp_app_is_connect_allowed(url.clone()) {
+                        aether_debug!(
+                            "MCP App guest {:?} blocked http.fetch by connectDomains: {}",
+                            state.namespace,
+                            url
+                        );
+                        blocked_mcp_fetch = true;
+                        return false;
+                    }
+                    return state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH;
+                }
+            }
+            if !state.is_trusted && !plugin_allowed(&state.allowed_rpc, &plugin, &method) {
+                aether_debug!(
+                    "script namespace {:?} dropped unauthorized plugin call {}.{}",
+                    state.namespace,
+                    plugin,
+                    method
+                );
+                return false;
+            }
+            state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH
+        } else {
+            false
+        }
+    });
+    if !allowed {
+        if blocked_mcp_fetch {
+            reject_blocked_callback(
+                &callback_id,
+                "Blocked by MCP App connectDomains policy",
+                context,
+            );
+        }
+        return Ok(JsValue::undefined());
+    }
+
+    if let Some((call, cost)) =
+        build_plugin_call(&plugin, &method, &callback_id, params_obj.as_ref(), context)?
+    {
+        check_script_budget("native_enqueue_plugin", cost)?;
+        CURRENT_STATE.with(|cell| {
+            if let Some(ref mut state) = *cell.borrow_mut() {
+                if state.plugin_calls.len() < SECURITY_MAX_PLUGIN_CALLS_PER_BATCH {
+                    state.plugin_calls.push(call);
+                }
+            }
+        });
+    }
+
+    Ok(JsValue::undefined())
+}
+
+/// Truncates `msg` to `SECURITY_SCRIPT_MAX_CONSOLE_BYTES` at a char boundary.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn clamp_console_message(mut msg: String) -> String {
+    if msg.len() <= SECURITY_SCRIPT_MAX_CONSOLE_BYTES {
+        return msg;
+    }
+    let mut cut = SECURITY_SCRIPT_MAX_CONSOLE_BYTES;
+    while cut > 0 && !msg.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    msg.truncate(cut);
+    msg.push_str("...");
+    msg
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_console_log(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    let level = arg_string(args, 0, context)?.unwrap_or_else(|| "log".to_string());
+    let msg = clamp_console_message(arg_string(args, 1, context)?.unwrap_or_default());
+    check_script_budget("native_console_log", byte_cost(&level, &msg))?;
+
+    match level.as_str() {
+        "error" | "warn" => aether_warn!("[Aether JS:{}] {}", level, msg),
+        _ => aether_debug!("[Aether JS:{}] {}", level, msg),
+    }
+
+    Ok(JsValue::undefined())
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_format_number(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_format_number", 64)?;
+    let num = match args.first() {
+        None => f64::NAN,
+        Some(v) if v.is_undefined() || v.is_null() => f64::NAN,
+        Some(v) => {
+            if let Some(js_str) = v.as_string() {
+                let s = js_str.to_std_string_escaped();
+                if s.trim().is_empty() {
+                    f64::NAN
+                } else {
+                    v.to_number(context).unwrap_or(f64::NAN)
+                }
+            } else {
+                v.to_number(context).unwrap_or(f64::NAN)
+            }
+        }
+    };
+
+    let first_opt = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?,
+        _ => None,
+    };
+    let second_opt = match args.get(2) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?,
+        _ => None,
+    };
+    let options = aether_common::number_format::NumberFormatOptions::from_json_args(
+        first_opt.as_ref(),
+        second_opt.as_ref(),
+    );
+
+    let store_opt = CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let state = guard.as_mut()?;
+        state.touched_state = true;
+        Some(state.state_store.clone())
+    });
+
+    let formatted = match store_opt {
+        Some(store) => store.format_number(num, options),
+        None => {
+            let mut opts = options;
+            opts.normalize();
+            aether_common::number_format::format_number_fallback(num, &opts)
+        }
+    };
+    check_script_budget("native_format_number_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+/// `parseNumber(text, options?)` for scripts: see the `parseNumber` binding operation.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_parse_number(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_parse_number", 64)?;
+    let text = match args.first() {
+        Some(v) if v.is_number() => return Ok(v.clone()),
+        Some(v) if v.is_string() => {
+            v.as_string().map(|s| s.to_std_string_escaped()).unwrap_or_default()
+        }
+        _ => return Ok(JsValue::null()),
+    };
+    let raw_opt = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?,
+        _ => None,
+    };
+    let Some(raw) = raw_opt else {
+        return Ok(aether_common::number_format::parse_number_strict(&text)
+            .map_or(JsValue::null(), JsValue::from));
+    };
+    let mut options =
+        aether_common::number_format::NumberFormatOptions::from_json_args(Some(&raw), None);
+    let percent = options.style.as_deref() == Some("percent");
+    let store_opt = CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let state = guard.as_mut()?;
+        state.touched_state = true;
+        Some(state.state_store.clone())
+    });
+    let probe_opts = aether_common::number_format::parse_separator_probe_options(&options);
+    let (separators, affixes) = match store_opt {
+        Some(store) => (store.format_number(1234.5, probe_opts), store.format_number(0.0, options)),
+        None => {
+            options.normalize();
+            (
+                aether_common::number_format::format_number_fallback(1234.5, &probe_opts),
+                aether_common::number_format::format_number_fallback(0.0, &options),
+            )
+        }
+    };
+    Ok(aether_common::number_format::parse_number_localized(&text, &separators, &affixes, percent)
+        .map_or(JsValue::null(), JsValue::from))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_to_fixed(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_to_fixed", 32)?;
+    let num = match args.first() {
+        None => f64::NAN,
+        Some(v) if v.is_undefined() || v.is_null() => f64::NAN,
+        Some(v) => {
+            if let Some(js_str) = v.as_string() {
+                let s = js_str.to_std_string_escaped();
+                if s.trim().is_empty() {
+                    f64::NAN
+                } else {
+                    v.to_number(context).unwrap_or(f64::NAN)
+                }
+            } else {
+                v.to_number(context).unwrap_or(f64::NAN)
+            }
+        }
+    };
+
+    let digits = match args.get(1) {
+        None => None,
+        Some(v) if v.is_undefined() || v.is_null() => None,
+        Some(v) => Some(v.to_number(context).unwrap_or(0.0)),
+    };
+
+    let formatted = aether_common::number_format::format_to_fixed(num, digits);
+    check_script_budget("native_to_fixed_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+/// The first argument as a trimmed string (`undefined`/`null` become empty).
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn locale_tag_arg(args: &[JsValue], context: &mut Context) -> JsResult<String> {
+    let raw = match args.first() {
+        Some(v) if !v.is_undefined() && !v.is_null() => {
+            v.to_string(context)?.to_std_string_escaped()
+        }
+        _ => String::new(),
+    };
+    check_script_budget("native_locale_tag_in", raw.len() as u64)?;
+    Ok(raw.trim().to_string())
+}
+
+/// `i18n.dir(tag)`: the direction `common::locale_direction` gives the tag, so
+/// Boa agrees with the server's `sys.dir` and the compiler's constant fold.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_locale_direction(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_locale_direction", 16)?;
+    let tag = locale_tag_arg(args, context)?;
+    let dir = aether_common::locale_direction::direction_for_tag(&tag);
+    Ok(JsValue::from(JsString::from(dir.as_str())))
+}
+
+/// The canonical BCP 47 form of a tag, or `""` when it is not well formed.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_canonical_locale(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_canonical_locale", 16)?;
+    let tag = locale_tag_arg(args, context)?;
+    let canonical = aether_common::locale_direction::canonicalize_tag(&tag).unwrap_or_default();
+    Ok(JsValue::from(JsString::from(canonical)))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_format_date_time(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_format_date_time", 64)?;
+    let now_ms = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as f64)
+            .unwrap_or(0.0)
+    };
+    let epoch_ms = match args.first() {
+        None => now_ms(),
+        Some(v) if v.is_undefined() || v.is_null() => now_ms(),
+        Some(v) => {
+            if let Some(js_str) = v.as_string() {
+                let s = js_str.to_std_string_escaped();
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    now_ms()
+                } else {
+                    let parsed_num = aether_common::number_format::js_string_to_number(trimmed);
+                    if parsed_num.is_finite() {
+                        parsed_num
+                    } else {
+                        crate::ast_evaluator::parse_iso_date_to_epoch_ms(trimmed)
+                            .map(|ms| ms as f64)
+                            .unwrap_or_else(now_ms)
+                    }
+                }
+            } else {
+                let n = v.to_number(context).unwrap_or(f64::NAN);
+                if n.is_finite() {
+                    n
+                } else {
+                    now_ms()
+                }
+            }
+        }
+    };
+
+    let first_opt = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?,
+        _ => None,
+    };
+    let second_opt = match args.get(2) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?,
+        _ => None,
+    };
+    let options = aether_common::number_format::DateTimeFormatOptions::from_json_args(
+        first_opt.as_ref(),
+        second_opt.as_ref(),
+    );
+
+    let store_opt = CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let state = guard.as_mut()?;
+        state.touched_state = true;
+        Some(state.state_store.clone())
+    });
+
+    let formatted = match store_opt {
+        Some(store) => store.format_date_time(epoch_ms, options),
+        None => crate::ast_evaluator::format_epoch_ms_with_options(epoch_ms as i64, &options),
+    };
+    check_script_budget("native_format_date_time_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+/// The current script's `StateStore`, marking the run as state-touching (the
+/// formatters read `sys.deviceLocale`).
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn current_formatting_store() -> Option<std::sync::Arc<crate::StateStore>> {
+    CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let state = guard.as_mut()?;
+        state.touched_state = true;
+        Some(state.state_store.clone())
+    })
+}
+
+/// `formatRelativeTime(value, unit, options?)`.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_format_relative_time(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_format_relative_time", 64)?;
+    let value = match args.first() {
+        Some(v) if !v.is_undefined() && !v.is_null() => v.to_number(context).unwrap_or(f64::NAN),
+        _ => f64::NAN,
+    };
+    let unit = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => {
+            v.to_string(context)?.to_std_string_escaped()
+        }
+        _ => "day".to_string(),
+    };
+    check_script_budget("native_format_relative_time_in", unit.len() as u64)?;
+    let options = match args.get(2) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?
+            .map(|j| {
+                aether_common::relative_list_format::RelativeTimeFormatOptions::from_json_value(&j)
+            })
+            .unwrap_or_default(),
+        _ => Default::default(),
+    };
+    let formatted = match current_formatting_store() {
+        Some(store) => store.format_relative_time(value, &unit, options),
+        None => aether_common::relative_list_format::format_relative_time_fallback(
+            value, &unit, &options,
+        ),
+    };
+    check_script_budget("native_format_relative_time_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+/// `formatList(items, options?)`.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_format_list(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_format_list", 64)?;
+    let items = match args.first() {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?
+            .map(|j| aether_common::relative_list_format::list_items_from_json(&j))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    check_script_budget(
+        "native_format_list_in",
+        items.iter().map(|s| s.len() as u64).sum::<u64>(),
+    )?;
+    let options = match args.get(1) {
+        Some(v) if !v.is_undefined() && !v.is_null() => js_value_to_serde_json(v, context, 0)?
+            .map(|j| aether_common::relative_list_format::ListFormatOptions::from_json_value(&j))
+            .unwrap_or_default(),
+        _ => Default::default(),
+    };
+    let formatted = match current_formatting_store() {
+        Some(store) => store.format_list(items, options),
+        None => aether_common::relative_list_format::format_list_fallback(&items, &options),
+    };
+    check_script_budget("native_format_list_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+/// Reads a numeric argument. Non-finite values are passed through: canvas
+/// methods ignore calls with non-finite arguments, and the encoder does so.
+#[cfg(feature = "boa_scripting")]
+#[inline]
+pub(crate) fn arg_f32(args: &[JsValue], idx: usize, context: &mut Context) -> JsResult<f32> {
+    match args.get(idx) {
+        Some(v) => Ok(v.to_number(context)? as f32),
+        None => Ok(0.0),
+    }
+}
+
+/// Reads a gradient handle; negative / non-integral ids (e.g. the `-1` from a
+/// capped `createLinearGradient`) are `None`.
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn arg_gradient_id(args: &[JsValue], context: &mut Context) -> JsResult<Option<usize>> {
+    let id = match args.get(1) {
+        Some(v) => v.to_number(context)?,
+        None => return Ok(None),
+    };
+    Ok((id.is_finite() && id >= 0.0 && id.fract() == 0.0).then_some(id as usize))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_canvas_op(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("canvas_op", 1)?;
+    let op = args.first().and_then(|v| v.as_i32()).unwrap_or(0);
+    let mut ret_val = JsValue::undefined();
+
+    match op {
+        1 => CANVAS_ENCODER.with(|c| c.borrow_mut().save()),
+        2 => CANVAS_ENCODER.with(|c| c.borrow_mut().restore()),
+        3 | 9 => {
+            let a = arg_f32(args, 1, context)?;
+            let b = arg_f32(args, 2, context)?;
+            let c_val = arg_f32(args, 3, context)?;
+            let d = arg_f32(args, 4, context)?;
+            let e = arg_f32(args, 5, context)?;
+            let f = arg_f32(args, 6, context)?;
+            CANVAS_ENCODER.with(|c| {
+                let mut enc = c.borrow_mut();
+                if op == 3 {
+                    enc.transform(a, b, c_val, d, e, f);
+                } else {
+                    enc.set_transform(a, b, c_val, d, e, f);
+                }
+            });
+        }
+        26 => CANVAS_ENCODER.with(|c| c.borrow_mut().reset_transform()),
+        4 => {
+            let tx = arg_f32(args, 1, context)?;
+            let ty = arg_f32(args, 2, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().translate(tx, ty));
+        }
+        5 => {
+            let rad = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().rotate(rad));
+        }
+        6 => {
+            let sx = arg_f32(args, 1, context)?;
+            let sy = arg_f32(args, 2, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().scale(sx, sy));
+        }
+        7 => {
+            let alpha = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_global_alpha(alpha));
+        }
+        8 => {
+            let mode = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_blend_mode_str(&mode));
+        }
+        10 => {
+            let color = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_fill_color_str(&color));
+        }
+        11 => {
+            let color = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_stroke_color_str(&color));
+        }
+        12 => {
+            let x0 = arg_f32(args, 1, context)?;
+            let y0 = arg_f32(args, 2, context)?;
+            let x1 = arg_f32(args, 3, context)?;
+            let y1 = arg_f32(args, 4, context)?;
+            let id = CANVAS_ENCODER.with(|c| c.borrow_mut().create_linear_gradient(x0, y0, x1, y1));
+            // `usize::MAX` = gradient cap reached; `-1` makes later ops no-ops.
+            ret_val = JsValue::from(i32::try_from(id).unwrap_or(-1));
+        }
+        13 => {
+            let x0 = arg_f32(args, 1, context)?;
+            let y0 = arg_f32(args, 2, context)?;
+            let r0 = arg_f32(args, 3, context)?;
+            let x1 = arg_f32(args, 4, context)?;
+            let y1 = arg_f32(args, 5, context)?;
+            let r1 = arg_f32(args, 6, context)?;
+            let id = CANVAS_ENCODER
+                .with(|c| c.borrow_mut().create_radial_gradient(x0, y0, r0, x1, y1, r1));
+            ret_val = JsValue::from(i32::try_from(id).unwrap_or(-1));
+        }
+        14 => {
+            let Some(grad_id) = arg_gradient_id(args, context)? else {
+                return Ok(ret_val);
+            };
+            let offset = arg_f32(args, 2, context)?;
+            let color = arg_string(args, 3, context)?.unwrap_or_default();
+            CANVAS_ENCODER
+                .with(|c| c.borrow_mut().add_gradient_color_stop(grad_id, offset, &color));
+        }
+        15 => {
+            let Some(grad_id) = arg_gradient_id(args, context)? else {
+                return Ok(ret_val);
+            };
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_fill_gradient_id(grad_id));
+        }
+        16 => {
+            let w = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_line_width(w));
+        }
+        17 => {
+            let cap = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_line_cap_str(&cap));
+        }
+        18 => {
+            let join = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_line_join_str(&join));
+        }
+        19 => {
+            let miter = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_miter_limit(miter));
+        }
+        20 => {
+            let mut intervals = Vec::new();
+            if let Some(arr_obj) = args.get(1).and_then(|v| v.as_object()) {
+                let len = arr_obj
+                    .get(JsString::from("length"), context)?
+                    .to_number(context)
+                    .unwrap_or(0.0) as usize;
+                for i in 0..len.min(16) {
+                    // Invalid entries are kept so the encoder ignores the
+                    // whole list, as `setLineDash` requires.
+                    let elem = arr_obj.get(i, context)?.to_number(context).unwrap_or(f64::NAN);
+                    intervals.push(elem as f32);
+                }
+            }
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_line_dash_segments(&intervals));
+        }
+        21 => {
+            let phase = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_line_dash_offset(phase));
+        }
+        22 => {
+            let blur = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_shadow_blur(blur));
+        }
+        23 => {
+            let dx = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_shadow_offset_x(dx));
+        }
+        24 => {
+            let dy = arg_f32(args, 1, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_shadow_offset_y(dy));
+        }
+        25 => {
+            let color = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_shadow_color_str(&color));
+        }
+        30 => CANVAS_ENCODER.with(|c| c.borrow_mut().begin_path()),
+        31 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().move_to(x, y));
+        }
+        32 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().line_to(x, y));
+        }
+        33 => {
+            let cpx = arg_f32(args, 1, context)?;
+            let cpy = arg_f32(args, 2, context)?;
+            let x = arg_f32(args, 3, context)?;
+            let y = arg_f32(args, 4, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().quad_to(cpx, cpy, x, y));
+        }
+        34 => {
+            let cp1x = arg_f32(args, 1, context)?;
+            let cp1y = arg_f32(args, 2, context)?;
+            let cp2x = arg_f32(args, 3, context)?;
+            let cp2y = arg_f32(args, 4, context)?;
+            let x = arg_f32(args, 5, context)?;
+            let y = arg_f32(args, 6, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().cubic_to(cp1x, cp1y, cp2x, cp2y, x, y));
+        }
+        35 => {
+            let cx = arg_f32(args, 1, context)?;
+            let cy = arg_f32(args, 2, context)?;
+            let r = arg_f32(args, 3, context)?;
+            let start = arg_f32(args, 4, context)?;
+            let end = arg_f32(args, 5, context)?;
+            let ccw = args.get(6).map_or(false, |v| v.to_boolean());
+            CANVAS_ENCODER.with(|c| c.borrow_mut().arc(cx, cy, r, start, end, ccw));
+        }
+        36 => CANVAS_ENCODER.with(|c| c.borrow_mut().close_path()),
+        37 => {
+            let evenodd =
+                arg_string(args, 1, context)?.map_or(false, |s| s.eq_ignore_ascii_case("evenodd"));
+            CANVAS_ENCODER.with(|c| c.borrow_mut().fill(evenodd));
+        }
+        38 => CANVAS_ENCODER.with(|c| c.borrow_mut().stroke()),
+        39 => {
+            let evenodd =
+                arg_string(args, 1, context)?.map_or(false, |s| s.eq_ignore_ascii_case("evenodd"));
+            CANVAS_ENCODER.with(|c| c.borrow_mut().clip(evenodd));
+        }
+        40 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            let w = arg_f32(args, 3, context)?;
+            let h = arg_f32(args, 4, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().clear_rect(x, y, w, h));
+        }
+        41 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            let w = arg_f32(args, 3, context)?;
+            let h = arg_f32(args, 4, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().fill_rect(x, y, w, h));
+        }
+        42 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            let w = arg_f32(args, 3, context)?;
+            let h = arg_f32(args, 4, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().stroke_rect(x, y, w, h));
+        }
+        43 => {
+            let x = arg_f32(args, 1, context)?;
+            let y = arg_f32(args, 2, context)?;
+            let w = arg_f32(args, 3, context)?;
+            let h = arg_f32(args, 4, context)?;
+            let rx = arg_f32(args, 5, context)?;
+            let ry = if args.len() > 6 { arg_f32(args, 6, context)? } else { rx };
+            CANVAS_ENCODER.with(|c| c.borrow_mut().fill_round_rect(x, y, w, h, rx, ry));
+        }
+        44 => {
+            let text = arg_string(args, 1, context)?.unwrap_or_default();
+            let x = arg_f32(args, 2, context)?;
+            let y = arg_f32(args, 3, context)?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().fill_text(&text, x, y));
+        }
+        45 => {
+            let font = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_font(&font));
+        }
+        46 => {
+            let align = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_text_align_str(&align));
+        }
+        47 => {
+            let baseline = arg_string(args, 1, context)?.unwrap_or_default();
+            CANVAS_ENCODER.with(|c| c.borrow_mut().set_text_baseline_str(&baseline));
+        }
+        48 => {
+            let d = arg_string(args, 1, context)?.unwrap_or_default();
+            check_script_budget("canvas_draw_path", (d.len() as u64 / 16).max(1))?;
+            CANVAS_ENCODER.with(|c| c.borrow_mut().emit_svg_path(&d));
+        }
+        _ => {}
+    }
+
+    // Past the command/byte cap the encoder drops further ops and marks the
+    // frame `AE2D_FLAG_FRAME_TRUNCATED`; the draw keeps running so the
+    // partial frame is still presented.
+    Ok(ret_val)
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_canvas_measure_text(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("canvas_measure_text", 2)?;
+    let text = arg_string(args, 0, context)?.unwrap_or_default();
+    let metrics = CANVAS_ENCODER.with(|c| {
+        let mut enc = c.borrow_mut();
+        let font = enc.current_font().to_string();
+        let mut misses = enc.frame_measure_misses;
+        let m = crate::text_metrics::measure_text_cached(&text, &font, &mut misses);
+        enc.frame_measure_misses = misses;
+        m
+    });
+    let attr = Attribute::all();
+    let obj = ObjectInitializer::new(context)
+        .property(JsString::from("width"), metrics.width as f64, attr)
+        .property(JsString::from("actualBoundingBoxAscent"), metrics.ascent as f64, attr)
+        .property(JsString::from("actualBoundingBoxDescent"), metrics.descent as f64, attr)
+        .build();
+    Ok(obj.into())
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_format_message(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_format_message", 64)?;
+    let key = match args.first() {
+        Some(v) if !v.is_undefined() && !v.is_null() => {
+            v.to_string(context)?.to_std_string_escaped()
+        }
+        _ => return Ok(JsValue::from(JsString::from(""))),
+    };
+    if key.is_empty() {
+        return Ok(JsValue::from(JsString::from("")));
+    }
+    check_script_budget("native_format_message_key", key.len() as u64)?;
+
+    let mut params = std::collections::BTreeMap::new();
+    if let Some(second) = args.get(1) {
+        if !second.is_undefined() && !second.is_null() {
+            if let Some(s) = second.as_string() {
+                params.insert("defaultValue".to_string(), s.to_std_string_escaped());
+            } else if let Some(serde_json::Value::Object(map)) =
+                js_value_to_serde_json(second, context, 0)?
+            {
+                for (k, v) in map {
+                    let val_str = match v {
+                        serde_json::Value::Null => continue,
+                        serde_json::Value::String(s) => s,
+                        serde_json::Value::Bool(b) => b.to_string(),
+                        serde_json::Value::Number(n) => {
+                            if let Some(f) = n.as_f64() {
+                                crate::ast_evaluator::js_number_to_string(f)
+                            } else {
+                                n.to_string()
+                            }
+                        }
+                        other => other.to_string(),
+                    };
+                    params.insert(k, val_str);
+                }
+            }
+        }
+    }
+
+    let store_opt = CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let state = guard.as_mut()?;
+        state.touched_state = true;
+        Some(state.state_store.clone())
+    });
+
+    let formatted = match store_opt {
+        Some(store) => store.format_message(&key, &params),
+        None => params
+            .get("defaultValue")
+            .cloned()
+            .unwrap_or_else(|| aether_common::i18n_message::normalize_message_key(&key)),
+    };
+    check_script_budget("native_format_message_out", formatted.len() as u64)?;
+    Ok(JsValue::from(JsString::from(formatted)))
+}
+
+#[cfg(feature = "boa_scripting")]
+pub(crate) fn native_message_exists(
+    _this: &JsValue,
+    args: &[JsValue],
+    context: &mut Context,
+) -> JsResult<JsValue> {
+    check_script_budget("native_message_exists", 16)?;
+    let key = match args.first() {
+        Some(v) if !v.is_undefined() && !v.is_null() => {
+            v.to_string(context)?.to_std_string_escaped()
+        }
+        _ => return Ok(JsValue::from(false)),
+    };
+    if key.is_empty() {
+        return Ok(JsValue::from(false));
+    }
+    let exists = CURRENT_STATE.with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let Some(state) = guard.as_mut() else {
+            return false;
+        };
+        state.touched_state = true;
+        state.state_store.has_screen_message(&key)
+    });
+    Ok(JsValue::from(exists))
+}

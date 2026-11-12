@@ -1,0 +1,492 @@
+---
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+title: "Superposiciones, diálogos y paneles"
+layout: "default"
+---
+
+Aether proporciona primitivas de superposición declarativas para diálogos modales, paneles laterales, paneles inferiores (bottom sheets), alertas del sistema y límites de carga progresiva.
+
+## Diálogos modales
+
+`Dialog` renderiza un diálogo modal flotante con desenfoque de fondo opcional y cierre al tocar el fondo oscurecido (scrim). En la Web, `Dialog` se compila en el elemento `<dialog>` nativo de HTML con apilamiento en la capa superior y gestión del foco.
+
+En la siguiente tabla se describen las propiedades admitidas en `Dialog`, `Drawer` y `BottomSheet`:
+
+```props
+- name: visibleKey
+  type: "string"
+  required: true
+  description: Clave de estado booleana que controla si la superposición está abierta.
+
+- name: anchor
+  type: '"left" | "right" | "top" | "bottom"'
+  default: '"left"'
+  description: Borde de la ventana gráfica (viewport) al que se ancla un `Drawer`.
+
+- name: backdropBlur
+  type: "boolean"
+  default: "false"
+  description: Aplica un efecto de desenfoque de fondo al fondo oscurecido modal.
+
+- name: dismissible
+  type: "boolean"
+  default: "true"
+  description: Permite al usuario cerrar la superposición tocando el fondo oscurecido, pulsando `Escape` o deslizando hacia abajo en un `BottomSheet`.
+
+- name: modal
+  type: "boolean"
+  default: "true"
+  description: Renderiza un fondo oscurecido (scrim) detrás de la superposición y retiene el foco mientras está abierta.
+```
+
+Puedes controlar la visibilidad de un diálogo mediante estado booleano (`if (showConfirmModal) { AlertDialog(...) }`) en Compose, `@State` con `.sheet(isPresented:)` / `.alert(isPresented:)` en SwiftUI, una clave de estado (`visibleKey`) o `useDialog` en JSX, o un campo de estado booleano en Dart:
+
+\=== "Compose"
+
+```kotlin
+var showConfirmModal by remember { mutableStateOf(true) }
+
+if (showConfirmModal) {
+  AlertDialog(
+    onDismissRequest = { showConfirmModal = false },
+    title = { Text("Confirm action") },
+    text = { Text("Are you sure you want to proceed?") },
+    dismissButton = {
+      TextButton(onClick = { showConfirmModal = false }) { Text("Cancel") }
+    },
+    confirmButton = {
+      Button(onClick = { showConfirmModal = false }) { Text("Confirm") }
+    },
+  )
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Dialog(
+  isPresented: $showConfirmModal,
+  modal: true,
+  backdropBlur: true,
+  dismissible: true
+) {
+  VStack(alignment: .leading, spacing: 16) {
+    Text("Confirm action")
+      .font(.system(size: 18, weight: .bold))
+    Text("Are you sure you want to proceed?")
+      .foregroundStyle(AetherTheme.colors.textMuted)
+    HStack(spacing: 12) {
+      Button("Cancel") {
+        showConfirmModal = false
+      }
+      .buttonStyle(.plain)
+      Button("Confirm") {
+        showConfirmModal = false
+      }
+      .buttonStyle(.borderedProminent)
+    }
+  }
+  .padding(24)
+  .background(AetherTheme.colors.surface)
+  .cornerRadius(16)
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Dialog
+  visibleKey="showConfirmModal"
+  modal
+  backdropBlur
+  dismissible
+>
+  <Column
+    style={{
+      backgroundColor: "var(--color-surface)",
+      padding: 24,
+      borderRadius: 16,
+      gap: 16,
+    }}
+  >
+    <Text style={{ fontSize: 18, fontWeight: "bold" }}>Confirm action</Text>
+    <Text style={{ color: "var(--color-on-surface-variant)" }}>
+      Are you sure you want to proceed?
+    </Text>
+    <Row style={{ gap: 12, justifyContent: "flex-end" }}>
+      <Button variant="ghost" onClick={() => setShowConfirmModal(false)}>
+        Cancel
+      </Button>
+      <Button variant="primary" onClick={() => setShowConfirmModal(false)}>
+        Confirm
+      </Button>
+    </Row>
+  </Column>
+</Dialog>
+```
+
+\=== "Flutter"
+
+```dart
+ElevatedButton(
+  onPressed: () => showDialog(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Confirm action'),
+      content: const Text('Are you sure you want to proceed?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Confirm'),
+        ),
+      ],
+    ),
+  ),
+  child: const Text('Open dialog'),
+)
+```
+
+## Paneles laterales
+
+`Drawer` renderiza un panel deslizable anclado al borde `left`, `right`, `top` o `bottom` de la ventana gráfica (viewport):
+
+\=== "Compose"
+
+```kotlin
+val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+ModalNavigationDrawer(
+  drawerState = drawerState,
+  drawerContent = {
+    ModalDrawerSheet {
+      Column(
+        modifier = Modifier.padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Text("Navigation", fontWeight = FontWeight.Bold)
+        NavigationDrawerItem(
+          label = { Text("Dashboard") },
+          selected = false,
+          onClick = { navigate("/dashboard") },
+        )
+        NavigationDrawerItem(
+          label = { Text("Settings") },
+          selected = false,
+          onClick = { navigate("/settings") },
+        )
+      }
+    }
+  },
+) {
+  // Screen content
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Drawer(
+  isPresented: $showNavDrawer,
+  edge: .leading,
+  modal: true,
+  dismissible: true
+) {
+  VStack(alignment: .leading, spacing: 12) {
+    Text("Navigation")
+      .fontWeight(.bold)
+    Button("Dashboard") {
+      Aether.navigate("/dashboard")
+    }
+    Button("Settings") {
+      Aether.navigate("/settings")
+    }
+  }
+  .padding(24)
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Drawer
+  visibleKey="showNavDrawer"
+  anchor="left"
+  modal
+  dismissible
+>
+  <Column style={{ padding: 24, gap: 12 }}>
+    <Text style={{ fontWeight: "bold" }}>Navigation</Text>
+    <Button onClick={() => navigate("/dashboard")}>Dashboard</Button>
+    <Button onClick={() => navigate("/settings")}>Settings</Button>
+  </Column>
+</Drawer>
+```
+
+\=== "Flutter"
+
+```dart
+final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+Scaffold(
+  key: _scaffoldKey,
+  drawer: Drawer(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        spacing: 12,
+        children: [
+          const Text('Navigation', style: TextStyle(fontWeight: FontWeight.bold)),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pushNamed('/dashboard'),
+            child: const Text('Dashboard'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pushNamed('/settings'),
+            child: const Text('Settings'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  body: Column(
+    children: [
+      IconButton(
+        icon: const Icon(Icons.menu),
+        tooltip: 'Open navigation',
+        onPressed: () => _scaffoldKey.currentState!.openDrawer(),
+      ),
+    ],
+  ),
+)
+```
+
+## Paneles inferiores
+
+`BottomSheet` renderiza un panel anclado al borde inferior de la ventana gráfica con soporte para arrastrar para cerrar en Android e iOS:
+
+\=== "Compose"
+
+```kotlin
+var showFilterSheet by remember { mutableStateOf(true) }
+
+if (showFilterSheet) {
+  ModalBottomSheet(onDismissRequest = { showFilterSheet = false }) {
+    Column(
+      modifier = Modifier.padding(24.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Text("Filter options", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+      Button(onClick = { showFilterSheet = false }) {
+        Text("Apply filters")
+      }
+    }
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Drawer(
+  isPresented: $showFilterSheet,
+  edge: .bottom,
+  modal: true,
+  dismissible: true
+) {
+  VStack(alignment: .leading, spacing: 16) {
+    Text("Filter options")
+      .font(.system(size: 18, weight: .bold))
+    Button("Apply filters") {
+      showFilterSheet = false
+    }
+  }
+  .padding(24)
+}
+```
+
+\=== "JSX"
+
+```jsx
+<BottomSheet
+  visibleKey="showFilterSheet"
+  modal
+  dismissible
+>
+  <Column style={{ padding: 24, gap: 16 }}>
+    <Text style={{ fontSize: 18, fontWeight: "bold" }}>Filter options</Text>
+    <Button onClick={() => setShowFilterSheet(false)}>Apply filters</Button>
+  </Column>
+</BottomSheet>
+```
+
+\=== "Flutter"
+
+```dart
+ElevatedButton(
+  onPressed: () => showModalBottomSheet(
+    context: context,
+    builder: (context) => Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 16,
+        children: [
+          const Text(
+            'Filter options',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Apply filters'),
+          ),
+        ],
+      ),
+    ),
+  ),
+  child: const Text('Filter options'),
+)
+```
+
+## Alertas del sistema y avisos de confirmación
+
+Para avisos de confirmación ligeros que no requieren marcado de diseño personalizado, puedes activar diálogos nativos de alerta y confirmación directamente desde un controlador de eventos:
+
+\=== "Compose"
+
+```kotlin
+var deleted by remember { mutableStateOf(false) }
+
+Button(
+  onClick = {
+    confirm(
+      message = "Delete this item permanently?",
+      title = "Delete item",
+      confirmLabel = "Delete",
+      cancelLabel = "Cancel",
+      onConfirm = { deleted = true },
+    )
+  }
+) {
+  Text("Delete item")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Button("Delete item") {
+  Aether.confirm(
+    "Delete this item permanently?",
+    [
+      "title": "Delete item",
+      "confirmLabel": "Delete",
+      "cancelLabel": "Cancel",
+    ]
+  )
+  deleted = true
+}
+```
+
+=== "JSX"
+
+```jsx
+<Button
+  onClick={() =>
+    Aether.confirm("Delete this item permanently?", {
+      title: "Delete item",
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      onConfirm: () => setDeleted(true),
+    })
+  }
+>
+  Delete item
+</Button>
+```
+
+\=== "Flutter"
+
+```dart
+ElevatedButton(
+  onPressed: () => showDialog(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Delete item'),
+      content: const Text('Delete this item permanently?'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            setState(() => deleted = true);
+            Navigator.pop(context);
+          },
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  ),
+  child: const Text('Delete item'),
+)
+```
+
+## Contenedores Suspense y de respaldo
+
+`Suspense` y `ErrorBoundary` te permiten declarar una IU de marcador de posición mientras los subárboles asíncronos se cargan o se recuperan de errores:
+
+\=== "Compose"
+
+```kotlin
+Suspense {
+  DetailedProductCard(id = props.productId)
+  Fallback {
+    Text("Loading product details...")
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Suspense(fallback: { Text("Loading product details...") }) {
+  LazyView(src: "/products/details")
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Suspense fallback={<Fallback><Text>Loading product details...</Text></Fallback>}>
+  <DetailedProductCard id={props.productId} />
+</Suspense>
+```
+
+\=== "Flutter"
+
+```dart
+FutureBuilder<Map<String, dynamic>>(
+  future: productFuture,
+  builder: (context, snapshot) => !snapshot.hasData
+      ? const Text('Loading product details...')
+      : DetailedProductCard(id: widget.productId),
+)
+```

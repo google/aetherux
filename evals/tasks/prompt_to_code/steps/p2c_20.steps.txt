@@ -1,0 +1,4 @@
+capture initial.png
+tap 200 78 1.96|95%|2.58|99%
+tap 285 133 Right-Tail|Right|One-Tailed|Tail
+capture step_1.png

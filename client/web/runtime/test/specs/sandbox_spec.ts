@@ -1,0 +1,222 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// DOM tier: the host side of the sandbox frame (src/plugins/sandbox.ts) on a
+// booted untrusted page. The frame's origin is opaque ("null"), so the page
+// tells its own frame apart from every other window by `event.source` alone:
+// a host RPC, a ready signal or a reply from anywhere else is ignored.
+
+import {AE} from '../../src/constants';
+import {BootedPage, bootGoldenPage, describeDom} from '../harness';
+
+describeDom('sandbox frame messages (aetherux/debug, untrusted)', () => {
+  let page: BootedPage;
+
+  beforeEach(() => {
+    // Boot starts the frame (the route's sandbox script is loaded into it);
+    // jsdom never fetches the runner, so the frame stays silent until a spec
+    // speaks for it.
+    page = bootGoldenPage('aetherux/debug');
+  });
+
+  afterEach(() => {
+    page.close();
+  });
+
+  function frameWindow(): any {
+    const frame = page.document.querySelector('iframe[sandbox]');
+    expect(frame).withContext('the sandbox frame').not.toBeNull();
+    return frame.contentWindow;
+  }
+
+  function post(data: unknown, source: unknown): void {
+    page.window.dispatchEvent(
+      new page.window.MessageEvent('message', {data, source}),
+    );
+  }
+
+  const mutate = (value: number) => ({
+    type: AE.IPC_HOST_RPC,
+    actionType: 'STATE_MUTATE',
+    payload: {key: 'probe', value},
+  });
+
+  it('runs host RPCs only for its own frame', () => {
+    const {Aether, window} = page;
+    const own = frameWindow();
+    Aether.state.probe = 0;
+
+    // The page itself, a sibling frame, and a message with no source.
+    const sibling = page.document.createElement('iframe');
+    page.document.body.appendChild(sibling);
+    post(mutate(1), window);
+    post(mutate(2), sibling.contentWindow);
+    post(mutate(3), null);
+    expect(Aether.state.probe).toBe(0);
+
+    post(mutate(4), own);
+    expect(Aether.state.probe).toBe(4);
+  });
+
+  it('starts sending only when its own frame says it is ready', () => {
+    const own = frameWindow();
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    post({type: AE.IPC_SANDBOX_READY}, page.window);
+    expect(sent).not.toHaveBeenCalled();
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    // The boot-time LOAD_ROUTE that was queued for the frame.
+    expect(sent).toHaveBeenCalled();
+    expect(sent.calls.argsFor(0)[0].type).toBe('LOAD_ROUTE');
+  });
+
+  it('settles a request only with its own frame\'s reply', async () => {
+    const own = frameWindow();
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    let settled = '';
+    page.Aether.sandbox.postRequest({type: 'PING'}).then(
+      () => (settled = 'resolved'),
+      (e: Error) => (settled = 'rejected: ' + e.message),
+    );
+    const reqId = sent.calls.mostRecent().args[0].reqId;
+    expect(reqId).toMatch(/^sb_/);
+
+    post({reqId, error: 'forged'}, page.window);
+    await page.settle();
+    expect(settled).toBe('');
+
+    post({reqId, result: 1}, own);
+    await page.settle();
+    expect(settled).toBe('resolved');
+  });
+
+  it('tells the canvas plugin when a route script has loaded', async () => {
+    const own = frameWindow();
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    const loaded = jasmine.createSpy('onRouteLoaded');
+    const sandbox = page.Aether.sandbox;
+    sandbox.onRouteLoaded = loaded;
+    // The boot-time LOAD_ROUTE is in flight until the frame answers it.
+    expect(sandbox.routeLoadsInFlight).toBe(1);
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    const load = sent.calls.argsFor(0)[0];
+    expect(load.type).toBe('LOAD_ROUTE');
+    post({reqId: load.reqId, success: true, stateDelta: {}}, own);
+    await page.settle();
+    expect(sandbox.routeLoadsInFlight).toBe(0);
+    expect(loaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('paints canvases only from its own frame', () => {
+    const own = frameWindow();
+    const onFrame = jasmine.createSpy('onCanvasFrame');
+    page.Aether.sandbox.onCanvasFrame = onFrame;
+    post({type: AE.IPC_CANVAS_FRAME, frames: []}, page.window);
+    expect(onFrame).not.toHaveBeenCalled();
+    post({type: AE.IPC_CANVAS_FRAME, frames: []}, own);
+    expect(onFrame).toHaveBeenCalledTimes(1);
+  });
+
+  /** Readies the frame and answers the boot-time LOAD_ROUTE. */
+  async function loadRoute(own: any, hasDerive: boolean): Promise<jasmine.Spy> {
+    const sent: jasmine.Spy = spyOn(own, 'postMessage');
+    post({type: AE.IPC_SANDBOX_READY}, own);
+    const load = sent.calls.argsFor(0)[0];
+    expect(load.type).toBe('LOAD_ROUTE');
+    post({reqId: load.reqId, success: true, stateDelta: {}, hasDerive}, own);
+    await page.settle();
+    sent.calls.reset();
+    return sent;
+  }
+
+  /** Changes `key` on the page, as a typed command or a bind would. */
+  function changeOnPage(key: string, value: unknown): void {
+    const {Aether} = page;
+    Aether.state[key] = value;
+    if (Aether._liveState) Aether._liveState[key] = value;
+    Aether.applyStateUpdate({[key]: value});
+  }
+
+  function syncs(sent: jasmine.Spy): any[] {
+    return sent.calls
+      .allArgs()
+      .map((args: any[]) => args[0])
+      .filter((m: any) => m && m.type === AE.IPC_STATE_SYNC);
+  }
+
+  it('forwards the page\'s state changes to a route that derives state', async () => {
+    const sent = await loadRoute(frameWindow(), true);
+    changeOnPage('count', 5);
+    changeOnPage('label', 'x');
+    await page.settle();
+    const out = syncs(sent);
+    // One message per batch, with every key changed in it.
+    expect(out.length).toBe(1);
+    expect(out[0].delta).toEqual({count: 5, label: 'x'});
+    expect(out[0].sysInfo).toBeDefined();
+  });
+
+  it('does not send the sandbox its own writes or derived keys', async () => {
+    const own = frameWindow();
+    const sent = await loadRoute(own, true);
+    // A write the sandbox made (STATE_MUTATE), and a derived key.
+    post(
+      {
+        type: AE.IPC_HOST_RPC,
+        actionType: 'STATE_MUTATE',
+        payload: {key: '__ae_derived_total_0', value: 3},
+      },
+      own,
+    );
+    post(mutate(7), own);
+    changeOnPage('__ae_derived_other_1', 1);
+    await page.settle();
+    expect(syncs(sent)).toEqual([]);
+  });
+
+  it('forwards nothing to a route that does not derive state', async () => {
+    const sent = await loadRoute(frameWindow(), false);
+    changeOnPage('count', 5);
+    await page.settle();
+    expect(syncs(sent)).toEqual([]);
+  });
+
+  it('reactivates only the current route when it reloads a torn-down frame', async () => {
+    const own = frameWindow();
+    const sent = await loadRoute(own, true);
+    const sandbox = page.Aether.sandbox;
+    const boot = sandbox.currentRoute;
+    // Navigate to a second sandboxed route; it becomes the current one.
+    const second = '/_aether/scripts/routes/second.0000.sandbox.js';
+    void sandbox.loadRoute(second, {});
+    const load = sent.calls.mostRecent().args[0];
+    expect(load.activate).toBe(true);
+    post({reqId: load.reqId, success: true, stateDelta: {}, hasDerive: false}, own);
+    await page.settle();
+    expect(sandbox.currentRoute).toBe(second);
+    expect(sandbox.derives).toBe(false);
+
+    // A teardown loses every module; the next use reloads them all, but
+    // only the current route is activated.
+    sandbox.terminate();
+    const reload: jasmine.Spy = spyOn(sandbox, 'loadRoute').and.returnValue(
+      Promise.resolve({reqId: 'r'}),
+    );
+    sandbox.postCanvas({type: AE.IPC_CANVAS_TICK}, {});
+    expect(reload.calls.allArgs()).toEqual([
+      [boot, {}, false],
+      [second, {}, true],
+    ]);
+  });
+});

@@ -1,0 +1,119 @@
+{
+  "name": "{{APP_NAME}}",
+  "version": "1.0.0",
+  "client_version": "v1",
+  "app_kind": "app",
+  "site_url": "",
+  "compiler": {
+    "profile": "parity"
+  },
+  "scripting": "enabled",
+  "kotlin_compiler": {
+    "enabled": false
+  },
+  "base_path": "",
+  "default_route": "/index",
+  "auth": {
+    "mode": "cookie"
+  },
+  "prefetch": "hover",
+  "offline": "eager",
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8080,
+    "pid_file": ".aether.pid",
+    "tls": {
+      "enabled": false,
+      "cert": "",
+      "key": ""
+    },
+    "compression_dictionary": true
+  },
+  "framework_styles": {
+    "color_scheme": true,
+    "reset": true,
+    "tokens": true,
+    "base": true,
+    "components": true,
+    "inline": "cold"
+  },
+  "framework_scripts": {
+    "inline": "cold"
+  },
+  "errors": {
+    "debug": "/debug",
+    "404": "/404",
+    "500": "/500",
+    "default": "/error"
+  },
+  "styles_dir": "_aether/styles",
+  "bundles_dir": "_aether/bundles",
+  "sandbox": {
+    "trusted_routes": [
+      "index.tsx",
+      "login.tsx"
+    ],
+    "allowed_rpc": [
+      "/api/sample"
+    ],
+    "external_routes": {
+      "allow": [],
+      "trust": "untrusted"
+    }
+  },
+  "web": {
+    "head": {
+      "open_graph": true,
+      "twitter": true,
+      "canonical": true,
+      "favicons": true
+    },
+    "sdk_dir": "_aether/scripts",
+    "plugins": {
+      "common": true,
+      "i18n": "lazy",
+      "hooks": true,
+      "spa": true,
+      "route_cache": true,
+      "forms": "lazy",
+      "storage": true,
+      "state": true,
+      "range_patching": true,
+      "range_stream": "lazy",
+      "lazy_views": "lazy",
+      "gestures": "lazy",
+      "device": "lazy",
+      "overlays": "lazy",
+      "images": "lazy",
+      "offline": "lazy",
+      "component_cache": true,
+      "actions": "lazy",
+      "rpc": true,
+      "entities": "lazy",
+      "reactive_graph": false,
+      "concurrent_scheduler": false,
+      "virtual_list": "lazy",
+      "subtree": false,
+      "experiments": false,
+      "resize": false,
+      "sse": "lazy",
+      "media": "lazy",
+      "iframe": "lazy",
+      "canvas2d": "lazy",
+      "svg_motion": "lazy",
+      "text_fit": "lazy",
+      "transitions": "lazy",
+      "rich_text": "lazy",
+      "playback": "lazy",
+      "system": "lazy",
+      "rate_limit": "lazy",
+      "style_switch": "lazy",
+      "webmcp": "lazy",
+      "error_boundary": true
+    },
+    "custom_plugins": []
+  },
+  "native_views": {
+    "./src/native_views/CustomCard": {}
+  }
+}

@@ -1,0 +1,2896 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/17_i18n"
+title: "Lesson 17: Internationalization"
+root {
+  id: "n_9Chqkd"
+  children {
+    id: "n_57ncxC"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_rhFWt9"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_mMLIGy"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_IX4sC5"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              call_expr {
+                function: "formatMessage"
+                args {
+                  const_expr {
+                    string_value: "i18n_demo.nav_home"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_EsaePu"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_0CsYL1"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_EMoBOW"
+            type: NODE_TYPE_TEXT
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.nav_prev"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/16_entities"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_0WHlKt"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_JZfiq3"
+            type: NODE_TYPE_TEXT
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.nav_next"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/00_overview_hub"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_bXlQ2ghjyWS"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_nOWyuw"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_sjQMh7"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_69y2lA"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_jk2kHV"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H1
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.title"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 1
+            class_selectors: "tutorial-title-large"
+          }
+          children {
+            id: "n_X9JAMo"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.intro"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-medium"
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-language"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_Ful4Ds"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.language.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_BjFdQj"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_f9mtUM"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_JF0QMQ"
+                type: NODE_TYPE_TEXT
+                text_value: "English"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SET_LOCALE
+                  set_locale_params {
+                    locale: "en"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              language_tag: "en"
+              a11y_role: "button"
+            }
+            children {
+              id: "n_5PjAIn"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_rZCkDU"
+                type: NODE_TYPE_TEXT
+                text_value: "Español"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SET_LOCALE
+                  set_locale_params {
+                    locale: "es"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              language_tag: "es"
+              a11y_role: "button"
+            }
+            children {
+              id: "n_O9V4zr"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_iZNT4I"
+                type: NODE_TYPE_TEXT
+                text_value: "العربية"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SET_LOCALE
+                  set_locale_params {
+                    locale: "ar"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              language_tag: "ar"
+              a11y_role: "button"
+            }
+            children {
+              id: "n_Fa6D0f"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_1kpmVM"
+                type: NODE_TYPE_TEXT
+                text_value: "日本語"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SET_LOCALE
+                  set_locale_params {
+                    locale: "ja"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              language_tag: "ja"
+              a11y_role: "button"
+            }
+            children {
+              id: "n_nuI6Rj"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_SkAVmA"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.language.deviceDefault"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_SET_LOCALE
+                  set_locale_params {
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_GHOST
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          children {
+            id: "n_euTFi7"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_dxEeyV"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.language.active"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "language"
+                            }
+                          }
+                          value {
+                            ident_expr {
+                              name: "sys.locale"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "n_RnluDo"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.language.deviceLocale"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "tag"
+                            }
+                          }
+                          value {
+                            ident_expr {
+                              name: "sys.deviceLocale"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "n_vd2KHR"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.language.direction"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "dir"
+                            }
+                          }
+                          value {
+                            ident_expr {
+                              name: "sys.dir"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-plural"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_MSrgQN"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.plural.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_qI8wVg"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.plural.body"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-small"
+          }
+          children {
+            id: "n_4xPMZJ"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_Inx34c"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_mdej8F"
+                type: NODE_TYPE_TEXT
+                text_value: "−"
+              }
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.plural.decrement"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_A11Y_LABEL
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "count"
+                    value_expr {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_>_"
+                            args {
+                              ident_expr {
+                                name: "count"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 0
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_-_"
+                            args {
+                              ident_expr {
+                                name: "count"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 1
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "i18n-plural-value"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.plural.items"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "count"
+                            }
+                          }
+                          value {
+                            ident_expr {
+                              name: "count"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                min_width {
+                  dp: 220.0
+                }
+              }
+              class_selectors: "tutorial-body-medium"
+            }
+            children {
+              id: "n_xaqU0O"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_TkJDWl"
+                type: NODE_TYPE_TEXT
+                text_value: "+"
+              }
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.plural.increment"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_A11Y_LABEL
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "count"
+                    value_expr {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_<_"
+                            args {
+                              ident_expr {
+                                name: "count"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 12
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              ident_expr {
+                                name: "count"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 1
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 12
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_OPPq9K"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_b08a5h"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.plural.hundred"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "count"
+                    value {
+                      int_value: 100
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_GHOST
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-ordinal"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_sFwGed"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.ordinal.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_oaCsrC"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_KkVcn9"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_ouQPr4"
+                type: NODE_TYPE_TEXT
+                text_value: "+1"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "place"
+                    value_expr {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_>=_"
+                            args {
+                              ident_expr {
+                                name: "place"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 24
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 1
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              ident_expr {
+                                name: "place"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 1
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_KF9zmB"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.ordinal.place"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "count"
+                            }
+                          }
+                          value {
+                            ident_expr {
+                              name: "place"
+                            }
+                          }
+                        }
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "ordinal"
+                            }
+                          }
+                          value {
+                            const_expr {
+                              bool_value: true
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_fMnt0L"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.context.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_TC4J5e"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_Y6YWRP"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_BWGcWi"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.context.male"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "gender"
+                    value {
+                      string_value: "male"
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_GrAqIT"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_khhGNm"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.context.female"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "gender"
+                    value {
+                      string_value: "female"
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            children {
+              id: "n_oMbUzX"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_2BTaEq"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.context.other"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "gender"
+                    value {
+                      string_value: "other"
+                    }
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          children {
+            id: "n_orXxAv"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SPAN
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.context.invite"
+                    }
+                  }
+                  args {
+                    struct_expr {
+                      entries {
+                        map_key {
+                          const_expr {
+                            string_value: "context"
+                          }
+                        }
+                        value {
+                          ident_expr {
+                            name: "gender"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-medium"
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-format"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_zpa8sE"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.format.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_VzsSob"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.format.body"
+                    }
+                  }
+                  args {
+                    struct_expr {
+                      entries {
+                        map_key {
+                          const_expr {
+                            string_value: "tag"
+                          }
+                        }
+                        value {
+                          ident_expr {
+                            name: "sys.deviceLocale"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-small"
+          }
+          children {
+            id: "n_hJLCjI"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_DU4mff"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_04n6aM"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.decimal"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_meFQ6j"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatNumber"
+                      args {
+                        const_expr {
+                          double_value: 1234567.891
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                flex_wrap: true
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_IoYA1Q"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_4zhjXn"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.currency"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_qJA3SU"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatNumber"
+                      args {
+                        const_expr {
+                          double_value: 1234.5
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "currency:EUR"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_MTSNOr"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_3hNweJ"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.merchant"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_H7uMjc"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatNumber"
+                      args {
+                        const_expr {
+                          double_value: 1234.5
+                        }
+                      }
+                      args {
+                        struct_expr {
+                          entries {
+                            field_key: "preset"
+                            value {
+                              const_expr {
+                                string_value: "currency:JPY"
+                              }
+                            }
+                          }
+                          entries {
+                            field_key: "locale"
+                            value {
+                              const_expr {
+                                string_value: "ja-JP"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                language_tag: "ja-JP"
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_kXc2nF"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_YMTis8"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.percent"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_tX0tWR"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatNumber"
+                      args {
+                        const_expr {
+                          double_value: 0.256
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "percent"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_7MHK1k"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_LCp05N"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.compact"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_ps6gag"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatNumber"
+                      args {
+                        const_expr {
+                          int64_value: 1234567
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "compact"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_UCdrEZ"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_yrUHJs"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.date"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_9iDDBk"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatDateTime"
+                      args {
+                        const_expr {
+                          int64_value: 1767225600000
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "long"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_vsWnwR"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_qY29Kg"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.relative"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_N8kTFN"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatRelativeTime"
+                      args {
+                        const_expr {
+                          int64_value: -1
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "day"
+                        }
+                      }
+                      args {
+                        struct_expr {
+                          entries {
+                            field_key: "numeric"
+                            value {
+                              const_expr {
+                                string_value: "auto"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_zXQBjs"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_W89leZ"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.list"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_RDf7so"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatList"
+                      args {
+                        list_expr {
+                          elements {
+                            const_expr {
+                              string_value: "Ada"
+                            }
+                          }
+                          elements {
+                            const_expr {
+                              string_value: "Grace"
+                            }
+                          }
+                          elements {
+                            const_expr {
+                              string_value: "Linus"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "tutorial-body-small"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              }
+            }
+            children {
+              id: "n_dNxRnV"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.format.due"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "days"
+                            }
+                          }
+                          value {
+                            const_expr {
+                              int64_value: 3
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "n_hYdIb4"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.format.basket"
+                      }
+                    }
+                    args {
+                      struct_expr {
+                        entries {
+                          map_key {
+                            const_expr {
+                              string_value: "items"
+                            }
+                          }
+                          value {
+                            const_expr {
+                              string_value: "[\"tea\",\"milk\",\"bread\"]"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "n_E8ws6B"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.format.nested"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "n_Dbh1np"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_h0YhrS"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.rich"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessageRuns"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.format.rich"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_RICH_RUNS
+                }
+                rich_text_components {
+                  tag: "b"
+                  style {
+                    weight: 700
+                    semantic_tag: SEMANTIC_TAG_B
+                  }
+                }
+                rich_text_components {
+                  tag: "link"
+                  style {
+                    link_url: "/docs/i18n"
+                    semantic_tag: SEMANTIC_TAG_A
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_P
+              class_selectors: "tutorial-body-small"
+            }
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-rtl"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_ZlzLiW"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.rtl.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_cw43Fh"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.rtl.body"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-small"
+          }
+          children {
+            id: "n_QlLjJK"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_UQFxwl"
+              type: NODE_TYPE_IMAGE
+              semantic_tag: SEMANTIC_TAG_IMG
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.rtl.logoAlt"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_IMAGE_ALT
+              }
+              url: "/images/aetherux_icon_black.svg"
+              layout_style {
+                width {
+                  dp: 24.0
+                }
+                height {
+                  dp: 24.0
+                }
+                flex_shrink: 0.0
+              }
+            }
+            children {
+              id: "n_yGmNAO"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.rtl.next"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-medium"
+            }
+            children {
+              id: "i18n-rtl-arrow"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "→"
+              a11y_hidden: true
+              mirror_in_rtl: true
+              layout_style {
+                margin {
+                  start {
+                    dp: 8.0
+                  }
+                }
+              }
+              class_selectors: "ms-2"
+              class_selectors: "rtl:-scale-x-100"
+              class_selectors: "_c_122meX"
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              padding {
+                start {
+                  dp: 16.0
+                }
+              }
+              border_sides {
+                start {
+                  width: 4.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-primary"
+                  }
+                  width_dim {
+                    dp: 4.0
+                  }
+                }
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+            class_selectors: "ps-4"
+          }
+          children {
+            id: "n_pGym1C"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_PE5toh"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.rtl.mixedLabel"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "tutorial-body-small"
+            }
+            children {
+              id: "i18n-rtl-mixed"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "formatMessage"
+                    args {
+                      const_expr {
+                        string_value: "i18n_demo.rtl.mixedSample"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              layout_style {
+                layout_direction: LAYOUT_DIRECTION_AUTO
+                padding {
+                  top {
+                    dp: 8.0
+                  }
+                  bottom {
+                    dp: 8.0
+                  }
+                  left {
+                    dp: 8.0
+                  }
+                  right {
+                    dp: 8.0
+                  }
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+              }
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "i18n-form"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_L9bfBG"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.form.heading"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_oYSvG9"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                call_expr {
+                  function: "formatMessage"
+                  args {
+                    const_expr {
+                      string_value: "i18n_demo.form.body"
+                    }
+                  }
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            class_selectors: "tutorial-body-small"
+          }
+          children {
+            id: "n_2OzLKC"
+            children {
+              id: "n_GEh1P5"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_ktYhTy"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_LABEL
+                state_bindings {
+                  ast {
+                    call_expr {
+                      function: "formatMessage"
+                      args {
+                        const_expr {
+                          string_value: "i18n_demo.form.nameLabel"
+                        }
+                      }
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                labels_node_id: "i18n-display-name"
+                class_selectors: "tutorial-body-small"
+              }
+              children {
+                id: "n_YjFxY1"
+                type: NODE_TYPE_STACK
+                children {
+                  id: "i18n-display-name"
+                  type: NODE_TYPE_INPUT
+                  state_bindings {
+                    ast {
+                      call_expr {
+                        function: "formatMessage"
+                        args {
+                          const_expr {
+                            string_value: "i18n_demo.form.namePlaceholder"
+                          }
+                        }
+                      }
+                    }
+                    field: BINDING_FIELD_INPUT_PLACEHOLDER
+                  }
+                  state_bindings {
+                    ast {
+                      ident_expr {
+                        name: "displayName"
+                      }
+                    }
+                    field: BINDING_FIELD_VALUE
+                  }
+                  input_type: INPUT_TYPE_TEXT
+                  input_state_key: "displayName"
+                  min_length: 2
+                  validation_rules {
+                    rule_type: "required"
+                    cel_condition {
+                      call_expr {
+                        function: "_>_"
+                        args {
+                          call_expr {
+                            function: "size"
+                            args {
+                              ident_expr {
+                                name: "state.displayName"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            int64_value: 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                  validation_rules {
+                    rule_type: "minlength"
+                  }
+                  layout_style {
+                    flex_grow: 1.0
+                  }
+                }
+                children {
+                  id: "n_lLs5Cc"
+                  type: NODE_TYPE_BUTTON
+                  children {
+                    id: "n_HVKPxJ"
+                    type: NODE_TYPE_TEXT
+                    state_bindings {
+                      ast {
+                        call_expr {
+                          function: "formatMessage"
+                          args {
+                            const_expr {
+                              string_value: "i18n_demo.form.submit"
+                            }
+                          }
+                        }
+                      }
+                      field: BINDING_FIELD_VALUE
+                    }
+                  }
+                  variant: COMPONENT_VARIANT_PRIMARY
+                  size: COMPONENT_SIZE_MD
+                  a11y_role: "button"
+                  button_type: BUTTON_TYPE_SUBMIT
+                }
+                layout_style {
+                  gap {
+                    dp: 8.0
+                  }
+                  direction: STACK_DIRECTION_HORIZONTAL
+                  align_items: CSS_ALIGN_CENTER
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_FORM
+            a11y_role: "form"
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "count"
+  value {
+    int_value: 1
+  }
+}
+initial_state {
+  key: "displayName"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "gender"
+  value {
+    string_value: "other"
+  }
+}
+initial_state {
+  key: "place"
+  value {
+    int_value: 1
+  }
+}
+app_version: "1.0.0"
+description: "Translated messages, plural and ordinal rules, locale-aware number and date formatting, right-to-left layout and localized validation messages."
+messages {
+  key: "aether.validation.minlength"
+  value {
+    tokens {
+      literal: "Must be at least "
+    }
+    tokens {
+      arg: "min"
+    }
+    tokens {
+      literal: " characters"
+    }
+  }
+}
+messages {
+  key: "aether.validation.required"
+  value {
+    tokens {
+      literal: "This field is required"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.context.female"
+  value {
+    tokens {
+      literal: "She"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.context.heading"
+  value {
+    tokens {
+      literal: "Context"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.context.invite"
+  value {
+    tokens {
+      plural {
+        name: "context"
+        kind: "select"
+        branches {
+          key: "female"
+          value {
+            tokens {
+              literal: "Invite her to the party"
+            }
+          }
+        }
+        branches {
+          key: "male"
+          value {
+            tokens {
+              literal: "Invite him to the party"
+            }
+          }
+        }
+        branches {
+          key: "other"
+          value {
+            tokens {
+              literal: "Invite them to the party"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.context.male"
+  value {
+    tokens {
+      literal: "He"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.context.other"
+  value {
+    tokens {
+      literal: "They"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.form.body"
+  value {
+    tokens {
+      literal: "Submit the empty form to see the framework’s built-in validation message in the active language."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.form.heading"
+  value {
+    tokens {
+      literal: "Validation messages"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.form.nameLabel"
+  value {
+    tokens {
+      literal: "Display name"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.form.namePlaceholder"
+  value {
+    tokens {
+      literal: "Your name"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.form.submit"
+  value {
+    tokens {
+      literal: "Submit"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.basket"
+  value {
+    tokens {
+      literal: "Basket: "
+    }
+    tokens {
+      formatted_arg {
+        name: "items"
+        kind: "list"
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.body"
+  value {
+    tokens {
+      literal: "Numbers and dates follow the device locale ("
+    }
+    tokens {
+      arg: "tag"
+    }
+    tokens {
+      literal: "), not the app language."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.compact"
+  value {
+    tokens {
+      literal: "Compact"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.currency"
+  value {
+    tokens {
+      literal: "Currency"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.date"
+  value {
+    tokens {
+      literal: "Date"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.decimal"
+  value {
+    tokens {
+      literal: "Decimal"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.due"
+  value {
+    tokens {
+      literal: "Due "
+    }
+    tokens {
+      formatted_arg {
+        name: "days"
+        kind: "relativetime"
+        preset: "day"
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.heading"
+  value {
+    tokens {
+      literal: "Numbers and dates"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.list"
+  value {
+    tokens {
+      literal: "List"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.merchant"
+  value {
+    tokens {
+      literal: "Merchant price (ja-JP)"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.nested"
+  value {
+    tokens {
+      literal: "Summary: 3 items in your cart"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.percent"
+  value {
+    tokens {
+      literal: "Percent"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.relative"
+  value {
+    tokens {
+      literal: "Relative time"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.format.rich"
+  value {
+    tokens {
+      literal: "Read the "
+    }
+    tokens {
+      tag {
+        name: "link"
+        children {
+          tokens {
+            literal: "i18n guide"
+          }
+        }
+      }
+    }
+    tokens {
+      literal: " for "
+    }
+    tokens {
+      tag {
+        name: "b"
+        children {
+          tokens {
+            literal: "rich text"
+          }
+        }
+      }
+    }
+    tokens {
+      literal: " messages."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.intro"
+  value {
+    tokens {
+      literal: "Every string on this screen comes from the app’s locales folder. Switch languages to see translated text, plural rules, locale formatting and mirrored layout."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.language.active"
+  value {
+    tokens {
+      literal: "Active language: "
+    }
+    tokens {
+      arg: "language"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.language.deviceDefault"
+  value {
+    tokens {
+      literal: "Device default"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.language.deviceLocale"
+  value {
+    tokens {
+      literal: "Device locale: "
+    }
+    tokens {
+      arg: "tag"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.language.direction"
+  value {
+    tokens {
+      literal: "Text direction: "
+    }
+    tokens {
+      arg: "dir"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.language.heading"
+  value {
+    tokens {
+      literal: "Choose a language"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.nav_home"
+  value {
+    tokens {
+      literal: "🏠 Tutorial"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.nav_next"
+  value {
+    tokens {
+      literal: "Next ▶"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.nav_prev"
+  value {
+    tokens {
+      literal: "◀ Previous"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.ordinal.heading"
+  value {
+    tokens {
+      literal: "Ordinals"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.ordinal.place"
+  value {
+    tokens {
+      plural {
+        name: "count"
+        kind: "ordinal"
+        branches {
+          key: "few"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "rd"
+            }
+          }
+        }
+        branches {
+          key: "one"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "st"
+            }
+          }
+        }
+        branches {
+          key: "other"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "th"
+            }
+          }
+        }
+        branches {
+          key: "two"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "nd"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.ordinal.place$ordinal"
+  value {
+    tokens {
+      plural {
+        name: "count"
+        kind: "ordinal"
+        branches {
+          key: "few"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "rd"
+            }
+          }
+        }
+        branches {
+          key: "one"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "st"
+            }
+          }
+        }
+        branches {
+          key: "other"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "th"
+            }
+          }
+        }
+        branches {
+          key: "two"
+          value {
+            tokens {
+              literal: "You finished "
+            }
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: "nd"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.body"
+  value {
+    tokens {
+      literal: "English has two plural forms, Arabic has six and Japanese has one. Step from 0 to 12, then jump to 100."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.decrement"
+  value {
+    tokens {
+      literal: "Remove an item"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.heading"
+  value {
+    tokens {
+      literal: "Plurals"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.hundred"
+  value {
+    tokens {
+      literal: "Jump to 100"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.increment"
+  value {
+    tokens {
+      literal: "Add an item"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.plural.items"
+  value {
+    tokens {
+      plural {
+        name: "count"
+        kind: "cardinal"
+        branches {
+          key: "one"
+          value {
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: " item in your cart"
+            }
+          }
+        }
+        branches {
+          key: "other"
+          value {
+            tokens {
+              arg: "count"
+            }
+            tokens {
+              literal: " items in your cart"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.body"
+  value {
+    tokens {
+      literal: "Logical padding and margins (ps-*, ms-*) follow the reading direction. The arrow mirrors in right-to-left languages; the logo never does."
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.heading"
+  value {
+    tokens {
+      literal: "Right-to-left layout"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.logoAlt"
+  value {
+    tokens {
+      literal: "Aether logo"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.mixedLabel"
+  value {
+    tokens {
+      literal: "Mixed-direction text (dir=auto)"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.mixedSample"
+  value {
+    tokens {
+      literal: "Aether UX 2.0 is available in 4 languages"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.rtl.next"
+  value {
+    tokens {
+      literal: "Continue"
+    }
+  }
+}
+messages {
+  key: "i18n_demo.title"
+  value {
+    tokens {
+      literal: "Lesson 17: Internationalization"
+    }
+  }
+}

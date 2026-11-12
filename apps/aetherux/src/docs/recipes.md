@@ -1,0 +1,1395 @@
+---
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+title: "Recipes"
+layout: "default"
+---
+
+This page provides concise, copy-pasteable code snippets for common Aether UI
+patterns in Compose, SwiftUI, JSX, and Flutter. To explore complete, runnable
+multi-platform screens, see the interactive tutorial suite
+([Compose](/compose/00_overview_hub) · [SwiftUI](/swiftui/00_overview_hub) ·
+[JSX](/jsx/00_overview_hub) · [Flutter](/flutter/00_overview_hub)).
+
+## Layout primitives
+
+Compose responsive flex layouts with stacks, boxes, and styled text:
+
+\=== "Compose"
+
+```kotlin
+Row(
+  horizontalArrangement = Arrangement.spacedBy(12.dp),
+  verticalAlignment = Alignment.CenterVertically,
+) {
+  Column(
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+    modifier = Modifier
+      .background(AetherTheme.colors.surface, RoundedCornerShape(8.dp))
+      .padding(16.dp),
+  ) {
+    Text("Card Title", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+    Text("Secondary subtitle text", color = AetherTheme.colors.textMuted)
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+HStack(spacing: 12) {
+  VStack(alignment: .leading, spacing: 4) {
+    Text("Card Title")
+      .font(.system(size: 16, weight: .bold))
+    Text("Secondary subtitle text")
+      .foregroundStyle(AetherTheme.colors.textMuted)
+  }
+  .padding(16)
+  .background(AetherTheme.colors.surface)
+  .cornerRadius(8)
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Stack direction="horizontal" spacing={12} alignment="center">
+  <Box
+    style={{
+      padding: 16,
+      backgroundColor: "var(--color-surface)",
+      borderRadius: 8,
+    }}
+  >
+    <Text style={{ fontWeight: "bold", fontSize: 16 }}>Card Title</Text>
+    <Text style={{ color: "var(--color-text-muted)" }}>
+      Secondary subtitle text
+    </Text>
+  </Box>
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+Row(
+  spacing: 12,
+  crossAxisAlignment: CrossAxisAlignment.center,
+  children: [
+    Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        spacing: 4,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Card Title',
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
+          Text(
+            'Secondary subtitle text',
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    ),
+  ],
+)
+```
+
+See the full interactive tutorial in Lesson 1: Layout primitives
+([Compose](/compose/01_layout_fundamentals) ·
+[SwiftUI](/swiftui/01_layout_fundamentals) · [JSX](/jsx/01_layout_fundamentals)
+· [Flutter](/flutter/01_layout_fundamentals)).
+
+## State and counter
+
+Declare local reactive state and update it from user events:
+
+\=== "Compose"
+
+```kotlin
+var count by remember { mutableIntStateOf(0) }
+
+Row(
+  horizontalArrangement = Arrangement.spacedBy(8.dp),
+  verticalAlignment = Alignment.CenterVertically,
+) {
+  Text("Count: $count", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+  Button(onClick = { count += 1 }) { Text("+") }
+  Button(onClick = { count -= 1 }) { Text("-") }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+HStack(spacing: 8) {
+  Text("Count: \(count)")
+    .font(.system(size: 20, weight: .bold))
+  Button("+") { count += 1 }
+  Button("-") { count -= 1 }
+}
+```
+
+\=== "JSX"
+
+```jsx
+const [count, setCount] = useState(0);
+
+<Stack direction="horizontal" spacing={8} alignment="center">
+  <Text style={{ fontSize: 20, fontWeight: "bold" }}>Count: {count}</Text>
+  <Button title="+" onClick={() => setCount(c => c + 1)} />
+  <Button title="-" onClick={() => setCount(c => c - 1)} />
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+int count = 0;
+
+Row(
+  spacing: 8,
+  crossAxisAlignment: CrossAxisAlignment.center,
+  children: [
+    Text(
+      'Count: $count',
+      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+    ),
+    ElevatedButton(
+      onPressed: () => setState(() => count += 1),
+      child: const Text('+'),
+    ),
+    ElevatedButton(
+      onPressed: () => setState(() => count -= 1),
+      child: const Text('-'),
+    ),
+  ],
+)
+```
+
+See the full interactive tutorial in Lesson 2: State and user inputs
+([Compose](/compose/02_interactive_states) ·
+[SwiftUI](/swiftui/02_interactive_states) · [JSX](/jsx/02_interactive_states) ·
+[Flutter](/flutter/02_interactive_states)).
+
+## Theming and design tokens
+
+Bind design token variables so your components adapt to light and dark themes automatically:
+
+\=== "Compose"
+
+```kotlin
+Box(
+  modifier = Modifier
+    .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+    .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
+    .padding(16.dp)
+) {
+  Text("Themed Card", color = AetherTheme.colors.primary)
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack(alignment: .leading) {
+  Text("Themed Card")
+    .foregroundStyle(AetherTheme.colors.primary)
+}
+.padding(16)
+.background(AetherTheme.colors.surface)
+.border(AetherTheme.colors.border, width: 1)
+.cornerRadius(12)
+```
+
+=== "JSX"
+
+```jsx
+<Box
+  style={{
+    backgroundColor: "var(--color-surface)",
+    color: "var(--color-text)",
+    border: "1px solid var(--color-border)",
+    borderRadius: 12,
+    padding: 16,
+  }}
+>
+  <Text style={{ color: "var(--color-primary)" }}>Themed Card</Text>
+</Box>
+```
+
+\=== "Flutter"
+
+```dart
+Container(
+  padding: const EdgeInsets.all(16),
+  decoration: BoxDecoration(
+    color: Theme.of(context).colorScheme.surface,
+    border: Border.all(color: Theme.of(context).colorScheme.outline, width: 1),
+    borderRadius: BorderRadius.circular(12),
+  ),
+  child: Text(
+    'Themed Card',
+    style: TextStyle(color: Theme.of(context).colorScheme.primary),
+  ),
+)
+```
+
+See the full interactive tutorial in Lesson 3: Design tokens and theming
+([Compose](/compose/03_design_tokens_theming) ·
+[SwiftUI](/swiftui/03_design_tokens_theming) ·
+[JSX](/jsx/03_design_tokens_theming) ·
+[Flutter](/flutter/03_design_tokens_theming)).
+
+## Navigation and routing
+
+Navigate between routes with client-side transitions and hover prefetching:
+
+\=== "Compose"
+
+```kotlin
+Button(
+  onClick = {
+    navigate(
+      "04_navigation_routing",
+      prefetch = "hover",
+      transition = "slide-left",
+    )
+  }
+) {
+  Text("Go to dashboard")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Button("Go to dashboard") {
+  Aether.navigate(
+    "04_navigation_routing",
+    prefetch: "hover",
+    transition: "slide-left"
+  )
+}
+```
+
+=== "JSX"
+
+```jsx
+<Button
+  title="Go to dashboard"
+  onClick={() =>
+    Aether.navigate("04_navigation_routing", {
+      prefetch: "hover",
+      transition: "slide-left",
+    })
+  }
+/>
+```
+
+\=== "Flutter"
+
+```dart
+ElevatedButton(
+  onPressed: () => Navigator.of(context).pushNamed(
+    '04_navigation_routing',
+    arguments: const NavigationOptions(
+      prefetch: PrefetchMode.hover,
+      transition: PageTransition.slideLeft,
+    ),
+  ),
+  child: const Text('Go to dashboard'),
+)
+```
+
+See the full interactive tutorial in Lesson 4: Navigation and routing
+([Compose](/compose/04_navigation_routing) ·
+[SwiftUI](/swiftui/04_navigation_routing) · [JSX](/jsx/04_navigation_routing) ·
+[Flutter](/flutter/04_navigation_routing)).
+
+## Scroll feeds and lists
+
+Render scrollable, repeating collections from state arrays:
+
+\=== "Compose"
+
+```kotlin
+LazyColumn(modifier = Modifier.weight(1.0f)) {
+  items("news_feed", key = { it.id }) { item ->
+    Column(
+      verticalArrangement = Arrangement.spacedBy(4.dp),
+      modifier = Modifier
+        .padding(12.dp)
+        .borderBottom(1.dp, AetherTheme.colors.border),
+    ) {
+      Text(item.title, fontWeight = FontWeight.Bold)
+      Text(item.source, color = AetherTheme.colors.textMuted)
+    }
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+ScrollView {
+  VStack(alignment: .leading, spacing: 8) {
+    ForEach(newsFeed, id: \.id) { item in
+      VStack(alignment: .leading, spacing: 4) {
+        Text(item.title)
+          .fontWeight(.bold)
+        Text(item.source)
+          .foregroundStyle(AetherTheme.colors.textMuted)
+      }
+      .padding(12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+}
+```
+
+=== "JSX"
+
+```jsx
+<ScrollView style={{ flexGrow: 1 }}>
+  <Stack direction="vertical" spacing={8}>
+    {(props.news_feed || []).map((item) => (
+      <Box
+        key={item.id}
+        style={{
+          padding: 12,
+          borderBottom: "1px solid var(--color-border)",
+        }}
+      >
+        <Text style={{ fontWeight: "bold" }}>{item.title}</Text>
+        <Text style={{ color: "var(--color-text-muted)" }}>{item.source}</Text>
+      </Box>
+    ))}
+  </Stack>
+</ScrollView>
+```
+
+\=== "Flutter"
+
+```dart
+Expanded(
+  child: SingleChildScrollView(
+    child: Column(
+      spacing: 8,
+      children: [
+        for (final item in newsFeed)
+          Container(
+            key: ValueKey(item['id']),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+            child: Column(
+              spacing: 4,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item['title'],
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  item['source'],
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  ),
+)
+```
+
+See the full interactive tutorial in Lesson 5: Repeated feeds and lists
+([Compose](/compose/05_scroll_repeating_feeds) ·
+[SwiftUI](/swiftui/05_scroll_repeating_feeds) ·
+[JSX](/jsx/05_scroll_repeating_feeds) ·
+[Flutter](/flutter/05_scroll_repeating_feeds)).
+
+## Gestures and drag
+
+Handle direct manipulation with drag bindings, double taps, and long presses:
+
+\=== "Compose"
+
+```kotlin
+var dragX by remember { mutableFloatStateOf(0f) }
+var liked by remember { mutableStateOf(false) }
+
+Box(
+  modifier = Modifier
+    .offset(x = dragX.dp)
+    .pointerInput(Unit) {
+      detectHorizontalDragGestures { _, dragAmount -> dragX += dragAmount }
+      detectTapGestures(onDoubleTap = { liked = true })
+    }
+) {
+  Text(if (liked) "Liked!" else "Swipe or double-tap me")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack {
+  Text(liked ? "Liked!" : "Swipe or double-tap me")
+}
+.offset(x: dragX, y: 0)
+.gesture(
+  DragGesture()
+    .onChanged { value in
+      dragX = value.translation.width
+    }
+)
+.onTapGesture(count: 2) {
+  liked = true
+}
+```
+
+=== "JSX"
+
+```jsx
+const [dragX, setDragX] = useState(0);
+const [liked, setLiked] = useState(false);
+
+<Box
+  onDrag={(dx) => setDragX(dx)}
+  onDoubleTap={() => setLiked(true)}
+  style={{ transform: `translate(${dragX || 0}px, 0px)` }}
+>
+  <Text>{liked ? "Liked!" : "Swipe or double-tap me"}</Text>
+</Box>
+```
+
+\=== "Flutter"
+
+```dart
+double dragX = 0;
+bool liked = false;
+
+GestureDetector(
+  onHorizontalDragUpdate: (details) => setState(() => dragX += details.delta.dx),
+  onDoubleTap: () => setState(() => liked = true),
+  child: Transform.translate(
+    offset: Offset(dragX, 0),
+    child: Text(liked ? 'Liked!' : 'Swipe or double-tap me'),
+  ),
+)
+```
+
+See the full interactive tutorial in Lesson 6: Gestures and micro-animations
+([Compose](/compose/06_gestures_animations) ·
+[SwiftUI](/swiftui/06_gestures_animations) · [JSX](/jsx/06_gestures_animations)
+· [Flutter](/flutter/06_gestures_animations)).
+
+## Vector graphics and 2D canvas
+
+Draw procedural 2D graphics using `<canvas onDraw={...}>` or declarative `<svg>` animations. See [SVG and Canvas graphics](graphics) for the complete `<svg>` and `onDraw` reference:
+
+\=== "Compose"
+
+```kotlin
+Canvas(
+  modifier = Modifier.size(300.dp, 150.dp),
+  animate = true,
+) {
+  val path = Path()
+  path.moveTo(10f, 130f)
+  path.quadraticBezierTo(150f, 20f + sin(t * 3f) * 30f, 290f, 130f)
+  drawPath(
+    path = path,
+    color = Color(0xFF2563EB),
+    style = Stroke(width = 3.dp.toPx()),
+  )
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Canvas(
+  animate: true,
+  targetFps: 60,
+  onDraw: """
+    (ctx, frame) => {
+      ctx.clearRect(0, 0, frame.width, frame.height);
+      ctx.beginPath();
+      ctx.moveTo(10, 130);
+      ctx.quadraticCurveTo(150, 20 + Math.sin(frame.t * 3.0) * 30, 290, 130);
+      ctx.strokeStyle = '#2563EB';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  """
+)
+.frame(width: 300, height: 150)
+```
+
+=== "JSX"
+
+```jsx
+<canvas
+  width={300}
+  height={150}
+  animate={true}
+  targetFps={60}
+  onDraw={(ctx, frame) => {
+    ctx.clearRect(0, 0, frame.width, frame.height);
+    ctx.beginPath();
+    ctx.moveTo(10, 130);
+    ctx.quadraticCurveTo(
+      150,
+      20 + Math.sin(frame.t * 3.0) * 30,
+      290,
+      130
+    );
+    ctx.strokeStyle = "#2563EB";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }}
+/>
+```
+
+\=== "Flutter"
+
+```dart
+// Driven by a repeating AnimationController, the painter compiles to an
+// animated <canvas>: paint() runs every frame.
+class CurvePainter extends CustomPainter {
+  CurvePainter(this.animation) : super(repaint: animation);
+
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final curve = Path();
+    curve.moveTo(10, 130);
+    curve.quadraticBezierTo(
+      150,
+      20 + math.sin(animation.value * 2 * math.pi) * 30,
+      290,
+      130,
+    );
+    canvas.drawPath(
+      curve,
+      Paint()
+        ..color = const Color(0xFF2563EB)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CurvePainter oldDelegate) => false;
+}
+
+// In a State with TickerProviderStateMixin: one swing every 2π/3 s.
+late final AnimationController _swing = AnimationController(
+  vsync: this,
+  duration: const Duration(milliseconds: 2094),
+)..repeat();
+
+CustomPaint(size: const Size(300, 150), painter: CurvePainter(_swing))
+```
+
+See the full interactive tutorial in Lesson 7: 2D and 3D graphics
+([Compose](/compose/07_vector_canvas) · [SwiftUI](/swiftui/07_vector_canvas) ·
+[JSX](/jsx/07_vector_canvas) · [Flutter](/flutter/07_vector_canvas)).
+
+## Native platform views
+
+Embed native platform views such as maps, video players, and sandboxed HTML with declarative fallback content:
+
+\=== "Compose"
+
+```kotlin
+NativeMapView(
+  latitude = 37.4220,
+  longitude = -122.0841,
+  zoom = 14.0,
+  modifier = Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(8.dp)),
+) {
+  Fallback {
+    Box(modifier = Modifier.padding(24.dp)) {
+      Text("Map isn't available on this client.")
+    }
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+NativeMapView(
+  latitude: "37.4220",
+  longitude: "-122.0841",
+  zoom: "14"
+) {
+  Fallback {
+    VStack {
+      Text("Map isn't available on this client.")
+    }
+    .padding(24)
+  }
+}
+.frame(maxWidth: .infinity, height: 180)
+.cornerRadius(8)
+```
+
+=== "JSX"
+
+```jsx
+<NativeMapView
+  latitude="37.4220"
+  longitude="-122.0841"
+  zoom="14"
+  style={{ width: "100%", height: 180, borderRadius: 8 }}
+  fallback={
+    <Box style={{ padding: 24 }}>
+      <Text>Map isn't available on this client.</Text>
+    </Box>
+  }
+/>
+```
+
+\=== "Flutter"
+
+```dart
+// package:aether_flutter/native_map_view.dart
+ClipRRect(
+  borderRadius: BorderRadius.circular(8),
+  child: const SizedBox(
+    height: 180,
+    child: NativeMapView(
+      latitude: 37.4220,
+      longitude: -122.0841,
+      zoom: 14,
+      fallback: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text("Map isn't available on this client."),
+      ),
+    ),
+  ),
+)
+```
+
+See the full interactive tutorial in Lesson 8: Web sandboxes and native views
+([Compose](/compose/08_rich_third_party_views) ·
+[SwiftUI](/swiftui/08_rich_third_party_views) ·
+[JSX](/jsx/08_rich_third_party_views) ·
+[Flutter](/flutter/08_rich_third_party_views)).
+
+## Controlled inputs
+
+Bind text fields directly to reactive state variables:
+
+\=== "Compose"
+
+```kotlin
+var username by remember { mutableStateOf("") }
+
+Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  OutlinedTextField(
+    value = username,
+    onValueChange = { username = it },
+    placeholder = { Text("Enter your username...") },
+  )
+  Text("Hello, ${username.ifEmpty { "Guest" }}!")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack(alignment: .leading, spacing: 8) {
+  TextField("Enter your username...", text: $username)
+  Text("Hello, \(username.isEmpty ? "Guest" : username)!")
+}
+```
+
+=== "JSX"
+
+```jsx
+const [username, setUsername] = useState("");
+
+<Stack direction="vertical" spacing={8}>
+  <Input
+    value={username}
+    placeholder="Enter your username..."
+    onChange={(e) => setUsername(e.target.value)}
+  />
+  <Text>Hello, {username || "Guest"}!</Text>
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+String username = '';
+
+Column(
+  spacing: 8,
+  children: [
+    TextField(
+      decoration: const InputDecoration(hintText: 'Enter your username...'),
+      onChanged: (val) => setState(() => username = val),
+    ),
+    Text('Hello, ${username.isEmpty ? 'Guest' : username}!'),
+  ],
+)
+```
+
+See the full interactive tutorial in Lesson 9: TodoMVC application
+([Compose](/compose/09_todomvc) · [SwiftUI](/swiftui/09_todomvc) ·
+[JSX](/jsx/09_todomvc) · [Flutter](/flutter/09_todomvc)).
+
+## Device capabilities
+
+Trigger native device capabilities such as haptic feedback, clipboard actions, and system share sheets:
+
+\=== "Compose"
+
+```kotlin
+val haptic = LocalHapticFeedback.current
+
+Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }) {
+  Text("Trigger haptic feedback")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+Button("Trigger haptic feedback") {
+  Aether.haptic("heavy")
+}
+```
+
+=== "JSX"
+
+```jsx
+<Button
+  title="Trigger haptic feedback"
+  onClick={() => Aether.haptics("heavy")}
+/>
+```
+
+\=== "Flutter"
+
+```dart
+ElevatedButton(
+  onPressed: () => HapticFeedback.heavyImpact(),
+  child: const Text('Trigger haptic feedback'),
+)
+```
+
+See the full interactive tutorial in Lesson 10: Device and OS integrations
+([Compose](/compose/10_device_integrations) ·
+[SwiftUI](/swiftui/10_device_integrations) · [JSX](/jsx/10_device_integrations)
+· [Flutter](/flutter/10_device_integrations)).
+
+## In-page navigation
+
+Scroll smoothly to an element ID within the current screen:
+
+\=== "Compose"
+
+```kotlin
+Button(onClick = { navigate("#pricing") }) {
+  Text("Jump to Pricing")
+}
+
+Box(modifier = Modifier.id("pricing").padding(24.dp)) {
+  Text("Pricing Plans", fontWeight = FontWeight.Bold)
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack(alignment: .leading, spacing: 12) {
+  Button("Jump to Pricing") {
+    Aether.navigate("#pricing")
+  }
+
+  VStack(alignment: .leading) {
+    Text("Pricing Plans")
+      .fontWeight(.bold)
+  }
+  .padding(24)
+  .id("pricing")
+}
+```
+
+\=== "JSX"
+
+```jsx
+<Button title="Jump to Pricing" onClick={() => Aether.navigate("#pricing")} />
+
+<Box id="pricing" style={{ padding: 24 }}>
+  <Text style={{ fontWeight: "bold" }}>Pricing Plans</Text>
+</Box>
+```
+
+\=== "Flutter"
+
+```dart
+final pricingKey = GlobalKey();
+
+Column(
+  children: [
+    ElevatedButton(
+      onPressed: () => Scrollable.ensureVisible(
+        pricingKey.currentContext!,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      ),
+      child: const Text('Jump to Pricing'),
+    ),
+    Container(
+      key: pricingKey,
+      padding: const EdgeInsets.all(24),
+      child: const Text(
+        'Pricing Plans',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
+    ),
+  ],
+)
+```
+
+See the full interactive tutorial in Lesson 11: In-page navigation and smooth
+scrolling ([Compose](/compose/11_inpage_navigation) ·
+[SwiftUI](/swiftui/11_inpage_navigation) · [JSX](/jsx/11_inpage_navigation) ·
+[Flutter](/flutter/11_inpage_navigation)).
+
+## Streaming SSR and error boundaries
+
+Wrap slow or failure-prone subtrees in `Suspense` and `ErrorBoundary` to stream content progressively and isolate rendering errors:
+
+\=== "Compose"
+
+```kotlin
+ErrorBoundary {
+  Fallback {
+    Text("Failed to load user feed.")
+  }
+  Suspense {
+    Fallback {
+      Box(modifier = Modifier.className("animate-pulse").height(100.dp))
+    }
+    FeedContent()
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+ErrorBoundary(fallback: { Text("Failed to load user feed.") }) {
+  Suspense(fallback: { ProgressView().frame(height: 100) }) {
+    LazyView(src: "/feed/content")
+  }
+}
+```
+
+\=== "JSX"
+
+```jsx
+<ErrorBoundary fallback={<Text>Failed to load user feed.</Text>}>
+  <Suspense fallback={<Box className="animate-pulse" style={{ height: 100 }} />}>
+    <FeedContent />
+  </Suspense>
+</ErrorBoundary>
+```
+
+\=== "Flutter"
+
+```dart
+FutureBuilder<List<Map<String, dynamic>>>(
+  future: feedFuture,
+  builder: (context, snapshot) {
+    if (snapshot.hasError) return const Text('Failed to load user feed.');
+    if (!snapshot.hasData) return const SizedBox(height: 100);
+    return const FeedContent();
+  },
+)
+```
+
+See the full interactive tutorial in Lesson 12: Server-side streaming and
+Suspense ([Compose](/compose/12_streaming_ssr) ·
+[SwiftUI](/swiftui/12_streaming_ssr) · [JSX](/jsx/12_streaming_ssr) ·
+[Flutter](/flutter/12_streaming_ssr)).
+
+## Offline caching
+
+Mark routes for eager background pre-caching so they load immediately when the device is offline:
+
+\=== "Compose"
+
+```kotlin
+@Screen(
+  title = "Offline Feed",
+  offline = "eager",
+)
+@Composable
+fun OfflineScreen() {
+  Text("Cached for offline access")
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+import SwiftUI
+
+@Screen(
+  title: "Offline Feed",
+  offline: "eager"
+)
+struct OfflineScreen: View {
+  var body: some View {
+    Text("Cached for offline access")
+  }
+}
+```
+
+\=== "JSX"
+
+```jsx
+export const metadata = {
+  title: "Offline Feed",
+  offline: "eager",
+};
+
+export const loader = async () => {
+  return { news_feed: await fetchStories() };
+};
+```
+
+\=== "Flutter"
+
+```dart
+@Screen(
+  title: 'Offline Feed',
+  offline: 'eager',
+)
+class OfflineScreen extends StatelessWidget {
+  const OfflineScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    // Screen content is cached for offline access
+    return const SizedBox();
+  }
+}
+```
+
+See the full interactive tutorial in Lesson 14: Offline resilience and
+persistence ([Compose](/compose/14_offline) · [SwiftUI](/swiftui/14_offline) ·
+[JSX](/jsx/14_offline) · [Flutter](/flutter/14_offline)).
+
+## Asynchronous resources and normalized entities
+
+Fetch remote collections with `useEntitySet` / `rememberEntitySet` /
+`@EntitySetResource` and edit individual records across screens with `useEntity`
+/ `rememberEntity` / `@EntityResource`:
+
+\=== "Compose"
+
+```kotlin
+val (items, meta) = rememberEntitySet(
+  "inventory_items",
+  "/resources/initial_feed.json",
+  entityType = "product",
+  staleTimeMs = 300000,
+)
+
+val (product, updateProduct) = rememberEntity("product", "item_1")
+
+Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  if (meta.loading) CircularProgressIndicator()
+  Button(onClick = { fetchResource("inventory_items", force = true) }) {
+    Text("Reload")
+  }
+  Button(
+    onClick = {
+      updateProduct("price" to "$69.99", rollbackId = "save_1")
+    }
+  ) {
+    Text("Discount $10")
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+import SwiftUI
+
+@Screen(title: "Inventory")
+struct InventoryScreen: View {
+  @AetherEntitySet(
+    "inventory_items",
+    fetchUrl: "/resources/initial_feed.json",
+    entityType: "product",
+    staleTimeMs: 300000
+  )
+  private var inventory
+
+  @AetherEntity("product", id: "item_1")
+  private var product
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Button("Reload") {
+        Aether.fetchResource("inventory_items", ["force": true])
+      }
+      Button("Discount $10") {
+        updateProduct(["price": "$69.99"])
+      }
+    }
+  }
+}
+```
+
+\=== "JSX"
+
+```jsx
+const [items, { loading, error, refetch }] = useEntitySet("inventory_items", {
+  fetchUrl: "/resources/initial_feed.json",
+  entityType: "product",
+  staleTimeMs: 300000,
+});
+
+const [product, updateProduct] = useEntity("product", "item_1");
+
+<Stack direction="vertical" spacing={8}>
+  {loading && <ActivityIndicator />}
+  <Button title="Reload" onClick={() => refetch()} />
+  <Button
+    title="Discount $10"
+    onClick={() => updateProduct({ price: "$69.99" }, { rollbackId: "save_1" })}
+  />
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+@EntitySetResource(
+  id: 'inventory_items',
+  url: '/resources/initial_feed.json',
+  entityType: 'product',
+  staleTimeMs: 300000,
+)
+List<Map<String, dynamic>> items = [];
+
+@Entity('product', key: 'item_1')
+Map<String, dynamic> featured = {};
+
+Column(
+  spacing: 8,
+  children: [
+    ElevatedButton(
+      onPressed: () => http.get(Uri.parse('/resources/initial_feed.json')),
+      child: const Text('Reload'),
+    ),
+    ElevatedButton(
+      onPressed: () => setState(() => featured = {...featured, 'price': '\$69.99'}),
+      child: const Text('Discount \$10'),
+    ),
+  ],
+)
+```
+
+See the full interactive tutorials in Lesson 15: Async resources and state
+deltas ([Compose](/compose/15_async_resources) ·
+[SwiftUI](/swiftui/15_async_resources) · [JSX](/jsx/15_async_resources) ·
+[Flutter](/flutter/15_async_resources)) and Lesson 16: Normalized entities
+([Compose](/compose/16_entities) · [SwiftUI](/swiftui/16_entities) ·
+[JSX](/jsx/16_entities) · [Flutter](/flutter/16_entities)).
+
+## Scoped state and compound components
+
+Share state across nested compound components without manual prop drilling using
+`compositionLocalOf` in Compose, `@Binding` / view composition in SwiftUI,
+`createContext` in JSX, or helper composition in Flutter:
+
+\=== "Compose"
+
+```kotlin
+val LocalActiveTab = compositionLocalOf { "overview" }
+
+@Composable
+fun Tabs(content: @Composable () -> Unit) {
+  var activeTab by remember { mutableStateOf("overview") }
+  CompositionLocalProvider(LocalActiveTab provides activeTab) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      content()
+    }
+  }
+}
+
+@Composable
+fun TabBadge(id: String, label: String) {
+  val activeTab = LocalActiveTab.current
+  Text(
+    label,
+    fontWeight = if (activeTab == id) FontWeight.Bold else FontWeight.Normal,
+  )
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+import SwiftUI
+
+struct TabBadge: View {
+  let id: String
+  let label: String
+  let activeTab: String
+
+  var body: some View {
+    Text(label)
+      .fontWeight(activeTab == id ? .bold : .regular)
+  }
+}
+```
+
+=== "JSX"
+
+```jsx
+const TabContext = createContext("overview");
+
+function Tabs({ children }) {
+  const [activeTab, setActiveTab] = useState("overview");
+  return (
+    <TabContext.Provider value={activeTab}>
+      <Stack direction="vertical" spacing={12}>{children}</Stack>
+    </TabContext.Provider>
+  );
+}
+
+function TabBadge({ id, label }) {
+  const activeTab = useContext(TabContext);
+  return (
+    <Text style={{ fontWeight: activeTab === id ? "bold" : "normal" }}>
+      {label}
+    </Text>
+  );
+}
+```
+
+\=== "Flutter"
+
+```dart
+class TabBadge extends StatelessWidget {
+  final String id;
+  final String label;
+  final String activeTab;
+
+  const TabBadge({
+    super.key,
+    required this.id,
+    required this.label,
+    required this.activeTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label,
+      style: TextStyle(
+        fontWeight: activeTab == id ? FontWeight.bold : FontWeight.normal,
+      ),
+    );
+  }
+}
+```
+
+## Locale-aware number and date formatting
+
+Format currency, percentages, compact counts, and timestamps with `formatNumber`, `formatDateTime`, or standard `Intl` and `NumberFormat` APIs so separators and symbols adapt to `sys.deviceLocale`:
+
+> [!NOTE]
+> Concatenating `.toFixed(...)` into UI text (such as `'$' + x.toFixed(2)` or `` `${pct.toFixed(1)}%` ``) hardcodes English decimal separators and symbol placement and triggers the `aether-ux/prefer-format-number` ESLint rule. Use `formatNumber(x, 'currency:USD')` or `formatNumber(pct, 'percent')` instead.
+
+\=== "Compose"
+
+```kotlin
+Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Text(formatNumber(price, "currency:USD"))
+  Text(formatNumber(discountRate, "percent"))
+  Text(formatNumber(followerCount, "compact"))
+  Text(
+    NumberFormat.getCurrencyInstance()
+      .apply { currency = Currency.getInstance("EUR") }
+      .format(price)
+  )
+  Text(DateUtils.getRelativeTimeSpanString(updatedAt))
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+VStack(alignment: .leading, spacing: 8) {
+  Text(formatNumber(price, "currency:USD"))
+  Text(formatNumber(discountRate, "percent"))
+  Text(formatNumber(followerCount, "compact"))
+  Text(price.formatted(.currency(code: "EUR")))
+  Text(formatDateTime(updatedAt, "relative"))
+}
+```
+
+=== "JSX"
+
+```jsx
+<Stack direction="vertical" spacing={8}>
+  <Text>{formatNumber(state.price, "currency:USD")}</Text>
+  <Text>{formatNumber(state.discountRate, "percent")}</Text>
+  <Text>{formatNumber(state.followerCount, "compact")}</Text>
+  <Text>
+    {new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: "EUR",
+    }).format(state.price)}
+  </Text>
+  <Text>{formatDateTime(state.updatedAt, "relative")}</Text>
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+Column(
+  spacing: 8,
+  children: [
+    Text(formatNumber(price, 'currency:USD')),
+    Text(formatNumber(discountRate, 'percent')),
+    Text(formatNumber(followerCount, 'compact')),
+    Text(formatNumber(price, 'currency:EUR')),
+    Text(formatDateTime(updatedAt, 'relative')),
+  ],
+)
+```
+
+## Translated text and right-to-left layout
+
+Load localized messages from `locales/<locale>.json` with `t()` or `stringResource()`, and use logical `start` and `end` spacing so layouts mirror automatically in Arabic and Hebrew. See [Internationalization](i18n) for details:
+
+\=== "Compose"
+
+```kotlin
+Row(
+  modifier = Modifier.padding(start = 16.dp),
+  horizontalArrangement = Arrangement.spacedBy(8.dp),
+  verticalAlignment = Alignment.CenterVertically,
+) {
+  Image(
+    src = "/icons/arrow_back.svg",
+    alt = stringResource(Res.string.nav_back),
+    autoMirror = true,
+  )
+  Text(pluralStringResource(Res.plurals.inbox_unread, unread))
+  Button(
+    onClick = {
+      AppCompatDelegate.setApplicationLocales(
+        LocaleListCompat.forLanguageTags("ar")
+      )
+    }
+  ) {
+    Text(stringResource(Res.string.settings_switch_language))
+  }
+}
+```
+
+\=== "SwiftUI"
+
+```swift
+HStack(spacing: 8) {
+  AsyncImage(url: "/icons/arrow_back.svg", alt: String(localized: "nav.back"))
+    .className("rtl:-scale-x-100")
+  Text(String(localized: "inbox.unread", count: unread))
+  Button(String(localized: "settings.switch_language")) {
+    i18n.changeLanguage("ar")
+  }
+}
+.padding(.leading, 16)
+```
+
+\=== "JSX"
+
+```jsx
+const { t, i18n } = useTranslation();
+
+<Stack direction="horizontal" spacing={8} className="ps-4">
+  <Image
+    src="/icons/arrow_back.svg"
+    alt={t("nav.back")}
+    className="rtl:-scale-x-100"
+  />
+  <Text>{t("inbox.unread", { count: state.unread })}</Text>
+  <Button
+    onTap={() =>
+      i18n.changeLanguage(i18n.language === "ar" ? "en" : "ar")
+    }
+  >
+    {t("settings.switch_language")}
+  </Button>
+</Stack>
+```
+
+\=== "Flutter"
+
+```dart
+Padding(
+  padding: const EdgeInsetsDirectional.only(start: 16),
+  child: Row(
+    spacing: 8,
+    crossAxisAlignment: CrossAxisAlignment.center,
+    children: [
+      Image.network(
+        '/icons/arrow_back.svg',
+        semanticLabel: l10n.navBack,
+        matchTextDirection: true,
+      ),
+      Text(l10n.inboxUnread(unread)),
+      ElevatedButton(
+        onPressed: () => context.setLocale(const Locale('ar')),
+        child: Text(l10n.settingsSwitchLanguage),
+      ),
+    ],
+  ),
+)
+```
+
+See the full interactive tutorial in Lesson 17: Internationalization
+([Compose](/compose/17_i18n) · [SwiftUI](/swiftui/17_i18n) · [JSX](/jsx/17_i18n)
+· [Flutter](/flutter/17_i18n)).

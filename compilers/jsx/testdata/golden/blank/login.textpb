@@ -1,0 +1,500 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/login"
+root {
+  id: "n_cVM2wf"
+  children {
+    id: "n_z64MrM"
+    children {
+      id: "n_Vgnwnj"
+      type: NODE_TYPE_TEXT
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_+_"
+            args {
+              const_expr {
+                string_value: "Sign in to "
+              }
+            }
+            args {
+              struct_expr {
+                entries {
+                  field_key: "APP_NAME"
+                  value {
+                    ident_expr {
+                      name: "APP_NAME"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_VALUE
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "24px"
+        }
+      }
+      component_props {
+        key: "fontWeight"
+        value {
+          string_value: "700"
+        }
+      }
+    }
+    children {
+      id: "n_q6gkSA"
+      type: NODE_TYPE_TEXT
+      text_value: "Checking your account…"
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_==_"
+            args {
+              ident_expr {
+                name: "sys.auth.status"
+              }
+            }
+            args {
+              const_expr {
+                string_value: "unknown"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_CONDITIONAL_RENDER
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-text-muted)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "14px"
+        }
+      }
+    }
+    children {
+      id: "n_Mgz4O7"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_8qROJE"
+        type: NODE_TYPE_TEXT
+        text_value: "Sign in to continue."
+        component_props {
+          key: "color"
+          value {
+            string_value: "var(--color-text-muted)"
+          }
+        }
+        component_props {
+          key: "fontSize"
+          value {
+            string_value: "14px"
+          }
+        }
+      }
+      children {
+        id: "n_uBayFb"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_Zr3nas"
+          type: NODE_TYPE_TEXT
+          text_value: "Sign in"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_AUTH
+            auth_params {
+              on_success {
+                set_state_params {
+                  key: "message"
+                  value {
+                    string_value: ""
+                  }
+                }
+              }
+              on_error {
+                set_state_params {
+                  key: "message"
+                  value_expr {
+                    call_expr {
+                      function: "_?_:_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "$event.error"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "cancelled"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Sign-in was cancelled."
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "Sign-in failed. Please try again."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        a11y_role: "button"
+        component_props {
+          key: "background"
+          value {
+            string_value: "var(--color-primary)"
+          }
+        }
+        component_props {
+          key: "borderRadius"
+          value {
+            string_value: "8px"
+          }
+        }
+        component_props {
+          key: "color"
+          value {
+            string_value: "#FFFFFF"
+          }
+        }
+        component_props {
+          key: "padding"
+          value {
+            string_value: "10px 16px"
+          }
+        }
+      }
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_==_"
+            args {
+              ident_expr {
+                name: "sys.auth.status"
+              }
+            }
+            args {
+              const_expr {
+                string_value: "signed_out"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_CONDITIONAL_RENDER
+      }
+      component_props {
+        key: "gap"
+        value {
+          string_value: "12px"
+        }
+      }
+    }
+    children {
+      id: "n_lBm75Z"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_HyJTi5"
+        type: NODE_TYPE_TEXT
+        state_bindings {
+          ast {
+            call_expr {
+              function: "_+_"
+              args {
+                const_expr {
+                  string_value: "Signed in as "
+                }
+              }
+              args {
+                ident_expr {
+                  name: "sys.auth.account.displayName"
+                }
+              }
+            }
+          }
+          field: BINDING_FIELD_VALUE
+        }
+        component_props {
+          key: "color"
+          value {
+            string_value: "var(--color-text)"
+          }
+        }
+        component_props {
+          key: "fontSize"
+          value {
+            string_value: "14px"
+          }
+        }
+      }
+      children {
+        id: "n_lor9my"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Ze8pr1"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_D3PFvu"
+            type: NODE_TYPE_TEXT
+            text_value: "Continue"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/index"
+              }
+            }
+          }
+          a11y_role: "button"
+          component_props {
+            key: "background"
+            value {
+              string_value: "var(--color-primary)"
+            }
+          }
+          component_props {
+            key: "borderRadius"
+            value {
+              string_value: "8px"
+            }
+          }
+          component_props {
+            key: "color"
+            value {
+              string_value: "#FFFFFF"
+            }
+          }
+          component_props {
+            key: "padding"
+            value {
+              string_value: "10px 16px"
+            }
+          }
+        }
+        children {
+          id: "n_gTwVzX"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_UJebEq"
+            type: NODE_TYPE_TEXT
+            text_value: "Sign out"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_AUTH
+              auth_params {
+                op: AUTH_OP_SIGN_OUT
+              }
+            }
+          }
+          a11y_role: "button"
+          component_props {
+            key: "borderRadius"
+            value {
+              string_value: "8px"
+            }
+          }
+          component_props {
+            key: "padding"
+            value {
+              string_value: "10px 16px"
+            }
+          }
+        }
+        component_props {
+          key: "gap"
+          value {
+            string_value: "12px"
+          }
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+        }
+      }
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_==_"
+            args {
+              ident_expr {
+                name: "sys.auth.status"
+              }
+            }
+            args {
+              const_expr {
+                string_value: "signed_in"
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_CONDITIONAL_RENDER
+      }
+      component_props {
+        key: "gap"
+        value {
+          string_value: "12px"
+        }
+      }
+    }
+    children {
+      id: "n_yyVrIT"
+      type: NODE_TYPE_TEXT
+      state_bindings {
+        ast {
+          ident_expr {
+            name: "message"
+          }
+        }
+        field: BINDING_FIELD_VALUE
+      }
+      state_bindings {
+        ast {
+          call_expr {
+            function: "_!=_"
+            args {
+              ident_expr {
+                name: "message"
+              }
+            }
+            args {
+              const_expr {
+                string_value: ""
+              }
+            }
+          }
+        }
+        field: BINDING_FIELD_CONDITIONAL_RENDER
+      }
+      component_props {
+        key: "color"
+        value {
+          string_value: "var(--color-error, #d93025)"
+        }
+      }
+      component_props {
+        key: "fontSize"
+        value {
+          string_value: "14px"
+        }
+      }
+    }
+    component_props {
+      key: "background"
+      value {
+        string_value: "var(--color-surface)"
+      }
+    }
+    component_props {
+      key: "border"
+      value {
+        string_value: "1px solid var(--color-border)"
+      }
+    }
+    component_props {
+      key: "borderRadius"
+      value {
+        string_value: "16px"
+      }
+    }
+    component_props {
+      key: "gap"
+      value {
+        string_value: "16px"
+      }
+    }
+    component_props {
+      key: "maxWidth"
+      value {
+        string_value: "420px"
+      }
+    }
+    component_props {
+      key: "padding"
+      value {
+        string_value: "28px"
+      }
+    }
+    layout_style {
+      width {
+        percentage: 1.0
+      }
+    }
+  }
+  component_props {
+    key: "alignItems"
+    value {
+      string_value: "center"
+    }
+  }
+  component_props {
+    key: "background"
+    value {
+      string_value: "var(--color-background)"
+    }
+  }
+  component_props {
+    key: "gap"
+    value {
+      string_value: "24px"
+    }
+  }
+  component_props {
+    key: "justifyContent"
+    value {
+      string_value: "center"
+    }
+  }
+  component_props {
+    key: "minHeight"
+    value {
+      string_value: "100vh"
+    }
+  }
+  component_props {
+    key: "padding"
+    value {
+      string_value: "32px"
+    }
+  }
+}
+initial_state {
+  key: "message"
+  value {
+    string_value: ""
+  }
+}
+app_version: "1.0.0"

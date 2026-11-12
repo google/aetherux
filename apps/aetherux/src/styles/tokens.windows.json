@@ -1,0 +1,33 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "sys": {
+    "shape": {
+      "corner-radius": {
+        "md": {
+          "$type": "dimension",
+          "$value": "8px"
+        }
+      }
+    },
+    "surface": {
+      "material": {
+        "chrome": { "$type": "surfaceMaterial", "$value": "chrome" },
+        "card": { "$type": "surfaceMaterial", "$value": "none" },
+        "sheet": { "$type": "surfaceMaterial", "$value": "thick" },
+        "popover": { "$type": "surfaceMaterial", "$value": "thin" },
+        "glass": { "$type": "surfaceMaterial", "$value": "regular" },
+        "glass-clear": { "$type": "surfaceMaterial", "$value": "ultra-thin" }
+      }
+    }
+  },
+  "font": {
+    "sans": {
+      "$type": "fontFamily",
+      "$value": "'Segoe UI Variable Text', 'Segoe UI', sans-serif"
+    },
+    "mono": {
+      "$type": "fontFamily",
+      "$value": "'Cascadia Mono', Consolas, monospace"
+    }
+  }
+}

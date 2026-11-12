@@ -1,0 +1,36 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "sys": {
+    "shape": {
+      "corner-radius": {
+        "md": {
+          "$type": "dimension",
+          "$value": "10px"
+        }
+      }
+    },
+    "surface": {
+      "material": {
+        "chrome": { "$type": "surfaceMaterial", "$value": "liquid-glass" },
+        "card": { "$type": "surfaceMaterial", "$value": "none" },
+        "sheet": { "$type": "surfaceMaterial", "$value": "thick" },
+        "popover": { "$type": "surfaceMaterial", "$value": "thin" },
+        "glass": { "$type": "surfaceMaterial", "$value": "liquid-glass" },
+        "glass-clear": { "$type": "surfaceMaterial", "$value": "liquid-glass-clear" }
+      }
+    },
+    "icon": {
+      "overflow": { "$type": "string", "$value": "ellipsis" },
+      "more": { "$type": "string", "$value": "ellipsis" },
+      "share": { "$type": "string", "$value": "square.and.arrow.up" },
+      "back": { "$type": "string", "$value": "chevron.backward" },
+      "forward": { "$type": "string", "$value": "chevron.forward" },
+      "close": { "$type": "string", "$value": "xmark" },
+      "search": { "$type": "string", "$value": "magnifyingglass" },
+      "add": { "$type": "string", "$value": "plus" },
+      "check": { "$type": "string", "$value": "checkmark" },
+      "delete": { "$type": "string", "$value": "trash" },
+      "settings": { "$type": "string", "$value": "gearshape" }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+capture initial.png
+tap 325 78 Glass->Air|Glass|Water|1.52
+drag 100 138 310 138
+capture step_1.png

@@ -1,0 +1,239 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Node tier: the route, RPC and navigation policy helpers in
+// src/plugins/common.ts and src/plugins/spa.ts, which are pure functions when
+// given their inputs explicitly. The trust-key mirror of the server's matcher
+// is exercised against the shared vectors in route_trust_spec.ts; this file
+// pins the runtime-only policy around it.
+
+import {
+  isRouteBlocked,
+  isRpcAllowed,
+  matchesRoutePattern,
+  navigateSafe,
+  normalizeRouteKey,
+} from '../../src/plugins/common';
+import {parseNavAction} from '../../src/plugins/spa';
+
+describe('normalizeRouteKey', () => {
+  it('maps the empty and root routes to /index', () => {
+    expect(normalizeRouteKey('')).toBe('/index');
+    expect(normalizeRouteKey('/')).toBe('/index');
+    expect(normalizeRouteKey('   ')).toBe('/index');
+  });
+
+  it('strips query, hash and known extensions', () => {
+    expect(normalizeRouteKey('/jsx/02_interactive_states.json?x=1#top')).toBe(
+      '/jsx/02_interactive_states',
+    );
+    expect(normalizeRouteKey('/index.html')).toBe('/index');
+    expect(normalizeRouteKey('/docs/readme.md')).toBe('/docs/readme');
+  });
+
+  it('collapses dot segments without escaping the root', () => {
+    expect(normalizeRouteKey('/a/./b/../c')).toBe('/a/c');
+    expect(normalizeRouteKey('/../../etc/passwd')).toBe('/etc/passwd');
+    expect(normalizeRouteKey('a/b')).toBe('/a/b');
+  });
+
+  it('yields the empty key for input that is not a same-origin route', () => {
+    // `//evil.example/x` is a cross-origin URL to a browser; folding it into
+    // `/evil.example/x` hid that. Anything with a scheme, a protocol-relative
+    // prefix, a backslash or a control character is unroutable, and the empty
+    // key makes every caller bail.
+    expect(normalizeRouteKey('//evil.example/x')).toBe('');
+    expect(normalizeRouteKey('https://evil.example/x')).toBe('');
+    expect(normalizeRouteKey('javascript:alert(1)')).toBe('');
+    expect(normalizeRouteKey('/a\\b')).toBe('');
+    expect(normalizeRouteKey('/a\u0000b')).toBe('');
+    expect(normalizeRouteKey('/a\nb')).toBe('');
+  });
+});
+
+describe('matchesRoutePattern', () => {
+  it('matches exact routes with or without a leading slash or extension', () => {
+    expect(matchesRoutePattern('/index', 'index')).toBe(true);
+    expect(matchesRoutePattern('/index.tsx', '/index')).toBe(true);
+    expect(matchesRoutePattern('/index', '/dev_menu')).toBe(false);
+  });
+
+  it('matches prefix patterns only at a segment boundary', () => {
+    expect(matchesRoutePattern('/jsx/00_overview_hub', '/jsx/*')).toBe(true);
+    expect(matchesRoutePattern('/jsx', '/jsx/*')).toBe(true);
+    expect(matchesRoutePattern('/jsxfoo', '/jsx/*')).toBe(false);
+  });
+
+  it('treats a bare trailing star like `/*`: still a segment boundary', () => {
+    // A trailing `*` marks a prefix pattern; the prefix is stemmed to a trust
+    // key and matches that key or a descendant of it, never `/indexer`. The
+    // server applies the same rule (`route_pattern_matches` in route.rs); the
+    // shared vectors cover both.
+    expect(matchesRoutePattern('/index', 'index*')).toBe(true);
+    expect(matchesRoutePattern('/index/x', 'index*')).toBe(true);
+    expect(matchesRoutePattern('/indexer', 'index*')).toBe(false);
+  });
+
+  it('rejects empty inputs', () => {
+    expect(matchesRoutePattern('', '/x')).toBe(false);
+    expect(matchesRoutePattern('/x', '')).toBe(false);
+  });
+});
+
+describe('isRpcAllowed', () => {
+  const list = ['/resources/delta_append.json', '/api/*', 'relative/path'];
+
+  it('fails closed without an allowlist', () => {
+    expect(isRpcAllowed('/api/x', [])).toBe(false);
+    expect(isRpcAllowed('/api/x', undefined)).toBe(false);
+    expect(isRpcAllowed('', list)).toBe(false);
+  });
+
+  it('matches exact entries, normalising the leading slash', () => {
+    expect(isRpcAllowed('/resources/delta_append.json', list)).toBe(true);
+    expect(isRpcAllowed('resources/delta_append.json', list)).toBe(true);
+    expect(isRpcAllowed('/relative/path', list)).toBe(true);
+    expect(isRpcAllowed('/resources/other.json', list)).toBe(false);
+  });
+
+  it('matches wildcard entries and ignores the query string', () => {
+    expect(isRpcAllowed('/api/users?limit=5', list)).toBe(true);
+    expect(isRpcAllowed('/apix/users', list)).toBe(false);
+  });
+
+  it('reads `*` and `/*` as every path on this origin, not every origin', () => {
+    // A foreign origin needs an origin-qualified entry; the bare wildcard
+    // never lets an untrusted route call out. Without a window every absolute
+    // URL and every protocol-relative URL is foreign.
+    expect(isRpcAllowed('/anything', ['*'])).toBe(true);
+    expect(isRpcAllowed('anything?x=1', ['/*'])).toBe(true);
+    expect(isRpcAllowed('https://other.example/anything', ['/*'])).toBe(false);
+    expect(isRpcAllowed('https://other.example/anything', ['*'])).toBe(false);
+    expect(isRpcAllowed('//other.example/anything', ['*'])).toBe(false);
+    expect(isRpcAllowed('javascript:alert(1)', ['*'])).toBe(false);
+  });
+
+  it('never matches a cross-origin absolute URL against a path pattern', () => {
+    // Only a same-origin URL is reduced to its path (and without a window
+    // nothing is); `https://other.example/api/x` keeps its scheme and host, so
+    // `/api/*` cannot match it. An origin-qualified pattern still can.
+    expect(isRpcAllowed('https://other.example/api/x', list)).toBe(false);
+    expect(
+      isRpcAllowed('https://other.example/api/x', [
+        'https://other.example/api/*',
+      ]),
+    ).toBe(true);
+  });
+});
+
+describe('isRouteBlocked', () => {
+  it('uses the explicit pattern list', () => {
+    expect(isRouteBlocked('/admin/users', ['/admin*'])).toBe(true);
+    expect(isRouteBlocked('/settings', ['/admin*'])).toBe(false);
+    expect(isRouteBlocked('', ['/admin*'])).toBe(false);
+  });
+
+  it('defaults to the privileged host routes when no list is given', () => {
+    expect(isRouteBlocked('/settings/profile')).toBe(true);
+    expect(isRouteBlocked('/debug')).toBe(true);
+    expect(isRouteBlocked('/jsx/00_overview_hub')).toBe(false);
+    expect(isRouteBlocked('//admin')).toBe(true);
+    expect(isRouteBlocked('/%2561dmin')).toBe(true);
+  });
+});
+
+describe('navigateSafe (policy only; no window in this tier)', () => {
+  function run(target: string, trusted: boolean) {
+    const internal: Array<string | number> = [];
+    const ok = navigateSafe(
+      target,
+      undefined,
+      (route) => internal.push(route),
+      trusted,
+    );
+    return {ok, internal};
+  }
+
+  it('hands relative routes and hashes to the SPA router, including colons after / or ?', () => {
+    expect(run('/jsx/00_overview_hub', true)).toEqual({
+      ok: true,
+      internal: ['/jsx/00_overview_hub'],
+    });
+    expect(run('/items/id:123?filter=a:b', false)).toEqual({
+      ok: true,
+      internal: ['/items/id:123?filter=a:b'],
+    });
+    expect(run('#section', false)).toEqual({ok: true, internal: ['#section']});
+  });
+
+  it('blocks privileged host routes on untrusted routes only', () => {
+    expect(run('/admin', false)).toEqual({ok: false, internal: []});
+    expect(run('/admin', true)).toEqual({ok: true, internal: ['/admin']});
+  });
+
+  it('rejects dangerous schemes, protocol-relative URLs, and malformed paths', () => {
+    for (const bad of [
+      'javascript:alert(1)',
+      'data:text/html,x',
+      'vbscript:x',
+      'blob:x',
+      'file:///etc/passwd',
+      '//evil.example/x',
+      'x:y',
+      '/%2561dmin',
+      '/a\\b',
+    ]) {
+      expect(run(bad, true))
+        .withContext(bad)
+        .toEqual({ok: false, internal: []});
+    }
+  });
+
+  it('passes history deltas straight through', () => {
+    const {ok, internal} = run('', true);
+    expect(ok).toBe(false);
+    expect(internal).toEqual([]);
+    const r: Array<string | number> = [];
+    expect(navigateSafe(-1, undefined, (x) => r.push(x), false)).toBe(true);
+    expect(r).toEqual([-1]);
+  });
+});
+
+describe('parseNavAction', () => {
+  it('accepts internal targets and records the inline prefetch mode', () => {
+    expect(parseNavAction('/jsx/00_overview_hub', 'hover')).toEqual({
+      target: '/jsx/00_overview_hub',
+      prefetch: 'hover',
+    });
+    expect(parseNavAction('  /x  ')).toEqual({target: '/x', prefetch: 'none'});
+  });
+
+  it('rejects absolute URLs, hashes and JSON/expression payloads', () => {
+    expect(parseNavAction('https://example.com/')).toBeNull();
+    expect(parseNavAction('#top')).toBeNull();
+    expect(parseNavAction('{"action":"navigate"}')).toBeNull();
+    expect(parseNavAction('[{"a":1}]')).toBeNull();
+    expect(parseNavAction('')).toBeNull();
+  });
+
+  it('rejects protocol-relative URLs, every scheme, backslashes and control characters', () => {
+    // Before U4 only `https?://` was excluded and `//evil.example` passed as a
+    // route; this is closed together with normalizeRouteKey.
+    expect(parseNavAction('//evil.example/x')).toBeNull();
+    expect(parseNavAction('javascript:alert(1)')).toBeNull();
+    expect(parseNavAction('mailto:a@example.com')).toBeNull();
+    expect(parseNavAction('/a\\b')).toBeNull();
+    expect(parseNavAction('/a\u0000b')).toBeNull();
+  });
+});

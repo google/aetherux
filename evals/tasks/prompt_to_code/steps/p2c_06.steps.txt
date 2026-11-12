@@ -1,0 +1,5 @@
+capture initial.png
+tap 75 56 All|Active|Completed|Done|Pending|Filter
+tap 270 335 +|Add|Increment|Complete|Check|Done|Toggle
+tap 270 335 +|Add|Increment|Complete|Check|Done|Toggle
+capture step_1.png

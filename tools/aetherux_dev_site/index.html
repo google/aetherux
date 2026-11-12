@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<!--
+  Copyright 2026 Google LLC
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- https://aetherux.dev. Link to the README and docs for details rather than repeating them. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description"
+        content="Aether: AI-first native UI for Android, iOS and the web. Write JSX or Compose; see it on your phone as you type.">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self'">
+  <link rel="icon" href="images/aetherux_icon_black.svg" type="image/svg+xml">
+  <title>Aether</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --surface: #ffffff;
+      --surface-container: #f8fafc;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --border: #cbd5e1;
+      --border-hover: #94a3b8;
+      --code-bg: #f1f5f9;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --surface: #020617;
+        --surface-container: #0f172a;
+        --text: #e2e8f0;
+        --text-muted: #94a3b8;
+        --border: #334155;
+        --border-hover: #64748b;
+        --code-bg: #1e293b;
+      }
+    }
+    body { margin: 0; background: var(--surface); color: var(--text); line-height: 1.55; }
+    main { max-width: 640px; margin: 0 auto; padding: 48px 24px 24px; }
+    .brand { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
+    .brand img { width: 240px; height: 40px; }
+    .tagline { margin: 0; font-size: .95rem; font-weight: 500; letter-spacing: .2px; color: var(--text-muted); }
+    .lede { margin: 20px auto 0; max-width: 32rem; text-align: center; font-size: 1.05rem; }
+    .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; }
+    .badges img { height: 48px; width: auto; display: block; }
+    .link {
+      display: inline-block; padding: 10px 18px; border-radius: 10px; font-weight: 600;
+      color: var(--text); text-decoration: none; border: 1px solid var(--border);
+      background: var(--surface-container);
+    }
+    .link:hover { border-color: var(--border-hover); }
+    .card {
+      margin-top: 32px; padding: 20px 24px; border: 1px solid var(--border); border-radius: 14px;
+      background: var(--surface-container);
+    }
+    .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    .card p { margin: 0; color: var(--text-muted); }
+    ol { margin: 0; padding-left: 1.25rem; }
+    li { margin: 6px 0; }
+    code { font-size: .9em; padding: .1em .4em; border-radius: 6px; background: var(--code-bg); }
+    a { color: inherit; }
+    footer {
+      max-width: 640px; margin: 24px auto 0; padding: 20px 24px 40px; text-align: center;
+      font-size: .85rem; color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <picture>
+        <source srcset="images/aetherux_logo_white.svg" media="(prefers-color-scheme: dark)">
+        <img src="images/aetherux_logo_black.svg" alt="AetherUX">
+      </picture>
+      <p class="tagline">AI-First Native UI</p>
+    </div>
+    <p class="lede">
+      Your coding agent writes screens in JSX or Compose. Aether renders them as native Jetpack
+      Compose, SwiftUI and HTML, and your app updates live.
+    </p>
+
+    <div class="row badges">
+      <a href="https://play.google.com/store/apps/details?id=dev.aetherux.app">
+        <img src="images/google_play_badge.svg" alt="Get it on Google Play">
+      </a>
+      <a href="https://apps.apple.com/app/idREPLACE_WITH_APP_STORE_ID">
+        <img src="images/app_store_badge.svg" alt="Download on the App Store">
+      </a>
+    </div>
+    <div class="row">
+      <a class="link" href="https://github.com/google/aetherux">GitHub</a>
+      <a class="link" href="https://github.com/google/aetherux/tree/main/apps/aetherux/src/docs">Docs</a>
+    </div>
+
+    <section class="card">
+      <h2>How it works</h2>
+      <ol>
+        <li>Install the CLI (see the <a href="https://github.com/google/aetherux#installation">README</a>).</li>
+        <li>Create an app and start its dev server: <code>aether init my-app</code>, then
+          <code>aether dev</code>.</li>
+        <li>Scan the QR code it prints with the Aether app. Your app opens on your phone, and every
+          save reloads it.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>Try it in your browser</h2>
+      <p>The Aether tutorial, running on the web, is coming here soon.</p>
+    </section>
+  </main>
+  <footer>
+    This is not an officially supported Google product.
+    Apache License 2.0 ·
+    <a href="https://github.com/google/aetherux/issues">Support</a> ·
+    <a href="/privacy">Privacy</a>
+  </footer>
+</body>
+</html>

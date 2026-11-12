@@ -1,0 +1,72 @@
+[
+  {
+    "id": "p2c_01",
+    "slug": "flight_boarding_pass",
+    "title": "Flight Boarding Pass Card",
+    "tier": 1,
+    "category": "Static & Data-Dense Cards",
+    "domain": "Travel",
+    "viewport": "380x420",
+    "density": 1.0,
+    "expectedFeatures": ["layout", "typography", "svg_or_canvas", "divider"],
+    "stepsFile": "steps/p2c_01.steps.txt",
+    "expectStepChange": false,
+    "prompt": "Build a modern airline boarding pass card in a 380x420dp viewport on a dark slate background (#0F172A). Show the route 'SFO -> NRT' with large airport codes (32dp bold white), city subtitles ('San Francisco' and 'Tokyo Narita'), flight badge 'AE 742', boarding time '10:45 AM', gate 'G9', seat '14A', and zone 'Group 1'. Include a dashed horizontal perforation divider separating the upper flight details from a lower boarding barcode strip rendered with inline SVG bars (or CustomPaint/Canvas) and confirmation code 'PNR-884K'."
+  },
+  {
+    "id": "p2c_03",
+    "slug": "git_pull_request_diff_card",
+    "title": "Git Pull Request Review Card",
+    "tier": 1,
+    "category": "Static & Data-Dense Cards",
+    "domain": "DevTools",
+    "viewport": "400x360",
+    "density": 1.0,
+    "expectedFeatures": ["rich_text", "badges", "layout"],
+    "stepsFile": "steps/p2c_03.steps.txt",
+    "expectStepChange": false,
+    "prompt": "Build a Git pull request summary card in a 400x360dp viewport. Include status pill 'Merged' (#8B5CF6), inline rich text title combining bold PR title 'feat(layout): subpixel flex solver' with muted PR number '#1408', diff stat badges '+184' (#10B981) and '-42' (#EF4444), 3 changed file rows with mini diff bars, and a footer showing 3 reviewer status chips ('LGTM', 'Approved', 'CI Green')."
+  },
+  {
+    "id": "p2c_05",
+    "slug": "cloud_cluster_telemetry",
+    "title": "Cloud Cluster Node Telemetry",
+    "tier": 1,
+    "category": "Static & Data-Dense Cards",
+    "domain": "Cloud / SRE",
+    "viewport": "400x400",
+    "density": 1.0,
+    "expectedFeatures": ["wrap_chips", "grid", "svg_sparkline"],
+    "stepsFile": "steps/p2c_05.steps.txt",
+    "expectStepChange": false,
+    "prompt": "Build a cloud Kubernetes cluster health card in a 400x400dp viewport. Include cluster header 'us-west4-prod-01' with status badge 'HEALTHY', a wrapping row of 4 region/tag chips ('arm64', 'nvme-tier', 'spot-pool', 'istio-mesh'), a 2x2 metric grid (CPU 64%, Memory 71%, P99 Latency 11.4ms, Error Rate 0.02%), and an SVG polyline throughput sparkline at the bottom."
+  },
+  {
+    "id": "p2c_06",
+    "slug": "smart_thermostat_dial",
+    "title": "Smart Home Thermostat Controller",
+    "tier": 2,
+    "category": "Stateful Interactive Micro-Apps",
+    "domain": "IoT / Home",
+    "viewport": "380x440",
+    "density": 1.0,
+    "expectedFeatures": ["state", "tap", "conditional_style"],
+    "stepsFile": "steps/p2c_06.steps.txt",
+    "expectStepChange": true,
+    "prompt": "Build an interactive smart thermostat controller in a 380x440dp viewport (padding 20dp). Start with target temperature 70°F and mode 'Cool'. At the top (y around 36..80dp), place 3 equal-width mode buttons across the full width: 'Heat' (centered around x=75, y=56), 'Cool' (centered around x=190, y=56), and 'Eco' (centered around x=305, y=56). In the center, show the large target temperature readout and current humidity (46%). Below the readout (around y=310..360dp), place a large '-' button on the left (centered around x=110, y=335, at least 64x52dp) and a '+' button on the right (centered around x=270, y=335, at least 64x52dp) that decrement/increment the temperature by 1°F and update the accent color ('Heat' = orange #F97316, 'Cool' = cyan #38BDF8, 'Eco' = emerald #10B981)."
+  },
+  {
+    "id": "p2c_09",
+    "slug": "incident_triage_board",
+    "title": "On-Call Incident Triage Board",
+    "tier": 2,
+    "category": "Stateful Interactive Micro-Apps",
+    "domain": "DevOps",
+    "viewport": "400x460",
+    "density": 1.0,
+    "expectedFeatures": ["state", "filter", "tap"],
+    "stepsFile": "steps/p2c_09.steps.txt",
+    "expectStepChange": true,
+    "prompt": "Build an interactive on-call incident triage board in a 400x460dp viewport (padding 16dp). At y=72..116dp, render 4 severity filter pills across the row: 'All' (x≈55, y=94), 'P0' (x≈145, y=94), 'P1' (x≈235, y=94), and 'P2' (x≈325, y=94). Below, render incident cards with an 'Acknowledge All' button at the bottom (x≈200, y=415, height 48dp) that flips unacknowledged incidents to 'ACKED' (#10B981) and updates the open incident counter."
+  }
+]

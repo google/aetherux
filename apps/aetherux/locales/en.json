@@ -1,0 +1,85 @@
+{
+  "i18n_demo": {
+    "nav_home": "🏠 Tutorial",
+    "nav_prev": "◀ Previous",
+    "nav_next": "Next ▶",
+    "title": "Lesson 17: Internationalization",
+    "intro": "Every string on this screen comes from the app’s locales folder. Switch languages to see translated text, plural rules, locale formatting and mirrored layout.",
+    "language": {
+      "heading": "Choose a language",
+      "deviceDefault": "Device default",
+      "active": "Active language: {{language}}",
+      "deviceLocale": "Device locale: {{tag}}",
+      "direction": "Text direction: {{dir}}"
+    },
+    "plural": {
+      "heading": "Plurals",
+      "body": "English has two plural forms, Arabic has six and Japanese has one. Step from 0 to 12, then jump to 100.",
+      "items_one": "{{count}} item in your cart",
+      "items_other": "{{count}} items in your cart",
+      "decrement": "Remove an item",
+      "increment": "Add an item",
+      "hundred": "Jump to 100"
+    },
+    "ordinal": {
+      "heading": "Ordinals",
+      "place_ordinal_one": "You finished {{count}}st",
+      "place_ordinal_two": "You finished {{count}}nd",
+      "place_ordinal_few": "You finished {{count}}rd",
+      "place_ordinal_other": "You finished {{count}}th"
+    },
+    "context": {
+      "heading": "Context",
+      "male": "He",
+      "female": "She",
+      "other": "They",
+      "invite": "Invite them to the party",
+      "invite_male": "Invite him to the party",
+      "invite_female": "Invite her to the party"
+    },
+    "format": {
+      "heading": "Numbers and dates",
+      "body": "Numbers and dates follow the device locale ({{tag}}), not the app language.",
+      "decimal": "Decimal",
+      "currency": "Currency",
+      "merchant": "Merchant price (ja-JP)",
+      "percent": "Percent",
+      "compact": "Compact",
+      "date": "Date",
+      "relative": "Relative time",
+      "list": "List",
+      "due": "Due {{days, relativetime(day)}}",
+      "basket": "Basket: {{items, list}}",
+      "nested": "Summary: $t(i18n_demo.plural.items, {\"count\": 3})",
+      "rich": "Read the <link>i18n guide</link> for <b>rich text</b> messages."
+    },
+    "rtl": {
+      "heading": "Right-to-left layout",
+      "body": "Logical padding and margins (ps-*, ms-*) follow the reading direction. The arrow mirrors in right-to-left languages; the logo never does.",
+      "next": "Continue",
+      "logoAlt": "Aether logo",
+      "mixedLabel": "Mixed-direction text (dir=auto)",
+      "mixedSample": "Aether UX 2.0 is available in 4 languages"
+    },
+    "form": {
+      "heading": "Validation messages",
+      "body": "Submit the empty form to see the framework’s built-in validation message in the active language.",
+      "nameLabel": "Display name",
+      "namePlaceholder": "Your name",
+      "submit": "Submit"
+    }
+  },
+  "docs": {
+    "title": "Developer Docs",
+    "label": "Docs",
+    "exit_label": "Back to Aether",
+    "nav": {
+      "getting_started": "Getting Started",
+      "components": "Components",
+      "state_and_navigation": "State and Navigation",
+      "client_sdks": "Client SDKs",
+      "backend_and_operations": "Backend and Operations",
+      "additional_resources": "Additional Resources"
+    }
+  }
+}

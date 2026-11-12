@@ -1,0 +1,6 @@
+capture initial.png
+tap 200 235 B|2|Option
+tap 285 434 Next|Continue|Question
+tap 200 175 A|1|Option
+tap 285 434 Next|Finish|Submit|Results
+capture step_1.png

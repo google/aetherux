@@ -1,0 +1,36 @@
+{
+  "news_feed": [
+    {
+      "id": "story_1",
+      "title": "Google Announces Aether UX: A New Approach to SDUI",
+      "source": "Google Blog",
+      "category": "Technology",
+      "time": "10m ago",
+      "imageUrl": "/images/bath.png"
+    },
+    {
+      "id": "story_2",
+      "title": "Exploring Client-Side Repeaters for Mobile Performance",
+      "source": "Android Developers",
+      "category": "Engineering",
+      "time": "1h ago",
+      "imageUrl": "/images/brighton.png"
+    },
+    {
+      "id": "story_3",
+      "title": "Understanding Dynamic Layout Loops in UI Frameworks",
+      "source": "Kotlin Weekly",
+      "category": "Tutorials",
+      "time": "3h ago",
+      "imageUrl": "/images/oxford.png"
+    },
+    {
+      "id": "story_4",
+      "title": "Deep Dive: Bidirectional Protobuf Transcoding in Aether Engine",
+      "source": "Rust Insights",
+      "category": "Systems",
+      "time": "5h ago",
+      "imageUrl": "/images/bath.png"
+    }
+  ]
+}

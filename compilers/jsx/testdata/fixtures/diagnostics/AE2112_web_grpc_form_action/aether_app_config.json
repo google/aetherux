@@ -1,0 +1,8 @@
+{
+  "name": "AE2112 fixture",
+  "endpoints": {
+    "routes": {
+      "/api/submit": { "web": "grpc" }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@aether-ux/evals",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone open-source evaluation suite for Aether UX codegen across JSX, Kotlin Compose, and Flutter Dart",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "evals": "node --experimental-strip-types run_evals.ts",
+    "evals:smoke": "node --experimental-strip-types run_evals.ts --arm=smoke --fit --judge",
+    "evals:jsx": "node --experimental-strip-types run_evals.ts --dialect=jsx --arm=all --fit --judge",
+    "evals:kt": "node --experimental-strip-types run_evals.ts --dialect=kt --arm=all --fit --judge",
+    "evals:dart": "node --experimental-strip-types run_evals.ts --dialect=dart --arm=all --fit --judge",
+    "test": "node --experimental-strip-types --test tests/evals_test.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

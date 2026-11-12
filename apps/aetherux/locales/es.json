@@ -1,0 +1,108 @@
+{
+  "i18n_demo": {
+    "nav_home": "🏠 Tutorial",
+    "nav_prev": "◀ Anterior",
+    "nav_next": "Siguiente ▶",
+    "title": "Lección 17: Internacionalización",
+    "intro": "Todos los textos de esta pantalla provienen de la carpeta de idiomas de la app. Cambia de idioma para ver texto traducido, reglas de plural, formato regional y diseño reflejado.",
+    "language": {
+      "heading": "Elige un idioma",
+      "deviceDefault": "Predeterminado del dispositivo",
+      "active": "Idioma activo: {{language}}",
+      "deviceLocale": "Configuración regional del dispositivo: {{tag}}",
+      "direction": "Dirección del texto: {{dir}}"
+    },
+    "plural": {
+      "heading": "Plurales",
+      "body": "El inglés tiene dos formas de plural, el árabe tiene seis y el japonés una. Avanza de 0 a 12 y luego salta a 100.",
+      "items_one": "{{count}} artículo en tu carrito",
+      "items_other": "{{count}} artículos en tu carrito",
+      "decrement": "Quitar un artículo",
+      "increment": "Añadir un artículo",
+      "hundred": "Saltar a 100"
+    },
+    "ordinal": {
+      "heading": "Ordinales",
+      "place_ordinal_other": "Terminaste en {{count}}.º lugar"
+    },
+    "context": {
+      "heading": "Contexto",
+      "male": "Él",
+      "female": "Ella",
+      "other": "Elle",
+      "invite": "Invita a esa persona a la fiesta",
+      "invite_male": "Invítalo a la fiesta",
+      "invite_female": "Invítala a la fiesta"
+    },
+    "format": {
+      "heading": "Números y fechas",
+      "body": "Los números y las fechas siguen la configuración regional del dispositivo ({{tag}}), no el idioma de la app.",
+      "decimal": "Decimal",
+      "currency": "Moneda",
+      "merchant": "Precio del comercio (ja-JP)",
+      "percent": "Porcentaje",
+      "compact": "Compacto",
+      "date": "Fecha",
+      "relative": "Tiempo relativo",
+      "list": "Lista",
+      "due": "Vence {{days, relativetime(day)}}",
+      "basket": "Cesta: {{items, list}}",
+      "nested": "Resumen: $t(i18n_demo.plural.items, {\"count\": 3})",
+      "rich": "Lee la <link>guía de i18n</link> para mensajes con <b>texto enriquecido</b>."
+    },
+    "rtl": {
+      "heading": "Diseño de derecha a izquierda",
+      "body": "El relleno y los márgenes lógicos (ps-*, ms-*) siguen la dirección de lectura. La flecha se refleja en idiomas de derecha a izquierda; el logotipo nunca.",
+      "next": "Continuar",
+      "logoAlt": "Logotipo de Aether",
+      "mixedLabel": "Texto de dirección mixta (dir=auto)",
+      "mixedSample": "Aether UX 2.0 está disponible en 4 idiomas"
+    },
+    "form": {
+      "heading": "Mensajes de validación",
+      "body": "Envía el formulario vacío para ver el mensaje de validación integrado del framework en el idioma activo.",
+      "nameLabel": "Nombre visible",
+      "namePlaceholder": "Tu nombre",
+      "submit": "Enviar"
+    }
+  },
+  "aether": {
+    "validation": {
+      "required": "Este campo es obligatorio",
+      "pattern": "Formato no válido",
+      "regex": "Formato no válido",
+      "minlength": "Debe tener al menos {min} caracteres",
+      "maxlength": "Debe tener como máximo {max} caracteres",
+      "min": "El valor debe ser como mínimo {min}",
+      "max": "El valor no debe superar {max}",
+      "cel": "No se cumple la condición de validación",
+      "custom": "No se cumple la condición de validación",
+      "invalid": "Valor no válido"
+    },
+    "docs": {
+      "search": "Buscar",
+      "search_label": "Buscar en la documentación",
+      "search_placeholder": "Buscar en la documentación... (Esc para salir)",
+      "on_this_page": "En esta página",
+      "previous": "Anterior",
+      "next": "Siguiente",
+      "toggle_navigation": "Mostrar u ocultar el menú de navegación",
+      "toggle_theme": "Cambiar tema de color",
+      "copy_markdown_url": "Copiar URL de Markdown",
+      "untranslated": "Esta página aún no está traducida; se muestra el original."
+    }
+  },
+  "docs": {
+    "title": "Documentación para desarrolladores",
+    "label": "Documentación",
+    "exit_label": "Volver a Aether",
+    "nav": {
+      "getting_started": "Primeros pasos",
+      "components": "Componentes",
+      "state_and_navigation": "Estado y navegación",
+      "client_sdks": "SDK de cliente",
+      "backend_and_operations": "Backend y operaciones",
+      "additional_resources": "Recursos adicionales"
+    }
+  }
+}

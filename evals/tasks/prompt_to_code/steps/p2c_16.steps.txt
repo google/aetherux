@@ -1,0 +1,5 @@
+capture initial.png
+tap 340 78 60°|60|30°|30|Angle
+drag 120 138 320 138
+tap 295 194 Moon|1.6|Mars|Gravity
+capture step_1.png

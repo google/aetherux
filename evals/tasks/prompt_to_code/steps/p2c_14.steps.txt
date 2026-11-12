@@ -1,0 +1,3 @@
+capture initial.png
+resize 760 480
+capture step_1.png

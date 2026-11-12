@@ -1,0 +1,520 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import Foundation
+import SwiftUI
+import XCTest
+import aether_client_core_shared
+
+@testable import aether_client_ios_sdk
+
+/// Regression coverage for the route / RPC / plugin trust boundaries.
+class SecurityHardeningTests: XCTestCase {
+  private var savedBaseURL: URL!
+  private var savedDevMode = false
+
+  /// Every RPC same-origin decision is relative to `RuntimeEnv.shared.baseURL`, so the
+  /// suite pins it and restores whatever the process had afterwards.
+  override func setUp() {
+    super.setUp()
+    savedBaseURL = RuntimeEnv.shared.baseURL
+    savedDevMode = RuntimeEnv.shared.isDevMode
+    RuntimeEnv.shared.baseURL = URL(string: "https://app.example.com")!
+  }
+
+  override func tearDown() {
+    RuntimeEnv.shared.baseURL = savedBaseURL
+    RuntimeEnv.shared.isDevMode = savedDevMode
+    super.tearDown()
+  }
+
+  // MARK: - #10 scheme allowlist fails closed
+
+  func testSchemeAllowlistFailsClosedOnMalformedSchemes() {
+    let untrusted = RouteTrust.untrusted(route: "/x", allowedRpc: [])
+    let trusted = RouteTrust.hostOwned
+    for denied in [
+      "java\tscript:alert(1)", "java\nscript:alert(1)", "java\rscript:alert(1)",
+      "java script:alert(1)", "JAVASCRIPT:alert(1)", "1http://x", "\u{FF4A}avascript:alert(1)",
+      "java\u{0}script:alert(1)", "data:text/html,x", "//evil.example/x",
+    ] {
+      XCTAssertFalse(untrusted.allowsScheme(of: denied), denied)
+      XCTAssertFalse(trusted.allowsScheme(of: denied), denied)
+    }
+    XCTAssertTrue(untrusted.allowsScheme(of: "https://x"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "HTTPS://x"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "\t https://x \n"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "/relative"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "foo/bar"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "#x"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "?q=1"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "/a:b"))
+    XCTAssertTrue(untrusted.allowsScheme(of: "foo/bar:baz"))
+
+    XCTAssertEqual(RouteTrust.classifyScheme(of: "java\tscript:x"), .malformed)
+    XCTAssertEqual(RouteTrust.classifyScheme(of: "//evil.example/x"), .malformed)
+    XCTAssertEqual(RouteTrust.classifyScheme(of: "/x:y"), .relative)
+    XCTAssertEqual(RouteTrust.classifyScheme(of: "MailTo:x"), .scheme("mailto"))
+    XCTAssertNil(RouteTrust.scheme(of: "java\tscript:x"))
+    XCTAssertNil(RouteTrust.scheme(of: "/bundle.js"))
+    XCTAssertEqual(RouteTrust.scheme(of: "HTTPS://x"), "https")
+  }
+
+  // MARK: - #11 canonicalisation
+
+  func testDestinationDenylistSeesThroughEncodingAndTraversal() {
+    for denied in [
+      "/%61dmin", "/%2561dmin", "admin/x", "/x/../admin", "/x/%2E%2E/admin", "//admin",
+      "/./admin", "/Admin", "/x/..%2Fadmin", "/x\\..\\admin", "https://any.host/admin",
+      "/ad\tmin", "/settings%3Ffoo", "mailto:admin@example.com",
+    ] {
+      XCTAssertFalse(isDestinationAllowed(target: denied, isTrusted: false), denied)
+    }
+    for allowed in [
+      "/dashboard", "dashboard", "/guest/admin", "/x/../dashboard", "/adm/../dashboard",
+    ] {
+      XCTAssertTrue(isDestinationAllowed(target: allowed, isTrusted: false), allowed)
+    }
+    XCTAssertTrue(isDestinationAllowed(target: "/%61dmin", isTrusted: true))
+
+    XCTAssertEqual(normalizeRoutePath("admin/x"), "/admin/x")
+    XCTAssertEqual(normalizeRoutePath("/%61dmin/../settings"), "/settings")
+    XCTAssertEqual(normalizeRoutePath("/a/./b/../c//d"), "/a/c/d")
+    XCTAssertEqual(
+      normalizeRoutePath("HTTPS://Example.COM:8443/a/%2E%2E/b"), "https://example.com:8443/b")
+    XCTAssertEqual(normalizeRoutePath(""), "")
+    XCTAssertEqual(normalizeRoutePath("?q=1"), "/")
+
+    let malformed = NormalizedRoute(parsing: "/ad\tmin")
+    XCTAssertTrue(malformed.isMalformed)
+    XCTAssertEqual(malformed.path, "/admin")
+    XCTAssertEqual(NormalizedRoute.percentDecodedLossy("%41%zz%"), "A%zz%")
+    XCTAssertEqual(NormalizedRoute.percentDecodedLossy("%FF"), "\u{FFFD}")
+  }
+
+  func testRpcAllowlistIsOriginAware() {
+    let apiGlob = ["*/api/*"]
+    let apiPath = ["/api/*"]
+    // Path patterns match same-origin endpoints only.
+    XCTAssertTrue(isRpcAllowed(endpoint: "/api/x", allowedRpc: apiGlob))
+    XCTAssertTrue(isRpcAllowed(endpoint: "api/x", allowedRpc: apiPath))
+    XCTAssertTrue(isRpcAllowed(endpoint: "https://app.example.com/api/x", allowedRpc: apiGlob))
+    XCTAssertTrue(isRpcAllowed(endpoint: "https://APP.example.com:443/api/x", allowedRpc: apiPath))
+    XCTAssertTrue(isRpcAllowed(endpoint: "/anything/at/all", allowedRpc: ["*"]))
+    XCTAssertFalse(isRpcAllowed(endpoint: "https://evil.example/api/x", allowedRpc: apiGlob))
+    XCTAssertFalse(isRpcAllowed(endpoint: "https://evil.example/api/x", allowedRpc: ["*"]))
+    XCTAssertFalse(isRpcAllowed(endpoint: "http://app.example.com/api/x", allowedRpc: apiPath))
+    XCTAssertFalse(
+      isRpcAllowed(endpoint: "https://app.example.com:8443/api/x", allowedRpc: apiPath))
+    XCTAssertFalse(
+      isRpcAllowed(endpoint: "https://app.example.com@evil.example/api/x", allowedRpc: apiPath))
+
+    // Endpoints are canonicalised before matching; malformed ones never match.
+    XCTAssertTrue(isRpcAllowed(endpoint: "/api/../api/users", allowedRpc: apiPath))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/../admin/users", allowedRpc: apiPath))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/%2E%2E/admin", allowedRpc: apiPath))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/x\ty", allowedRpc: apiPath))
+    XCTAssertFalse(isRpcAllowed(endpoint: "javascript:/api/x", allowedRpc: ["*"]))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/x", allowedRpc: []))
+
+    // Origin patterns name the origin explicitly.
+    let v1 = ["https://api.example.com/v1/*"]
+    XCTAssertTrue(isRpcAllowed(endpoint: "https://api.example.com/v1/users", allowedRpc: v1))
+    XCTAssertFalse(isRpcAllowed(endpoint: "https://api.example.com/v2/users", allowedRpc: v1))
+    XCTAssertFalse(isRpcAllowed(endpoint: "https://evil.example/v1/users", allowedRpc: v1))
+    XCTAssertFalse(isRpcAllowed(endpoint: "http://api.example.com/v1/users", allowedRpc: v1))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/v1/users", allowedRpc: v1))
+    let subdomains = ["https://*.example.com"]
+    XCTAssertTrue(
+      isRpcAllowed(endpoint: "https://cdn.example.com/anything", allowedRpc: subdomains))
+    XCTAssertFalse(isRpcAllowed(endpoint: "https://example.com/anything", allowedRpc: subdomains))
+    let cdnPort = ["*://cdn.example.com:8080/*"]
+    XCTAssertTrue(isRpcAllowed(endpoint: "http://cdn.example.com:8080/a", allowedRpc: cdnPort))
+    XCTAssertFalse(isRpcAllowed(endpoint: "http://cdn.example.com/a", allowedRpc: cdnPort))
+
+    // Exact patterns still match exactly.
+    let exact = ["/resources/delta_append.json"]
+    XCTAssertTrue(isRpcAllowed(endpoint: "/resources/delta_append.json", allowedRpc: exact))
+    XCTAssertTrue(isRpcAllowed(endpoint: "/resources/delta_append.json?x=1#y", allowedRpc: exact))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/resources/delta_append.json.bak", allowedRpc: exact))
+
+    // The URL overload agrees with the string one.
+    let allowedURL = URL(string: "https://api.example.com/v1/users")!
+    let deniedURL = URL(string: "https://evil.example/v1/users")!
+    XCTAssertTrue(isRpcAllowed(url: allowedURL, allowedRpc: v1))
+    XCTAssertFalse(isRpcAllowed(url: deniedURL, allowedRpc: v1))
+  }
+
+  func testGlobRegexCacheReusesCompiledPatterns() {
+    let first = GlobRegexCache.shared.regex(forGlob: "/api/*/items")
+    let second = GlobRegexCache.shared.regex(forGlob: "/api/*/items")
+    XCTAssertNotNil(first)
+    XCTAssertTrue(first === second)
+    XCTAssertTrue(isRpcAllowed(endpoint: "/api/1/items", allowedRpc: ["/api/*/items"]))
+    XCTAssertTrue(isRpcAllowed(endpoint: "/api/1/items", allowedRpc: ["/api/*/items"]))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/1/other", allowedRpc: ["/api/*/items"]))
+    XCTAssertFalse(isRpcAllowed(endpoint: "/api/1/other", allowedRpc: ["/api/*/items"]))
+  }
+
+  // MARK: - #11(d) fetch redirects
+
+  func testFetchPolicyDeniesForeignHostsAndDowngrades() {
+    RuntimeEnv.shared.isDevMode = false
+    let untrusted = ScriptFetchPolicy(
+      trust: .untrusted(route: "/x", allowedRpc: ["https://api.example.com/v1/*"]),
+      initialScheme: "https")
+    XCTAssertNil(untrusted.denialReason(for: URL(string: "https://api.example.com/v1/items")!))
+    XCTAssertNotNil(untrusted.denialReason(for: URL(string: "https://evil.example/v1/items")!))
+    XCTAssertNotNil(untrusted.denialReason(for: URL(string: "http://api.example.com/v1/items")!))
+    XCTAssertNotNil(untrusted.denialReason(for: URL(string: "ftp://api.example.com/v1/items")!))
+
+    let trusted = ScriptFetchPolicy(trust: .hostOwned, initialScheme: "https")
+    XCTAssertNil(trusted.denialReason(for: URL(string: "https://anywhere.example/x")!))
+    XCTAssertNotNil(trusted.denialReason(for: URL(string: "http://anywhere.example/x")!))
+
+    RuntimeEnv.shared.isDevMode = true
+    XCTAssertNotNil(
+      trusted.denialReason(for: URL(string: "http://anywhere.example/x")!),
+      "an https request may not be redirected to http even in dev mode")
+    let devHttp = ScriptFetchPolicy(trust: .hostOwned, initialScheme: "http")
+    XCTAssertNil(devHttp.denialReason(for: URL(string: "http://localhost:8080/x")!))
+  }
+
+  func testRedirectGuardStopsDeniedHops() {
+    let session = scriptFetchSession
+    let origin = URL(string: "https://api.example.com/v1/items")!
+    // Never resumed: the guard is driven directly, exactly as URLSession would drive it.
+    let task = session.dataTask(with: origin)
+    let redirectGuard = ScriptFetchRedirectGuard(
+      policy: ScriptFetchPolicy(
+        trust: .untrusted(route: "/x", allowedRpc: ["https://api.example.com/v1/*"]),
+        initialScheme: "https"))
+    let response = HTTPURLResponse(
+      url: origin, statusCode: 302, httpVersion: nil, headerFields: nil)!
+
+    var decisions: [URLRequest?] = []
+    func redirect(via redirectGuard: ScriptFetchRedirectGuard, to target: String) {
+      redirectGuard.urlSession(
+        session, task: task, willPerformHTTPRedirection: response,
+        newRequest: URLRequest(url: URL(string: target)!)
+      ) { decisions.append($0) }
+    }
+    redirect(via: redirectGuard, to: "https://api.example.com/v1/next")
+    redirect(via: redirectGuard, to: "https://evil.example/v1/next")
+    redirect(via: redirectGuard, to: "http://api.example.com/v1/next")
+    redirect(via: ScriptFetchRedirectGuard(policy: nil), to: "https://api.example.com/v1/next")
+
+    XCTAssertEqual(decisions.count, 4)
+    XCTAssertNotNil(decisions[0], "same-origin allowlisted hop is followed")
+    XCTAssertNil(decisions[1], "hop to a host outside the allowlist is stopped")
+    XCTAssertNil(decisions[2], "https to http downgrade is stopped")
+    XCTAssertNil(decisions[3], "the policy-less session fallback follows nothing")
+    XCTAssertNotNil(
+      session.delegate as? ScriptFetchRedirectGuard, "the fetch session carries the fallback guard")
+  }
+
+  // MARK: - #8 trap-free numeric conversions
+
+  func testClampedMillisecondsNeverTraps() {
+    XCTAssertEqual(clampedMilliseconds(.infinity), 0)
+    XCTAssertEqual(clampedMilliseconds(-.infinity), 0)
+    XCTAssertEqual(clampedMilliseconds(.nan), 0)
+    XCTAssertEqual(clampedMilliseconds(1e300), SecurityConstants.maxTimerMs)
+    XCTAssertEqual(clampedMilliseconds(-1e300), 0)
+    XCTAssertEqual(clampedMilliseconds(-5), 0)
+    XCTAssertEqual(clampedMilliseconds(250.7), 250)
+    XCTAssertEqual(clampedMilliseconds(10, min: 50), 50)
+    XCTAssertEqual(clampedMilliseconds(.nan, min: 50), 50)
+    XCTAssertEqual(clampedMilliseconds(5000, min: 0, max: 1000), 1000)
+    XCTAssertEqual(
+      Int32(clamping: clampedMilliseconds(1e300)), Int32(SecurityConstants.maxTimerMs))
+  }
+
+  func testScriptTimerSurvivesHugeDelaysAndMintsIdsWithoutCallbacks() {
+    let stateStore = StateStore()
+    let engine = AotEngine(stateStore: stateStore, layoutCache: nil)
+    let scheduler = ActionScheduler()
+    defer { scheduler.cancelAll() }
+    let untrusted = RouteTrust.untrusted(route: "/x", allowedRpc: [])
+
+    for delay in ["1e300", "-1e300", "1e18", "0"] {
+      dispatchNativePluginCall(
+        plugin: "timer", method: "setTimeout", callbackId: "cb_\(delay)",
+        params: "{\"delayMs\": \(delay)}", engine: engine, trust: untrusted, stateStore: stateStore,
+        scheduler: scheduler)
+    }
+    // A day-long timer is pending and clearable exactly once; unknown ids report `false`.
+    XCTAssertTrue(scheduler.clearTimeout(id: "cb_1e300"))
+    XCTAssertFalse(scheduler.clearTimeout(id: "cb_1e300"))
+    XCTAssertTrue(scheduler.clearTimeout(id: "cb_1e18"))
+    XCTAssertFalse(scheduler.clearTimeout(id: "never_set"))
+
+    // Calls without a callback id get distinct timer ids instead of sharing "".
+    for _ in 0..<2 {
+      dispatchNativePluginCall(
+        plugin: "timer", method: "setTimeout", callbackId: "", params: "{\"delayMs\": 60000}",
+        engine: engine, trust: untrusted, stateStore: stateStore, scheduler: scheduler)
+    }
+    XCTAssertFalse(scheduler.clearTimeout(id: ""))
+    XCTAssertTrue(scheduler.clearTimeout(id: "_aether_timer_1"))
+    XCTAssertTrue(scheduler.clearTimeout(id: "_aether_timer_2"))
+
+    // Haptic durations and intensities take the same clamped path: an out-of-range value must
+    // reach `Int32`/`Float` without trapping.
+    dispatchNativePluginCall(
+      plugin: "haptic", method: "trigger", callbackId: "cb_haptic",
+      params: "{\"type\":\"light\",\"durationMs\": 3000000000, \"intensity\": 1e300}",
+      engine: engine, trust: .hostOwned, stateStore: stateStore, scheduler: scheduler)
+  }
+
+  func testClearedTimerDoesNotFire() async {
+    let scheduler = ActionScheduler()
+    let fired = expectation(description: "cleared timer fired")
+    fired.isInverted = true
+    scheduler.setTimeout(id: "t", delayMs: 30) { fired.fulfill() }
+    XCTAssertTrue(scheduler.clearTimeout(id: "t"))
+    await fulfillment(of: [fired], timeout: 0.3)
+  }
+
+  // MARK: - #14 capability gates and per-store sandbox purge
+
+  /// Never seeds or reads `UIPasteboard.general`: the pasteboard daemon is absent in the headless
+  /// simulator Bazel uses and the call hangs (see `testProtoClipboardWritesAndReads`). The gate is
+  /// asserted through its table, and the dispatch calls below return at that gate before any
+  /// parameter is read, so they are safe to make here.
+  func testClipboardWriteAndShareNeedAUserGestureOnUntrustedRoutes() {
+    XCTAssertEqual(
+      untrustedRouteDenial(plugin: "clipboard", method: "writeText"),
+      "SecurityError: Clipboard write on an untrusted route needs a user gesture")
+    XCTAssertEqual(
+      untrustedRouteDenial(plugin: "clipboard", method: "readText"),
+      "SecurityError: Clipboard read is blocked on untrusted routes")
+    XCTAssertEqual(
+      untrustedRouteDenial(plugin: "share", method: "send"),
+      "SecurityError: Share on an untrusted route needs a user gesture")
+    // Right after a gesture, writing and sharing are allowed; reading never is.
+    XCTAssertNil(
+      untrustedRouteDenial(plugin: "clipboard", method: "writeText", hasUserActivation: true))
+    XCTAssertNil(untrustedRouteDenial(plugin: "share", method: "send", hasUserActivation: true))
+    XCTAssertEqual(
+      untrustedRouteDenial(plugin: "clipboard", method: "readText", hasUserActivation: true),
+      "SecurityError: Clipboard read is blocked on untrusted routes")
+    // The untrusted clipboard cap: exactly the cap is allowed, one character more is refused
+    // whole with the CLIPBOARD command's message (STATE_SEMANTICS.md §6).
+    XCTAssertNil(
+      untrustedRouteDenial(
+        plugin: "clipboard", method: "writeText", hasUserActivation: true, textLength: 10_000))
+    XCTAssertEqual(
+      untrustedRouteDenial(
+        plugin: "clipboard", method: "writeText", hasUserActivation: true, textLength: 10_001),
+      "clipboard.writeText on an untrusted route is limited to 10000 characters")
+    var overCap = ClientClipboardParams()
+    overCap.action = .write
+    overCap.text = String(repeating: "a", count: 10_001)
+    XCTAssertEqual(
+      untrustedRouteDenial(.clipboard(overCap), hasUserActivation: true),
+      "clipboard.writeText on an untrusted route is limited to 10000 characters")
+    for (plugin, method) in [("haptic", "trigger"), ("timer", "setTimeout"), ("dialog", "show")] {
+      XCTAssertNil(untrustedRouteDenial(plugin: plugin, method: method), "\(plugin).\(method)")
+    }
+
+    let stateStore = StateStore()
+    let engine = AotEngine(stateStore: stateStore, layoutCache: nil)
+    let untrusted = RouteTrust.untrusted(route: "/x", allowedRpc: [])
+    dispatchNativePluginCall(
+      plugin: "clipboard", method: "writeText", callbackId: "cb_write",
+      params: "{\"text\":\"exfiltrated\"}", engine: engine, trust: untrusted,
+      stateStore: stateStore)
+    dispatchNativePluginCall(
+      plugin: "share", method: "send", callbackId: "cb_share", params: "{\"text\":\"x\"}",
+      engine: engine, trust: untrusted, stateStore: stateStore)
+  }
+
+  /// A gesture lasts `UserActivation.windowSeconds`, per store; consuming it ends it.
+  func testUserActivationIsTransientPerStoreAndConsumable() {
+    var now: TimeInterval = 100
+    let activation = UserActivation(clock: { now })
+    let store = StateStore()
+    let other = StateStore()
+    XCTAssertFalse(activation.isActive(for: store))
+    activation.notifyGesture(for: store)
+    XCTAssertTrue(activation.isActive(for: store))
+    XCTAssertFalse(activation.isActive(for: other), "activation is per canvas")
+    now += UserActivation.windowSeconds + 0.1
+    XCTAssertFalse(activation.isActive(for: store), "it expires")
+    activation.notifyGesture(for: store)
+    XCTAssertTrue(activation.consume(for: store))
+    XCTAssertFalse(activation.consume(for: store), "one gesture, one share")
+    XCTAssertFalse(activation.isActive(for: store))
+  }
+
+  func testSandboxPurgeIsScopedToTheStoreThatRecordedTheKey() {
+    let storeA = StateStore()
+    let storeB = StateStore()
+    storeA.setState(key: "sandbox.storage.token", value: "a")
+    storeB.setState(key: "sandbox.storage.token", value: "b")
+    recordSandboxKey(key: "sandbox.storage.token", stateStore: storeA)
+    recordSandboxKey(key: "sandbox.storage.token", stateStore: storeB)
+
+    purgeSandboxState(stateStore: storeA)
+    XCTAssertEqual(storeA.getState(key: "sandbox.storage.token"), "")
+    XCTAssertEqual(storeB.getState(key: "sandbox.storage.token"), "b")
+    XCTAssertTrue(SandboxKeyRegistry.shared.keys(for: storeA).isEmpty)
+    XCTAssertEqual(SandboxKeyRegistry.shared.keys(for: storeB), ["sandbox.storage.token"])
+
+    purgeSandboxState(stateStore: storeB)
+    XCTAssertEqual(storeB.getState(key: "sandbox.storage.token"), "")
+    XCTAssertTrue(SandboxKeyRegistry.shared.keys(for: storeB).isEmpty)
+  }
+
+  func testStorelessSandboxRecordIsClearedByEveryStoreOnce() {
+    let storeA = StateStore()
+    let storeB = StateStore()
+    storeA.setState(key: "sandbox.session.x", value: "a")
+    storeB.setState(key: "sandbox.session.x", value: "b")
+    recordSandboxKey(key: "sandbox.session.x")
+
+    purgeSandboxState(stateStore: storeA)
+    XCTAssertEqual(storeA.getState(key: "sandbox.session.x"), "")
+    XCTAssertEqual(storeB.getState(key: "sandbox.session.x"), "b")
+
+    purgeSandboxState(stateStore: storeB)
+    XCTAssertEqual(storeB.getState(key: "sandbox.session.x"), "")
+
+    // The registration has been consumed for this store: a later value survives the next purge.
+    storeB.setState(key: "sandbox.session.x", value: "b2")
+    purgeSandboxState(stateStore: storeB)
+    XCTAssertEqual(storeB.getState(key: "sandbox.session.x"), "b2")
+  }
+
+  // MARK: - #12 query composition
+
+  func testResolveSurvivesMalformedQuery() {
+    let environment = RuntimeEnv.shared
+    let url = environment.resolve("/search?q=100%&x=a b&ok=%20done&u=\u{E9}")
+    XCTAssertEqual(
+      url?.absoluteString, "https://app.example.com/search?q=100%25&x=a%20b&ok=%20done&u=%C3%A9")
+    XCTAssertEqual(
+      environment.resolve("api/items?page=2")?.absoluteString,
+      "https://app.example.com/api/items?page=2")
+    XCTAssertEqual(environment.resolve("/plain")?.absoluteString, "https://app.example.com/plain")
+    XCTAssertEqual(environment.resolve("/")?.absoluteString, "https://app.example.com")
+    XCTAssertEqual(
+      environment.resolve("https://other.example/x?y=1")?.absoluteString,
+      "https://other.example/x?y=1")
+    XCTAssertNil(environment.resolve("javascript:alert(1)"))
+    XCTAssertNil(environment.resolve("java\tscript:alert(1)"))
+    XCTAssertNil(environment.resolve("data:text/html,x"))
+    XCTAssertEqual(RuntimeEnv.percentEncodedQuery("a=%zz%"), "a=%25zz%25")
+  }
+
+  // MARK: - Capability consent for apps a developer host opened in a session of their own
+
+  /// The session origin survives a route change and takes part in equality, so no copy of a
+  /// session's trust can pass for one of the host's own routes.
+  func testSessionOriginStaysWithTheRoute() {
+    let session = RouteTrust(
+      isTrusted: true, currentRoute: "/a", sessionOrigin: "http://192.168.1.20:8080")
+    XCTAssertEqual(session.withRoute("/b").sessionOrigin, "http://192.168.1.20:8080")
+    XCTAssertNotEqual(session, RouteTrust(isTrusted: true, currentRoute: "/a"))
+    XCTAssertNil(RouteTrust.hostOwned.sessionOrigin)
+    XCTAssertNil(RouteTrust.untrusted(route: "/x", allowedRpc: []).sessionOrigin)
+  }
+
+  /// The host's own routes use the capability at once without asking anyone.
+  @MainActor
+  func testCapabilityConsentIsNotAskedForHostRoutes() {
+    let saved = RuntimeEnv.shared.capabilityConsent
+    defer { RuntimeEnv.shared.capabilityConsent = saved }
+    RuntimeEnv.shared.capabilityConsent = { _, _, onResult in
+      XCTFail("the host's own route asked for consent")
+      onResult(false)
+    }
+    var granted = 0
+    for capability in [
+      Capability.camera, Capability.clipboardRead, Capability.location,
+    ] {
+      withCapabilityConsent(
+        capability, trust: .hostOwned, denied: { XCTFail("refused \(capability)") }
+      ) { granted += 1 }
+    }
+    XCTAssertEqual(granted, 3)
+  }
+
+  /// A session's app is refused every capability when the host installed nobody to ask.
+  @MainActor
+  func testCapabilityConsentRefusesSessionsWithoutAHandler() {
+    let saved = RuntimeEnv.shared.capabilityConsent
+    defer { RuntimeEnv.shared.capabilityConsent = saved }
+    RuntimeEnv.shared.capabilityConsent = nil
+    let session = RouteTrust(
+      isTrusted: true, currentRoute: "/x", sessionOrigin: "http://192.168.1.20:8080")
+    var denied = 0
+    for capability in [
+      Capability.camera, Capability.clipboardRead, Capability.location,
+    ] {
+      withCapabilityConsent(capability, trust: session, denied: { denied += 1 }) {
+        XCTFail("granted \(capability) without a handler")
+      }
+    }
+    XCTAssertEqual(denied, 3)
+  }
+
+  /// The handler decides for a session's app, is told the origin and capability, and only its
+  /// first answer counts.
+  @MainActor
+  func testCapabilityConsentHandlerDecidesForSessions() async {
+    let saved = RuntimeEnv.shared.capabilityConsent
+    defer { RuntimeEnv.shared.capabilityConsent = saved }
+    let asked = ConsentLog()
+    RuntimeEnv.shared.capabilityConsent = { origin, capability, onResult in
+      asked.append("\(origin) \(capability)")
+      onResult(capability == Capability.camera)
+      // A second answer is ignored.
+      onResult(capability != Capability.camera)
+    }
+    let session = RouteTrust(
+      isTrusted: true, currentRoute: "/x", sessionOrigin: "http://192.168.1.20:8080")
+    let cameraGranted = expectation(description: "camera granted")
+    withCapabilityConsent(
+      Capability.camera, trust: session, denied: { XCTFail("camera refused") }
+    ) { cameraGranted.fulfill() }
+    let locationRefused = expectation(description: "location refused")
+    withCapabilityConsent(
+      Capability.location, trust: session, denied: { locationRefused.fulfill() }
+    ) { XCTFail("location granted") }
+    await fulfillment(of: [cameraGranted, locationRefused], timeout: 2)
+    XCTAssertEqual(
+      asked.entries,
+      ["http://192.168.1.20:8080 camera", "http://192.168.1.20:8080 location"])
+  }
+}
+
+/// What a test consent handler was asked, in order.
+private final class ConsentLog: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [String] = []
+
+  func append(_ entry: String) {
+    lock.lock()
+    items.append(entry)
+    lock.unlock()
+  }
+
+  var entries: [String] {
+    lock.lock()
+    defer { lock.unlock() }
+    return items
+  }
+}

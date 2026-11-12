@@ -1,0 +1,67 @@
+[
+  {
+    "id": "d2c_01",
+    "slug": "d2c_01_ev_charging",
+    "title": "EV Fast Charging Status Card",
+    "tier": 1,
+    "category": "Static Pixel-Accurate Mocks",
+    "viewport": "380x240",
+    "density": 1.5,
+    "visibleMocks": ["mocks/initial.png"],
+    "holdoutMock": null,
+    "stepsFile": "steps.txt",
+    "prompt": "Reproduce this EV Fast Charging Status Card (`380x240dp` at `1.5x` density) matching the visual layout, colors, typography, progress bar, and stat pills."
+  },
+  {
+    "id": "d2c_02",
+    "slug": "d2c_02_podcast_episode",
+    "title": "Podcast Episode Lockup Card",
+    "tier": 1,
+    "category": "Static Pixel-Accurate Mocks",
+    "viewport": "400x200",
+    "density": 1.5,
+    "visibleMocks": ["mocks/initial.png"],
+    "holdoutMock": null,
+    "stepsFile": "steps.txt",
+    "prompt": "Reproduce this Podcast Episode Lockup Card (`400x200dp` at `1.5x` density) with cover badge, episode metadata, waveform bars, and playback footer."
+  },
+  {
+    "id": "d2c_03",
+    "slug": "d2c_03_neobank_card",
+    "title": "Neobank Virtual Metal Card",
+    "tier": 1,
+    "category": "Static Pixel-Accurate Mocks",
+    "viewport": "380x230",
+    "density": 1.5,
+    "visibleMocks": ["mocks/initial.png"],
+    "holdoutMock": null,
+    "stepsFile": "steps.txt",
+    "prompt": "Reproduce this Neobank Virtual Card (`380x230dp` at `1.5x` density) with gradient surface, chip badge, masked card number, spend limit bar, and status pill."
+  },
+  {
+    "id": "d2c_06",
+    "slug": "d2c_06_espresso_customizer",
+    "title": "Espresso Shot & Milk Customizer",
+    "tier": 2,
+    "category": "Multi-State Interactive Mocks",
+    "viewport": "380x320",
+    "density": 1.5,
+    "visibleMocks": ["mocks/initial.png", "mocks/step_1.png"],
+    "holdoutMock": "mocks/holdout.png",
+    "stepsFile": "steps.txt",
+    "prompt": "Reproduce this interactive Espresso Shot Customizer (`380x320dp` at `1.5x` density). Tapping shot buttons ('Single', 'Double', 'Triple') and milk buttons ('Whole', 'Oat', 'Almond') updates the active pill styling, caffeine mg, and total price."
+  },
+  {
+    "id": "d2c_07",
+    "slug": "d2c_07_flight_seat_picker",
+    "title": "Cabin Seat Map Picker",
+    "tier": 2,
+    "category": "Multi-State Interactive Mocks",
+    "viewport": "380x340",
+    "density": 1.5,
+    "visibleMocks": ["mocks/initial.png", "mocks/step_1.png"],
+    "holdoutMock": "mocks/holdout.png",
+    "stepsFile": "steps.txt",
+    "prompt": "Reproduce this interactive Cabin Seat Picker (`380x340dp` at `1.5x` density). Tapping any seat button ('1A', '1B', '2A', '2B') selects that seat and updates the footer summary."
+  }
+]

@@ -1,0 +1,1202 @@
+import {AE} from '../constants';
+import type {
+  DateTimeFormatOptions,
+  I18nFormattedArg,
+  I18nMessage,
+  I18nPlural,
+  I18nToken,
+  NumberFormatOptions,
+} from '../i18n_format';
+export type {
+  DateTimeFormatOptions,
+  I18nFormattedArg,
+  I18nMessage,
+  I18nPlural,
+  I18nToken,
+  NumberFormatOptions,
+};
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// client/web/runtime/src/plugins/common.ts
+// Shared interfaces, DOM helpers, and clean state utilities for Aether plugins.
+
+export type FragmentTiming = 'immediate' | 'deferred';
+
+export interface SlotFragment {
+  slot_id: string;
+  html_content: string;
+  timing?: FragmentTiming;
+  expressions?: string;
+  repeater_key?: string;
+}
+
+export interface AetherLayoutPayload {
+  route?: string;
+  lfh?: string;
+  page_title?: string;
+  html_content?: string;
+  html_hash?: string;
+  style_content?: string;
+  style_hash?: string;
+  style_url?: string;
+  route_style_urls?: string[];
+  css_url?: string;
+  css_hash?: string;
+  js_content?: string;
+  js_hash?: string;
+  expressions?: string;
+  dynamic_state?: Record<string, any> | string;
+  fragments?: SlotFragment[];
+  telemetry?: any;
+  headers?: any;
+  script_urls?: string[];
+  transition?: string;
+  revalidate_seconds?: number;
+  /**
+   * The route's trust decision. Set by the runtime from the `HEADER_TRUST`
+   * response header of the fetch that produced the payload (or from the root
+   * element of the server-rendered document for the initial route); a value
+   * carried in the body or in cached markup is never read.
+   */
+  is_trusted?: boolean;
+  /** The `ETag` the server sent with the payload; replayed as `If-None-Match`. */
+  etag?: string;
+  /** "eager" | "lazy" when the route opts into offline caching; absent for "none". */
+  offline_mode?: string;
+  diagnostics?: any[];
+  /** The route's resource specs (`__AE_RESOURCES__`). */
+  resources?: any;
+  /** The route script to import (`routes/<route>.<hash>.js`). */
+  route_script_url?: string;
+  /** An untrusted route's sandbox script, loaded by the sandbox frame. */
+  sandbox_script?: string;
+  /** Lazy plugin chunks (`/_aether/scripts/plugins/...`) preloaded by the route. */
+  plugin_urls?: string[];
+  /** Raw UTF-8 byte length of the route payload (route HTML + route CSS + route JS). */
+  egressBytes?: number;
+  /** Raw UTF-8 byte length of the route HTML (excluding CSS, JS, and dev overhead). */
+  routeHtmlBytes?: number;
+  /** Raw UTF-8 byte length of route-specific `<style>` tags. */
+  routeCssBytes?: number;
+  /** Raw UTF-8 byte length of route-specific `<script ae-route-script>` tags. */
+  routeJsBytes?: number;
+  /** Raw UTF-8 byte length of inlined global `<style ae-styles>` tags. */
+  inlinedCssBytes?: number;
+  /** Raw UTF-8 byte length of inlined global runtime/bootstrap `<script>` tags. */
+  inlinedJsBytes?: number;
+  /** Raw UTF-8 byte length of the entire fetched route document. */
+  rawTotalBytes?: number;
+  /** Effective `<html lang>` attribute of the fetched route document. */
+  html_lang?: string;
+  /** Effective `<html dir>` attribute (`ltr` | `rtl`) of the fetched route document. */
+  html_dir?: string;
+  /** Negotiated app locale (`__AE_SYSTEM__.locale`) of the fetched route document. */
+  locale?: string;
+  /** Pre-parsed localized message ASTs (`__AE_SYSTEM__.messages`) for the route. */
+  messages?: Record<string, I18nMessage>;
+}
+
+export interface CacheEntry {
+  route: string;
+  payload: AetherLayoutPayload;
+  timestamp: number;
+  lfh: string;
+  styleHash: string;
+  isComplete?: boolean;
+  reader?: any;
+  offlineSynced?: boolean;
+}
+
+let isBatteryLow = false;
+let batteryInitialized = false;
+
+/**
+ * Consolidated gate for background radio & speculative network operations.
+ * Returns false if:
+ * 1. Device is offline (navigator.onLine === false)
+ * 2. Device is on Low Battery (< 20% unplugged)
+ * 3. User enabled Data Saver (Save-Data header or prefers-reduced-data)
+ * 4. Cellular connection is 2G or slow-2G
+ */
+export function isBackgroundActivityPermitted(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  if (!navigator.onLine) return false;
+
+  if (!batteryInitialized) {
+    batteryInitialized = true;
+    if (typeof (navigator as any).getBattery === 'function') {
+      (navigator as any)
+        .getBattery()
+        .then((battery: any) => {
+          const update = () => {
+            isBatteryLow = !battery.charging && battery.level <= 0.2;
+          };
+          update();
+          battery.addEventListener('levelchange', update);
+          battery.addEventListener('chargingchange', update);
+        })
+        .catch(() => {});
+    }
+  }
+
+  // 1. Battery Saver check
+  if (isBatteryLow) return false;
+
+  // 2. Data Saver & Cellular 2G check
+  const conn =
+    (navigator as any).connection ||
+    (navigator as any).mozConnection ||
+    (navigator as any).webkitConnection;
+
+  if (conn) {
+    if (conn.saveData === true) return false;
+    if (conn.effectiveType === '2g' || conn.effectiveType === 'slow-2g')
+      return false;
+  }
+
+  // 3. CSS Reduced Data check
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-data: reduce)').matches
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+export interface AetherResourceSpec {
+  id: string;
+  fetchUrl: string;
+  fetchUrlExpr?: string;
+  enabledExpr?: string;
+  staleTimeMs?: number;
+  revalidateOnFocus?: boolean;
+  loadingKey?: string;
+  errorKey?: string;
+  tags?: string[];
+  enabled?: boolean;
+  appendKey?: string;
+  cursorKey?: string;
+  pageSize?: number;
+  maxRetries?: number;
+  retryBackoffMs?: number;
+  persistMode?: string | number;
+}
+
+export function registerPlugin(name: string, instance: any): void {
+  if (typeof window === 'undefined') return;
+  const win = window as any;
+  win.AetherPlugins = win.AetherPlugins ?? {};
+  win.AetherPlugins[name] = instance;
+}
+
+export interface PluginContext {
+  root: Node;
+  evalExpr: (expr: string, ctx?: Record<string, any>) => any;
+  updateTextNode: (node: Node, val: any) => void;
+  executeAction: (
+    actionInput: string | Record<string, any> | Array<Record<string, any>>,
+    element?: HTMLElement,
+  ) => boolean;
+  applyStateUpdate: (stateDelta: Record<string, unknown>) => void;
+}
+
+/**
+ * Traverses upwards from an element looking for the specified attribute name,
+ * stopping at document.body or document.documentElement.
+ */
+export function findClosestAttr(
+  el: HTMLElement | null,
+  attrName: string,
+): string | null {
+  let curr = el;
+  while (curr && curr !== document.body && curr !== document.documentElement) {
+    const val = curr.getAttribute(attrName);
+    if (val !== null) return val;
+    curr = curr.parentElement;
+  }
+  return null;
+}
+
+/** An absolute URL scheme (`https:`, `javascript:`, ...) at the start of a string. */
+const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+/** ASCII whitespace on both ends: the set `trim_route_whitespace` uses in the SSR. */
+const ROUTE_TRIM_RE = /^[ \t\n\r\x0b\x0c]+|[ \t\n\r\x0b\x0c]+$/g;
+/** A control byte or a backslash never names a route. */
+const ROUTE_CONTROL_RE = /[\x00-\x1f\x7f\\]/;
+/** `ROUTE_EXTENSIONS` in the SSR (client/web/ssr/src/route.rs), same order. */
+const ROUTE_EXTENSIONS = [
+  '.tsx',
+  '.jsx',
+  '.kt',
+  '.kts',
+  '.html',
+  '.htm',
+  '.md',
+  '.json',
+  '.pb',
+];
+
+/**
+ * Normalizes route path strings by resolving dot segments (., ..), stripping extensions, hashes, and query params.
+ *
+ * Returns '' -- a key nothing is stored under -- for input that does not name
+ * a route on this origin: a protocol-relative URL (`//host/x`), an absolute
+ * URL of another origin (or of any origin when there is no window), a
+ * backslash or a control byte. A same-origin absolute URL is reduced to its
+ * path. Callers that navigate or fetch treat '' as "do nothing".
+ */
+export function normalizeRouteKey(route: string): string {
+  if (!route) return '/index';
+  let key = String(route).replace(ROUTE_TRIM_RE, '');
+  if (!key) return '/index';
+  if (ROUTE_CONTROL_RE.test(key)) return '';
+  if (SCHEME_PREFIX_RE.test(key)) {
+    const origin =
+      typeof window !== 'undefined' && window.location
+        ? window.location.origin
+        : '';
+    if (!origin) return '';
+    try {
+      const url = new URL(key);
+      if (url.origin !== origin) return '';
+      key = url.pathname;
+    } catch (_) {
+      return '';
+    }
+  }
+  if (key.startsWith('//')) return '';
+  if (key.includes('?')) key = key.split('?')[0];
+  if (key.includes('#')) key = key.split('#')[0];
+  for (const ext of ROUTE_EXTENSIONS) {
+    if (key.endsWith(ext)) {
+      key = key.slice(0, -ext.length);
+    }
+  }
+
+  // POSIX relative dot-segment collapsing
+  const isAbsolute = key.startsWith('/');
+  const segments = key.split('/').filter(Boolean);
+  const resolved: string[] = [];
+  for (const seg of segments) {
+    if (seg === '.') continue;
+    if (seg === '..') {
+      resolved.pop();
+    } else {
+      resolved.push(seg);
+    }
+  }
+  let normalized = resolved.join('/');
+  if (isAbsolute || normalized.length > 0) {
+    normalized = '/' + normalized;
+  }
+  if (normalized === '/' || normalized === '') return '/index';
+  return normalized;
+}
+
+/**
+ * Resolves a canonical route target against the active host base_path
+ * (`/_aether`) when the current browser location is mounted under `/_aether`.
+ */
+/** Locale URL prefix config (`i18n.url_strategy: "prefix"`) from `__AE_SYSTEM__`. */
+export interface LocalePrefixConfig {
+  locales: string[];
+  default: string;
+  prefix_default: boolean;
+}
+
+export function localePrefixConfig(): LocalePrefixConfig | null {
+  if (typeof window === 'undefined') return null;
+  const cfg = (window as any).Aether?.sys?.localePrefix;
+  return cfg && Array.isArray(cfg.locales) && cfg.locales.length > 1
+    ? (cfg as LocalePrefixConfig)
+    : null;
+}
+
+const INTERNAL_AETHER_PATH_RE =
+  /^\/_aether(?:\/(?:layout|api|dev|scripts|styles|bundles|dict|native_views|studio|healthz|readyz)(?:\/|$)|$)/;
+
+/**
+ * Splits a leading supported-locale segment off `path`
+ * (`/es/docs` -> `['es', '/docs']`, `/_aether/es/docs` -> `['es', '/_aether/docs']`);
+ * `[null, path]` when there is none.
+ */
+export function splitLocalePrefix(path: string): [string | null, string] {
+  const cfg = localePrefixConfig();
+  if (!cfg) return [null, path];
+  const hasBasePrefix = path.startsWith('/_aether/');
+  const inner = hasBasePrefix ? path.slice('/_aether'.length) : path;
+  const m = /^\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(inner);
+  if (!m) return [null, path];
+  const seg = m[1].replace(/_/g, '-').toLowerCase();
+  const loc = cfg.locales.find((l) => l.toLowerCase() === seg);
+  if (!loc) return [null, path];
+  if (hasBasePrefix) {
+    return [loc, m[2] ? `/_aether${m[2]}` : '/_aether'];
+  }
+  return [loc, m[2] || '/'];
+}
+
+/** The public path of `route` in `locale` under the prefix strategy. */
+export function localizedPath(route: string, locale: string): string {
+  const cfg = localePrefixConfig();
+  if (!cfg || !locale || (locale === cfg.default && !cfg.prefix_default)) {
+    return route;
+  }
+  if (route === '/_aether' || route === '/_aether/') {
+    return `/_aether/${locale}`;
+  }
+  if (route.startsWith('/_aether/')) {
+    return `/_aether/${locale}${route.slice('/_aether'.length)}`;
+  }
+  return route === '/' ? `/${locale}` : `/${locale}${route}`;
+}
+
+/**
+ * Routes in the AetherUX showcase that are permanently English/LTR (Studio,
+ * Home, and Tutorial lessons 00–16). Navigating or prefetching to these routes
+ * from Lesson 17 must not carry Lesson 17's locale prefix or `?lang=` override.
+ */
+const UNLOCALIZED_TUTORIAL_ROUTE_RE =
+  /^(?:\/_aether)?\/(?:index|studio|debug|dev_menu|error|(?:jsx|compose|swiftui|flutter)\/(?:0\d_|1[0-6]_)[^/?#]+)(?:\/|$|[?#])/;
+
+/**
+ * Keeps the current page's locale prefix on an internal navigation target:
+ * on `/es/docs`, `navigate('/pricing')` goes to `/es/pricing`. Targets that
+ * already carry a locale prefix, external URLs, hashes and internal `/_aether/`
+ * framework endpoints are unchanged.
+ */
+export function localizeHref(target: string): string {
+  if (typeof window === 'undefined' || !localePrefixConfig()) return target;
+  const trimmed = String(target ?? '').trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    INTERNAL_AETHER_PATH_RE.test(trimmed)
+  ) {
+    return target;
+  }
+  const [current] = splitLocalePrefix(window.location?.pathname || '/');
+  if (!current) return target;
+  const cut = trimmed.search(/[?#]/);
+  const path = cut === -1 ? trimmed : trimmed.slice(0, cut);
+  const tail = cut === -1 ? '' : trimmed.slice(cut);
+  if (splitLocalePrefix(path)[0] || UNLOCALIZED_TUTORIAL_ROUTE_RE.test(path)) {
+    return target;
+  }
+  return localizedPath(path, current) + tail;
+}
+
+/**
+ * A bare relative route (`01_lesson`, `./a`, `../b`) as an `<a href>` would
+ * resolve it: against the current page's folder (`/_aether/swiftui/00_hub` +
+ * `01_lesson` -> `/_aether/swiftui/01_lesson`). Compile-time literals are
+ * already absolute; this covers targets computed at runtime
+ * (`router.push(lesson.route)`). Anything that is not a plain path (absolute,
+ * scheme, `#`/`?`, expression payloads) is returned unchanged.
+ */
+export function resolveRelativeRoute(target: string, pathname: string): string {
+  if (!/^(?:\.{1,2}\/)*[\w~%-][\w.~%/-]*(?:[?#].*)?$/.test(target)) {
+    return target;
+  }
+  const cut = target.search(/[?#]/);
+  const path = cut === -1 ? target : target.slice(0, cut);
+  const tail = cut === -1 ? '' : target.slice(cut);
+  const segments = pathname.split('/').slice(0, -1);
+  for (const seg of path.split('/')) {
+    if (seg === '..') {
+      if (segments.length > 1) segments.pop();
+    } else if (seg !== '.' && seg !== '') {
+      segments.push(seg);
+    }
+  }
+  const joined = segments.join('/');
+  return `${joined.startsWith('/') ? joined : `/${joined}`}${tail}`;
+}
+
+export function resolveBasePathTarget(rawTarget: string): string {
+  if (!rawTarget || typeof window === 'undefined') return rawTarget;
+  const pathname = window.location?.pathname || '';
+  const trimmed = rawTarget.trim();
+  // An in-page `<Router>` route (`router.push('details')`) stays as written.
+  if (trimmed && !trimmed.startsWith('/') && typeof document !== 'undefined') {
+    const cleanRouteAttr = trimmed.split(/[?#]/)[0];
+    const escapedAttr =
+      typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+        ? CSS.escape(cleanRouteAttr)
+        : cleanRouteAttr.replace(/["\\]/g, '\\$&');
+    if (
+      document.querySelector(
+        `[${AE.ATTR_ROUTER}] [${AE.ATTR_ROUTE}="${escapedAttr}"]`,
+      )
+    ) {
+      return rawTarget;
+    }
+  }
+  const resolved = pathname ? resolveRelativeRoute(trimmed, pathname) : trimmed;
+  if (pathname !== '/_aether' && !pathname.startsWith('/_aether/')) {
+    return resolved === trimmed ? rawTarget : resolved;
+  }
+  if (
+    !resolved ||
+    resolved.startsWith('#') ||
+    resolved === '/_aether' ||
+    resolved.startsWith('/_aether/') ||
+    /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/.test(resolved)
+  ) {
+    return resolved === trimmed ? rawTarget : resolved;
+  }
+  if (resolved === '/') {
+    return '/_aether/index';
+  }
+  if (resolved.startsWith('/')) {
+    return `/_aether${resolved}`;
+  }
+  return rawTarget;
+}
+
+let pendingLocaleOverride: string | null = null;
+
+/**
+ * Temporarily overrides the negotiated locale read by `activeAppLocale` while a
+ * `SET_LOCALE` revalidation request is in flight.
+ */
+export function setPendingLocaleOverride(locale: string | null): void {
+  pendingLocaleOverride = locale;
+}
+
+/**
+ * Whether a `SET_LOCALE` switch is in flight. Caches that do not record the
+ * locale they were rendered in (the offline manifest) must not answer then.
+ */
+export function isLocaleSwitchPending(): boolean {
+  return pendingLocaleOverride !== null;
+}
+
+/**
+ * Returns the active negotiated app locale (`sys.locale`) or an explicit
+ * `?lang=` query parameter from `explicitTargetUrl`.
+ */
+export function activeAppLocale(explicitTargetUrl?: string): string {
+  if (pendingLocaleOverride !== null) {
+    return pendingLocaleOverride;
+  }
+  if (explicitTargetUrl) {
+    if (explicitTargetUrl.includes('?')) {
+      const queryPart = explicitTargetUrl
+        .slice(explicitTargetUrl.indexOf('?') + 1)
+        .split('#')[0];
+      try {
+        const explicitLang = new URLSearchParams(queryPart).get('lang');
+        if (explicitLang && explicitLang.trim()) {
+          return explicitLang.trim();
+        }
+      } catch (_) {}
+    }
+    const pathPart = explicitTargetUrl.split(/[?#]/)[0];
+    if (UNLOCALIZED_TUTORIAL_ROUTE_RE.test(pathPart)) {
+      return '';
+    }
+    const [prefixLocale, strippedPath] = splitLocalePrefix(pathPart);
+    if (UNLOCALIZED_TUTORIAL_ROUTE_RE.test(strippedPath)) {
+      return '';
+    }
+    if (prefixLocale) {
+      return prefixLocale;
+    }
+  }
+  const win =
+    typeof window !== 'undefined'
+      ? (window as unknown as {
+          Aether?: {
+            sys?: Record<string, unknown>;
+            _liveState?: Record<string, unknown> & {
+              sys?: Record<string, unknown>;
+            };
+          };
+        })
+      : null;
+  const fromSys =
+    win?.Aether?.sys?.['locale'] ||
+    win?.Aether?._liveState?.[AE.KEY_SYS_LOCALE] ||
+    win?.Aether?._liveState?.sys?.['locale'];
+  if (typeof fromSys === 'string' && fromSys.trim()) {
+    return fromSys.trim();
+  }
+  return '';
+}
+
+/** `name` with every trailing route extension removed (`page.tsx.html` -> `page`). */
+function stripRouteExtensions(name: string): string {
+  let stem = name;
+  for (;;) {
+    const ext = ROUTE_EXTENSIONS.find((e) => stem.endsWith(e));
+    if (ext === undefined) return stem;
+    stem = stem.slice(0, -ext.length);
+  }
+}
+
+/**
+ * The canonical key a route is trusted under, or null when the input cannot
+ * name a route: an empty segment (`//host/x`, `/a//b`), a `..` above the
+ * root, a bad percent-escape, a second layer of encoding (`%252e`), a decoded
+ * `/` `?` `#` `%`, a backslash or a control byte. The key has no leading
+ * slash; the root is 'index'.
+ *
+ * This is the runtime mirror of `route_trust_key` in the SSR
+ * (client/web/ssr/src/route.rs) and must stay identical to it: both sides
+ * walk tools/testing/testdata/route_trust_vectors.json in their tests. The
+ * server decides trust; the runtime uses the same key for the blocked-route
+ * policy so the two never disagree about which route a path names.
+ */
+export function routeTrustKey(route: string): string | null {
+  const trimmed = String(route ?? '').replace(ROUTE_TRIM_RE, '');
+  if (ROUTE_CONTROL_RE.test(trimmed)) return null;
+  const cut = trimmed.search(/[?#]/);
+  let body = cut === -1 ? trimmed : trimmed.slice(0, cut);
+  if (body.startsWith('/')) body = body.slice(1);
+  if (body.endsWith('/')) body = body.slice(0, -1);
+
+  const segments: string[] = [];
+  if (body !== '') {
+    for (const raw of body.split('/')) {
+      if (raw === '') return null;
+      let seg: string;
+      try {
+        seg = raw.includes('%') ? decodeURIComponent(raw) : raw;
+      } catch (_) {
+        return null;
+      }
+      if (ROUTE_CONTROL_RE.test(seg) || /[/%?#]/.test(seg)) return null;
+      if (seg === '.') continue;
+      if (seg === '..') {
+        if (segments.length === 0) return null;
+        segments.pop();
+        continue;
+      }
+      segments.push(seg);
+    }
+  }
+  if (segments.length > 0) {
+    const last = segments.length - 1;
+    const stem = stripRouteExtensions(segments[last]);
+    if (stem === '') return null;
+    segments[last] = stem;
+  }
+  return segments.length === 0 ? 'index' : segments.join('/');
+}
+
+/**
+ * Whether trust key `key` (from `routeTrustKey`) is covered by one configured
+ * `pattern`. `*` and `/*` cover every route; `stem/*` and `stem*` cover `stem`
+ * and everything below it, never `stemx`; any other pattern names exactly one
+ * route; an empty pattern matches nothing. Case-sensitive. Mirrors
+ * `route_pattern_matches` in the SSR.
+ */
+export function routePatternMatches(key: string, pattern: string): boolean {
+  const p = String(pattern ?? '').replace(ROUTE_TRIM_RE, '');
+  if (p === '') return false;
+  if (p === '*' || p === '/*') return true;
+  const wildcard = p.endsWith('*');
+  const patternKey = routeTrustKey(wildcard ? p.slice(0, -1) : p);
+  if (patternKey === null) return false;
+  return key === patternKey || (wildcard && key.startsWith(patternKey + '/'));
+}
+
+/** `route` against a `sandbox.trusted_routes`-style pattern list; mirrors `is_route_trusted` in the SSR. */
+export function isRouteTrustedByPatterns(
+  route: string,
+  patterns: ReadonlyArray<string>,
+): boolean {
+  if (!Array.isArray(patterns) || patterns.length === 0) return false;
+  const key = routeTrustKey(route);
+  if (key === null) return false;
+  return patterns.some(
+    (p) => typeof p === 'string' && routePatternMatches(key, p),
+  );
+}
+
+export type ViewportCallback = (
+  entry: IntersectionObserverEntry,
+  unobserve: () => void,
+) => void;
+
+const elementCallbackMap = new WeakMap<Element, ViewportCallback>();
+/** One shared IntersectionObserver per root margin. */
+const viewportObservers = new Map<string, IntersectionObserver>();
+/** The observer each observed element is registered with. */
+const elementObserverMap = new WeakMap<Element, IntersectionObserver>();
+/** The IntersectionObserver class [viewportObservers] were made with. */
+let viewportObserverClass: unknown = null;
+
+/** The default margin: 100px above and below the viewport. */
+export const DEFAULT_VIEWPORT_MARGIN = '100px 0px';
+
+/**
+ * The lazy-view load margin (STATE_SEMANTICS.md "Lazy view loading"): one
+ * viewport on every side, so a view starts loading a screen before it shows.
+ */
+export const LAZY_LOAD_VIEWPORT_MARGIN = '100% 100% 100% 100%';
+
+/**
+ * Observes an element with the IntersectionObserver shared by every element
+ * watched with the same `rootMargin`, and calls back once it intersects.
+ * Automatically handles callback dispatch and clean unobservation.
+ */
+export function observeViewport(
+  el: Element,
+  callback: ViewportCallback,
+  rootMargin: string = DEFAULT_VIEWPORT_MARGIN,
+): void {
+  if (typeof IntersectionObserver === 'undefined') {
+    // Immediate fallback if IntersectionObserver is unsupported
+    callback({target: el, isIntersecting: true} as any, () => {});
+    return;
+  }
+
+  if (viewportObserverClass !== IntersectionObserver) {
+    // A replaced global (a test's fake) starts a fresh set of observers.
+    viewportObservers.clear();
+    viewportObserverClass = IntersectionObserver;
+  }
+  let observer = viewportObservers.get(rootMargin);
+  if (!observer) {
+    const created: IntersectionObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            const cb = elementCallbackMap.get(entry.target);
+            if (cb) {
+              const unobserve = () => {
+                created.unobserve(entry.target);
+                elementCallbackMap.delete(entry.target);
+                elementObserverMap.delete(entry.target);
+              };
+              cb(entry, unobserve);
+            }
+          }
+        }
+      },
+      // The lazy-view margin also extends each scroll container the element
+      // sits in (`scrollMargin`; ignored where unsupported), so a view a
+      // carousel page away loads as one a screen away does on native clients.
+      (rootMargin === LAZY_LOAD_VIEWPORT_MARGIN
+        ? {rootMargin, scrollMargin: rootMargin}
+        : {rootMargin}) as IntersectionObserverInit,
+    );
+    observer = created;
+    viewportObservers.set(rootMargin, observer);
+  }
+
+  elementCallbackMap.set(el, callback);
+  elementObserverMap.set(el, observer);
+  observer.observe(el);
+}
+
+export function unobserveViewport(el: Element): void {
+  const observer = elementObserverMap.get(el);
+  if (observer) {
+    observer.unobserve(el);
+    elementObserverMap.delete(el);
+  }
+  elementCallbackMap.delete(el);
+}
+
+/**
+ * Matches a route path against a route pattern (blocked-route policy):
+ * - Exact matches: '/profile' === '/profile'
+ * - Extension-less normalization: '/profile.html' matches '/profile'
+ * - Prefix/wildcard matches: '/docs/*' (or '/docs*') matches '/docs/intro' or '/docs', never '/docsx'
+ * Both sides go through `routeTrustKey`, so a path that cannot name a route
+ * matches nothing.
+ */
+export function matchesRoutePattern(route: string, pattern: string): boolean {
+  if (!route || !pattern) return false;
+  const key = routeTrustKey(route);
+  return key !== null && routePatternMatches(key, pattern);
+}
+
+/**
+ * The current document's trust decision, as the server rendered it: the root
+ * element's `ae-trusted` attribute, then the `__AE_SYSTEM__` tag. Nothing in
+ * the runtime computes trust from a pattern list; the server decides.
+ */
+export function isRouteTrusted(): boolean {
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const rootEl =
+    typeof document !== 'undefined'
+      ? document.getElementById(AE.ID_ROOT)
+      : null;
+  if (rootEl) {
+    const aeTrusted =
+      rootEl.getAttribute(AE.ATTR_TRUSTED) ??
+      rootEl.getAttribute(`data-${AE.ATTR_TRUSTED}`);
+    if (aeTrusted === 'true') return true;
+    if (
+      aeTrusted === 'false' ||
+      rootEl.getAttribute(AE.ATTR_DATA_SANDBOXED) === 'true'
+    )
+      return false;
+  }
+  const winSys = win?.[AE.ID_SYSTEM];
+  if (typeof winSys?.is_trusted === 'boolean') return winSys.is_trusted;
+  if (winSys?.sandboxed === true) return false;
+
+  const sysEl =
+    typeof document !== 'undefined'
+      ? document.getElementById(AE.ID_SYSTEM)
+      : null;
+  if (sysEl?.textContent) {
+    try {
+      const parsed = JSON.parse(sysEl.textContent);
+      if (parsed?.is_trusted === true) return true;
+      if (parsed?.sandboxed === true) return false;
+    } catch (_) {}
+  }
+  return false;
+}
+
+/**
+ * Whether a layout/fragment response may be consumed: it must be this
+ * origin's own answer (a `basic` fetch response, or a `default` one built by
+ * the runtime's offline replay; never `cors`, `opaque` or `opaqueredirect`),
+ * its final URL -- when it has one -- must be same-origin, and unless it is a
+ * 304 its media type must be one of `allowedTypes`. Anything else is dropped
+ * before a byte of it is parsed.
+ */
+export function verifyRouteResponse(
+  res: Response,
+  allowedTypes: ReadonlyArray<string>,
+): boolean {
+  if (!res || typeof res !== 'object') return false;
+  const kind = (res as any).type;
+  if (kind !== undefined && kind !== 'basic' && kind !== 'default')
+    return false;
+  const url = typeof res.url === 'string' ? res.url : '';
+  if (url) {
+    const origin =
+      typeof window !== 'undefined' && window.location
+        ? window.location.origin
+        : '';
+    if (!origin) return false;
+    try {
+      if (new URL(url).origin !== origin) return false;
+    } catch (_) {
+      return false;
+    }
+  }
+  if (res.status === 304) return true;
+  const mediaType = (res.headers?.get('content-type') || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  return allowedTypes.some((t) => t.toLowerCase() === mediaType);
+}
+
+/**
+ * The route's trust decision: `HEADER_TRUST: 1` when the response carries the
+ * header (an explicit `'0'` or any other header value is untrusted); when the
+ * header is absent (a verified same-origin static/CDN response), falls back to
+ * `fallbackTrusted`.
+ */
+export function trustFromResponse(
+  res: Response,
+  fallbackTrusted = false,
+): boolean {
+  const header = res?.headers?.get(AE.HEADER_TRUST);
+  if (header !== null && header !== undefined) {
+    return header === '1';
+  }
+  return fallbackTrusted;
+}
+
+/**
+ * Verifies if an internal route is blocked under sandbox.blocked_host_routes.
+ * Defaults to ['/settings*', '/admin*', '/account*', '/debug*'] to protect sensitive host routes.
+ */
+export function isRouteBlocked(
+  target: string,
+  blockedPatterns?: string[],
+): boolean {
+  if (!target) return false;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const list = blockedPatterns ||
+    win?.Aether?.config?.sandbox?.blocked_host_routes ||
+    win?.Aether?.config?.sandbox?.blocked_routes ||
+    win?.[AE.ID_SYSTEM]?.blocked_host_routes || [
+      '/settings*',
+      '/admin*',
+      '/account*',
+      '/debug*',
+    ];
+
+  const clean = target.trim();
+  if (routeTrustKey(clean) === null) return true;
+  for (const pattern of list) {
+    if (typeof pattern !== 'string') continue;
+    if (matchesRoutePattern(clean, pattern)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Hands `delta` to the state plugin's `applyStateDelta` (plugins/state.ts),
+ * or to the kernel's when the state plugin is not loaded.
+ *
+ * Plugins call this rather than `Aether.applyStateDelta`: that public entry
+ * point is reassigned during boot, and a plugin forwarding to it while also
+ * owning it (rpc used to) calls itself forever.
+ */
+export function applyStateDeltaViaStatePlugin(delta: unknown): void {
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  if (!win || !delta || typeof delta !== 'object') return;
+  const statePlugin = win.AetherPlugins?.state;
+  if (typeof statePlugin?.applyStateDelta === 'function') {
+    statePlugin.applyStateDelta(delta);
+  } else if (typeof win.Aether?.applyStateDelta === 'function') {
+    win.Aether.applyStateDelta(delta);
+  }
+}
+
+/**
+ * Whether the page holds transient user activation (a click, key press or tap
+ * within the last few seconds). An untrusted route needs it to write the
+ * clipboard or open the share sheet, the rule Android and iOS apply with their
+ * own `UserActivation`; reading the clipboard is never allowed there. Where
+ * `navigator.userActivation` is missing, the browser's own gate still applies:
+ * `navigator.share` always requires activation, and Safari and Firefox require
+ * it for `clipboard.writeText`.
+ */
+export function hasTransientUserActivation(): boolean {
+  const nav =
+    typeof navigator !== 'undefined'
+      ? (navigator as {userActivation?: {isActive?: boolean}})
+      : undefined;
+  return nav?.userActivation ? Boolean(nav.userActivation.isActive) : true;
+}
+
+/**
+ * Single authoritative navigation and security dispatcher for Aether.
+ * - Relative routes ('/...') are passed to the internal SPA router.
+ *   On untrusted routes, internal navigation to privileged routes is gated by isRouteBlocked.
+ * - Safe HTTP/HTTPS URLs ('https://...') are opened in a new tab with 'noopener,noreferrer'.
+ *   On untrusted routes, window.location redirection is prohibited; external URLs always open in a new tab.
+ * - Safe contact schemes ('mailto:', 'tel:') are handed to window.location.href.
+ * - Unsafe schemes ('javascript:', 'data:', 'vbscript:', 'blob:', 'file:', 'content:') are strictly rejected.
+ */
+export function navigateSafe(
+  targetUrl: string | number,
+  options?: {
+    replace?: boolean;
+    transition?: string;
+    openExternalInTab?: boolean;
+  },
+  onInternalNavigate?: (route: string | number, opts?: any) => void,
+  isTrusted?: boolean,
+): boolean {
+  if (typeof targetUrl === 'number') {
+    onInternalNavigate?.(targetUrl, options);
+    return true;
+  }
+
+  const clean = String(targetUrl || '').trim();
+  if (!clean) return false;
+
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const routeTrusted =
+    isTrusted !== undefined
+      ? isTrusted
+      : typeof win?.Aether?.isCurrentRouteTrusted === 'function'
+        ? win.Aether.isCurrentRouteTrusted()
+        : (win?.[AE.ID_SYSTEM]?.is_trusted ?? false);
+
+  // 1. Internal relative path (SPA router transition) or hash navigation.
+  // Per RFC 3986, a ':' only delimits a URL scheme if it appears before the
+  // first '/', '?' or '#', so '/items/id:123' and '/search?q=a:b' are valid
+  // relative routes while 'javascript:...' and '//evil.example' are not.
+  const firstDelim = clean.search(/[:/?#]/);
+  const hasSchemeColon = firstDelim >= 0 && clean[firstDelim] === ':';
+  if (clean.startsWith('#') || (!hasSchemeColon && !clean.startsWith('//'))) {
+    if (!clean.startsWith('#')) {
+      if (routeTrustKey(clean) === null) {
+        return false;
+      }
+      if (!routeTrusted && isRouteBlocked(clean)) {
+        console.debug(
+          `🛡️ [Aether Security] Blocked untrusted navigation to privileged route: ${clean}`,
+        );
+        return false;
+      }
+    }
+    onInternalNavigate?.(clean, options);
+    return true;
+  }
+
+  // 2. Safe external HTTP/HTTPS URL
+  if (/^https?:\/\//i.test(clean)) {
+    if (typeof window !== 'undefined') {
+      // Untrusted routes are never permitted to hijack the host window location
+      if (!routeTrusted || options?.openExternalInTab !== false) {
+        window.open(clean, '_blank', 'noopener,noreferrer');
+      } else {
+        window.location.href = clean;
+      }
+    }
+    return true;
+  }
+
+  // 3. Safe contact protocols (mailto:, tel:)
+  if (/^(mailto:|tel:)/i.test(clean)) {
+    if (typeof window !== 'undefined') {
+      window.location.href = clean;
+    }
+    return true;
+  }
+
+  // 4. Strict security rejection for dangerous schemes
+  console.debug(
+    '❌ [Aether Security] Blocked unsafe navigation scheme:',
+    clean,
+  );
+  return false;
+}
+
+/**
+ * Request headers a typed server action never sends (STATE_SEMANTICS.md §6):
+ * they carry ambient credentials or are owned by the transport. The same list
+ * as Android and iOS; compared case-insensitively, `Sec-*` and `Proxy-*` as
+ * prefixes.
+ */
+const FORBIDDEN_ACTION_REQUEST_HEADERS = new Set([
+  'cookie',
+  'authorization',
+  'host',
+  'origin',
+  'referer',
+  'set-cookie',
+  'content-length',
+  'connection',
+  'transfer-encoding',
+  'x-aether-rollback-id',
+]);
+
+/** Whether a server action may not set the request header `name`. */
+export function isForbiddenActionRequestHeader(name: string): boolean {
+  const lower = String(name).trim().toLowerCase();
+  return (
+    FORBIDDEN_ACTION_REQUEST_HEADERS.has(lower) ||
+    lower.startsWith('sec-') ||
+    lower.startsWith('proxy-')
+  );
+}
+
+/**
+ * `headers` (an evaluated `ServerActionParams.headers_expr`) without the
+ * forbidden ones, every value a string; `undefined` for anything but a plain
+ * object.
+ */
+export function filterActionRequestHeaders(
+  headers: unknown,
+): Record<string, string> | undefined {
+  if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+    return undefined;
+  }
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+    if (v === undefined || v === null || isForbiddenActionRequestHeader(k)) {
+      continue;
+    }
+    out[k] = String(v);
+  }
+  return out;
+}
+
+/**
+ * `url` with `params` appended as an `application/x-www-form-urlencoded`
+ * query string (after any query it already has, before any fragment): how a
+ * GET or HEAD server action sends its parameters. A non-string value is sent
+ * as its JSON text; `null` / `undefined` entries are left out.
+ */
+export function appendQueryParams(url: string, params: unknown): string {
+  if (!params || typeof params !== 'object' || Array.isArray(params)) {
+    return url;
+  }
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
+    if (v === undefined || v === null) continue;
+    qs.append(k, typeof v === 'string' ? v : JSON.stringify(v));
+  }
+  const query = qs.toString();
+  if (!query) return url;
+  const hashAt = url.indexOf('#');
+  const base = hashAt >= 0 ? url.slice(0, hashAt) : url;
+  const fragment = hashAt >= 0 ? url.slice(hashAt) : '';
+  return `${base}${base.includes('?') ? '&' : '?'}${query}${fragment}`;
+}
+
+/**
+ * Verifies if an RPC endpoint is allowlisted under sandbox.allowed_rpc.
+ * Supports exact paths (/resources/delta_append.json) and wildcards (/resources/*).
+ * Relative paths and same-origin URLs match by path; a cross-origin URL only
+ * matches an origin-qualified pattern. `*` and `/*` cover every path on this
+ * origin and nothing elsewhere.
+ */
+export function isRpcAllowed(
+  endpoint: string,
+  allowedList?: string[],
+): boolean {
+  if (!endpoint) return false;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const list =
+    allowedList ?? win?.Aether?.allowedRpc ?? win?.[AE.ID_SYSTEM]?.allowed_rpc;
+  if (!Array.isArray(list) || list.length === 0) {
+    return false;
+  }
+
+  let cleanEndpoint = endpoint.trim();
+  // Anything that is not a plain path on this origin: a protocol-relative
+  // URL, a URL of another origin, or a scheme the page cannot vouch for.
+  let isForeign =
+    cleanEndpoint.startsWith('//') || SCHEME_PREFIX_RE.test(cleanEndpoint);
+  try {
+    if (
+      cleanEndpoint.startsWith('http://') ||
+      cleanEndpoint.startsWith('https://')
+    ) {
+      const url = new URL(
+        cleanEndpoint,
+        typeof window !== 'undefined' && window.location
+          ? window.location.href
+          : 'http://localhost',
+      );
+      if (
+        typeof window !== 'undefined' &&
+        window.location &&
+        url.origin === window.location.origin
+      ) {
+        cleanEndpoint = url.pathname + url.search;
+        isForeign = false;
+      }
+    }
+  } catch (_) {}
+
+  const pathOnly = cleanEndpoint.split('?')[0].split('#')[0];
+  const normEndpoint = pathOnly.startsWith('/') ? pathOnly : '/' + pathOnly;
+
+  for (const pattern of list) {
+    if (typeof pattern !== 'string') continue;
+    const p = pattern.trim();
+    if (p === '*' || p === '/*') {
+      if (!isForeign) return true;
+      continue;
+    }
+    if (p === cleanEndpoint || p === pathOnly) return true;
+
+    const normPattern = p.startsWith('/') ? p : '/' + p;
+    if (normPattern === normEndpoint) return true;
+
+    if (p.includes('*')) {
+      const regexPattern =
+        '^' +
+        p
+          .split('*')
+          .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+          .join('.*') +
+        '$';
+      const regex = new RegExp(regexPattern);
+      if (
+        regex.test(cleanEndpoint) ||
+        regex.test(pathOnly) ||
+        regex.test(normEndpoint)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+export function now(): number {
+  return Date.now();
+}
+
+export function slice(val: any, start: number, end?: number): any {
+  if (val == null) return val;
+  if (typeof val === 'string' || Array.isArray(val)) {
+    return val.slice(start, end);
+  }
+  return val;
+}
+
+/**
+ * Runtime `Aether.i18n` surface exposing the active negotiated locale, layout
+ * direction, `t()` / `exists()` message lookup, and `changeLanguage()` action.
+ */
+export interface AetherI18nInstance {
+  readonly language: string;
+  readonly resolvedLanguage: string;
+  dir(lng?: string): 'ltr' | 'rtl';
+  t(key: string, options?: Record<string, unknown> | string | null): string;
+  exists(key: string, options?: {ns?: string} | null): boolean;
+  changeLanguage(lng?: string): Promise<void>;
+}
+
+export function initCommon(_ctx?: any): void {
+  if (typeof window === 'undefined') return;
+  const win = window as any;
+  win.Aether = win.Aether ?? {};
+  win.Aether.matchesRoutePattern = matchesRoutePattern;
+  win.Aether.isRouteTrusted = isRouteTrusted;
+  win.Aether.now = now;
+  win.Aether.localizeHref = localizeHref;
+  win.Aether.slice = slice;
+  win.Aether.utils = win.Aether.utils ?? {};
+  win.Aether.utils.findClosestAttr = findClosestAttr;
+  win.Aether.utils.normalizeRouteKey = normalizeRouteKey;
+  win.Aether.utils.resolveBasePathTarget = resolveBasePathTarget;
+  win.Aether.utils.routeTrustKey = routeTrustKey;
+  win.Aether.utils.isRouteTrustedByPatterns = isRouteTrustedByPatterns;
+  win.Aether.utils.verifyRouteResponse = verifyRouteResponse;
+  win.Aether.utils.trustFromResponse = trustFromResponse;
+  win.Aether.utils.observeViewport = observeViewport;
+  win.Aether.utils.unobserveViewport = unobserveViewport;
+  win.Aether.utils.navigateSafe = navigateSafe;
+  win.Aether.utils.isRpcAllowed = isRpcAllowed;
+  win.Aether.isRpcAllowed = isRpcAllowed;
+  win.Aether.filterActionRequestHeaders = filterActionRequestHeaders;
+  win.Aether.appendQueryParams = appendQueryParams;
+  win.AetherPlugins = win.AetherPlugins ?? {};
+  if (!win.AetherPlugins.common) {
+    win.AetherPlugins.common = {
+      name: 'common',
+      init: initCommon,
+      now,
+      slice,
+      findClosestAttr,
+      normalizeRouteKey,
+      resolveBasePathTarget,
+      routeTrustKey,
+      isRouteTrustedByPatterns,
+      verifyRouteResponse,
+      trustFromResponse,
+      observeViewport,
+      unobserveViewport,
+      navigateSafe,
+      isRpcAllowed,
+    };
+  }
+}

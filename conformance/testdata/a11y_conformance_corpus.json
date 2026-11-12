@@ -1,0 +1,309 @@
+{
+  "version": 1,
+  "schema": {
+    "nodeId": "the node's data-testid (UINode.test_id)",
+    "role": "button | link | checkbox | switch | radio | slider | tab | image | heading | combobox | '' (none)",
+    "label": "the accessible name (contentDescription or text / accessibilityLabel)",
+    "value": "the state text (stateDescription / accessibilityValue), '' when none",
+    "heading": "TalkBack heading / VoiceOver header trait; neither platform API exposes the level",
+    "states": "sorted subset of checked, collapsed, disabled, expanded, live-assertive, live-polite, selected",
+    "customActions": "sorted custom action labels (one per inline link)"
+  },
+  "cases": [
+    {
+      "id": "headings_h1_h6",
+      "description": "h1..h6 are headings (TalkBack heading / VoiceOver header trait) labelled by their text.",
+      "screen_pb_base64": "CgYvaW5kZXga3QMKCG5fbzFpam1pGq0DCgthMTF5LXNjcm9sbBAGGv8CCghuX0ZHR1B2ZRABGiIKCG5fandvNXpIEAIwFDoLSGVhZGluZyBvbmVCAmgx0AcBGiIKCG5fWG01bEVhEAIwFToLSGVhZGluZyB0d29CAmgy0AcCGiQKCG5fQmJNQklEEAIwFjoNSGVhZGluZyB0aHJlZUICaDPQBwMaIwoIbl9mMXRSTjYQAjAXOgxIZWFkaW5nIGZvdXJCAmg00AcEGiMKCG5fQncwWUk1EAIwGDoMSGVhZGluZyBmaXZlQgJoNdAHBRoiCghuX2ZsSWVNeRACMBk6C0hlYWRpbmcgc2l4QgJoNtAHBhpICghuX0VQTDZSMBACMBA6DFJvbGUgaGVhZGluZ0IMcm9sZS1oZWFkaW5nsgcHaGVhZGluZ7oIEQoKYXJpYS1sZXZlbBIDCgEyGh8KCGZpbGxlci0wMAHKCxASBQ0AAABBmgEGCPDRi/8PygspagUNAAAAQYoBHAoFDQAAQEESBQ0AAEBBGgUNAABAQSIFDQAAQEGQAwKoBgHKCxYKBQ0AALRDEgUNAAAgRH0AAIA/kAMCMAKyBwRtYWluygsXCgUNAAC0QxIFDQAAIESaAQYI/////w9SBTEuMC4w",
+      "expected": [
+        {
+          "nodeId": "h1",
+          "role": "heading",
+          "label": "Heading one",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "h2",
+          "role": "heading",
+          "label": "Heading two",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "h3",
+          "role": "heading",
+          "label": "Heading three",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "h4",
+          "role": "heading",
+          "label": "Heading four",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "h5",
+          "role": "heading",
+          "label": "Heading five",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "h6",
+          "role": "heading",
+          "label": "Heading six",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "role-heading",
+          "role": "heading",
+          "label": "Role heading",
+          "value": "",
+          "heading": true,
+          "states": [],
+          "customActions": []
+        }
+      ],
+      "absent": []
+    },
+    {
+      "id": "interactive_roles",
+      "description": "Buttons, links, checkboxes, switches, sliders and tabs expose their role and name.",
+      "screen_pb_base64": "CgYvaW5kZXgawgQKCG5fbzFpam1pGpIECgthMTF5LXNjcm9sbBAGGuQDCghuX0ZHR1B2ZRABGi4KCG5fandvNXpIEAMaEgoIbl9YbTVsRWEQAjoEU2F2ZUIDYnRusgcGYnV0dG9uGmcKCG5fQmJNQklEEAIwUzoERG9jc0IEbGlua1IpCgdvbkNsaWNrEh4IAiIaChhodHRwczovL2V4YW1wbGUuY29tL2RvY3O6BBhodHRwczovL2V4YW1wbGUuY29tL2RvY3OyBwRsaW5rGh4KCG5fZjF0Uk42EBdCCGNoZWNrYm94mgcFQWdyZWUaJQoIbl9CdzBZSTUQF0IGc3dpdGNomgcFV2ktRmmyBwZzd2l0Y2gaVQoIbl9mbEllTXkQGUIGc2xpZGVy8gMJCQAAAAAAAAAA+gMJCQAAAAAAAFlAsgQFCgNtaW6yBAUKA21heJoHBlZvbHVtZboIDQoFdmFsdWUSBAoCNDAaJgoIbl9FUEw2UjAQAjAQOghPdmVydmlld0IDdGFisgcDdGFigAoBGioKCG5fMTAzUU14MAFCC3JvbGUtYnV0dG9umgcFQ2xvc2WyBwZidXR0b24aHwoIZmlsbGVyLTAwAcoLEBIFDQAAAEGaAQYI8NGL/w/KCylqBQ0AAABBigEcCgUNAABAQRIFDQAAQEEaBQ0AAEBBIgUNAABAQZADAqgGAcoLFgoFDQAAtEMSBQ0AACBEfQAAgD+QAwIwArIHBG1haW7KCxcKBQ0AALRDEgUNAAAgRJoBBgj/////D1IFMS4wLjA=",
+      "expected": [
+        {
+          "nodeId": "btn",
+          "role": "button",
+          "label": "Save",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "link",
+          "role": "link",
+          "label": "Docs",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "checkbox",
+          "role": "checkbox",
+          "label": "Agree",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "switch",
+          "role": "switch",
+          "label": "Wi-Fi",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "slider",
+          "role": "slider",
+          "label": "Volume",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "tab",
+          "role": "tab",
+          "label": "Overview",
+          "value": "",
+          "heading": false,
+          "states": [
+            "selected"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "role-button",
+          "role": "button",
+          "label": "Close",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        }
+      ],
+      "absent": []
+    },
+    {
+      "id": "states",
+      "description": "disabled, checked, selected and expanded states; aria-hidden and inert subtrees leave the tree.",
+      "screen_pb_base64": "CgYvaW5kZXga4gQKCG5fbzFpam1pGrIECgthMTF5LXNjcm9sbBAGGoQECghuX0ZHR1B2ZRABGjwKCG5fandvNXpIEAMaFAoIbl9YbTVsRWEQAjoGU3VibWl0QgxkaXNhYmxlZC1idG6IAwGyBwZidXR0b24aKgoIbl9CYk1CSUQQF0ILY2hlY2tlZC1ib3iYAwGaBwtSZW1lbWJlciBtZRoxCghuX2YxdFJONhACMBA6BEJsdWVCD3NlbGVjdGVkLW9wdGlvbrIHBm9wdGlvboAKARo9CghuX0J3MFlJNRADGhUKCG5fZmxJZU15EAI6B0RldGFpbHNCDGV4cGFuZGVkLWJ0brIHBmJ1dHRvbsgHARo7CghuX0VQTDZSMBADGhIKCG5fMTAzUU14EAI6BE1vcmVCDWNvbGxhcHNlZC1idG6yBwZidXR0b27IBwAaSAoIbl9XdjlDWlcaNwoIbl9pRnNtVnQQAxoUCghuXzV1WTR6OBACOgZIaWRkZW5CCmhpZGRlbi1idG6yBwZidXR0b24wAbgHARpGCghuX3JGZ091Rho1CghuX25hbUFJNBADGhMKCG5fSmtGa0RCEAI6BUluZXJ0QglpbmVydC1idG6yBwZidXR0b24wAZgJARofCghmaWxsZXItMDABygsQEgUNAAAAQZoBBgjw0Yv/D8oLKWoFDQAAAEGKARwKBQ0AAEBBEgUNAABAQRoFDQAAQEEiBQ0AAEBBkAMCqAYBygsWCgUNAAC0QxIFDQAAIER9AACAP5ADAjACsgcEbWFpbsoLFwoFDQAAtEMSBQ0AACBEmgEGCP////8PUgUxLjAuMA==",
+      "expected": [
+        {
+          "nodeId": "disabled-btn",
+          "role": "button",
+          "label": "Submit",
+          "value": "",
+          "heading": false,
+          "states": [
+            "disabled"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "checked-box",
+          "role": "checkbox",
+          "label": "Remember me",
+          "value": "",
+          "heading": false,
+          "states": [
+            "checked"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "selected-option",
+          "role": "",
+          "label": "Blue",
+          "value": "",
+          "heading": false,
+          "states": [
+            "selected"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "expanded-btn",
+          "role": "button",
+          "label": "Details",
+          "value": "Expanded",
+          "heading": false,
+          "states": [
+            "expanded"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "collapsed-btn",
+          "role": "button",
+          "label": "More",
+          "value": "Collapsed",
+          "heading": false,
+          "states": [
+            "collapsed"
+          ],
+          "customActions": []
+        }
+      ],
+      "absent": [
+        "hidden-btn",
+        "inert-btn"
+      ]
+    },
+    {
+      "id": "live_regions",
+      "description": "aria-live polite and assertive regions keep their text label.",
+      "screen_pb_base64": "CgYvaW5kZXgatwMKCG5fbzFpam1pGocDCgthMTF5LXNjcm9sbBAGGtkCCghuX0ZHR1B2ZRABGiUKCG5fandvNXpIEAIwEDoFU2F2ZWRCC2xpdmUtcG9saXRlwAcBGjIKCG5fWG01bEVhEAIwEDoPQ29ubmVjdGlvbiBsb3N0Qg5saXZlLWFzc2VydGl2ZcAHAhofCghmaWxsZXItMDABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMTABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMjABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMzABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNDABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNTABygsQEgUNAAAAQZoBBgjw0Yv/D8oLKWoFDQAAAEGKARwKBQ0AAEBBEgUNAABAQRoFDQAAQEEiBQ0AAEBBkAMCqAYBygsWCgUNAAC0QxIFDQAAIER9AACAP5ADAjACsgcEbWFpbsoLFwoFDQAAtEMSBQ0AACBEmgEGCP////8PUgUxLjAuMA==",
+      "expected": [
+        {
+          "nodeId": "live-polite",
+          "role": "",
+          "label": "Saved",
+          "value": "",
+          "heading": false,
+          "states": [
+            "live-polite"
+          ],
+          "customActions": []
+        },
+        {
+          "nodeId": "live-assertive",
+          "role": "",
+          "label": "Connection lost",
+          "value": "",
+          "heading": false,
+          "states": [
+            "live-assertive"
+          ],
+          "customActions": []
+        }
+      ],
+      "absent": []
+    },
+    {
+      "id": "labels_and_hints",
+      "description": "aria-label overrides shown text for the name; image alt text names an image.",
+      "screen_pb_base64": "CgYvaW5kZXgamgQKCG5fbzFpam1pGuoDCgthMTF5LXNjcm9sbBAGGrwDCghuX0ZHR1B2ZRABGkIKCG5fandvNXpIEAMaDwoIbl9YbTVsRWEQAjoBWEIMbGFiZWxsZWQtYnRumgcLRGVsZXRlIGl0ZW2yBwZidXR0b24aSAoIbl9CYk1CSUQaFQoIbl9mMXRSTjYQAjAQOgVSZWFkeTABQgxsYWJlbGxlZC1kaXaaBwxTdGF0dXMgcGFuZWyyBwVncm91cBpPCghuX0J3MFlJNRAEMFRCA2ltZ7oEGWh0dHBzOi8vZXhhbXBsZS5jb20vYS5wbmfKBAxDb21wYW55IGxvZ2/KCw4KBQ0AAEBCEgUNAABAQhofCghmaWxsZXItMDABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMTABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMjABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMzABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNDABygsQEgUNAAAAQZoBBgjw0Yv/D8oLKWoFDQAAAEGKARwKBQ0AAEBBEgUNAABAQRoFDQAAQEEiBQ0AAEBBkAMCqAYBygsWCgUNAAC0QxIFDQAAIER9AACAP5ADAjACsgcEbWFpbsoLFwoFDQAAtEMSBQ0AACBEmgEGCP////8PUgUxLjAuMA==",
+      "expected": [
+        {
+          "nodeId": "labelled-btn",
+          "role": "button",
+          "label": "Delete item",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "labelled-div",
+          "role": "",
+          "label": "Status panel",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        },
+        {
+          "nodeId": "img",
+          "role": "image",
+          "label": "Company logo",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": []
+        }
+      ],
+      "absent": []
+    },
+    {
+      "id": "multi_link_runs",
+      "description": "A paragraph with two inline links exposes one custom action per link.",
+      "screen_pb_base64": "CgYvaW5kZXgaswUKCG5fbzFpam1pGoMFCgthMTF5LXNjcm9sbBAGGtUECghuX0ZHR1B2ZRABGrMCCghuX2p3bzV6SBACGhcKCG5fWG01bEVhEAI6CVJlYWQgdGhlIBpkCghuX0JiTUJJRBACMFM6BXRlcm1zUioKB29uQ2xpY2sSHwgCIhsKGWh0dHBzOi8vZXhhbXBsZS5jb20vdGVybXO6BBlodHRwczovL2V4YW1wbGUuY29tL3Rlcm1zsgcEbGluaxoXCghuX2YxdFJONhACOgkgYW5kIHRoZSAacQoIbl9CdzBZSTUQAjBTOg5wcml2YWN5IHBvbGljeVIsCgdvbkNsaWNrEiEIAiIdChtodHRwczovL2V4YW1wbGUuY29tL3ByaXZhY3m6BBtodHRwczovL2V4YW1wbGUuY29tL3ByaXZhY3myBwRsaW5rGg8KCG5fZmxJZU15EAI6AS4wEEIHbGlua3MtcBofCghmaWxsZXItMDABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMTABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMjABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItMzABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNDABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNTABygsQEgUNAAAAQZoBBgjw0Yv/DxofCghmaWxsZXItNjABygsQEgUNAAAAQZoBBgjw0Yv/D8oLKWoFDQAAAEGKARwKBQ0AAEBBEgUNAABAQRoFDQAAQEEiBQ0AAEBBkAMCqAYBygsWCgUNAAC0QxIFDQAAIER9AACAP5ADAjACsgcEbWFpbsoLFwoFDQAAtEMSBQ0AACBEmgEGCP////8PUgUxLjAuMA==",
+      "expected": [
+        {
+          "nodeId": "links-p",
+          "role": "",
+          "label": "Read the terms and the privacy policy.",
+          "value": "",
+          "heading": false,
+          "states": [],
+          "customActions": [
+            "privacy policy",
+            "terms"
+          ]
+        }
+      ],
+      "absent": []
+    }
+  ]
+}

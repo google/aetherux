@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-acpk/xx+RSZX3qRV6uqJBxoa+jRgFWhMgFwtezjkPAc=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compilation Error</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Compilation Error">
+  <meta name="description" content="Aether development compiler error diagnostics and actionable next steps.">
+  <meta property="og:description" content="Aether development compiler error diagnostics and actionable next steps.">
+  <link rel="canonical" href="https://aether.example/debug">
+  <meta property="og:url" content="https://aether.example/debug">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_0cQ6aM { border: 1px solid #30363d; }
+  .ae_2j6OgS { border: 1px solid #388bfd; }
+  .ae_2kXnw4 { padding: 1px 6px; }
+  .ae_34elNY { color: #d29922; }
+  .ae_3IyaCs { padding: 24px 16px; }
+  .ae_3hm9rO { padding: 6px 12px; }
+  .ae_73omCl { color: #38bdf8; }
+  .ae_77m4or { border: 1px solid #9e6a03; }
+  .ae_8Xw1P8 { overflow: hidden; }
+  .ae_9o3hGP { color: #8b949e; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_AwF1nV { padding: 12px 16px; }
+  .ae_Bipmot { padding: 10px 12px; }
+  .ae_EhVEwj { display: flex; }
+  .ae_I8u17B { padding: 2px 8px; }
+  .ae_O7yGva { width: 100%; }
+  .ae_PcSUuq { height: 12px; }
+  .ae_RFBJTD { margin: 0px auto; }
+  .ae_ROEDbS { padding: 3px 8px; }
+  .ae_SW6NdL { padding: 10px 16px; }
+  .ae_SWTHXM { width: 48px; }
+  .ae_T17EFo { gap: 6px; }
+  .ae_TdF3tu { padding: 4px 10px; }
+  .ae_W3RQd7 { padding: 1px 5px; }
+  .ae_WnWFNE { padding: 8px 12px; }
+  .ae_dvLBCT { gap: 10px; }
+  .ae_e6bUpH { color: #79c0ff; }
+  .ae_eTcIvV { color: #e6edf3; }
+  .ae_euKzJw { color: #f2cc60; }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_k00ft0 { border: 1px solid #f85149; }
+  .ae_lhY1eX { gap: 14px; }
+  .ae_ndCrcd { cursor: pointer; }
+  .ae_odbGf8 { color: #c9d1d9; }
+  .ae_qfrWWf { color: #f0f6fc; }
+  .ae_r6WBOs { color: #58a6ff; }
+  .ae_uEcs4J { width: 12px; }
+  .ae_uuEnU8 { margin: 4px 0px; }
+  .ae_vFmlyS { color: #ff7b72; }
+  .ae_vfAxHW { gap: 4px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_y26FWu { height: 1px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_12UGD3 { min-width: 0px; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_AC34hG { background-color: #30363d; }
+  .ae_AGq7A9 { line-height: 14px; }
+  .ae_BUvPi9 { font-size: 13px; }
+  .ae_BkuHzW { font-size: 14px; }
+  .ae_CCQ5jU { user-select: none; }
+  .ae_Drz9yh { border-radius: 6px; }
+  .ae_GXjpuX { font-size: 11px; }
+  .ae_IgoZCS { margin-top: 4px; }
+  .ae_JKwlbL { background-color: #1c2d42; }
+  .ae_JyQm6M { flex-shrink: 1; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_PR1kn1 { border-radius: 4px; }
+  .ae_Pfj4OG { background-color: #261c0e; }
+  .ae_RfoFrx { line-height: 16px; }
+  .ae_T7RjR9 { white-space: pre; }
+  .ae_YXAtmV { font-family: var(--font-mono); }
+  .ae_YqcYIs { background-color: #3c181a; }
+  .ae_ZFjNjw { border-bottom: 1px solid #30363d; }
+  .ae_ZRPS57 { background-color: #161b22; }
+  .ae_atwtgG { overflow-x: auto; }
+  .ae_cwh2Y2 { line-height: 20px; }
+  .ae_dbSYKj { background-color: #0d1117; }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_eXcxlF { flex-shrink: 0; }
+  .ae_gHDMTm { max-width: 720px; }
+  .ae_h8CpfK { line-height: 22px; }
+  .ae_hkEXKx { word-break: break-all; }
+  .ae_jHpJGp { line-height: 18px; }
+  .ae_lwUVJF { white-space: nowrap; }
+  .ae_mc8l9M { font-size: 12px; }
+  .ae_ngVZ89 { font-family: var(--font-sans); }
+  .ae_o1pxX9 { letter-spacing: 0.5px; }
+  .ae_oiwcPN { padding-left: 4px; }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_wI9lie { font-size: 16px; }
+  .ae_x5hRsP { background-color: rgba(0, 0, 0, 0); }
+  .ae_xYEJSE { text-decoration: underline; }
+  .ae_zWKkH8 { background-color: #090d13; }
+  .ae_zdFHRN { min-height: 100vh; }
+  .ae_8xTLzG { align-items: flex-start; }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/sandbox.sandbox0000.js">
+</head>
+<body class="">
+<main id="ae-root" class="ae-screen" ae-route="/debug"><div id="ae_debug_root" class="ae_zdFHRN ae_J5u2vp ae_3IyaCs ae_dbSYKj ae_ngVZ89 ae_BUvPi9 ae_cwh2Y2 ae_odbGf8 ae-stack ae-col" ae-appear="s_YRPbRn"><div class="ae_O7yGva ae_gHDMTm ae_eXcxlF ae_J5u2vp ae_RFBJTD ae_ZRPS57 ae_sdJvwj ae_0cQ6aM ae_8Xw1P8 ae-stack ae-col"><div class="ae_O7yGva ae_WJttiA ae_oydZKx ae_AwF1nV ae_9xDobG ae_pJliTN ae_9pumZh ae-stack ae-row"><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><span class="ae_I8u17B ae_YqcYIs ae_PR1kn1 ae_k00ft0 ae_GXjpuX ae_8T5f17 ae_RfoFrx ae_vFmlyS">HTTP 500</span><span id="n_WnANQ0" class="ae_wI9lie ae_e7ScFQ ae_h8CpfK ae_qfrWWf"><!--ae-s:n_WnANQ0:compilerTitle-->JSX Compilation Failure<!--/ae-s:n_WnANQ0--></span></div><div class="ae_oydZKx ae_T17EFo ae_9pumZh ae-stack ae-row"><span class="ae_GXjpuX ae_RfoFrx ae_9o3hGP">Profile:</span><span id="n_rxHZkJ" class="ae_I8u17B ae_JKwlbL ae_PR1kn1 ae_2j6OgS ae_GXjpuX ae_e7ScFQ ae_RfoFrx ae_r6WBOs"><!--ae-s:n_rxHZkJ:profile-->parity<!--/ae-s:n_rxHZkJ--></span></div></div><div class="ae_O7yGva ae_y26FWu ae_eXcxlF ae_J5u2vp ae_AC34hG ae-stack ae-col"></div><div class="ae_O7yGva ae_J5u2vp ae_SW6NdL ae_T17EFo ae_zWKkH8 ae_mc8l9M ae-stack ae-col"><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><span class="ae_SWTHXM ae_eXcxlF ae_GXjpuX ae_jHpJGp ae_9o3hGP">Route</span><code id="n_zpCeaP" class="ae_2kXnw4 ae_ZRPS57 ae_PR1kn1 ae_GXjpuX ae_RfoFrx ae_e6bUpH" ae-expr="e_K2IjZj"><!--ae-s:n_zpCeaP:route-->/<!--/ae-s:n_zpCeaP--></code></div><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><span class="ae_SWTHXM ae_eXcxlF ae_GXjpuX ae_jHpJGp ae_9o3hGP">Source</span><code id="n_VzUY6m" class="ae_2kXnw4 ae_ZRPS57 ae_PR1kn1 ae_GXjpuX ae_RfoFrx ae_eTcIvV ae_hkEXKx"><!--ae-s:n_VzUY6m:filePath-->unknown_source<!--/ae-s:n_VzUY6m--></code><!--ae-td:n_hpZl2r:errorCol--><a id="n_hpZl2r" class="ae_ndCrcd ae_GXjpuX ae_RfoFrx ae_73omCl ae_xYEJSE" ae-expr="e_XniDyT" ae-click="s_i3tYM4"><!--ae-s:n_hpZl2r:errorLine-->line 1:1<!--/ae-s:n_hpZl2r--></a></div></div><div class="ae_O7yGva ae_y26FWu ae_eXcxlF ae_J5u2vp ae_AC34hG ae-stack ae-col"></div><div class="ae_O7yGva ae_J5u2vp ae_g6Tq7s ae_lhY1eX ae-stack ae-col"><div class="ae_J5u2vp ae_T17EFo ae-stack ae-col"><div class="ae_WJttiA ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><span id="n_wS69Hb" class="ae_eXcxlF ae_I8u17B ae_YqcYIs ae_PR1kn1 ae_k00ft0 ae_GXjpuX ae_8T5f17 ae_RfoFrx ae_vFmlyS"><!--ae-s:n_wS69Hb:errorCode-->AE1000<!--/ae-s:n_wS69Hb--></span><span id="n_T2oTCI" class="ae_BkuHzW ae_e7ScFQ ae_cwh2Y2 ae_qfrWWf"><!--ae-s:n_T2oTCI:errorTitle-->Compiler Error<!--/ae-s:n_T2oTCI--></span></div><span id="n_fcHDyf" class="ae_mc8l9M ae_jHpJGp ae_odbGf8"><!--ae-s:n_fcHDyf:errorMessage-->Compilation failed<!--/ae-s:n_fcHDyf--></span></div><div class="ae_J5u2vp ae_zWKkH8 ae_Drz9yh ae_0cQ6aM ae_8Xw1P8 ae-stack ae-col"><div class="ae_oydZKx ae_3hm9rO ae_pJliTN ae_9pumZh ae_ZRPS57 ae_ZFjNjw ae-stack ae-row"><span class="ae_GXjpuX ae_e7ScFQ ae_9o3hGP ae_o1pxX9">CODEFRAME</span><!--ae-attr:n_FRUBgn:aiCopied:style.backgroundColor:e_DwNL93--><button id="n_FRUBgn" class="ae_ROEDbS ae_vfAxHW ae_9pumZh ae_ndCrcd ae_PR1kn1 ae_0cQ6aM ae_EhVEwj ae_GXjpuX ae_AGq7A9 ae_odbGf8" type="button" style="background-color: #21262d" ae-click="a_YQNUgT"><svg id="n_WfPjGF" class="ae_uEcs4J ae_PcSUuq ae-svg" viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M12 0L14.59 9.41L24 12L14.59 14.59L12 24L9.41 14.59L0 12L9.41 9.41L12 0Z" /></svg><span id="n_A5wzL8" ae-expr="e_SHXNWP"><!--ae-s:n_A5wzL8:aiCopied-->Copy<!--/ae-s:n_A5wzL8--></span></button></div><pre id="n_dVdPPB" class="ae_f95cy6 ae_wOkZSo ae_x5hRsP ae_atwtgG ae_YXAtmV ae_mc8l9M ae_jHpJGp ae_eTcIvV ae_T7RjR9"><!--ae-s:n_dVdPPB:errorCodeframe--> <!--/ae-s:n_dVdPPB--></pre></div><!--ae-attr:n_RKV5U4:hasFix:visibleKey:e_lykJdQ--><div id="n_RKV5U4" class="ae_J5u2vp ae_Bipmot ae_vfAxHW ae_Pfj4OG ae_Drz9yh ae_77m4or ae-stack ae-col" style="display: none"><span class="ae_mc8l9M ae_e7ScFQ ae_RfoFrx ae_euKzJw">💡 Suggested Fix</span><span id="n_0KJxtg" class="ae_mc8l9M ae_jHpJGp ae_34elNY"><!--ae-s:n_0KJxtg:errorFix--> <!--/ae-s:n_0KJxtg--></span></div><div class="ae_O7yGva ae_y26FWu ae_J5u2vp ae_uuEnU8 ae_AC34hG ae-stack ae-col"></div><div class="ae_J5u2vp ae_dvLBCT ae-stack ae-col"><span class="ae_mc8l9M ae_e7ScFQ ae_RfoFrx ae_qfrWWf">🛠️ Actionable Next Steps:</span><div class="ae_J5u2vp ae_oiwcPN ae_9xDobG ae-stack ae-col"><div class="ae_oydZKx ae_9xDobG ae_8xTLzG ae-stack ae-row"><span class="ae_mc8l9M ae_e7ScFQ ae_jHpJGp ae_r6WBOs">1.</span><span class="ae_mc8l9M ae_jHpJGp ae_odbGf8"><span>Inspect all diagnostics and filter by severity in the </span><!--ae-attr:n_zJQFO2:isEmbedded:style.cursor:e_K7zNy0--><!--ae-attr:n_zJQFO2:isEmbedded:style.textDecoration:e_QB0P1m--><strong id="n_zJQFO2" class="ae_qfrWWf" style="cursor: default; text-decoration: none" ae-click="s_bS5zAq">Compiler tab</strong><span> in Studio console panel 👉</span></span></div><div class="ae_oydZKx ae_9xDobG ae_8xTLzG ae-stack ae-row"><span class="ae_mc8l9M ae_e7ScFQ ae_jHpJGp ae_r6WBOs">2.</span><span class="ae_mc8l9M ae_jHpJGp ae_odbGf8"><span id="n_mzmnrH" ae-expr="e_TGBgVy"><!--ae-s:n_mzmnrH:isEmbedded-->Open in <!--/ae-s:n_mzmnrH--></span><!--ae-td:n_CXh5RZ:errorLine--><!--ae-td:n_CXh5RZ:errorCol--><a id="n_CXh5RZ" class="ae_ndCrcd ae_r6WBOs ae_xYEJSE" ae-expr="e_6mgHpA" ae-click="s_i3tYM4"><!--ae-s:n_CXh5RZ:isEmbedded-->Aether Studio<!--/ae-s:n_CXh5RZ--></a></span></div><div class="ae_oydZKx ae_9xDobG ae_8xTLzG ae-stack ae-row"><span class="ae_mc8l9M ae_e7ScFQ ae_jHpJGp ae_r6WBOs">3.</span><span class="ae_mc8l9M ae_jHpJGp ae_odbGf8"><span>Quick Bypass: Switch profile to </span><code class="ae_W3RQd7 ae_zWKkH8 ae_PR1kn1 ae_GXjpuX ae_e6bUpH">permissive</code><span> to drop non-portable code during prototyping.</span></span></div></div><div class="ae_O7yGva ae_oydZKx ae_WnWFNE ae_IgoZCS ae_9xDobG ae_9pumZh ae_zWKkH8 ae_Drz9yh ae_0cQ6aM ae-stack ae-row"><span class="ae_mc8l9M ae_cwh2Y2 ae_9o3hGP ae_CCQ5jU">$</span><code id="n_87ohmI" class="ae_12UGD3 ae_N7KoYm ae_0qdEmb ae_JyQm6M ae_atwtgG ae_mc8l9M ae_cwh2Y2 ae_e6bUpH ae_lwUVJF"><!--ae-s:n_87ohmI:reproCommand-->bin/aether build<!--/ae-s:n_87ohmI--></code><!--ae-attr:n_CD2EeM:copied:style.backgroundColor:e_jzDtMz--><button id="n_CD2EeM" class="ae_eXcxlF ae_TdF3tu ae_vfAxHW ae_9pumZh ae_ndCrcd ae_PR1kn1 ae_0cQ6aM ae_EhVEwj ae_mc8l9M ae_RfoFrx ae_odbGf8" type="button" style="background-color: #21262d" ae-click="a_fDlknh"><svg id="n_YNloaj" class="ae_uEcs4J ae_PcSUuq ae-svg" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg><span id="n_kXE85Q" ae-expr="e_I0bEm5"><!--ae-s:n_kXE85Q:copied-->Copy<!--/ae-s:n_kXE85Q--></span></button></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"aiCopied":false,"aiPrompt":"","compilerTitle":"JSX Compilation Failure","copied":false,"studioUrl":"/_aether/studio","errorCode":"AE1000","errorCodeframe":"","errorCol":1,"errorFix":"","errorLine":1,"errorMessage":"Compilation failed","errorTitle":"Compiler Error","filePath":"unknown_source","hasFix":false,"isEmbedded":false,"primaryDiagnostic":null,"profile":"parity","reproCommand":"bin/aether build","route":"/"}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":false,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[],"sandbox_script":"/_aether/scripts/routes/debug.fa134a55.sandbox.js"}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_jXNjVxwBNyI","route":"/debug"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/debug.85159f44.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_YQNUgT":(s,p,Aether)=>{var sys = Aether && Aether.sys;{(() => { const __t = String(((s?.aiPrompt ?? p?.aiPrompt ?? null)) ?? ''); return (window.Aether?.isCurrentRouteTrusted?.() || ((navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true) && __t.length <= 10000)) && navigator.clipboard?.writeText?.(__t); })(); ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20]))); if(window.Aether?.state) { Aether.state["aiCopied"] = true; }; setTimeout(() => { if(window.Aether?.state) { Aether.state["aiCopied"] = false; }; }, 2000)}},
+"a_fDlknh":(s,p,Aether)=>{var sys = Aether && Aether.sys;{(() => { const __t = String(((s?.reproCommand ?? p?.reproCommand ?? null)) ?? ''); return (window.Aether?.isCurrentRouteTrusted?.() || ((navigator.userActivation ? Boolean(navigator.userActivation.isActive) : true) && __t.length <= 10000)) && navigator.clipboard?.writeText?.(__t); })(); ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20]))); if(window.Aether?.state) { Aether.state["copied"] = true; }; setTimeout(() => { if(window.Aether?.state) { Aether.state["copied"] = false; }; }, 2000)}},
+"e_1k9TUl":(s,p,Aether)=>(((s?.isEmbedded ?? p?.isEmbedded ?? null)) ? ((((("Jump to line ") + ((s?.errorLine ?? p?.errorLine ?? null))) + (", col ")) + ((s?.errorCol ?? p?.errorCol ?? null))) + (" in editor")) : ("Open in Aether Studio")),
+"e_6mgHpA":(s,p,Aether)=>(((s?.isEmbedded ?? p?.isEmbedded ?? null)) ? ((((("Error in Editor (line ") + ((s?.errorLine ?? p?.errorLine ?? null))) + (":")) + ((s?.errorCol ?? p?.errorCol ?? null))) + (")")) : ("Aether Studio")),
+"e_6qvnhM":(s,p)=>((((("Jump to line ") + ((s?.errorLine ?? p?.errorLine ?? null))) + (", col ")) + ((s?.errorCol ?? p?.errorCol ?? null))) + (" in editor")),
+"e_DwNL93":(s,p)=>(((s?.aiCopied ?? p?.aiCopied ?? null)) ? ("#238636") : ("#21262d")),
+"e_I0bEm5":(s,p)=>(((s?.copied ?? p?.copied ?? null)) ? ("Copied") : ("Copy")),
+"e_K2IjZj":(s,p)=>((((s?.route ?? p?.route ?? null))?.startsWith("/")) ? ((s?.route ?? p?.route ?? null)) : (("/") + ((s?.route ?? p?.route ?? null)))),
+"e_K7zNy0":(s,p)=>(((s?.isEmbedded ?? p?.isEmbedded ?? null)) ? ("pointer") : ("default")),
+"e_QB0P1m":(s,p)=>(((s?.isEmbedded ?? p?.isEmbedded ?? null)) ? ("underline") : ("none")),
+"e_SHXNWP":(s,p)=>(((s?.aiCopied ?? p?.aiCopied ?? null)) ? ("Copied") : ("Copy")),
+"e_TGBgVy":(s,p)=>(((s?.isEmbedded ?? p?.isEmbedded ?? null)) ? ("Jump to ") : ("Open in ")),
+"e_XniDyT":(s,p)=>(((("line ") + ((s?.errorLine ?? p?.errorLine ?? null))) + (":")) + ((s?.errorCol ?? p?.errorCol ?? null))),
+"e_jzDtMz":(s,p)=>(((s?.copied ?? p?.copied ?? null)) ? ("#238636") : ("#21262d")),
+"e_lykJdQ":(s,p)=>((s?.hasFix ?? p?.hasFix ?? null)),
+"s_YRPbRn":{sandbox:"s_YRPbRn"},
+"s_bS5zAq":{sandbox:"s_bS5zAq"},
+"s_i3tYM4":{sandbox:"s_i3tYM4"}
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

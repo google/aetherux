@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["jasmine", "node"],
+    "noEmit": true
+  },
+  "include": ["src/**/*", "test/**/*.ts", "aether.d.ts", "ambient.d.ts"]
+}

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-Yjy9guOjy0PweDJzlduGMV7+zzrMO/boiCcIvN8XZ8o=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 9: TodoMVC application</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 9: TodoMVC application">
+  <meta name="description" content="Full-featured TodoMVC implementation with persistent storage and state transitions in Aether.">
+  <meta property="og:description" content="Full-featured TodoMVC implementation with persistent storage and state transitions in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/09_todomvc">
+  <meta property="og:url" content="https://aether.example/jsx/09_todomvc">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_0agOf3 { padding: 0px 0px 4px; }
+  .ae_3zwIvZ { padding: 6px; }
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_4ndaK4 { padding: 14px; }
+  .ae_7EqLRq { width: 20px; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_L7Z193 { padding: 4px 8px; }
+  .ae_O7yGva { width: 100%; }
+  .ae_QhDRox { color: var(--color-error); }
+  .ae_T17EFo { gap: 6px; }
+  .ae_T6bYnL { padding: 0px; }
+  .ae_XykuMs { padding: 10px; }
+  .ae_bbgIlt { height: 100%; }
+  .ae_cyQd4e { gap: 2px; }
+  .ae_dvLBCT { gap: 10px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_sX2D9V { height: 20px; }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_vy7PnK { gap: 0px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_Drz9yh { border-radius: 6px; }
+  .ae_JyQm6M { flex-shrink: 1; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_Qia4TA { border-bottom: 1px solid var(--color-border); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_mc8l9M { font-size: 12px; }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_wI9lie { font-size: 16px; }
+  .ae_yxs987 { font-weight: 500; }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/system.system0000.js">
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/09_todomvc" class="ae-screen" role="main"><div id="root_scope" class="ae_O7yGva ae_bbgIlt ae_J5u2vp ae_T6bYnL ae_vy7PnK ae_w08h3p tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_cxoXfjl6v9K"><button id="n_MFdNfp" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_8PwxaW" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/08_rich_third_party_views">◀ Previous</button><button id="n_8viabu" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/10_device_integrations">Next ▶</button></div></div><div class="ae_O7yGva ae_bbgIlt ae_N7KoYm ae_0qdEmb ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-box"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 9: TodoMVC application</h1><p class="tutorial-body-medium">Build a stateful TodoMVC application that demonstrates dynamic lists, local state updates, item filters, storage persistence, and badge counts using React Native components and zero-copy StyleSheet extraction.</p></div></div><div class="ae_O7yGva ae_XykuMs ae_w08h3p ae_tsln3W ae_4SKqd2 ae-box"><div class="ae_O7yGva ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><input type="text" id="todo_main_input" class="ae_N7KoYm ae_0qdEmb ae_JyQm6M ae-input" placeholder="What needs to be done? (Max 24 tasks)" ae-bind="todoInput" ae-enter="a_Nmp8nI" /></div></div><div class="ae_O7yGva ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_O7yGva ae_J5u2vp ae_dvLBCT ae-stack ae-col"><template id="ae-tpl:storage.todoList:n_0CQzbq" ae-as="item" ae-key="item.id"><!--ae-attr:todo_item_box:filter:visibleKey:e_Whvha3--><div id="todo_item_box" class="ae_O7yGva ae_4ndaK4 ae_w08h3p ae_sdJvwj ae_4SKqd2 todo-row ae-box"><div class="ae_O7yGva ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><input type="checkbox" id="todo_checkbox" class="ae-checkbox" ae-bind="checked:item.completed" ae-change="a_K5GKg3" aria-label="Toggle todo item" /><div id="todo_text_container" class="ae_N7KoYm ae_0qdEmb ae-block"><!--ae-attr:todo_text:sys.theme:style.color:e_RUwlEA--><!--ae-attr:todo_text:sys.theme:style.textDecoration:e_zNPueE--><span id="todo_text" class="ae_wI9lie" style="color: var(--color-text)" ae-expr="e_4cc0PB"><!--ae-s:todo_text:item.text--> <!--/ae-s:todo_text--></span></div><div id="btn_delete_todo" class="ae_3zwIvZ ae_Drz9yh trash-btn clickable ae-box" ae-click="a_0DkBFP" aria-label="Delete todo item" role="button"><img class="ae_7EqLRq ae_sX2D9V" src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg" alt="" loading="lazy" decoding="async" aria-hidden="true" /></div></div></div></template><!--ae-r:storage.todoList:n_0CQzbq--><div id="todo_item_box" class="ae_O7yGva ae_4ndaK4 ae_w08h3p ae_sdJvwj ae_4SKqd2 todo-row ae-box"><div class="ae_O7yGva ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><input type="checkbox" id="todo_checkbox" class="ae-checkbox" ae-bind="checked:item.completed" ae-change="a_K5GKg3" aria-label="Toggle todo item" /><div id="todo_text_container" class="ae_N7KoYm ae_0qdEmb ae-block"><span id="todo_text" class="ae_wI9lie" style="color: var(--color-text)" ae-expr="e_4cc0PB">Learn Aether fundamentals</span></div><div id="btn_delete_todo" class="ae_3zwIvZ ae_Drz9yh trash-btn clickable ae-box" aria-label="Delete todo item" role="button"><img class="ae_7EqLRq ae_sX2D9V" src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg" alt="" loading="lazy" decoding="async" aria-hidden="true" /></div></div></div><div id="todo_item_box" class="ae_O7yGva ae_4ndaK4 ae_w08h3p ae_sdJvwj ae_4SKqd2 todo-row ae-box"><div class="ae_O7yGva ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><input type="checkbox" id="todo_checkbox" class="ae-checkbox" checked ae-bind="checked:item.completed" ae-change="a_K5GKg3" aria-label="Toggle todo item" /><div id="todo_text_container" class="ae_N7KoYm ae_0qdEmb ae-block"><span id="todo_text" class="ae_wI9lie" style="color: var(--color-text-muted); text-decoration: line-through" ae-expr="e_4cc0PB">Deploy dev server on Cloudtop</span></div><div id="btn_delete_todo" class="ae_3zwIvZ ae_Drz9yh trash-btn clickable ae-box" aria-label="Delete todo item" role="button"><img class="ae_7EqLRq ae_sX2D9V" src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg" alt="" loading="lazy" decoding="async" aria-hidden="true" /></div></div></div><div id="todo_item_box" class="ae_O7yGva ae_4ndaK4 ae_w08h3p ae_sdJvwj ae_4SKqd2 todo-row ae-box"><div class="ae_O7yGva ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><input type="checkbox" id="todo_checkbox" class="ae-checkbox" ae-bind="checked:item.completed" ae-change="a_K5GKg3" aria-label="Toggle todo item" /><div id="todo_text_container" class="ae_N7KoYm ae_0qdEmb ae-block"><span id="todo_text" class="ae_wI9lie" style="color: var(--color-text)" ae-expr="e_4cc0PB">Verify hot reload sync</span></div><div id="btn_delete_todo" class="ae_3zwIvZ ae_Drz9yh trash-btn clickable ae-box" aria-label="Delete todo item" role="button"><img class="ae_7EqLRq ae_sX2D9V" src="https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg" alt="" loading="lazy" decoding="async" aria-hidden="true" /></div></div></div><!--/ae-r:storage.todoList:n_0CQzbq--></div></div><!--ae-attr:todo_footer:storage.todoList:visibleKey:e_sJCzlJ--><div id="todo_footer" class="ae_O7yGva ae_L7Z193 ae_w08h3p ae_tsln3W ae_4SKqd2 ae-box"><div class="ae_O7yGva ae_J5u2vp ae_cyQd4e ae-stack ae-col"><div class="ae_O7yGva ae_0agOf3 ae_Qia4TA ae-block"><span id="lbl_items_left" class="ae_mc8l9M ae_yxs987 ae_rLZak2" ae-expr="e_ihMMOC"><!--ae-s:lbl_items_left:storage.todoList-->2 items left<!--/ae-s:lbl_items_left--></span></div><div class="ae_O7yGva ae_WJttiA ae_oydZKx ae_T6bYnL ae_T17EFo ae_9pumZh ae-stack ae-row"><div class="ae_WJttiA ae_oydZKx ae_T17EFo ae-stack ae-row"><!--ae-attr:btn_filter_all:filter:class:e_yPXvAE:ae-button-primary--><button id="btn_filter_all" class="ae-button-primary ae-button-xs" type="button" ae-click="a_Zlqyvn">All</button><!--ae-attr:btn_filter_active:filter:class:e_diFjRV:ae-button-ghost--><button id="btn_filter_active" class="ae-button-ghost ae-button-xs" type="button" ae-click="a_pcf7G0">Active</button><!--ae-attr:btn_filter_completed:filter:class:e_5dMJZE:ae-button-ghost--><button id="btn_filter_completed" class="ae-button-ghost ae-button-xs" type="button" ae-click="a_HyAzIr">Completed</button></div><div class="ae_N7KoYm ae_0qdEmb ae-block"></div><!--ae-attr:btn_clear_completed:storage.todoList:disabled:e_RJJng8--><button id="btn_clear_completed" class="ae_QhDRox ae-button-ghost ae-button-xs" type="button" ae-click="a_wOuB7m">Clear completed</button></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"filter":"all","storage.todoList":[{"completed":false,"id":"todo_1","text":"Learn Aether fundamentals"},{"completed":true,"id":"todo_2","text":"Deploy dev server on Cloudtop"},{"completed":false,"id":"todo_3","text":"Verify hot reload sync"}],"todoInput":""}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_b6WVtBnZjAm","route":"/jsx/09_todomvc"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/09_todomvc.710b980f.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_0DkBFP":(s,p,Aether)=>{var item = p?.item;if(window.Aether?.storage) { Aether.storage["todoList"] = (((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((t) => ((t?.id)) !== ((item?.id))) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null))); }},
+"a_HyAzIr":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["filter"] = "completed"; }},
+"a_K5GKg3":(s,p,Aether)=>{var item = p?.item;if(window.Aether?.storage) { Aether.storage["todoList"] = (((__ae_r) => Array.isArray(__ae_r) ? __ae_r.map((t) => (((t?.id)) === ((item?.id))) ? ({id: (t?.id), text: (t?.text), completed: !((t?.completed))}) : (t)) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null))); }},
+"a_Nmp8nI":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["_ae_snap_storage_todoList"] = ((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null)); }; if(window.Aether?.storage) { Aether.storage["todoList"] = ((((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((s?.todoInput ?? p?.todoInput ?? null))?.trim())) > (0)) && ((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?._ae_snap_storage_todoList ?? p?._ae_snap_storage_todoList ?? null))) < (24))) ? (([])?.concat((s?._ae_snap_storage_todoList ?? p?._ae_snap_storage_todoList ?? null), [{id: ("todo_") + (Date.now()), text: ((s?.todoInput ?? p?.todoInput ?? null))?.trim(), completed: false}])) : ((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null))); }; if(window.Aether?.state) { Aether.state["todoInput"] = ((((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((s?.todoInput ?? p?.todoInput ?? null))?.trim())) > (0)) && ((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((s?._ae_snap_storage_todoList ?? p?._ae_snap_storage_todoList ?? null))) < (24))) ? ("") : ((s?.todoInput ?? p?.todoInput ?? null))); }},
+"a_Zlqyvn":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["filter"] = "all"; }},
+"a_pcf7G0":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["filter"] = "active"; }},
+"a_wOuB7m":(s,p,Aether)=>{if(window.Aether?.storage) { Aether.storage["todoList"] = (((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((t) => !((t?.completed))) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null))); }},
+"e_4cc0PB":(s,p)=>{var item = p?.item;return (item?.text)},
+"e_5dMJZE":(s,p)=>(((__v)=>(__v==="destructive"||__v==="danger"?"ae-button-danger":__v==="primary"||__v==="secondary"||__v==="outline"||__v==="ghost"?"ae-button-"+__v:""))(String(((((s?.filter ?? p?.filter ?? null)) === ("completed")) ? ("primary") : ("ghost"))??"").trim().toLowerCase())),
+"e_FZCa1c":(s,p)=>((((s?.filter ?? p?.filter ?? null)) === ("active")) ? ("primary") : ("ghost")),
+"e_RJJng8":(s,p,Aether)=>((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((t) => (t?.completed)) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null)))) === (0)),
+"e_RUwlEA":(s,p)=>{var item = p?.item;return ((item?.completed)) ? ("var(--color-text-muted)") : ("var(--color-text)")},
+"e_Whvha3":(s,p)=>{var item = p?.item;return (((s?.filter ?? p?.filter ?? null)) === ("active")) ? (!((item?.completed))) : ((((s?.filter ?? p?.filter ?? null)) === ("completed")) ? ((item?.completed)) : (true))},
+"e_diFjRV":(s,p)=>(((__v)=>(__v==="destructive"||__v==="danger"?"ae-button-danger":__v==="primary"||__v==="secondary"||__v==="outline"||__v==="ghost"?"ae-button-"+__v:""))(String(((((s?.filter ?? p?.filter ?? null)) === ("active")) ? ("primary") : ("ghost"))??"").trim().toLowerCase())),
+"e_ihMMOC":(s,p,Aether)=>{var item = p?.item;return (((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((t) => !((t?.completed))) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null)))) + (" ")) + (((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((t) => !((t?.completed))) : [])((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null)))) === (1)) ? ("item") : ("items"))) + (" left")},
+"e_mWZ7eD":(s,p)=>((((s?.filter ?? p?.filter ?? null)) === ("all")) ? ("primary") : ("ghost")),
+"e_mYU9bR":(s,p)=>((s?.todoInput ?? p?.todoInput ?? null)),
+"e_sJCzlJ":(s,p,Aether)=>((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((Aether?.storage?.todoList ?? s?.['storage.todoList'] ?? null))) > (0)),
+"e_uGHtmN":(s,p)=>{var item = p?.item;return (item?.completed)},
+"e_wXV6JD":(s,p)=>((((s?.filter ?? p?.filter ?? null)) === ("completed")) ? ("primary") : ("ghost")),
+"e_yPXvAE":(s,p)=>(((__v)=>(__v==="destructive"||__v==="danger"?"ae-button-danger":__v==="primary"||__v==="secondary"||__v==="outline"||__v==="ghost"?"ae-button-"+__v:""))(String(((((s?.filter ?? p?.filter ?? null)) === ("all")) ? ("primary") : ("ghost"))??"").trim().toLowerCase())),
+"e_zNPueE":(s,p)=>{var item = p?.item;return ((item?.completed)) ? ("line-through") : ("")}
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

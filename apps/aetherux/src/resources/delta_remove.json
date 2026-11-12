@@ -1,0 +1,14 @@
+{
+  "operations": [
+    {
+      "op": "remove",
+      "set_id": "inventory_items",
+      "entity_ids": ["product:item_2"]
+    },
+    {
+      "op": "replace",
+      "state_path": "resourceStatus",
+      "value": "❌ Removed Item 2 (Wireless Earbuds)"
+    }
+  ]
+}

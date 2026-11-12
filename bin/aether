@@ -1,0 +1,1393 @@
+#!/usr/bin/env bash
+# =========================================================================
+# Aether Master Developer CLI (`bin/aether`)
+# =========================================================================
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+export AETHER_ROOT="${AETHER_ROOT:-$PROJECT_ROOT}"
+export AETHER_OUT_ROOT="${AETHER_OUT_ROOT:-$AETHER_ROOT/bazel-bin}"
+
+# Default OSS Bazel runner (overridden by tools/local_aether_env.sh in monorepos)
+aether_bazel() {
+  local subcmd="$1"; shift
+  local cmd="bazel"
+  command -v bazelisk >/dev/null 2>&1 && cmd="bazelisk"
+  local has_comp_mode=false
+  for arg in "$@"; do
+    if [[ "$arg" == "-c" || "$arg" == --compilation_mode* ]]; then
+      has_comp_mode=true
+    fi
+  done
+  if [[ "$subcmd" == "build" && "$has_comp_mode" == false ]]; then
+    (cd "$AETHER_ROOT" && "$cmd" "$subcmd" -c opt "$@")
+  else
+    (cd "$AETHER_ROOT" && "$cmd" "$subcmd" "$@")
+  fi
+}
+
+if [ -f "$AETHER_ROOT/tools/local_aether_env.sh" ]; then
+  # shellcheck disable=SC1091
+  . "$AETHER_ROOT/tools/local_aether_env.sh"
+fi
+
+# =========================================================================
+# Dual-Mode Detection: Standalone Distro vs Source Checkout
+# =========================================================================
+IS_STANDALONE_DISTRO=false
+if [ -d "$SCRIPT_DIR/../lib/tools" ]; then
+  IS_STANDALONE_DISTRO=true
+  AETHER_HOME="$(cd "$SCRIPT_DIR/.." && pwd)"
+  AETHER_TOOLS_DIR="$AETHER_HOME/lib/tools"
+  AETHER_TEMPLATES_DIR="$AETHER_HOME/lib/templates"
+  AETHER_ASSETS_DIR="$AETHER_HOME/lib/assets"
+else
+  AETHER_HOME="$PROJECT_ROOT"
+  AETHER_TOOLS_DIR="$PROJECT_ROOT/tools"
+  AETHER_TEMPLATES_DIR="$PROJECT_ROOT/apps/templates"
+  AETHER_ASSETS_DIR="$PROJECT_ROOT/core/assets"
+fi
+export AETHER_HOME
+export AETHER_TOOLS_DIR
+export AETHER_TEMPLATES_DIR
+export AETHER_ASSETS_DIR
+
+# If running inside a standalone project directory with aether_app_config.json:
+if [ -f "$PWD/aether_app_config.json" ]; then
+  PROJECT_ROOT="$PWD"
+  export AETHER_ROOT="$PWD"
+fi
+
+# Ensure user binaries (~/.cargo/bin and ~/.local/bin) are in PATH
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+
+# Auto-detect JAVA_HOME if not explicitly set to a Gradle-compatible JDK (17..23)
+_is_gradle_jdk() {
+  local jbin="$1"
+  [ -x "$jbin" ] || return 1
+  "$jbin" -version 2>&1 | grep -Eq 'version "(1[7-9]|2[0-3])(\.|")'
+}
+if [ -z "$JAVA_HOME" ] || [ ! -d "$JAVA_HOME" ] || ! _is_gradle_jdk "$JAVA_HOME/bin/java"; then
+  if ! _is_gradle_jdk "$(command -v java 2>/dev/null || true)"; then
+    for _jcand in \
+      "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" \
+      "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" \
+      "/usr/local/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" \
+      "/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" \
+      "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+      "/Applications/Android Studio Preview.app/Contents/jbr/Contents/Home" \
+      "$HOME/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+      "/Applications/Android Studio.app/Contents/jre/Contents/Home" \
+      "/Library/Java/JavaVirtualMachines/zulu-21.jdk/Contents/Home" \
+      "/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home" \
+      "/Library/Java/JavaVirtualMachines/zulu-17.jdk/Contents/Home" \
+      "/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home"; do
+      if [ -d "$_jcand" ] && _is_gradle_jdk "$_jcand/bin/java"; then
+        export JAVA_HOME="$_jcand"
+        export PATH="$JAVA_HOME/bin:$PATH"
+        break
+      fi
+    done
+  fi
+fi
+unset -f _is_gradle_jdk
+unset _jcand
+
+# Auto-detect ANDROID_HOME if not explicitly set
+if [ -z "$ANDROID_HOME" ] || [ ! -d "$ANDROID_HOME" ]; then
+  if [ -d "$HOME/Android/Sdk" ]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  elif [ -d "$HOME/Library/Android/sdk" ]; then
+    export ANDROID_HOME="$HOME/Library/Android/sdk"
+  elif [ -d "/opt/android-sdk" ]; then
+    export ANDROID_HOME="/opt/android-sdk"
+  fi
+fi
+
+# Auto-detect ESBUILD_BIN if not explicitly set
+if [ -z "$ESBUILD_BIN" ]; then
+  if command -v esbuild >/dev/null 2>&1; then
+    export ESBUILD_BIN="$(command -v esbuild)"
+  elif [ -x "$PROJECT_ROOT/node_modules/.bin/esbuild" ]; then
+    export ESBUILD_BIN="$PROJECT_ROOT/node_modules/.bin/esbuild"
+  elif [ -x "$PROJECT_ROOT/client/web/runtime/node_modules/.bin/esbuild" ]; then
+    export ESBUILD_BIN="$PROJECT_ROOT/client/web/runtime/node_modules/.bin/esbuild"
+  fi
+fi
+
+get_config_val() {
+  local key="$1"
+  local default_val="$2"
+  local cfg_file=""
+  if [ -f "$PROJECT_ROOT/apps/aetherux/aether_app_config.json" ]; then
+    cfg_file="$PROJECT_ROOT/apps/aetherux/aether_app_config.json"
+  elif [ -f "$PROJECT_ROOT/aether_app_config.json" ]; then
+    cfg_file="$PROJECT_ROOT/aether_app_config.json"
+  fi
+  if [ -n "$cfg_file" ] && command -v python3 >/dev/null 2>&1; then
+    python3 -c "
+import json
+try:
+    with open('$cfg_file') as f:
+        data = json.load(f)
+    keys = '$key'.split('.')
+    v = data
+    for k in keys:
+        v = v[k]
+    print(v)
+except Exception:
+    print('$default_val')
+"
+  else
+    echo "$default_val"
+  fi
+}
+
+probe_server() {
+  local host="$1"
+  local port="$2"
+  curl -s --connect-timeout 1 "http://$host:$port/" >/dev/null 2>&1
+  local status=$?
+  [ $status -ne 7 ] && [ $status -ne 28 ]
+}
+
+stop_server_by_pid_or_name() {
+  local pid_file="$PROJECT_ROOT/server.pid"
+  if [ -f "$pid_file" ]; then
+    local pid=$(cat "$pid_file" 2>/dev/null)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "📌 Stopping targeted Aether Server (PID $pid)..."
+      kill -15 "$pid" 2>/dev/null || true
+      sleep 0.5
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+      rm -f "$pid_file"
+      return
+    fi
+    rm -f "$pid_file"
+  fi
+  pkill -9 -f aether_server 2>/dev/null || true
+  fuser -k 8080/tcp >/dev/null 2>&1 || true
+}
+
+compile_app_scripts() {
+  local target_app="${1:-}"
+  local dist_override="${2:-}"
+  echo "📦 Compiling application scripts & theme extensions..."
+  local build_app_tool="$AETHER_TOOLS_DIR/build_app.py"
+  if [ ! -f "$build_app_tool" ]; then
+    build_app_tool="$PROJECT_ROOT/tools/build_app.py"
+  fi
+  if [ -f "$build_app_tool" ]; then
+    local args=("$PROJECT_ROOT")
+    if [ -n "$target_app" ]; then
+      args+=(--app "$target_app")
+    fi
+    if [ -n "$dist_override" ]; then
+      args+=(--dist "$dist_override")
+    fi
+    python3 "$build_app_tool" "${args[@]}"
+  fi
+}
+
+is_runnable_host_binary() {
+  local bin="$1"
+  [ -x "$bin" ] && [ ! -d "$bin" ] || return 1
+  if command -v file >/dev/null 2>&1; then
+    local desc
+    desc=$(file -b "$bin" 2>/dev/null || echo "")
+    case "$(uname -s)" in
+      Darwin*)
+        case "$desc" in
+          *ELF*) return 1 ;;
+        esac
+        ;;
+      Linux*)
+        case "$desc" in
+          *Mach-O*) return 1 ;;
+        esac
+        ;;
+    esac
+  fi
+  return 0
+}
+
+has_prebuilt_bundles() {
+  local d="$1"
+  [ -f "$d/_aether/bundles/bundle.global.latest.pb" ] || \
+    [ -f "$d/_aether/bundles/bundle.ios.latest.pb" ] || \
+    [ -f "$d/_aether/bundles/bundle.android.latest.pb" ] || \
+    [ -f "$d/_aether/bundles/bundle.macos.latest.pb" ] || \
+    [ -f "$d/_aether/bundles/latest.pb" ] || \
+    [ -f "$d/main.pb" ] || \
+    [ -f "$d/index.pb" ]
+}
+
+find_server_binary() {
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/server/aether_server.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/server/aether_server.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/aether_server"; then
+    echo "$SCRIPT_DIR/aether_server"
+    return 0
+  fi
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/server/aether_server"; then
+    echo "$AETHER_OUT_ROOT/server/aether_server"
+  elif is_runnable_host_binary "$PROJECT_ROOT/server/aether_server"; then
+    echo "$PROJECT_ROOT/server/aether_server"
+  else
+    echo ""
+  fi
+}
+
+find_bundler_binary() {
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_bundler.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/tools/aether_bundler.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/aether_bundler"; then
+    echo "$SCRIPT_DIR/aether_bundler"
+    return 0
+  fi
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_bundler"; then
+    echo "$AETHER_OUT_ROOT/tools/aether_bundler"
+  elif is_runnable_host_binary "$PROJECT_ROOT/tools/aether_bundler"; then
+    echo "$PROJECT_ROOT/tools/aether_bundler"
+  else
+    echo ""
+  fi
+}
+
+find_i18n_binary() {
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_i18n.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/tools/aether_i18n.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/aether_i18n"; then
+    echo "$SCRIPT_DIR/aether_i18n"
+    return 0
+  fi
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_i18n"; then
+    echo "$AETHER_OUT_ROOT/tools/aether_i18n"
+  elif is_runnable_host_binary "$PROJECT_ROOT/tools/aether_i18n"; then
+    echo "$PROJECT_ROOT/tools/aether_i18n"
+  else
+    echo ""
+  fi
+}
+
+# Locates a tool binary built under `//tools` (or staged next to bin/aether / in lib/tools).
+find_tool_binary() {
+  local name="$1"
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/tools/${name}.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/tools/${name}.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/$name"; then
+    echo "$SCRIPT_DIR/$name"
+    return 0
+  fi
+  if [ -n "${AETHER_TOOLS_DIR:-}" ] && is_runnable_host_binary "$AETHER_TOOLS_DIR/$name"; then
+    echo "$AETHER_TOOLS_DIR/$name"
+  elif is_runnable_host_binary "$AETHER_OUT_ROOT/tools/$name"; then
+    echo "$AETHER_OUT_ROOT/tools/$name"
+  elif is_runnable_host_binary "$PROJECT_ROOT/tools/$name"; then
+    echo "$PROJECT_ROOT/tools/$name"
+  else
+    echo ""
+  fi
+}
+
+find_render_binary() {
+  find_tool_binary aether_render
+}
+
+find_compiler_cli_binary() {
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/aether_compiler_cli"; then
+    echo "$SCRIPT_DIR/aether_compiler_cli"
+    return 0
+  fi
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli"; then
+    echo "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli"
+  elif is_runnable_host_binary "$PROJECT_ROOT/compilers/jsx/aether_compiler_cli"; then
+    echo "$PROJECT_ROOT/compilers/jsx/aether_compiler_cli"
+  else
+    echo ""
+  fi
+}
+
+run_rust_tests() {
+  aether_bazel test \
+    "//compilers/jsx/..." \
+    "//compilers/md/..." \
+    "//client/web/ssr/..." \
+    "//core/..." \
+    "//server/..." \
+    "//tools/..." \
+    "//conformance/..." \
+    "$@"
+}
+
+find_kt_compiler_binary() {
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler.darwin_arm64"
+    return 0
+  fi
+  if is_runnable_host_binary "$SCRIPT_DIR/kotlin_compiler"; then
+    echo "$SCRIPT_DIR/kotlin_compiler"
+    return 0
+  fi
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler"; then
+    echo "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler"
+  elif is_runnable_host_binary "$PROJECT_ROOT/compilers/kt/kotlin_compiler"; then
+    echo "$PROJECT_ROOT/compilers/kt/kotlin_compiler"
+  elif [ -f "$PROJECT_ROOT/compilers/kt/kotlin_compiler.jar" ]; then
+    echo "$PROJECT_ROOT/compilers/kt/kotlin_compiler.jar"
+  else
+    echo ""
+  fi
+}
+
+parse_app_target() {
+  PARSED_TARGET_APP=""
+  KOTLIN_FLAG=""
+  local new_args=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --app)
+        PARSED_TARGET_APP="$2"
+        shift 2
+        ;;
+      --app=*)
+        PARSED_TARGET_APP="${1#*=}"
+        shift
+        ;;
+      --app-config)
+        PARSED_TARGET_APP="$2"
+        shift 2
+        ;;
+      --app-config=*)
+        PARSED_TARGET_APP="${1#*=}"
+        shift
+        ;;
+      --kotlin|--enable-kotlin)
+        KOTLIN_FLAG="true"
+        shift
+        ;;
+      --no-kotlin|--disable-kotlin)
+        KOTLIN_FLAG="false"
+        shift
+        ;;
+      *)
+        new_args+=("$1")
+        shift
+        ;;
+    esac
+  done
+  PARSED_ARGS=("${new_args[@]}")
+}
+
+COMMAND="$1"
+shift || true
+
+case "$COMMAND" in
+  inspect)
+    INSPECT_BIN=$(find_tool_binary aether_inspect)
+    if [ -z "$INSPECT_BIN" ]; then
+      echo "🔨 Compiling aether_inspect via Bazel..." >&2
+      aether_bazel build "//tools:aether_inspect" >&2
+      INSPECT_BIN=$(find_tool_binary aether_inspect)
+    fi
+    if [ -n "$INSPECT_BIN" ]; then
+      "$INSPECT_BIN" "$@"
+    else
+      echo "❌ Failed to locate or build aether_inspect binary." >&2
+      exit 1
+    fi
+    ;;
+
+  fit|fix)
+    # `aether fit` tunes numeric style literals against mock PNGs;
+    # `aether fix` applies the compiler's machine-applicable fixes.
+    TOOL_NAME="aether_${COMMAND}_cli"
+    TOOL_BIN=$(find_tool_binary "$TOOL_NAME")
+    if [ -z "$TOOL_BIN" ]; then
+      echo "🔨 Compiling $TOOL_NAME via Bazel..." >&2
+      aether_bazel build "//tools:$TOOL_NAME" >&2
+      TOOL_BIN=$(find_tool_binary "$TOOL_NAME")
+    fi
+    if [ -n "$TOOL_BIN" ]; then
+      "$TOOL_BIN" "$@"
+    else
+      echo "❌ Failed to locate or build $TOOL_NAME binary." >&2
+      exit 1
+    fi
+    ;;
+
+  render)
+    RENDER_BIN=$(find_render_binary)
+    if [ -z "$RENDER_BIN" ]; then
+      echo "🔨 Compiling aether_render via Bazel..."
+      aether_bazel build "//tools:aether_render"
+      RENDER_BIN=$(find_render_binary)
+    fi
+    if [ -n "$RENDER_BIN" ]; then
+      "$RENDER_BIN" "$@"
+    else
+      echo "❌ Failed to locate or build aether_render binary."
+      exit 1
+    fi
+    ;;
+
+  compile)
+    COMPILER_CLI_BIN=$(find_compiler_cli_binary)
+    if [ -z "$COMPILER_CLI_BIN" ]; then
+      echo "🔨 Compiling aether_compiler_cli via Bazel..."
+      aether_bazel build "//compilers/jsx:aether_compiler_cli"
+      COMPILER_CLI_BIN=$(find_compiler_cli_binary)
+    fi
+    if [ -n "$COMPILER_CLI_BIN" ]; then
+      "$COMPILER_CLI_BIN" "$@"
+    else
+      echo "❌ Failed to locate or build aether_compiler_cli binary."
+      exit 1
+    fi
+    ;;
+
+  i18n)
+    I18N_BIN=$(find_i18n_binary)
+    if [ -z "$I18N_BIN" ]; then
+      echo "🔨 Compiling aether_i18n via Bazel..."
+      aether_bazel build "//tools:aether_i18n"
+      I18N_BIN=$(find_i18n_binary)
+    fi
+    if [ -n "$I18N_BIN" ]; then
+      "$I18N_BIN" "$@"
+    else
+      echo "❌ Failed to locate or build aether_i18n binary."
+      exit 1
+    fi
+    ;;
+
+  doctor)
+    doctor_tool="$AETHER_TOOLS_DIR/doctor.py"
+    if [ ! -f "$doctor_tool" ]; then
+      doctor_tool="$PROJECT_ROOT/tools/doctor.py"
+    fi
+    if [ -f "$doctor_tool" ]; then
+      python3 "$doctor_tool" "$@"
+    else
+      echo "❌ doctor.py not found at $doctor_tool"
+      exit 1
+    fi
+    ;;
+
+  setup)
+    echo "📦 Initializing local Aether developer environment..."
+    doctor_tool="$AETHER_TOOLS_DIR/doctor.py"
+    if [ ! -f "$doctor_tool" ]; then
+      doctor_tool="$PROJECT_ROOT/tools/doctor.py"
+    fi
+    if [ -f "$doctor_tool" ]; then
+      python3 "$doctor_tool" --fix
+    fi
+    if [ -f "$PROJECT_ROOT/tools/build_platform.py" ]; then
+      python3 "$PROJECT_ROOT/tools/build_platform.py" "$PROJECT_ROOT"
+    fi
+    aether_bazel build "//server:aether_server" "//tools:aether_bundler" "//apps/aetherux:dist"
+    echo "✨ Aether setup complete."
+    ;;
+
+  build-server)
+    echo "🏗️ Building Aether platform server, Studio workbench, and Web SDK..."
+    if [ -f "$PROJECT_ROOT/tools/build_platform.py" ]; then
+      python3 "$PROJECT_ROOT/tools/build_platform.py" "$PROJECT_ROOT"
+    fi
+    aether_bazel build "//server:aether_server" "//tools:aether_bundler"
+    echo "✨ Aether platform server build complete."
+    ;;
+
+  init)
+    scaffolder_tool="$AETHER_TOOLS_DIR/scaffolder.py"
+    if [ ! -f "$scaffolder_tool" ]; then
+      scaffolder_tool="$PROJECT_ROOT/tools/scaffolder.py"
+    fi
+    if [ -f "$scaffolder_tool" ]; then
+      python3 "$scaffolder_tool" "$@"
+    else
+      echo "❌ scaffolder.py not found at $scaffolder_tool"
+      exit 1
+    fi
+    ;;
+
+  clean)
+    parse_app_target "$@"
+    set -- "${PARSED_ARGS[@]}"
+    app_target="${PARSED_TARGET_APP:-${1:-}}"
+    app_dir=""
+    if [ -f "$PWD/aether_app_config.json" ] && [ -z "$app_target" ]; then
+      app_dir="."
+    else
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      if [ -f "$build_common_tool" ] && command -v python3 >/dev/null 2>&1; then
+        app_info_json=$(python3 "$build_common_tool" get-app-info "$PROJECT_ROOT" "$app_target" 2>/dev/null || echo "")
+        if [ -n "$app_info_json" ]; then
+          app_dir=$(python3 -c "import json; d=json.loads('$app_info_json'); print(d['app_folder'])" 2>/dev/null || echo "")
+        fi
+      fi
+    fi
+    if [ -z "$app_dir" ]; then
+      app_config_val=$(get_config_val "app_config" "apps/aetherux/aether_app_config.json")
+      app_dir=$(dirname "$app_config_val" | sed 's|^\./||')
+      if [ -z "$app_dir" ] || [ "$app_dir" = "." ]; then
+        app_dir="apps/aetherux"
+      fi
+    fi
+    dist_dir="$AETHER_OUT_ROOT/$app_dir/dist"
+    echo "🧹 Cleaning Aether build artifacts and caches for $app_dir..."
+    rm -rf "$dist_dir" "$PROJECT_ROOT/$app_dir/dist" "$PROJECT_ROOT/scratch" "$PROJECT_ROOT/.aether" "$PROJECT_ROOT/server/studio/dist" "$PROJECT_ROOT/client/web/runtime/dist" 2>/dev/null || true
+    echo "✨ Clean complete."
+    ;;
+
+  build)
+    parse_app_target "$@"
+    set -- "${PARSED_ARGS[@]}"
+    app_target="${PARSED_TARGET_APP:-}"
+    is_mobile=false
+    is_android=false
+    is_ios=false
+    is_macos=false
+    is_flutter=false
+    explicit_flutter_target=false
+    explicit_macos_target=false
+    explicit_platform=""
+    explicit_mode=""
+    is_release=false
+    clean_args=()
+    build_args=("$@")
+    i=0
+    while [ "$i" -lt "${#build_args[@]}" ]; do
+      arg="${build_args[$i]}"
+      # The platform: `--platform=<p>`, `--platform <p>` (also `--target`), or a bare `<p>`.
+      platform=""
+      consumed=("$arg")
+      case "$arg" in
+        --release | --aab)
+          is_release=true
+          i=$((i + 1))
+          continue
+          ;;
+        --mode=*)
+          explicit_mode="${arg#*=}"
+          i=$((i + 1))
+          continue
+          ;;
+        --mode)
+          if [ $((i + 1)) -lt "${#build_args[@]}" ]; then
+            i=$((i + 1))
+            explicit_mode="${build_args[$i]}"
+          fi
+          i=$((i + 1))
+          continue
+          ;;
+        --platform=* | --target=*) platform="${arg#*=}" ;;
+        --platform | --target)
+          if [ $((i + 1)) -lt "${#build_args[@]}" ]; then
+            i=$((i + 1))
+            platform="${build_args[$i]}"
+            consumed+=("$platform")
+          fi
+          ;;
+        android | mobile | ios | macos | flutter) platform="$arg" ;;
+      esac
+      if [ "$platform" = "android" ]; then
+        explicit_platform="android"
+        is_mobile=true
+        is_android=true
+      elif [ "$platform" = "mobile" ]; then
+        explicit_platform="mobile"
+        is_mobile=true
+      elif [ "$platform" = "ios" ]; then
+        explicit_platform="ios"
+        is_mobile=true
+        is_ios=true
+      elif [ "$platform" = "macos" ]; then
+        explicit_platform="macos"
+        explicit_macos_target=true
+        is_mobile=true
+        is_macos=true
+      elif [ "$platform" = "flutter" ]; then
+        explicit_platform="flutter"
+        explicit_flutter_target=true
+        is_flutter=true
+      elif [ -z "$platform" ] && [ -z "$app_target" ] && [[ "$arg" != -* ]] && ([ -d "$PROJECT_ROOT/$arg" ] || [ -f "$PROJECT_ROOT/$arg" ] || [[ "$arg" == apps/* ]]); then
+        app_target="$arg"
+      else
+        clean_args+=("${consumed[@]}")
+      fi
+      i=$((i + 1))
+    done
+
+    app_dir=""
+    if [ -f "$PWD/aether_app_config.json" ] && [ -z "$app_target" ]; then
+      app_dir="."
+    else
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      if [ -f "$build_common_tool" ] && command -v python3 >/dev/null 2>&1; then
+        app_info_json=$(python3 "$build_common_tool" get-app-info "$PROJECT_ROOT" "$app_target" 2>/dev/null || echo "")
+        if [ -n "$app_info_json" ]; then
+          app_dir=$(python3 -c "import json; d=json.loads('$app_info_json'); print(d['app_folder'])" 2>/dev/null || echo "")
+        fi
+      fi
+    fi
+    if [ -z "$app_dir" ]; then
+      app_config_val=$(get_config_val "app_config" "apps/aetherux/aether_app_config.json")
+      app_dir=$(dirname "$app_config_val" | sed 's|^\./||')
+      if [ -z "$app_dir" ] || [ "$app_dir" = "." ]; then
+        app_dir="apps/aetherux"
+      fi
+    fi
+
+    if [ "$app_dir" = "." ]; then
+      default_src_dir="$PROJECT_ROOT/src"
+      rel_dist="dist"
+    else
+      default_src_dir="$PROJECT_ROOT/$app_dir/src"
+      rel_dist="$app_dir/dist"
+    fi
+    if [ ! -e "$AETHER_OUT_ROOT" ] && [ ! -L "$AETHER_OUT_ROOT" ] && [ -w "$(dirname "$AETHER_OUT_ROOT")" ]; then
+      mkdir -p "$AETHER_OUT_ROOT" 2>/dev/null || true
+    fi
+    if [ -w "$AETHER_OUT_ROOT" ] || [ -w "$(dirname "$AETHER_OUT_ROOT/$rel_dist")" ]; then
+      default_dist_dir="$AETHER_OUT_ROOT/$rel_dist"
+    else
+      default_dist_dir="${TMPDIR:-/tmp}/aether-out-${USER:-aether}/$rel_dist"
+    fi
+    export AETHER_DIST_DIR="$default_dist_dir"
+
+    extra_flags=()
+    has_src=false
+    has_dist=false
+    for arg in "${clean_args[@]}"; do
+      if [[ "$arg" == "--src" ]] || [[ "$arg" == "--src="* ]] || [[ "$arg" == "-s" ]]; then
+        has_src=true
+      fi
+      if [[ "$arg" == "--dist" ]] || [[ "$arg" == "--dist="* ]] || [[ "$arg" == "-d" ]]; then
+        has_dist=true
+      fi
+    done
+    if [ "$has_src" = false ]; then
+      extra_flags+=(--src "$default_src_dir")
+    fi
+    if [ "$has_dist" = false ]; then
+      extra_flags+=(--dist "$default_dist_dir")
+    fi
+
+    compile_app_scripts "$app_dir" "$default_dist_dir"
+
+    kt_enabled="false"
+    if [ "$KOTLIN_FLAG" = "true" ]; then
+      kt_enabled="true"
+    elif [ "$KOTLIN_FLAG" = "false" ]; then
+      kt_enabled="false"
+    else
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      if [ -f "$build_common_tool" ] && command -v python3 >/dev/null 2>&1; then
+        kt_enabled=$(python3 "$build_common_tool" is-kotlin-enabled "$PROJECT_ROOT" "$app_dir" 2>/dev/null || echo "false")
+      fi
+    fi
+
+    has_kt_files=false
+    if [ -d "$PROJECT_ROOT/$app_dir/src" ]; then
+      if find "$PROJECT_ROOT/$app_dir/src" \( -name "*.kt" -o -name "*.kts" \) 2>/dev/null | grep -q .; then
+        has_kt_files=true
+      fi
+    fi
+
+    KT_COMPILER_BIN=$(find_kt_compiler_binary)
+    kt_compiler_flag=()
+    if [ "$kt_enabled" = "true" ]; then
+      if [ -n "$KT_COMPILER_BIN" ]; then
+        kt_compiler_flag=(--kt-compiler "$KT_COMPILER_BIN")
+      fi
+    else
+      if [ "$has_kt_files" = true ]; then
+        echo "⚠️  [Build] Detected .kt files in $app_dir/src, but 'kotlin_compiler' is disabled in aether_app_config.json."
+        echo "   To compile Kotlin layouts, set \"kotlin_compiler\": { \"enabled\": true } in aether_app_config.json or pass --kotlin."
+      fi
+    fi
+
+    if [ -z "$explicit_platform" ] && command -v python3 >/dev/null 2>&1; then
+      cfg_file="$PROJECT_ROOT/$app_dir/aether_app_config.json"
+      if [ "$app_dir" = "." ]; then
+        cfg_file="$PROJECT_ROOT/aether_app_config.json"
+      fi
+      if [ -f "$cfg_file" ]; then
+        has_cfg_flutter=$(python3 - "$cfg_file" <<'EOF'
+import json, sys
+try:
+  with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+  plats = cfg.get("platforms") or []
+  print("true" if isinstance(plats, list) and "flutter" in plats else "false")
+except Exception:
+  print("false")
+EOF
+)
+        if [ "$has_cfg_flutter" = "true" ]; then
+          is_flutter=true
+        fi
+        has_cfg_macos=$(python3 - "$cfg_file" <<'EOF'
+import json, sys
+try:
+  with open(sys.argv[1], encoding="utf-8") as f:
+    cfg = json.load(f)
+  plats = cfg.get("platforms") or []
+  print("true" if (isinstance(plats, list) and "macos" in plats) or isinstance(cfg.get("macos"), dict) else "false")
+except Exception:
+  print("false")
+EOF
+)
+        if [ "$has_cfg_macos" = "true" ]; then
+          is_macos=true
+        fi
+        if [ "$(uname -s)" = "Darwin" ] && [ "$has_cfg_flutter" != "true" ]; then
+          if [ -f "$AETHER_OUT_ROOT/client/core/ios/libaether_client_core_shared.a" ] || [ -f "$AETHER_OUT_ROOT/client/core/ios/libaether_client_core_shared_lean.a" ]; then
+            is_mobile=true
+            is_ios=true
+          fi
+        fi
+      fi
+    fi
+
+    if [ "${AETHER_RELEASE:-}" = "1" ] || [ "${AETHER_RELEASE:-}" = "true" ]; then
+      is_release=true
+    fi
+    if [ "$explicit_mode" = "production" ] || [ "$explicit_mode" = "prod" ]; then
+      export AETHER_MODE="production"
+      export AETHER_PROD="1"
+    elif [ "$explicit_mode" = "dev" ] || [ "$explicit_mode" = "development" ]; then
+      export AETHER_MODE="dev"
+    elif [ "$is_release" = true ]; then
+      export AETHER_MODE="production"
+      export AETHER_PROD="1"
+    else
+      export AETHER_MODE="${AETHER_MODE:-dev}"
+    fi
+
+    bundler_platform_flag=()
+    if [ "$is_mobile" = true ]; then
+      bundler_platform_flag=(--target mobile)
+    elif [ "$explicit_flutter_target" = true ]; then
+      bundler_platform_flag=(--target flutter)
+    fi
+
+    # `--distribution store` (an App Store / Play build) reaches the bundler through clean_args
+    # and narrows the app's policy (`sandbox.external_routes.store`). Such a build must come
+    # from this bundler run: falling back to prebuilt bundles would ship the wider policy.
+    store_distribution=false
+    distribution_value="${AETHER_DISTRIBUTION:-}"
+    prev_arg=""
+    for arg in "${clean_args[@]}"; do
+      if [[ "$prev_arg" == "--distribution" ]]; then
+        distribution_value="$arg"
+      elif [[ "$arg" == --distribution=* ]]; then
+        distribution_value="${arg#--distribution=}"
+      fi
+      prev_arg="$arg"
+    done
+    # Lowercased with `tr`: macOS ships bash 3.2, which has no `${var,,}`.
+    if [ "$(printf '%s' "$distribution_value" | tr '[:upper:]' '[:lower:]')" = "store" ]; then
+      store_distribution=true
+    fi
+
+    BUNDLER_BIN=$(find_bundler_binary)
+    if [ -z "$BUNDLER_BIN" ] && ! has_prebuilt_bundles "$default_dist_dir"; then
+      echo "🔨 Compiling aether_bundler via Bazel..."
+      aether_bazel build "//tools:aether_bundler"
+      BUNDLER_BIN=$(find_bundler_binary)
+    fi
+    if [ -n "$BUNDLER_BIN" ]; then
+      set +e
+      "$BUNDLER_BIN" "${bundler_platform_flag[@]}" "${kt_compiler_flag[@]}" "${extra_flags[@]}" "${clean_args[@]}"
+      bundler_rc=$?
+      set -e
+      if [ "$bundler_rc" -ne 0 ]; then
+        if [ "$store_distribution" = true ]; then
+          echo "❌ [Build] aether_bundler exited with code $bundler_rc; an app store build (--distribution store) cannot use prebuilt bundles."
+          exit "$bundler_rc"
+        elif has_prebuilt_bundles "$default_dist_dir"; then
+          echo "⚠️  [Build] Local aether_bundler exited with code $bundler_rc (e.g. macOS Santa block); using pre-compiled bundles in $default_dist_dir."
+        else
+          exit "$bundler_rc"
+        fi
+      fi
+    elif [ "$store_distribution" = true ]; then
+      echo "❌ [Build] An app store build (--distribution store) needs aether_bundler; prebuilt bundles carry the development policy."
+      exit 1
+    elif has_prebuilt_bundles "$default_dist_dir"; then
+      echo "✨ [Build] Using pre-compiled layout bundles in $default_dist_dir."
+    else
+      echo "❌ Failed to locate or build aether_bundler binary."
+      exit 1
+    fi
+
+    # `--scripting <value>` reaches the bundler through clean_args; the native
+    # build and the prebuild staging read the same override.
+    prev_arg=""
+    for arg in "${clean_args[@]}"; do
+      if [[ "$prev_arg" == "--scripting" ]]; then
+        export AETHER_SCRIPTING="$arg"
+      elif [[ "$arg" == --scripting=* ]]; then
+        export AETHER_SCRIPTING="${arg#--scripting=}"
+      fi
+      prev_arg="$arg"
+    done
+
+    if [ "$is_android" = true ]; then
+      # The Aether core JNI library: the lean variant (no Boa script engine) when
+      # the app disables scripting. The prebuild below stages it into the app.
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      scripting_enabled=$(python3 "$build_common_tool" is-scripting-enabled "$PROJECT_ROOT" "$app_dir" 2>/dev/null || echo "true")
+      core_target="//client/core/android:aether_client_core_shared"
+      core_lib="libaether_client_core_shared.so"
+      if [ "$scripting_enabled" = "false" ]; then
+        core_target="${core_target}_lean"
+        core_lib="libaether_client_core_shared_lean.so"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/android/$core_lib" ] && [ -f "$PROJECT_ROOT/client/core/android/$core_lib" ]; then
+        mkdir -p "$AETHER_OUT_ROOT/client/core/android"
+        cp "$PROJECT_ROOT/client/core/android/$core_lib" "$AETHER_OUT_ROOT/client/core/android/$core_lib"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/android/$core_lib" ]; then
+        echo "🦀 [Build] Compiling Aether core library ($core_target)..."
+        aether_bazel build --config=android_arm64 "$core_target"
+      fi
+    fi
+
+    if [ "$is_ios" = true ]; then
+      # The Aether core iOS library: the lean variant (no Boa script engine) when
+      # the app disables scripting. The prebuild below stages it into the app.
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      scripting_enabled=$(python3 "$build_common_tool" is-scripting-enabled "$PROJECT_ROOT" "$app_dir" 2>/dev/null || echo "true")
+      core_target="//client/core/ios:aether_client_core_archive"
+      bindings_target="//client/core/ios:aether_client_swift_bindings"
+      core_lib="libaether_client_core_shared.a"
+      if [ "$scripting_enabled" = "false" ]; then
+        core_target="${core_target}_lean"
+        bindings_target="${bindings_target}_lean"
+        core_lib="libaether_client_core_shared_lean.a"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/ios/$core_lib" ] && [ -f "$PROJECT_ROOT/client/core/ios/$core_lib" ]; then
+        mkdir -p "$AETHER_OUT_ROOT/client/core/ios"
+        cp "$PROJECT_ROOT/client/core/ios/$core_lib" "$AETHER_OUT_ROOT/client/core/ios/$core_lib"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/ios/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/ios/aether_client_swift_bindings/aether_client_core_shared.swift" ] ); then
+        echo "🦀 [Build] Compiling Aether iOS core library ($core_target)..."
+        aether_bazel build "$core_target" "$bindings_target"
+      fi
+    fi
+
+    if [ "$is_macos" = true ]; then
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      scripting_enabled=$(python3 "$build_common_tool" is-scripting-enabled "$PROJECT_ROOT" "$app_dir" 2>/dev/null || echo "true")
+      core_target="//client/core/macos:aether_client_core_archive"
+      bindings_target="//client/core/macos:aether_client_swift_bindings"
+      core_lib="libaether_client_core_shared.a"
+      if [ "$scripting_enabled" = "false" ]; then
+        core_target="${core_target}_lean"
+        bindings_target="${bindings_target}_lean"
+        core_lib="libaether_client_core_shared_lean.a"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/macos/$core_lib" ] && [ -f "$PROJECT_ROOT/client/core/macos/$core_lib" ]; then
+        mkdir -p "$AETHER_OUT_ROOT/client/core/macos"
+        cp "$PROJECT_ROOT/client/core/macos/$core_lib" "$AETHER_OUT_ROOT/client/core/macos/$core_lib"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/macos/$core_lib" ] || ( [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_core_shared.swift" ] && [ ! -f "$AETHER_OUT_ROOT/client/core/macos/aether_client_swift_bindings/aether_client_core_shared.swift" ] ); then
+        echo "🦀 [Build] Compiling Aether macOS core library ($core_target)..."
+        aether_bazel build "$core_target" "$bindings_target"
+      fi
+    fi
+
+    if [ "$is_flutter" = true ]; then
+      build_common_tool="$AETHER_TOOLS_DIR/build_common.py"
+      if [ ! -f "$build_common_tool" ]; then
+        build_common_tool="$PROJECT_ROOT/tools/build_common.py"
+      fi
+      scripting_enabled=$(python3 "$build_common_tool" is-scripting-enabled "$PROJECT_ROOT" "$app_dir" 2>/dev/null || echo "true")
+      core_target="//client/core/flutter:aether_client_core_flutter_shared"
+      core_stem="libaether_client_core_flutter_shared"
+      if [ "$scripting_enabled" = "false" ]; then
+        core_target="${core_target}_lean"
+        core_stem="libaether_client_core_flutter_shared_lean"
+      fi
+      case "$(uname -s)" in
+        Darwin*) core_ext=".dylib" ;;
+        MINGW*|MSYS*|CYGWIN*) core_ext=".dll" ;;
+        *) core_ext=".so" ;;
+      esac
+      core_lib="${core_stem}${core_ext}"
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/flutter/$core_lib" ] && [ -f "$PROJECT_ROOT/client/core/flutter/$core_lib" ]; then
+        mkdir -p "$AETHER_OUT_ROOT/client/core/flutter"
+        cp "$PROJECT_ROOT/client/core/flutter/$core_lib" "$AETHER_OUT_ROOT/client/core/flutter/$core_lib"
+      fi
+      if [ ! -f "$AETHER_OUT_ROOT/client/core/flutter/$core_lib" ]; then
+        echo "🦀 [Build] Compiling Aether Flutter core library ($core_target)..."
+        aether_bazel build "$core_target"
+      fi
+    fi
+
+    scaffolder_tool="$AETHER_TOOLS_DIR/scaffolder.py"
+    if [ ! -f "$scaffolder_tool" ]; then
+      scaffolder_tool="$PROJECT_ROOT/tools/scaffolder.py"
+    fi
+    if { [ "$is_mobile" = true ] || [ "$is_macos" = true ] || [ "$is_flutter" = true ]; } && [ -f "$scaffolder_tool" ]; then
+      if [ "$explicit_flutter_target" = true ]; then
+        AETHER_TARGET_PLATFORM=flutter python3 "$scaffolder_tool" --prebuild "$PROJECT_ROOT/$app_dir"
+      elif [ "$explicit_macos_target" = true ]; then
+        AETHER_TARGET_PLATFORM=macos python3 "$scaffolder_tool" --prebuild "$PROJECT_ROOT/$app_dir"
+      else
+        python3 "$scaffolder_tool" --prebuild "$PROJECT_ROOT/$app_dir"
+      fi
+    fi
+
+    if [ "$is_android" = true ] && [ -d "$AETHER_OUT_ROOT/$app_dir/android" ]; then
+      echo "📱 [Build] Assembling Android application artifact..."
+      if [ -x "$PROJECT_ROOT/gradlew" ]; then
+        GRADLE_ENV=()
+        if [ -n "$JAVA_HOME" ]; then
+          GRADLE_ENV+=(JAVA_HOME="$JAVA_HOME")
+        fi
+        if [ -n "$ANDROID_HOME" ]; then
+          GRADLE_ENV+=(ANDROID_HOME="$ANDROID_HOME")
+        fi
+        # settings.gradle.kts points `:app` at the harness the prebuild staged for this app.
+        GRADLE_ENV+=(AETHER_ANDROID_APP_DIR="$AETHER_OUT_ROOT/$app_dir/android/app")
+        if [ "$is_release" = true ] || [ "${AETHER_RELEASE:-}" = "1" ] || [ "${AETHER_RELEASE:-}" = "true" ]; then
+          (cd "$PROJECT_ROOT" && env "${GRADLE_ENV[@]}" ./gradlew :app:bundleRelease :app:assembleRelease)
+          echo "✨ Android Play Store bundle ready at $AETHER_OUT_ROOT/$app_dir/android/app/build/outputs/bundle/release/app-release.aab"
+        else
+          (cd "$PROJECT_ROOT" && env "${GRADLE_ENV[@]}" ./gradlew :app:assembleDebug)
+        fi
+      fi
+    fi
+
+    if [ "$is_ios" = true ] && [ -d "$AETHER_OUT_ROOT/$app_dir/ios" ]; then
+      echo "🍎 [Build] Assembling iOS application harness..."
+      export AETHER_IOS_APP_DIR="$AETHER_OUT_ROOT/$app_dir/ios"
+      if [ "$(uname -s)" = "Darwin" ]; then
+        if command -v xcodebuild >/dev/null 2>&1 && [ -d "$AETHER_OUT_ROOT/$app_dir/ios/AetherApp.xcodeproj" ]; then
+          (cd "$AETHER_OUT_ROOT/$app_dir/ios" && xcodebuild -project AetherApp.xcodeproj -scheme AetherApp -configuration Debug -sdk iphonesimulator -derivedDataPath .derivedData CODE_SIGNING_ALLOWED=NO build)
+        elif command -v swift >/dev/null 2>&1 && [ -f "$AETHER_OUT_ROOT/$app_dir/ios/Package.swift" ]; then
+          (cd "$AETHER_OUT_ROOT/$app_dir/ios" && swift build)
+        fi
+      fi
+      echo "✨ iOS application harness ready at $AETHER_OUT_ROOT/$app_dir/ios"
+    fi
+
+    if [ "$is_macos" = true ] && [ -d "$AETHER_OUT_ROOT/$app_dir/macos" ]; then
+      echo "🖥️  [Build] Assembling macOS application harness..."
+      export AETHER_MACOS_APP_DIR="$AETHER_OUT_ROOT/$app_dir/macos"
+      if [ "$(uname -s)" = "Darwin" ] && command -v swift >/dev/null 2>&1 && [ -f "$AETHER_OUT_ROOT/$app_dir/macos/Package.swift" ]; then
+        (cd "$AETHER_OUT_ROOT/$app_dir/macos" && swift build)
+        macos_bin_path=$(cd "$AETHER_OUT_ROOT/$app_dir/macos" && swift build --show-bin-path 2>/dev/null || echo "")
+        if [ -n "$macos_bin_path" ] && [ -f "$macos_bin_path/AetherApp" ]; then
+          macos_app_bundle="$AETHER_OUT_ROOT/$app_dir/macos/.build/AetherApp.app"
+          mkdir -p "$macos_app_bundle/Contents/MacOS" "$macos_app_bundle/Contents/Resources"
+          cp "$macos_bin_path/AetherApp" "$macos_app_bundle/Contents/MacOS/AetherApp"
+          if [ -f "$AETHER_OUT_ROOT/$app_dir/macos/Info.plist" ]; then
+            cp "$AETHER_OUT_ROOT/$app_dir/macos/Info.plist" "$macos_app_bundle/Contents/Info.plist"
+          fi
+          if [ -d "$AETHER_OUT_ROOT/$app_dir/macos/Resources" ]; then
+            cp -R "$AETHER_OUT_ROOT/$app_dir/macos/Resources/." "$macos_app_bundle/Contents/Resources/"
+          fi
+        fi
+      fi
+      echo "✨ macOS application harness ready at $AETHER_OUT_ROOT/$app_dir/macos"
+    fi
+    ;;
+
+  dev)
+    parse_app_target "$@"
+    set -- "${PARSED_ARGS[@]}"
+    ACTION="${1:-start}"
+    if [[ "$ACTION" == -* ]]; then
+      ACTION="start"
+    else
+      shift || true
+    fi
+    case "$ACTION" in
+      stop)
+        echo "🛑 Stopping Aether Development Server..."
+        stop_server_by_pid_or_name
+        echo "🔴 Development Server stopped."
+        ;;
+      status)
+        target_app="${PARSED_TARGET_APP:-${1:-}}"
+        SERVER_HOST=$(get_config_val "server.host" "127.0.0.1")
+        SERVER_PORT=$(get_config_val "server.port" "8080")
+        echo ""
+        echo "  🩺 Aether Process Status:"
+        echo "  ──────────────────────────────────────────────────"
+        if probe_server "$SERVER_HOST" "$SERVER_PORT"; then
+          echo -e "  ➜  HTTP Server:         \033[32mACTIVE\033[0m   (http://$SERVER_HOST:$SERVER_PORT/)"
+        else
+          echo -e "  ➜  HTTP Server:         \033[31mOFFLINE\033[0m  (port $SERVER_PORT)"
+        fi
+        echo ""
+        ;;
+      restart)
+        echo "🔄 Restarting Aether Development Server..."
+        stop_server_by_pid_or_name
+        sleep 0.5
+        exec "$0" dev start "$@"
+        ;;
+      start|*)
+        dev_args=()
+        if [ "$ACTION" != "start" ]; then
+          dev_args+=("$ACTION")
+        fi
+        dev_args+=("$@")
+
+        if [ -n "$PARSED_TARGET_APP" ]; then
+          dev_args+=(--app "$PARSED_TARGET_APP")
+        fi
+        if [ "$KOTLIN_FLAG" = "true" ]; then
+          dev_args+=(--kotlin)
+        elif [ "$KOTLIN_FLAG" = "false" ]; then
+          dev_args+=(--no-kotlin)
+        fi
+
+        dev_runner_tool="$AETHER_TOOLS_DIR/dev_runner.py"
+        if [ ! -f "$dev_runner_tool" ]; then
+          dev_runner_tool="$PROJECT_ROOT/tools/dev_runner.py"
+        fi
+        if [ -f "$dev_runner_tool" ]; then
+          exec python3 "$dev_runner_tool" "${dev_args[@]}"
+        fi
+
+        echo "⚡ Starting Aether Development Server..."
+        export AETHER_ROOT="${AETHER_ROOT:-$PROJECT_ROOT}"
+        target_app="${PARSED_TARGET_APP:-${1:-}}"
+        APP_TARGET=$(get_config_val "app_config" "apps/aetherux")
+        DIST_DIR="$AETHER_OUT_ROOT/$APP_TARGET/dist"
+
+        compile_app_scripts "$target_app" "$DIST_DIR"
+
+        stop_server_by_pid_or_name
+
+        SERVER_BIN=$(find_server_binary "debug")
+        if [ -z "$SERVER_BIN" ]; then
+          echo "🔨 Compiling Aether Server via Bazel..."
+          aether_bazel build "//server:aether_server" "//apps/aetherux:dist"
+          SERVER_BIN=$(find_server_binary "debug")
+        fi
+
+        SERVER_HOST=$(get_config_val "server.host" "127.0.0.1")
+        SERVER_PORT=$(get_config_val "server.port" "8080")
+        LAN_IP=$(python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect(('8.8.8.8', 80)); print(s.getsockname()[0]); s.close()" 2>/dev/null || echo "$SERVER_HOST")
+
+        scratch_dir="$PROJECT_ROOT/scratch"
+        if [ -f "$PROJECT_ROOT/aether_app_config.json" ]; then
+          scratch_dir="$PROJECT_ROOT/.aether"
+        fi
+        mkdir -p "$scratch_dir"
+
+        srv_cfg_args=(--dist "$DIST_DIR")
+        if [ -f "$PROJECT_ROOT/apps/aetherux/aether_app_config.json" ]; then
+          srv_cfg_args+=(--app-config "$PROJECT_ROOT/apps/aetherux/aether_app_config.json")
+        elif [ -f "$PROJECT_ROOT/aether_app_config.json" ]; then
+          srv_cfg_args+=(--app-config "$PROJECT_ROOT/aether_app_config.json")
+        fi
+
+        if [ -n "$SERVER_BIN" ]; then
+          python3 -c "import sys, subprocess; f = open('$scratch_dir/server_run.log', 'a'); subprocess.Popen(['$SERVER_BIN', '--project-root', '$PROJECT_ROOT'] + sys.argv[1:] + ['--mode', 'development'], cwd='$PROJECT_ROOT', stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)" "${srv_cfg_args[@]}"
+        else
+          echo "❌ Failed to start Aether Server: server binary could not be found or built."
+          exit 1
+        fi
+
+        echo ""
+        echo "  ⚡ Aether Dev Server is live!"
+        echo ""
+        echo "  ➜  Local App:     http://$SERVER_HOST:$SERVER_PORT/"
+        if [ "$LAN_IP" != "127.0.0.1" ] && [ "$LAN_IP" != "$SERVER_HOST" ]; then
+          echo "  ➜  Network App:   http://$LAN_IP:$SERVER_PORT/"
+        fi
+        echo "  ➜  Aether Studio: http://$SERVER_HOST:$SERVER_PORT/_aether"
+        echo ""
+        qr_tool="$AETHER_TOOLS_DIR/terminal_qr.py"
+        if [ ! -f "$qr_tool" ]; then
+          qr_tool="$PROJECT_ROOT/tools/terminal_qr.py"
+        fi
+        if [ -f "$qr_tool" ]; then
+          TARGET_QR_URL="http://$LAN_IP:$SERVER_PORT/"
+          echo "  📱 Scan with mobile camera to open on your phone:"
+          echo ""
+          python3 "$qr_tool" "$TARGET_QR_URL"
+          echo ""
+        fi
+        echo "  Target: $APP_TARGET (Hot reload enabled)"
+        echo ""
+        ;;
+    esac
+    ;;
+
+  server)
+    ACTION="${1:-start}"
+    shift || true
+    case "$ACTION" in
+      stop)
+        echo "🛑 Stopping Aether Server..."
+        stop_server_by_pid_or_name
+        echo "🔴 Server stopped."
+        ;;
+      status)
+        SERVER_HOST=$(get_config_val "server.host" "127.0.0.1")
+        SERVER_PORT=$(get_config_val "server.port" "8080")
+        if probe_server "$SERVER_HOST" "$SERVER_PORT"; then
+          echo -e "🟢 Aether Production Server is \033[32mACTIVE\033[0m on http://$SERVER_HOST:$SERVER_PORT/."
+        else
+          echo -e "🔴 Aether Production Server is \033[31mOFFLINE\033[0m on http://$SERVER_HOST:$SERVER_PORT/."
+        fi
+        ;;
+      restart)
+        stop_server_by_pid_or_name
+        sleep 0.5
+        exec "$0" server start "$@"
+        ;;
+      start|*)
+        echo "🚀 Starting Aether Production Server..."
+        export AETHER_ROOT="${AETHER_ROOT:-$PROJECT_ROOT}"
+
+        stop_server_by_pid_or_name
+
+        SERVER_BIN=$(find_server_binary "release")
+        if [ -z "$SERVER_BIN" ]; then
+          echo "🔨 Compiling Aether Production Server via Bazel..."
+          aether_bazel build "//server:aether_server" "//apps/aetherux:dist"
+          SERVER_BIN=$(find_server_binary "release")
+        fi
+
+        SERVER_HOST=$(get_config_val "server.host" "127.0.0.1")
+        SERVER_PORT=$(get_config_val "server.port" "8080")
+        APP_TARGET=$(get_config_val "app_config" "apps/aetherux")
+        DIST_DIR="$AETHER_OUT_ROOT/$APP_TARGET/dist"
+
+        mkdir -p "$PROJECT_ROOT/scratch"
+        srv_cfg_args=(--dist "$DIST_DIR")
+        if [ -f "$PROJECT_ROOT/apps/aetherux/aether_app_config.json" ]; then
+          srv_cfg_args+=(--app-config "$PROJECT_ROOT/apps/aetherux/aether_app_config.json")
+        elif [ -f "$PROJECT_ROOT/aether_app_config.json" ]; then
+          srv_cfg_args+=(--app-config "$PROJECT_ROOT/aether_app_config.json")
+        fi
+        if [ -n "$SERVER_BIN" ]; then
+          python3 -c "import sys, subprocess; f = open('$PROJECT_ROOT/scratch/server_run.log', 'a'); subprocess.Popen(['$SERVER_BIN', '--project-root', '$PROJECT_ROOT'] + sys.argv[1:] + ['--mode', 'production'], cwd='$PROJECT_ROOT', stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True)" "${srv_cfg_args[@]}"
+        else
+          echo "❌ Failed to start Aether Server: server binary could not be found or built."
+          exit 1
+        fi
+
+        echo ""
+        echo -e "  \033[1;32m🚀 Aether Production Server is live!\033[0m"
+        echo ""
+        echo "  ➜  Live Endpoint: http://$SERVER_HOST:$SERVER_PORT/"
+        echo "  ➜  Serving Mode:  PRODUCTION (Optimized high-throughput streaming)"
+        echo "  ➜  Target App:    $APP_TARGET"
+        echo ""
+        ;;
+    esac
+    ;;
+
+  test)
+    SUB_TEST="${1:-all}"
+    shift || true
+    case "$SUB_TEST" in
+      web)
+        echo "🧪 Running Web Runtime test suite..."
+        python3 "$PROJECT_ROOT/tools/testing/run_web_runtime_test.py" "$@"
+        echo "🧪 Type-checking and running Web Runtime specs..."
+        python3 "$PROJECT_ROOT/tools/testing/run_web_specs.py"
+        ;;
+      rust)
+        echo "🧪 Running Rust test targets..."
+        run_rust_tests "$@"
+        ;;
+      kt|compose)
+        echo "🧪 Running Compose compiler test targets..."
+        aether_bazel test "//compilers/kt/..." "$@"
+        ;;
+      swift|swiftui)
+        echo "🧪 Running SwiftUI compiler test targets..."
+        aether_bazel test "//compilers/swift/..." "$@"
+        ;;
+      dart)
+        echo "🧪 Running Flutter/Dart compiler test targets..."
+        aether_bazel test "//compilers/dart/..." "$@"
+        ;;
+      flutter)
+        echo "🧪 Running Flutter runtime test targets..."
+        aether_bazel test "//client/core/flutter/..." "//client/flutter/..." "$@"
+        ;;
+      parity)
+        echo "🧪 Running JSX vs Kotlin Compose Protobuf parity suite..."
+        python3 "$PROJECT_ROOT/compilers/tests/verify_transcoder_parity.py" "$@"
+        ;;
+      all|*)
+        echo "🧪 Running full Aether test suite..."
+        python3 "$PROJECT_ROOT/tools/testing/run_web_runtime_test.py" "$@"
+        echo "🧪 Type-checking and running Web Runtime specs..."
+        python3 "$PROJECT_ROOT/tools/testing/run_web_specs.py"
+        run_rust_tests "$@"
+        echo "✨ All test suites completed."
+        ;;
+    esac
+    ;;
+
+  lint)
+    echo "🔍 Running linter checks..."
+    if command -v npx >/dev/null 2>&1; then
+      npx eslint . --ext .ts,.tsx 2>/dev/null || true
+    fi
+    echo "✨ Lint check complete."
+    ;;
+
+  format)
+    echo "💅 Auto-formatting source code..."
+    if command -v npx >/dev/null 2>&1; then
+      npx prettier --write "apps/**/*.{ts,tsx}" "client/web/**/*.{ts,tsx}" 2>/dev/null || true
+    fi
+    echo "✨ Formatting complete."
+    ;;
+
+  mcp)
+    RENDER_BIN=$(find_render_binary)
+    if [ -z "$RENDER_BIN" ]; then
+      echo "🔨 Compiling aether_render via Bazel..." >&2
+      aether_bazel build "//tools:aether_render" >&2
+      RENDER_BIN=$(find_render_binary)
+    fi
+    if [ -n "$RENDER_BIN" ]; then
+      exec "$RENDER_BIN" mcp "$@"
+    else
+      echo "❌ Failed to locate or build aether_render binary." >&2
+      exit 1
+    fi
+    ;;
+
+  run|build-client|sync)
+    if [ -f "$PROJECT_ROOT/tools/developer_sync.py" ]; then
+      python3 "$PROJECT_ROOT/tools/developer_sync.py" "$COMMAND" "$@"
+    else
+      echo "❌ developer_sync.py not found at $PROJECT_ROOT/tools/developer_sync.py"
+      exit 1
+    fi
+    ;;
+
+  prebuild)
+    parse_app_target "$@"
+    set -- "${PARSED_ARGS[@]}"
+    if [ -f "$PROJECT_ROOT/tools/scaffolder.py" ]; then
+      python3 "$PROJECT_ROOT/tools/scaffolder.py" --prebuild "$@"
+    else
+      echo "❌ scaffolder.py not found at $PROJECT_ROOT/tools/scaffolder.py"
+      exit 1
+    fi
+    ;;
+
+  logs)
+    logs_tool="$AETHER_TOOLS_DIR/aether_logs.py"
+    if [ ! -f "$logs_tool" ]; then
+      logs_tool="$PROJECT_ROOT/tools/aether_logs.py"
+    fi
+    if [ -f "$logs_tool" ]; then
+      python3 "$logs_tool" "$@"
+    else
+      echo "❌ aether_logs.py not found at $logs_tool"
+      exit 1
+    fi
+    ;;
+
+  evals)
+    RENDER_BIN=$(find_render_binary)
+    if [ -z "$RENDER_BIN" ]; then
+      echo "🔨 Compiling aether_render, aether_fit_cli and aether_fix_cli..." >&2
+      aether_bazel build "//tools:aether_render" "//tools:aether_fit_cli" "//tools:aether_fix_cli" >&2
+      RENDER_BIN=$(find_render_binary)
+    fi
+    FIT_BIN=$(find_tool_binary aether_fit_cli)
+    FIX_BIN=$(find_tool_binary aether_fix_cli)
+    if [ -z "$FIX_BIN" ]; then
+      aether_bazel build "//tools:aether_fix_cli" >&2 || true
+      FIX_BIN=$(find_tool_binary aether_fix_cli)
+    fi
+    if [ -n "$RENDER_BIN" ]; then
+      export AETHER_RENDER_BIN="$RENDER_BIN"
+    fi
+    if [ -n "$FIT_BIN" ]; then
+      export AETHER_FIT_BIN="$FIT_BIN"
+    fi
+    if [ -n "$FIX_BIN" ]; then
+      export AETHER_FIX_BIN="$FIX_BIN"
+    fi
+    node --experimental-strip-types "$PROJECT_ROOT/evals/run_evals.ts" "$@"
+    ;;
+
+  help|--help|-h|*)
+    echo ""
+    echo -e "  \033[1;36m╔═══════════════════════════════════════════════════════════════╗\033[0m"
+    echo -e "  \033[1;36m║                  Aether Master Developer CLI                  ║\033[0m"
+    echo -e "  \033[1;36m╚═══════════════════════════════════════════════════════════════╝\033[0m"
+    echo ""
+    echo -e "  \033[1;33mUsage:\033[0m bin/aether \033[36m<command>\033[0m [options]"
+    echo ""
+    echo -e "  \033[1;37mCommands:\033[0m"
+    echo -e "    \033[1;32mdev\033[0m [start|stop|restart|status] [--profile=<prof>] Launch local development server and Studio UI"
+    echo -e "    \033[1;32mbuild\033[0m [--platform=<p>] [--profile=<prof>] [--log-level=<lvl>] Compile layout templates and stage application dist"
+    echo -e "    \033[1;32mcompile\033[0m --input <f.kt|swift|tsx|dart> [--output <f.pb>] [--render-png <f.png>] Compile a template to Protobuf / PNG"
+    echo -e "    \033[1;32mrender\033[0m <f.pb|kt|swift|tsx|dart> -o <f.png> [--viewport=<WxH>] [--steps=<s.txt>] Headless pure-Rust PNG renderer & step runner"
+    echo -e "    \033[1;32minspect\033[0m <mock.png> [--scale=auto|<n>] [--emit=md,json,overlay] Measure an exported UI mock (layout, colors, type, assets)"
+    echo -e "    \033[1;32mfit\033[0m --input <f.kt|swift|tsx|dart> --golden <mock.png> [--dry-run] Tune numeric style literals to match design mocks"
+    echo -e "    \033[1;32mfix\033[0m --input <f.tsx> [--dry-run] [--json]    Apply the compiler's machine-applicable fixes and recompile"
+    echo -e "    \033[1;32mmcp\033[0m                                Start the Model Context Protocol (MCP) stdio server"
+    echo -e "    \033[1;32mdoctor\033[0m [--quiet|--fix]            Verify compilers, runtimes, and mobile SDKs"
+    echo -e "    \033[1;32msetup\033[0m                             Install project-local dependencies and configure gradlew"
+    echo -e "    \033[1;32mserver\033[0m [start|stop|restart|status] Manage Rust HTTP/Streaming server independently"
+    echo -e "    \033[1;32mlogs\033[0m [-e] [-f] [--format=terminal|json|ai] Stream or query runtime client logs (Web, Android, iOS)"
+    echo -e "    \033[1;32mrun\033[0m [android|ios|macos|flutter]   Launch native app on connected device, simulator, or desktop"
+    echo -e "    \033[1;32msync\033[0m                              Sync workspace to remote dev host or mobile client"
+    echo -e "    \033[1;32mtest\033[0m [web|rust|all]               Execute test suites"
+    echo -e "    \033[1;32mevals\033[0m [--dialect=all] [--arm=all] Run LLM codegen & design-to-code evaluation suite"
+    echo -e "    \033[1;32mlint\033[0m                              Run ESLint and Clippy analyzers"
+    echo -e "    \033[1;32mformat\033[0m                            Auto-format source files across languages"
+    echo -e "    \033[1;32minit\033[0m [<dir>] [--dialect=compose|swiftui|jsx|flutter] Interactive project scaffolding wizard"
+    echo -e "    \033[1;32mclean\033[0m [--app=<d>]                 Purge dist bundles and compilation caches"
+    echo ""
+    ;;
+esac

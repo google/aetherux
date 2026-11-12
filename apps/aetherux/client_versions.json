@@ -1,0 +1,36 @@
+{
+  "android": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/maps": 1,
+          "@aether/three-live": 1
+        }
+      }
+    }
+  },
+  "ios": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/maps": 1,
+          "@aether/three-live": 1
+        }
+      }
+    }
+  },
+  "web": {
+    "default": "v1",
+    "versions": {
+      "v1": {
+        "native_views": {
+          "@aether/maps": 1,
+          "@aether/three-live": 1,
+          "local/CustomCard": 1
+        }
+      }
+    }
+  }
+}

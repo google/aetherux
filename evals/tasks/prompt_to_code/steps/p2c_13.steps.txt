@@ -1,0 +1,4 @@
+capture initial.png
+tap 190 105 Critical|Warning|Acknowledge|Ack|Dismiss|Resolve|Filter|All|P1|SEV
+tap 300 38 Acknowledge|Ack|Dismiss|Resolve|Clear|Mute|All|Refresh|ACK|RESOLVED|Critical|Warning
+capture step_1.png

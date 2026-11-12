@@ -1,0 +1,4 @@
+capture initial.png
+tap 235 144 +|Add|Water|Log|Protein|Carbs|Fat|Macro|Calorie
+tap 320 220 +|Add|Water|Log|Glass|Cup|250|Increment
+capture step_1.png

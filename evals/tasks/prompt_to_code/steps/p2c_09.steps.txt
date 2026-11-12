@@ -1,0 +1,4 @@
+capture initial.png
+tap 145 94 EUR|GBP|JPY|CAD|CHF|Swap|⇅|⇄|1W|1M|1Y|7D|24H
+tap 200 415 Convert|Swap|Exchange|Buy|Send|Submit|Confirm|5|1|0
+capture step_1.png

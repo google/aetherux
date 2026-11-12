@@ -1,0 +1,58 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Publishes tools/aetherux_dev_site/ to https://aetherux.dev (GitHub Pages).
+name: aetherux.dev
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/aetherux_dev_site/**"
+      - ".github/workflows/aetherux_dev_site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # A malformed association file silently disables open links.
+      - name: Check the site
+        run: |
+          site=tools/aetherux_dev_site
+          python3 -m json.tool "$site/.well-known/assetlinks.json" > /dev/null
+          python3 -m json.tool "$site/.well-known/apple-app-site-association" > /dev/null
+          test -f "$site/.nojekyll"
+          if grep -rl "REPLACE_WITH_" "$site"; then
+            echo "::warning::aetherux.dev still has placeholder values (see tools/aetherux_dev_site/README.md)"
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: tools/aetherux_dev_site
+      - id: deployment
+        uses: actions/deploy-pages@v4

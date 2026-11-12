@@ -1,0 +1,2157 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/index"
+title: "AetherUX"
+root {
+  id: "n_o1ijmi"
+  children {
+    id: "n_1QZzqL"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_FGGPve"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_jwo5zH"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Xm5lEa"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_BbMBID"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_f1tRN6"
+              type: NODE_TYPE_IMAGE
+              semantic_tag: SEMANTIC_TAG_IMG
+              state_bindings {
+                ast {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "/images/aetherux_logo_white.svg"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "/images/aetherux_logo_black.svg"
+                      }
+                    }
+                  }
+                }
+                field: BINDING_FIELD_URL
+              }
+              image_alt: "AetherUX"
+              layout_style {
+                width {
+                  dp: 180.0
+                }
+                height {
+                  dp: 30.0
+                }
+                flex_shrink: 0.0
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              justify_content: CSS_JUSTIFY_CONTENT_CENTER
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_Bw0YI5"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "AI-First Native UI"
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                font_weight: 500
+                color {
+                  token_key: "color-text-muted"
+                }
+                letter_spacing {
+                  dp: 0.2
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 20.0
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            text_style {
+              text_align: CSS_TEXT_ALIGN_CENTER
+            }
+            direction: STACK_DIRECTION_VERTICAL
+            align_items: CSS_ALIGN_CENTER
+          }
+        }
+        children {
+          id: "n_flIeMy"
+          children {
+            id: "n_EPL6R0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "errorMessage"
+                }
+              }
+              field: BINDING_FIELD_VALUE
+            }
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                color {
+                  token_key: "color-on-error-subtle"
+                }
+              }
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "errorMessage"
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-error-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_103QMx"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_Wv9CZW"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_iFsmVt"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Interactive tutorial"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_5uY4z8"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Hands-on interactive lessons covering layouts, reactive state, design tokens, and device APIs across all four authoring frameworks."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  line_height {
+                    token_key: "leading-normal"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          children {
+            id: "n_rFgOuF"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_namAI4"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_JkFkDB"
+                type: NODE_TYPE_TEXT
+                text_value: "Compose ➔"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_NAVIGATE
+                  navigate_params {
+                    screen_id: "/compose/00_overview_hub"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_PRIMARY
+              size: COMPONENT_SIZE_MD
+              a11y_role: "button"
+            }
+            children {
+              id: "n_wab2hg"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_SktMcN"
+                type: NODE_TYPE_TEXT
+                text_value: "SwiftUI"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_NAVIGATE
+                  navigate_params {
+                    screen_id: "/swiftui/00_overview_hub"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_MD
+              a11y_role: "button"
+            }
+            children {
+              id: "n_CgNqLX"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_g6uGQq"
+                type: NODE_TYPE_TEXT
+                text_value: "JSX"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_NAVIGATE
+                  navigate_params {
+                    screen_id: "/jsx/00_overview_hub"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_MD
+              a11y_role: "button"
+            }
+            children {
+              id: "n_TWbWUT"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_xLTcZm"
+                type: NODE_TYPE_TEXT
+                text_value: "Flutter"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  type: COMMAND_TYPE_NAVIGATE
+                  navigate_params {
+                    screen_id: "/flutter/00_overview_hub"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_SECONDARY
+              size: COMPONENT_SIZE_MD
+              a11y_role: "button"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              flex_wrap: true
+              margin {
+                top {
+                  dp: 4.0
+                }
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "n_bBAt3P"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_PrhJ8i"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_tgYZcL"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Documentation and guides"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_76Gfhe"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Practical guides for embedding in Android and iOS apps and integrating server-driven UI."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  line_height {
+                    token_key: "leading-normal"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 4.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          children {
+            id: "n_KWnvlH"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_oM4Lqa"
+              type: NODE_TYPE_TEXT
+              text_value: "Explore docs ➔"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/docs"
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_SECONDARY
+            size: COMPONENT_SIZE_MD
+            a11y_role: "button"
+            layout_style {
+              margin {
+                top {
+                  dp: 4.0
+                }
+              }
+              align_self: CSS_ALIGN_FLEX_START
+            }
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "n_TEQRM0"
+          children {
+            id: "n_fP9BHx"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_BZslD4"
+              children {
+                id: "n_Y9L5yB"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_SPAN
+                text_value: "📷"
+                layout_style {
+                  text_style {
+                    font_size {
+                      token_key: "text-xl"
+                    }
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                width {
+                  dp: 40.0
+                }
+                height {
+                  dp: 40.0
+                }
+                flex_shrink: 0.0
+                background_color {
+                  token_key: "color-surface"
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    token_key: "radius-md"
+                  }
+                  top_right {
+                    token_key: "radius-md"
+                  }
+                  bottom_left {
+                    token_key: "radius-md"
+                  }
+                  bottom_right {
+                    token_key: "radius-md"
+                  }
+                }
+                justify_content: CSS_JUSTIFY_CONTENT_CENTER
+                align_items: CSS_ALIGN_CENTER
+                display: CSS_DISPLAY_FLEX
+              }
+            }
+            children {
+              id: "n_sZDU3S"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_P9WDZp"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_H3
+                text_value: "Scan QR code"
+                a11y_heading_level: 3
+              }
+              children {
+                id: "n_bkfnUW"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_P
+                text_value: "Aether Studio or Terminal: bin/aether dev"
+                styled_runs {
+                  start_index: 27
+                  length: 14
+                  monospace: true
+                  semantic_tag: SEMANTIC_TAG_CODE
+                }
+                layout_style {
+                  margin {
+                    top {
+                      dp: 0.0
+                    }
+                    bottom {
+                      dp: 0.0
+                    }
+                    left {
+                      dp: 0.0
+                    }
+                    right {
+                      dp: 0.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-xs"
+                    }
+                    color {
+                      token_key: "color-text-muted"
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 2.0
+                }
+                flex_grow: 1.0
+                direction: STACK_DIRECTION_VERTICAL
+              }
+            }
+            children {
+              id: "n_xuy7Qt"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "➔"
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  font_weight: 600
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 14.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_CAMERA
+              camera_params {
+                target_binding: "_ae_local_scannedUrl"
+                on_success {
+                  type: COMMAND_TYPE_CONDITIONAL
+                  conditional_params {
+                    condition {
+                      call_expr {
+                        function: "_&&_"
+                        args {
+                          ident_expr {
+                            name: "_ae_local_scannedUrl"
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_>_"
+                            args {
+                              call_expr {
+                                function: "size"
+                                args {
+                                  call_expr {
+                                    target {
+                                      ident_expr {
+                                        name: "_ae_local_scannedUrl"
+                                      }
+                                    }
+                                    function: "trim"
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 0
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    then_commands {
+                      type: COMMAND_TYPE_HAPTIC
+                      haptic_params {
+                        pattern: HAPTIC_PATTERN_NOTIFICATION_SUCCESS
+                      }
+                    }
+                    then_commands {
+                      set_state_params {
+                        key: "storage.recentApps"
+                        value_expr {
+                          call_expr {
+                            function: "slice"
+                            args {
+                              call_expr {
+                                target {
+                                  list_expr {
+                                  }
+                                }
+                                function: "concat"
+                                args {
+                                  list_expr {
+                                    elements {
+                                      struct_expr {
+                                        entries {
+                                          field_key: "url"
+                                          value {
+                                            call_expr {
+                                              target {
+                                                ident_expr {
+                                                  name: "_ae_local_scannedUrl"
+                                                }
+                                              }
+                                              function: "trim"
+                                            }
+                                          }
+                                        }
+                                        entries {
+                                          field_key: "name"
+                                          value {
+                                            call_expr {
+                                              function: "_?_:_"
+                                              args {
+                                                call_expr {
+                                                  function: "_||_"
+                                                  args {
+                                                    call_expr {
+                                                      target {
+                                                        call_expr {
+                                                          target {
+                                                            ident_expr {
+                                                              name: "_ae_local_scannedUrl"
+                                                            }
+                                                          }
+                                                          function: "trim"
+                                                        }
+                                                      }
+                                                      function: "startsWith"
+                                                      args {
+                                                        const_expr {
+                                                          string_value: "http://"
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                  args {
+                                                    call_expr {
+                                                      target {
+                                                        call_expr {
+                                                          target {
+                                                            ident_expr {
+                                                              name: "_ae_local_scannedUrl"
+                                                            }
+                                                          }
+                                                          function: "trim"
+                                                        }
+                                                      }
+                                                      function: "startsWith"
+                                                      args {
+                                                        const_expr {
+                                                          string_value: "https://"
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                              args {
+                                                call_expr {
+                                                  target {
+                                                    call_expr {
+                                                      target {
+                                                        call_expr {
+                                                          target {
+                                                            call_expr {
+                                                              target {
+                                                                ident_expr {
+                                                                  name: "_ae_local_scannedUrl"
+                                                                }
+                                                              }
+                                                              function: "trim"
+                                                            }
+                                                          }
+                                                          function: "replaceRegex"
+                                                          args {
+                                                            const_expr {
+                                                              string_value: "^https?:[/][/]"
+                                                            }
+                                                          }
+                                                          args {
+                                                            const_expr {
+                                                              string_value: ""
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                      function: "replaceRegex"
+                                                      args {
+                                                        const_expr {
+                                                          string_value: "[?#].*$"
+                                                        }
+                                                      }
+                                                      args {
+                                                        const_expr {
+                                                          string_value: ""
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                  function: "replaceRegex"
+                                                  args {
+                                                    const_expr {
+                                                      string_value: "[/]$"
+                                                    }
+                                                  }
+                                                  args {
+                                                    const_expr {
+                                                      string_value: ""
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                              args {
+                                                call_expr {
+                                                  target {
+                                                    ident_expr {
+                                                      name: "_ae_local_scannedUrl"
+                                                    }
+                                                  }
+                                                  function: "trim"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                        entries {
+                                          field_key: "timestamp"
+                                          value {
+                                            call_expr {
+                                              function: "now"
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  comprehension_expr {
+                                    iter_var: "item"
+                                    iter_range {
+                                      call_expr {
+                                        function: "_?_:_"
+                                        args {
+                                          call_expr {
+                                            function: "isArray"
+                                            args {
+                                              ident_expr {
+                                                name: "storage.recentApps"
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          ident_expr {
+                                            name: "storage.recentApps"
+                                          }
+                                        }
+                                        args {
+                                          list_expr {
+                                          }
+                                        }
+                                      }
+                                    }
+                                    accu_var: "__result__"
+                                    accu_init {
+                                      list_expr {
+                                      }
+                                    }
+                                    loop_condition {
+                                      const_expr {
+                                        bool_value: true
+                                      }
+                                    }
+                                    loop_step {
+                                      call_expr {
+                                        function: "_?_:_"
+                                        args {
+                                          call_expr {
+                                            function: "_&&_"
+                                            args {
+                                              call_expr {
+                                                function: "_&&_"
+                                                args {
+                                                  ident_expr {
+                                                    name: "item"
+                                                  }
+                                                }
+                                                args {
+                                                  call_expr {
+                                                    function: "_!=_"
+                                                    args {
+                                                      ident_expr {
+                                                        name: "item.url"
+                                                      }
+                                                    }
+                                                    args {
+                                                      call_expr {
+                                                        target {
+                                                          ident_expr {
+                                                            name: "_ae_local_scannedUrl"
+                                                          }
+                                                        }
+                                                        function: "trim"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            args {
+                                              call_expr {
+                                                function: "_!=_"
+                                                args {
+                                                  ident_expr {
+                                                    name: "item"
+                                                  }
+                                                }
+                                                args {
+                                                  call_expr {
+                                                    target {
+                                                      ident_expr {
+                                                        name: "_ae_local_scannedUrl"
+                                                      }
+                                                    }
+                                                    function: "trim"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "_+_"
+                                            args {
+                                              ident_expr {
+                                                name: "__result__"
+                                              }
+                                            }
+                                            args {
+                                              list_expr {
+                                                elements {
+                                                  ident_expr {
+                                                    name: "item"
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                        args {
+                                          ident_expr {
+                                            name: "__result__"
+                                          }
+                                        }
+                                      }
+                                    }
+                                    result {
+                                      ident_expr {
+                                        name: "__result__"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 0
+                              }
+                            }
+                            args {
+                              const_expr {
+                                int64_value: 4
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    then_commands {
+                      type: COMMAND_TYPE_NAVIGATE
+                      navigate_params {
+                        screen_id_expr {
+                          call_expr {
+                            target {
+                              ident_expr {
+                                name: "_ae_local_scannedUrl"
+                              }
+                            }
+                            function: "trim"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                on_error {
+                  type: COMMAND_TYPE_CONDITIONAL
+                  conditional_params {
+                    condition {
+                      call_expr {
+                        function: "_!=_"
+                        args {
+                          ident_expr {
+                            name: "__ae_action_error"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "Cancelled"
+                          }
+                        }
+                      }
+                    }
+                    then_commands {
+                      type: COMMAND_TYPE_HAPTIC
+                      haptic_params {
+                        pattern: HAPTIC_PATTERN_NOTIFICATION_WARNING
+                      }
+                    }
+                    then_commands {
+                      set_state_params {
+                        key: "showCameraFallback"
+                        value {
+                          bool_value: true
+                        }
+                      }
+                    }
+                  }
+                }
+                error_state_key: "__ae_action_error"
+              }
+            }
+          }
+          class_selectors: "tutorial-card-filled"
+        }
+        children {
+          id: "n_2kqWlK"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_ouJGhh"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H3
+            text_value: "Load layout or app URL"
+            a11y_heading_level: 3
+          }
+          children {
+            id: "n_pMdtZV"
+            children {
+              id: "n_3BUK4o"
+              type: NODE_TYPE_STACK
+              children {
+                id: "target_url_input"
+                type: NODE_TYPE_INPUT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "targetUrl"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                input_type: INPUT_TYPE_TEXT
+                input_placeholder: "https://example.com/welcome"
+                input_state_key: "targetUrl"
+                layout_style {
+                  flex_grow: 1.0
+                  padding {
+                    top {
+                      dp: 10.0
+                    }
+                    bottom {
+                      dp: 10.0
+                    }
+                    left {
+                      dp: 10.0
+                    }
+                    right {
+                      dp: 10.0
+                    }
+                  }
+                  background_color {
+                    token_key: "color-surface"
+                  }
+                  border {
+                    width: 1.0
+                    style: BORDER_STYLE_SOLID
+                    color {
+                      token_key: "color-border"
+                    }
+                    width_dim {
+                      dp: 1.0
+                    }
+                  }
+                  radius {
+                    top_left {
+                      dp: 8.0
+                    }
+                    top_right {
+                      dp: 8.0
+                    }
+                    bottom_left {
+                      dp: 8.0
+                    }
+                    bottom_right {
+                      dp: 8.0
+                    }
+                  }
+                  text_style {
+                    font_size {
+                      token_key: "text-sm"
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_LWwdVs"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_QrqrI3"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Launch ➔"
+                }
+                variant: COMPONENT_VARIANT_SECONDARY
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+                button_type: BUTTON_TYPE_SUBMIT
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            semantic_tag: SEMANTIC_TAG_FORM
+            actions {
+              trigger: "onSubmit"
+              commands {
+                set_state_params {
+                  key: "_ae_snap_targetUrl"
+                  value_expr {
+                    ident_expr {
+                      name: "targetUrl"
+                    }
+                  }
+                }
+              }
+              commands {
+                type: COMMAND_TYPE_CONDITIONAL
+                conditional_params {
+                  condition {
+                    call_expr {
+                      function: "_&&_"
+                      args {
+                        ident_expr {
+                          name: "_ae_snap_targetUrl"
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_>_"
+                          args {
+                            call_expr {
+                              function: "size"
+                              args {
+                                call_expr {
+                                  target {
+                                    ident_expr {
+                                      name: "_ae_snap_targetUrl"
+                                    }
+                                  }
+                                  function: "trim"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 0
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  then_commands {
+                    type: COMMAND_TYPE_HAPTIC
+                    haptic_params {
+                      pattern: HAPTIC_PATTERN_IMPACT_MEDIUM
+                    }
+                  }
+                  then_commands {
+                    set_state_params {
+                      key: "errorMessage"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  then_commands {
+                    set_state_params {
+                      key: "targetUrl"
+                      value {
+                        string_value: ""
+                      }
+                    }
+                  }
+                  then_commands {
+                    set_state_params {
+                      key: "storage.recentApps"
+                      value_expr {
+                        call_expr {
+                          function: "slice"
+                          args {
+                            call_expr {
+                              target {
+                                list_expr {
+                                }
+                              }
+                              function: "concat"
+                              args {
+                                list_expr {
+                                  elements {
+                                    struct_expr {
+                                      entries {
+                                        field_key: "url"
+                                        value {
+                                          call_expr {
+                                            target {
+                                              ident_expr {
+                                                name: "_ae_snap_targetUrl"
+                                              }
+                                            }
+                                            function: "trim"
+                                          }
+                                        }
+                                      }
+                                      entries {
+                                        field_key: "name"
+                                        value {
+                                          call_expr {
+                                            function: "_?_:_"
+                                            args {
+                                              call_expr {
+                                                function: "_||_"
+                                                args {
+                                                  call_expr {
+                                                    target {
+                                                      call_expr {
+                                                        target {
+                                                          ident_expr {
+                                                            name: "_ae_snap_targetUrl"
+                                                          }
+                                                        }
+                                                        function: "trim"
+                                                      }
+                                                    }
+                                                    function: "startsWith"
+                                                    args {
+                                                      const_expr {
+                                                        string_value: "http://"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                                args {
+                                                  call_expr {
+                                                    target {
+                                                      call_expr {
+                                                        target {
+                                                          ident_expr {
+                                                            name: "_ae_snap_targetUrl"
+                                                          }
+                                                        }
+                                                        function: "trim"
+                                                      }
+                                                    }
+                                                    function: "startsWith"
+                                                    args {
+                                                      const_expr {
+                                                        string_value: "https://"
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            args {
+                                              call_expr {
+                                                target {
+                                                  call_expr {
+                                                    target {
+                                                      call_expr {
+                                                        target {
+                                                          call_expr {
+                                                            target {
+                                                              ident_expr {
+                                                                name: "_ae_snap_targetUrl"
+                                                              }
+                                                            }
+                                                            function: "trim"
+                                                          }
+                                                        }
+                                                        function: "replaceRegex"
+                                                        args {
+                                                          const_expr {
+                                                            string_value: "^https?:[/][/]"
+                                                          }
+                                                        }
+                                                        args {
+                                                          const_expr {
+                                                            string_value: ""
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                    function: "replaceRegex"
+                                                    args {
+                                                      const_expr {
+                                                        string_value: "[?#].*$"
+                                                      }
+                                                    }
+                                                    args {
+                                                      const_expr {
+                                                        string_value: ""
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                                function: "replaceRegex"
+                                                args {
+                                                  const_expr {
+                                                    string_value: "[/]$"
+                                                  }
+                                                }
+                                                args {
+                                                  const_expr {
+                                                    string_value: ""
+                                                  }
+                                                }
+                                              }
+                                            }
+                                            args {
+                                              call_expr {
+                                                target {
+                                                  ident_expr {
+                                                    name: "_ae_snap_targetUrl"
+                                                  }
+                                                }
+                                                function: "trim"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      entries {
+                                        field_key: "timestamp"
+                                        value {
+                                          call_expr {
+                                            function: "now"
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                              args {
+                                comprehension_expr {
+                                  iter_var: "item"
+                                  iter_range {
+                                    call_expr {
+                                      function: "_?_:_"
+                                      args {
+                                        call_expr {
+                                          function: "isArray"
+                                          args {
+                                            ident_expr {
+                                              name: "storage.recentApps"
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        ident_expr {
+                                          name: "storage.recentApps"
+                                        }
+                                      }
+                                      args {
+                                        list_expr {
+                                        }
+                                      }
+                                    }
+                                  }
+                                  accu_var: "__result__"
+                                  accu_init {
+                                    list_expr {
+                                    }
+                                  }
+                                  loop_condition {
+                                    const_expr {
+                                      bool_value: true
+                                    }
+                                  }
+                                  loop_step {
+                                    call_expr {
+                                      function: "_?_:_"
+                                      args {
+                                        call_expr {
+                                          function: "_&&_"
+                                          args {
+                                            call_expr {
+                                              function: "_&&_"
+                                              args {
+                                                ident_expr {
+                                                  name: "item"
+                                                }
+                                              }
+                                              args {
+                                                call_expr {
+                                                  function: "_!=_"
+                                                  args {
+                                                    ident_expr {
+                                                      name: "item.url"
+                                                    }
+                                                  }
+                                                  args {
+                                                    call_expr {
+                                                      target {
+                                                        ident_expr {
+                                                          name: "_ae_snap_targetUrl"
+                                                        }
+                                                      }
+                                                      function: "trim"
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                          args {
+                                            call_expr {
+                                              function: "_!=_"
+                                              args {
+                                                ident_expr {
+                                                  name: "item"
+                                                }
+                                              }
+                                              args {
+                                                call_expr {
+                                                  target {
+                                                    ident_expr {
+                                                      name: "_ae_snap_targetUrl"
+                                                    }
+                                                  }
+                                                  function: "trim"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        call_expr {
+                                          function: "_+_"
+                                          args {
+                                            ident_expr {
+                                              name: "__result__"
+                                            }
+                                          }
+                                          args {
+                                            list_expr {
+                                              elements {
+                                                ident_expr {
+                                                  name: "item"
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                      args {
+                                        ident_expr {
+                                          name: "__result__"
+                                        }
+                                      }
+                                    }
+                                  }
+                                  result {
+                                    ident_expr {
+                                      name: "__result__"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 0
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 4
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  then_commands {
+                    type: COMMAND_TYPE_NAVIGATE
+                    navigate_params {
+                      screen_id_expr {
+                        call_expr {
+                          target {
+                            ident_expr {
+                              name: "_ae_snap_targetUrl"
+                            }
+                          }
+                          function: "trim"
+                        }
+                      }
+                    }
+                  }
+                  else_commands {
+                    type: COMMAND_TYPE_HAPTIC
+                    haptic_params {
+                      pattern: HAPTIC_PATTERN_NOTIFICATION_WARNING
+                    }
+                  }
+                  else_commands {
+                    set_state_params {
+                      key: "errorMessage"
+                      value {
+                        string_value: "Please enter a valid layout or app URL."
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            a11y_role: "form"
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "n_uh7HMw"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_yM1Vz7"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_cBJbDA"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Recent layouts"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_yrNyzF"
+              type: NODE_TYPE_BUTTON
+              children {
+                id: "n_chuOE8"
+                type: NODE_TYPE_TEXT
+                text_value: "Clear"
+              }
+              actions {
+                trigger: "onClick"
+                commands {
+                  set_state_params {
+                    key: "storage.recentApps"
+                    value {
+                      list_value {
+                      }
+                    }
+                  }
+                }
+                commands {
+                  type: COMMAND_TYPE_INVOKE_HOST_FUNCTION
+                  invoke_host_function_params {
+                    function_id: "aether.devHost.resetOrigins"
+                  }
+                }
+              }
+              variant: COMPONENT_VARIANT_GHOST
+              size: COMPONENT_SIZE_SM
+              a11y_role: "button"
+              layout_style {
+                padding {
+                  top {
+                    dp: 4.0
+                  }
+                  bottom {
+                    dp: 4.0
+                  }
+                  left {
+                    dp: 8.0
+                  }
+                  right {
+                    dp: 8.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              direction: STACK_DIRECTION_HORIZONTAL
+              justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_VTA6dQ"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_i3SQ9n"
+              type: NODE_TYPE_EACH
+              children {
+                id: "n_dyYCmM"
+                children {
+                  id: "n_zJhmij"
+                  type: NODE_TYPE_STACK
+                  children {
+                    id: "n_ven8vI"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    text_value: "🌐"
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-lg"
+                        }
+                      }
+                    }
+                  }
+                  children {
+                    id: "n_RoFSrf"
+                    type: NODE_TYPE_STACK
+                    children {
+                      id: "n_MTLEEE"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "app.name"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-sm"
+                          }
+                          font_weight: 600
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_944oAb"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "app.url"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    layout_style {
+                      gap {
+                        dp: 2.0
+                      }
+                      flex_grow: 1.0
+                      overflow: OVERFLOW_MODE_HIDDEN
+                      direction: STACK_DIRECTION_VERTICAL
+                    }
+                  }
+                  children {
+                    id: "n_Ne01E6"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_SPAN
+                    state_bindings {
+                      ast {
+                        call_expr {
+                          function: "formatDateTime"
+                          args {
+                            ident_expr {
+                              name: "app.timestamp"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "relative_time"
+                            }
+                          }
+                        }
+                      }
+                      field: BINDING_FIELD_VALUE
+                    }
+                    layout_style {
+                      text_style {
+                        font_size {
+                          token_key: "text-xs"
+                        }
+                        color {
+                          token_key: "color-text-subtle"
+                        }
+                      }
+                    }
+                  }
+                  layout_style {
+                    gap {
+                      dp: 12.0
+                    }
+                    direction: STACK_DIRECTION_HORIZONTAL
+                    align_items: CSS_ALIGN_CENTER
+                  }
+                }
+                semantic_tag: SEMANTIC_TAG_DIV
+                state_bindings {
+                  key: "key"
+                  ast {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_||_"
+                          args {
+                            ident_expr {
+                              name: "app.url"
+                            }
+                          }
+                          args {
+                            ident_expr {
+                              name: "app.id"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        ident_expr {
+                          name: "app.title"
+                        }
+                      }
+                    }
+                  }
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    type: COMMAND_TYPE_NAVIGATE
+                    navigate_params {
+                      screen_id_expr {
+                        ident_expr {
+                          name: "app.url"
+                        }
+                      }
+                    }
+                  }
+                }
+                layout_style {
+                  padding {
+                    top {
+                      dp: 12.0
+                    }
+                    bottom {
+                      dp: 12.0
+                    }
+                    left {
+                      dp: 14.0
+                    }
+                    right {
+                      dp: 14.0
+                    }
+                  }
+                }
+                class_selectors: "tutorial-card-interactive"
+                class_selectors: "clickable"
+                class_selectors: "_c_nifbk"
+              }
+              repeater {
+                items_state_key: "storage.recentApps"
+                item_variable_name: "app"
+                key {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_||_"
+                        args {
+                          ident_expr {
+                            name: "app.url"
+                          }
+                        }
+                        args {
+                          ident_expr {
+                            name: "app.id"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      ident_expr {
+                        name: "app.title"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_>_"
+                args {
+                  call_expr {
+                    function: "size"
+                    args {
+                      ident_expr {
+                        name: "storage.recentApps"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    int64_value: 0
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          layout_style {
+            gap {
+              dp: 12.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "tutorial-card-surface"
+        }
+        children {
+          id: "n_9oiLzD"
+          type: NODE_TYPE_DIALOG
+          children {
+            id: "n_s0WIrL"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_5QDYwe"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_SPAN
+              text_value: "📷"
+              layout_style {
+                text_style {
+                  font_size {
+                    token_key: "text-3xl"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_JGleAH"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Camera unavailable"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_nw2uFa"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "No camera was found, permission was denied, or QR detection isn\'t supported on this browser. Try again or enter a layout URL."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-sm"
+                  }
+                  line_height {
+                    token_key: "leading-normal"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_SG9G9T"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_wvQWem"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_alyciP"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Enter URL"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "showCameraFallback"
+                      value {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+                layout_style {
+                  flex_grow: 1.0
+                }
+              }
+              children {
+                id: "n_Obfsni"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_jlmDS1"
+                  type: NODE_TYPE_TEXT
+                  text_value: "Close"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "showCameraFallback"
+                      value {
+                        bool_value: false
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_SECONDARY
+                size: COMPONENT_SIZE_MD
+                a11y_role: "button"
+                layout_style {
+                  flex_grow: 1.0
+                }
+              }
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+                gap {
+                  dp: 10.0
+                }
+                margin {
+                  top {
+                    dp: 8.0
+                  }
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            layout_style {
+              width {
+                percentage: 0.9
+              }
+              max_width {
+                dp: 380.0
+              }
+              gap {
+                dp: 14.0
+              }
+              padding {
+                top {
+                  dp: 24.0
+                }
+                bottom {
+                  dp: 24.0
+                }
+                left {
+                  dp: 24.0
+                }
+                right {
+                  dp: 24.0
+                }
+              }
+              background_color {
+                token_key: "color-surface-container"
+              }
+              border {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              radius {
+                top_left {
+                  dp: 16.0
+                }
+                top_right {
+                  dp: 16.0
+                }
+                bottom_left {
+                  dp: 16.0
+                }
+                bottom_right {
+                  dp: 16.0
+                }
+              }
+              box_shadows {
+                offset_x {
+                  dp: 0.0
+                }
+                offset_y {
+                  dp: 16.0
+                }
+                blur_radius {
+                  dp: 40.0
+                }
+                color {
+                  argb: 2147483648
+                }
+              }
+              text_style {
+                text_align: CSS_TEXT_ALIGN_CENTER
+              }
+              direction: STACK_DIRECTION_VERTICAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "showCameraFallback"
+              }
+            }
+            field: BINDING_FIELD_DETAILS_OPEN
+          }
+          dialog_visible_key: "showCameraFallback"
+          dialog_modal: true
+          a11y_modal: true
+          class_selectors: "tutorial-dialog"
+        }
+        layout_style {
+          width {
+            percentage: 1.0
+          }
+          max_width {
+            dp: 640.0
+          }
+          gap {
+            dp: 20.0
+          }
+          padding {
+            top {
+              dp: 24.0
+            }
+            bottom {
+              dp: 24.0
+            }
+            left {
+              dp: 24.0
+            }
+            right {
+              dp: 24.0
+            }
+          }
+          margin {
+            top {
+              dp: 0.0
+            }
+            bottom {
+              dp: 0.0
+            }
+            left {
+              auto: true
+            }
+            right {
+              auto: true
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+      }
+    }
+    layout_style {
+      min_height {
+        percentage: 1.0
+      }
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "errorMessage"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "showCameraFallback"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "storage.recentApps"
+  value {
+    list_value {
+    }
+  }
+}
+initial_state {
+  key: "targetUrl"
+  value {
+    string_value: ""
+  }
+}
+app_version: "1.0.0"
+description: "AI-First Native UI. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations."

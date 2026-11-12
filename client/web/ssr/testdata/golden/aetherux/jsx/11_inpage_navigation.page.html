@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 11: In-page navigation and smooth scrolling</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 11: In-page navigation and smooth scrolling">
+  <meta name="description" content="Anchor links, smooth programmatic scrolling, sticky headers, and viewport spy in Aether.">
+  <meta property="og:description" content="Anchor links, smooth programmatic scrolling, sticky headers, and viewport spy in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/11_inpage_navigation">
+  <meta property="og:url" content="https://aether.example/jsx/11_inpage_navigation">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_9xDobG { gap: 8px; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_Xm6Dcs { gap: 24px; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_ndCrcd { cursor: pointer; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_0OxkOq { z-index: 10; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_2jv6QY { padding-bottom: 120px; }
+  .ae_2r3W2T { padding-bottom: 60px; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_Qia4TA { border-bottom: 1px solid var(--color-border); }
+  .ae_V7sE92 { line-height: var(--leading-normal); }
+  .ae_YEMynR { margin-top: 16px; }
+  .ae_YwqTUc { padding-top: 16px; }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_eesc6e { white-space: pre-line; }
+  .ae_l2xQWu { border-top: 1px solid var(--color-border); }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_yxs987 { font-weight: 500; }
+  .ae_9pumZh { align-items: center; }
+  .ae_GyHLx6 { align-self: flex-start; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/11_inpage_navigation" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_3vyWVK7oCD7"><button id="n_Hm5uc5" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_CRbgpu" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/10_device_integrations">◀ Previous</button><button id="n_3c9R8a" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/12_streaming_ssr">Next ▶</button></div></div><div class="ae_f95cy6 ae_w08h3p ae_Qia4TA ae_0OxkOq ae-block"><div class="ae_WJttiA ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><span class="ae_9efQOl ae_8T5f17 ae_NhauMQ">Chapters:</span><a id="n_LVSrJI" class="ae_ndCrcd ae_ecBTzI ae_yxs987 ae_rLZak2 tutorial-nav-pill" href="#intro">Introduction</a><a id="n_86bbFf" class="ae_ndCrcd ae_ecBTzI ae_yxs987 ae_rLZak2 tutorial-nav-pill" href="#features">Features</a><a id="n_3BgXSE" class="ae_ndCrcd ae_ecBTzI ae_yxs987 ae_rLZak2 tutorial-nav-pill" href="#faq">FAQ</a></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_Xm6Dcs ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 11: In-page navigation and smooth scrolling</h1><p class="tutorial-body-medium">Implement smooth scrolling anchors and compile responsive navigation links into native web anchors and mobile viewports.</p></div></div><div id="intro" class="ae_J5u2vp ae_2r3W2T ae_9xDobG ae-stack ae-col"><h2 class="tutorial-title-medium">Introduction and overview</h2><p class="ae_wOkZSo ae_9efQOl ae_V7sE92 ae_rLZak2 ae_eesc6e">In-page anchor navigation enables smooth movement across large documents and multi-step workflows. AetherUX lets you define declarative scroll anchors and in-page navigation without writing custom view controllers or manual scroll listeners.
+
+Select any chapter button in the sticky header bar above to jump directly to target sections. Across Web, Android, and iOS, the Aether runtime automatically calculates container dimensions, accounts for sticky header offsets, and animates the viewport smoothly using native animation curves.</p></div><div id="features" class="ae_J5u2vp ae_YwqTUc ae_2r3W2T ae_9xDobG ae_l2xQWu ae-stack ae-col"><h2 class="tutorial-title-medium">Web SDK implementation details</h2><p class="ae_wOkZSo ae_9efQOl ae_V7sE92 ae_rLZak2 ae_eesc6e">AetherUX compiles declarative layout trees into binary payloads and client-side JavaScript bundles. When compiling in-page anchor actions on the Web:
+
+1. Semantic HTML compilation: Section headings automatically map to semantic tags (h1–h6), while navigational buttons compile to accessible anchor elements (a).
+
+2. Isolated container scrolling: Instead of triggering full-window document jumps, the Web SDK runtime inspects the DOM tree to locate the nearest scrollable ScrollView container (overflow-y: auto).
+
+3. Exact delta calculations: The runtime computes relative offset coordinates (targetScrollTop = scrollTop + (elTop - containerTop)) and executes smooth scrolling without shifting outer application shells or iframe viewports.</p></div><div id="faq" class="ae_J5u2vp ae_YwqTUc ae_2jv6QY ae_9xDobG ae_l2xQWu ae-stack ae-col"><h2 class="tutorial-title-medium">Frequently asked questions</h2><p class="ae_wOkZSo ae_9efQOl ae_V7sE92 ae_rLZak2 ae_eesc6e">Q: How does in-page navigation maintain cross-platform parity?
+AetherUX achieves identical behavior across Web, Android, iOS, and Windows. While Web uses DOM-isolated scrollIntoView and scrollTo APIs, Android Compose leverages ScrollState.animateScrollToItem(), and iOS SwiftUI uses ScrollViewReader.scrollTo(). All platforms respect your declarative anchor IDs cleanly.
+
+Q: Can in-page anchor actions be combined with state updates?
+Yes! In-page anchor actions can be chained alongside state mutations, dynamic analytics event logging, or programmatic focus requests within a single declarative event handler.
+
+Q: What happens if a target anchor ID is missing or conditionally rendered?
+The Aether runtime performs safe target resolution. If a target ID is temporarily hidden or not yet mounted in the active view hierarchy, the navigation request degrades gracefully without throwing runtime errors or disrupting the user experience.</p><a id="n_Ir6WwS" class="ae-self-start ae_YEMynR ae_GyHLx6 ae_ndCrcd ae_ecBTzI ae_8T5f17 ae_Z0VW5L" href="#intro">Scroll to top</a></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_ejgJ9cbKBhx","route":"/jsx/11_inpage_navigation"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

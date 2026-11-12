@@ -1,0 +1,8 @@
+{
+  "name": "AE2109 fixture",
+  "endpoints": {
+    "routes": {
+      "/api/*": { "mobile": "rest" }
+    }
+  }
+}

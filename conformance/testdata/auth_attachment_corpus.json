@@ -1,0 +1,119 @@
+{
+  "description": "Which requests carry credentials (STATE_SEMANTICS.md §22 rule 1). Run by common/src/auth.rs (shared by the core, and so by Android and iOS) and by the web runtime's port. A case builds the policy from an aether_app_config.json `config` (its top-level `auth` plus `endpoints`) and checks it against `expect_policy` (every valid case has one, so ports that only implement the attachment rule run the checks against it), then runs `checks`: `kind` is server_action | route | layout | lazy_view | resource | media | script_fetch; `endpoint_auth` is ServerActionParams.auth (default none); `trusted` defaults to true; `expect` is the credential kind attached (none | cookie | bearer | session). A case with `expect_error` names a key the rejected config's error must mention.",
+  "cases": [
+    {
+      "name": "no auth section: only server actions that resolved auth carry credentials",
+      "config": {},
+      "app_origin": "https://app.example.com",
+      "expect_policy": {"mode": "none", "origins": []},
+      "checks": [
+        {"kind": "route", "url": "/home", "expect": "none"},
+        {"kind": "layout", "url": "/_aether/layouts", "expect": "none"},
+        {"kind": "server_action", "url": "/api/like", "expect": "none"},
+        {"kind": "server_action", "url": "/api/like", "endpoint_auth": "bearer", "expect": "bearer"}
+      ]
+    },
+    {
+      "name": "app default applies to the app's own requests",
+      "config": {"auth": "bearer"},
+      "app_origin": "https://app.example.com",
+      "expect_policy": {"mode": "bearer", "origins": []},
+      "checks": [
+        {"kind": "route", "url": "/watch?v=1", "expect": "bearer"},
+        {"kind": "route", "url": "https://app.example.com/watch", "expect": "bearer"},
+        {"kind": "route", "url": "https://APP.example.com:443/watch", "expect": "bearer"},
+        {"kind": "layout", "url": "/_aether/layouts", "expect": "bearer"},
+        {"kind": "lazy_view", "url": "/_aether/lazy/comments", "expect": "bearer"},
+        {"kind": "resource", "url": "/api/feed", "expect": "bearer"},
+        {"kind": "server_action", "url": "/api/public", "endpoint_auth": "none", "expect": "none"}
+      ]
+    },
+    {
+      "name": "foreign origins and protocol-relative urls never get credentials",
+      "config": {"auth": "cookie"},
+      "app_origin": "https://app.example.com",
+      "expect_policy": {"mode": "cookie", "origins": []},
+      "checks": [
+        {"kind": "route", "url": "https://evil.example/home", "expect": "none"},
+        {"kind": "route", "url": "//evil.example/home", "expect": "none"},
+        {"kind": "route", "url": "http://app.example.com/home", "expect": "none"},
+        {"kind": "route", "url": "https://app.example.com:8443/home", "expect": "none"},
+        {"kind": "route", "url": "https://sub.app.example.com/home", "expect": "none"},
+        {"kind": "route", "url": "https://user@app.example.com/home", "expect": "none"},
+        {"kind": "server_action", "url": "https://evil.example/api", "endpoint_auth": "bearer", "expect": "none"},
+        {"kind": "route", "url": "javascript:alert(1)", "expect": "none"}
+      ]
+    },
+    {
+      "name": "untrusted routes, media and script fetches never get credentials",
+      "config": {"auth": "session"},
+      "app_origin": "https://app.example.com",
+      "expect_policy": {"mode": "session", "origins": []},
+      "checks": [
+        {"kind": "route", "url": "/home", "trusted": false, "expect": "none"},
+        {"kind": "server_action", "url": "/api/x", "endpoint_auth": "session", "trusted": false, "expect": "none"},
+        {"kind": "media", "url": "/thumb.jpg", "expect": "none"},
+        {"kind": "script_fetch", "url": "/api/x", "expect": "none"}
+      ]
+    },
+    {
+      "name": "explicit and endpoint origins",
+      "config": {
+        "auth": {"mode": "bearer", "origins": ["https://API.example.com/"]},
+        "endpoints": {
+          "routes": {
+            "/orders/*": {"origin": "https://orders.example.com"},
+            "/cdn/*": {"origin": "https://cdn.example.com", "auth": "none"},
+            "/billing/*": {"origin": "https://billing.example.com", "auth": "session"}
+          }
+        }
+      },
+      "app_origin": "https://app.example.com",
+      "expect_policy": {
+        "mode": "bearer",
+        "origins": ["https://api.example.com", "https://billing.example.com", "https://orders.example.com"]
+      },
+      "checks": [
+        {"kind": "server_action", "url": "https://orders.example.com/orders/7", "endpoint_auth": "bearer", "expect": "bearer"},
+        {"kind": "server_action", "url": "https://billing.example.com/billing/pay", "endpoint_auth": "session", "expect": "session"},
+        {"kind": "server_action", "url": "https://cdn.example.com/cdn/x", "endpoint_auth": "bearer", "expect": "none"},
+        {"kind": "resource", "url": "https://api.example.com/feed", "expect": "bearer"},
+        {"kind": "route", "url": "https://api.example.com:443/feed", "expect": "bearer"}
+      ]
+    },
+    {
+      "name": "loopback app origin for local development",
+      "config": {"auth": true},
+      "app_origin": "http://localhost:8080",
+      "expect_policy": {"mode": "session", "origins": []},
+      "checks": [
+        {"kind": "route", "url": "http://localhost:8080/", "expect": "session"},
+        {"kind": "route", "url": "http://localhost:8081/", "expect": "none"}
+      ]
+    },
+    {
+      "name": "notifications registration endpoints carry app credentials and register custom origins",
+      "config": {
+        "auth": "bearer",
+        "notifications": {
+          "register_endpoint": "https://push.example.com/v1/push/register"
+        }
+      },
+      "app_origin": "https://app.example.com",
+      "expect_policy": {
+        "mode": "bearer",
+        "origins": ["https://push.example.com"]
+      },
+      "checks": [
+        {"kind": "notifications", "url": "/_aether/api/v1/push/unregister", "expect": "bearer"},
+        {"kind": "notifications", "url": "https://push.example.com/v1/push/register", "expect": "bearer"},
+        {"kind": "notifications", "url": "https://evil.example/v1/push/register", "expect": "none"},
+        {"kind": "notifications", "url": "/_aether/api/v1/push/register", "trusted": false, "expect": "none"}
+      ]
+    },
+    {"name": "unknown mode", "config": {"auth": "oauth"}, "expect_error": "auth"},
+    {"name": "object without mode", "config": {"auth": {"origins": []}}, "expect_error": "auth"},
+    {"name": "origin with a path", "config": {"auth": {"mode": "bearer", "origins": ["https://api.example.com/v1"]}}, "expect_error": "auth.origins"},
+    {"name": "plain-http non-loopback origin", "config": {"auth": {"mode": "bearer", "origins": ["http://api.example.com"]}}, "expect_error": "auth.origins"}
+  ]
+}

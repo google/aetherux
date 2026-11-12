@@ -1,0 +1,481 @@
+{
+  "description": "Account-change reset and storage namespace re-keying vectors (STATE_SEMANTICS.md §22 rules 3-4).",
+  "steps": [
+    {
+      "id": "step_1_sign_in_alice",
+      "seed_state": {
+        "session.cart": "item-pre",
+        "resource.feed.status": "loaded",
+        "resource.feed.data": "[1,2]",
+        "storage.anon_pref": "v1",
+        "ui.banner": "welcome"
+      },
+      "seed_entities": [
+        {
+          "type": "video",
+          "id": "v1",
+          "fields": {
+            "title": "Pre-auth video"
+          }
+        }
+      ],
+      "seed_rollback_id": "rb-1",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "alice",
+          "displayName": "Alice",
+          "email": "alice@example.com",
+          "avatarUrl": "https://example.com/alice.png"
+        },
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice",
+            "email": "alice@example.com",
+            "avatarUrl": "https://example.com/alice.png"
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "alice",
+        "display_name": "Alice",
+        "storage_namespace": "account:alice",
+        "entity_count": 0,
+        "rollback_count": 0,
+        "state": {
+          "session.cart": null,
+          "resource.feed.status": null,
+          "resource.feed.data": null,
+          "storage.anon_pref": null,
+          "ui.banner": "welcome"
+        }
+      }
+    },
+    {
+      "id": "step_2_profile_update_same_account",
+      "seed_state": {
+        "session.draft": "hello",
+        "resource.feed.status": "loaded",
+        "storage.theme": "dark"
+      },
+      "seed_entities": [
+        {
+          "type": "video",
+          "id": "v2",
+          "fields": {
+            "title": "Alice video"
+          }
+        }
+      ],
+      "seed_rollback_id": "rb-2",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "alice",
+          "displayName": "Alice Liddell",
+          "email": "alice@example.com",
+          "avatarUrl": "https://example.com/alice2.png"
+        },
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice Liddell",
+            "email": "alice@example.com",
+            "avatarUrl": "https://example.com/alice2.png"
+          },
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "signed_in",
+        "account_id": "alice",
+        "display_name": "Alice Liddell",
+        "storage_namespace": "account:alice",
+        "entity_count": 1,
+        "rollback_count": 1,
+        "state": {
+          "session.draft": "hello",
+          "resource.feed.status": "loaded",
+          "storage.theme": "dark"
+        }
+      }
+    },
+    {
+      "id": "step_3_switch_account_alice_to_bob",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "bob",
+          "displayName": "Bob",
+          "email": "bob@example.com",
+          "avatarUrl": null
+        },
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice Liddell",
+            "email": "alice@example.com",
+            "avatarUrl": "https://example.com/alice2.png"
+          },
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "bob",
+        "display_name": "Bob",
+        "storage_namespace": "account:bob",
+        "entity_count": 0,
+        "rollback_count": 0,
+        "state": {
+          "session.draft": null,
+          "resource.feed.status": null,
+          "storage.theme": null
+        }
+      }
+    },
+    {
+      "id": "step_4_switch_account_bob_back_to_alice",
+      "seed_state": {
+        "session.bob_note": "secret",
+        "storage.theme": "solarized",
+        "storage.bob_only": "yes"
+      },
+      "seed_entities": [
+        {
+          "type": "video",
+          "id": "v3",
+          "fields": {
+            "title": "Bob video"
+          }
+        }
+      ],
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "alice",
+          "displayName": "Alice Liddell",
+          "email": "alice@example.com",
+          "avatarUrl": "https://example.com/alice2.png"
+        },
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice Liddell",
+            "email": "alice@example.com",
+            "avatarUrl": "https://example.com/alice2.png"
+          },
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "alice",
+        "display_name": "Alice Liddell",
+        "storage_namespace": "account:alice",
+        "entity_count": 0,
+        "rollback_count": 0,
+        "state": {
+          "session.bob_note": null,
+          "storage.theme": "dark",
+          "storage.bob_only": null
+        }
+      }
+    },
+    {
+      "id": "step_5_sign_out",
+      "seed_state": {
+        "session.alice_tab": "subscriptions",
+        "resource.subs.status": "loaded"
+      },
+      "seed_entities": [
+        {
+          "type": "channel",
+          "id": "c1",
+          "fields": {
+            "name": "Aether"
+          }
+        }
+      ],
+      "seed_rollback_id": "rb-5",
+      "snapshot": {
+        "status": "signed_out",
+        "account": null,
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice Liddell",
+            "email": "alice@example.com",
+            "avatarUrl": "https://example.com/alice2.png"
+          },
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_out",
+        "account_id": null,
+        "storage_namespace": "default",
+        "entity_count": 0,
+        "rollback_count": 0,
+        "state": {
+          "session.alice_tab": null,
+          "resource.subs.status": null,
+          "storage.theme": null,
+          "storage.anon_pref": "v1"
+        }
+      }
+    },
+    {
+      "id": "step_6a_sign_in_bob_restores_bob_storage",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "bob",
+          "displayName": "Bob",
+          "email": "bob@example.com",
+          "avatarUrl": null
+        },
+        "accounts": [
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "bob",
+        "storage_namespace": "account:bob",
+        "state": {
+          "storage.theme": "solarized",
+          "storage.bob_only": "yes",
+          "storage.anon_pref": null
+        }
+      }
+    },
+    {
+      "id": "step_6b_401_mark_signed_out",
+      "seed_state": {
+        "session.bob_draft": "hello"
+      },
+      "mark_signed_out": true,
+      "expect": {
+        "account_changed": false,
+        "status": "signed_out",
+        "account_id": null,
+        "storage_namespace": "account:bob",
+        "state": {
+          "session.bob_draft": "hello",
+          "storage.bob_only": "yes"
+        }
+      }
+    },
+    {
+      "id": "step_6c_sign_in_again_after_401_resets_session",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "bob",
+          "displayName": "Bob",
+          "email": "bob@example.com",
+          "avatarUrl": null
+        },
+        "accounts": [
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "bob",
+        "storage_namespace": "account:bob",
+        "state": {
+          "session.bob_draft": null,
+          "storage.bob_only": "yes"
+        }
+      }
+    },
+    {
+      "id": "step_7a_unknown_holds_bob",
+      "seed_state": {
+        "session.bob_tab": "library"
+      },
+      "snapshot": {
+        "status": "unknown",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "unknown",
+        "account_id": null,
+        "storage_namespace": "account:bob",
+        "state": {
+          "session.bob_tab": "library",
+          "storage.bob_only": "yes"
+        }
+      }
+    },
+    {
+      "id": "step_7b_unknown_then_same_account_keeps_session",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "bob",
+          "displayName": "Bob",
+          "email": "bob@example.com",
+          "avatarUrl": null
+        },
+        "accounts": [
+          {
+            "id": "bob",
+            "displayName": "Bob",
+            "email": "bob@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "signed_in",
+        "account_id": "bob",
+        "storage_namespace": "account:bob",
+        "state": {
+          "session.bob_tab": "library"
+        }
+      }
+    },
+    {
+      "id": "step_7c_unknown_again",
+      "snapshot": {
+        "status": "unknown",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "unknown",
+        "account_id": null,
+        "storage_namespace": "account:bob"
+      }
+    },
+    {
+      "id": "step_7d_unknown_then_other_account_resets",
+      "snapshot": {
+        "status": "signed_in",
+        "account": {
+          "id": "alice",
+          "displayName": "Alice Liddell",
+          "email": "alice@example.com",
+          "avatarUrl": null
+        },
+        "accounts": [
+          {
+            "id": "alice",
+            "displayName": "Alice Liddell",
+            "email": "alice@example.com",
+            "avatarUrl": null
+          }
+        ]
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_in",
+        "account_id": "alice",
+        "storage_namespace": "account:alice",
+        "state": {
+          "session.bob_tab": null,
+          "storage.bob_only": null
+        }
+      }
+    },
+    {
+      "id": "step_7e_unknown_holds_alice",
+      "snapshot": {
+        "status": "unknown",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "unknown",
+        "storage_namespace": "account:alice"
+      }
+    },
+    {
+      "id": "step_7f_unknown_then_signed_out_resets",
+      "snapshot": {
+        "status": "signed_out",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": true,
+        "status": "signed_out",
+        "account_id": null,
+        "storage_namespace": "default"
+      }
+    },
+    {
+      "id": "step_7g_unknown_while_signed_out_changes_nothing",
+      "snapshot": {
+        "status": "unknown",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "unknown",
+        "storage_namespace": "default"
+      }
+    },
+    {
+      "id": "step_7h_signed_out_after_unknown_is_no_change",
+      "snapshot": {
+        "status": "signed_out",
+        "account": null,
+        "accounts": []
+      },
+      "expect": {
+        "account_changed": false,
+        "status": "signed_out",
+        "storage_namespace": "default"
+      }
+    }
+  ]
+}

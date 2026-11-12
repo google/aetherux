@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["YB8Z4T3273.dev.aetherux.app"],
+        "components": [
+          {
+            "/": "/open",
+            "comment": "AetherUX open links: https://aetherux.dev/open#url=<dev server URL>&t=<server id>"
+          },
+          {
+            "/": "/open/",
+            "comment": "The same, with a trailing slash."
+          }
+        ]
+      }
+    ]
+  }
+}

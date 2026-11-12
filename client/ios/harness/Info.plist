@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>AetherUX</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>dev.aetherux.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>AetherUX</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.2.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <key>NSCameraUsageDescription</key>
+    <string>Scan QR codes to open AetherUX developer preview links and capture photos when requested by an app.</string>
+    <key>NSFaceIDUsageDescription</key>
+    <string>Authenticate with Face ID when requested by an AetherUX application.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Show your current location on interactive maps when requested by an AetherUX application.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Capture audio for interactive voice and live session features when requested by an AetherUX application.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Select photos and media from your library when requested by an AetherUX application.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Transcribe spoken voice commands when hold-to-ask speech recognition is used in an AetherUX application.</string>
+    <key>UILaunchScreen</key>
+    <dict/>
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <key>UISupportedInterfaceOrientations~ipad</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+        <string>UIInterfaceOrientationPortraitUpsideDown</string>
+        <string>UIInterfaceOrientationLandscapeLeft</string>
+        <string>UIInterfaceOrientationLandscapeRight</string>
+    </array>
+    <!--
+      Dev-server template: allow cleartext to localhost / the local network only.
+      NSAllowsArbitraryLoads is deliberately NOT set; production hosts must use https.
+    -->
+    <key>CADisableMinimumFrameDurationOnPhone</key>
+    <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+</dict>
+</plist>

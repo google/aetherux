@@ -1,0 +1,1017 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/08_rich_third_party_views"
+title: "Lesson 8: Media, graphics and embedded content"
+root {
+  id: "n_DB3Emv"
+  children {
+    id: "n_ZLmoi2"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_lVF8dz"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_I5XS96"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_4ggC4D"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_qqzm0a"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_MAS5VH"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_q6kZ0I"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/07_vector_canvas"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_MgDIWf"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_19VyxP"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/09_todomvc"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_fAQV78STEll"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_EZCOCi"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_iPk4GL"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_WF1kLe"
+          children {
+            id: "n_rP8wfX"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_5EPMkq"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 8: Media, graphics and embedded content"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_Jux2oT"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Learn how to embed rich media primitives (images, video, audio), sandboxed HTML/iframes, and platform-native viewports (maps and canvas) across Android, iOS, and Web."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_nkeitm"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Media and embedded primitives"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_9PvD7z"
+          children {
+            id: "n_NFcTc2"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_v2yWjU"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Responsive image (<img> / <Image>)"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_RcRGfr"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Images support srcset density variants, aspect-ratio constraints, lazy loading, and accessible alt text."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_MHXssQ"
+              children {
+                id: "n_8Sgcon"
+                type: NODE_TYPE_IMAGE
+                semantic_tag: SEMANTIC_TAG_IMG
+                url: "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop"
+                image_aspect_scale: "cover"
+                image_alt: "Abstract colorful gradient"
+                media_object_fit: "cover"
+                loading_strategy: LOADING_STRATEGY_LAZY
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                height {
+                  dp: 140.0
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_4nlYBM"
+          children {
+            id: "n_qxEIxj"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_m2KuKI"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Native video player (<video> / <Video>)"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_Id3eGf"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Standard video playback rendered natively via HTML5 <video> on Web, VideoView on Android, and AVPlayer on iOS."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_DI90TE"
+              children {
+                id: "n_ZSrKPb"
+                type: NODE_TYPE_VIDEO
+                semantic_tag: SEMANTIC_TAG_VIDEO
+                url: "https://vjs.zencdn.net/v/oceans.mp4"
+                media_src: "https://vjs.zencdn.net/v/oceans.mp4"
+                media_poster: "https://vjs.zencdn.net/v/oceans.png"
+                media_controls_visible: true
+                plays_inline: true
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                height {
+                  dp: 160.0
+                }
+                background_color {
+                  argb: 4278190080
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_xBwCoX"
+          children {
+            id: "n_brdStq"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_fW86g1"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Native audio player (<audio> / <Audio>)"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_TLPmku"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Lightweight audio streaming with native playback controls, progress slider, and duration formatting."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_YgJA75"
+              type: NODE_TYPE_AUDIO
+              semantic_tag: SEMANTIC_TAG_AUDIO
+              url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
+              media_controls_visible: true
+              media_preload: MEDIA_PRELOAD_METADATA
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_C6qQby"
+          children {
+            id: "n_GBl3Y9"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_kr2k2C"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Sandboxed HTML view (<iframe> / <HTML>)"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_oVWxPd"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Embed sandboxed HTML or iframe containers to render rich web pages and interactive third-party embeds safely."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_2LDNTG"
+              children {
+                id: "n_1ua0b2"
+                type: NODE_TYPE_HTML
+                semantic_tag: SEMANTIC_TAG_IFRAME
+                html_source: "<div style=\'padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;\'><h3>Hello from Sandboxed iframe!</h3><p style=\'color:#94a3b8;font-size:11px;\'>This is a sandboxed web view loading plain HTML strings.</p></div>"
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                  border {
+                    width_dim {
+                      dp: 0.0
+                    }
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                height {
+                  dp: 120.0
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_nEsK6z"
+          children {
+            id: "n_JOLu26"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_5Z4dXD"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Native map viewport (<NativeMapView>)"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_AOX2sU"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Native clients register custom viewports to embed native widgets with robust fallback handling."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_WZfMor"
+              children {
+                id: "n_j9ywjY"
+                type: NODE_TYPE_NATIVE_VIEW
+                children {
+                  id: "n_eYSFwP"
+                  type: NODE_TYPE_FALLBACK
+                  children {
+                    id: "n_FjRgfv"
+                    children {
+                      id: "n_SOzVBi"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      text_value: "Platform-native map isn\'t supported in this client version."
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          font_weight: 700
+                          color {
+                            argb: 4288224027
+                          }
+                        }
+                      }
+                    }
+                    layout_style {
+                      height {
+                        percentage: 1.0
+                      }
+                      padding {
+                        top {
+                          dp: 24.0
+                        }
+                        bottom {
+                          dp: 24.0
+                        }
+                        left {
+                          dp: 24.0
+                        }
+                        right {
+                          dp: 24.0
+                        }
+                      }
+                      background_color {
+                        argb: 4294747557
+                      }
+                      radius {
+                        top_left {
+                          dp: 8.0
+                        }
+                        top_right {
+                          dp: 8.0
+                        }
+                        bottom_left {
+                          dp: 8.0
+                        }
+                        bottom_right {
+                          dp: 8.0
+                        }
+                      }
+                      align_items: CSS_ALIGN_CENTER
+                      justify_items: CSS_ALIGN_CENTER
+                    }
+                  }
+                }
+                custom_type: "NativeMapView"
+                component_props {
+                  key: "latitude"
+                  value {
+                    double_value: 37.422
+                  }
+                }
+                component_props {
+                  key: "longitude"
+                  value {
+                    double_value: -122.0841
+                  }
+                }
+                component_props {
+                  key: "zoom"
+                  value {
+                    double_value: 14.0
+                  }
+                }
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                height {
+                  dp: 180.0
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+                overflow: OVERFLOW_MODE_HIDDEN
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+component_dependencies {
+  key: "NativeMapView"
+  value: "custom"
+}
+app_version: "1.0.0"
+description: "Embed images, video, audio, sandboxed HTML/iframes, maps, and canvas across Web, Android, and iOS in Aether."

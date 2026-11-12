@@ -1,0 +1,242 @@
+{
+  "_comment": [
+    "Media session ownership (conformance/STATE_SEMANTICS.md §23).",
+    "Run by aether_core::media_session, the web runtime's media_session_spec.ts,",
+    "Android MediaSessionArbiterTest and iOS MediaSessionArbiterTest.",
+    "",
+    "Each step feeds one event and checks the owner after it, the nodes to pause",
+    "(sorted; absent means none), and enter_pip / exit_pip / route (absent means null).",
+    "Mount capabilities are already clamped to the app's MediaPolicy and the route's",
+    "trust: `session` (sets media_session on a trusted route), `background`",
+    "(background audio allowed), `pip` (\"manual\" | \"auto\"; absent is never) and",
+    "`video` (absent is true)."
+  ],
+  "cases": [
+    {
+      "name": "the node that starts playing with metadata owns the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "remote"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "remote"}, "out": {"owner": "a", "route": "a"}}
+      ]
+    },
+    {
+      "name": "a node without media_session never owns the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "b"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "b"}, "out": {"owner": null}},
+        {"in": {"event": "remote"}, "out": {"owner": null}}
+      ]
+    },
+    {
+      "name": "muted inline autoplay neither takes the session nor pauses the owner",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "mount", "id": "feed", "session": true}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "feed", "muted": true}, "out": {"owner": "a"}},
+        {"in": {"event": "mute", "id": "feed", "muted": false}, "out": {"owner": "feed", "pause": ["a"]}},
+        {"in": {"event": "remote"}, "out": {"owner": "feed", "route": "feed"}}
+      ]
+    },
+    {
+      "name": "unmuting a paused node does not take the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "b", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "mute", "id": "b", "muted": false}, "out": {"owner": "a"}},
+        {"in": {"event": "mute", "id": "ghost", "muted": false}, "out": {"owner": "a"}}
+      ]
+    },
+    {
+      "name": "ownership moves to the latest player and the previous owner pauses",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "b", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "b"}, "out": {"owner": "b", "pause": ["a"]}},
+        {"in": {"event": "pause", "id": "b"}, "out": {"owner": "b"}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}}
+      ]
+    },
+    {
+      "name": "pausing keeps the session so the lock screen can resume it",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "pause", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "remote"}, "out": {"owner": "a", "route": "a"}}
+      ]
+    },
+    {
+      "name": "unmounting the owner ends the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "unmount", "id": "a"}, "out": {"owner": null}},
+        {"in": {"event": "remote"}, "out": {"owner": null}},
+        {"in": {"event": "unmount", "id": "a"}, "out": {"owner": null}}
+      ]
+    },
+    {
+      "name": "a shared-element move to the miniplayer keeps the session and playback",
+      "steps": [
+        {"in": {"event": "mount", "id": "watch", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "watch"}, "out": {"owner": "watch"}},
+        {"in": {"event": "mount", "id": "mini", "session": true}, "out": {"owner": "watch"}},
+        {"in": {"event": "unmount", "id": "watch", "moved_to": "mini"}, "out": {"owner": "mini"}},
+        {"in": {"event": "remote"}, "out": {"owner": "mini", "route": "mini"}},
+        {"in": {"event": "background"}, "out": {"owner": "mini", "pause": ["mini"]}}
+      ]
+    },
+    {
+      "name": "a move to a node without media_session ends the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "mount", "id": "x"}, "out": {"owner": "a"}},
+        {"in": {"event": "unmount", "id": "a", "moved_to": "x"}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "c", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "c"}, "out": {"owner": "c"}},
+        {"in": {"event": "unmount", "id": "c", "moved_to": "missing"}, "out": {"owner": null}}
+      ]
+    },
+    {
+      "name": "losing media_session through a binding ends the session",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "mount", "id": "a", "session": false}, "out": {"owner": null}},
+        {"in": {"event": "remote"}, "out": {"owner": null}}
+      ]
+    },
+    {
+      "name": "the background pauses every player without background audio",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "b"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "b"}, "out": {"owner": "a"}},
+        {"in": {"event": "background"}, "out": {"owner": "a", "pause": ["a", "b"]}},
+        {"in": {"event": "foreground"}, "out": {"owner": "a"}}
+      ]
+    },
+    {
+      "name": "background audio keeps only the owner playing",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true, "background": true}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "b", "background": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "b"}, "out": {"owner": "a"}},
+        {"in": {"event": "background"}, "out": {"owner": "a", "pause": ["b"]}},
+        {"in": {"event": "remote"}, "out": {"owner": "a", "route": "a"}}
+      ]
+    },
+    {
+      "name": "playback that starts in the background survives only with background audio",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "s", "session": true, "background": true}, "out": {"owner": null}},
+        {"in": {"event": "background"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a", "pause": ["a"]}},
+        {"in": {"event": "play", "id": "s"}, "out": {"owner": "s"}},
+        {"in": {"event": "foreground"}, "out": {"owner": "s"}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a", "pause": ["s"]}}
+      ]
+    },
+    {
+      "name": "auto picture-in-picture when the user leaves while the owner plays video",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "auto"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v", "enter_pip": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "foreground"}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": false}, "out": {"owner": "v"}}
+      ]
+    },
+    {
+      "name": "a paused owner does not enter picture-in-picture",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "auto"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "pause", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v"}}
+      ]
+    },
+    {
+      "name": "manual picture-in-picture and audio nodes never enter it automatically",
+      "steps": [
+        {"in": {"event": "mount", "id": "m", "session": true, "pip": "manual"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "m"}, "out": {"owner": "m"}},
+        {"in": {"event": "background"}, "out": {"owner": "m", "pause": ["m"]}},
+        {"in": {"event": "foreground"}, "out": {"owner": "m"}},
+        {"in": {"event": "mount", "id": "song", "session": true, "pip": "auto", "video": false}, "out": {"owner": "m"}},
+        {"in": {"event": "play", "id": "song"}, "out": {"owner": "song"}},
+        {"in": {"event": "background"}, "out": {"owner": "song", "pause": ["song"]}}
+      ]
+    },
+    {
+      "name": "closing picture-in-picture in the background stops playback without background audio",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "auto"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v", "enter_pip": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": false}, "out": {"owner": "v", "pause": ["v"]}}
+      ]
+    },
+    {
+      "name": "closing picture-in-picture in the background continues as background audio",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "auto", "background": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v", "enter_pip": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": false}, "out": {"owner": "v"}}
+      ]
+    },
+    {
+      "name": "unmounting a node in picture-in-picture closes the window",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "manual"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v"}},
+        {"in": {"event": "unmount", "id": "v"}, "out": {"owner": null, "exit_pip": "v"}}
+      ]
+    },
+    {
+      "name": "a new owner takes the previous owner out of picture-in-picture",
+      "steps": [
+        {"in": {"event": "mount", "id": "a", "session": true, "pip": "manual"}, "out": {"owner": null}},
+        {"in": {"event": "mount", "id": "b", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "a"}, "out": {"owner": "a"}},
+        {"in": {"event": "pip", "id": "a", "active": true}, "out": {"owner": "a"}},
+        {"in": {"event": "play", "id": "b"}, "out": {"owner": "b", "pause": ["a"], "exit_pip": "a"}}
+      ]
+    },
+    {
+      "name": "picture-in-picture reports for a node without a pip policy are ignored",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "background"}, "out": {"owner": "v", "pause": ["v"]}},
+        {"in": {"event": "pip", "id": "nobody", "active": true}, "out": {"owner": "v"}}
+      ]
+    },
+    {
+      "name": "removing media_session from a node in picture-in-picture closes the window",
+      "steps": [
+        {"in": {"event": "mount", "id": "v", "session": true, "pip": "manual"}, "out": {"owner": null}},
+        {"in": {"event": "play", "id": "v"}, "out": {"owner": "v"}},
+        {"in": {"event": "pip", "id": "v", "active": true}, "out": {"owner": "v"}},
+        {"in": {"event": "mount", "id": "v", "session": false, "pip": "manual"}, "out": {"owner": null, "exit_pip": "v"}}
+      ]
+    }
+  ]
+}

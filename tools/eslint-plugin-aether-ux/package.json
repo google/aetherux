@@ -1,0 +1,19 @@
+{
+  "name": "eslint-plugin-aether-ux",
+  "version": "0.1.0",
+  "description": "ESLint rules for AetherUX Server-Driven UI layout optimization",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@typescript-eslint/utils": "^6.21.0",
+    "eslint": "^8.56.0",
+    "typescript": "^5.3.3"
+  },
+  "peerDependencies": {
+    "eslint": ">=8.0.0"
+  }
+}

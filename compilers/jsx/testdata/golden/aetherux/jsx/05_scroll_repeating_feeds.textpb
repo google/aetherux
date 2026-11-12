@@ -1,0 +1,988 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/05_scroll_repeating_feeds"
+title: "Lesson 5: Repeated feeds and lists"
+root {
+  id: "n_iXzJOp"
+  children {
+    id: "n_esFw1O"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_ACYfXl"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_nstXB0"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_JCMHwx"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_F7StJW"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_1ibdFt"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_5sR4sC"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/04_navigation_routing"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_rD9Oo9"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_mnpw6D"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/06_gestures_animations"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_kmgrTdV6gsR"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_0d6Mb6"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_4I0ZXH"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_IxIg2a"
+          children {
+            id: "n_N2CtOL"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_qSjJTe"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 5: Repeated feeds and lists"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_vndXFP"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Learn how to render dynamic lists using the repeat_items layout loop. Type in the field below to filter list items in real time."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_9cVdKi"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_dHPrwT"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Server-side static feed (unfiltered)"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_RxwHBm"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_m3b4tq"
+              type: NODE_TYPE_EACH
+              children {
+                id: "n_IdtOoX"
+                children {
+                  id: "n_4nMyku"
+                  type: NODE_TYPE_STACK
+                  children {
+                    id: "n_qy5ig1"
+                    type: NODE_TYPE_STACK
+                    children {
+                      id: "n_MIo2by"
+                      children {
+                        id: "n_8SGM75"
+                        type: NODE_TYPE_TEXT
+                        semantic_tag: SEMANTIC_TAG_SPAN
+                        state_bindings {
+                          ast {
+                            ident_expr {
+                              name: "item.category"
+                            }
+                          }
+                          field: BINDING_FIELD_VALUE
+                        }
+                        layout_style {
+                          text_style {
+                            font_size {
+                              token_key: "text-xs"
+                            }
+                            font_weight: 700
+                            color {
+                              token_key: "color-accent"
+                            }
+                          }
+                        }
+                      }
+                      semantic_tag: SEMANTIC_TAG_DIV
+                      layout_style {
+                        padding {
+                          top {
+                            dp: 2.0
+                          }
+                          bottom {
+                            dp: 2.0
+                          }
+                          left {
+                            dp: 6.0
+                          }
+                          right {
+                            dp: 6.0
+                          }
+                        }
+                        background_color {
+                          token_key: "color-accent-subtle"
+                        }
+                        radius {
+                          top_left {
+                            dp: 4.0
+                          }
+                          top_right {
+                            dp: 4.0
+                          }
+                          bottom_left {
+                            dp: 4.0
+                          }
+                          bottom_right {
+                            dp: 4.0
+                          }
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_v2Zw2C"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.source"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_RdifY9"
+                      semantic_tag: SEMANTIC_TAG_DIV
+                      layout_style {
+                        flex_grow: 1.0
+                      }
+                    }
+                    children {
+                      id: "n_uIL93a"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.time"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    layout_style {
+                      width {
+                        percentage: 1.0
+                      }
+                      gap {
+                        dp: 8.0
+                      }
+                      direction: STACK_DIRECTION_HORIZONTAL
+                      align_items: CSS_ALIGN_CENTER
+                    }
+                  }
+                  children {
+                    id: "n_QT3SYH"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_P
+                    state_bindings {
+                      ast {
+                        ident_expr {
+                          name: "item.title"
+                        }
+                      }
+                      field: BINDING_FIELD_VALUE
+                    }
+                    layout_style {
+                      margin {
+                        top {
+                          dp: 0.0
+                        }
+                        bottom {
+                          dp: 0.0
+                        }
+                        left {
+                          dp: 0.0
+                        }
+                        right {
+                          dp: 0.0
+                        }
+                      }
+                      text_style {
+                        font_size {
+                          token_key: "text-sm"
+                        }
+                        font_weight: 700
+                        color {
+                          token_key: "color-text"
+                        }
+                      }
+                    }
+                  }
+                  layout_style {
+                    gap {
+                      dp: 8.0
+                    }
+                    direction: STACK_DIRECTION_VERTICAL
+                  }
+                }
+                semantic_tag: SEMANTIC_TAG_DIV
+                state_bindings {
+                  key: "key"
+                  ast {
+                    ident_expr {
+                      name: "item.id"
+                    }
+                  }
+                }
+                layout_style {
+                  padding {
+                    top {
+                      dp: 12.0
+                    }
+                    bottom {
+                      dp: 12.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  background_color {
+                    token_key: "color-surface-subtle"
+                  }
+                  border {
+                    width: 1.0
+                    style: BORDER_STYLE_SOLID
+                    color {
+                      token_key: "color-border"
+                    }
+                    width_dim {
+                      dp: 1.0
+                    }
+                  }
+                  radius {
+                    top_left {
+                      dp: 12.0
+                    }
+                    top_right {
+                      dp: 12.0
+                    }
+                    bottom_left {
+                      dp: 12.0
+                    }
+                    bottom_right {
+                      dp: 12.0
+                    }
+                  }
+                }
+              }
+              repeater {
+                items_state_key: "news_feed"
+                item_variable_name: "item"
+                key {
+                  ident_expr {
+                    name: "item.id"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "n_PVOsfv"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_tLvIjY"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Client-side dynamic repeater feed (real-time filter)"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_7BcYor"
+            children {
+              id: "n_LqUesU"
+              type: NODE_TYPE_INPUT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "searchQuery"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              input_type: INPUT_TYPE_SEARCH
+              input_placeholder: "Filter feed items"
+              input_state_key: "searchQuery"
+            }
+            semantic_tag: SEMANTIC_TAG_DIV
+            layout_style {
+              width {
+                percentage: 1.0
+              }
+              padding {
+                top {
+                  dp: 4.0
+                }
+                bottom {
+                  dp: 4.0
+                }
+                left {
+                  dp: 4.0
+                }
+                right {
+                  dp: 4.0
+                }
+              }
+            }
+          }
+          children {
+            id: "n_gB1pXD"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_UqIG26"
+              type: NODE_TYPE_EACH
+              children {
+                id: "n_ygpW6z"
+                children {
+                  id: "n_c67cb2"
+                  type: NODE_TYPE_STACK
+                  children {
+                    id: "n_YBowPf"
+                    type: NODE_TYPE_STACK
+                    children {
+                      id: "n_Cr5MTI"
+                      children {
+                        id: "n_2KCQEK"
+                        type: NODE_TYPE_TEXT
+                        semantic_tag: SEMANTIC_TAG_SPAN
+                        state_bindings {
+                          ast {
+                            ident_expr {
+                              name: "item.category"
+                            }
+                          }
+                          field: BINDING_FIELD_VALUE
+                        }
+                        layout_style {
+                          text_style {
+                            font_size {
+                              token_key: "text-xs"
+                            }
+                            font_weight: 700
+                            color {
+                              token_key: "color-primary"
+                            }
+                          }
+                        }
+                      }
+                      semantic_tag: SEMANTIC_TAG_DIV
+                      layout_style {
+                        padding {
+                          top {
+                            dp: 2.0
+                          }
+                          bottom {
+                            dp: 2.0
+                          }
+                          left {
+                            dp: 6.0
+                          }
+                          right {
+                            dp: 6.0
+                          }
+                        }
+                        background_color {
+                          token_key: "color-primary-subtle"
+                        }
+                        radius {
+                          top_left {
+                            dp: 4.0
+                          }
+                          top_right {
+                            dp: 4.0
+                          }
+                          bottom_left {
+                            dp: 4.0
+                          }
+                          bottom_right {
+                            dp: 4.0
+                          }
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_oUVAAh"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.source"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    children {
+                      id: "n_kq1mNG"
+                      semantic_tag: SEMANTIC_TAG_DIV
+                      layout_style {
+                        flex_grow: 1.0
+                      }
+                    }
+                    children {
+                      id: "n_GAk6Jd"
+                      type: NODE_TYPE_TEXT
+                      semantic_tag: SEMANTIC_TAG_SPAN
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.time"
+                          }
+                        }
+                        field: BINDING_FIELD_VALUE
+                      }
+                      layout_style {
+                        text_style {
+                          font_size {
+                            token_key: "text-xs"
+                          }
+                          color {
+                            token_key: "color-text-muted"
+                          }
+                        }
+                      }
+                    }
+                    layout_style {
+                      width {
+                        percentage: 1.0
+                      }
+                      gap {
+                        dp: 8.0
+                      }
+                      direction: STACK_DIRECTION_HORIZONTAL
+                      align_items: CSS_ALIGN_CENTER
+                    }
+                  }
+                  children {
+                    id: "n_tpPOmS"
+                    type: NODE_TYPE_TEXT
+                    semantic_tag: SEMANTIC_TAG_P
+                    state_bindings {
+                      ast {
+                        ident_expr {
+                          name: "item.title"
+                        }
+                      }
+                      field: BINDING_FIELD_VALUE
+                    }
+                    layout_style {
+                      margin {
+                        top {
+                          dp: 0.0
+                        }
+                        bottom {
+                          dp: 0.0
+                        }
+                        left {
+                          dp: 0.0
+                        }
+                        right {
+                          dp: 0.0
+                        }
+                      }
+                      text_style {
+                        font_size {
+                          token_key: "text-sm"
+                        }
+                        font_weight: 700
+                        color {
+                          token_key: "color-text"
+                        }
+                      }
+                    }
+                  }
+                  children {
+                    id: "n_PA8yip"
+                    children {
+                      id: "n_L5ekvO"
+                      type: NODE_TYPE_IMAGE
+                      semantic_tag: SEMANTIC_TAG_IMG
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.imageUrl"
+                          }
+                        }
+                        field: BINDING_FIELD_URL
+                      }
+                      state_bindings {
+                        ast {
+                          ident_expr {
+                            name: "item.title"
+                          }
+                        }
+                        field: BINDING_FIELD_IMAGE_ALT
+                      }
+                      image_aspect_scale: "cover"
+                      image_zoomable: true
+                      image_gallery: "news-feed"
+                      media_object_fit: "cover"
+                      layout_style {
+                        width {
+                          percentage: 1.0
+                        }
+                        height {
+                          percentage: 1.0
+                        }
+                      }
+                    }
+                    semantic_tag: SEMANTIC_TAG_DIV
+                    layout_style {
+                      height {
+                        dp: 100.0
+                      }
+                      radius {
+                        top_left {
+                          dp: 6.0
+                        }
+                        top_right {
+                          dp: 6.0
+                        }
+                        bottom_left {
+                          dp: 6.0
+                        }
+                        bottom_right {
+                          dp: 6.0
+                        }
+                      }
+                      overflow: OVERFLOW_MODE_HIDDEN
+                    }
+                  }
+                  layout_style {
+                    gap {
+                      dp: 8.0
+                    }
+                    direction: STACK_DIRECTION_VERTICAL
+                  }
+                }
+                semantic_tag: SEMANTIC_TAG_DIV
+                state_bindings {
+                  key: "key"
+                  ast {
+                    ident_expr {
+                      name: "item.id"
+                    }
+                  }
+                }
+                layout_style {
+                  padding {
+                    top {
+                      dp: 12.0
+                    }
+                    bottom {
+                      dp: 12.0
+                    }
+                    left {
+                      dp: 12.0
+                    }
+                    right {
+                      dp: 12.0
+                    }
+                  }
+                  background_color {
+                    token_key: "color-surface-container"
+                  }
+                  border {
+                    width: 1.0
+                    style: BORDER_STYLE_SOLID
+                    color {
+                      token_key: "color-border"
+                    }
+                    width_dim {
+                      dp: 1.0
+                    }
+                  }
+                  radius {
+                    top_left {
+                      dp: 12.0
+                    }
+                    top_right {
+                      dp: 12.0
+                    }
+                    bottom_left {
+                      dp: 12.0
+                    }
+                    bottom_right {
+                      dp: 12.0
+                    }
+                  }
+                }
+              }
+              repeater {
+                items_state_key: "news_feed"
+                item_variable_name: "item"
+                filter {
+                  query_state_key: "searchQuery"
+                  match_fields: "title"
+                  match_fields: "source"
+                }
+                key {
+                  ident_expr {
+                    name: "item.id"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          children {
+            id: "n_7fx4rl"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_bqcVeu"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H2
+              text_value: "Scroll-triggered lazy subcomponent"
+              a11y_heading_level: 2
+              class_selectors: "tutorial-title-medium"
+            }
+            children {
+              id: "n_xAvFa1"
+              type: NODE_TYPE_LAZY_VIEW
+              children {
+                id: "n_wDgeqP"
+                semantic_tag: SEMANTIC_TAG_DIV
+                animation {
+                  name: "pulse"
+                  duration_ms: 1500
+                  curve: "ease-in-out"
+                  repeat_mode: ANIMATION_REPEAT_MODE_INFINITE
+                  repeat_count: -1
+                  direction: ANIMATION_DIRECTION_ALTERNATE
+                  tracks {
+                    property: ANIMATED_PROPERTY_OPACITY
+                    property_name: "opacity"
+                    stops {
+                      float_value: 1.0
+                    }
+                    stops {
+                      offset: 0.5
+                      float_value: 0.5
+                    }
+                    stops {
+                      offset: 1.0
+                      float_value: 1.0
+                    }
+                  }
+                }
+                layout_style {
+                  height {
+                    dp: 140.0
+                  }
+                  radius {
+                    top_left {
+                      dp: 12.0
+                    }
+                    top_right {
+                      dp: 12.0
+                    }
+                    bottom_left {
+                      dp: 12.0
+                    }
+                    bottom_right {
+                      dp: 12.0
+                    }
+                  }
+                }
+                class_selectors: "tutorial-shimmer-card"
+              }
+              url: "lazy_feed_item"
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+                min_height {
+                  dp: 140.0
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              margin {
+                top {
+                  dp: 12.0
+                }
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "searchQuery"
+  value {
+    string_value: ""
+  }
+}
+app_version: "1.0.0"
+description: "Efficient infinite scrolling, lazy viewport hydration, and virtualized feeds in Aether."

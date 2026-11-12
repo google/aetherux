@@ -1,0 +1,191 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* =========================================================================
+   Aether Base Layout Mechanics & Primitives
+   Compiled to Layer::Components (Base) in StyleSheet.pb for Mobile and Web.
+   ========================================================================= */
+
+/* 1. Layout Primitives (.ae-screen, .ae-stack, .ae-box, structural elements) */
+div, section, article, header, footer, main, nav, aside, address, hgroup, search, form {
+  box-sizing: border-box;
+}
+
+.ae-screen {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.ae-stack {
+  display: flex;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.ae-col {
+  flex-direction: column;
+}
+
+.ae-row {
+  flex-direction: row;
+}
+
+.ae-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* Semantic Box tags and LazyView: block-like flex column (no block flow on
+   mobile, so both platforms use this). */
+.ae-block {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-sizing: border-box;
+}
+
+/* Visibility & State Primitives */
+.ae-hidden {
+  display: none;
+}
+
+.ae-center, .ae-box.ae-center {
+  place-items: center;
+  place-content: center;
+  align-items: center;
+  justify-items: center;
+  justify-content: center;
+}
+
+/* Alignment Utilities */
+.ae-items-center { align-items: center; }
+.ae-items-start { align-items: flex-start; }
+.ae-items-end { align-items: flex-end; }
+.ae-items-stretch { align-items: stretch; }
+
+.ae-justify-center { justify-content: center; }
+.ae-justify-start { justify-content: flex-start; }
+.ae-justify-end { justify-content: flex-end; }
+.ae-justify-between { justify-content: space-between; }
+.ae-justify-around { justify-content: space-around; }
+.ae-justify-evenly { justify-content: space-evenly; }
+
+.ae-self-center { align-self: center; justify-self: center; }
+.ae-self-start { align-self: flex-start; }
+.ae-self-end { align-self: flex-end; }
+.ae-self-stretch { align-self: stretch; }
+
+/* Text & Media Primitives */
+.ae-text {
+  display: inline-block;
+  box-sizing: border-box;
+  line-height: var(--leading-normal);
+  font-size: var(--text-base);
+  margin: 0;
+}
+
+.ae-image {
+  max-width: 100%;
+  object-fit: cover;
+  box-sizing: border-box;
+  flex-shrink: 0;
+  display: block;
+}
+
+iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background-color: transparent;
+  box-sizing: border-box;
+}
+
+/* ScrollView Primitives */
+.ae-scroll {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0px;
+  min-width: 0px;
+}
+
+.ae-scroll.ae-col {
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.ae-scroll.ae-row {
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* SDUI Routing Primitives */
+.ae-router {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.ae-route {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.ae-canvas {
+  display: block;
+  box-sizing: border-box;
+}
+
+.ae-unknown {
+  display: contents;
+}
+
+/* Error boundaries are logical: their children lay out in the parent. */
+.ae-error-boundary {
+  display: contents;
+}
+
+/* A Suspense slot is logical too: its fallback, then its streamed children,
+ * lay out in the parent. `.ae-box` is matched so the slot's box class loses. */
+.ae-suspense-streamed, .ae-box.ae-suspense-streamed {
+  display: contents;
+}
+
+.ae-lazy-shimmer-default, .ae-shimmer {
+  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-surface-subtle) 50%, var(--color-surface-container) 75%);
+  background-size: 200% 100%;
+  border-radius: var(--radius-md);
+}
+

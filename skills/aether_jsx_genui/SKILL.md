@@ -1,0 +1,102 @@
+---
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+name: aether_jsx_genui
+description: Generates idiomatic, layout-verified Aether JSX (.tsx) screens from functional prompts using standard React hooks, inline flexbox styles or semantic containers, SVG graphics, and multiplatform compiler rules.
+---
+
+# Aether JSX — Prompt-to-UI (GenUI) Skill
+
+Use this skill when generating an Aether JSX (`.tsx`) screen or component from a
+functional prompt.
+
+## Core Rules
+
+1.  **Entrypoint & Imports**:
+    -   Export `export default function Component() { ... }`.
+    -   Standard `react` hooks (`useState`, `useMemo`, `useCallback`,
+        `useEffect(() => ..., [])`) and ambient Aether hooks
+        (`useWindowDimensions`, `useMedia`, `useSession`, `useStorage`,
+        `useRouter`, `useTheme`) are built in. Do not import external npm UI
+        libraries or re-import ambient hooks when already in scope.
+2.  **Responsive Viewport, State & Handlers (`AE1003` / `AE2107`)**:
+    -   Read viewport size with
+        `const { width, height } = useWindowDimensions();` or
+        `const isWide = useMedia('(min-width: 600px)');`. Never access
+        `window.*` or `document.*` (`AE1003`).
+    -   Update interactive state (counters, play/pause status, list/grid items)
+        immutably and directly inside `onClick` handlers using `useState` and
+        `.map(...)` / `.filter(...)` so every tap in the verification script
+        immediately updates the rendered UI. Only mount effects
+        (`useEffect(fn, [])`) are supported (`AE2107`).
+3.  **JSX Placement & Subcomponents (`AE1047` / `AE1058`)**:
+    -   Local `const` JSX bindings (`const header = <div>...</div>;`), static
+        JSX lookup maps/arrays (`const VIEWS = { a: <PaneA />, b: <PaneB /> };`
+        rendered as `{VIEWS[tab]}`), inline ternaries, and `.map(...)` repeaters
+        are all supported.
+    -   Helper subcomponents (`function RowItem(props) { ... }` or
+        `const RowItem = (props) => ...`) may be declared at module top-level or
+        nested inside a component body (never as mutable `let` / `var`
+        variables, `AE1047`).
+    -   Render subcomponents as JSX tags (`<RowItem />`) or JSX child-position
+        render helpers (`{renderBadge(x)}`); never call JSX components inside
+        string concatenations or non-JSX attribute expressions (`AE1058`).
+    -   Standard pure array, string, and numeric helpers
+        (`.map((item, idx, arr) => ...)`, `.filter(...)`, `.reduce(...)`,
+        `typeof`, `parseInt`, `parseFloat`, `isNaN`, `isFinite`,
+        `Number.isFinite`, `Number.isInteger`, `.toFixed()`, `.toExponential()`,
+        `.toPrecision()`) lower directly to CEL.
+4.  **Styling, Icons & Layout Hygiene (`AE1049`, `AE6101`–`AE6202`)**:
+    -   Use standard HTML (`<div>`, `<span>`, `<button>`, `<input>`, `<svg>`) or
+        `<VStack>`, `<HStack>`, `<Box>` with inline
+        `style={{ display: 'flex', ... }}`. Never pass `align` or `justify`
+        props (`AE1049`); use
+        `style={{ alignItems: '...', justifyContent: '...' }}`.
+    -   Prefer inline `<svg width={W} height={H} viewBox="0 0 W H">` or Unicode
+        symbols (`+`, `-`, `✓`, `▾`) for graphics and icons. If using `<Icon>`,
+        pass a valid `name` and explicit `size={20}`.
+    -   **No overlapping or nested hit targets (`AE6202`)**: Never place a
+        `<button>` or `onClick` element inside a parent that also has `onClick`,
+        and space sibling controls apart with `gap: 8`.
+    -   **Layer overlays inside a relative container (`AE6104`)**: When layering
+        a text readout or badge over an `<svg>` or visual indicator, wrap both
+        in a fixed-size `style={{ position: 'relative', width: D, height: D }}`
+        container rather than using negative margins or sibling overlap.
+    -   **No horizontal overflow or single-word label wrapping (`AE6102` /
+        `AE6105`)**: Use `width: '100%'` and `boxSizing: 'border-box'` inside
+        padded containers. In rows with right-aligned controls or badges, give
+        the left title column `flex: 1, minWidth: 0` and let short text badges,
+        chips, and labels size to their text content rather than setting narrow
+        fixed widths that force single words to wrap (`AE6105`).
+    -   **No zero-size or clipped nodes (`AE6101` / `AE6103`)**: Give every
+        `<svg>`, progress bar, and divider explicit non-zero `width` (or
+        `width: '100%'`) and `height`. Never set `height: '100vh'`,
+        `height: 600`, or `overflow: 'hidden'` on the root container or page
+        shell (`AE6103`); use `minHeight: '100%'` (or let the root flex column
+        grow naturally with content) and never set a tight fixed `height` on
+        cards or containers holding multi-line text or variable-length lists.
+    -   **Clear interactive control labels**: Include clear visible text or
+        `aria-label` attributes on interactive buttons and toggles (such as `+`,
+        `-`, `Play` / `Pause`, `Reset`, `Dismiss` / `Acknowledge`, or item
+        names) so both users and automated interaction steps can target them
+        reliably.
+5.  **Text Hazards & Mechanical Fixes (`AE1001` / `AE1101`)**:
+    -   In JSX text, `<`, `>` and `}` are syntax and `{...}` is an expression,
+        so write comparisons, arrows and TeX math as string children:
+        `{"x < 5"}`, `{"a -> b"}`, `{"$\\frac{a}{b}$"}`. `$x^{2}$` written as
+        text renders `x2` (`AE1101`).
+    -   When a screen fails to compile, run `bin/aether fix --input <file>` (or
+        the `aether_fix` MCP tool) before rewriting anything: it applies the
+        fixes the compiler prescribes (these text escapes, a missing component
+        import, `size="default"`) and lists only the findings that need you.

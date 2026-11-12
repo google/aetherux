@@ -1,0 +1,272 @@
+{
+  "allowed_routes": [
+    "/",
+    "/watch",
+    "/watch/[id]",
+    "/channel/:handle",
+    "/docs/*"
+  ],
+  "cases": [
+    {
+      "id": "cold_start_watch_with_params",
+      "cold_start": true,
+      "payload": {
+        "title": "New upload",
+        "body": "Episode 42 is live",
+        "aether": {
+          "id": "n_100",
+          "route": "/watch",
+          "params": {
+            "v": "abc123",
+            "t": 90
+          },
+          "channel": "uploads"
+        }
+      },
+      "expect": {
+        "decision": "cold_start",
+        "route": "/watch",
+        "full_route": "/watch?t=90&v=abc123",
+        "params": {
+          "t": "90",
+          "v": "abc123"
+        },
+        "title": "New upload",
+        "body": "Episode 42 is live",
+        "channel": "uploads"
+      }
+    },
+    {
+      "id": "duplicate_tap_on_same_notification_id_ignored",
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_100",
+          "route": "/watch",
+          "params": {
+            "v": "abc123"
+          }
+        }
+      },
+      "expect": {
+        "decision": "ignored_duplicate",
+        "route": "",
+        "full_route": ""
+      }
+    },
+    {
+      "id": "warm_navigate_distinct_id_merges_inline_query_and_params",
+      "cold_start": false,
+      "payload": {
+        "title": "Live Q&A",
+        "body": "Join now",
+        "aether": {
+          "id": "n_101",
+          "route": "/watch?list=wl&v=old",
+          "params": {
+            "v": "override_id",
+            "autoplay": true
+          }
+        }
+      },
+      "expect": {
+        "decision": "warm_navigate",
+        "route": "/watch",
+        "full_route": "/watch?autoplay=true&list=wl&v=override_id",
+        "params": {
+          "autoplay": "true",
+          "list": "wl",
+          "v": "override_id"
+        },
+        "title": "Live Q&A",
+        "body": "Join now"
+      }
+    },
+    {
+      "id": "warm_navigate_dynamic_bracket_segment",
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_102",
+          "route": "/watch/vid_777"
+        }
+      },
+      "expect": {
+        "decision": "warm_navigate",
+        "route": "/watch/vid_777",
+        "full_route": "/watch/vid_777",
+        "params": {}
+      }
+    },
+    {
+      "id": "warm_navigate_colon_param_and_apns_aps_alert",
+      "cold_start": false,
+      "payload": {
+        "aps": {
+          "alert": {
+            "title": "Creator posted",
+            "body": "Check out @ada"
+          }
+        },
+        "aether": {
+          "id": "n_103",
+          "route": "/channel/ada"
+        }
+      },
+      "expect": {
+        "decision": "warm_navigate",
+        "route": "/channel/ada",
+        "full_route": "/channel/ada",
+        "title": "Creator posted",
+        "body": "Check out @ada"
+      }
+    },
+    {
+      "id": "warm_navigate_wildcard_subtree_and_fcm_stringified_aether",
+      "cold_start": false,
+      "payload": {
+        "title": "Docs updated",
+        "body": "Push guide",
+        "aether": "{\"id\":\"n_104\",\"route\":\"/docs/guides/push\",\"params\":{\"q\":\"hello world\"},\"channel\":\"updates\"}"
+      },
+      "expect": {
+        "decision": "warm_navigate",
+        "route": "/docs/guides/push",
+        "full_route": "/docs/guides/push?q=hello%20world",
+        "params": {
+          "q": "hello world"
+        },
+        "channel": "updates",
+        "title": "Docs updated",
+        "body": "Push guide"
+      }
+    },
+    {
+      "id": "cold_start_root_route",
+      "cold_start": true,
+      "payload": {
+        "aether": {
+          "id": "n_105",
+          "route": "/"
+        }
+      },
+      "expect": {
+        "decision": "cold_start",
+        "route": "/",
+        "full_route": "/",
+        "params": {}
+      }
+    },
+    {
+      "id": "reset_deduper_allows_replaying_earlier_id",
+      "reset_deduper": true,
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_100",
+          "route": "/watch",
+          "params": {
+            "v": "replayed"
+          }
+        }
+      },
+      "expect": {
+        "decision": "warm_navigate",
+        "route": "/watch",
+        "full_route": "/watch?v=replayed",
+        "params": {
+          "v": "replayed"
+        }
+      }
+    },
+    {
+      "id": "foreign_unlisted_app_route_ignored",
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_200",
+          "route": "/admin/settings"
+        }
+      },
+      "expect": {
+        "decision": "ignored_route",
+        "route": "",
+        "full_route": ""
+      }
+    },
+    {
+      "id": "external_https_url_ignored",
+      "cold_start": true,
+      "payload": {
+        "aether": {
+          "id": "n_201",
+          "route": "https://evil.example/phish"
+        }
+      },
+      "expect": {
+        "decision": "ignored_route",
+        "route": "",
+        "full_route": ""
+      }
+    },
+    {
+      "id": "protocol_relative_url_ignored",
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_202",
+          "route": "//evil.example/watch"
+        }
+      },
+      "expect": {
+        "decision": "ignored_route",
+        "route": "",
+        "full_route": ""
+      }
+    },
+    {
+      "id": "dotdot_path_traversal_ignored",
+      "cold_start": false,
+      "payload": {
+        "aether": {
+          "id": "n_203",
+          "route": "/docs/../../admin"
+        }
+      },
+      "expect": {
+        "decision": "ignored_route",
+        "route": "",
+        "full_route": ""
+      }
+    },
+    {
+      "id": "empty_route_ignored",
+      "cold_start": false,
+      "payload": {
+        "title": "Announcement",
+        "body": "No tap route",
+        "aether": {
+          "id": "n_204",
+          "route": ""
+        }
+      },
+      "expect": {
+        "decision": "ignored_route",
+        "route": "",
+        "full_route": "",
+        "title": "Announcement",
+        "body": "No tap route"
+      }
+    },
+    {
+      "id": "malformed_json_payload_rejected",
+      "cold_start": false,
+      "payload": "{not-valid-json",
+      "expect": {
+        "decision": "invalid_payload",
+        "route": "",
+        "full_route": ""
+      }
+    }
+  ]
+}

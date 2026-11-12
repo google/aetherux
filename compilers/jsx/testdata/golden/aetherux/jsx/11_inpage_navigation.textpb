@@ -1,0 +1,646 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/11_inpage_navigation"
+title: "Lesson 11: In-page navigation and smooth scrolling"
+root {
+  id: "n_UwzMyq"
+  children {
+    id: "n_ymh2CT"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_cbYiHm"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_Hm5uc5"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_lbMKgy"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_Z1u0l1"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_CRbgpu"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_pmsB3H"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/10_device_integrations"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_3c9R8a"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_cB5prQ"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/12_streaming_ssr"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_3vyWVK7oCD7"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_yLo9nn"
+      children {
+        id: "n_ugtVAM"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_QqMFwj"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SPAN
+          text_value: "Chapters:"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-sm"
+              }
+              font_weight: 700
+              color {
+                token_key: "color-text"
+              }
+            }
+          }
+        }
+        children {
+          id: "n_LVSrJI"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Introduction"
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "#intro"
+              }
+            }
+          }
+          url: "#intro"
+          a11y_role: "link"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 500
+              color {
+                token_key: "color-text-muted"
+              }
+            }
+            cursor: CSS_CURSOR_POINTER
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_86bbFf"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Features"
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "#features"
+              }
+            }
+          }
+          url: "#features"
+          a11y_role: "link"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 500
+              color {
+                token_key: "color-text-muted"
+              }
+            }
+            cursor: CSS_CURSOR_POINTER
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_3BgXSE"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "FAQ"
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "#faq"
+              }
+            }
+          }
+          url: "#faq"
+          a11y_role: "link"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 500
+              color {
+                token_key: "color-text-muted"
+              }
+            }
+            cursor: CSS_CURSOR_POINTER
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          flex_wrap: true
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      semantic_tag: SEMANTIC_TAG_DIV
+      layout_style {
+        padding {
+          top {
+            dp: 12.0
+          }
+          bottom {
+            dp: 12.0
+          }
+          left {
+            dp: 12.0
+          }
+          right {
+            dp: 12.0
+          }
+        }
+        background_color {
+          token_key: "color-surface"
+        }
+        border_sides {
+          bottom {
+            width: 1.0
+            style: BORDER_STYLE_SOLID
+            color {
+              token_key: "color-border"
+            }
+            width_dim {
+              dp: 1.0
+            }
+          }
+        }
+        z_index: 10
+      }
+    }
+    children {
+      id: "n_pLzHOb"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_lgFu1A"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_HqYdX7"
+          children {
+            id: "n_tZ8QrT"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_7OQ6wm"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 11: In-page navigation and smooth scrolling"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_LExmAP"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Implement smooth scrolling anchors and compile responsive navigation links into native web anchors and mobile viewports."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "intro"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_UElOa1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Introduction and overview"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_yu34eu"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "In-page anchor navigation enables smooth movement across large documents and multi-step workflows. AetherUX lets you define declarative scroll anchors and in-page navigation without writing custom view controllers or manual scroll listeners.\n\nSelect any chapter button in the sticky header bar above to jump directly to target sections. Across Web, Android, and iOS, the Aether runtime automatically calculates container dimensions, accounts for sticky header offsets, and animates the viewport smoothly using native animation curves."
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                line_height {
+                  token_key: "leading-normal"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+                white_space: CSS_WHITE_SPACE_PRE_LINE
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              bottom {
+                dp: 60.0
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "features"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_Q9rAnq"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Web SDK implementation details"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_CEIV1D"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "AetherUX compiles declarative layout trees into binary payloads and client-side JavaScript bundles. When compiling in-page anchor actions on the Web:\n\n1. Semantic HTML compilation: Section headings automatically map to semantic tags (h1–h6), while navigational buttons compile to accessible anchor elements (a).\n\n2. Isolated container scrolling: Instead of triggering full-window document jumps, the Web SDK runtime inspects the DOM tree to locate the nearest scrollable ScrollView container (overflow-y: auto).\n\n3. Exact delta calculations: The runtime computes relative offset coordinates (targetScrollTop = scrollTop + (elTop - containerTop)) and executes smooth scrolling without shifting outer application shells or iframe viewports."
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                line_height {
+                  token_key: "leading-normal"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+                white_space: CSS_WHITE_SPACE_PRE_LINE
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 60.0
+              }
+            }
+            border_sides {
+              top {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        children {
+          id: "faq"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_06vsFO"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_H2
+            text_value: "Frequently asked questions"
+            a11y_heading_level: 2
+            class_selectors: "tutorial-title-medium"
+          }
+          children {
+            id: "n_mgOcBl"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Q: How does in-page navigation maintain cross-platform parity?\nAetherUX achieves identical behavior across Web, Android, iOS, and Windows. While Web uses DOM-isolated scrollIntoView and scrollTo APIs, Android Compose leverages ScrollState.animateScrollToItem(), and iOS SwiftUI uses ScrollViewReader.scrollTo(). All platforms respect your declarative anchor IDs cleanly.\n\nQ: Can in-page anchor actions be combined with state updates?\nYes! In-page anchor actions can be chained alongside state mutations, dynamic analytics event logging, or programmatic focus requests within a single declarative event handler.\n\nQ: What happens if a target anchor ID is missing or conditionally rendered?\nThe Aether runtime performs safe target resolution. If a target ID is temporarily hidden or not yet mounted in the active view hierarchy, the navigation request degrades gracefully without throwing runtime errors or disrupting the user experience."
+            layout_style {
+              margin {
+                top {
+                  dp: 0.0
+                }
+                bottom {
+                  dp: 0.0
+                }
+                left {
+                  dp: 0.0
+                }
+                right {
+                  dp: 0.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-sm"
+                }
+                line_height {
+                  token_key: "leading-normal"
+                }
+                color {
+                  token_key: "color-text-muted"
+                }
+                white_space: CSS_WHITE_SPACE_PRE_LINE
+              }
+            }
+          }
+          children {
+            id: "n_Ir6WwS"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Scroll to top"
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "#intro"
+                }
+              }
+            }
+            url: "#intro"
+            a11y_role: "link"
+            layout_style {
+              margin {
+                top {
+                  dp: 16.0
+                }
+              }
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 700
+                color {
+                  token_key: "color-primary"
+                }
+              }
+              align_self: CSS_ALIGN_FLEX_START
+              cursor: CSS_CURSOR_POINTER
+            }
+          }
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 120.0
+              }
+            }
+            border_sides {
+              top {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        layout_style {
+          gap {
+            dp: 24.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+app_version: "1.0.0"
+description: "Anchor links, smooth programmatic scrolling, sticky headers, and viewport spy in Aether."

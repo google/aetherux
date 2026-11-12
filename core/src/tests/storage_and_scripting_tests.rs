@@ -1,0 +1,607 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Persistent storage, environment state and the Boa polyfills (fetch, timers, globals).
+
+use super::*;
+
+#[test]
+fn test_developer_namespaced_storage() {
+    let provider = std::sync::Arc::new(InMemoryStorageProvider::default());
+    let cache = super::LayoutCache::new();
+    // Initialize cache with small limits for verification (Namespace cap = 1KB, Global cap =
+    // 2KB)
+    cache.initialize_internal(provider, Some(2048), Some(1024), None).unwrap();
+
+    // 1. Basic Set/Get
+    cache.db_set_item("ns1".to_string(), "k1".to_string(), "val1".to_string(), None).unwrap();
+    assert_eq!(cache.db_get_item("ns1".to_string(), "k1".to_string()), Some("val1".to_string()));
+
+    // 2. Namespace Separation
+    cache.db_set_item("ns2".to_string(), "k1".to_string(), "val2".to_string(), None).unwrap();
+    assert_eq!(cache.db_get_item("ns1".to_string(), "k1".to_string()), Some("val1".to_string()));
+    assert_eq!(cache.db_get_item("ns2".to_string(), "k1".to_string()), Some("val2".to_string()));
+
+    // 3. TTL Expiration Validation
+    // Set with TTL = 1 second
+    cache
+        .db_set_item("ns1".to_string(), "k_ttl".to_string(), "val_ttl".to_string(), Some(1))
+        .unwrap();
+    assert_eq!(
+        cache.db_get_item("ns1".to_string(), "k_ttl".to_string()),
+        Some("val_ttl".to_string())
+    );
+
+    // Wait 2 seconds
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(cache.db_get_item("ns1".to_string(), "k_ttl".to_string()), None);
+
+    // 4. Per-Namespace Size Quota Check
+    // Set large payload (1000 bytes) in ns1 - should pass
+    let large_payload = "a".repeat(1000);
+    cache.db_set_item("ns1".to_string(), "large".to_string(), large_payload.clone(), None).unwrap();
+
+    // Try setting another 100 bytes - should exceed namespace limit of 1024 bytes
+    let err = cache.db_set_item("ns1".to_string(), "extra".to_string(), "b".repeat(100), None);
+    assert!(matches!(err, Err(super::AetherError::QuotaExceededError { .. })));
+
+    // Try setting in ns2 (ns2 is empty so far except for k1 which is 4 bytes)
+    // 1000 bytes in ns2 - should pass
+    cache.db_set_item("ns2".to_string(), "large".to_string(), large_payload.clone(), None).unwrap();
+
+    // 5. Global Size Quota Check
+    // Global limit is 2048 bytes.
+    // ns1 contains: k1 (4 bytes) + large (1000 bytes) = 1004 bytes.
+    // ns2 contains: k1 (4 bytes) + large (1000 bytes) = 1004 bytes.
+    // Total global size = 2008 bytes.
+    // Try setting another 50 bytes in ns2 - should exceed global limit (2008 + 50 = 2058 >
+    // 2048)
+    let glob_err =
+        cache.db_set_item("ns2".to_string(), "extra_glob".to_string(), "c".repeat(50), None);
+    assert!(matches!(glob_err, Err(super::AetherError::QuotaExceededError { .. })));
+
+    // 6. Clear and Remove Validation
+    cache.db_remove_item("ns1".to_string(), "k1".to_string()).unwrap();
+    assert_eq!(cache.db_get_item("ns1".to_string(), "k1".to_string()), None);
+
+    cache.db_clear_namespace("ns2".to_string()).unwrap();
+    assert_eq!(cache.db_get_item("ns2".to_string(), "large".to_string()), None);
+}
+
+/// An unset `storage.*` key is looked up in the platform database once,
+/// not on every read; a write, a delete and a rebind keep that right.
+#[test]
+fn test_persistent_storage_remembers_misses() {
+    #[derive(Debug, Default)]
+    struct CountingProvider {
+        inner: InMemoryStorageProvider,
+        gets: std::sync::atomic::AtomicUsize,
+    }
+    impl AetherStorageProvider for CountingProvider {
+        fn get_item(&self, n: String, k: String) -> Result<Option<Vec<u8>>, StorageError> {
+            self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.inner.get_item(n, k)
+        }
+        fn set_item(&self, n: String, k: String, v: Vec<u8>, ttl: i32) -> Result<(), StorageError> {
+            self.inner.set_item(n, k, v, ttl)
+        }
+        fn remove_item(&self, n: String, k: String) -> Result<(), StorageError> {
+            self.inner.remove_item(n, k)
+        }
+        fn clear_namespace(&self, n: String) -> Result<(), StorageError> {
+            self.inner.clear_namespace(n)
+        }
+    }
+    let provider = std::sync::Arc::new(CountingProvider::default());
+    let gets = || provider.gets.load(std::sync::atomic::Ordering::SeqCst);
+    let cache = std::sync::Arc::new(super::LayoutCache::new());
+    cache.initialize_internal(provider.clone(), None, None, None).unwrap();
+    let store = StateStore::new();
+    store.bind_persistent_storage(Some(cache.clone()), "origin:http://10.0.0.5:3000".into());
+
+    for _ in 0..5 {
+        assert_eq!(store.get_state("storage.unset".to_string()), None);
+        assert!(store.get_evaluated_state("storage.unset").is_none());
+    }
+    assert_eq!(gets(), 1, "a missing key is looked up once");
+
+    store.set_state("storage.unset".to_string(), "now".to_string());
+    assert_eq!(store.get_state("storage.unset".to_string()).as_deref(), Some("now"));
+    store.remove_state("storage.unset".to_string());
+    assert_eq!(store.get_state("storage.unset".to_string()), None);
+    assert_eq!(gets(), 1, "writes and deletes keep the record without a lookup");
+
+    // Another store wrote the key meanwhile; a rebind forgets what was missing.
+    let other = StateStore::new();
+    other.bind_persistent_storage(Some(cache.clone()), "origin:http://10.0.0.5:3000".into());
+    other.set_state("storage.unset".to_string(), "elsewhere".to_string());
+    store.bind_persistent_storage(Some(cache), "origin:http://10.0.0.5:3000".into());
+    assert_eq!(store.get_state("storage.unset".to_string()).as_deref(), Some("elsewhere"));
+}
+
+#[test]
+fn test_persistent_storage_per_origin_and_seed_batch() {
+    let provider = std::sync::Arc::new(InMemoryStorageProvider::default());
+    let cache = std::sync::Arc::new(super::LayoutCache::new());
+    cache.initialize_internal(provider, None, None, None).unwrap();
+
+    // Session 1 for origin A writes `storage.theme` and `session.token` + untrusted sandbox.
+    let session_a1 = StateStore::new();
+    session_a1.bind_persistent_storage(
+        Some(cache.clone()),
+        "origin:http://192.168.1.20:8080".to_string(),
+    );
+    session_a1.set_state("storage.theme".to_string(), "dark".to_string());
+    session_a1.set_state("session.token".to_string(), "ephemeral".to_string());
+    let _ = session_a1.write_gated_state(
+        "storage.theme".to_string(),
+        "untrusted-write".to_string(),
+        super::StateWriteSource::LayoutCommand,
+        false,
+    );
+
+    // Host store and Origin B store do not see Origin A's `storage.theme`.
+    let host_store = StateStore::new();
+    host_store.bind_persistent_storage(Some(cache.clone()), "default".to_string());
+    assert_eq!(host_store.get_state("storage.theme".to_string()), None);
+
+    let session_b = StateStore::new();
+    session_b.bind_persistent_storage(
+        Some(cache.clone()),
+        "origin:http://192.168.1.99:8080".to_string(),
+    );
+    assert_eq!(session_b.get_state("storage.theme".to_string()), None);
+
+    // Reopening Origin A in a fresh `StateStore` restores `storage.theme`
+    // both via direct `get_state` and when `seed_initial_state_batch` runs
+    // (compiled initial defaults do not overwrite it), while `session.token`
+    // is not persisted.
+    let session_a_direct = StateStore::new();
+    session_a_direct.bind_persistent_storage(
+        Some(cache.clone()),
+        "origin:http://192.168.1.20:8080".to_string(),
+    );
+    assert_eq!(session_a_direct.get_state("storage.theme".to_string()).as_deref(), Some("dark"));
+    assert_eq!(session_a_direct.get_state("session.token".to_string()), None);
+
+    let session_a2 = StateStore::new();
+    session_a2.bind_persistent_storage(
+        Some(cache.clone()),
+        "origin:http://192.168.1.20:8080".to_string(),
+    );
+    session_a2.seed_initial_state_batch(&[
+        (
+            "storage.theme".to_string(),
+            "light".to_string(),
+            std::sync::Arc::new(super::ast_evaluator::EvaluatedValue::String("light".to_string())),
+            false,
+        ),
+        (
+            "session.token".to_string(),
+            "default-tok".to_string(),
+            std::sync::Arc::new(super::ast_evaluator::EvaluatedValue::String(
+                "default-tok".to_string(),
+            )),
+            false,
+        ),
+    ]);
+    assert_eq!(session_a2.get_state("storage.theme".to_string()).as_deref(), Some("dark"));
+    assert_eq!(session_a2.get_state("session.token".to_string()).as_deref(), Some("default-tok"));
+
+    // Clearing the origin namespace ("Forget opened apps") wipes persisted storage.
+    cache.db_clear_namespace("origin:http://192.168.1.20:8080".to_string()).unwrap();
+    let session_a3 = StateStore::new();
+    session_a3.bind_persistent_storage(Some(cache), "origin:http://192.168.1.20:8080".to_string());
+    assert_eq!(session_a3.get_state("storage.theme".to_string()), None);
+}
+
+#[test]
+fn invalidation_patterns_are_anchored_literal_globs_over_ids_and_tags() {
+    use super::invalidation_glob_matches as glob;
+    assert!(glob("users_list", "users_list"));
+    assert!(!glob("users", "users_list"), "anchored at the end");
+    assert!(!glob("list", "users_list"), "anchored at the start");
+    assert!(glob("users_*", "users_list"));
+    assert!(glob("*_list", "users_list"));
+    assert!(glob("u*s*t", "users_list"));
+    assert!(glob("*", ""));
+    assert!(!glob("a*b*c", "abc_b"));
+    assert!(glob("a*b*c", "a_b_c"));
+    assert!(!glob("users_.*", "users_list"), "no regex: '.' is literal");
+    assert!(glob("users_.*", "users_.x"));
+    assert!(!glob("^users", "users"));
+    assert!(!glob("a*a", "a"), "the runs may not overlap");
+
+    let store = StateStore::new();
+    let mut spec = ResourceSpec::default();
+    spec.id = "feed".to_string();
+    spec.fetch_url = "https://example.com/api/feed".to_string();
+    spec.tags = vec!["home_feed".to_string(), "posts".to_string()];
+    store.register_resource_spec(spec);
+    let covers = |p: &str, id: &str| store.invalidation_matches_resource(p.into(), id.into());
+    assert!(covers("feed", "feed"));
+    assert!(covers("home_*", "feed"), "by tag");
+    assert!(covers("posts", "feed"));
+    assert!(!covers("post", "feed"));
+    assert!(covers("other_*", "other_list"), "an id with no spec still matches by id");
+    assert!(!covers("", "feed"), "an empty pattern matches nothing");
+    assert_eq!(store.matched_registered_resource_ids("home_*".into()), vec!["feed"]);
+    assert!(store.matched_registered_resource_ids("post".into()).is_empty());
+    assert_eq!(
+        store.resolve_registered_resource_url("feed".into()).as_deref(),
+        Some("https://example.com/api/feed")
+    );
+    assert_eq!(store.resolve_registered_resource_url("unknown".into()), None);
+}
+
+/// A JSON array is not a script: nothing executes it as a command. (The
+/// interpreter that once ran JSON-encoded action payloads is gone.)
+#[test]
+fn test_json_array_script_is_rejected_as_unsupported() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    let state_store = std::sync::Arc::new(StateStore::new());
+    let payload = r#"[{"command":"setState","key":"my_key","value":"hello"}]"#;
+    // `AotEngine::evaluate_script` hands it to the optional JS runtime,
+    // which sees a plain array literal, or reports scripting disabled.
+    let engine = AotEngine::new(state_store.clone(), None);
+    let _ = engine.evaluate_script(payload.to_string(), "ns".to_string());
+    assert_eq!(state_store.get_state("my_key".to_string()), None);
+}
+
+/// `prefers-color-scheme` answers from the scheme `update_environment` writes, right
+/// before it re-answers the queries. It used to read `sys.theme`, which the Android and
+/// iOS hosts write on their own schedule (iOS after `update_environment`), so a scheme
+/// change re-answered every query against the previous scheme.
+#[test]
+fn test_prefers_color_scheme_follows_update_environment() {
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+    // The host has not caught up yet: its `sys.theme` still says light.
+    store.set_state("sys.theme".to_string(), "light".to_string());
+    let dark = aether_style_kv::media::compile_media_query("(prefers-color-scheme: dark)")
+        .unwrap()
+        .fallback_cel();
+    let answer = |store: &std::sync::Arc<StateStore>| {
+        ast_evaluator::AstEvaluator::new(store.clone())
+            .evaluate_view(dark.as_view())
+            .map(|v| v.is_truthy())
+            .unwrap()
+    };
+
+    engine.update_environment("dark".to_string(), 1.0, 390.0, 844.0, "ios".to_string());
+    assert!(answer(&store));
+    engine.update_environment("light".to_string(), 1.0, 390.0, 844.0, "ios".to_string());
+    store.set_state("sys.theme".to_string(), "dark".to_string());
+    assert!(!answer(&store));
+}
+
+#[test]
+fn test_environment_state_evaluation() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    // 1. Update environment state using UniFFI exported method
+    engine.update_environment("dark".to_string(), 1.25, 390.0, 844.0, "android".to_string());
+
+    // Verify state store fields are set with correct keys
+    assert_eq!(store.get_state("sys.colorScheme".to_string()), Some("dark".to_string()));
+    assert_eq!(store.get_state("sys.fontScale".to_string()), Some("1.25".to_string()));
+    assert_eq!(store.get_state("sys.viewportWidth".to_string()), Some("390".to_string()));
+
+    // 2. Expressions read the environment through `Aether.sys` and `sys`.
+    let read = |name: &str| engine.evaluate_ast(ident_expr(name).serialize().unwrap(), Vec::new());
+    assert_eq!(read("Aether.sys.colorScheme"), "dark");
+    assert_eq!(read("Aether.sys.fontScale"), "1.25");
+
+    // 3. Test Boa execution evaluation of environment variables
+    #[cfg(feature = "boa_scripting")]
+    {
+        let script = r#"
+                const scheme = Aether.sys.colorScheme;
+                const scale = Aether.sys.fontScale;
+                const platform = Aether.sys.platform;
+                return `${scheme}:${scale}:${platform}`;
+            "#;
+        let result = engine.evaluate_script(script.to_string(), "system".to_string());
+        let response = layout_proto::ScriptExecutionResponse::parse(&result).unwrap();
+        assert_eq!(response.result(), "dark:1.25:android");
+    }
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_fetch_polyfill_queues_http_plugin() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let script = r#"
+            fetch('https://api.example.com/data', { method: 'POST', body: '{"key":"val"}' });
+        "#;
+
+    let result_bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&result_bytes).unwrap();
+    let plugin_calls = response.plugin_calls();
+    assert_eq!(plugin_calls.len(), 1);
+
+    let call = plugin_calls.get(0).unwrap();
+    let layout_proto::plugin_call::RequestOneof::HttpFetch(http) = call.request() else {
+        panic!("expected HttpFetch request oneof");
+    };
+    assert_eq!(http.url(), "https://api.example.com/data");
+    assert_eq!(http.method(), "POST");
+    assert_eq!(http.body(), "{\"key\":\"val\"}");
+    assert!(call.callback_id().starts_with("fetch_"));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_set_timeout_polyfill_queues_timer_plugin() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let script = r#"
+            setTimeout(() => {
+                Aether.write("timer_fired", "true");
+            }, 500);
+        "#;
+
+    let result_bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&result_bytes).unwrap();
+    let plugin_calls = response.plugin_calls();
+    assert_eq!(plugin_calls.len(), 1);
+
+    let call = plugin_calls.get(0).unwrap();
+    let layout_proto::plugin_call::RequestOneof::TimerSet(timer) = call.request() else {
+        panic!("expected TimerSet request oneof");
+    };
+    assert_eq!(timer.delay_ms(), 500);
+    assert!(call.callback_id().starts_with("timer_"));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_set_timeout_callback_execution() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let script = r#"
+            setTimeout(() => {
+                Aether.write("timer_executed", "yes");
+            }, 100);
+        "#;
+
+    let result_bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&result_bytes).unwrap();
+    let plugin_calls = response.plugin_calls();
+    assert_eq!(plugin_calls.len(), 1);
+    let callback_id = plugin_calls.get(0).unwrap().callback_id().to_string();
+
+    assert_eq!(store.get_state("timer_executed".to_string()), None);
+
+    let mut plugin_res = layout_proto::PluginResult::new();
+    plugin_res.set_callback_id(callback_id);
+    plugin_res.set_timer_fired(layout_proto::TimerFired::new());
+    engine.resolve_plugin_result(plugin_res.serialize().unwrap());
+
+    assert_eq!(store.get_state("timer_executed".to_string()), Some("yes".to_string()));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_fetch_callback_execution() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let script = r#"
+            fetch('https://api.example.com/test')
+                .then(res => res.json())
+                .then(data => {
+                    Aether.write("fetched_value", data.value);
+                })
+                .catch(err => {
+                    Aether.write("fetch_error", err.message);
+                });
+        "#;
+
+    let result_bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&result_bytes).unwrap();
+    let plugin_calls = response.plugin_calls();
+    assert_eq!(plugin_calls.len(), 1);
+    let callback_id = plugin_calls.get(0).unwrap().callback_id().to_string();
+
+    let mut http_resp = layout_proto::HttpFetchResponse::new();
+    http_resp.set_status(200);
+    http_resp.set_body("{\"value\":\"hello_world\"}");
+    let mut plugin_res = layout_proto::PluginResult::new();
+    plugin_res.set_callback_id(callback_id);
+    plugin_res.set_http(http_resp);
+    engine.resolve_plugin_result(plugin_res.serialize().unwrap());
+
+    assert_eq!(store.get_state("fetched_value".to_string()), Some("hello_world".to_string()));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_boa_global_persistence() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    // Call 1: Set global variable
+    let script1 = "globalThis.my_test_global = 'hello'; return 'ok';";
+    let res1 = engine.evaluate_script(script1.to_string(), "system".to_string());
+    let response1 = layout_proto::ScriptExecutionResponse::parse(&res1).unwrap();
+    println!("PERSISTENCE CALL 1: {}", response1.result());
+
+    // Call 2: Read global variable
+    let script2 = "return globalThis.my_test_global;";
+    let res2 = engine.evaluate_script(script2.to_string(), "system".to_string());
+    let response2 = layout_proto::ScriptExecutionResponse::parse(&res2).unwrap();
+    println!("PERSISTENCE CALL 2: {}", response2.result());
+
+    assert_eq!(response2.result(), "hello");
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_shared_library_package_loading_and_execution() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let mock_lodash = r#"
+            globalThis._ = {
+                map: function(arr, fn) { return arr.map(fn); }
+            };
+        "#;
+
+    engine.load_js_bundle(mock_lodash.to_string()).unwrap();
+
+    let script = r#"
+            const res = globalThis._.map([1, 2, 3], function(x) { return x * 2; });
+            Aether.write("mapped_values", JSON.stringify(res));
+            return "ok";
+        "#;
+
+    let res_bytes = engine.evaluate_script(script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&res_bytes).unwrap();
+    assert_eq!(response.result(), "ok");
+
+    assert_eq!(store.get_state("mapped_values".to_string()), Some("[2,4,6]".to_string()));
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_lesson_navigation_script() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    // Load JS bundle at runtime. Supports both Bazel runfiles and Cargo local paths!
+    let bundle_path = [
+        "src/shared_bundle.js",
+        "core/src/shared_bundle.js",
+        "../core/src/shared_bundle.js",
+        "../../core/src/shared_bundle.js",
+        "../../../core/src/shared_bundle.js",
+    ]
+    .iter()
+    .find_map(|p| if std::path::Path::new(p).exists() { Some(p.to_string()) } else { None })
+    .or_else(|| {
+        if let Ok(srcdir) = std::env::var("TEST_SRCDIR") {
+            fn find_file_recursive(
+                dir: &std::path::Path,
+                target: &str,
+            ) -> Option<std::path::PathBuf> {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.is_dir() {
+                            if let Some(found) = find_file_recursive(&path, target) {
+                                return Some(found);
+                            }
+                        } else if path.file_name().and_then(|n| n.to_str()) == Some(target) {
+                            return Some(path);
+                        }
+                    }
+                }
+                None
+            }
+            if let Some(found_path) =
+                find_file_recursive(std::path::Path::new(&srcdir), "shared_bundle.js")
+            {
+                return Some(found_path.to_string_lossy().to_string());
+            }
+        }
+        None
+    })
+    .unwrap_or_else(|| "src/shared_bundle.js".to_string());
+
+    let bundle_js = std::fs::read_to_string(&bundle_path)
+        .unwrap_or_else(|e| panic!("Failed to read JS bundle at {}: {}", bundle_path, e));
+    engine.load_js_bundle(bundle_js).unwrap();
+
+    let action_script = r#"
+            Aether.http.get("/api/set-active-file?path=demo/01_layout_fundamentals.tsx");
+            Aether.router.push("demo/01_layout_fundamentals.tsx");
+        "#;
+
+    let result_bytes = engine.evaluate_script(action_script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&result_bytes).unwrap();
+    println!("DEBUG: result = {}", response.result());
+    let calls = response.plugin_calls();
+    assert_eq!(calls.len(), 2);
+
+    let http_call = calls.get(0).unwrap();
+    let layout_proto::plugin_call::RequestOneof::HttpFetch(http_req) = http_call.request() else {
+        panic!("expected HttpFetch request oneof");
+    };
+    assert_eq!(http_req.url(), "/api/set-active-file?path=demo/01_layout_fundamentals.tsx");
+
+    let router_call = calls.get(1).unwrap();
+    let layout_proto::plugin_call::RequestOneof::RouterPush(router_req) = router_call.request()
+    else {
+        panic!("expected RouterPush request oneof");
+    };
+    assert_eq!(router_req.path(), "demo/01_layout_fundamentals.tsx");
+}
+
+#[test]
+#[cfg(feature = "boa_scripting")]
+fn test_set_interval_and_clear_interval_in_boa_runtime() {
+    let _worker = crate::boa_runtime::script_worker_guard();
+    BoaRuntime::reset_context();
+    let store = std::sync::Arc::new(StateStore::new());
+    let engine = AotEngine::new(store.clone(), None);
+
+    let setup_script = r#"
+        clearInterval(null);
+        clearInterval(undefined);
+        clearTimeout(null);
+        Aether.write("ticks", "0");
+        globalThis.__test_interval_id = setInterval(function() {
+            const cur = Number(Aether.read("ticks") || "0");
+            Aether.write("ticks", String(cur + 1));
+        }, 250);
+        return globalThis.__test_interval_id;
+    "#;
+    let res_bytes = engine.evaluate_script(setup_script.to_string(), "system".to_string());
+    let response = layout_proto::ScriptExecutionResponse::parse(&res_bytes).unwrap();
+    let interval_id = response.result().to_str().unwrap().to_string();
+    assert!(interval_id.starts_with("interval_"), "unexpected interval id: {interval_id}");
+
+    // Tick 1 and Tick 2 should both invoke the registered callback without deleting it.
+    let tick_script =
+        format!("_aether_resolve_callback({interval_id:?}, true, {{}}); return 'ok';");
+    engine.evaluate_script(tick_script.clone(), "system".to_string());
+    assert_eq!(store.get_state("ticks".to_string()), Some("1".to_string()));
+    engine.evaluate_script(tick_script.clone(), "system".to_string());
+    assert_eq!(store.get_state("ticks".to_string()), Some("2".to_string()));
+
+    // After clearInterval, resolving the callback should be a no-op.
+    let clear_script = format!("clearInterval({interval_id:?}); return 'cleared';");
+    engine.evaluate_script(clear_script, "system".to_string());
+    engine.evaluate_script(tick_script, "system".to_string());
+    assert_eq!(store.get_state("ticks".to_string()), Some("2".to_string()));
+}

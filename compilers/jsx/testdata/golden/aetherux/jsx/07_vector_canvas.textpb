@@ -1,0 +1,1849 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/jsx/07_vector_canvas"
+title: "Lesson 7: 2D and 3D graphics"
+root {
+  id: "n_73y7NU"
+  children {
+    id: "n_KTfnSn"
+    type: NODE_TYPE_STACK
+    children {
+      id: "n_oIWDWQ"
+      type: NODE_TYPE_STACK
+      children {
+        id: "n_2yDU1j"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_Gola5M"
+          type: NODE_TYPE_TEXT
+          text_value: "🏠 Tutorial"
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id: "/jsx/00_overview_hub"
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_FADE
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
+      }
+      children {
+        id: "n_ke2qaf"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_Y3JGeI"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_kygN9H"
+            type: NODE_TYPE_TEXT
+            text_value: "◀ Previous"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/06_gestures_animations"
+                prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        children {
+          id: "n_YnY3ea"
+          type: NODE_TYPE_BUTTON
+          children {
+            id: "n_MhBnaS"
+            type: NODE_TYPE_TEXT
+            text_value: "Next ▶"
+          }
+          actions {
+            trigger: "onClick"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/jsx/08_rich_third_party_views"
+                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                transition: SCREEN_TRANSITION_SLIDE_LEFT
+              }
+            }
+          }
+          variant: COMPONENT_VARIANT_GHOST
+          size: COMPONENT_SIZE_SM
+          a11y_role: "button"
+          layout_style {
+            text_style {
+              font_size {
+                token_key: "text-xs"
+              }
+              font_weight: 600
+            }
+          }
+          class_selectors: "tutorial-nav-pill"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+      }
+      lfh: "lfh_hcWRjcdbNCY"
+      component_props {
+        key: "component_name"
+        value {
+          string_value: "TutorialHeader"
+        }
+      }
+      layout_style {
+        width {
+          percentage: 1.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "tutorial-header-container"
+    }
+    children {
+      id: "n_8rU76p"
+      type: NODE_TYPE_SCROLL_VIEW
+      children {
+        id: "n_3WZTjO"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_q7iDfl"
+          children {
+            id: "n_cWOkT0"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_z774Ox"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H1
+              text_value: "Lesson 7: 2D and 3D graphics"
+              a11y_heading_level: 1
+              class_selectors: "tutorial-title-large"
+            }
+            children {
+              id: "n_uCcR1W"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Learn how to render declarative vector shapes (rectangles, grid lines, Bézier curves, and text) inside the native SVG component with reactive state bindings."
+              class_selectors: "tutorial-body-medium"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_QMvAXt"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Declarative vector graphics"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_DC1iB8"
+          children {
+            id: "n_ZMk2wF"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_JIDH5P"
+              children {
+                id: "vector_svg"
+                type: NODE_TYPE_SVG
+                svg_element {
+                  id: "vector_svg"
+                  type: SVG_ELEMENT_TYPE_SVG
+                  width {
+                    const_expr {
+                      string_value: "100%"
+                    }
+                  }
+                  height {
+                    const_expr {
+                      string_value: "100%"
+                    }
+                  }
+                  view_box: "0 0 300 180"
+                  children {
+                    type: SVG_ELEMENT_TYPE_LINE
+                    x1 {
+                      const_expr {
+                        int64_value: 0
+                      }
+                    }
+                    y1 {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    x2 {
+                      const_expr {
+                        int64_value: 300
+                      }
+                    }
+                    y2 {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    stroke {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#334155"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#e2e8f0"
+                          }
+                        }
+                      }
+                    }
+                    stroke_width {
+                      const_expr {
+                        int64_value: 1
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_LINE
+                    x1 {
+                      const_expr {
+                        int64_value: 0
+                      }
+                    }
+                    y1 {
+                      const_expr {
+                        int64_value: 80
+                      }
+                    }
+                    x2 {
+                      const_expr {
+                        int64_value: 300
+                      }
+                    }
+                    y2 {
+                      const_expr {
+                        int64_value: 80
+                      }
+                    }
+                    stroke {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#334155"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#e2e8f0"
+                          }
+                        }
+                      }
+                    }
+                    stroke_width {
+                      const_expr {
+                        int64_value: 1
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_LINE
+                    x1 {
+                      const_expr {
+                        int64_value: 0
+                      }
+                    }
+                    y1 {
+                      const_expr {
+                        int64_value: 120
+                      }
+                    }
+                    x2 {
+                      const_expr {
+                        int64_value: 300
+                      }
+                    }
+                    y2 {
+                      const_expr {
+                        int64_value: 120
+                      }
+                    }
+                    stroke {
+                      call_expr {
+                        function: "_?_:_"
+                        args {
+                          call_expr {
+                            function: "_==_"
+                            args {
+                              ident_expr {
+                                name: "sys.theme"
+                              }
+                            }
+                            args {
+                              const_expr {
+                                string_value: "dark"
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#334155"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "#e2e8f0"
+                          }
+                        }
+                      }
+                    }
+                    stroke_width {
+                      const_expr {
+                        int64_value: 1
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_RECT
+                    x {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    y {
+                      call_expr {
+                        function: "_-_"
+                        args {
+                          const_expr {
+                            int64_value: 160
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "Number"
+                            args {
+                              ident_expr {
+                                name: "bar1"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    width {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    height {
+                      call_expr {
+                        function: "Number"
+                        args {
+                          ident_expr {
+                            name: "bar1"
+                          }
+                        }
+                      }
+                    }
+                    rx {
+                      const_expr {
+                        int64_value: 4
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "#3b82f6"
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_RECT
+                    x {
+                      const_expr {
+                        int64_value: 120
+                      }
+                    }
+                    y {
+                      call_expr {
+                        function: "_-_"
+                        args {
+                          const_expr {
+                            int64_value: 160
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "Number"
+                            args {
+                              ident_expr {
+                                name: "bar2"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    width {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    height {
+                      call_expr {
+                        function: "Number"
+                        args {
+                          ident_expr {
+                            name: "bar2"
+                          }
+                        }
+                      }
+                    }
+                    rx {
+                      const_expr {
+                        int64_value: 4
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "#10b981"
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_RECT
+                    x {
+                      const_expr {
+                        int64_value: 200
+                      }
+                    }
+                    y {
+                      call_expr {
+                        function: "_-_"
+                        args {
+                          const_expr {
+                            int64_value: 160
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "Number"
+                            args {
+                              ident_expr {
+                                name: "bar3"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    width {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    height {
+                      call_expr {
+                        function: "Number"
+                        args {
+                          ident_expr {
+                            name: "bar3"
+                          }
+                        }
+                      }
+                    }
+                    rx {
+                      const_expr {
+                        int64_value: 4
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "#f59e0b"
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_PATH
+                    d {
+                      call_expr {
+                        function: "_+_"
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  const_expr {
+                                    string_value: "M 60 "
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: ""
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar1"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: " C 100 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar1"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: ", 100 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar2"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                        args {
+                          call_expr {
+                            function: "_+_"
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: ", 140 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar2"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: " C 180 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar2"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                            args {
+                              call_expr {
+                                function: "_+_"
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: ", 180 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar3"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                                args {
+                                  call_expr {
+                                    function: "_+_"
+                                    args {
+                                      const_expr {
+                                        string_value: ", 220 "
+                                      }
+                                    }
+                                    args {
+                                      call_expr {
+                                        function: "_-_"
+                                        args {
+                                          const_expr {
+                                            int64_value: 160
+                                          }
+                                        }
+                                        args {
+                                          call_expr {
+                                            function: "Number"
+                                            args {
+                                              ident_expr {
+                                                name: "bar3"
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "none"
+                      }
+                    }
+                    stroke {
+                      const_expr {
+                        string_value: "#ef4444"
+                      }
+                    }
+                    stroke_width {
+                      const_expr {
+                        int64_value: 3
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_TEXT
+                    x {
+                      const_expr {
+                        int64_value: 60
+                      }
+                    }
+                    y {
+                      const_expr {
+                        int64_value: 175
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "var(--color-text-muted)"
+                      }
+                    }
+                    text_content {
+                      const_expr {
+                        string_value: "Q1"
+                      }
+                    }
+                    text_anchor: "middle"
+                    custom_attributes {
+                      key: "fontSize"
+                      value {
+                        string_value: "11"
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_TEXT
+                    x {
+                      const_expr {
+                        int64_value: 140
+                      }
+                    }
+                    y {
+                      const_expr {
+                        int64_value: 175
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "var(--color-text-muted)"
+                      }
+                    }
+                    text_content {
+                      const_expr {
+                        string_value: "Q2"
+                      }
+                    }
+                    text_anchor: "middle"
+                    custom_attributes {
+                      key: "fontSize"
+                      value {
+                        string_value: "11"
+                      }
+                    }
+                  }
+                  children {
+                    type: SVG_ELEMENT_TYPE_TEXT
+                    x {
+                      const_expr {
+                        int64_value: 220
+                      }
+                    }
+                    y {
+                      const_expr {
+                        int64_value: 175
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "var(--color-text-muted)"
+                      }
+                    }
+                    text_content {
+                      const_expr {
+                        string_value: "Q3"
+                      }
+                    }
+                    text_anchor: "middle"
+                    custom_attributes {
+                      key: "fontSize"
+                      value {
+                        string_value: "11"
+                      }
+                    }
+                  }
+                }
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                width {
+                  dp: 300.0
+                }
+                height {
+                  dp: 180.0
+                }
+                background_color {
+                  token_key: "color-surface"
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_1o2deL"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "The declarative SVG engine generates vector shapes dynamically, reactively updated by state below."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_FdJtje"
+          children {
+            id: "n_j3qJnH"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_WT7Zsa"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_H3
+              text_value: "Modify bar heights"
+              a11y_heading_level: 3
+            }
+            children {
+              id: "n_AIPfwD"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_eywvB6"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_SodLFz"
+                  type: NODE_TYPE_TEXT
+                  text_value: "+ Blue"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "bar1"
+                      value_expr {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_>=_"
+                              args {
+                                ident_expr {
+                                  name: "bar1"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 140
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 40
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                ident_expr {
+                                  name: "bar1"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 20
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+                layout_style {
+                  flex_grow: 1.0
+                  background_color {
+                    argb: 4280640491
+                  }
+                  text_style {
+                    color {
+                      argb: 4294967295
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_wdV1K2"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_16H85S"
+                  type: NODE_TYPE_TEXT
+                  text_value: "+ Green"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "bar2"
+                      value_expr {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_>=_"
+                              args {
+                                ident_expr {
+                                  name: "bar2"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 140
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 40
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                ident_expr {
+                                  name: "bar2"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 20
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+                layout_style {
+                  flex_grow: 1.0
+                  background_color {
+                    argb: 4278483031
+                  }
+                  text_style {
+                    color {
+                      argb: 4294967295
+                    }
+                  }
+                }
+              }
+              children {
+                id: "n_ngZS1p"
+                type: NODE_TYPE_BUTTON
+                children {
+                  id: "n_JriBWW"
+                  type: NODE_TYPE_TEXT
+                  text_value: "+ Yellow"
+                }
+                actions {
+                  trigger: "onClick"
+                  commands {
+                    set_state_params {
+                      key: "bar3"
+                      value_expr {
+                        call_expr {
+                          function: "_?_:_"
+                          args {
+                            call_expr {
+                              function: "_>=_"
+                              args {
+                                ident_expr {
+                                  name: "bar3"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 140
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              int64_value: 40
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                ident_expr {
+                                  name: "bar3"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  int64_value: 20
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                variant: COMPONENT_VARIANT_PRIMARY
+                size: COMPONENT_SIZE_SM
+                a11y_role: "button"
+                layout_style {
+                  flex_grow: 1.0
+                  background_color {
+                    argb: 4290007817
+                  }
+                  text_style {
+                    color {
+                      argb: 4294967295
+                    }
+                  }
+                }
+              }
+              layout_style {
+                gap {
+                  dp: 16.0
+                }
+                flex_wrap: true
+                direction: STACK_DIRECTION_HORIZONTAL
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_5BBlSt"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Animated canvas and SVG"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_AruanK"
+          children {
+            id: "n_WBMUjh"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_iM5EeO"
+              children {
+                id: "pulse_svg"
+                type: NODE_TYPE_SVG
+                svg_element {
+                  id: "pulse_svg"
+                  type: SVG_ELEMENT_TYPE_SVG
+                  width {
+                    const_expr {
+                      string_value: "100%"
+                    }
+                  }
+                  height {
+                    const_expr {
+                      string_value: "100%"
+                    }
+                  }
+                  view_box: "0 0 300 80"
+                  children {
+                    type: SVG_ELEMENT_TYPE_CIRCLE
+                    cx {
+                      const_expr {
+                        int64_value: 150
+                      }
+                    }
+                    cy {
+                      const_expr {
+                        int64_value: 40
+                      }
+                    }
+                    r {
+                      const_expr {
+                        int64_value: 8
+                      }
+                    }
+                    fill {
+                      const_expr {
+                        string_value: "#3b82f6"
+                      }
+                    }
+                    children {
+                      type: SVG_ELEMENT_TYPE_ANIMATE
+                      attribute_name: "r"
+                      values: "8"
+                      values: "22"
+                      values: "8"
+                      dur_ms: 1500
+                      repeat_count: -1.0
+                    }
+                  }
+                  animate: true
+                  target_fps: 120
+                }
+                layout_style {
+                  width {
+                    percentage: 1.0
+                  }
+                  height {
+                    percentage: 1.0
+                  }
+                }
+              }
+              semantic_tag: SEMANTIC_TAG_DIV
+              layout_style {
+                width {
+                  dp: 300.0
+                }
+                height {
+                  dp: 80.0
+                }
+                background_color {
+                  token_key: "color-surface"
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+              }
+            }
+            children {
+              id: "wave_canvas"
+              type: NODE_TYPE_CANVAS
+              semantic_tag: SEMANTIC_TAG_CANVAS
+              image_width: 300
+              image_height: 120
+              canvas_2d {
+                width {
+                  const_expr {
+                    int64_value: 300
+                  }
+                }
+                height {
+                  const_expr {
+                    int64_value: 120
+                  }
+                }
+                draw_fn: "__ae_canvas_draw_1"
+                animate: true
+                target_fps: 120
+              }
+              layout_style {
+                width {
+                  dp: 300.0
+                }
+                height {
+                  dp: 120.0
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_vWzWB9"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "Animated <svg> and immediate-mode <canvas> compile to shared AE2D binary display lists."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        children {
+          id: "n_xe3KjN"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Declarative 3D spatial canvas"
+          a11y_heading_level: 2
+          class_selectors: "tutorial-title-medium"
+        }
+        children {
+          id: "n_b3L0og"
+          children {
+            id: "n_fyFeaR"
+            type: NODE_TYPE_STACK
+            children {
+              id: "spatial_torus_canvas"
+              type: NODE_TYPE_NATIVE_VIEW
+              state_bindings {
+                key: "code"
+                ast {
+                  const_expr {
+                    string_value: "\n                    const geometry = new THREE.TorusKnotGeometry(0.8, 0.25, 100, 16);\n                    const material = new THREE.MeshStandardMaterial({\n                      color: 0x6366f1,\n                      roughness: 0.3,\n                      metalness: 0.7\n                    });\n                    const mesh = new THREE.Mesh(geometry, material);\n                    mesh.position.set(0, 0, 0);\n                    scene.add(mesh);\n\n                    const light1 = new THREE.DirectionalLight(0xffffff, 1.5);\n                    light1.position.set(5, 10, 7);\n                    scene.add(light1);\n\n                    const light2 = new THREE.PointLight(0x38bdf8, 2.0, 10);\n                    light2.position.set(-4, -2, 2);\n                    scene.add(light2);\n\n                    const ambient = new THREE.AmbientLight(0xffffff, 0.4);\n                    scene.add(ambient);\n                  "
+                  }
+                }
+              }
+              custom_type: "ThreeLive"
+              component_props {
+                key: "autoRotate"
+                value {
+                  bool_value: true
+                }
+              }
+              layout_style {
+                width {
+                  percentage: 1.0
+                }
+                height {
+                  dp: 220.0
+                }
+                border {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+                radius {
+                  top_left {
+                    dp: 8.0
+                  }
+                  top_right {
+                    dp: 8.0
+                  }
+                  bottom_left {
+                    dp: 8.0
+                  }
+                  bottom_right {
+                    dp: 8.0
+                  }
+                }
+              }
+              style_overrides {
+                field: STYLE_FIELD_BACKGROUND
+                value {
+                  call_expr {
+                    function: "_?_:_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "sys.theme"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "dark"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "#0f172a"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "#f8fafc"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            children {
+              id: "n_XTgI1V"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "The <ThreeLive> native view renders procedural Three.js scene graphs across Web (<three-live> WebGL2/WebXR), Android (Filament), and iOS (RealityKit)."
+              layout_style {
+                margin {
+                  top {
+                    dp: 0.0
+                  }
+                  bottom {
+                    dp: 0.0
+                  }
+                  left {
+                    dp: 0.0
+                  }
+                  right {
+                    dp: 0.0
+                  }
+                }
+                text_style {
+                  font_size {
+                    token_key: "text-xs"
+                  }
+                  color {
+                    token_key: "color-text-muted"
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 12.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          semantic_tag: SEMANTIC_TAG_DIV
+          layout_style {
+            padding {
+              top {
+                dp: 16.0
+              }
+              bottom {
+                dp: 16.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            border {
+              width: 1.0
+              style: BORDER_STYLE_SOLID
+              color {
+                token_key: "color-border"
+              }
+              width_dim {
+                dp: 1.0
+              }
+            }
+            radius {
+              top_left {
+                dp: 12.0
+              }
+              top_right {
+                dp: 12.0
+              }
+              bottom_left {
+                dp: 12.0
+              }
+              bottom_right {
+                dp: 12.0
+              }
+            }
+          }
+        }
+        layout_style {
+          gap {
+            dp: 16.0
+          }
+          padding {
+            top {
+              dp: 16.0
+            }
+            bottom {
+              dp: 16.0
+            }
+            left {
+              dp: 16.0
+            }
+            right {
+              dp: 16.0
+            }
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+      }
+      scroll_indicator_visible: true
+      layout_style {
+        flex_grow: 1.0
+        direction: STACK_DIRECTION_VERTICAL
+      }
+    }
+    layout_style {
+      direction: STACK_DIRECTION_VERTICAL
+    }
+    class_selectors: "tutorial-screen-container"
+  }
+  semantic_tag: SEMANTIC_TAG_MAIN
+  a11y_role: "main"
+}
+initial_state {
+  key: "bar1"
+  value {
+    int_value: 60
+  }
+}
+initial_state {
+  key: "bar2"
+  value {
+    int_value: 120
+  }
+}
+initial_state {
+  key: "bar3"
+  value {
+    int_value: 90
+  }
+}
+script_module: "(function(){const g=typeof globalThis!==`undefined`?globalThis:typeof window!==`undefined`?window:this;const __ae_g=g;g.Aether=g.Aether||{};g.Aether.helpers=g.Aether.helpers||{};const Aether=g.Aether;{const __ae_canvas_draw_1=(ctx,frame)=>{const w=frame.width;const h=frame.height;const t=frame.t;ctx.clearRect(0,0,w,h);ctx.strokeStyle=`#10b981`;ctx.lineWidth=2;ctx.beginPath();for(let x=0;x<=w;x+=6){const y=h/2+Math.sin(x*.05+t*3)*32;if(x===0){ctx.moveTo(x,y)}else{ctx.lineTo(x,y)}}ctx.stroke();const p=frame.pointer;const s=frame.scratch;if(!p.isDown){s[1]=0;return}if(s[1]===0){s[0]=p.x;s[1]=1}s[0]+=(p.x-s[0])*Math.min(1,frame.dt*18);const cx=Math.max(0,Math.min(w,s[0]));const cy=h/2+Math.sin(cx*.05+t*3)*32;ctx.strokeStyle=`rgba(148, 163, 184, 0.6)`;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(cx,0);ctx.lineTo(cx,h);ctx.stroke();ctx.fillStyle=`#10b981`;ctx.beginPath();ctx.arc(cx,cy,5,0,Math.PI*2);ctx.fill();const flip=cx>w-70;ctx.font=`12px sans-serif`;ctx.textAlign=flip?`right`:`left`;ctx.fillText(`y = `+frame.format.toFixed((h/2-cy)/32,2),flip?cx-8:cx+8,16)};try{Object.assign(__ae_g.Aether.helpers,{__ae_canvas_draw_1})}catch(e){}try{__ae_g[`__ae_canvas_draw_1`]=__ae_canvas_draw_1}catch(e){}};})();"
+component_dependencies {
+  key: "ThreeLive"
+  value: "custom"
+}
+app_version: "1.0.0"
+description: "Declarative vector paths, shapes, interactive charts, and 3D spatial canvas with AOT-compiled Three.js in Aether."

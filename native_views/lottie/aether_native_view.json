@@ -1,0 +1,63 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/lottie",
+  "version": "1.0.0",
+  "contract": "^2",
+  "component": "Lottie",
+  "description": "Lottie animations, drawn by the platform players at Aether's playback position.",
+  "props": {
+    "src": {"type": "string", "reactive": true, "doc": "Inline Lottie JSON"},
+    "url": {"type": "string", "format": "url", "reactive": true, "doc": "A .json or .lottie Lottie URL (https only on untrusted routes)"},
+    "resource": {"type": "string", "reactive": true, "doc": "A .json or .lottie animation bundled with the app"},
+    "poster": {"type": "image", "doc": "Shown until the first frame renders and on load error (render it as a fallback child)"},
+    "progress": {"type": "number", "reactive": true, "doc": "Scrubbed position 0..1; overrides playback"},
+    "frame": {"type": "number", "reactive": true, "doc": "Scrubbed composition frame number; normalized against [ip, op] when progress is unset"},
+    "playbackSpeed": {"type": "number", "default": 1, "reactive": true},
+    "progressStart": {"type": "number", "default": 0, "reactive": true},
+    "progressEnd": {"type": "number", "default": 1, "reactive": true},
+    "frameStart": {"type": "number", "reactive": true, "doc": "Active sub-range start frame; normalized against [ip, op] when progressStart is unset"},
+    "frameEnd": {"type": "number", "reactive": true, "doc": "Active sub-range end frame; normalized against [ip, op] when progressEnd is unset"},
+    "playbackState": {"type": "enum", "values": ["playing", "paused", "stopped"], "default": "stopped", "reactive": true},
+    "loop": {"type": "boolean", "default": false, "reactive": true},
+    "contentMode": {"type": "enum", "values": ["fit", "fill", "stretch", "center"], "default": "fit"},
+    "flipForRtl": {"type": "boolean", "default": false},
+    "aspectRatio": {"type": "number", "doc": "Pre-sizes layout before the payload decodes"},
+    "valueOverrides": {"type": "list", "items": "LottieValueOverride", "reactive": true},
+    "cache": {"type": "boolean", "default": true, "platforms": ["android"]}
+  },
+  "types": {
+    "LottieValueOverride": {
+      "keyPath": {"type": "list", "items": "string", "doc": "Layer / shape names; * matches one, ** any number"},
+      "property": {"type": "enum", "values": ["color", "stroke_color", "opacity", "stroke_width", "transform_opacity", "transform_rotation", "transform_position", "transform_anchor", "transform_scale"]},
+      "value": {"type": "any", "doc": "#RRGGBB / #AARRGGBB for colors, 0..100 for opacities, [x, y] for points"}
+    }
+  },
+  "events": {
+    "onAnimationComplete": {"progress": "number", "playing": "boolean"},
+    "onLoad": {},
+    "onLoadError": {"message": "string"}
+  },
+  "playback": true,
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.lottie.registerLottie",
+    "maven": ["com.airbnb.android:lottie-compose:6.4.1"]
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerLottie",
+    "spm": [{"url": "https://github.com/airbnb/lottie-spm", "from": "4.6.0", "product": "Lottie"}]
+  },
+  "web": {
+    "entry": "web/web.html",
+    "assets": ["web/lottie_view.mjs"],
+    "vendor": {
+      "web/vendor/lottie_light.js": [
+        "node_modules/lottie-web/build/player/lottie_light.min.js",
+        "node_modules/lottie-web/build/player/lottie_light.js"
+      ]
+    },
+    "preload": "auto"
+  },
+  "security": {"untrusted_routes": "allowed", "network": ["https"]}
+}

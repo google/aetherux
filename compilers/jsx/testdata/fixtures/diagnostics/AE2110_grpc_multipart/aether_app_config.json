@@ -1,0 +1,8 @@
+{
+  "name": "AE2110 fixture",
+  "endpoints": {
+    "routes": {
+      "/api/upload": { "mobile": "grpc" }
+    }
+  }
+}

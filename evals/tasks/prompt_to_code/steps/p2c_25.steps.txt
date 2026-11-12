@@ -1,0 +1,5 @@
+capture initial.png
+tap 285 77 Sport|2.9|Perf
+tap 285 131 Winter|24°F|-18%|Cold
+drag 300 189 120 189
+capture step_1.png

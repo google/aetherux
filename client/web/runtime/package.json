@@ -1,0 +1,19 @@
+{
+  "name": "@aetherux/web-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development dependencies for building and testing the AetherUX web runtime (client/web/runtime). Not published; the runtime ships as the esbuild bundle the server embeds.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "python3 ../../../tools/testing/run_web_specs.py"
+  },
+  "devDependencies": {
+    "@types/jasmine": "^3.10.18",
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.24.0",
+    "jasmine": "^3.99.0",
+    "jsdom": "^19.0.0",
+    "typescript": "~5.9.2"
+  }
+}

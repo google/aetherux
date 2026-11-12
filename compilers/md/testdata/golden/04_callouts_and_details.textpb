@@ -1,0 +1,3559 @@
+# proto-file: protocol/layout.proto
+# proto-message: aetherux.protocol.UIScreen
+#
+# The .pb next to this file, decoded by testdata/golden_text.py. Generated;
+# regenerate with testdata/update_goldens.sh rather than editing.
+
+screen_id: "/docs/04_callouts_and_details"
+title: "Callouts and Details"
+root {
+  id: "ae-root"
+  type: NODE_TYPE_STACK
+  children {
+    id: "ae_doc_nav_bar"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_nav_left"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_hamburger"
+        type: NODE_TYPE_BUTTON
+        text_value: "☰"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_TOGGLE_STATE
+            toggle_state_params {
+              key: "__ae_doc_drawer_open"
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_label: "Toggle navigation menu"
+        class_selectors: "ae-doc-hamburger"
+      }
+      children {
+        id: "ae_doc_brand_group"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_brand_app"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Aether"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/"
+              }
+            }
+          }
+          url: "/"
+          class_selectors: "ae-doc-brand-link"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-brand-group"
+      }
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-left"
+    }
+    children {
+      id: "ae_doc_nav_right"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_lang_picker"
+        type: NODE_TYPE_PICKER
+        semantic_tag: SEMANTIC_TAG_SELECT
+        text_value: "en"
+        actions {
+          trigger: "onChange"
+          commands {
+            type: COMMAND_TYPE_SET_LOCALE
+            set_locale_params {
+              locale_expr {
+                ident_expr {
+                  name: "$event.value"
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        select_options {
+          label: "🌐 EN"
+          value: "en"
+        }
+        select_options {
+          label: "🌐 ES"
+          value: "es"
+        }
+        select_options {
+          label: "🌐 AR"
+          value: "ar"
+        }
+        select_options {
+          label: "🌐 JA"
+          value: "ja"
+        }
+        a11y_label: "Language"
+        class_selectors: "ae-doc-lang-picker"
+      }
+      children {
+        id: "ae_doc_copy_md_btn"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_copy_md_btn_icon_copy"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_||_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "false"
+                      }
+                    }
+                  }
+                }
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_copied_page_md"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: ""
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_copy_md_btn_icon_check"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "state.__ae_doc_copied_page_md"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "true"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_POLYLINE
+              points {
+                const_expr {
+                  string_value: "20 6 9 17 4 12"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "var(--color-success)"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.5
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 15.0
+            }
+            height {
+              dp: 15.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_CLIPBOARD
+            clipboard_params {
+              action: WRITE
+              text: "/docs/04_callouts_and_details?format=md"
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_copied_page_md"
+              value {
+                string_value: "true"
+              }
+            }
+          }
+          commands {
+            type: COMMAND_TYPE_DELAYED
+            delayed_command_params {
+              delay_ms: 3000
+              command {
+                set_state_params {
+                  key: "__ae_doc_copied_page_md"
+                  value {
+                    string_value: "false"
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Copy Markdown URL"
+        a11y_label: "Copy Markdown URL"
+        class_selectors: "ae-doc-copy-btn"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_theme_toggle"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_theme_icon_moon"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_!=_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        children {
+          id: "ae_doc_theme_icon_sun"
+          type: NODE_TYPE_SVG
+          state_bindings {
+            ast {
+              call_expr {
+                function: "_==_"
+                args {
+                  ident_expr {
+                    name: "sys.theme"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "dark"
+                  }
+                }
+              }
+            }
+            field: BINDING_FIELD_CONDITIONAL_RENDER
+          }
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 12.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 5.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_PATH
+              d {
+                const_expr {
+                  string_value: "M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+              stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "sys.theme"
+              value_expr {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "sys.theme"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "dark"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "light"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "dark"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Toggle color theme"
+        a11y_label: "Toggle color theme"
+        class_selectors: "ae-doc-search-btn"
+      }
+      children {
+        id: "ae_doc_search_trigger"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "ae_doc_search_trigger_icon"
+          type: NODE_TYPE_SVG
+          svg_element {
+            type: SVG_ELEMENT_TYPE_SVG
+            view_box: "0 0 24 24"
+            children {
+              type: SVG_ELEMENT_TYPE_CIRCLE
+              cx {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              cy {
+                const_expr {
+                  double_value: 11.0
+                }
+              }
+              r {
+                const_expr {
+                  double_value: 8.0
+                }
+              }
+              fill {
+                const_expr {
+                  string_value: "none"
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+            }
+            children {
+              type: SVG_ELEMENT_TYPE_LINE
+              x1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              y1 {
+                const_expr {
+                  double_value: 21.0
+                }
+              }
+              x2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              y2 {
+                const_expr {
+                  double_value: 16.65
+                }
+              }
+              stroke {
+                const_expr {
+                  string_value: "currentColor"
+                }
+              }
+              stroke_width {
+                const_expr {
+                  double_value: 2.0
+                }
+              }
+              stroke_linecap: SVG_STROKE_LINECAP_ROUND
+            }
+          }
+          layout_style {
+            width {
+              dp: 16.0
+            }
+            height {
+              dp: 16.0
+            }
+          }
+        }
+        actions {
+          trigger: "onTap"
+          commands {
+            set_state_params {
+              key: "__ae_doc_search_modal_open"
+              value {
+                bool_value: true
+              }
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        node_title: "Search"
+        a11y_label: "Search documentation"
+        class_selectors: "ae-doc-search-btn"
+      }
+      layout_style {
+        gap {
+          dp: 4.0
+        }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
+      }
+      class_selectors: "ae-doc-nav-right"
+    }
+    semantic_tag: SEMANTIC_TAG_HEADER
+    layout_style {
+      direction: STACK_DIRECTION_HORIZONTAL
+      justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+      align_items: CSS_ALIGN_CENTER
+    }
+    class_selectors: "ae-doc-nav-bar"
+  }
+  children {
+    id: "ae_doc_layout"
+    type: NODE_TYPE_STACK
+    children {
+      id: "ae_doc_sidebar"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      lfh: "lfh_1Qd7E6CrppZ"
+      hidden: true
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-sidebar"
+      class_selectors: "ae-hide-mobile"
+    }
+    children {
+      id: "ae_doc_main"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_breadcrumbs"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_DNk9m9"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Docs"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_NAVIGATE
+              navigate_params {
+                screen_id: "/docs"
+              }
+            }
+          }
+          url: "/docs"
+          class_selectors: "ae-doc-helper"
+          class_selectors: "ae-doc-link"
+        }
+        children {
+          id: "n_zipVzy"
+          type: NODE_TYPE_TEXT
+          text_value: "/"
+          class_selectors: "ae-doc-helper"
+        }
+        children {
+          id: "n_VsIFv5"
+          type: NODE_TYPE_TEXT
+          text_value: "Documentation"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          gap {
+            dp: 6.0
+          }
+          direction: STACK_DIRECTION_HORIZONTAL
+          align_items: CSS_ALIGN_CENTER
+        }
+        class_selectors: "ae-doc-breadcrumbs"
+      }
+      children {
+        id: "ae_doc_page_header"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_doc_page_title"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H1
+          text_value: "Callouts and Details"
+          a11y_heading_level: 1
+          class_selectors: "ae-doc-page-title"
+        }
+        children {
+          id: "n_QXOrIu"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "Admonitions, blockquotes, disclosure widgets and footnotes."
+          class_selectors: "ae-doc-page-desc"
+        }
+        layout_style {
+          gap {
+            dp: 8.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-page-header"
+      }
+      children {
+        id: "ae_doc_toc_accordion"
+        children {
+          id: "ae_doc_toc_summary"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_SUMMARY
+          text_value: "📑 On this page (6 sections)"
+          class_selectors: "ae-doc-toc-summary"
+        }
+        children {
+          id: "ae_doc_toc_mobile_list"
+          type: NODE_TYPE_STACK
+          children {
+            id: "ae_toc_m_0"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Plain Blockquote"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "plain-blockquote"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "plain-blockquote"
+                  }
+                }
+              }
+            }
+            url: "#plain-blockquote"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "plain-blockquote"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_||_"
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "plain-blockquote"
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        call_expr {
+                          function: "_==_"
+                          args {
+                            ident_expr {
+                              name: "state.__ae_doc_active_section"
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: ""
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_1"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "GitHub Callouts"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "github-callouts"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "github-callouts"
+                  }
+                }
+              }
+            }
+            url: "#github-callouts"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "github-callouts"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "github-callouts"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_2"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Docusaurus Admonitions"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "docusaurus-admonitions"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "docusaurus-admonitions"
+                  }
+                }
+              }
+            }
+            url: "#docusaurus-admonitions"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "docusaurus-admonitions"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "docusaurus-admonitions"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_3"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Disclosure"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "disclosure"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "disclosure"
+                  }
+                }
+              }
+            }
+            url: "#disclosure"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "disclosure"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "disclosure"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_4"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Footnotes"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "footnotes"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "footnotes"
+                  }
+                }
+              }
+            }
+            url: "#footnotes"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "footnotes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "footnotes"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          children {
+            id: "ae_toc_m_5"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_A
+            text_value: "Rule"
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                scroll_into_view_params {
+                  target_node_id: "rule"
+                  animated: true
+                  align_block: "start"
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_active_section"
+                  value {
+                    string_value: "rule"
+                  }
+                }
+              }
+            }
+            url: "#rule"
+            a11y_role: "link"
+            class_selectors: "ae-doc-toc-link"
+            style_overrides {
+              field: STYLE_FIELD_COLOR
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "rule"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-primary)"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "var(--color-text-muted)"
+                    }
+                  }
+                }
+              }
+            }
+            style_overrides {
+              field: STYLE_FIELD_FONT_WEIGHT
+              value {
+                call_expr {
+                  function: "_?_:_"
+                  args {
+                    call_expr {
+                      function: "_==_"
+                      args {
+                        ident_expr {
+                          name: "state.__ae_doc_active_section"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "rule"
+                        }
+                      }
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "600"
+                    }
+                  }
+                  args {
+                    const_expr {
+                      string_value: "400"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          layout_style {
+            gap {
+              dp: 4.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_DETAILS
+        class_selectors: "ae-doc-toc-accordion"
+      }
+      children {
+        id: "content"
+        type: NODE_TYPE_STACK
+        children {
+          id: "plain-blockquote"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Plain Blockquote"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "plain-blockquote"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "plain-blockquote"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#plain-blockquote"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_crYsIR"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_7X4eWg"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "An ordinary quotation with no callout marker."
+          }
+          children {
+            id: "n_u7mYRN"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "It has two paragraphs."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 16.0
+              }
+              right {
+                dp: 16.0
+              }
+            }
+            background_color {
+              token_key: "color-surface-container"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+        }
+        children {
+          id: "github-callouts"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "GitHub Callouts"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "github-callouts"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "github-callouts"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#github-callouts"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_pCsL5c"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_HhRhe8"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_3sa19F"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "ℹ️ Note"
+              layout_style {
+                text_style {
+                  font_weight: 600
+                  color {
+                    token_key: "color-info"
+                  }
+                }
+              }
+              class_selectors: "ae-callout-title"
+              class_selectors: "ae-form-label"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_LMLv0J"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Background information."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          a11y_role: "note"
+          tracking_type: "Callout"
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-info-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-info"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            accent_color {
+              token_key: "color-info"
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+          class_selectors: "ae-callout"
+          class_selectors: "ae-callout-note"
+        }
+        children {
+          id: "n_YXfNn4"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_V72LxZ"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_yWK1Cs"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "⚠️ Warning"
+              layout_style {
+                text_style {
+                  font_weight: 600
+                  color {
+                    token_key: "color-warning"
+                  }
+                }
+              }
+              class_selectors: "ae-callout-title"
+              class_selectors: "ae-form-label"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_l7yxiB"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "Something that can break."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          a11y_role: "alert"
+          tracking_type: "Callout"
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-warning-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-warning"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            accent_color {
+              token_key: "color-warning"
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+          class_selectors: "ae-callout"
+          class_selectors: "ae-callout-warning"
+        }
+        children {
+          id: "n_DrEfp3"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_urPNPR"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_8hx3Uk"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "💡 Tip"
+              layout_style {
+                text_style {
+                  font_weight: 600
+                  color {
+                    token_key: "color-success"
+                  }
+                }
+              }
+              class_selectors: "ae-callout-title"
+              class_selectors: "ae-form-label"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_hhlvtw"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "A shortcut worth knowing."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          a11y_role: "note"
+          tracking_type: "Callout"
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-success-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-success"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            accent_color {
+              token_key: "color-success"
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+          class_selectors: "ae-callout"
+          class_selectors: "ae-callout-tip"
+        }
+        children {
+          id: "docusaurus-admonitions"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Docusaurus Admonitions"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "docusaurus-admonitions"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "docusaurus-admonitions"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#docusaurus-admonitions"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_cMrhGV"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_3MCQ7J"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_HCk6cc"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "ℹ️ Note"
+              layout_style {
+                text_style {
+                  font_weight: 600
+                  color {
+                    token_key: "color-info"
+                  }
+                }
+              }
+              class_selectors: "ae-callout-title"
+              class_selectors: "ae-form-label"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_QC8xLo"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "A note written in the Docusaurus style."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          a11y_role: "note"
+          tracking_type: "Callout"
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-info-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-info"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            accent_color {
+              token_key: "color-info"
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+          class_selectors: "ae-callout"
+          class_selectors: "ae-callout-note"
+        }
+        children {
+          id: "n_eJPqZS"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_X4qUQW"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_jeJEMt"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "🚨 Caution"
+              layout_style {
+                text_style {
+                  font_weight: 600
+                  color {
+                    token_key: "color-error"
+                  }
+                }
+              }
+              class_selectors: "ae-callout-title"
+              class_selectors: "ae-form-label"
+            }
+            layout_style {
+              gap {
+                dp: 8.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+              align_items: CSS_ALIGN_CENTER
+            }
+          }
+          children {
+            id: "n_AU8aVp"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_P
+            text_value: "A danger admonition."
+          }
+          semantic_tag: SEMANTIC_TAG_BLOCKQUOTE
+          a11y_role: "alert"
+          tracking_type: "Callout"
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-error-subtle"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              start {
+                width: 3.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-error"
+                }
+                width_dim {
+                  dp: 3.0
+                }
+              }
+            }
+            accent_color {
+              token_key: "color-error"
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-filled"
+          class_selectors: "ae-callout"
+          class_selectors: "ae-callout-caution"
+        }
+        children {
+          id: "disclosure"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Disclosure"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "disclosure"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "disclosure"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#disclosure"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_O4CthK"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_aeVddh"
+            type: NODE_TYPE_TEXT
+            semantic_tag: SEMANTIC_TAG_SUMMARY
+            text_value: "Show the details"
+            layout_style {
+              text_style {
+                font_weight: 600
+              }
+            }
+            class_selectors: "ae-form-label"
+          }
+          children {
+            id: "n_wpdX8O"
+            type: NODE_TYPE_TEXT
+            children {
+              id: "n_d87bE1"
+              type: NODE_TYPE_TEXT
+              text_value: "Hidden content with a "
+            }
+            children {
+              id: "n_SzwH4l"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_A
+              text_value: "link"
+              actions {
+                trigger: "onTap"
+                commands {
+                  type: COMMAND_TYPE_NAVIGATE
+                  navigate_params {
+                    screen_id: "/docs/other"
+                  }
+                }
+              }
+              url: "/docs/other"
+              a11y_role: "link"
+              class_selectors: "ae-doc-link"
+            }
+            children {
+              id: "n_64fmq8"
+              type: NODE_TYPE_TEXT
+              text_value: " inside."
+            }
+            semantic_tag: SEMANTIC_TAG_P
+          }
+          semantic_tag: SEMANTIC_TAG_DETAILS
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            padding {
+              top {
+                dp: 12.0
+              }
+              bottom {
+                dp: 12.0
+              }
+              left {
+                dp: 12.0
+              }
+              right {
+                dp: 12.0
+              }
+            }
+            background_color {
+              token_key: "color-surface"
+            }
+            radius {
+              top_left {
+                dp: 8.0
+              }
+              top_right {
+                dp: 8.0
+              }
+              bottom_left {
+                dp: 8.0
+              }
+              bottom_right {
+                dp: 8.0
+              }
+            }
+            border_sides {
+              top {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              left {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+              right {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-doc-card"
+          class_selectors: "ae-doc-card-secondary"
+        }
+        children {
+          id: "footnotes"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Footnotes"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "footnotes"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "footnotes"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#footnotes"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_sey6lF"
+          type: NODE_TYPE_TEXT
+          children {
+            id: "n_KRc3dN"
+            type: NODE_TYPE_TEXT
+            text_value: "A claim that needs a citation"
+          }
+          children {
+            id: "n_XlLZZP"
+            type: NODE_TYPE_TEXT
+            children {
+              id: "n_Bbtg4i"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_A
+              text_value: "[1]"
+              actions {
+                trigger: "onTap"
+                commands {
+                  type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                  scroll_into_view_params {
+                    target_node_id: "fn-1"
+                    animated: true
+                    align_block: "start"
+                  }
+                }
+                commands {
+                  set_state_params {
+                    key: "__ae_doc_active_section"
+                    value {
+                      string_value: "fn-1"
+                    }
+                  }
+                }
+              }
+              url: "#fn-1"
+              a11y_role: "link"
+            }
+            semantic_tag: SEMANTIC_TAG_SUP
+          }
+          children {
+            id: "n_f1aw8L"
+            type: NODE_TYPE_TEXT
+            text_value: " and another one"
+          }
+          children {
+            id: "n_SQRMde"
+            type: NODE_TYPE_TEXT
+            children {
+              id: "n_wGz2hH"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_A
+              text_value: "[note]"
+              actions {
+                trigger: "onTap"
+                commands {
+                  type: COMMAND_TYPE_SCROLL_INTO_VIEW
+                  scroll_into_view_params {
+                    target_node_id: "fn-note"
+                    animated: true
+                    align_block: "start"
+                  }
+                }
+                commands {
+                  set_state_params {
+                    key: "__ae_doc_active_section"
+                    value {
+                      string_value: "fn-note"
+                    }
+                  }
+                }
+              }
+              url: "#fn-note"
+              a11y_role: "link"
+            }
+            semantic_tag: SEMANTIC_TAG_SUP
+          }
+          children {
+            id: "n_awgima"
+            type: NODE_TYPE_TEXT
+            text_value: "."
+          }
+          semantic_tag: SEMANTIC_TAG_P
+        }
+        children {
+          id: "rule"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_H2
+          text_value: "Rule"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "rule"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "rule"
+                }
+              }
+            }
+            commands {
+              type: COMMAND_TYPE_CLIPBOARD
+              clipboard_params {
+                action: WRITE
+                text: "#rule"
+              }
+            }
+          }
+          a11y_heading_level: 2
+          layout_style {
+            padding {
+              bottom {
+                dp: 8.0
+              }
+            }
+            margin {
+              top {
+                dp: 16.0
+              }
+            }
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "n_ZXCThG"
+          semantic_tag: SEMANTIC_TAG_HR
+          a11y_role: "separator"
+          layout_style {
+            border_sides {
+              bottom {
+                width: 1.0
+                style: BORDER_STYLE_SOLID
+                color {
+                  token_key: "color-border"
+                }
+                width_dim {
+                  dp: 1.0
+                }
+              }
+            }
+          }
+          class_selectors: "ae-box"
+        }
+        children {
+          id: "n_m7VDdd"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_P
+          text_value: "After the thematic break."
+        }
+        children {
+          id: "footnotes-1"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_hD1pqC"
+            semantic_tag: SEMANTIC_TAG_HR
+            a11y_role: "separator"
+            layout_style {
+              border_sides {
+                bottom {
+                  width: 1.0
+                  style: BORDER_STYLE_SOLID
+                  color {
+                    token_key: "color-border"
+                  }
+                  width_dim {
+                    dp: 1.0
+                  }
+                }
+              }
+            }
+            class_selectors: "ae-box"
+          }
+          children {
+            id: "fn-1"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_OlXyqD"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "[1]"
+              class_selectors: "ae-form-label"
+            }
+            children {
+              id: "n_sbEOv6"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_P
+              text_value: "The first footnote. "
+            }
+            semantic_tag: SEMANTIC_TAG_ASIDE
+            layout_style {
+              gap {
+                dp: 6.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+            class_selectors: "ae-footnote-item"
+          }
+          children {
+            id: "fn-note"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_OGbVq5"
+              type: NODE_TYPE_TEXT
+              semantic_tag: SEMANTIC_TAG_STRONG
+              text_value: "[note]"
+              class_selectors: "ae-form-label"
+            }
+            children {
+              id: "n_svTbuy"
+              type: NODE_TYPE_TEXT
+              children {
+                id: "n_oGTjig"
+                type: NODE_TYPE_TEXT
+                text_value: "A named footnote with "
+              }
+              children {
+                id: "n_Iien8K"
+                type: NODE_TYPE_TEXT
+                semantic_tag: SEMANTIC_TAG_CODE
+                text_value: "code"
+                layout_style {
+                  padding {
+                    top {
+                      dp: 1.0
+                    }
+                    bottom {
+                      dp: 1.0
+                    }
+                    left {
+                      dp: 4.0
+                    }
+                    right {
+                      dp: 4.0
+                    }
+                  }
+                  background_color {
+                    token_key: "color-surface-container"
+                  }
+                  radius {
+                    top_left {
+                      dp: 4.0
+                    }
+                    top_right {
+                      dp: 4.0
+                    }
+                    bottom_left {
+                      dp: 4.0
+                    }
+                    bottom_right {
+                      dp: 4.0
+                    }
+                  }
+                  text_style {
+                    font_family: "monospace"
+                  }
+                }
+              }
+              children {
+                id: "n_4sx74h"
+                type: NODE_TYPE_TEXT
+                text_value: "."
+              }
+              semantic_tag: SEMANTIC_TAG_P
+            }
+            semantic_tag: SEMANTIC_TAG_ASIDE
+            layout_style {
+              gap {
+                dp: 6.0
+              }
+              direction: STACK_DIRECTION_HORIZONTAL
+            }
+            class_selectors: "ae-footnote-item"
+          }
+          semantic_tag: SEMANTIC_TAG_SECTION
+          layout_style {
+            gap {
+              dp: 8.0
+            }
+            direction: STACK_DIRECTION_VERTICAL
+          }
+          class_selectors: "ae-footnotes"
+        }
+        semantic_tag: SEMANTIC_TAG_ARTICLE
+        layout_style {
+          gap {
+            dp: 12.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-body"
+        class_selectors: "markdown-body"
+      }
+      semantic_tag: SEMANTIC_TAG_MAIN
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-main"
+    }
+    children {
+      id: "ae_doc_toc"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_doc_toc_title"
+        type: NODE_TYPE_TEXT
+        text_value: "On This Page"
+        class_selectors: "ae-doc-toc-title"
+      }
+      children {
+        id: "ae_doc_toc_nav"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_toc_d_0"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Plain Blockquote"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "plain-blockquote"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "plain-blockquote"
+                }
+              }
+            }
+          }
+          url: "#plain-blockquote"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "plain-blockquote"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_||_"
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: "plain-blockquote"
+                          }
+                        }
+                      }
+                    }
+                    args {
+                      call_expr {
+                        function: "_==_"
+                        args {
+                          ident_expr {
+                            name: "state.__ae_doc_active_section"
+                          }
+                        }
+                        args {
+                          const_expr {
+                            string_value: ""
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_1"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "GitHub Callouts"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "github-callouts"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "github-callouts"
+                }
+              }
+            }
+          }
+          url: "#github-callouts"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "github-callouts"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "github-callouts"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_2"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Docusaurus Admonitions"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "docusaurus-admonitions"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "docusaurus-admonitions"
+                }
+              }
+            }
+          }
+          url: "#docusaurus-admonitions"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "docusaurus-admonitions"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "docusaurus-admonitions"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_3"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Disclosure"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "disclosure"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "disclosure"
+                }
+              }
+            }
+          }
+          url: "#disclosure"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "disclosure"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "disclosure"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_4"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Footnotes"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "footnotes"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "footnotes"
+                }
+              }
+            }
+          }
+          url: "#footnotes"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "footnotes"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "footnotes"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        children {
+          id: "ae_toc_d_5"
+          type: NODE_TYPE_TEXT
+          semantic_tag: SEMANTIC_TAG_A
+          text_value: "Rule"
+          actions {
+            trigger: "onTap"
+            commands {
+              type: COMMAND_TYPE_SCROLL_INTO_VIEW
+              scroll_into_view_params {
+                target_node_id: "rule"
+                animated: true
+                align_block: "start"
+              }
+            }
+            commands {
+              set_state_params {
+                key: "__ae_doc_active_section"
+                value {
+                  string_value: "rule"
+                }
+              }
+            }
+          }
+          url: "#rule"
+          a11y_role: "link"
+          class_selectors: "ae-doc-toc-link"
+          style_overrides {
+            field: STYLE_FIELD_COLOR
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rule"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-primary)"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "var(--color-text-muted)"
+                  }
+                }
+              }
+            }
+          }
+          style_overrides {
+            field: STYLE_FIELD_FONT_WEIGHT
+            value {
+              call_expr {
+                function: "_?_:_"
+                args {
+                  call_expr {
+                    function: "_==_"
+                    args {
+                      ident_expr {
+                        name: "state.__ae_doc_active_section"
+                      }
+                    }
+                    args {
+                      const_expr {
+                        string_value: "rule"
+                      }
+                    }
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "600"
+                  }
+                }
+                args {
+                  const_expr {
+                    string_value: "400"
+                  }
+                }
+              }
+            }
+          }
+        }
+        semantic_tag: SEMANTIC_TAG_NAV
+        layout_style {
+          gap {
+            dp: 4.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-toc-nav"
+      }
+      children {
+        id: "ae_doc_back_top"
+        type: NODE_TYPE_TEXT
+        semantic_tag: SEMANTIC_TAG_A
+        text_value: "⬆ Back to top"
+        actions {
+          trigger: "onTap"
+          commands {
+            type: COMMAND_TYPE_SCROLL_NODE
+            scroll_node_params {
+              target_node_id: "ae_doc_main"
+              animated: true
+            }
+          }
+          commands {
+            set_state_params {
+              key: "__ae_doc_active_section"
+              value {
+                string_value: ""
+              }
+            }
+          }
+        }
+        url: "#"
+        a11y_role: "button"
+        class_selectors: "ae-button"
+        class_selectors: "ae-button-ghost"
+        class_selectors: "ae-button-xs"
+      }
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      hidden: true
+      layout_style {
+        gap {
+          dp: 8.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-toc"
+      class_selectors: "ae-hide-mobile"
+    }
+    layout_style {
+      gap {
+        dp: 24.0
+      }
+      direction: STACK_DIRECTION_HORIZONTAL
+    }
+    class_selectors: "ae-doc-layout"
+  }
+  children {
+    id: "ae_doc_drawer"
+    type: NODE_TYPE_DRAWER
+    children {
+      id: "ae_doc_mobile_inner"
+      type: NODE_TYPE_STACK
+      semantic_tag: SEMANTIC_TAG_ASIDE
+      layout_style {
+        gap {
+          dp: 16.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-drawer-content"
+      class_selectors: "ae-doc-sidebar"
+    }
+    lfh: "lfh_lD1aRY5UaVL"
+    drawer_visible_key: "__ae_doc_drawer_open"
+    drawer_direction: "left"
+    drawer_modal: true
+    class_selectors: "ae-doc-drawer"
+  }
+  children {
+    id: "ae_search_modal"
+    type: NODE_TYPE_DIALOG
+    children {
+      id: "ae_doc_search_card"
+      type: NODE_TYPE_STACK
+      children {
+        id: "ae_search_input"
+        type: NODE_TYPE_INPUT
+        input_type: INPUT_TYPE_SEARCH
+        input_placeholder: "Search documentation... (Press Esc to exit)"
+        input_state_key: "__ae_doc_search_query"
+        enter_key_hint: ENTER_KEY_HINT_SEARCH
+      }
+      children {
+        id: "ae_search_results"
+        type: NODE_TYPE_STACK
+        children {
+          id: "ae_search_results_repeater"
+          type: NODE_TYPE_EACH
+          children {
+            id: "n_tbNx4R"
+            type: NODE_TYPE_STACK
+            children {
+              id: "n_71uN9k"
+              type: NODE_TYPE_STACK
+              children {
+                id: "n_bwp0VV"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_title"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-form-label"
+                class_selectors: "ae-doc-search-item-title"
+              }
+              children {
+                id: "n_Pm6h0o"
+                type: NODE_TYPE_TEXT
+                state_bindings {
+                  ast {
+                    ident_expr {
+                      name: "item.display_category"
+                    }
+                  }
+                  field: BINDING_FIELD_VALUE
+                }
+                class_selectors: "ae-badge"
+                class_selectors: "ae-badge-secondary"
+                class_selectors: "ae-badge-xs"
+              }
+              layout_style {
+                gap {
+                  dp: 8.0
+                }
+                direction: STACK_DIRECTION_HORIZONTAL
+                justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+                align_items: CSS_ALIGN_CENTER
+              }
+              class_selectors: "ae-doc-search-item-header"
+            }
+            children {
+              id: "n_TR0uMZ"
+              type: NODE_TYPE_TEXT
+              state_bindings {
+                ast {
+                  ident_expr {
+                    name: "item.description"
+                  }
+                }
+                field: BINDING_FIELD_VALUE
+              }
+              class_selectors: "ae-doc-helper"
+              class_selectors: "ae-doc-search-item-snippet"
+            }
+            actions {
+              trigger: "onTap"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id_expr {
+                    ident_expr {
+                      name: "item.route"
+                    }
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_modal_open"
+                  value {
+                    bool_value: false
+                  }
+                }
+              }
+              commands {
+                set_state_params {
+                  key: "__ae_doc_search_query"
+                  value {
+                    string_value: ""
+                  }
+                }
+              }
+            }
+            layout_style {
+              gap {
+                dp: 2.0
+              }
+              direction: STACK_DIRECTION_VERTICAL
+            }
+            class_selectors: "ae-doc-search-item"
+          }
+          repeater {
+            items_state_key: "docs_search_index"
+            item_variable_name: "item"
+            filter {
+              query_state_key: "__ae_doc_search_query"
+              match_fields: "title"
+              match_fields: "parent_title"
+              match_fields: "category"
+              match_fields: "description"
+              match_fields: "keywords"
+              match_mode: MATCH_MODE_SUBSTRING
+              max_results: 15
+            }
+          }
+        }
+        state_bindings {
+          ast {
+            call_expr {
+              function: "_!=_"
+              args {
+                ident_expr {
+                  name: "state.__ae_doc_search_query"
+                }
+              }
+              args {
+                const_expr {
+                  string_value: ""
+                }
+              }
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        layout_style {
+          gap {
+            dp: 2.0
+          }
+          direction: STACK_DIRECTION_VERTICAL
+        }
+        class_selectors: "ae-doc-search-results"
+      }
+      children {
+        id: "ae_doc_search_footer"
+        type: NODE_TYPE_STACK
+        children {
+          id: "n_xGHKRs"
+          type: NODE_TYPE_TEXT
+          text_value: "↑ ↓ Navigate  ↵ Select  ESC Close"
+          class_selectors: "ae-doc-helper"
+        }
+        layout_style {
+          direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
+        }
+        class_selectors: "ae-doc-search-footer"
+      }
+      layout_style {
+        gap {
+          dp: 12.0
+        }
+        direction: STACK_DIRECTION_VERTICAL
+      }
+      class_selectors: "ae-doc-search-card"
+    }
+    dialog_visible_key: "__ae_doc_search_modal_open"
+    dialog_modal: true
+    dialog_dismissible: true
+    class_selectors: "ae-doc-search-modal"
+  }
+  layout_style {
+    width {
+      percentage: 1.0
+    }
+    height {
+      percentage: 1.0
+    }
+    direction: STACK_DIRECTION_VERTICAL
+  }
+  class_selectors: "ae-screen"
+}
+initial_state {
+  key: "__ae_doc_active_section"
+  value {
+    string_value: ""
+  }
+}
+initial_state {
+  key: "__ae_doc_copied_page_md"
+  value {
+    string_value: "false"
+  }
+}
+initial_state {
+  key: "__ae_doc_drawer_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_modal_open"
+  value {
+    bool_value: false
+  }
+}
+initial_state {
+  key: "__ae_doc_search_query"
+  value {
+    string_value: ""
+  }
+}
+resources {
+  id: "docs_search_index"
+  fetch_url: "/docs/search_index.json"
+  stale_time_ms: 86400000
+  persist_mode: PERSIST_KEY_VALUE
+}
+description: "Admonitions, blockquotes, disclosure widgets and footnotes."

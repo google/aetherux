@@ -1,0 +1,223 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* =========================================================================
+   Aether Framework Base Web Companion Stylesheet
+   Web-only layout mechanics, scroll snap/fade, and routing transitions.
+   Companion to `core/styles/aether-base.css`.
+   ========================================================================= */
+
+/* Grid Box Child Stacking */
+.ae-box > * {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.ae-box > [style*="position: absolute"] {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+/* ScrollView direct children do not shrink along the scroll axis */
+:where(.ae-scroll.ae-col, .ae-scroll.ae-row) > * {
+  flex-shrink: 0;
+}
+
+/* `.ae-block` children do not shrink, as in the block flow it stands in for */
+:where(.ae-block) > * {
+  flex-shrink: 0;
+}
+
+/* `scroll_item_height` sizes each row along the scroll axis (layout_solver
+ * README §7 rule 13); an authored size wins. Android and iOS read
+ * `scroll_item_height` from the ScrollView node. */
+:where(.ae-scroll.ae-col[ae-row-height]) > * {
+  height: var(--ae-row-height);
+}
+
+:where(.ae-scroll.ae-row[ae-row-height]) > * {
+  width: var(--ae-row-height);
+}
+
+/* SDUI Routing Hidden State */
+.ae-route[hidden] {
+  display: none;
+}
+
+/* Visibility Attribute Primitives */
+[hidden],
+[ae-hidden] {
+  display: none;
+}
+
+/* Keyframes */
+@keyframes ae-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.ae-shimmer {
+  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-surface) 50%, var(--color-surface-container) 75%);
+  background-size: 200% 100%;
+  animation: ae-shimmer var(--aether-shimmer-duration, 1500ms) infinite ease-in-out;
+}
+
+/* Directional Slide Transitions for SDUI Router (Narrow Viewports <= 768px) */
+@keyframes aeSlideOut { to { transform: translateX(-25%); opacity: 0.8; } }
+@keyframes aeSlideIn { from { transform: translateX(100%); } }
+
+@media (max-width: 768px) {
+  :root[data-transition="slide-left"]::view-transition-old(root) { animation: 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both aeSlideOut; }
+  :root[data-transition="slide-left"]::view-transition-new(root) { animation: 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both aeSlideIn; }
+
+  :root[data-transition="slide-right"]::view-transition-old(root) { animation: 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both aeSlideIn reverse; z-index: 1; }
+  :root[data-transition="slide-right"]::view-transition-new(root) { animation: 280ms cubic-bezier(0.2, 0.9, 0.3, 1) both aeSlideOut reverse; z-index: 0; }
+}
+
+:root[data-transition="none"]::view-transition-old(root),
+:root[data-transition="none"]::view-transition-new(root) { animation: none !important; }
+
+html, body {
+  min-height: 100%;
+  height: 100%;
+  overflow-x: hidden;
+}
+
+.ae-screen {
+  min-height: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  /* The screen is the page's scroller. Without a reserved gutter, content
+     that grows past the viewport (a list that renders its rows) brings in a
+     scrollbar, which narrows the content and lays all of it out again. */
+  scrollbar-gutter: stable;
+}
+
+.ae-scroll {
+  min-height: 0;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ae-stack.ae-col > .ae-scroll {
+  flex: 1 1 0%;
+  height: auto;
+  min-height: 0;
+}
+
+.ae-stack.ae-row > .ae-scroll {
+  flex: 1 1 0%;
+  width: auto;
+  min-width: 0;
+}
+
+/* Scroll snap (STATE_SEMANTICS.md §13). The logical items are the scroll's
+   children, or a single wrapper stack's children. By default a fling moves at
+   most one item (`scroll-snap-stop: always`); `ae-snap-free` lets it decay
+   freely, then snap. */
+:where(.ae-scroll.ae-row[ae-snap]) {
+  scroll-snap-type: x mandatory;
+}
+:where(.ae-scroll.ae-col[ae-snap]) {
+  scroll-snap-type: y mandatory;
+}
+:where(.ae-scroll[ae-snap]) > *,
+:where(.ae-scroll[ae-snap]) > .ae-stack:only-child > * {
+  scroll-snap-stop: always;
+}
+:where(.ae-scroll[ae-snap][ae-snap-free]) > *,
+:where(.ae-scroll[ae-snap][ae-snap-free]) > .ae-stack:only-child > * {
+  scroll-snap-stop: normal;
+}
+:where(.ae-scroll[ae-snap="start"]) > *,
+:where(.ae-scroll[ae-snap="start"]) > .ae-stack:only-child > * {
+  scroll-snap-align: start;
+}
+:where(.ae-scroll[ae-snap="center"]) > *,
+:where(.ae-scroll[ae-snap="center"]) > .ae-stack:only-child > * {
+  scroll-snap-align: center;
+}
+:where(.ae-scroll[ae-snap="end"]) > *,
+:where(.ae-scroll[ae-snap="end"]) > .ae-stack:only-child > * {
+  scroll-snap-align: end;
+}
+:where(.ae-scroll[ae-snap]) > .ae-stack:only-child {
+  scroll-snap-align: none;
+}
+
+/* Edge fade (§13): `--ae-fade-s` at the leading edge, `--ae-fade-e` at the
+   trailing edge, flipped for RTL on a horizontal scroll. */
+:where(.ae-scroll[ae-fade]) {
+  --ae-fade-dir: to bottom;
+  -webkit-mask-image: linear-gradient(
+    var(--ae-fade-dir),
+    transparent 0,
+    #000 var(--ae-fade-s, 0px),
+    #000 calc(100% - var(--ae-fade-e, 0px)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    var(--ae-fade-dir),
+    transparent 0,
+    #000 var(--ae-fade-s, 0px),
+    #000 calc(100% - var(--ae-fade-e, 0px)),
+    transparent 100%
+  );
+}
+:where(.ae-scroll.ae-row[ae-fade]) {
+  --ae-fade-dir: to right;
+}
+:where(.ae-scroll.ae-row[ae-fade]:dir(rtl)) {
+  --ae-fade-dir: to left;
+}
+
+a,
+[ae-click],
+[ae-to],
+[ae-press],
+[ae-double-tap],
+[role="button"] {
+  cursor: pointer;
+}
+
+/* Web-only Media & Embedded Resets */
+img[loading="lazy"] {
+  content-visibility: auto;
+}
+
+iframe {
+  color-scheme: light dark;
+}
+
+video:focus-visible,
+audio:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+/* Web-only Table Resets */
+table {
+  border-spacing: 0;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}

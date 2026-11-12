@@ -1,0 +1,1739 @@
+[
+  {
+    "name": "Simple Literal Number",
+    "expression": "123.45",
+    "state": {},
+    "expected_result": "123.45",
+    "expected_ast": {
+      "constExpr": {
+        "doubleValue": 123.45
+      }
+    }
+  },
+  {
+    "name": "Simple Literal String",
+    "expression": "'Hello Aether'",
+    "state": {},
+    "expected_result": "Hello Aether",
+    "expected_ast": {
+      "constExpr": {
+        "stringValue": "Hello Aether"
+      }
+    }
+  },
+  {
+    "name": "Simple Literal Boolean",
+    "expression": "true",
+    "state": {},
+    "expected_result": "true",
+    "expected_ast": {
+      "constExpr": {
+        "boolValue": true
+      }
+    }
+  },
+  {
+    "name": "Simple Variable Lookup",
+    "expression": "state.counter",
+    "state": {
+      "counter": "10"
+    },
+    "expected_result": "10",
+    "expected_ast": {
+      "identExpr": {
+        "name": "state.counter"
+      }
+    }
+  },
+  {
+    "name": "Arithmetic Sum",
+    "expression": "state.counter + 5",
+    "state": {
+      "counter": "10"
+    },
+    "expected_result": "15",
+    "expected_ast": {
+      "callExpr": {
+        "function": "+",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.counter"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 5.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Arithmetic Subtraction",
+    "expression": "state.counter - 3",
+    "state": {
+      "counter": "10"
+    },
+    "expected_result": "7",
+    "expected_ast": {
+      "callExpr": {
+        "function": "-",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.counter"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 3.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "String Concatenation (Var + Str)",
+    "expression": "state.username + ' is online'",
+    "state": {
+      "username": "alex"
+    },
+    "expected_result": "alex is online",
+    "expected_ast": {
+      "callExpr": {
+        "function": "+",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.username"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": " is online"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "String Concatenation (Str + Var)",
+    "expression": "'ETA: ' + state.eta",
+    "state": {
+      "eta": "5 mins"
+    },
+    "expected_result": "ETA: 5 mins",
+    "expected_ast": {
+      "callExpr": {
+        "function": "+",
+        "args": [
+          {
+            "constExpr": {
+              "stringValue": "ETA: "
+            }
+          },
+          {
+            "identExpr": {
+              "name": "state.eta"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Operator Precedence (Sum & Mul)",
+    "expression": "2 + 3 * 4",
+    "state": {},
+    "expected_result": "14",
+    "expected_ast": {
+      "callExpr": {
+        "function": "+",
+        "args": [
+          {
+            "constExpr": {
+              "doubleValue": 2.0
+            }
+          },
+          {
+            "callExpr": {
+              "function": "*",
+              "args": [
+                {
+                  "constExpr": {
+                    "doubleValue": 3.0
+                  }
+                },
+                {
+                  "constExpr": {
+                    "doubleValue": 4.0
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Logical Conjunction (True)",
+    "expression": "state.is_logged_in && state.has_notifications",
+    "state": {
+      "is_logged_in": "true",
+      "has_notifications": "true"
+    },
+    "expected_result": "true",
+    "expected_ast": {
+      "callExpr": {
+        "function": "&&",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.is_logged_in"
+            }
+          },
+          {
+            "identExpr": {
+              "name": "state.has_notifications"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Logical Conjunction (False)",
+    "expression": "state.is_logged_in && state.has_notifications",
+    "state": {
+      "is_logged_in": "true",
+      "has_notifications": "false"
+    },
+    "expected_result": "false",
+    "expected_ast": {
+      "callExpr": {
+        "function": "&&",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.is_logged_in"
+            }
+          },
+          {
+            "identExpr": {
+              "name": "state.has_notifications"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Logical Disjunction (True)",
+    "expression": "state.is_admin || state.is_moderator",
+    "state": {
+      "is_admin": "false",
+      "is_moderator": "true"
+    },
+    "expected_result": "true",
+    "expected_ast": {
+      "callExpr": {
+        "function": "||",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.is_admin"
+            }
+          },
+          {
+            "identExpr": {
+              "name": "state.is_moderator"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Unary Negation (True to False)",
+    "expression": "!state.visible",
+    "state": {
+      "visible": "true"
+    },
+    "expected_result": "false",
+    "expected_ast": {
+      "callExpr": {
+        "function": "!",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.visible"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Comparison (Equal True)",
+    "expression": "state.counter == 10",
+    "state": {
+      "counter": "10"
+    },
+    "expected_result": "true",
+    "expected_ast": {
+      "callExpr": {
+        "function": "==",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.counter"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 10.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "Comparison (Not Equal)",
+    "expression": "state.role != 'admin'",
+    "state": {
+      "role": "user"
+    },
+    "expected_result": "true",
+    "expected_ast": {
+      "callExpr": {
+        "function": "!=",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.role"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "admin"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "encodeURIComponent Function",
+    "expression": "encodeURIComponent(state.target)",
+    "state": {
+      "target": "/feed?x=1&y=2 hello"
+    },
+    "expected_result": "%2Ffeed%3Fx%3D1%26y%3D2%20hello",
+    "expected_ast": {
+      "callExpr": {
+        "function": "encodeURIComponent",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.target"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural Few 5)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "5"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "5 عناصر",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural Many 15)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "15"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "15 عنصرًا",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural One 1)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "1"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "عنصر واحد",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural Other 100)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "100"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "100 عنصر",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural Two 2)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "2"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "عنصران",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Arabic Plural Zero 0)",
+    "expression": "formatMessage('items', { count: state.count })",
+    "state": {
+      "sys.locale": "ar",
+      "count": "0"
+    },
+    "messages": {
+      "items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "zero": { "tokens": [{ "literal": "لا عناصر" }] },
+                "one": { "tokens": [{ "literal": "عنصر واحد" }] },
+                "two": { "tokens": [{ "literal": "عنصران" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " عناصر" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " عنصرًا" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " عنصر" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "لا عناصر",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Bidi FSI PDI Isolation)",
+    "expression": "formatMessage('greeting', { name: state.name })",
+    "state": {
+      "sys.locale": "en-US",
+      "name": "אליס"
+    },
+    "messages": {
+      "greeting": {
+        "tokens": [
+          { "literal": "Hello " },
+          { "arg": "name" },
+          { "literal": "!" }
+        ]
+      }
+    },
+    "expected_result": "Hello \u2068אליס\u2069!",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "greeting" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "name",
+                  "value": { "identExpr": { "name": "state.name" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (English Exact =0 Match Overriding Other)",
+    "expression": "formatMessage('cart.items', { count: state.count })",
+    "state": {
+      "sys.locale": "en-US",
+      "count": "0"
+    },
+    "messages": {
+      "cart.items": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "=0": { "tokens": [{ "literal": "No items" }] },
+                "one": { "tokens": [{ "pound": true }, { "literal": " item" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " items" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "No items",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "cart.items" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Nested Plural Inside Select)",
+    "expression": "formatMessage('invite', { gender: state.gender, count: state.count })",
+    "state": {
+      "sys.locale": "en-US",
+      "gender": "female",
+      "count": "3"
+    },
+    "messages": {
+      "invite": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "gender",
+              "kind": "select",
+              "branches": {
+                "female": {
+                  "tokens": [
+                    {
+                      "plural": {
+                        "name": "count",
+                        "kind": "cardinal",
+                        "branches": {
+                          "one": { "tokens": [{ "literal": "She invited " }, { "pound": true }, { "literal": " guest" }] },
+                          "other": { "tokens": [{ "literal": "She invited " }, { "pound": true }, { "literal": " guests" }] }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "other": {
+                  "tokens": [
+                    {
+                      "plural": {
+                        "name": "count",
+                        "kind": "cardinal",
+                        "branches": {
+                          "one": { "tokens": [{ "literal": "They invited " }, { "pound": true }, { "literal": " guest" }] },
+                          "other": { "tokens": [{ "literal": "They invited " }, { "pound": true }, { "literal": " guests" }] }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "She invited 3 guests",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "invite" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "gender",
+                  "value": { "identExpr": { "name": "state.gender" } }
+                },
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Polish Plural Few 2)",
+    "expression": "formatMessage('files', { count: state.count })",
+    "state": {
+      "sys.locale": "pl",
+      "count": "2"
+    },
+    "messages": {
+      "files": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " plik" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " pliki" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " plików" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " pliku" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "2 pliki",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "files" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Polish Plural Many 5)",
+    "expression": "formatMessage('files', { count: state.count })",
+    "state": {
+      "sys.locale": "pl",
+      "count": "5"
+    },
+    "messages": {
+      "files": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " plik" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " pliki" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " plików" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " pliku" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "5 plików",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "files" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Polish Plural One 1)",
+    "expression": "formatMessage('files', { count: state.count })",
+    "state": {
+      "sys.locale": "pl",
+      "count": "1"
+    },
+    "messages": {
+      "files": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " plik" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " pliki" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " plików" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " pliku" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "1 plik",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "files" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Polish Plural Other 1.5)",
+    "expression": "formatMessage('files', { count: state.count })",
+    "state": {
+      "sys.locale": "pl",
+      "count": "1.5"
+    },
+    "messages": {
+      "files": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " plik" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " pliki" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " plików" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " pliku" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "1.5 pliku",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "files" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Pound # Locale Number Formatting)",
+    "expression": "formatMessage('photos', { count: state.count })",
+    "state": {
+      "sys.locale": "en-US",
+      "count": "1234"
+    },
+    "messages": {
+      "photos": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " photo" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " photos" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "1,234 photos",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "photos" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural Few 2)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "2"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "2 дня",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural Few 22)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "22"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "22 дня",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural Many 100)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "100"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "100 дней",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural Many 11)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "11"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "11 дней",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural Many 5)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "5"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "5 дней",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural One 1)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "1"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "1 день",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Russian Plural One 21)",
+    "expression": "formatMessage('days', { count: state.count })",
+    "state": {
+      "sys.locale": "ru",
+      "count": "21"
+    },
+    "messages": {
+      "days": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "count",
+              "kind": "cardinal",
+              "branches": {
+                "one": { "tokens": [{ "pound": true }, { "literal": " день" }] },
+                "few": { "tokens": [{ "pound": true }, { "literal": " дня" }] },
+                "many": { "tokens": [{ "pound": true }, { "literal": " дней" }] },
+                "other": { "tokens": [{ "pound": true }, { "literal": " дня" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "21 день",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "days" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "count",
+                  "value": { "identExpr": { "name": "state.count" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatMessage (Select Gender)",
+    "expression": "formatMessage('liked', { gender: state.gender })",
+    "state": {
+      "sys.locale": "en-US",
+      "gender": "male"
+    },
+    "messages": {
+      "liked": {
+        "tokens": [
+          {
+            "plural": {
+              "name": "gender",
+              "kind": "select",
+              "branches": {
+                "male": { "tokens": [{ "literal": "He liked this" }] },
+                "female": { "tokens": [{ "literal": "She liked this" }] },
+                "other": { "tokens": [{ "literal": "They liked this" }] }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expected_result": "He liked this",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatMessage",
+        "args": [
+          { "constExpr": { "stringValue": "liked" } },
+          {
+            "structExpr": {
+              "entries": [
+                {
+                  "fieldKey": "gender",
+                  "value": { "identExpr": { "name": "state.gender" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Compact Millions)",
+    "expression": "formatNumber(state.val, 'compact')",
+    "state": {
+      "val": "2500000"
+    },
+    "expected_result": "2.5M",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "compact"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Compact Thousands)",
+    "expression": "formatNumber(state.val, 'compact')",
+    "state": {
+      "val": "14200"
+    },
+    "expected_result": "14K",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "compact"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Currency JPY Zero Decimals)",
+    "expression": "formatNumber(state.val, 'currency:JPY')",
+    "state": {
+      "val": "1234.5"
+    },
+    "expected_result": "¥1,235",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "currency:JPY"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Currency KWD Three Decimals)",
+    "expression": "formatNumber(state.val, 'currency:KWD')",
+    "state": {
+      "val": "12.5"
+    },
+    "expected_result": "KWD\u00a012.500",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "currency:KWD"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Currency USD Preset)",
+    "expression": "formatNumber(state.val, 'currency:USD')",
+    "state": {
+      "val": "1234.5"
+    },
+    "expected_result": "$1,234.50",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "currency:USD"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Decimal Preset)",
+    "expression": "formatNumber(state.val, 'decimal')",
+    "state": {
+      "val": "1234567.891"
+    },
+    "expected_result": "1,234,567.891",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "decimal"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Integer Preset)",
+    "expression": "formatNumber(state.val, 'integer')",
+    "state": {
+      "val": "1234.56"
+    },
+    "expected_result": "1,235",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "integer"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (JSON Options Explicit Locale and Fraction Digits)",
+    "expression": "formatNumber(state.val, '{\"locale\":\"en-US\",\"style\":\"decimal\",\"minimumFractionDigits\":2,\"maximumFractionDigits\":2}')",
+    "state": {
+      "val": "2.345"
+    },
+    "expected_result": "2.35",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "{\"locale\":\"en-US\",\"style\":\"decimal\",\"minimumFractionDigits\":2,\"maximumFractionDigits\":2}"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (JSON Options Sign Display Always)",
+    "expression": "formatNumber(state.val, '{\"locale\":\"en-US\",\"style\":\"percent\",\"maximumFractionDigits\":1,\"signDisplay\":\"always\"}')",
+    "state": {
+      "val": "0.1234"
+    },
+    "expected_result": "+12.3%",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "{\"locale\":\"en-US\",\"style\":\"percent\",\"maximumFractionDigits\":1,\"signDisplay\":\"always\"}"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Negative Currency USD)",
+    "expression": "formatNumber(state.val, 'currency:USD')",
+    "state": {
+      "val": "-42.5"
+    },
+    "expected_result": "-$42.50",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "currency:USD"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "formatNumber (Percent Preset)",
+    "expression": "formatNumber(state.val, 'percent')",
+    "state": {
+      "val": "0.756"
+    },
+    "expected_result": "76%",
+    "expected_ast": {
+      "callExpr": {
+        "function": "formatNumber",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "stringValue": "percent"
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "toFixed (ECMA-262 Binary Float Tie 1.005)",
+    "expression": "toFixed(state.val, 2)",
+    "state": {
+      "val": "1.005"
+    },
+    "expected_result": "1.00",
+    "expected_ast": {
+      "callExpr": {
+        "function": "toFixed",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 2.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "toFixed (Padding Zeroes)",
+    "expression": "toFixed(state.val, 3)",
+    "state": {
+      "val": "42.5"
+    },
+    "expected_result": "42.500",
+    "expected_ast": {
+      "callExpr": {
+        "function": "toFixed",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 3.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "toFixed (Two Digits Rounding)",
+    "expression": "toFixed(state.val, 2)",
+    "state": {
+      "val": "2.345"
+    },
+    "expected_result": "2.35",
+    "expected_ast": {
+      "callExpr": {
+        "function": "toFixed",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          },
+          {
+            "constExpr": {
+              "doubleValue": 2.0
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "toFixed (Zero Digits Default)",
+    "expression": "toFixed(state.val)",
+    "state": {
+      "val": "2.5"
+    },
+    "expected_result": "3",
+    "expected_ast": {
+      "callExpr": {
+        "function": "toFixed",
+        "args": [
+          {
+            "identExpr": {
+              "name": "state.val"
+            }
+          }
+        ]
+      }
+    }
+  }
+]

@@ -1,0 +1,42 @@
+{
+  "00_overview_hub": {},
+  "01_layout_fundamentals": {},
+  "02_interactive_states": {},
+  "03_design_tokens_theming": {},
+  "04_navigation_routing": {},
+  "05_scroll_repeating_feeds": {},
+  "06_gestures_animations": {
+    "behavior.binding.equivalent": 2,
+    "behavior.binding.mismatch": 2,
+    "render.text.y": 2
+  },
+  "07_vector_canvas": {},
+  "08_rich_third_party_views": {},
+  "09_todomvc": {
+    "behavior.action.equivalent": 3,
+    "behavior.binding.equivalent": 3
+  },
+  "10_device_integrations": {
+    "behavior.action.extra_in_other": 6,
+    "behavior.action.mismatch": 4,
+    "behavior.binding.equivalent": 1,
+    "behavior.binding.extra_in_other": 2,
+    "behavior.binding.mismatch": 1,
+    "screen.initial_state.extra_in_other": 2
+  },
+  "11_inpage_navigation": {
+    "render.box.fill.extra_in_other": 1,
+    "render.box.fill.missing_in_other": 1
+  },
+  "12_streaming_ssr": {},
+  "13_component_gallery": {
+    "behavior.action.extra_in_other": 1
+  },
+  "14_offline": {},
+  "15_async_resources": {},
+  "16_entities": {
+    "behavior.binding.equivalent": 3
+  },
+  "17_i18n": {},
+  "lazy_feed_item": {}
+}

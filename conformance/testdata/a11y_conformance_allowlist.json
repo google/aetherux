@@ -1,0 +1,4 @@
+{
+ "description": "Accessibility corpus nodes a platform/mode still exposes differently from a11y_conformance_corpus.json, keyed <platform>/<mode>/<case>/<node id>. Both A11yConformanceTests fail on an unlisted mismatch and on a listed node that conforms.",
+ "divergences": {}
+}

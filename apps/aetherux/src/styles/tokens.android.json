@@ -1,0 +1,36 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "sys": {
+    "shape": {
+      "corner-radius": {
+        "md": {
+          "$type": "dimension",
+          "$value": "16px"
+        }
+      }
+    },
+    "surface": {
+      "material": {
+        "chrome": { "$type": "surfaceMaterial", "$value": "tonal" },
+        "card": { "$type": "surfaceMaterial", "$value": "tonal" },
+        "sheet": { "$type": "surfaceMaterial", "$value": "tonal" },
+        "popover": { "$type": "surfaceMaterial", "$value": "tonal" },
+        "glass": { "$type": "surfaceMaterial", "$value": "regular" },
+        "glass-clear": { "$type": "surfaceMaterial", "$value": "ultra-thin" }
+      }
+    },
+    "icon": {
+      "overflow": { "$type": "string", "$value": "more_vert" },
+      "more": { "$type": "string", "$value": "more_vert" },
+      "share": { "$type": "string", "$value": "share" },
+      "back": { "$type": "string", "$value": "arrow_back" },
+      "forward": { "$type": "string", "$value": "arrow_forward" },
+      "close": { "$type": "string", "$value": "close" },
+      "search": { "$type": "string", "$value": "search" },
+      "add": { "$type": "string", "$value": "add" },
+      "check": { "$type": "string", "$value": "check" },
+      "delete": { "$type": "string", "$value": "delete" },
+      "settings": { "$type": "string", "$value": "settings" }
+    }
+  }
+}

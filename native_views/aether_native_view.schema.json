@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://aetherux.dev/schemas/aether_native_view.schema.json",
+  "title": "Aether native view package manifest",
+  "type": "object",
+  "required": ["name", "version", "contract", "component"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "name": {
+      "type": "string",
+      "pattern": "^(@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*|local/[A-Za-z0-9_][A-Za-z0-9_.-]*)$"
+    },
+    "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+    "contract": {"type": "string"},
+    "component": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"},
+    "description": {"type": "string"},
+    "props": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/prop"}
+    },
+    "types": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {"$ref": "#/$defs/prop"}
+      }
+    },
+    "events": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {"type": "string"}
+      }
+    },
+    "playback": {"type": "boolean"},
+    "android": {
+      "type": "object",
+      "required": ["sources", "register"],
+      "additionalProperties": false,
+      "properties": {
+        "sources": {"$ref": "#/$defs/globs"},
+        "register": {"type": "string"},
+        "bazel_deps": {"$ref": "#/$defs/strings"},
+        "maven": {"$ref": "#/$defs/strings"},
+        "jni_libs": {"type": "string"},
+        "permissions": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "ios": {
+      "type": "object",
+      "required": ["sources", "register"],
+      "additionalProperties": false,
+      "properties": {
+        "sources": {"$ref": "#/$defs/globs"},
+        "register": {"type": "string"},
+        "bazel_deps": {"$ref": "#/$defs/strings"},
+        "spm": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {"type": "string"},
+              "path": {"type": "string"},
+              "from": {"type": "string"},
+              "exact": {"type": "string"},
+              "product": {"type": "string"}
+            }
+          }
+        },
+        "frameworks": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "flutter": {
+      "type": "object",
+      "required": ["sources", "register"],
+      "additionalProperties": false,
+      "properties": {
+        "sources": {"$ref": "#/$defs/globs"},
+        "register": {"type": "string"},
+        "pubspec_deps": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              {"type": "string"},
+              {"type": "object"}
+            ]
+          }
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "required": ["entry"],
+      "additionalProperties": false,
+      "properties": {
+        "entry": {"type": "string"},
+        "assets": {"$ref": "#/$defs/globs"},
+        "vendor": {
+          "type": "object",
+          "additionalProperties": {"$ref": "#/$defs/globs"}
+        },
+        "imports": {"type": "object", "additionalProperties": {"type": "string"}},
+        "csp": {"type": "object", "additionalProperties": {"$ref": "#/$defs/strings"}},
+        "preload": {"enum": ["auto", "eager", "never"]}
+      }
+    },
+    "binaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": {
+          "path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "untrusted_routes": {"enum": ["allowed", "blocked"]},
+        "network": {"$ref": "#/$defs/strings"}
+      }
+    }
+  },
+  "$defs": {
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "globs": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "prop": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": ["string", "number", "integer", "boolean", "enum", "image", "list", "object", "any"]
+        },
+        "default": {},
+        "reactive": {"type": "boolean"},
+        "values": {"$ref": "#/$defs/strings"},
+        "items": {"type": "string"},
+        "format": {"type": "string"},
+        "platforms": {"$ref": "#/$defs/strings"},
+        "doc": {"type": "string"}
+      }
+    }
+  }
+}

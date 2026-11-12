@@ -1,0 +1,5 @@
+capture initial.png
+tap 110 245
+capture step_1.png
+tap 270 245
+capture holdout.png

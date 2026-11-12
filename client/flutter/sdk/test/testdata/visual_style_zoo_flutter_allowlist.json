@@ -1,0 +1,5 @@
+{
+  "description": "Visual Style Zoo cases Flutter draws differently from the shared golden (conformance/testdata/visual_style_zoo_rgba.json, recorded on Android). render_parity_test.dart fails on an unlisted divergence and on a listed case that matches.",
+  "platform": "flutter",
+  "divergences": {}
+}

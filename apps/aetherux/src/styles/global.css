@@ -1,0 +1,635 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.studio-workbench,
+.studio-theme-dark {
+  /* Studio Semantic Design Tokens */
+  --color-accent: #38bdf8;
+  --studio-surface-canvas: #020617;
+  --studio-canvas-dot: #334155;
+  --studio-surface-panel: #090d16;
+  --studio-surface-chrome: #0f172a;
+  --studio-surface-well: #050811;
+  --studio-surface-footer: #070b13;
+  --studio-surface-card: #0f172a;
+  --studio-surface-subtle: rgba(255, 255, 255, 0.03);
+
+  --studio-border: var(--color-border);
+  --studio-border-hover: var(--color-border-hover);
+  --studio-accent: var(--color-accent);
+
+  --studio-pill-bg: var(--studio-surface-panel);
+  --studio-pill-bg-active: #334155;
+  --studio-pill-border-active: #475569;
+  --studio-pill-text-active: var(--color-text);
+  --studio-pill-text: var(--color-text-muted);
+
+  --studio-tab-underline-active: var(--color-accent);
+  --studio-path-bg: var(--studio-surface-panel);
+  --studio-path-text: var(--color-accent);
+
+  --studio-server-active-bg: #15803d;
+  --studio-server-active-text: #ffffff;
+  --studio-device-bezel: #334155;
+  --studio-device-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 4px 16px -2px rgba(0, 0, 0, 0.5);
+  --studio-telemetry-value: #cbd5e1;
+  --studio-codeframe-bg: rgba(2, 6, 23, 0.55);
+  --studio-codeframe-border: rgba(255, 255, 255, 0.08);
+  --studio-codeframe-text: #cbd5e1;
+}
+
+.studio-theme-light {
+  /* Architectural Daylight Surface Hierarchy */
+  --studio-surface-canvas: #e2e8f0;
+  --studio-canvas-dot: #94a3b8;
+  --studio-surface-panel: #ffffff;
+  --studio-surface-chrome: #f8fafc;
+  --studio-surface-well: #f1f5f9;
+  --studio-surface-footer: #f8fafc;
+  --studio-surface-card: #ffffff;
+  --studio-surface-subtle: #f8fafc;
+
+  /* WCAG AA Daylight Text & Surface Tokens */
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f8fafc;
+  --color-surface-container: #f1f5f9;
+  --color-surface-elevated: #ffffff;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-text-subtle: #64748b;
+  --color-text-disabled: #94a3b8;
+  --color-border: #cbd5e1;
+  --color-border-hover: #94a3b8;
+  --color-accent: #0369a1;
+
+  /* WCAG AA Diagnostic & Semantic Tokens */
+  --color-fatal: #991b1b;
+  --color-fatal-subtle: #fef2f2;
+  --color-on-fatal: #ffffff;
+  --color-error: #dc2626;
+  --color-error-subtle: #fef2f2;
+  --color-on-error: #ffffff;
+  --color-warning: #b45309;
+  --color-warning-subtle: #fffbeb;
+  --color-on-warning: #ffffff;
+  --color-info: #0369a1;
+  --color-info-subtle: #f0f9ff;
+  --color-on-info: #ffffff;
+  --color-comp-badge: #6d28d9;
+  --color-comp-badge-subtle: #f3e8ff;
+
+  /* Studio Component Tokens */
+  --studio-border: var(--color-border);
+  --studio-border-hover: var(--color-border-hover);
+  --studio-accent: var(--color-accent);
+  --studio-pill-bg: #e2e8f0;
+  --studio-pill-bg-active: #ffffff;
+  --studio-pill-border-active: #94a3b8;
+  --studio-pill-text-active: #0f172a;
+  --studio-pill-text: #475569;
+  --studio-tab-underline-active: var(--color-accent);
+  --studio-path-bg: #f1f5f9;
+  --studio-path-text: #0369a1;
+  --studio-server-active-bg: #15803d;
+  --studio-server-active-text: #ffffff;
+  --studio-device-bezel: #334155;
+  --studio-device-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.18), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+  --studio-telemetry-value: #334155;
+  --studio-codeframe-bg: #f8fafc;
+  --studio-codeframe-border: #cbd5e1;
+  --studio-codeframe-text: #1e293b;
+
+  /* SSR --sys-color- aliased tokens */
+  --sys-color-studio-surface-canvas: var(--studio-surface-canvas);
+  --sys-color-studio-canvas-dot: var(--studio-canvas-dot);
+  --sys-color-studio-surface-panel: var(--studio-surface-panel);
+  --sys-color-studio-surface-chrome: var(--studio-surface-chrome);
+  --sys-color-studio-surface-well: var(--studio-surface-well);
+  --sys-color-studio-surface-footer: var(--studio-surface-footer);
+  --sys-color-studio-surface-card: var(--studio-surface-card);
+  --sys-color-studio-surface-subtle: var(--studio-surface-subtle);
+  --sys-color-studio-pill-bg: var(--studio-pill-bg);
+  --sys-color-studio-pill-bg-active: var(--studio-pill-bg-active);
+  --sys-color-studio-pill-border-active: var(--studio-pill-border-active);
+  --sys-color-studio-pill-text-active: var(--studio-pill-text-active);
+  --sys-color-studio-pill-text: var(--studio-pill-text);
+  --sys-color-studio-tab-underline-active: var(--studio-tab-underline-active);
+  --sys-color-studio-path-bg: var(--studio-path-bg);
+  --sys-color-studio-path-text: var(--studio-path-text);
+  --sys-color-studio-server-active-bg: var(--studio-server-active-bg);
+  --sys-color-studio-server-active-text: var(--studio-server-active-text);
+  --sys-color-studio-device-bezel: var(--studio-device-bezel);
+  --sys-color-studio-device-shadow: var(--studio-device-shadow);
+  --sys-color-studio-telemetry-value: var(--studio-telemetry-value);
+  --sys-color-studio-codeframe-bg: var(--studio-codeframe-bg);
+  --sys-color-studio-codeframe-border: var(--studio-codeframe-border);
+  --sys-color-studio-codeframe-text: var(--studio-codeframe-text);
+}
+
+  /* 1. Interactive Showcase Card with Lift Effect */
+  .tutorial-screen-container {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    background-color: var(--color-surface);
+  }
+
+  .tutorial-card-interactive {
+    padding: var(--space-4);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+    box-sizing: border-box;
+    transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+  }
+
+  .tutorial-card-interactive:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-2);
+    border-color: var(--color-primary);
+  }
+
+  .tutorial-card-interactive:active {
+    transform: translateY(0);
+    box-shadow: var(--shadow-0);
+  }
+
+  .tutorial-card-filled {
+    padding: var(--space-4);
+    background-color: var(--color-surface-container);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-1);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .tutorial-card-filled:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-2);
+    border-color: var(--color-primary);
+    background-color: var(--color-surface-subtle);
+  }
+
+  .tutorial-card-filled:active {
+    transform: translateY(0);
+    box-shadow: var(--shadow-0);
+  }
+
+  .tutorial-card {
+    padding: var(--space-4);
+    background-color: var(--color-surface);
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--color-border);
+    box-sizing: border-box;
+  }
+
+  .tutorial-card-surface {
+    padding: var(--space-5);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    box-sizing: border-box;
+  }
+
+  .tutorial-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px var(--space-4);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    border: 1px solid transparent;
+    box-sizing: border-box;
+    transition: transform 150ms ease, box-shadow 150ms ease, background-color 150ms ease, opacity 150ms ease, border-color 150ms ease;
+  }
+
+  .tutorial-btn:hover {
+    transform: translateY(-2px);
+  }
+
+  .tutorial-btn:active {
+    transform: translateY(0);
+    box-shadow: none;
+  }
+
+  .tutorial-btn:focus {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .tutorial-btn-primary {
+    background-color: var(--color-primary);
+    color: var(--color-on-primary);
+    box-shadow: var(--shadow-1);
+  }
+
+  .tutorial-btn-primary:hover {
+    background-color: var(--color-primary-hover);
+    box-shadow: var(--shadow-2);
+  }
+
+  .tutorial-btn-tonal {
+    background-color: var(--color-primary-subtle);
+    color: var(--color-primary);
+    border: 1px solid transparent;
+  }
+
+  .tutorial-btn-tonal:hover {
+    background-color: var(--color-surface-container);
+    border-color: var(--color-primary);
+    box-shadow: var(--shadow-1);
+  }
+
+  .tutorial-btn-secondary {
+    background-color: var(--color-surface-container);
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+  }
+
+  .tutorial-btn-secondary:hover {
+    background-color: var(--color-surface);
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    box-shadow: var(--shadow-1);
+  }
+
+  .tutorial-card-description {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+  }
+
+  /* A loading placeholder: one fill that stands out from the page (the border
+     tone, as skeletons in most design systems use), pulsed in opacity by
+     `infiniteAnimation="pulse:<ms>"` on the element. */
+  .tutorial-shimmer-card {
+    background-color: var(--color-border);
+    border-radius: var(--radius-lg);
+    box-sizing: border-box;
+  }
+
+  .tutorial-input-style {
+    padding: 8px var(--space-3);
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    box-sizing: border-box;
+  }
+
+  .tutorial-body-medium {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    line-height: var(--leading-normal);
+  }
+
+  .tutorial-body-small {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    line-height: var(--leading-normal);
+  }
+
+  .tutorial-display {
+    font-size: var(--text-3xl);
+    font-weight: 800;
+    line-height: var(--leading-tight);
+    color: var(--color-text);
+  }
+
+  .tutorial-title-large {
+    font-size: var(--text-2xl);
+    font-weight: 700;
+    line-height: var(--leading-tight);
+    color: var(--color-text);
+  }
+
+  .tutorial-title-medium {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    line-height: var(--leading-snug);
+    color: var(--color-text);
+  }
+
+  .tutorial-title-small {
+    font-size: var(--text-base);
+    font-weight: 600;
+    line-height: var(--leading-snug);
+    color: var(--color-text);
+  }
+
+  /* 3. Demo Color Swatch Box */
+  .tutorial-swatch-box {
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-border);
+    box-sizing: border-box;
+  }
+
+  /* 4. Interactive Navigation Pill */
+  .tutorial-nav-pill {
+    padding: 6px var(--space-3);
+    border-radius: var(--radius-full);
+    background-color: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    box-sizing: border-box;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: var(--leading-none);
+    color: var(--color-text);
+    transition: all 150ms ease;
+  }
+
+  .tutorial-nav-pill:hover {
+    background-color: var(--color-primary-subtle);
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-1);
+  }
+
+  .tutorial-nav-pill:active {
+    transform: translateY(0);
+    box-shadow: none;
+  }
+
+  .tutorial-header-container {
+    padding: var(--space-3);
+    background-color: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+    box-sizing: border-box;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .tutorial-header-subtitle {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    margin-left: var(--space-3);
+    color: var(--color-text-muted);
+  }
+
+  .tutorial-dialog {
+    background-color: var(--color-surface-overlay);
+  }
+
+  .clickable {
+    cursor: pointer;
+    user-select: none;
+  }
+
+  /* Studio Compact Select Dropdowns (Toolbar) */
+  .studio-select {
+    width: auto;
+    height: 22px;
+    min-height: 0;
+    max-height: 22px;
+    padding: 1px 8px;
+    font-size: 11px;
+    line-height: 1;
+    box-sizing: border-box;
+  }
+
+  .studio-select-sm {
+    width: auto;
+    height: 20px;
+    min-height: 0;
+    max-height: 20px;
+    padding: 1px 6px;
+    font-size: 11px;
+    line-height: 1;
+    box-sizing: border-box;
+  }
+
+  /* Studio CodeMirror Syntax Viewer (11px, matching old Studio) */
+  .studio-code-container,
+  .studio-code-gutter,
+  .studio-code-body {
+    font-size: 11px;
+    line-height: 16px;
+    font-family: var(--font-mono), monospace;
+  }
+
+  /* Studio Developer Console Stream (11px, matching old Studio) */
+  .studio-console-scroll {
+    display: flex !important;
+    flex-direction: column-reverse !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+  }
+
+  .studio-console-stream {
+    margin-bottom: auto !important;
+    width: 100%;
+    font-size: 11px;
+    line-height: 16px;
+    font-family: var(--font-mono), monospace;
+  }
+
+  /* Studio Workbench Root & Viewport Constraints */
+  .studio-workbench {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .studio-workbench-body {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 0%;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* Studio Panel Splitters */
+  .studio-splitter {
+    background-color: var(--color-border);
+    transition: background-color 0.15s ease;
+  }
+
+  .studio-splitter:hover,
+  .studio-splitter:active {
+    background-color: var(--color-primary);
+  }
+
+  @media (max-width: 1199px) {
+    .studio-left-pane,
+    .studio-left-splitter {
+      display: none;
+    }
+  }
+
+  @media (max-width: 899px) {
+    .studio-right-pane,
+    .studio-right-splitter {
+      display: none;
+    }
+  }
+
+  .studio-center-workspace {
+    height: 100%;
+    min-height: 0;
+    flex: 1 1 0%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Studio Device Emulator & Viewport Scaler */
+  .simulator-frames-container {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 6px;
+    box-sizing: border-box;
+  }
+
+  .simulator-viewport-wrapper {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .device-frame {
+    width: 412px;
+    height: 941px;
+    border-radius: 28px;
+    border: 4px solid var(--studio-device-bezel);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    box-shadow: var(--studio-device-shadow);
+    flex-shrink: 0;
+    transform-origin: top center;
+    transition: transform 0.12s ease-out;
+  }
+
+  .device-frame.platform-android {
+    width: 412px;
+    height: 941px;
+    border-radius: 28px;
+    border: 4px solid var(--studio-device-bezel);
+  }
+
+  .device-frame.platform-ios {
+    width: 393px;
+    height: 880px;
+    border-radius: 28px;
+    border: 4px solid #1e293b;
+  }
+
+  .device-frame.platform-mweb {
+    width: 390px;
+    height: 905px;
+    border-radius: 28px;
+    border: 4px solid #475569;
+  }
+
+  .device-frame.platform-dweb {
+    width: 1280px;
+    height: 835px;
+    border-radius: 8px;
+    border: 3px solid #475569;
+  }
+
+  /* Mock Device Chrome Bars (Android & iOS) */
+  .android-chrome-bar,
+  .ios-chrome-bar {
+    background-color: var(--studio-surface-chrome);
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+  }
+
+  .android-chrome-bar,
+  .ios-chrome-bar {
+    font-size: 10px;
+  }
+
+  .web-chrome-bar {
+    background-color: var(--studio-surface-chrome);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .web-address-bar {
+    flex: 1;
+    background-color: var(--studio-surface-panel);
+    border: 1px solid var(--color-border);
+    color: var(--color-text-muted);
+  }
+
+  /* Universal Iframe Viewport Container Styles */
+  .device-viewport {
+    width: 100%;
+    height: 100%;
+    border: none;
+    flex: 1;
+  }
+
+  /* Lesson 13 Disclosure Card */
+  .tutorial-details-card {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    margin: var(--space-2) 0;
+  }
+
+  .table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    box-sizing: border-box;
+  }
+
+  @media (max-width: 899px) {
+    .simulator-viewport-wrapper {
+      width: 100%;
+      max-width: 100%;
+      height: 100%;
+      max-height: 100%;
+    }
+
+    .device-frame,
+    .device-frame.platform-android,
+    .device-frame.platform-ios,
+    .device-frame.platform-mweb,
+    .device-frame.platform-dweb {
+      width: 100%;
+      max-width: 100%;
+      height: 100%;
+      max-height: 100%;
+    }
+  }
+

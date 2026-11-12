@@ -1,0 +1,111 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* Web-only Companion Styles for Tutorial App */
+button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+/* Universal Button Interactive Lift Effect (Desktop Web Mouse Only) */
+@media (hover: hover) and (pointer: fine) {
+  button:not(:disabled):not(.no-lift) {
+    transition: transform var(--transition-fast),
+                box-shadow var(--transition-fast),
+                background-color var(--transition-fast),
+                border-color var(--transition-fast);
+  }
+
+  button:hover:not(:disabled):not(.no-lift) {
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-2);
+  }
+
+  button:active:not(:disabled) {
+    transform: translateY(0);
+    box-shadow: var(--shadow-0);
+  }
+}
+
+/* Accessibility: Respect Reduced Motion Preferences */
+@media (prefers-reduced-motion: reduce) {
+  button:hover {
+    transform: none;
+  }
+}
+
+/* Studio Device Frame Web Overrides & Dynamic Viewport Scaling */
+.simulator-frames-container {
+  background-image: radial-gradient(var(--studio-canvas-dot) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+.device-frame {
+  box-sizing: border-box;
+  transform-origin: top center;
+  flex-shrink: 0;
+  transition: transform 0.12s ease-out;
+}
+
+.device-frame[data-platform="android"] {
+  width: 412px;
+  height: 941px;
+  border-radius: 28px;
+  border: 4px solid var(--studio-device-bezel);
+}
+
+.device-frame[data-platform="ios"] {
+  width: 393px;
+  height: 880px;
+  border-radius: 28px;
+  border: 4px solid #1e293b;
+}
+
+.device-frame[data-platform="mweb"] {
+  width: 390px;
+  height: 879px;
+  border-radius: 28px;
+  border: 4px solid #475569;
+}
+
+.device-frame[data-platform="dweb"] {
+  width: 1280px;
+  height: 835px;
+  border-radius: 8px;
+  border: 3px solid #475569;
+}
+
+.simulator-viewport-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  box-sizing: border-box;
+  transition: width 0.12s ease-out, height 0.12s ease-out;
+}
+
+.simulator-viewport-wrapper[data-autofit="false"] {
+  overflow: visible;
+}
+
+/* Initial fallback before dynamic JS viewport scaler initializes */
+.device-frame:not([style*="transform"]) {
+  transform: scale(0.62);
+}
+.simulator-viewport-wrapper:not([style*="height"]) {
+  height: calc(941px * 0.62);
+}
+
+

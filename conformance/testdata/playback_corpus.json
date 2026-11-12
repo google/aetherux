@@ -1,0 +1,843 @@
+{
+ "description": "Conformance corpus for the animation playback (STATE_SEMANTICS.md \u00a716). Run by core/src/playback.rs, the web runtime (playback.ts), Android (Playback.kt) and iOS (Playback.swift). Each case starts from a fresh playback; omitted inputs default to t=0, duration=case duration, start=0, end=1, speed=1, state=playing, loop=false, no progress. Expected progress is compared within 1e-9.",
+ "cases": [
+  {
+   "name": "forward_play_completes",
+   "doc": "The first frame places the playback; time then advances it; a non-looping play stops at the end.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 250
+     },
+     "out": {
+      "progress": 0.25,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1000
+     },
+     "out": {
+      "progress": 1.0,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1500
+     },
+     "out": {
+      "progress": 1.0,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "speed_change_never_jumps",
+   "doc": "Each interval is integrated at the previous frame's speed, so changing speed changes the slope, not the position.",
+   "duration": 2000,
+   "steps": [
+    {
+     "in": {
+      "t": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 500
+     },
+     "out": {
+      "progress": 0.25,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 500,
+      "speed": 2
+     },
+     "out": {
+      "progress": 0.25,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 750,
+      "speed": 2
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1000,
+      "speed": 0.5
+     },
+     "out": {
+      "progress": 0.75,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "reverse_starts_at_end",
+   "doc": "Negative speed starts at the end of the range and completes at its start.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "speed": -1
+     },
+     "out": {
+      "progress": 1.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 400,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.6,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1200,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "loop_counts_wraps",
+   "doc": "Looping wraps into the range and counts each pass; several passes in one frame all count.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 600,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.6,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1300,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.3,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 1
+     }
+    },
+    {
+     "in": {
+      "t": 3500,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 3
+     }
+    }
+   ]
+  },
+  {
+   "name": "reverse_loop_counts_wraps",
+   "doc": "Reverse looping wraps from the start back to the end.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "loop": true,
+      "speed": -1
+     },
+     "out": {
+      "progress": 1.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 700,
+      "loop": true,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.3,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1200,
+      "loop": true,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.8,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "sub_range",
+   "doc": "progressStart / progressEnd bound playback; duration is still the whole animation at speed 1.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "start": 0.2,
+      "end": 0.6
+     },
+     "out": {
+      "progress": 0.2,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 200,
+      "start": 0.2,
+      "end": 0.6
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 500,
+      "start": 0.2,
+      "end": 0.6
+     },
+     "out": {
+      "progress": 0.6,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "pause_freezes_and_resumes",
+   "doc": "Paused holds the frame reached (the interval up to the pause still counts); playing resumes from it.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 300
+     },
+     "out": {
+      "progress": 0.3,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 400,
+      "state": "paused"
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 900,
+      "state": "paused"
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1000
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1100
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "stop_resets",
+   "doc": "Stopped rests at the start of the range and clears loops; playing again starts over.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1500,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 1
+     }
+    },
+    {
+     "in": {
+      "t": 1600,
+      "state": "stopped",
+      "loop": true
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": false,
+      "completed": false,
+      "stopped": true,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1700,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1900,
+      "loop": true
+     },
+     "out": {
+      "progress": 0.2,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "stopped_reverse_rests_at_end",
+   "doc": "Stopped with negative speed rests at the end of the range.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "state": "stopped",
+      "speed": -2,
+      "start": 0.1,
+      "end": 0.9
+     },
+     "out": {
+      "progress": 0.9,
+      "playing": false,
+      "completed": false,
+      "stopped": true,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "scrub_then_resume",
+   "doc": "A progress value overrides playback; playing without it continues from the scrubbed frame.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 100,
+      "progress": 0.7
+     },
+     "out": {
+      "progress": 0.7,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 200
+     },
+     "out": {
+      "progress": 0.7,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 300
+     },
+     "out": {
+      "progress": 0.8,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "scrub_clamps_and_completes",
+   "doc": "A scrub is clamped to the range and reports completed at the end for its direction.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "progress": 1.5,
+      "end": 0.8
+     },
+     "out": {
+      "progress": 0.8,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 10,
+      "progress": 0.0,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "clock_backwards_moves_nothing",
+   "doc": "A clock that goes backwards (host reset) moves nothing; time resumes from the new value.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 1000
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1200
+     },
+     "out": {
+      "progress": 0.2,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 100
+     },
+     "out": {
+      "progress": 0.2,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 200
+     },
+     "out": {
+      "progress": 0.3,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "zero_span_range",
+   "doc": "An empty range renders its end for the direction and is complete.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "start": 0.5,
+      "end": 0.5
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 0,
+      "start": 0.5,
+      "end": 0.5,
+      "speed": -1
+     },
+     "out": {
+      "progress": 0.5,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "unknown_duration",
+   "doc": "Without a duration (payload not loaded yet) the playback rests at the range start.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "duration": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 500,
+      "duration": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "speed_zero_holds",
+   "doc": "Speed 0 while playing holds the frame and doesn't report playing.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 200
+     },
+     "out": {
+      "progress": 0.2,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 400,
+      "speed": 0
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 900,
+      "speed": 0
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": false,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 1000
+     },
+     "out": {
+      "progress": 0.4,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  },
+  {
+   "name": "invalid_range_is_clamped",
+   "doc": "progressStart / progressEnd are clamped into [0, 1] with end >= start.",
+   "duration": 1000,
+   "steps": [
+    {
+     "in": {
+      "t": 0,
+      "start": -1,
+      "end": 0.25
+     },
+     "out": {
+      "progress": 0.0,
+      "playing": true,
+      "completed": false,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 500,
+      "start": -1,
+      "end": 0.25
+     },
+     "out": {
+      "progress": 0.25,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    },
+    {
+     "in": {
+      "t": 600,
+      "start": 0.75,
+      "end": 0.5
+     },
+     "out": {
+      "progress": 0.75,
+      "playing": false,
+      "completed": true,
+      "stopped": false,
+      "loops": 0
+     }
+    }
+   ]
+  }
+ ]
+}

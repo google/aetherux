@@ -1,0 +1,1940 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import AetherUXSdk
+import Combine
+import SwiftUI
+
+#if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveCompiler)
+  import RealityKit
+  import ThreeLiveCompiler
+  import UIKit
+
+  /// Complete cross-platform configuration model for ThreeLive Native Views on iOS.
+  public struct ThreeLiveConfig {
+    public var id: String
+    public var src: String
+    public var sceneSrc: String
+    public var iosSrc: String
+    public var scriptSrc: String
+    public var code: String
+    public var sandbox: String
+    public var poster: String
+    public var scale: String
+    public var cameraControls: Bool
+    public var cameraOrbit: String
+    public var cameraTarget: String
+    public var minCameraOrbit: String
+    public var maxCameraOrbit: String
+    public var fieldOfView: String
+    public var selectedMesh: String
+    public var ar: Bool
+    public var arModes: String
+    public var arScale: String
+    public var arPlacement: String
+    public var exposure: Double
+    public var environmentImage: String
+    public var skyboxImage: String
+    public var shadowIntensity: Double
+    public var shadowSoftness: Double
+    public var toneMapping: String
+    public var bloom: Bool
+    public var bloomThreshold: Double
+    public var bloomRadius: Double
+    public var outline: Bool
+    public var outlineSelected: Bool
+    public var outlineColor: String
+    public var autoplay: Bool
+    public var animationName: String
+    public var variantName: String
+    public var autoRotate: Bool
+    public var plugins: String
+    public var spatialPaint: String
+    public var allowRemoteSplats: Bool
+    public var geminiLiveUrl: String
+    public var geminiLiveSetup: String
+    public var geminiStreamFrames: Bool
+    public var geminiFrameIntervalMs: Double
+    /// JSON `[{label, box}]` 2D detections located in 3D on every change (`onObjectDetected`).
+    public var detections: String
+    /// `none`, `gemini` (Gemini Live `report_objects` tool) or `on-device`.
+    public var objectDetection: String
+    /// `none`, `gestures`, `joints` or `pinch`.
+    public var xrHands: String
+    public var spatialMeasure: String
+    public var measureUnit: String
+    public var magneticSnap: String
+    public var snapGrid: Double
+    public var snapAngle: Double
+    public var gazeDwell: String
+    public var dwellTime: Int
+    public var explode: Double
+    public var explodeMode: String
+    public var explodeScale: Double
+    public var sectionPlane: String
+    public var persistentAnchors: String
+    public var locomotion: String
+    public var snapTurnDeg: Double
+    public var comfortVignette: Bool
+    public var sharedRoom: String
+    public var peerName: String
+    public var peerColor: String
+    public var sharedRoomVoice: Bool
+    // xr-live-sim (see the manifest for semantics).
+    public var characterController: String
+    public var characterSpeed: Double?
+    public var characterJump: Double?
+    /// `auto`, `always` or `none`.
+    public var touchJoystick: String
+    public var steeringAgents: Bool
+    /// `off`, `projectile` (or empty), `hitscan` or `contact`.
+    public var hitZones: String
+    public var fireRate: Double
+    public var projectileSpeed: Double
+    public var projectileGravity: Double
+    public var hitAmount: Double
+    public var objectives: Bool
+    public var scenarioTimer: Double
+    public var targetScore: Double
+    public var attempts: Int?
+    /// `auto`, `minimal` or `none`.
+    public var simHud: String
+    public var synthAudio: Bool
+    public var synthVolume: Double
+    /// Changing this value restarts the scenario.
+    public var scenarioResetKey: String
+    /// The node's CSS `background-color`, which the non-AR viewport clears to; nil for black.
+    public var backgroundColor: UIColor?
+
+    public init(
+      id: String = "",
+      src: String = "",
+      sceneSrc: String = "",
+      iosSrc: String = "",
+      scriptSrc: String = "",
+      code: String = "",
+      sandbox: String = "worker",
+      poster: String = "",
+      scale: String = "",
+      cameraControls: Bool = true,
+      cameraOrbit: String = "",
+      cameraTarget: String = "",
+      minCameraOrbit: String = "",
+      maxCameraOrbit: String = "",
+      fieldOfView: String = "",
+      selectedMesh: String = "",
+      ar: Bool = false,
+      arModes: String = "webxr scene-viewer quick-look",
+      arScale: String = "auto",
+      arPlacement: String = "floor",
+      exposure: Double = 1.0,
+      environmentImage: String = "",
+      skyboxImage: String = "",
+      shadowIntensity: Double = 0.0,
+      shadowSoftness: Double = 0.5,
+      toneMapping: String = "neutral",
+      bloom: Bool = false,
+      bloomThreshold: Double = 0.85,
+      bloomRadius: Double = 0.4,
+      outline: Bool = false,
+      outlineSelected: Bool = false,
+      outlineColor: String = "#38bdf8",
+      autoplay: Bool = true,
+      animationName: String = "",
+      variantName: String = "",
+      autoRotate: Bool = false,
+      plugins: String = "",
+      spatialPaint: String = "",
+      allowRemoteSplats: Bool = false,
+      geminiLiveUrl: String = "",
+      geminiLiveSetup: String = "",
+      geminiStreamFrames: Bool = true,
+      geminiFrameIntervalMs: Double = 1000,
+      detections: String = "",
+      objectDetection: String = "none",
+      xrHands: String = "none",
+      spatialMeasure: String = "none",
+      measureUnit: String = "auto",
+      magneticSnap: String = "",
+      snapGrid: Double = 0,
+      snapAngle: Double = 0,
+      gazeDwell: String = "off",
+      dwellTime: Int = 1200,
+      explode: Double = 0,
+      explodeMode: String = "radial",
+      explodeScale: Double = 1.5,
+      sectionPlane: String = "",
+      persistentAnchors: String = "",
+      locomotion: String = "",
+      snapTurnDeg: Double = 30,
+      comfortVignette: Bool = true,
+      sharedRoom: String = "",
+      peerName: String = "",
+      peerColor: String = "",
+      sharedRoomVoice: Bool = false,
+      characterController: String = "",
+      characterSpeed: Double? = nil,
+      characterJump: Double? = nil,
+      touchJoystick: String = "auto",
+      steeringAgents: Bool = true,
+      hitZones: String = "off",
+      fireRate: Double = 4,
+      projectileSpeed: Double = 14,
+      projectileGravity: Double = 0,
+      hitAmount: Double = 25,
+      objectives: Bool = false,
+      scenarioTimer: Double = 0,
+      targetScore: Double = 0,
+      attempts: Int? = nil,
+      simHud: String = "auto",
+      synthAudio: Bool = false,
+      synthVolume: Double = 0.7,
+      scenarioResetKey: String = "",
+      backgroundColor: UIColor? = nil
+    ) {
+      self.id = id
+      self.src = src
+      self.sceneSrc = sceneSrc
+      self.iosSrc = iosSrc
+      self.scriptSrc = scriptSrc
+      self.code = code
+      self.sandbox = sandbox
+      self.poster = poster
+      self.scale = scale
+      self.cameraControls = cameraControls
+      self.cameraOrbit = cameraOrbit
+      self.cameraTarget = cameraTarget
+      self.minCameraOrbit = minCameraOrbit
+      self.maxCameraOrbit = maxCameraOrbit
+      self.fieldOfView = fieldOfView
+      self.selectedMesh = selectedMesh
+      self.ar = ar
+      self.arModes = arModes
+      self.arScale = arScale
+      self.arPlacement = arPlacement
+      self.exposure = exposure
+      self.environmentImage = environmentImage
+      self.skyboxImage = skyboxImage
+      self.shadowIntensity = shadowIntensity
+      self.shadowSoftness = shadowSoftness
+      self.toneMapping = toneMapping
+      self.bloom = bloom
+      self.bloomThreshold = bloomThreshold
+      self.bloomRadius = bloomRadius
+      self.outline = outline
+      self.outlineSelected = outlineSelected
+      self.outlineColor = outlineColor
+      self.autoplay = autoplay
+      self.animationName = animationName
+      self.variantName = variantName
+      self.autoRotate = autoRotate
+      self.plugins = plugins
+      self.spatialPaint = spatialPaint
+      self.allowRemoteSplats = allowRemoteSplats
+      self.geminiLiveUrl = geminiLiveUrl
+      self.geminiLiveSetup = geminiLiveSetup
+      self.geminiStreamFrames = geminiStreamFrames
+      self.geminiFrameIntervalMs = geminiFrameIntervalMs
+      self.detections = detections
+      self.objectDetection = objectDetection
+      self.xrHands = xrHands
+      self.spatialMeasure = spatialMeasure
+      self.measureUnit = measureUnit
+      self.magneticSnap = magneticSnap
+      self.snapGrid = snapGrid
+      self.snapAngle = snapAngle
+      self.gazeDwell = gazeDwell
+      self.dwellTime = dwellTime
+      self.explode = explode
+      self.explodeMode = explodeMode
+      self.explodeScale = explodeScale
+      self.sectionPlane = sectionPlane
+      self.persistentAnchors = persistentAnchors
+      self.locomotion = locomotion
+      self.snapTurnDeg = snapTurnDeg
+      self.comfortVignette = comfortVignette
+      self.sharedRoom = sharedRoom
+      self.peerName = peerName
+      self.peerColor = peerColor
+      self.sharedRoomVoice = sharedRoomVoice
+      self.characterController = characterController
+      self.characterSpeed = characterSpeed
+      self.characterJump = characterJump
+      self.touchJoystick = touchJoystick
+      self.steeringAgents = steeringAgents
+      self.hitZones = hitZones
+      self.fireRate = fireRate
+      self.projectileSpeed = projectileSpeed
+      self.projectileGravity = projectileGravity
+      self.hitAmount = hitAmount
+      self.objectives = objectives
+      self.scenarioTimer = scenarioTimer
+      self.targetScore = targetScore
+      self.attempts = attempts
+      self.simHud = simHud
+      self.synthAudio = synthAudio
+      self.synthVolume = synthVolume
+      self.scenarioResetKey = scenarioResetKey
+      self.backgroundColor = backgroundColor
+    }
+
+    /// Copies the `xr-live-sim` options onto `world`.
+    public func apply(to world: XRSimWorld) {
+      world.characterMode = characterController.isEmpty ? nil : characterController
+      world.characterSpeed = characterSpeed
+      world.characterJump = characterJump
+      world.steeringEnabled = steeringAgents
+      world.hitMode = hitZones
+      world.fireRate = fireRate
+      world.projectileSpeed = projectileSpeed
+      world.projectileGravity = projectileGravity
+      world.hitAmount = hitAmount
+      world.objectivesEnabled = objectives
+      world.scenarioTimerSec = scenarioTimer
+      world.targetScore = targetScore
+      world.attempts = attempts
+      world.audioEnabled = synthAudio
+    }
+
+    /// Whether Gemini Live should expose the `report_objects` tool.
+    public var geminiDetectObjects: Bool { objectDetection == "gemini" }
+
+    /// Whether hand tracking / gesture classification is enabled.
+    public var handsEnabled: Bool { !xrHands.isEmpty && xrHands != "none" }
+
+    /// Returns true if Option A (External Apple AR Quick Look modal via QLPreviewController) is prioritized over Option B (Inline RealityKit ARView).
+    public var prefersQuickLookModal: Bool {
+      let firstMode =
+        arModes
+        .split(whereSeparator: { $0.isWhitespace })
+        .first?
+        .lowercased() ?? "webxr"
+      return firstMode == "quick-look"
+    }
+
+    /// Camera options in the `<three-live>` attribute grammar.
+    public var cameraOptions: XRCameraOptions {
+      XRCameraOptions(
+        cameraOrbit: cameraOrbit.isEmpty ? nil : cameraOrbit,
+        cameraTarget: cameraTarget.isEmpty ? nil : cameraTarget,
+        minCameraOrbit: minCameraOrbit.isEmpty ? nil : minCameraOrbit,
+        maxCameraOrbit: maxCameraOrbit.isEmpty ? nil : maxCameraOrbit,
+        fieldOfView: fieldOfView.isEmpty ? nil : fieldOfView,
+        cameraControls: cameraControls,
+        autoRotate: autoRotate)
+    }
+
+    /// Paint color from `spatialPaint` (`#rrggbb`, any other non-empty value → pink), or `nil`.
+    public var paintColor: SIMD4<Float>? {
+      let v = spatialPaint.trimmingCharacters(in: .whitespaces)
+      if v.isEmpty || v == "false" { return nil }
+      let hex = v.hasPrefix("#") ? String(v.dropFirst()) : v
+      if hex.count == 6, let n = UInt32(hex, radix: 16) {
+        return SIMD4<Float>(
+          Float((n >> 16) & 0xFF) / 255, Float((n >> 8) & 0xFF) / 255, Float(n & 0xFF) / 255, 1)
+      }
+      return SIMD4<Float>(1, 0.2, 0.4, 1)
+    }
+
+    /// Applies spatial plugin options to an active `XRSpatialRealityKitFeatures` instance.
+    @MainActor
+    public func apply(to features: XRSpatialRealityKitFeatures) {
+      features.paintColor = paintColor
+      let sm = spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      features.measureBoundsEnabled = (sm == "bounds" || sm == "true" || sm == "both")
+      features.tapeMeasureEnabled = (sm == "tape" || sm == "both")
+      features.measureUnit = measureUnit.isEmpty ? "auto" : measureUnit
+      switch gazeDwell.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+      case "true", "on": features.gazeDwellMode = "on"
+      case "auto": features.gazeDwellMode = "auto"
+      default: features.gazeDwellMode = "off"
+      }
+      features.defaultDwellMs = max(250, min(10_000, dwellTime))
+      features.explodeMode = explodeMode.isEmpty ? "radial" : explodeMode
+      features.explodeScale = Float(max(0, min(10, explodeScale)))
+      features.sectionPlaneSpec = sectionPlane.isEmpty ? "none" : sectionPlane
+      features.setExplode(Float(explode))
+      features.persistentAnchorsNamespace = persistentAnchors.isEmpty ? nil : persistentAnchors
+      let loc = locomotion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+      features.locomotionEnabled = (!loc.isEmpty && loc != "none" && loc != "false")
+      features.snapTurnDeg = Float(max(15, min(90, snapTurnDeg)))
+      features.comfortVignetteEnabled = comfortVignette
+      if !peerName.isEmpty { features.peerName = peerName }
+      if !peerColor.isEmpty { features.peerColor = peerColor }
+    }
+  }
+
+  /// Events the representable reports back to the Aether node (web-compatible payloads).
+  public struct ThreeLiveEventSink {
+    /// Called with the glTF node index and glTF mesh name (node name when unnamed) of a tap.
+    public var meshClick: (Int, String) -> Void
+    /// Called for every `KHR_interactivity` `event/send` (id, JSON payload).
+    public var interactivityEvent: (String, String) -> Void
+    /// Called once the orbit camera settles (150 ms), like the web view.
+    public var cameraChange: (XRCameraChange) -> Void
+    /// `{mesh, scale, yawDeg}` after a handle drag.
+    public var handlesChange: (String, Float, Float) -> Void
+    /// `{index, points, lengthMeters}` after a paint stroke.
+    public var paintStroke: (Int, Int, Float) -> Void
+    /// `{mesh, transcript, prompt}` after a hold-to-ask query.
+    public var holdToAsk: (String, String, String) -> Void
+    /// Gemini Live transcript updates.
+    public var transcript: (TranscriptEvent) -> Void
+    /// `{label, x, y, z}` for each located `detections` entry (world meters).
+    public var objectDetected: (String, Float, Float, Float) -> Void
+    /// `{hand, gesture, confidence}` when a hand's gesture changes (`xrHands != "none"`).
+    public var gesture: (String, String, Double) -> Void
+    /// `{start, end, distanceMeters, formatted}` after a tape segment ends.
+    public var measureComplete: (SIMD3<Float>, SIMD3<Float>, Float, String) -> Void
+    /// `{node, socket, mode, position}` when a node snaps.
+    public var snap: (String, String, String, SIMD3<Float>) -> Void
+    /// `{node, socket}` when a snapped node breaks away.
+    public var unsnap: (String, String) -> Void
+    /// `{node, action, point}` when gaze dwell completes.
+    public var gazeDwell: (String, String, SIMD3<Float>) -> Void
+    /// `{factor, source}` when explosion factor changes.
+    public var explodeChange: (Float, String) -> Void
+    /// `{count, source}` when persisted anchors restore.
+    public var anchorsRestored: (Int, String) -> Void
+    /// `{to, yawDeg}` when a spatial teleport commits.
+    public var teleport: (SIMD3<Float>, Float) -> Void
+    /// `{peerId, name, color}` when a remote peer joins `shared-room`.
+    public var peerJoin: (String, String, String) -> Void
+    /// `{peerId, name, color}` when a remote peer leaves `shared-room`.
+    public var peerLeave: (String, String, String) -> Void
+    /// `{peerId, nodeId}` when a remote state delta is applied.
+    public var peerSync: (String, String) -> Void
+    /// `{variantName}` when a `KHR_materials_variants` variant is applied.
+    public var variantApplied: (String) -> Void
+    /// `{peerId, targetPeerId, signalType, sdp, candidate, sdpMid, sdpMLineIndex}` for WebRTC signaling.
+    public var peerRtcSignal: (String, String, String, String, String, String, Int) -> Void
+    /// `xr-live-sim` events: the Aether trigger (`onHit`, `onScenarioEnd`, ...) and its fields.
+    public var simEvent: (String, [(String, InteractionEvent.Value)]) -> Void
+
+    public init(
+      meshClick: @escaping (Int, String) -> Void = { _, _ in },
+      interactivityEvent: @escaping (String, String) -> Void = { _, _ in },
+      cameraChange: @escaping (XRCameraChange) -> Void = { _ in },
+      handlesChange: @escaping (String, Float, Float) -> Void = { _, _, _ in },
+      paintStroke: @escaping (Int, Int, Float) -> Void = { _, _, _ in },
+      holdToAsk: @escaping (String, String, String) -> Void = { _, _, _ in },
+      transcript: @escaping (TranscriptEvent) -> Void = { _ in },
+      objectDetected: @escaping (String, Float, Float, Float) -> Void = { _, _, _, _ in },
+      gesture: @escaping (String, String, Double) -> Void = { _, _, _ in },
+      measureComplete: @escaping (SIMD3<Float>, SIMD3<Float>, Float, String) -> Void = {
+        _, _, _, _ in
+      },
+      snap: @escaping (String, String, String, SIMD3<Float>) -> Void = { _, _, _, _ in },
+      unsnap: @escaping (String, String) -> Void = { _, _ in },
+      gazeDwell: @escaping (String, String, SIMD3<Float>) -> Void = { _, _, _ in },
+      explodeChange: @escaping (Float, String) -> Void = { _, _ in },
+      anchorsRestored: @escaping (Int, String) -> Void = { _, _ in },
+      teleport: @escaping (SIMD3<Float>, Float) -> Void = { _, _ in },
+      peerJoin: @escaping (String, String, String) -> Void = { _, _, _ in },
+      peerLeave: @escaping (String, String, String) -> Void = { _, _, _ in },
+      peerSync: @escaping (String, String) -> Void = { _, _ in },
+      variantApplied: @escaping (String) -> Void = { _ in },
+      peerRtcSignal: @escaping (String, String, String, String, String, String, Int) -> Void = {
+        _, _, _, _, _, _, _ in
+      },
+      simEvent: @escaping (String, [(String, InteractionEvent.Value)]) -> Void = { _, _ in }
+    ) {
+      self.meshClick = meshClick
+      self.interactivityEvent = interactivityEvent
+      self.cameraChange = cameraChange
+      self.handlesChange = handlesChange
+      self.paintStroke = paintStroke
+      self.holdToAsk = holdToAsk
+      self.transcript = transcript
+      self.objectDetected = objectDetected
+      self.gesture = gesture
+      self.measureComplete = measureComplete
+      self.snap = snap
+      self.unsnap = unsnap
+      self.gazeDwell = gazeDwell
+      self.explodeChange = explodeChange
+      self.anchorsRestored = anchorsRestored
+      self.teleport = teleport
+      self.peerJoin = peerJoin
+      self.peerLeave = peerLeave
+      self.peerSync = peerSync
+      self.variantApplied = variantApplied
+      self.peerRtcSignal = peerRtcSignal
+      self.simEvent = simEvent
+    }
+  }
+
+  /// `xr-live-sim` overlay state shared by the SwiftUI controls and the coordinator (main thread).
+  @MainActor
+  public final class ThreeLiveSimController: ObservableObject {
+    /// Whether the scene has a controlled character (shows the joystick and jump button).
+    @Published public private(set) var hasCharacter = false
+    /// Whether the fire button applies (`hitZones` is `projectile` or `hitscan`).
+    @Published public private(set) var canFire = false
+    /// Score HUD text, or empty when hidden.
+    @Published public private(set) var hud = ""
+    /// Joystick input in -1...1 (`moveZ` is forward).
+    public var moveX = 0.0
+    public var moveZ = 0.0
+    private var jumpQueued = false
+    private var fireQueued = false
+
+    /// Nonisolated so views can create it in `@StateObject` default values.
+    nonisolated public init() {}
+
+    public func jump() { jumpQueued = true }
+    public func fire() { fireQueued = true }
+
+    func takeJump() -> Bool {
+      defer { jumpQueued = false }
+      return jumpQueued
+    }
+
+    func takeFire() -> Bool {
+      defer { fireQueued = false }
+      return fireQueued
+    }
+
+    func publish(hasCharacter: Bool, canFire: Bool, hud: String) {
+      if self.hasCharacter != hasCharacter { self.hasCharacter = hasCharacter }
+      if self.canFire != canFire { self.canFire = canFire }
+      if self.hud != hud { self.hud = hud }
+    }
+
+    /// HUD text matching the web `sim-hud` (`Score 30 · 0:42 · Attempts 2`).
+    static func hudText(_ sc: Objectives.Scenario, minimal: Bool) -> String {
+      let score =
+        sc.score == sc.score.rounded() && abs(sc.score) < 1e15
+        ? String(Int64(sc.score)) : String(sc.score)
+      var parts = [minimal ? score : "Score \(score)"]
+      if let t = sc.timeRemainingSec {
+        let secs = max(0, Int(t.rounded(.up)))
+        parts.append(String(format: "%d:%02d", secs / 60, secs % 60))
+      }
+      if !minimal, let a = sc.attemptsLeft { parts.append("Attempts \(a)") }
+      switch sc.status {
+      case "pass": parts.append("Pass")
+      case "fail": parts.append("Fail")
+      case "timeout": parts.append("Time")
+      default: break
+      }
+      return parts.joined(separator: " · ")
+    }
+  }
+
+  /// Buffers `XRSimWorld` callbacks; the coordinator drains them right after each call into the
+  /// world (same thread and call stack), so no actor hop is needed.
+  final class ThreeLiveSimBridge: XRSimWorldDelegate {
+    enum Output {
+      case event(String, [String: Any])
+      case clip(String)
+      case pose(String, Int, SIMD3<Double>, simd_quatd, Bool)
+      case removed(String)
+      case audio(String, Double, Double, Double)
+    }
+
+    var pending: [Output] = []
+
+    func drain() -> [Output] {
+      defer { pending.removeAll() }
+      return pending
+    }
+
+    func simEvent(_ type: String, detail: [String: Any]) {
+      pending.append(.event(type, detail))
+    }
+
+    func simCharacterClip(_ name: String) {
+      pending.append(.clip(name))
+    }
+
+    func simInstancePose(
+      _ instanceId: String, templateNodeIndex: Int, position: SIMD3<Double>, rotation: simd_quatd,
+      visible: Bool
+    ) {
+      pending.append(.pose(instanceId, templateNodeIndex, position, rotation, visible))
+    }
+
+    func simInstanceRemoved(_ instanceId: String) {
+      pending.append(.removed(instanceId))
+    }
+
+    func simAudioCue(_ cue: String, pan: Double, gain: Double, pitch: Double) {
+      pending.append(.audio(cue, pan, gain, pitch))
+    }
+
+    /// Maps a sim event to its Aether trigger and fields (same keys as the web and Android views).
+    static func aetherEvent(_ type: String, _ d: [String: Any]) -> (
+      String, [(String, InteractionEvent.Value)]
+    )? {
+      func s(_ k: String) -> InteractionEvent.Value {
+        guard let v = d[k], !(v is NSNull) else { return .string("") }
+        return .string(String(String(describing: v).prefix(4096)))
+      }
+      func num(_ k: String) -> Double? {
+        if let v = d[k] as? Double { return v.isFinite ? v : nil }
+        if let v = d[k] as? Int { return Double(v) }
+        if let v = d[k] as? Float { return v.isFinite ? Double(v) : nil }
+        return nil
+      }
+      func n(_ k: String) -> InteractionEvent.Value { .number(num(k) ?? 0) }
+      func p(_ k: String, _ i: Int) -> InteractionEvent.Value {
+        if let a = d[k] as? [Double], i < a.count, a[i].isFinite { return .number(a[i]) }
+        if let a = d[k] as? SIMD3<Double>, a[i].isFinite { return .number(a[i]) }
+        return .number(0)
+      }
+      switch type {
+      case "characterjump":
+        return (
+          "onCharacterJump",
+          [
+            ("node", s("nodeId")), ("x", p("position", 0)), ("y", p("position", 1)),
+            ("z", p("position", 2)),
+          ]
+        )
+      case "characterland":
+        return ("onCharacterLand", [("node", s("nodeId")), ("fallSpeed", n("fallSpeed"))])
+      case "agentstatechange":
+        return (
+          "onAgentStateChange",
+          [("node", s("nodeId")), ("state", s("state")), ("target", s("targetId"))]
+        )
+      case "agentreach":
+        return ("onAgentReach", [("agent", s("agentId")), ("target", s("targetId"))])
+      case "xrhit":
+        return (
+          "onHit",
+          [
+            ("target", s("targetId")), ("source", s("sourceId")), ("amount", n("amount")),
+            ("remaining", n("remaining")),
+          ]
+        )
+      case "xrdepleted":
+        return (
+          "onDepleted",
+          [("target", s("targetId")), ("group", s("group")), ("scoreValue", n("scoreValue"))]
+        )
+      case "xrzoneenter", "xrzoneexit":
+        return (
+          type == "xrzoneenter" ? "onZoneEnter" : "onZoneExit",
+          [("zone", s("zoneId")), ("node", s("nodeId")), ("group", s("group"))]
+        )
+      case "xrspawn":
+        return (
+          "onSpawn",
+          [
+            ("spawner", s("spawnerId")), ("instance", s("instanceId")),
+            ("index", .number((num("index") ?? 0).rounded(.towardZero))),
+          ]
+        )
+      case "xrobjective":
+        return (
+          "onObjective",
+          [
+            ("node", s("nodeId")), ("tag", s("tag")), ("type", s("type")), ("amount", n("amount")),
+            ("totalScore", n("totalScore")),
+            ("remainingRequired", .number((num("remainingRequired") ?? 0).rounded(.towardZero))),
+            ("outOfOrder", .bool(d["outOfOrder"] as? Bool ?? false)),
+          ]
+        )
+      case "xrscorechange":
+        return (
+          "onScoreChange",
+          [
+            ("score", n("score")), ("delta", n("delta")),
+            ("attemptsLeft", .number(num("attemptsLeft") ?? -1)),
+            ("timeRemaining", .number(num("timeRemaining") ?? -1)),
+          ]
+        )
+      case "xrscenarioend":
+        return (
+          "onScenarioEnd",
+          [
+            ("outcome", s("outcome")), ("finalScore", n("finalScore")),
+            ("elapsedSec", n("elapsedSec")),
+          ]
+        )
+      default:
+        return nil
+      }
+    }
+  }
+
+  public struct ThreeLiveRepresentable: UIViewRepresentable {
+    public var config: ThreeLiveConfig
+    public var isInlineARActive: Bool
+    public var events: ThreeLiveEventSink
+    /// Overlay state for `xr-live-sim` scenes (joystick input and HUD), or nil.
+    public var sim: ThreeLiveSimController?
+
+    public init(
+      config: ThreeLiveConfig,
+      isInlineARActive: Bool = false,
+      events: ThreeLiveEventSink = ThreeLiveEventSink(),
+      sim: ThreeLiveSimController? = nil
+    ) {
+      self.config = config
+      self.isInlineARActive = isInlineARActive
+      self.events = events
+      self.sim = sim
+    }
+
+    /// Owns the loaded scene, its behavior runtime, camera, gestures and Gemini session.
+    @MainActor
+    public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+      var events: ThreeLiveEventSink
+      var config = ThreeLiveConfig()
+      var isAR = false
+      var loadedKey: String?
+      var live: XRLiveRealityKitSession?
+      var features: XRSpatialRealityKitFeatures?
+      weak var arView: ARView?
+      var loadTask: Task<Void, Never>?
+
+      var orbit = XROrbitCameraState()
+      let camera = PerspectiveCamera()
+      let cameraAnchor = AnchorEntity(world: .zero)
+      let pivot = Entity()
+      private var updateSubscription: Combine.Cancellable?
+      private var lastPan = CGPoint.zero
+      private var capturingPointer = false
+      private var pointerDown = false
+      private var pendingCamera: DispatchWorkItem?
+      private var gemini: XRGeminiLiveController?
+      private var geminiKey = ""
+      private var holdToAsk: HoldToAskController?
+      private var frames: ARViewFrameSource?
+      private var detectionFrames: ARViewFrameSource?
+      private var detectionLoop: XRObjectDetectionLoop?
+      private var lifecycleObservers: [NSObjectProtocol] = []
+      private var detectionsJSON = ""
+      private var pendingDetections: DispatchWorkItem?
+      var appliedVariantName = ""
+      /// `xr-live-sim` world for scenes with sim traits.
+      var sim: XRSimWorld?
+      var simController: ThreeLiveSimController?
+      private let simBridge = ThreeLiveSimBridge()
+      private var simPlayer: SynthAudio.Player?
+      /// Draws instances, the follow camera, and hit-zones visuals for `sim`.
+      private var simView: XRSimRealityKitBridge?
+
+      init(events: ThreeLiveEventSink) {
+        self.events = events
+        super.init()
+        cameraAnchor.addChild(camera)
+        // Frames to Gemini and on-device detection pause while the app is in the background.
+        let center = NotificationCenter.default
+        lifecycleObservers = [
+          center.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+          ) {
+            [weak self] _ in
+            Task { @MainActor in
+              self?.frames?.paused = true
+              self?.detectionFrames?.paused = true
+              self?.detectionLoop?.paused = true
+            }
+          },
+          center.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+          ) {
+            [weak self] _ in
+            Task { @MainActor in
+              self?.frames?.paused = false
+              self?.detectionFrames?.paused = false
+              self?.detectionLoop?.paused = false
+            }
+          },
+        ]
+      }
+
+      // MARK: Frame loop
+
+      func startUpdates(in arView: ARView) {
+        guard updateSubscription == nil else { return }
+        updateSubscription = arView.scene.subscribe(to: SceneEvents.Update.self) {
+          [weak self] event in
+          self?.step(dt: event.deltaTime)
+        }
+      }
+
+      func stop() {
+        updateSubscription?.cancel()
+        updateSubscription = nil
+        pendingCamera?.cancel()
+        pendingDetections?.cancel()
+        loadTask?.cancel()
+        detectionLoop?.stop()
+        detectionLoop = nil
+        detectionFrames = nil
+        features?.dispose()
+        features = nil
+        live?.stop()
+        live = nil
+        holdToAsk?.cancel()
+        gemini?.disconnect()
+        gemini = nil
+        frames = nil
+        detachSim()
+        for o in lifecycleObservers { NotificationCenter.default.removeObserver(o) }
+        lifecycleObservers.removeAll()
+      }
+
+      private func step(dt: TimeInterval) {
+        if !isAR {
+          let now = ProcessInfo.processInfo.systemUptime
+          if let change = orbit.step(dt: dt, now: now, pointerDown: pointerDown) {
+            scheduleCamera(change)
+          }
+          let eye = orbit.eye
+          let target = orbit.target
+          camera.look(
+            at: SIMD3<Float>(Float(target.x), Float(target.y), Float(target.z)),
+            from: SIMD3<Float>(Float(eye.x), Float(eye.y), Float(eye.z)), relativeTo: nil)
+          camera.camera.fieldOfViewInDegrees = Float(orbit.fieldOfViewDeg)
+          pivot.setTransformMatrix(orbit.turntableMatrix, relativeTo: nil)
+        }
+        features?.step(dt: dt)
+        stepSim(dt: dt)
+      }
+
+      // MARK: xr-live-sim
+
+      /// Creates the `xr-live-sim` world when the scene declares sim traits.
+      func attachSim(live: XRLiveRealityKitSession, glb: Data) {
+        detachSim()
+        guard let root = XRLiveGLB.jsonRoot(fromGLB: glb) else { return }
+        let world = XRSimWorld(session: live.session, gltf: root)
+        guard !world.bodies.isEmpty else { return }
+        world.delegate = simBridge
+        config.apply(to: world)
+        sim = world
+        let view = XRSimRealityKitBridge(world: world, live: live)
+        view.onCameraFollow = { [weak self] target, polarDeg, distance, reframe in
+          guard let self = self, !self.isAR else { return }
+          self.orbit.follow(target)
+          if target != nil && reframe {
+            self.orbit.frameFollow(polarDeg: polarDeg, distance: distance)
+          }
+        }
+        simView = view
+        publishSimUi()
+      }
+
+      func detachSim() {
+        sim?.delegate = nil
+        sim = nil
+        _ = simBridge.drain()
+        simView?.dispose()
+        simView = nil
+        // Releasing the player stops its AVAudioEngine.
+        simPlayer = nil
+        simController?.publish(hasCharacter: false, canFire: false, hud: "")
+      }
+
+      /// Applies new options; restarts the scenario when `scenarioResetKey` changed.
+      func updateSim(previousResetKey: String) {
+        guard let world = sim else { return }
+        config.apply(to: world)
+        if config.scenarioResetKey != previousResetKey {
+          world.reset()
+          flushSim()
+        }
+        publishSimUi()
+      }
+
+      private func stepSim(dt: TimeInterval) {
+        guard let world = sim, let arView = arView else { return }
+        if let input = simController {
+          world.moveX = input.moveX
+          world.moveZ = input.moveZ
+          if input.takeJump() { world.jump() }
+          if input.takeFire() { world.fire() }
+        }
+        world.step(
+          dt: dt, headPose: XRPose(matrix: arView.cameraTransform.matrix), inXRSession: isAR)
+        flushSim()
+        simView?.sync()
+        publishSimUi()
+      }
+
+      /// Applies buffered sim output: session changes, events, clips, audio and instances.
+      private func flushSim() {
+        live?.applyPendingChanges()
+        for out in simBridge.drain() {
+          switch out {
+          case .event(let type, let detail):
+            if let (name, fields) = ThreeLiveSimBridge.aetherEvent(type, detail) {
+              events.simEvent(name, fields)
+            }
+          case .clip(let name):
+            guard let root = live?.root,
+              let anim = root.availableAnimations.first(where: { $0.definition.name == name })
+            else { break }
+            root.playAnimation(anim.repeat(), transitionDuration: 0.2, startsPaused: false)
+          case .audio(let cue, let pan, let gain, let pitch):
+            guard config.synthAudio else { break }
+            let player = simPlayer ?? SynthAudio.Player()
+            simPlayer = player
+            player.play(
+              cue, pan: pan, gain: gain * max(0, min(1, config.synthVolume)), pitch: pitch)
+          case .pose(let id, let template, let pos, let rot, let visible):
+            simView?.instancePose(
+              id, template: template, position: pos, rotation: rot, visible: visible)
+          case .removed(let id):
+            simView?.instanceRemoved(id)
+          }
+        }
+      }
+
+      private func publishSimUi() {
+        guard let controller = simController else { return }
+        guard let world = sim else {
+          controller.publish(hasCharacter: false, canFire: false, hud: "")
+          return
+        }
+        let hudMode = config.simHud.trimmingCharacters(in: .whitespaces).lowercased()
+        var hud = ""
+        if hudMode != "none", let sc = Objectives.scenario(world) {
+          hud = ThreeLiveSimController.hudText(sc, minimal: hudMode == "minimal")
+        }
+        let mode = HitZones.mode(world)
+        controller.publish(
+          hasCharacter: world.character != nil,
+          canFire: mode == "projectile" || mode == "hitscan",
+          hud: hud)
+      }
+
+      private func scheduleCamera(_ change: XRCameraChange) {
+        pendingCamera?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.events.cameraChange(change) }
+        pendingCamera = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+      }
+
+      /// Frames the loaded scene with the orbit camera (non-AR mode only).
+      func frame(_ entity: Entity) {
+        let bounds = entity.visualBounds(relativeTo: nil)
+        let center = bounds.isEmpty ? SIMD3<Float>(0, 0, 0) : bounds.center
+        let radius = bounds.isEmpty ? 1 : simd_length(bounds.extents) / 2
+        orbit.apply(config.cameraOptions)
+        orbit.setBounds(
+          center: SIMD3<Double>(Double(center.x), Double(center.y), Double(center.z)),
+          radius: Double(radius))
+      }
+
+      /// Selects `config.variantName` when changed and recolors active primitives.
+      func applyVariantIfNeeded(live: XRLiveRealityKitSession) {
+        guard config.variantName != appliedVariantName else { return }
+        appliedVariantName = config.variantName
+        let requested = config.variantName.isEmpty ? nil : config.variantName
+        guard live.session.selectVariant(requested) else { return }
+        var seen = Set<Int>()
+        for n in 0..<live.session.nodeCount {
+          for m in live.session.materialIndices(forNode: n)
+          where m >= 0 && seen.insert(m).inserted {
+            if let state = live.session.material(at: m) {
+              live.session.delegate?.materialChanged(m, material: state)
+            }
+          }
+        }
+        live.applyPendingChanges()
+        events.variantApplied(live.session.activeVariantName ?? "")
+      }
+
+      // MARK: Detections
+
+      /// Locates `config.detections` in 3D when it changed (or `force`, after a scene load).
+      func updateDetections(force: Bool = false) {
+        guard force || config.detections != detectionsJSON else { return }
+        detectionsJSON = config.detections
+        pendingDetections?.cancel()
+        locateDetections(retries: 30)
+      }
+
+      private func locateDetections(retries: Int) {
+        let boxes = XRDetections.parse(json: detectionsJSON)
+        guard !boxes.isEmpty, live != nil, let arView = arView else { return }
+        guard
+          let matrices = ARViewFrameSource.cameraMatrices(
+            of: arView, fieldOfViewDegrees: orbit.fieldOfViewDeg)
+        else {
+          // Not laid out yet: retry for about a second.
+          guard retries > 0 else { return }
+          let work = DispatchWorkItem { [weak self] in self?.locateDetections(retries: retries - 1)
+          }
+          pendingDetections = work
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.033, execute: work)
+          return
+        }
+        for d in XRDetections.detect(
+          boxes, cameraWorld: matrices.world, projection: matrices.projection)
+        {
+          events.objectDetected(d.label, d.position.x, d.position.y, d.position.z)
+        }
+      }
+
+      /// Locates boxes Gemini reported for the last frame it saw (current camera without frames).
+      private func locateReported(_ boxes: [XRDetections.Box]) {
+        let world: simd_float4x4
+        let projection: simd_float4x4
+        if let frame = frames?.history.latest {
+          world = frame.cameraWorld
+          projection = frame.projection
+        } else if let arView = arView,
+          let matrices = ARViewFrameSource.cameraMatrices(
+            of: arView, fieldOfViewDegrees: orbit.fieldOfViewDeg)
+        {
+          world = matrices.world
+          projection = matrices.projection
+        } else {
+          return
+        }
+        for d in XRDetections.detect(boxes, cameraWorld: world, projection: projection) {
+          events.objectDetected(d.label, d.position.x, d.position.y, d.position.z)
+        }
+      }
+
+      /// Starts or stops the ~2 Hz on-device `XRObjectDetectionLoop` (`objectDetection == "on-device"`).
+      func syncOnDeviceDetection() {
+        guard config.objectDetection == "on-device", let arView = arView else {
+          detectionLoop?.stop()
+          detectionLoop = nil
+          detectionFrames = nil
+          return
+        }
+        if detectionLoop != nil { return }
+        let detector: XRObjectDetector?
+        #if canImport(Vision)
+          detector = XRObjectDetectors.current() ?? XRVisionDetector()
+        #else
+          detector = XRObjectDetectors.current()
+        #endif
+        guard let detector = detector else { return }
+        let source = ARViewFrameSource(arView: arView) { [weak self] in
+          self?.orbit.fieldOfViewDeg ?? 45
+        }
+        detectionFrames = source
+        let loop = XRObjectDetectionLoop(
+          captureFrame: source.makeFrameCapture(), detector: detector
+        ) {
+          [weak self] located in
+          guard let self = self else { return }
+          for d in located {
+            self.events.objectDetected(d.label, d.position.x, d.position.y, d.position.z)
+          }
+        }
+        loop.start()
+        detectionLoop = loop
+      }
+
+      // MARK: Gestures
+
+      public func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+      ) -> Bool {
+        gestureRecognizer is UIPinchGestureRecognizer || other is UIPinchGestureRecognizer
+      }
+
+      @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
+        guard let arView = arView else { return }
+        orbit.touch(now: ProcessInfo.processInfo.systemUptime)
+        let point = recognizer.location(in: arView)
+        guard let hit = arView.hitTest(point, query: .nearest, mask: .all).first else { return }
+        ensureGemini()
+        if let world = sim {
+          let hp = SIMD3<Double>(
+            Double(hit.position.x), Double(hit.position.y), Double(hit.position.z))
+          if let id = simView?.instanceId(for: hit.entity) {
+            world.selectInstance(id, hitPoint: hp)
+          } else {
+            world.select(nodeIndex: live?.nodeIndex(for: hit.entity) ?? -1, hitPoint: hp)
+          }
+          flushSim()
+        }
+        // Dispatch into the behavior graph first, then report the click.
+        _ = live?.handleTap(on: hit.entity, hitPoint: hit.position)
+        let index = live?.nodeIndex(for: hit.entity) ?? -1
+        let mesh = live?.session.meshName(forNode: index) ?? hit.entity.name
+        events.meshClick(index, mesh)
+      }
+
+      @objc func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let arView = arView else { return }
+        let point = recognizer.location(in: arView)
+        switch recognizer.state {
+        case .began:
+          pointerDown = true
+          lastPan = point
+          capturingPointer = features?.pointerDown(at: point, in: arView) ?? false
+        case .changed:
+          if capturingPointer {
+            features?.pointerMove(at: point, in: arView)
+          } else if !isAR {
+            orbit.drag(
+              dx: Double(point.x - lastPan.x), dy: Double(point.y - lastPan.y),
+              now: ProcessInfo.processInfo.systemUptime)
+          }
+          lastPan = point
+        default:
+          if capturingPointer { features?.pointerUp() }
+          capturingPointer = false
+          pointerDown = false
+          orbit.touch(now: ProcessInfo.processInfo.systemUptime)
+        }
+      }
+
+      @objc func handlePinch(_ recognizer: UIPinchGestureRecognizer) {
+        guard !isAR, !capturingPointer, recognizer.state == .changed else { return }
+        orbit.pinch(scale: Double(recognizer.scale), now: ProcessInfo.processInfo.systemUptime)
+        recognizer.scale = 1
+      }
+
+      @objc func handleLongPress(_ recognizer: UILongPressGestureRecognizer) {
+        guard let arView = arView, let live = live else { return }
+        switch recognizer.state {
+        case .began:
+          let point = recognizer.location(in: arView)
+          guard let hit = arView.hitTest(point, query: .nearest, mask: .all).first,
+            let found = holdToAskOptions(for: hit.entity, live: live),
+            let controller = ensureGemini()
+          else { return }
+          let hold = holdToAsk ?? makeHoldToAsk(controller)
+          let name =
+            live.session.meshName(forNode: found.node) ?? live.session.nodeName(at: found.node)
+          hold.begin(meshName: name, options: found.options)
+        case .ended, .cancelled, .failed:
+          holdToAsk?.end()
+        default:
+          break
+        }
+      }
+
+      private func holdToAskOptions(for entity: Entity, live: XRLiveRealityKitSession)
+        -> (node: Int, options: XRLiveHoldToAsk)?
+      {
+        var current: Entity? = entity
+        var depth = 0
+        while let e = current, depth < 256 {
+          if let node = live.nodeIndex(for: e),
+            let options = live.session.traits(at: node)?.holdToAsk
+          {
+            return (node: node, options: options)
+          }
+          current = e.parent
+          depth += 1
+        }
+        return nil
+      }
+
+      private func makeHoldToAsk(_ controller: XRGeminiLiveController) -> HoldToAskController {
+        let hold = HoldToAskController(controller: controller)
+        hold.onHoldToAsk = { [weak self] mesh, transcript, prompt in
+          self?.events.holdToAsk(mesh, transcript, prompt)
+        }
+        holdToAsk = hold
+        return hold
+      }
+
+      /// Connects Gemini Live on the first interaction (never at load).
+      @discardableResult
+      func ensureGemini() -> XRGeminiLiveController? {
+        let key =
+          config.geminiLiveUrl + "\n" + config.geminiLiveSetup + "\n\(config.geminiStreamFrames)"
+          + "\n\(config.geminiFrameIntervalMs)\n\(config.geminiDetectObjects)"
+        if let g = gemini, key == geminiKey { return g }
+        holdToAsk?.cancel()
+        holdToAsk = nil
+        gemini?.disconnect()
+        gemini = nil
+        geminiKey = key
+        guard GeminiLiveEndpoints.isAllowedLiveURL(config.geminiLiveUrl),
+          let url = URL(string: config.geminiLiveUrl),
+          let transport = URLSessionLiveTransport(url: url)
+        else { return nil }
+        var provider: XRGeminiLiveController.FrameProvider?
+        if config.geminiStreamFrames, let arView = arView {
+          let source = ARViewFrameSource(arView: arView) { [weak self] in
+            self?.orbit.fieldOfViewDeg ?? 45
+          }
+          frames = source
+          provider = source.makeProvider()
+        } else {
+          frames = nil
+        }
+        let controller = XRGeminiLiveController(
+          frameProvider: provider, audioSink: AVAudioPcmSink())
+        controller.onTranscript = { [weak self] ev in self?.events.transcript(ev) }
+        // Callbacks run on the main queue (like onTranscript above).
+        controller.onObjectsReported = { [weak self] boxes in self?.locateReported(boxes) }
+        var setup: [String: Any]?
+        if !config.geminiLiveSetup.isEmpty, let data = config.geminiLiveSetup.data(using: .utf8) {
+          setup = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        controller.connect(
+          transport, setup: setup, frameInterval: config.geminiFrameIntervalMs / 1000,
+          streamFrames: provider != nil, detectObjects: config.geminiDetectObjects)
+        gemini = controller
+        return controller
+      }
+    }
+
+    public func makeCoordinator() -> Coordinator {
+      Coordinator(events: events)
+    }
+
+    public func makeUIView(context: Context) -> ARView {
+      // Non-AR mode (and Simulator fallback) renders through the coordinator's orbit camera;
+      // device AR mode uses the hardware camera feed.
+      let useCameraAR = isInlineARActive && QuickLookHelper.isARPlacementSupported
+      let arView = ARView(
+        frame: .zero, cameraMode: useCameraAR ? .ar : .nonAR, automaticallyConfigureSession: true)
+      arView.environment.background =
+        useCameraAR ? .cameraFeed() : .color(config.backgroundColor ?? .black)
+      if !useCameraAR {
+        XRLiveRealityKitSession.configureStudioEnvironment(of: arView)
+      }
+      let coordinator = context.coordinator
+      coordinator.arView = arView
+      coordinator.isAR = useCameraAR
+      coordinator.config = config
+      coordinator.simController = sim
+      if !useCameraAR { arView.scene.addAnchor(coordinator.cameraAnchor) }
+      let tap = UITapGestureRecognizer(
+        target: coordinator, action: #selector(Coordinator.handleTap(_:)))
+      let pan = UIPanGestureRecognizer(
+        target: coordinator, action: #selector(Coordinator.handlePan(_:)))
+      let pinch = UIPinchGestureRecognizer(
+        target: coordinator, action: #selector(Coordinator.handlePinch(_:)))
+      let hold = UILongPressGestureRecognizer(
+        target: coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+      pan.maximumNumberOfTouches = 1
+      pan.delegate = coordinator
+      pinch.delegate = coordinator
+      for g in [tap, pan, pinch, hold] as [UIGestureRecognizer] { arView.addGestureRecognizer(g) }
+      coordinator.startUpdates(in: arView)
+      coordinator.syncOnDeviceDetection()
+      loadSceneIfNeeded(arView, coordinator: coordinator)
+      return arView
+    }
+
+    public func updateUIView(_ arView: ARView, context: Context) {
+      let coordinator = context.coordinator
+      coordinator.events = events
+      let useCameraAR = isInlineARActive && QuickLookHelper.isARPlacementSupported
+      let cameraChanged = coordinator.config.cameraOptions != config.cameraOptions
+      if !useCameraAR, coordinator.config.backgroundColor != config.backgroundColor {
+        arView.environment.background = .color(config.backgroundColor ?? .black)
+      }
+      let previousResetKey = coordinator.config.scenarioResetKey
+      coordinator.config = config
+      coordinator.simController = sim
+      coordinator.updateSim(previousResetKey: previousResetKey)
+      coordinator.live?.handsEnabled = config.handsEnabled
+      coordinator.live?.setArSurfacePreviewEnabled(isInlineARActive && !useCameraAR)
+      if let live = coordinator.live {
+        coordinator.applyVariantIfNeeded(live: live)
+      }
+      if let features = coordinator.features {
+        config.apply(to: features)
+        features.selectedNodeIndex =
+          config.selectedMesh.isEmpty
+          ? -1 : (coordinator.live?.session.nodeIndex(named: config.selectedMesh) ?? -1)
+      }
+      coordinator.syncOnDeviceDetection()
+      // Run loadSceneIfNeeded before applying camera changes so that when the
+      // scene source changes, the previous scene is immediately blanked instead
+      // of snapping to the new camera pose first.
+      let sceneSwitched = loadSceneIfNeeded(arView, coordinator: coordinator)
+      if cameraChanged && !sceneSwitched {
+        coordinator.orbit.apply(config.cameraOptions)
+      }
+      coordinator.updateDetections()
+    }
+
+    public static func dismantleUIView(_ arView: ARView, coordinator: Coordinator) {
+      Task { @MainActor in
+        coordinator.stop()
+      }
+    }
+
+    /// Loads the scene once per source (SwiftUI calls `updateUIView` often).
+    /// Returns `true` when a new scene load was initiated and the viewport was blanked.
+    @MainActor
+    @discardableResult
+    private func loadSceneIfNeeded(_ arView: ARView, coordinator: Coordinator) -> Bool {
+      let code = config.code
+      let activeUrl =
+        !config.iosSrc.isEmpty
+        ? config.iosSrc
+        : (!config.sceneSrc.isEmpty ? config.sceneSrc : config.src)
+      let key = code.isEmpty ? "url:\(activeUrl)" : "code:\(code.hashValue)"
+      guard coordinator.loadedKey != key else { return false }
+      coordinator.loadedKey = key
+      coordinator.loadTask?.cancel()
+
+      // Immediately blank the 3D viewport before compiling or downloading the new scene
+      // so the previous scene never jumps or remains visible during scene switches.
+      coordinator.appliedVariantName = ""
+      coordinator.features?.dispose()
+      coordinator.features = nil
+      coordinator.detachSim()
+      coordinator.live?.stop()
+      coordinator.live = nil
+      let stale = arView.scene.anchors.filter { $0 !== coordinator.cameraAnchor }
+      for anchor in stale { arView.scene.removeAnchor(anchor) }
+      coordinator.pivot.children.removeAll()
+
+      coordinator.loadTask = Task { @MainActor in
+        // Keep the GLB bytes when available so behaviors and XR traits can run.
+        var glbData: Data?
+        let entity: Entity?
+        if !code.isEmpty {
+          glbData = try? await ThreeCompiler.compileGLB(code)
+          if let glb = glbData {
+            entity = try? await RealityKitHelper.loadEntity(fromGLB: glb)
+          } else {
+            entity = nil
+          }
+        } else if let data = await loadSceneData(from: activeUrl) {
+          if activeUrl.lowercased().hasSuffix(".usdz") {
+            entity = try? await RealityKitHelper.loadEntity(fromUSDZ: data)
+          } else {
+            glbData = data
+            entity = try? await RealityKitHelper.loadEntity(fromGLB: data)
+          }
+        } else {
+          entity = nil
+        }
+        guard !Task.isCancelled else { return }
+        guard let loadedEntity = entity else {
+          // Allow a retry on the next update (e.g. after a network failure).
+          if coordinator.loadedKey == key { coordinator.loadedKey = nil }
+          return
+        }
+
+        coordinator.features?.dispose()
+        coordinator.features = nil
+        coordinator.detachSim()
+        coordinator.live?.stop()
+        coordinator.live = nil
+        let stale = arView.scene.anchors.filter { $0 !== coordinator.cameraAnchor }
+        for anchor in stale { arView.scene.removeAnchor(anchor) }
+        coordinator.pivot.children.removeAll()
+        let anchor = AnchorEntity(world: .zero)
+        anchor.addChild(coordinator.pivot)
+        coordinator.pivot.addChild(loadedEntity)
+        arView.scene.addAnchor(anchor)
+        // ARView hit-testing only sees entities with collision shapes.
+        loadedEntity.generateCollisionShapes(recursive: true)
+        if !coordinator.isAR {
+          coordinator.orbit = XROrbitCameraState()
+          coordinator.frame(loadedEntity)
+        }
+
+        if let glb = glbData,
+          let live = XRLiveRealityKitSession(glbData: glb, root: loadedEntity)
+        {
+          if !coordinator.isAR {
+            let sb = live.session.sceneBounds
+            coordinator.orbit.apply(coordinator.config.cameraOptions)
+            coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
+            live.installStudioLights(exposure: Float(coordinator.config.exposure))
+          }
+          // Read the latest sink each time: updateUIView refreshes it per render.
+          live.handsEnabled = coordinator.config.handsEnabled
+          live.onInteractivityEvent = { [weak coordinator] id, payload in
+            coordinator?.events.interactivityEvent(id, payload)
+          }
+          live.onGesture = { [weak coordinator] ev in
+            coordinator?.events.gesture(ev.hand.rawValue, ev.gesture.rawValue, ev.confidence)
+          }
+          live.headPoseProvider = { [weak arView] in
+            guard let arView = arView else { return nil }
+            return XRPose(matrix: arView.cameraTransform.matrix)
+          }
+          live.installInputTargets()
+          live.start()
+          live.startUpdates(in: arView.scene)
+          if isInlineARActive && !QuickLookHelper.isARPlacementSupported {
+            live.setArSurfacePreviewEnabled(true)
+          }
+          coordinator.live = live
+          if !coordinator.config.variantName.isEmpty {
+            coordinator.applyVariantIfNeeded(live: live)
+          }
+
+          let features = XRSpatialRealityKitFeatures(
+            live: live,
+            baseURL: activeUrl.isEmpty ? nil : activeUrl,
+            allowRemoteSplats: coordinator.config.allowRemoteSplats)
+          features.cameraTransformProvider = { [weak arView] in arView?.cameraTransform.matrix }
+          let nodeLabel: (Int?) -> String = { [weak live] idx in
+            guard let idx = idx, idx >= 0 else { return "" }
+            return live?.session.nodeName(at: idx) ?? "node_\(idx)"
+          }
+          features.onHandlesChange = { [weak coordinator] mesh, scale, yaw in
+            coordinator?.events.handlesChange(mesh, scale, yaw)
+          }
+          features.onPaintStroke = { [weak coordinator] index, points, length in
+            coordinator?.events.paintStroke(index, points, length)
+          }
+          features.onMeasureComplete = { [weak coordinator] start, end, dist, formatted in
+            coordinator?.events.measureComplete(start, end, dist, formatted)
+          }
+          features.onSnap = { [weak coordinator] nodeIdx, socketIdx, pos, _, mode in
+            coordinator?.events.snap(nodeLabel(nodeIdx), nodeLabel(socketIdx), mode, pos)
+          }
+          features.onUnsnap = { [weak coordinator] nodeIdx, socketIdx in
+            coordinator?.events.unsnap(nodeLabel(nodeIdx), nodeLabel(socketIdx))
+          }
+          features.onGazeDwell = { [weak coordinator] nodeIdx, action, pt in
+            coordinator?.events.gazeDwell(nodeLabel(nodeIdx), action, pt)
+          }
+          features.onExplodeChange = { [weak coordinator] factor, source in
+            coordinator?.events.explodeChange(factor, source)
+          }
+          features.onAnchorsRestored = { [weak coordinator] count, source in
+            coordinator?.events.anchorsRestored(count, source)
+          }
+          features.onTeleport = { [weak coordinator] _, to, yawDeg in
+            coordinator?.events.teleport(to, yawDeg)
+          }
+          features.onPeerJoin = { [weak coordinator] peerId, name, color in
+            coordinator?.events.peerJoin(peerId, name, color)
+          }
+          features.onPeerLeave = { [weak coordinator] peerId, name, color in
+            coordinator?.events.peerLeave(peerId, name, color)
+          }
+          features.onPeerSync = { [weak coordinator] peerId, nodeId in
+            coordinator?.events.peerSync(peerId, nodeId)
+          }
+          features.onPeerRtcSignal = { [weak coordinator] msg in
+            if case .rtc(
+              let peerId, let targetPeerId, let signalType, let sdp, let candidate, let sdpMid,
+              let sdpMLineIndex) = msg
+            {
+              coordinator?.events.peerRtcSignal(
+                peerId, targetPeerId, signalType, sdp ?? "", candidate ?? "", sdpMid ?? "",
+                sdpMLineIndex ?? -1)
+            }
+          }
+          coordinator.config.apply(to: features)
+          features.selectedNodeIndex =
+            coordinator.config.selectedMesh.isEmpty
+            ? -1 : (live.session.nodeIndex(named: coordinator.config.selectedMesh) ?? -1)
+          if !coordinator.config.persistentAnchors.isEmpty {
+            features.restorePersistedAnchors()
+          }
+          coordinator.features = features
+          coordinator.attachSim(live: live, glb: glb)
+          // Like web, detections are located again for every loaded scene.
+          coordinator.updateDetections(force: true)
+        }
+      }
+      return true
+    }
+  }
+
+  /// Fetches the bytes of a scene asset without blocking the calling thread. `http(s)` sources and
+  /// server-relative paths are resolved against `RuntimeEnv.shared.baseURL` and fetched
+  /// with `URLSession`; `file:` URLs are read on a background task.
+  private func loadSceneData(from source: String) async -> Data? {
+    let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+
+    if let remote = RuntimeEnv.shared.resolve(trimmed) {
+      guard let result = try? await URLSession.shared.data(from: remote) else {
+        return nil
+      }
+      if let http = result.1 as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+        return nil
+      }
+      return result.0
+    }
+
+    if let url = URL(string: trimmed), url.isFileURL {
+      return await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
+    }
+    return nil
+  }
+
+  private func clip(_ s: String) -> String { String(s.prefix(4096)) }
+
+  private struct ThreeLiveContainerView: View {
+    let config: ThreeLiveConfig
+    let scope: NativeViewScope
+    @State private var isInlineARActive: Bool = false
+    @StateObject private var sim = ThreeLiveSimController()
+
+    var body: some View {
+      ZStack(alignment: .bottomTrailing) {
+        ThreeLiveRepresentable(
+          config: config,
+          isInlineARActive: isInlineARActive,
+          events: ThreeLiveEventSink(
+            meshClick: { index, name in
+              scope.dispatch(
+                "onMeshClick",
+                [("mesh", .string(clip(name))), ("nodeIndex", .number(Double(index)))])
+            },
+            interactivityEvent: { id, payload in
+              scope.dispatch(
+                "onInteractivityEvent",
+                [("event", .string(clip(id))), ("payload", .string(clip(payload)))])
+            },
+            cameraChange: { c in
+              scope.dispatch(
+                "onCameraChange",
+                [
+                  ("orbit", .string(c.orbit)), ("theta", .number(Double(c.theta))),
+                  ("phi", .number(Double(c.phi))), ("distance", .number(c.distance)),
+                  ("zoom", .number(c.zoom)),
+                ])
+            },
+            handlesChange: { mesh, scale, yaw in
+              scope.dispatch(
+                "onHandlesChange",
+                [
+                  ("mesh", .string(clip(mesh))), ("scale", .number(Double(scale))),
+                  ("yawDeg", .number(Double(yaw))),
+                ])
+            },
+            paintStroke: { index, points, length in
+              scope.dispatch(
+                "onPaintStroke",
+                [
+                  ("index", .number(Double(index))), ("points", .number(Double(points))),
+                  ("lengthMeters", .number(Double(length))),
+                ])
+            },
+            holdToAsk: { mesh, transcript, prompt in
+              scope.dispatch(
+                "onHoldToAsk",
+                [
+                  ("mesh", .string(clip(mesh))), ("transcript", .string(clip(transcript))),
+                  ("prompt", .string(clip(prompt))),
+                ])
+            },
+            transcript: { ev in
+              scope.dispatch(
+                "onTranscript",
+                [
+                  ("speaker", .string(ev.speaker.rawValue)), ("text", .string(clip(ev.text))),
+                  ("isFinal", .bool(ev.isFinal)),
+                ])
+            },
+            objectDetected: { label, x, y, z in
+              scope.dispatch(
+                "onObjectDetected",
+                [
+                  ("label", .string(clip(label))), ("x", .number(Double(x))),
+                  ("y", .number(Double(y))),
+                  ("z", .number(Double(z))),
+                ])
+            },
+            gesture: { hand, gesture, confidence in
+              scope.dispatch(
+                "onGesture",
+                [
+                  ("hand", .string(clip(hand))), ("gesture", .string(clip(gesture))),
+                  ("confidence", .number(confidence)),
+                ])
+            },
+            measureComplete: { start, end, dist, formatted in
+              scope.dispatch(
+                "onMeasureComplete",
+                [
+                  ("distanceMeters", .number(Double(dist))),
+                  ("formatted", .string(clip(formatted))),
+                  ("startX", .number(Double(start.x))),
+                  ("startY", .number(Double(start.y))),
+                  ("startZ", .number(Double(start.z))),
+                  ("endX", .number(Double(end.x))),
+                  ("endY", .number(Double(end.y))),
+                  ("endZ", .number(Double(end.z))),
+                ])
+            },
+            snap: { node, socket, mode, pos in
+              scope.dispatch(
+                "onSnap",
+                [
+                  ("node", .string(clip(node))),
+                  ("socket", .string(clip(socket))),
+                  ("mode", .string(clip(mode))),
+                  ("x", .number(Double(pos.x))),
+                  ("y", .number(Double(pos.y))),
+                  ("z", .number(Double(pos.z))),
+                ])
+            },
+            unsnap: { node, socket in
+              scope.dispatch(
+                "onUnsnap",
+                [("node", .string(clip(node))), ("socket", .string(clip(socket)))])
+            },
+            gazeDwell: { node, action, pt in
+              scope.dispatch(
+                "onGazeDwell",
+                [
+                  ("node", .string(clip(node))),
+                  ("action", .string(clip(action))),
+                  ("x", .number(Double(pt.x))),
+                  ("y", .number(Double(pt.y))),
+                  ("z", .number(Double(pt.z))),
+                ])
+            },
+            explodeChange: { factor, source in
+              scope.dispatch(
+                "onExplodeChange",
+                [("factor", .number(Double(factor))), ("source", .string(clip(source)))])
+            },
+            anchorsRestored: { count, source in
+              scope.dispatch(
+                "onAnchorsRestored",
+                [("count", .number(Double(count))), ("source", .string(clip(source)))])
+            },
+            teleport: { to, yawDeg in
+              scope.dispatch(
+                "onTeleport",
+                [
+                  ("x", .number(Double(to.x))),
+                  ("y", .number(Double(to.y))),
+                  ("z", .number(Double(to.z))),
+                  ("yawDeg", .number(Double(yawDeg))),
+                ])
+            },
+            peerJoin: { peerId, name, color in
+              scope.dispatch(
+                "onPeerJoin",
+                [
+                  ("peerId", .string(clip(peerId))),
+                  ("name", .string(clip(name))),
+                  ("color", .string(clip(color))),
+                ])
+            },
+            peerLeave: { peerId, name, color in
+              scope.dispatch(
+                "onPeerLeave",
+                [
+                  ("peerId", .string(clip(peerId))),
+                  ("name", .string(clip(name))),
+                  ("color", .string(clip(color))),
+                ])
+            },
+            peerSync: { peerId, nodeId in
+              scope.dispatch(
+                "onPeerSync",
+                [("peerId", .string(clip(peerId))), ("nodeId", .string(clip(nodeId)))])
+            },
+            variantApplied: { variantName in
+              scope.dispatch(
+                "onVariantApplied",
+                [("variantName", .string(clip(variantName)))])
+            },
+            peerRtcSignal: {
+              peerId, targetPeerId, signalType, sdp, candidate, sdpMid, sdpMLineIndex in
+              scope.dispatch(
+                "onPeerRtcSignal",
+                [
+                  ("peerId", .string(clip(peerId))),
+                  ("targetPeerId", .string(clip(targetPeerId))),
+                  ("signalType", .string(clip(signalType))),
+                  ("sdp", .string(clip(sdp))),
+                  ("candidate", .string(clip(candidate))),
+                  ("sdpMid", .string(clip(sdpMid))),
+                  ("sdpMLineIndex", .number(Double(sdpMLineIndex))),
+                ])
+            },
+            simEvent: { name, fields in scope.dispatch(name, fields) }
+          ),
+          sim: sim
+        )
+        // Rebuild the ARView when switching camera modes on a device with AR placement support.
+        .id(isInlineARActive && QuickLookHelper.isARPlacementSupported)
+
+        // Declarative Aether overlay children (live in both 3D mode AND inline AR mode)
+        scope.fallback()
+
+        ThreeLiveSimOverlay(config: config, sim: sim)
+
+        // Built-in AR Launch Button when ar="true"
+        if config.ar {
+          Button(action: handleARLaunch) {
+            HStack(spacing: 6) {
+              Image(systemName: isInlineARActive ? "xmark.circle.fill" : "arkit")
+              Text(isInlineARActive ? "Exit AR" : "View in AR")
+                .font(.system(size: 13, weight: .semibold))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.82))
+            .foregroundColor(.white)
+            .clipShape(Capsule())
+            .shadow(radius: 6)
+          }
+          .padding(16)
+        }
+      }
+    }
+
+    private func handleARLaunch() {
+      if config.prefersQuickLookModal && QuickLookHelper.isARPlacementSupported {
+        // Option A: Launch external Apple AR Quick Look system modal (QLPreviewController)
+        guard
+          let rootVC = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .flatMap({ $0.windows })
+            .first(where: { $0.isKeyWindow })?.rootViewController
+        else { return }
+
+        let code = config.code
+        let targetUrlString = !config.iosSrc.isEmpty ? config.iosSrc : config.sceneSrc
+        Task { @MainActor in
+          if !code.isEmpty {
+            try? await QuickLookHelper.presentAR(from: rootVC, script: code)
+          } else if let data = await loadSceneData(from: targetUrlString) {
+            try? await QuickLookHelper.presentAR(from: rootVC, usdzData: data)
+          }
+        }
+      } else {
+        // Option B: Toggle in-app RealityKit ARView camera mode or AR surface preview.
+        isInlineARActive.toggle()
+      }
+    }
+  }
+
+  /// On-screen joystick, jump / fire buttons and the score HUD for `xr-live-sim` scenes.
+  private struct ThreeLiveSimOverlay: View {
+    let config: ThreeLiveConfig
+    @ObservedObject var sim: ThreeLiveSimController
+    @State private var knob = CGSize.zero
+    private let radius: CGFloat = 56
+
+    private var showStick: Bool {
+      let joy = config.touchJoystick.trimmingCharacters(in: .whitespaces).lowercased()
+      return sim.hasCharacter && joy != "none"
+    }
+
+    var body: some View {
+      ZStack {
+        if !sim.hud.isEmpty {
+          Text(sim.hud)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Color(red: 0.06, green: 0.09, blue: 0.16).opacity(0.6))
+            .clipShape(Capsule())
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+        }
+        if showStick {
+          stick
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+          VStack(spacing: 12) {
+            if sim.canFire { button("●", label: "Fire") { sim.fire() } }
+            button("▲", label: "Jump") { sim.jump() }
+          }
+          .padding(24)
+          // Clear the built-in AR button in the same corner.
+          .padding(.bottom, config.ar ? 56 : 0)
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+      }
+    }
+
+    private var stick: some View {
+      ZStack {
+        Circle()
+          .fill(Color(red: 0.06, green: 0.09, blue: 0.16).opacity(0.35))
+          .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 2))
+          .frame(width: radius * 2, height: radius * 2)
+        Circle()
+          .fill(Color.white.opacity(0.75))
+          .frame(width: 48, height: 48)
+          .offset(knob)
+      }
+      .contentShape(Circle())
+      .gesture(
+        DragGesture(minimumDistance: 0)
+          .onChanged { v in
+            var dx = v.location.x - radius
+            var dy = v.location.y - radius
+            let len = (dx * dx + dy * dy).squareRoot()
+            if len > radius {
+              dx *= radius / len
+              dy *= radius / len
+            }
+            knob = CGSize(width: dx, height: dy)
+            sim.moveX = Double(dx / radius)
+            sim.moveZ = Double(-dy / radius)
+          }
+          .onEnded { _ in
+            knob = .zero
+            sim.moveX = 0
+            sim.moveZ = 0
+          }
+      )
+      .onDisappear {
+        sim.moveX = 0
+        sim.moveZ = 0
+      }
+      .accessibilityLabel("Movement joystick")
+    }
+
+    private func button(_ glyph: String, label: String, action: @escaping () -> Void) -> some View {
+      Text(glyph)
+        .font(.system(size: 22, weight: .semibold))
+        .foregroundColor(.white)
+        .frame(width: 64, height: 64)
+        .background(Color(red: 0.06, green: 0.09, blue: 0.16).opacity(0.45))
+        .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 2))
+        .clipShape(Circle())
+        .contentShape(Circle())
+        .onTapGesture(perform: action)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(.isButton)
+    }
+  }
+
+  /// Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry.
+  public func registerThreeLive() {
+    // Untrusted routes render the fallback: `code` / `scriptSrc` run scene scripts.
+    NativeViews.register("ThreeLive", allowUntrusted: false) { scope in
+      let attrs = scope.props.raw
+      let src = attrs["src"] ?? ""
+      let sceneSrc = attrs["sceneSrc"] ?? attrs["scene-src"] ?? src
+      let cameraOrbit =
+        attrs["cameraOrbit"]
+        ?? attrs["camera-orbit"]
+        ?? attrs["camera"]
+        ?? ""
+      let exposureStr =
+        attrs["exposure"]
+        ?? attrs["environmentIntensity"]
+        ?? attrs["environment-intensity"]
+        ?? ""
+      let config = ThreeLiveConfig(
+        id: scope.nodeId,
+        src: src,
+        sceneSrc: sceneSrc,
+        iosSrc: attrs["iosSrc"] ?? attrs["ios-src"] ?? "",
+        scriptSrc: attrs["scriptSrc"] ?? attrs["script-src"] ?? "",
+        code: attrs["code"] ?? "",
+        sandbox: attrs["sandbox"] ?? "worker",
+        poster: attrs["poster"] ?? "",
+        scale: attrs["scale"] ?? "",
+        cameraControls: (attrs["cameraControls"] as NSString?)?.boolValue
+          ?? (attrs["camera-controls"] as NSString?)?.boolValue
+          ?? true,
+        cameraOrbit: cameraOrbit,
+        cameraTarget: attrs["cameraTarget"] ?? attrs["camera-target"] ?? "",
+        minCameraOrbit: attrs["minCameraOrbit"] ?? attrs["min-camera-orbit"] ?? "",
+        maxCameraOrbit: attrs["maxCameraOrbit"] ?? attrs["max-camera-orbit"] ?? "",
+        fieldOfView: attrs["fieldOfView"] ?? attrs["field-of-view"] ?? "",
+        selectedMesh: attrs["selectedMesh"] ?? attrs["selected-mesh"] ?? "",
+        ar: (attrs["ar"] as NSString?)?.boolValue ?? false,
+        arModes: attrs["arModes"] ?? attrs["ar-modes"] ?? "webxr scene-viewer quick-look",
+        arScale: attrs["arScale"] ?? attrs["ar-scale"] ?? "auto",
+        arPlacement: attrs["arPlacement"] ?? attrs["ar-placement"] ?? "floor",
+        exposure: Double(exposureStr) ?? 1.0,
+        environmentImage: attrs["environmentImage"] ?? attrs["environment-image"] ?? "",
+        skyboxImage: attrs["skyboxImage"] ?? attrs["skybox-image"] ?? "",
+        shadowIntensity: Double(attrs["shadowIntensity"] ?? attrs["shadow-intensity"] ?? "") ?? 0.0,
+        shadowSoftness: Double(attrs["shadowSoftness"] ?? attrs["shadow-softness"] ?? "") ?? 0.5,
+        toneMapping: attrs["toneMapping"] ?? attrs["tone-mapping"] ?? "neutral",
+        bloom: (attrs["bloom"] as NSString?)?.boolValue ?? false,
+        bloomThreshold: Double(attrs["bloomThreshold"] ?? attrs["bloom-threshold"] ?? "") ?? 0.85,
+        bloomRadius: Double(attrs["bloomRadius"] ?? attrs["bloom-radius"] ?? "") ?? 0.4,
+        outline: (attrs["outline"] as NSString?)?.boolValue ?? false,
+        outlineSelected: ((attrs["outlineSelected"] ?? attrs["outline-selected"]) as NSString?)?
+          .boolValue ?? false,
+        outlineColor: attrs["outlineColor"] ?? attrs["outline-color"] ?? "#38bdf8",
+        autoplay: (attrs["autoplay"] as NSString?)?.boolValue ?? true,
+        animationName: attrs["animationName"] ?? attrs["animation-name"] ?? "",
+        variantName: attrs["variantName"] ?? attrs["variant-name"] ?? "",
+        autoRotate: (attrs["autoRotate"] as NSString?)?.boolValue
+          ?? (attrs["auto-rotate"] as NSString?)?.boolValue ?? false,
+        plugins: attrs["plugins"] ?? "",
+        spatialPaint: attrs["spatialPaint"] ?? attrs["spatial-paint"] ?? "",
+        allowRemoteSplats: ((attrs["allowRemoteSplats"] ?? attrs["allow-remote-splats"])
+          as NSString?)?
+          .boolValue
+          ?? false,
+        geminiLiveUrl: attrs["geminiLiveUrl"] ?? attrs["gemini-live-url"] ?? "",
+        geminiLiveSetup: attrs["geminiLiveSetup"] ?? attrs["gemini-live-setup"] ?? "",
+        geminiStreamFrames: ((attrs["geminiStreamFrames"] ?? attrs["gemini-stream-frames"])
+          as NSString?)?.boolValue
+          ?? true,
+        geminiFrameIntervalMs: Double(
+          attrs["geminiFrameIntervalMs"] ?? attrs["gemini-frame-interval-ms"] ?? "")
+          ?? 1000,
+        detections: attrs["detections"] ?? "",
+        objectDetection: attrs["objectDetection"] ?? attrs["object-detection"] ?? "none",
+        xrHands: attrs["xrHands"] ?? attrs["xr-hands"] ?? "none",
+        spatialMeasure: attrs["spatialMeasure"] ?? attrs["spatial-measure"] ?? "none",
+        measureUnit: attrs["measureUnit"] ?? attrs["measure-unit"] ?? "auto",
+        magneticSnap: attrs["magneticSnap"] ?? attrs["magnetic-snap"] ?? "",
+        snapGrid: Double(attrs["snapGrid"] ?? attrs["snap-grid"] ?? "") ?? 0,
+        snapAngle: Double(attrs["snapAngle"] ?? attrs["snap-angle"] ?? "") ?? 0,
+        gazeDwell: attrs["gazeDwell"] ?? attrs["gaze-dwell"] ?? "off",
+        dwellTime: Int(Double(attrs["dwellTime"] ?? attrs["dwell-time"] ?? "") ?? 1200),
+        explode: Double(attrs["explode"] ?? "") ?? 0,
+        explodeMode: attrs["explodeMode"] ?? attrs["explode-mode"] ?? "radial",
+        explodeScale: Double(attrs["explodeScale"] ?? attrs["explode-scale"] ?? "") ?? 1.5,
+        sectionPlane: attrs["sectionPlane"] ?? attrs["section-plane"] ?? "",
+        persistentAnchors: attrs["persistentAnchors"] ?? attrs["persistent-anchors"] ?? "",
+        locomotion: attrs["locomotion"] ?? "",
+        snapTurnDeg: Double(attrs["snapTurnDeg"] ?? attrs["snap-turn-deg"] ?? "") ?? 30,
+        comfortVignette: ((attrs["comfortVignette"] ?? attrs["comfort-vignette"]) as NSString?)?
+          .boolValue
+          ?? true,
+        sharedRoom: attrs["sharedRoom"] ?? attrs["shared-room"] ?? "",
+        peerName: attrs["peerName"] ?? attrs["peer-name"] ?? "",
+        peerColor: attrs["peerColor"] ?? attrs["peer-color"] ?? "",
+        sharedRoomVoice: ((attrs["sharedRoomVoice"] ?? attrs["shared-room-voice"]) as NSString?)?
+          .boolValue ?? false,
+        characterController: attrs["characterController"] ?? attrs["character-controller"] ?? "",
+        characterSpeed: Double(attrs["characterSpeed"] ?? attrs["character-speed"] ?? ""),
+        characterJump: Double(attrs["characterJump"] ?? attrs["character-jump"] ?? ""),
+        touchJoystick: attrs["touchJoystick"] ?? attrs["touch-joystick"] ?? "auto",
+        steeringAgents: ((attrs["steeringAgents"] ?? attrs["steering-agents"]) as NSString?)?
+          .boolValue ?? true,
+        hitZones: attrs["hitZones"] ?? attrs["hit-zones"] ?? "off",
+        fireRate: Double(attrs["fireRate"] ?? attrs["fire-rate"] ?? "") ?? 4,
+        projectileSpeed: Double(attrs["projectileSpeed"] ?? attrs["projectile-speed"] ?? "") ?? 14,
+        projectileGravity: Double(attrs["projectileGravity"] ?? attrs["projectile-gravity"] ?? "")
+          ?? 0,
+        hitAmount: Double(attrs["hitAmount"] ?? attrs["hit-amount"] ?? "") ?? 25,
+        objectives: (attrs["objectives"] as NSString?)?.boolValue ?? false,
+        scenarioTimer: Double(attrs["scenarioTimer"] ?? attrs["scenario-timer"] ?? "") ?? 0,
+        targetScore: Double(attrs["targetScore"] ?? attrs["target-score"] ?? "") ?? 0,
+        attempts: (attrs["attempts"]).flatMap { Double($0) }.map { Int(max(1, min(1e6, $0))) },
+        simHud: attrs["simHud"] ?? attrs["sim-hud"] ?? "auto",
+        synthAudio: ((attrs["synthAudio"] ?? attrs["synth-audio"]) as NSString?)?.boolValue
+          ?? false,
+        synthVolume: Double(attrs["synthVolume"] ?? attrs["synth-volume"] ?? "") ?? 0.7,
+        scenarioResetKey: attrs["scenarioResetKey"] ?? attrs["scenario-reset-key"] ?? "",
+        backgroundColor: scope.backgroundColor.map { UIColor($0) }
+      )
+
+      return AnyView(ThreeLiveContainerView(config: config, scope: scope))
+    }
+  }
+#else
+  public func registerThreeLive() {}
+#endif

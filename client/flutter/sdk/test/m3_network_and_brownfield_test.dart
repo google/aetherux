@@ -1,0 +1,784 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
+import 'package:aether_flutter/aether_flutter.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('M3 SSE parser (WHATWG Server-Sent Events)', () {
+    test('parses multi-byte UTF-8 boundary splits, CRLF/CR/LF, BOM, comments, '
+        'retry, id, and data-less reload events', () async {
+      // Leading UTF-8 BOM + comment + retry + multi-line data with split emoji.
+      final rocketBytes = utf8.encode('🚀');
+      expect(rocketBytes.length, 4);
+
+      final part1 = <int>[
+        0xEF,
+        0xBB,
+        0xBF,
+        ...utf8.encode(': keepalive comment\r\n'),
+        ...utf8.encode('retry: 2500\r'),
+        ...utf8.encode('id: evt-1\n'),
+        ...utf8.encode('event: state_patch\r\n'),
+        ...utf8.encode('data: line1 '),
+        ...rocketBytes.sublist(0, 2),
+      ];
+      final part2 = <int>[
+        ...rocketBytes.sublist(2),
+        ...utf8.encode('\r\ndata: line2\r\n\r\n'),
+        // Data-less layout_update event (used by Aether dev reload) + NUL id ignore.
+        ...utf8.encode('id: bad\u0000id\n'),
+        ...utf8.encode('event: layout_update\n\n'),
+      ];
+
+      final events = await const SseParser()
+          .bind(Stream<List<int>>.fromIterable(<List<int>>[part1, part2]))
+          .toList();
+
+      expect(events, hasLength(2));
+      expect(events[0].event, 'state_patch');
+      expect(events[0].id, 'evt-1');
+      expect(events[0].data, 'line1 🚀\nline2');
+      expect(events[0].retryMs, 2500);
+
+      expect(events[1].event, 'layout_update');
+      expect(events[1].id, 'evt-1');
+      expect(events[1].data, isEmpty);
+    });
+  });
+
+  group(
+    'M3 NetworkClient HTTP transport, native assets, and SSE hot-reload',
+    () {
+      HttpOverrides? previousHttpOverrides;
+
+      setUp(() {
+        previousHttpOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+      });
+
+      tearDown(() {
+        HttpOverrides.global = previousHttpOverrides;
+      });
+
+      testWidgets(
+        'executes route .pb fetch with ETag/304, 426 upgrade detection, '
+        'native asset auto-ingestion, SERVER_ACTION, FETCH_RESOURCE, and live SSE reload',
+        (tester) async {
+          late HttpServer server;
+          final recordedHeaders = <String, Map<String, String>>{};
+          final requestedPaths = <String>[];
+          final sseControllers = <StreamController<List<int>>>[];
+          var currentTitle = 'Initial v1';
+          var currentEtag = '"etag-v1"';
+          var force426 = false;
+          var resourceCallCount = 0;
+
+          Uint8List buildIndexPb() {
+            return FlutterDevtools.buildLayoutResponse(<String, Object?>{
+              'screen_id': 'm3_live_screen',
+              'title': currentTitle,
+              'styles_hash': 'sh_m3_test',
+              'platform_tokens_hash': <String, Object?>{
+                'flutter': 'th_m3_test',
+              },
+              'initial_state': <String, Object?>{
+                'headline': currentTitle,
+                'live_banner': 'waiting',
+                'action_status': 'idle',
+                'profile': '',
+              },
+              'root': <String, Object?>{
+                'id': 'root_col',
+                'type': 'STACK',
+                'style': <String, Object?>{
+                  'flexDirection': 'column',
+                  'width': '360px',
+                  'height': '480px',
+                },
+                'children': <Object?>[
+                  <String, Object?>{
+                    'id': 'headline_txt',
+                    'type': 'TEXT',
+                    'text_value': currentTitle,
+                    'style': <String, Object?>{'height': '32px'},
+                  },
+                  <String, Object?>{
+                    'id': 'banner_txt',
+                    'type': 'TEXT',
+                    'text_value': 'waiting',
+                    'bindings': <Object?>[
+                      <String, Object?>{
+                        'field': 'VALUE',
+                        'key': 'live_banner',
+                        'ast': <String, Object?>{'ident': 'live_banner'},
+                      },
+                    ],
+                    'style': <String, Object?>{'height': '32px'},
+                  },
+                  <String, Object?>{
+                    'id': 'action_txt',
+                    'type': 'TEXT',
+                    'text_value': 'idle',
+                    'bindings': <Object?>[
+                      <String, Object?>{
+                        'field': 'VALUE',
+                        'key': 'action_status',
+                        'ast': <String, Object?>{'ident': 'action_status'},
+                      },
+                    ],
+                    'style': <String, Object?>{'height': '32px'},
+                  },
+                  <String, Object?>{
+                    'id': 'res_txt',
+                    'type': 'TEXT',
+                    'text_value': '',
+                    'bindings': <Object?>[
+                      <String, Object?>{
+                        'field': 'VALUE',
+                        'key': 'profile',
+                        'ast': <String, Object?>{'ident': 'profile'},
+                      },
+                    ],
+                    'style': <String, Object?>{'height': '32px'},
+                  },
+                ],
+              },
+            });
+          }
+
+          final styleAssetPb = FlutterDevtools.buildNativeAssetProtobuf(
+            kind: 'style_table',
+            hash: 'sh_m3_test',
+          );
+          final tokenAssetPb = FlutterDevtools.buildNativeAssetProtobuf(
+            kind: 'tokens',
+            hash: 'th_m3_test',
+          );
+
+          await tester.runAsync(() async {
+            server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+            server.listen((req) async {
+              final path = req.uri.path;
+              requestedPaths.add(path);
+              final hdrs = <String, String>{};
+              req.headers.forEach((name, values) {
+                hdrs[name.toLowerCase()] = values.join(', ');
+              });
+              recordedHeaders[path] = hdrs;
+
+              if (force426) {
+                req.response.statusCode = HttpStatus.upgradeRequired;
+                req.response.headers.set('x-aether-protocol-epoch', '99');
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/index' || path == '/index.pb') {
+                if (hdrs['if-none-match'] == currentEtag) {
+                  req.response.statusCode = HttpStatus.notModified;
+                  await req.response.close();
+                  return;
+                }
+                final pb = buildIndexPb();
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers
+                  ..set('content-type', 'application/x-protobuf')
+                  ..set('etag', currentEtag);
+                req.response.add(pb);
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/_aether/styles/styles.sh_m3_test.pb') {
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers.set(
+                  'content-type',
+                  'application/x-protobuf',
+                );
+                req.response.add(styleAssetPb);
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/_aether/styles/tokens.flutter.th_m3_test.pb') {
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers.set(
+                  'content-type',
+                  'application/x-protobuf',
+                );
+                req.response.add(tokenAssetPb);
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/api/submit') {
+                final bodyText = await utf8.decoder.bind(req).join();
+                final decoded = jsonDecode(bodyText) as Map<String, Object?>;
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers.set('content-type', 'application/json');
+                req.response.write(
+                  jsonEncode(<String, Object?>{
+                    'state_delta': <String, Object?>{
+                      'action_status': 'submitted:${decoded['item']}',
+                    },
+                    'result': 'ok',
+                  }),
+                );
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/api/profile') {
+                resourceCallCount++;
+                final pb = FlutterDevtools.encodeResourceProtobuf(
+                  body: 'Profile #$resourceCallCount',
+                  id: 'profile',
+                );
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers.set(
+                  'content-type',
+                  'application/x-protobuf',
+                );
+                req.response.add(pb);
+                await req.response.close();
+                return;
+              }
+
+              if (path == '/_aether/api/v1/subscribe') {
+                req.response.statusCode = HttpStatus.ok;
+                req.response.headers
+                  ..set('content-type', 'text/event-stream')
+                  ..set('cache-control', 'no-cache');
+                req.response.bufferOutput = false;
+                req.response.add(utf8.encode(': connected\n\n'));
+                await req.response.flush();
+                final controller = StreamController<List<int>>();
+                sseControllers.add(controller);
+                await for (final chunk in controller.stream) {
+                  req.response.add(chunk);
+                  await req.response.flush();
+                }
+                await req.response.close();
+                return;
+              }
+
+              req.response.statusCode = HttpStatus.notFound;
+              await req.response.close();
+            });
+          });
+
+          final controller = RuntimeController();
+          final baseUri = Uri.parse('http://127.0.0.1:${server.port}');
+          final client = NetworkClient(
+            baseUri: baseUri,
+            stateStore: controller.stateStore,
+            clientVersion: '7',
+          );
+          controller.attachClient(client);
+          controller.actionDispatcher.currentOrigin = baseUri.origin;
+
+          addTearDown(controller.dispose);
+
+          // 1. Load initial /index route and verify native asset auto-fetch.
+          late FetchedRoute firstFetch;
+          await tester.runAsync(() async {
+            firstFetch = await client.loadRoute('/index');
+            controller.loadStyleTableBytes(FlutterDevtools.styleTableBytes());
+          });
+
+          expect(firstFetch.fromCache, isFalse);
+          // A streamed layout preferred (STATE_SEMANTICS.md §27 rule 6).
+          expect(recordedHeaders['/index']?['accept'], LayoutStream.accept);
+          expect(recordedHeaders['/index']?['x-aether-platform'], 'flutter');
+          expect(recordedHeaders['/index']?['x-aether-client-version'], '7');
+          expect(recordedHeaders['/index']?['x-aether-protocol-epoch'], '2');
+          expect(
+            requestedPaths,
+            containsAll(<String>[
+              '/index',
+              '/_aether/styles/styles.sh_m3_test.pb',
+              '/_aether/styles/tokens.flutter.th_m3_test.pb',
+            ]),
+          );
+
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: UiViewportCanvas(controller: controller),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Initial v1', findRichText: true), findsOneWidget);
+
+          // 2. Second fetch hits ETag -> 304 Not Modified cache AND carries active
+          // X-Aether-Styles-Hash / X-Aether-Tokens-Hash headers!
+          late FetchedRoute cachedFetch;
+          await tester.runAsync(() async {
+            cachedFetch = await client.fetchRoute('/index');
+          });
+          expect(cachedFetch.fromCache, isTrue);
+          expect(recordedHeaders['/index']?['if-none-match'], '"etag-v1"');
+          expect(
+            recordedHeaders['/index']?['x-aether-styles-hash'],
+            'sh_m3_test',
+          );
+          expect(
+            recordedHeaders['/index']?['x-aether-tokens-hash'],
+            'th_m3_test',
+          );
+
+          // 3. 426 Upgrade Required throws ProtocolUpgradeException.
+          force426 = true;
+          ProtocolUpgradeException? upgradeErr;
+          await tester.runAsync(() async {
+            try {
+              await client.fetchRoute('/index', bypassCache: true);
+            } on ProtocolUpgradeException catch (e) {
+              upgradeErr = e;
+            }
+          });
+          force426 = false;
+          expect(upgradeErr, isNotNull);
+          expect(upgradeErr!.serverProtocolEpoch, '99');
+
+          // 4. Dispatch SERVER_ACTION and FETCH_RESOURCE (+ INVALIDATE_RESOURCES).
+          final serverActionCmd = ClientCommand.fromProtoBytes(
+            FlutterDevtools.encodeProtoJson(0, <String, Object?>{
+              'kind': 'server_action',
+              'url': '/api/submit',
+              'target_state_key': 'last_submit_result',
+              'params': <String, Object?>{'item': 'widget-42'},
+            }),
+          )!;
+          final fetchResourceCmd = ClientCommand.fromProtoBytes(
+            FlutterDevtools.encodeProtoJson(0, <String, Object?>{
+              'kind': 'fetch_resource',
+              'resource_id': 'profile',
+              'url': '/api/profile',
+            }),
+          )!;
+
+          await tester.runAsync(() async {
+            await controller.actionDispatcher.dispatchCommand(serverActionCmd);
+            await controller.actionDispatcher.dispatchCommand(fetchResourceCmd);
+            // Second fetch without force_refetch uses in-memory cache.
+            await controller.actionDispatcher.dispatchCommand(fetchResourceCmd);
+          });
+          await tester.pump();
+
+          expect(controller.stateStore.getString('last_submit_result'), 'ok');
+          expect(
+            find.text('submitted:widget-42', findRichText: true),
+            findsOneWidget,
+          );
+          expect(find.text('Profile #1', findRichText: true), findsOneWidget);
+          expect(resourceCallCount, 1);
+
+          // Invalidate 'profile' and fetch again -> hits server for Profile #2.
+          final invalidateCmd = ClientCommand.fromProtoBytes(
+            FlutterDevtools.encodeProtoJson(0, <String, Object?>{
+              'kind': 'invalidate_resources',
+              'tag_pattern': 'profile*',
+            }),
+          )!;
+          await tester.runAsync(() async {
+            await controller.actionDispatcher.dispatchCommand(invalidateCmd);
+            await controller.actionDispatcher.dispatchCommand(fetchResourceCmd);
+          });
+          await tester.pump();
+          expect(resourceCallCount, 2);
+          expect(find.text('Profile #2', findRichText: true), findsOneWidget);
+
+          // 5. Connect SSE dev reload stream and push state + layout_update events.
+          await tester.runAsync(() async {
+            await client.connectDevReload(route: '/index');
+            final deadline = DateTime.now().add(const Duration(seconds: 3));
+            while (sseControllers.isEmpty &&
+                DateTime.now().isBefore(deadline)) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            expect(sseControllers, isNotEmpty);
+
+            // Push state patch via SSE.
+            sseControllers.first.add(
+              utf8.encode(
+                'data: {"dynamic_state":{"live_banner":"SSE Push OK"}}\n\n',
+              ),
+            );
+            await Future<void>.delayed(const Duration(milliseconds: 40));
+          });
+          await tester.pump();
+          expect(find.text('SSE Push OK', findRichText: true), findsOneWidget);
+
+          // Update route on server and push `event: layout_update`.
+          currentTitle = 'Hot Reloaded v2';
+          currentEtag = '"etag-v2"';
+          await tester.runAsync(() async {
+            sseControllers.first.add(
+              utf8.encode('event: layout_update\ndata: {"reload":true}\n\n'),
+            );
+            final deadline = DateTime.now().add(const Duration(seconds: 3));
+            while (controller.title != 'Hot Reloaded v2' &&
+                DateTime.now().isBefore(deadline)) {
+              await Future<void>.delayed(const Duration(milliseconds: 15));
+            }
+            controller.loadStyleTableBytes(FlutterDevtools.styleTableBytes());
+          });
+          await tester.pump();
+          expect(
+            find.text('Hot Reloaded v2', findRichText: true),
+            findsOneWidget,
+          );
+
+          await tester.runAsync(() async {
+            await client.dispose();
+            for (final c in sseControllers) {
+              await c.close();
+            }
+            await server.close(force: true);
+          });
+        },
+      );
+    },
+  );
+
+  group('M3 Brownfield StateBridge & WebViewport', () {
+    testWidgets(
+      'synchronizes two-way ValueListenable state and host functions with '
+      'mounted UiViewportCanvas and detaches cleanly on dispose',
+      (tester) async {
+        final layoutBytes = FlutterDevtools.buildLayoutResponse(
+          <String, Object?>{
+            'screen_id': 'brownfield_screen',
+            'initial_state': <String, Object?>{
+              'counter': 1,
+              'enabled': true,
+              'greeting': 'Hello Host',
+            },
+            'root': <String, Object?>{
+              'id': 'root_stack',
+              'type': 'STACK',
+              'style': <String, Object?>{
+                'flexDirection': 'column',
+                'width': '320px',
+                'height': '240px',
+              },
+              'children': <Object?>[
+                <String, Object?>{
+                  'id': 'greeting_label',
+                  'type': 'TEXT',
+                  'text_value': 'Hello Host',
+                  'bindings': <Object?>[
+                    <String, Object?>{
+                      'field': 'VALUE',
+                      'key': 'greeting',
+                      'ast': <String, Object?>{'ident': 'greeting'},
+                    },
+                  ],
+                  'style': <String, Object?>{'height': '32px'},
+                },
+                <String, Object?>{
+                  'id': 'inc_button',
+                  'type': 'BUTTON',
+                  'label': 'Increment in Aether',
+                  'style': <String, Object?>{
+                    'width': '200px',
+                    'height': '44px',
+                  },
+                  'actions': <Object?>[
+                    <String, Object?>{
+                      'trigger': 'onTap',
+                      'commands': <Object?>[
+                        <String, Object?>{
+                          'kind': 'set_state',
+                          'key': 'counter',
+                          'value': 2,
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        );
+
+        final controller = RuntimeController()
+          ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+          ..loadLayoutBytes(layoutBytes);
+        final bridge = StateBridge.fromController(controller);
+        addTearDown(() {
+          bridge.dispose();
+          controller.dispose();
+        });
+
+        final counterListenable = bridge.watchInt('counter');
+        final enabledListenable = bridge.watchBool('enabled');
+        final greetingListenable = bridge.watchString('greeting');
+        final profileJsonListenable = bridge.watchJson<Map<String, Object?>>(
+          'profile',
+          (decoded) => decoded is Map<String, Object?>
+              ? decoded
+              : const <String, Object?>{'tier': 'free'},
+        );
+
+        expect(counterListenable.value, 1);
+        expect(enabledListenable.value, isTrue);
+        expect(greetingListenable.value, 'Hello Host');
+        expect(profileJsonListenable.value, <String, Object?>{'tier': 'free'});
+
+        String? invokedHostArg;
+        bridge.registerHostFunction('host.sync', (
+          instanceId,
+          evaluatedArgs,
+          payload,
+          payloadType,
+        ) async {
+          invokedHostArg = evaluatedArgs['source'] ?? instanceId;
+          return FlutterDevtools.encodeStateDelta(<Object?>[
+            <String, Object?>{
+              'op': 'replace',
+              'path': 'greeting',
+              'value': 'Synced from Host Function',
+            },
+          ]);
+        });
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Column(
+              children: <Widget>[
+                ValueListenableBuilder<int>(
+                  valueListenable: counterListenable,
+                  builder: (context, count, _) => Text('Host count: $count'),
+                ),
+                Expanded(child: UiViewportCanvas(controller: controller)),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('Host count: 1'), findsOneWidget);
+        expect(find.text('Hello Host', findRichText: true), findsOneWidget);
+
+        // Aether -> Host: tap the Aether button to update `counter` to 2.
+        await tester.tap(find.text('Increment in Aether', findRichText: true));
+        await tester.pump();
+        expect(counterListenable.value, 2);
+        expect(find.text('Host count: 2'), findsOneWidget);
+
+        // Host -> Aether: mutate state via StateBridge.batch.
+        bridge.batch(() {
+          bridge
+            ..setInt('counter', 42)
+            ..setString('greeting', 'Updated by Host')
+            ..setJson('profile', <String, Object?>{'tier': 'pro'});
+        });
+        await tester.pump();
+        expect(find.text('Host count: 42'), findsOneWidget);
+        expect(
+          find.text('Updated by Host', findRichText: true),
+          findsOneWidget,
+        );
+        expect(profileJsonListenable.value, <String, Object?>{'tier': 'pro'});
+
+        // Invoke registered host function and verify returned StateDelta applies.
+        await controller.actionDispatcher.dispatchCommand(
+          ClientCommand(
+            commandType: 20,
+            payloadTag: 20,
+            payload: InvokeHostFunctionCommandPayload(
+              functionId: 'host.sync',
+              instanceId: 'inst-1',
+              args: const <String, ClientExpr>{},
+              payload: Uint8List(0),
+              payloadType: '',
+              passEvent: false,
+            ),
+            once: false,
+          ),
+        );
+        await tester.pump();
+        expect(invokedHostArg, 'inst-1');
+        expect(greetingListenable.value, 'Synced from Host Function');
+        expect(
+          find.text('Synced from Host Function', findRichText: true),
+          findsOneWidget,
+        );
+
+        // Disposing the bridge stops forwarding subsequent state updates.
+        bridge.dispose();
+        controller.stateStore.setString('greeting', 'After Dispose');
+        expect(greetingListenable.value, 'Synced from Host Function');
+      },
+    );
+
+    testWidgets(
+      'resolves WebViewport URLs and renders non-Web fallback cleanly',
+      (tester) async {
+        final uri = resolveAetherWebRouteUri(
+          Uri.parse('http://127.0.0.1:8080'),
+          'dashboard?embed=flutter',
+        );
+        expect('$uri', 'http://127.0.0.1:8080/dashboard?embed=flutter');
+
+        final webController = WebViewportController();
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: WebViewport(
+              baseUri: Uri.parse('http://127.0.0.1:8080'),
+              route: '/dashboard',
+              controller: webController,
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.textContaining('WebViewport(', findRichText: true),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('negotiates Accept-Language, basePath, and X-Aether-LFHs omitted '
+        'visual_tree completion + cache-miss retry', (tester) async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() {
+        HttpOverrides.global = prevOverrides;
+      });
+
+      final fullPb = FlutterDevtools.buildLayoutResponse(<String, Object?>{
+        'screen_id': 'lfh_negotiated_screen',
+        'title': 'LFH Negotiated',
+        'root': <String, Object?>{
+          'id': 'root',
+          'type': 'TEXT',
+          'text_value': 'Hello LFH',
+        },
+      });
+      final lfhId = utf8.encode('lfh_negotiated_v1');
+      final fullWithLfh =
+          (BytesBuilder(copy: false)
+                ..add(fullPb)
+                ..addByte(0x0A)
+                ..addByte(lfhId.length)
+                ..add(lfhId))
+              .takeBytes();
+      final omittedTreeWithLfh =
+          (BytesBuilder(copy: false)
+                ..addByte(0x0A)
+                ..addByte(lfhId.length)
+                ..add(lfhId))
+              .takeBytes();
+      final unknownLfh = utf8.encode('lfh_evicted_v2');
+      final omittedUnknown =
+          (BytesBuilder(copy: false)
+                ..addByte(0x0A)
+                ..addByte(unknownLfh.length)
+                ..add(unknownLfh))
+              .takeBytes();
+
+      final seenPaths = <String>[];
+      final seenAcceptLangs = <String>[];
+      final seenLfhs = <String>[];
+      var simulateEvictedMissOnce = false;
+
+      late HttpServer server;
+      await tester.runAsync(() async {
+        server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((req) async {
+          seenPaths.add(req.uri.path);
+          seenAcceptLangs.add(
+            req.headers.value(HttpHeaders.acceptLanguageHeader) ?? '',
+          );
+          final lfhsHeader = req.headers.value('x-aether-lfhs') ?? '';
+          seenLfhs.add(lfhsHeader);
+          req.response.headers.contentType = ContentType(
+            'application',
+            'x-protobuf',
+          );
+          req.response.headers.set(HttpHeaders.etagHeader, '"etag-lfh"');
+          if (simulateEvictedMissOnce) {
+            simulateEvictedMissOnce = false;
+            req.response.add(omittedUnknown);
+          } else if (lfhsHeader.split(',').contains('lfh_negotiated_v1')) {
+            req.response.add(omittedTreeWithLfh);
+          } else {
+            req.response.add(fullWithLfh);
+          }
+          await req.response.close();
+        });
+      });
+      addTearDown(() async {
+        await tester.runAsync(() => server.close(force: true));
+      });
+
+      final store = StateStore()..setString('sys.locale', 'fr-CA');
+      addTearDown(store.dispose);
+      final client = NetworkClient(
+        baseUri: Uri.parse('http://127.0.0.1:${server.port}'),
+        basePath: '/apps/portal/',
+        stateStore: store,
+      );
+      addTearDown(client.dispose);
+
+      // 1. First fetch sends Accept-Language: fr-CA and /apps/portal/home.
+      final first = await tester.runAsync(() => client.fetchRoute('/home'));
+      expect(first, isNotNull);
+      expect(seenPaths.last, '/apps/portal/home');
+      expect(seenAcceptLangs.last, 'fr-CA');
+      expect(seenLfhs.last, isEmpty);
+      expect(client.lfhCache.headerValue, 'lfh_negotiated_v1');
+
+      // 2. Changing localeOverride to ja-JP partitions route cache & sends
+      // X-Aether-LFHs: lfh_negotiated_v1; server omits visual_tree and client
+      // splices the cached visual_tree back in!
+      client.localeOverride = 'ja-JP';
+      final second = await tester.runAsync(() => client.fetchRoute('/home'));
+      expect(second, isNotNull);
+      expect(seenAcceptLangs.last, 'ja-JP');
+      expect(seenLfhs.last, 'lfh_negotiated_v1');
+      final controller = RuntimeController(stateStore: store);
+      addTearDown(controller.dispose);
+      controller.loadLayoutBytes(second!.bytes);
+      expect(controller.title, 'LFH Negotiated');
+
+      // 3. If server omits visual_tree for an LFH the client does NOT hold,
+      // NetworkClient automatically retries without X-Aether-LFHs and succeeds.
+      simulateEvictedMissOnce = true;
+      final third = await tester.runAsync(() => client.fetchRoute('/uncached'));
+      expect(third, isNotNull);
+      expect(seenPaths.sublist(seenPaths.length - 2), <String>[
+        '/apps/portal/uncached',
+        '/apps/portal/uncached',
+      ]);
+      expect(seenLfhs.last, isEmpty);
+    });
+  });
+}

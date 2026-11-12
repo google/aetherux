@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-8us6HH3wSfriUIQX1VbqkJFNuqtGG9Ckt6Egtpxh8+o=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AetherUX</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="AetherUX">
+  <meta name="description" content="AI-First Native UI. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations.">
+  <meta property="og:description" content="AI-First Native UI. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations.">
+  <link rel="canonical" href="https://aether.example/index">
+  <meta property="og:url" content="https://aether.example/index">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_3PS1dN { padding: 24px; }
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_51krfd { width: 180px; }
+  .ae_8Xw1P8 { overflow: hidden; }
+  .ae_9xDobG { gap: 8px; }
+  .ae_EhVEwj { display: flex; }
+  .ae_L7Z193 { padding: 4px 8px; }
+  .ae_Nj41Bt { color: var(--color-on-error-subtle); }
+  .ae_O7yGva { width: 100%; }
+  .ae_RFBJTD { margin: 0px auto; }
+  .ae_XykuMs { padding: 10px; }
+  .ae_YOBwhs { color: var(--color-text-subtle); }
+  .ae_cyQd4e { gap: 2px; }
+  .ae_dvLBCT { gap: 10px; }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_k7vNuM { width: 90%; }
+  .ae_lQNOXv { height: 40px; }
+  .ae_lhY1eX { gap: 14px; }
+  .ae_m0z2tw { height: 30px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_t88Enk { width: 40px; }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_vfAxHW { gap: 4px; }
+  .ae_wOkZSo { margin: 0px; }
+  .ae_wu41oU { gap: 20px; }
+  .ae_zJiy7r { padding: 12px 14px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_9oQZac { font-size: var(--text-3xl); }
+  .ae_BE7Wwy { margin-top: 8px; }
+  .ae_BfWjmO { letter-spacing: 0.2px; }
+  .ae_EI2FJo { max-width: 380px; }
+  .ae_FNE5Ju { text-align: center; }
+  .ae_IgoZCS { margin-top: 4px; }
+  .ae_LUxh9o { font-size: var(--text-lg); }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_Ozlbjf { background-color: var(--color-surface-container); }
+  .ae_V7sE92 { line-height: var(--leading-normal); }
+  .ae_WJeiS8 { border-radius: 16px; }
+  .ae_YEMynR { margin-top: 16px; }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_eXcxlF { flex-shrink: 0; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_f87X7x { box-shadow: 0px 16px 40px rgba(0, 0, 0, 0.50); }
+  .ae_nKl1V0 { background-color: var(--color-error-subtle); }
+  .ae_pYMqOx { font-size: var(--text-xl); }
+  .ae_rI8w50 { min-height: 100%; }
+  .ae_sCPp5P { border-radius: var(--radius-md); }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_t3hnTr { max-width: 640px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_yxs987 { font-weight: 500; }
+  .ae_9pumZh { align-items: center; }
+  .ae_GyHLx6 { align-self: flex-start; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+  .ae_rpwu71 { justify-content: center; }
+}
+  </style>
+  <link id="__AE_CAMERA_STYLES__" rel="stylesheet" href="/_aether/styles/aether-camera.css">
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/system.system0000.js">
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/index" class="ae-screen" role="main"><div class="ae_rI8w50 ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_N7KoYm ae_0qdEmb ae-scroll ae-col"><div class="ae_O7yGva ae_t3hnTr ae_J5u2vp ae_3PS1dN ae_RFBJTD ae_wu41oU ae-stack ae-col"><div class="ae_J5u2vp ae_YEMynR ae_wu41oU ae_9pumZh ae_FNE5Ju ae-stack ae-col"><div class="ae_oydZKx ae_vD7m4t ae_rpwu71 ae_9pumZh ae-stack ae-row"><!--ae-attr:n_f1tRN6:sys.theme:src:e_XEh7Iv--><img id="n_f1tRN6" class="ae_51krfd ae_m0z2tw ae_eXcxlF" ae-bind="sys.theme" ae-expr="e_XEh7Iv" src="/images/aetherux_logo_black.svg" alt="AetherUX" loading="lazy" decoding="async" /></div><p class="ae_wOkZSo ae_9efQOl ae_yxs987 ae_rLZak2 ae_BfWjmO">AI-First Native UI</p></div><!--ae-attr:n_flIeMy:errorMessage:visibleKey:e_VP1Rnq--><div id="n_flIeMy" class="ae_f95cy6 ae_nKl1V0 ae_sdJvwj ae-block" style="display: none"><p id="n_EPL6R0" class="ae_wOkZSo ae_ecBTzI ae_Nj41Bt"><!--ae-s:n_EPL6R0:errorMessage--> <!--/ae-s:n_EPL6R0--></p></div><div class="ae_J5u2vp ae_vD7m4t tutorial-card-surface ae-stack ae-col"><div class="ae_J5u2vp ae_vfAxHW ae-stack ae-col"><h3>Interactive tutorial</h3><p class="ae_wOkZSo ae_ecBTzI ae_V7sE92 ae_rLZak2">Hands-on interactive lessons covering layouts, reactive state, design tokens, and device APIs across all four authoring frameworks.</p></div><div class="ae_WJttiA ae_oydZKx ae_IgoZCS ae_9xDobG ae-stack ae-row"><button id="n_namAI4" class="ae-button-primary ae-button-md" type="button" ae-to="/compose/00_overview_hub">Compose ➔</button><button id="n_wab2hg" class="ae-button-secondary ae-button-md" type="button" ae-to="/swiftui/00_overview_hub">SwiftUI</button><button id="n_CgNqLX" class="ae-button-secondary ae-button-md" type="button" ae-to="/jsx/00_overview_hub">JSX</button><button id="n_TWbWUT" class="ae-button-secondary ae-button-md" type="button" ae-to="/flutter/00_overview_hub">Flutter</button></div></div><div class="ae_J5u2vp ae_vD7m4t tutorial-card-surface ae-stack ae-col"><div class="ae_J5u2vp ae_vfAxHW ae-stack ae-col"><h3>Documentation and guides</h3><p class="ae_wOkZSo ae_ecBTzI ae_V7sE92 ae_rLZak2">Practical guides for embedding in Android and iOS apps and integrating server-driven UI.</p></div><button id="n_KWnvlH" class="ae-self-start ae_IgoZCS ae_GyHLx6 ae-button-secondary ae-button-md" type="button" ae-to="/docs">Explore docs ➔</button></div><div id="n_TEQRM0" class="tutorial-card-filled ae-block" ae-click="a_PudfZA"><div class="ae_oydZKx ae_lhY1eX ae_9pumZh ae-stack ae-row"><div class="ae_t88Enk ae_lQNOXv ae_eXcxlF ae_rpwu71 ae_9pumZh ae_w08h3p ae_sCPp5P ae_4SKqd2 ae_EhVEwj ae-box"><span class="ae_pYMqOx">📷</span></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae_cyQd4e ae-stack ae-col"><h3>Scan QR code</h3><p class="ae_wOkZSo ae_ecBTzI ae_rLZak2">Aether Studio or Terminal: <code>bin/aether dev</code></p></div><span class="ae_9efQOl ae_e7ScFQ ae_rLZak2">➔</span></div></div><div class="ae_J5u2vp ae_vD7m4t tutorial-card-surface ae-stack ae-col"><h3>Load layout or app URL</h3><form id="n_pMdtZV" class="ae-block" ae-submit="a_lT1a1q" role="form"><div class="ae_oydZKx ae_9xDobG ae-stack ae-row"><input type="text" id="target_url_input" class="ae_N7KoYm ae_0qdEmb ae_XykuMs ae_w08h3p ae_sdJvwj ae_4SKqd2 ae_9efQOl ae-input" placeholder="https://example.com/welcome" ae-bind="targetUrl" /><button id="n_LWwdVs" class="ae-button-secondary ae-button-md" type="submit">Launch ➔</button></div></form></div><!--ae-attr:n_uh7HMw:storage.recentApps:visibleKey:e_Ho3SIY--><div id="n_uh7HMw" class="ae_J5u2vp ae_vD7m4t tutorial-card-surface ae-stack ae-col" style="display: none"><div class="ae_oydZKx ae_pJliTN ae_9pumZh ae-stack ae-row"><h3>Recent layouts</h3><button id="n_yrNyzF" class="ae_L7Z193 ae_ecBTzI ae_rLZak2 ae-button-ghost ae-button-sm" type="button" ae-click="a_TueS5L">Clear</button></div><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><template id="ae-tpl:storage.recentApps:n_i3SQ9n" ae-as="app"><div class="ae_zJiy7r tutorial-card-interactive clickable ae-block" ae-click="a_lyQy4l"><div class="ae_oydZKx ae_vD7m4t ae_9pumZh ae-stack ae-row"><span class="ae_LUxh9o">🌐</span><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae_cyQd4e ae_8Xw1P8 ae-stack ae-col"><span class="ae_9efQOl ae_e7ScFQ"><!--ae-s:n_MTLEEE:app.name--> <!--/ae-s:n_MTLEEE--></span><span class="ae_ecBTzI ae_rLZak2"><!--ae-s:n_944oAb:app.url--> <!--/ae-s:n_944oAb--></span></div><span class="ae_ecBTzI ae_YOBwhs" ae-expr="e_4LApJX" ae-format="true"><!--ae-s:n_Ne01E6:app.timestamp--> <!--/ae-s:n_Ne01E6--></span></div></div></template><!--ae-r:storage.recentApps:n_i3SQ9n--><!--/ae-r:storage.recentApps:n_i3SQ9n--></div></div><!--ae-attr:n_9oiLzD:showCameraFallback:visibleKey--><dialog id="n_9oiLzD" class="tutorial-dialog" ae-show="showCameraFallback" ae-modal="true" ae-dismiss="true" aria-modal="true"><div class="ae_k7vNuM ae_EI2FJo ae_J5u2vp ae_3PS1dN ae_lhY1eX ae_9pumZh ae_Ozlbjf ae_WJeiS8 ae_4SKqd2 ae_f87X7x ae_FNE5Ju ae-stack ae-col"><span class="ae_9oQZac">📷</span><h3>Camera unavailable</h3><p class="ae_wOkZSo ae_9efQOl ae_V7sE92 ae_rLZak2">No camera was found, permission was denied, or QR detection isn&#39;t supported on this browser. Try again or enter a layout URL.</p><div class="ae_O7yGva ae_oydZKx ae_BE7Wwy ae_dvLBCT ae-stack ae-row"><button id="n_wvQWem" class="ae_N7KoYm ae_0qdEmb ae-button-primary ae-button-md" type="button" ae-click="a_5pDBGh">Enter URL</button><button id="n_Obfsni" class="ae_N7KoYm ae_0qdEmb ae-button-secondary ae-button-md" type="button" ae-click="a_5pDBGh">Close</button></div></div></dialog></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"errorMessage":"","showCameraFallback":false,"storage.recentApps":[],"targetUrl":""}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_jOj9MY9xNGa","route":"/index"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/index.16eb80ce.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_5pDBGh":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["showCameraFallback"] = false; }},
+"a_PudfZA":(s,p,Aether)=>{var sys = Aether && Aether.sys;var navigateTo = function(t, o) { return Aether && Aether.navigate ? Aether.navigate(t, o) : (Aether && Aether.router && Aether.router.push(t, o)); };{(window.Aether?.isCurrentRouteTrusted?.() && (window.Aether?.state && Object.assign(window.Aether.state, { "sys.camera.action": "scan_qr", "sys.camera.facing": "default", "sys.camera.quality": "0.0", "sys.camera.allow_editing": "false" }), Promise.resolve().then(() => window.Aether?.camera?.scanQrCode?.({ facing: "back", quality: 0, allowEditing: false, targetStateKey: "", targetBinding: "_ae_local_scannedUrl" })).then(__r => { if (__r === undefined) throw new Error('CameraUnavailable'); return __r; }).then(__r => { if (window.Aether?.state) { if ("") Aether.state[""] = __r; if ("_ae_local_scannedUrl") Aether.state["_ae_local_scannedUrl"] = __r; } (() => { let __c; try { __c = (((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null)) && ((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim())) > (0))); } catch (_) { __c = false; } if (__c === true || __c === 'true') { ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "success")), (window.Aether?.haptics ? Aether.haptics("success", { intensity: 0 }) : navigator.vibrate?.([10, 30, 20]))); if(window.Aether?.storage) { Aether.storage["recentApps"] = ((([])?.concat([{url: ((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim(), name: (((((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim())?.startsWith("http://")) || ((((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim())?.startsWith("https://"))) ? ((((((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim())?.replace(new RegExp("^https?:[/][/]", "g"), ""))?.replace(new RegExp("[?#].*$", "g"), ""))?.replace(new RegExp("[/]$", "g"), "")) : (((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()), timestamp: Date.now()}], ((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((item) => ((item) && (((item?.url)) !== (((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()))) && ((item) !== (((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()))) : [])((Array.isArray((Aether?.storage?.recentApps ?? s?.['storage.recentApps'] ?? null))) ? ((Aether?.storage?.recentApps ?? s?.['storage.recentApps'] ?? null)) : ([]))))?.slice(0, 4)); }; (typeof navigateTo === 'function' ? navigateTo(((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()) : (window.Aether?.navigate ? Aether.navigate(((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()) : (location.href = ((s?._ae_local_scannedUrl ?? p?._ae_local_scannedUrl ?? null))?.trim()))); } else {} })(); }, __e => { if ("__ae_action_error" && window.Aether?.state) Aether.state["__ae_action_error"] = String(__e?.message ?? __e); (() => { let __c; try { __c = (((s?.__ae_action_error ?? p?.__ae_action_error ?? null)) !== ("Cancelled")); } catch (_) { __c = false; } if (__c === true || __c === 'true') { ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "warning")), (window.Aether?.haptics ? Aether.haptics("warning", { intensity: 0 }) : navigator.vibrate?.([30, 50, 30]))); if(window.Aether?.state) { Aether.state["showCameraFallback"] = true; }; } else {} })(); })))
+}},
+"a_TueS5L":(s,p,Aether,v)=>{var event = v;if(window.Aether?.storage) { Aether.storage["recentApps"] = JSON.parse("[]"); }; window.Aether?.host?.invoke?.({ functionId: "aether.devHost.resetOrigins", instanceId: "", args: {  }, payload: "", payloadType: "" }, event)},
+"a_lT1a1q":(s,p,Aether)=>{var sys = Aether && Aether.sys;var navigateTo = function(t, o) { return Aether && Aether.navigate ? Aether.navigate(t, o) : (Aether && Aether.router && Aether.router.push(t, o)); };var app = p?.app;{if(window.Aether?.state) { Aether.state["_ae_snap_targetUrl"] = ((s?.targetUrl ?? p?.targetUrl ?? null)); }; (() => { let __c; try { __c = (((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null)) && ((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)(((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim())) > (0))); } catch (_) { __c = false; } if (__c === true || __c === 'true') { ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "medium")), (window.Aether?.haptics ? Aether.haptics("medium", { intensity: 0 }) : navigator.vibrate?.(30))); if(window.Aether?.state) { Aether.state["errorMessage"] = ""; }; if(window.Aether?.state) { Aether.state["targetUrl"] = ""; }; if(window.Aether?.storage) { Aether.storage["recentApps"] = ((([])?.concat([{url: ((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim(), name: (((((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim())?.startsWith("http://")) || ((((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim())?.startsWith("https://"))) ? ((((((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim())?.replace(new RegExp("^https?:[/][/]", "g"), ""))?.replace(new RegExp("[?#].*$", "g"), ""))?.replace(new RegExp("[/]$", "g"), "")) : (((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()), timestamp: Date.now()}], ((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter((item) => ((item) && (((item?.url)) !== (((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()))) && ((item) !== (((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()))) : [])((Array.isArray((Aether?.storage?.recentApps ?? s?.['storage.recentApps'] ?? null))) ? ((Aether?.storage?.recentApps ?? s?.['storage.recentApps'] ?? null)) : ([]))))?.slice(0, 4)); }; (typeof navigateTo === 'function' ? navigateTo(((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()) : (window.Aether?.navigate ? Aether.navigate(((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()) : (location.href = ((s?._ae_snap_targetUrl ?? p?._ae_snap_targetUrl ?? null))?.trim()))); } else { ((window.Aether?.state && (Aether.state["sys.haptic.last_type"] = "warning")), (window.Aether?.haptics ? Aether.haptics("warning", { intensity: 0 }) : navigator.vibrate?.([30, 50, 30]))); if(window.Aether?.state) { Aether.state["errorMessage"] = "Please enter a valid layout or app URL."; }; } })()
+}},
+"a_lyQy4l":(s,p,Aether)=>{var navigateTo = function(t, o) { return Aether && Aether.navigate ? Aether.navigate(t, o) : (Aether && Aether.router && Aether.router.push(t, o)); };{(typeof navigateTo === 'function' ? navigateTo((p?.app?.url ?? null)) : (window.Aether?.navigate ? Aether.navigate((p?.app?.url ?? null)) : (location.href = (p?.app?.url ?? null))))}},
+"e_4LApJX":(s,p,Aether)=>(Aether.formatDateTime((p?.app?.timestamp ?? null), "relative_time")),
+"e_Ho3SIY":(s,p,Aether)=>((((__ae_v) => __ae_v?.length ?? __ae_v?.size ?? 0)((Aether?.storage?.recentApps ?? s?.['storage.recentApps'] ?? null))) > (0)),
+"e_KHYZ6p":(s,p)=>((s?.showCameraFallback ?? p?.showCameraFallback ?? null)),
+"e_VP1Rnq":(s,p)=>((s?.errorMessage ?? p?.errorMessage ?? null)),
+"e_XEh7Iv":(s,p,Aether)=>{var sys = Aether && Aether.sys;return (((sys?.theme ?? 'light')) === ("dark")) ? ("/images/aetherux_logo_white.svg") : ("/images/aetherux_logo_black.svg")},
+"e_zgmUjL":(s,p)=>((s?.targetUrl ?? p?.targetUrl ?? null))
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

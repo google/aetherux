@@ -1,0 +1,365 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Forms end to end: form and button attributes, the typed input nodes, `onSubmit` boilerplate,
+//! `<select>` options.
+//!
+//! Split out of `lib.rs`'s tests (Stage 2.2); a child of `crate::tests`, so
+//! `use super::*` sees the crate root and the shared SSR helpers.
+#![cfg(test)]
+
+use super::*;
+
+#[test]
+fn form_and_button_attributes_lower_to_typed_fields_and_render() {
+    let tsx = r#"
+            import { Box, Button } from 'aetherux';
+
+            export default function FormDemo() {
+                return (
+                    <Box id="container">
+                        <form action="/api/login" method="post" target="_blank" noValidate>
+                            <input type="text" name="username" placeholder="Username" required />
+                            <button type="submit" disabled={false} formAction="/api/custom-submit">Log In</button>
+                            <Button variant="primary" size="lg" disabled>Disabled Button</Button>
+                        </form>
+                    </Box>
+                );
+            }
+        "#;
+
+    let pb_bytes = compile_str(tsx).expect("TSX UPB compile failed for FormDemo");
+    assert!(!pb_bytes.is_empty());
+
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
+        .expect("Failed to parse UIScreen from pure UPB wire bytes");
+
+    let form_node = screen.root().children().get(0).unwrap();
+    assert_eq!(form_node.r#type(), layout_rust_proto::NodeType::Box);
+    assert_eq!(form_node.a11y_role().to_str().unwrap(), "form");
+    assert_eq!(form_node.semantic_tag(), layout_rust_proto::SemanticTag::Form);
+
+    let btn1_node = form_node.children().get(1).unwrap();
+    assert_eq!(btn1_node.r#type(), layout_rust_proto::NodeType::Button);
+    assert_eq!(btn1_node.a11y_role().to_str().unwrap(), "button");
+
+    let btn2_node = form_node.children().get(2).unwrap();
+    assert_eq!(btn2_node.r#type(), layout_rust_proto::NodeType::Button);
+    assert_eq!(btn2_node.variant(), layout_rust_proto::ComponentVariant::Primary);
+    assert_eq!(btn2_node.size(), layout_rust_proto::ComponentSize::Lg);
+
+    // Verify SSR single-pass produces semantic HTML
+    let artifacts = ssr_artifacts(&pb_bytes, "/form-demo");
+
+    let html = &artifacts.shell_root_html;
+    assert!(html.contains("<form"), "Missing <form in HTML: {}", html);
+    assert!(html.contains("action=\"/api/login\""), "Missing action in HTML: {}", html);
+    assert!(html.contains("method=\"post\""), "Missing method in HTML: {}", html);
+    assert!(html.contains("target=\"_blank\""), "Missing target in HTML: {}", html);
+    assert!(html.contains("novalidate"), "Missing novalidate in HTML: {}", html);
+    assert!(html.contains("</form>"), "Missing </form> in HTML: {}", html);
+    assert!(
+        !html.contains(&format!("<form class=\"{}\"", CLASS_BOX)),
+        "Form should not have ae-box class: {}",
+        html
+    );
+
+    assert!(html.contains("type=\"submit\""), "Button 1 missing type: {}", html);
+    assert!(
+        html.contains("formaction=\"/api/custom-submit\""),
+        "Button 1 missing formaction: {}",
+        html
+    );
+    assert!(
+        html.contains(&format!("class=\"{} {}\"", CLASS_BUTTON_PRIMARY, CLASS_BUTTON_LG)),
+        "Button 2 missing classes: {}",
+        html
+    );
+    assert!(html.contains("disabled"), "Button 2 missing disabled: {}", html);
+    assert!(html.contains("Disabled Button"), "Button 2 missing text: {}", html);
+    assert!(
+        !html.contains(&format!("\"{}\"", CLASS_BUTTON)),
+        "HTML should not contain legacy plain ae-button class: {}",
+        html
+    );
+}
+
+#[test]
+fn form_controls_lower_to_typed_input_nodes() {
+    let tsx = r#"
+            import Aether from 'aether';
+            export default function FormTest() {
+                return (
+                    <Box id="root">
+                        <fieldset>
+                            <legend>User Credentials</legend>
+                            <label htmlFor="user_input">Username</label>
+                            <input id="user_input" type="text" placeholder="Enter username" defaultValue="john" required={true} autoFocus={true} />
+                            <input id="cb_input" type="checkbox" defaultChecked={true} />
+                            <input id="radio_input" type="radio" name="gender" value="male" />
+                            <input id="range_input" type="range" min={0} max={100} step={5} />
+                            <input id="date_input" type="date" />
+                            <textarea id="bio" rows={4} cols={30} defaultValue="My bio" />
+                        </fieldset>
+                        <fieldset>
+                            <legend>Preferences</legend>
+                            <Checkbox id="cb_custom" defaultChecked={true} />
+                            <RadioButton id="rb_custom" value="option1" />
+                            <Slider id="slider_custom" min={10} max={50} />
+                            <Switch id="switch_custom" defaultChecked={true} />
+                            <select id="role_select">
+                                <optgroup label="Engineering">
+                                    <option value="frontend">Frontend</option>
+                                    <option value="backend">Backend</option>
+                                </optgroup>
+                            </select>
+                            <datalist id="suggestions">
+                                <option value="Suggestion 1" />
+                            </datalist>
+                            <output htmlFor="range_input">50</output>
+                        </fieldset>
+                    </Box>
+                );
+            }
+        "#;
+
+    let pb_bytes = compile_str(tsx).expect("Phase 7 form controls compilation failed");
+
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
+        .expect("Failed to parse UIScreen from wire bytes");
+
+    let root = screen.root();
+    assert_eq!(root.children().len(), 2, "Root should have 2 fieldsets");
+
+    let fs1 = root.children().get(0).unwrap();
+    assert_eq!(fs1.r#type(), layout_rust_proto::NodeType::Box);
+    assert_eq!(fs1.semantic_tag(), layout_rust_proto::SemanticTag::Fieldset);
+
+    // fs1 children: legend, label, input, input(checkbox), input(radio), input(range), input(date),
+    // textarea
+    let legend1 = fs1.children().get(0).unwrap();
+    assert_eq!(legend1.r#type(), layout_rust_proto::NodeType::Text);
+    assert_eq!(legend1.semantic_tag(), layout_rust_proto::SemanticTag::Legend);
+
+    let label1 = fs1.children().get(1).unwrap();
+    assert_eq!(label1.semantic_tag(), layout_rust_proto::SemanticTag::Label);
+
+    let text_input = fs1.children().get(2).unwrap();
+    assert_eq!(text_input.r#type(), layout_rust_proto::NodeType::Input);
+
+    let cb_input = fs1.children().get(3).unwrap();
+    assert_eq!(cb_input.r#type(), layout_rust_proto::NodeType::Checkbox);
+
+    let radio_input = fs1.children().get(4).unwrap();
+    assert_eq!(radio_input.r#type(), layout_rust_proto::NodeType::RadioButton);
+
+    let range_input = fs1.children().get(5).unwrap();
+    assert_eq!(range_input.r#type(), layout_rust_proto::NodeType::Slider);
+
+    let date_input = fs1.children().get(6).unwrap();
+    assert_eq!(date_input.r#type(), layout_rust_proto::NodeType::DatePicker);
+
+    let textarea = fs1.children().get(7).unwrap();
+    assert_eq!(textarea.r#type(), layout_rust_proto::NodeType::Input);
+    assert!(textarea.input_multiline(), "textarea must have input_multiline = true");
+
+    let fs2 = root.children().get(1).unwrap();
+    // fs2 children: legend, Checkbox, RadioButton, Slider, Switch, select, datalist, output
+    let cb_custom = fs2.children().get(1).unwrap();
+    assert_eq!(cb_custom.r#type(), layout_rust_proto::NodeType::Checkbox);
+
+    let rb_custom = fs2.children().get(2).unwrap();
+    assert_eq!(rb_custom.r#type(), layout_rust_proto::NodeType::RadioButton);
+
+    let slider_custom = fs2.children().get(3).unwrap();
+    assert_eq!(slider_custom.r#type(), layout_rust_proto::NodeType::Slider);
+
+    let switch_custom = fs2.children().get(4).unwrap();
+    assert_eq!(switch_custom.r#type(), layout_rust_proto::NodeType::Switch);
+
+    let select_custom = fs2.children().get(5).unwrap();
+    assert_eq!(select_custom.r#type(), layout_rust_proto::NodeType::Picker);
+
+    let datalist = fs2.children().get(6).unwrap();
+    assert_eq!(datalist.semantic_tag(), layout_rust_proto::SemanticTag::Datalist);
+
+    let output = fs2.children().get(7).unwrap();
+    assert_eq!(output.r#type(), layout_rust_proto::NodeType::Text);
+    assert_eq!(output.semantic_tag(), layout_rust_proto::SemanticTag::Output);
+
+    // Verify SSR single-pass produces semantic HTML
+    let artifacts = ssr_artifacts(&pb_bytes, "/form-test");
+
+    let html = &artifacts.shell_root_html;
+    assert!(html.contains("<fieldset"), "Missing <fieldset in HTML: {}", html);
+    assert!(html.contains("<legend"), "Missing <legend in HTML: {}", html);
+    assert!(html.contains("<label"), "Missing <label in HTML: {}", html);
+    assert!(html.contains("for=\"user_input\""), "Missing for=\"user_input\" in HTML: {}", html);
+    assert!(html.contains("<input type=\"text\""), "Missing <input type=text in HTML: {}", html);
+    assert!(
+        html.contains("<input type=\"checkbox\""),
+        "Missing <input type=checkbox in HTML: {}",
+        html
+    );
+    assert!(html.contains("<input type=\"radio\""), "Missing <input type=radio in HTML: {}", html);
+    assert!(html.contains("<input type=\"range\""), "Missing <input type=range in HTML: {}", html);
+    assert!(html.contains("<input type=\"date\""), "Missing <input type=date in HTML: {}", html);
+    assert!(html.contains("<textarea"), "Missing <textarea in HTML: {}", html);
+    assert!(html.contains("<select"), "Missing <select in HTML: {}", html);
+    assert!(html.contains("<optgroup"), "Missing <optgroup in HTML: {}", html);
+    assert!(html.contains("<option"), "Missing <option in HTML: {}", html);
+    assert!(html.contains("<datalist"), "Missing <datalist in HTML: {}", html);
+    assert!(html.contains("<output"), "Missing <output in HTML: {}", html);
+}
+
+#[test]
+fn test_form_onsubmit_event_boilerplate_and_array_spread() {
+    let tsx = r#"
+        import React, { useState } from 'react';
+
+        export default function FormApp() {
+            const [recentApps, setRecentApps] = useState([]);
+            const handleLaunch = () => {
+                while (false) {}
+                const updated = ["item1", ...recentApps].slice(0, 4);
+                setRecentApps(updated);
+            };
+
+            return (
+                <Box id="root">
+                    <form id="my_form" onSubmit={(e) => {
+                        e.preventDefault();
+                        handleLaunch();
+                    }}>
+                        <Input id="url_input" />
+                        <Button id="submit_btn" type="submit">Go</Button>
+                    </form>
+                </Box>
+            );
+        }
+        "#;
+
+    let pb_bytes = compile_str(tsx).expect("Failed to compile TSX");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
+        .expect("Failed to parse UIScreen");
+    let root = screen.root();
+    let form_node = root.children().get(0).unwrap();
+    assert_eq!(form_node.id(), "my_form");
+    assert_eq!(form_node.actions().len(), 1);
+    let form_act = form_node.actions().get(0).unwrap();
+    assert_eq!(form_act.trigger(), TRIGGER_SUBMIT);
+    // Verify script payload does NOT contain e.preventDefault()
+    assert!(!form_act.script_payload().contains("preventDefault"));
+    assert!(form_act.script_payload().contains("handleLaunch"));
+
+    // Verify SSR transcode produces ae-submit (and NOT ae-enter) on <form>
+    let artifacts = ssr_artifacts_with(
+        &pb_bytes,
+        "/form-app",
+        aether_web_ssr::CompilationMode::Development,
+        true,
+    );
+
+    let html = &artifacts.shell_root_html;
+    assert!(html.contains(&format!("{}=\"", ATTR_SUBMIT)), "Form should have ae-submit: {}", html);
+    assert!(
+        !html.contains(&format!("{}=\"", ATTR_ENTER)),
+        "Form should NOT have ae-enter: {}",
+        html
+    );
+
+    // Verify manifest omits unused `var e = ...` boilerplate when e is not referenced
+    let manifest = &artifacts.route_scripts.page_js;
+    assert!(
+        !manifest.contains("var e ="),
+        "Manifest should omit unused var e boilerplate: {}",
+        manifest
+    );
+
+    // Verify array spread in extracted helper contains spread operator with reactive state.
+    // An untrusted route's module is only in its sandbox script; a trusted
+    // route's is at the end of its page script.
+    let scripts = &artifacts.route_scripts;
+    let script_mod = scripts.sandbox_js.clone().unwrap_or_else(|| scripts.page_js.clone());
+    assert!(
+        script_mod.contains("...Aether.read(`recentApps`)")
+            || script_mod.contains("...Aether.read(\"recentApps\")"),
+        "Script module missing array spread: {}",
+        script_mod
+    );
+}
+
+#[test]
+fn test_select_option_lowering_to_select_options() {
+    let tsx = r#"
+            import Aether from 'aether';
+            export default function App() {
+                return (
+                    <select id="country" name="country" value="ca">
+                        <option value="us">United States</option>
+                        <option value="ca">Canada</option>
+                        <option value="mx" disabled>Mexico</option>
+                        <option>Other</option>
+                    </select>
+                );
+            }
+        "#;
+    let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with select and options");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
+        .expect("Failed to parse UIScreen");
+    let root = screen.root();
+    assert_eq!(root.id(), "country");
+    assert_eq!(root.r#type(), layout_rust_proto::NodeType::Picker);
+    // Children must be 0 because option children are lowered to select_options
+    assert_eq!(root.children().len(), 0, "Option children must not remain in children list");
+    assert_eq!(root.select_options().len(), 4);
+    assert_eq!(root.select_options().get(0).unwrap().label(), "United States");
+    assert_eq!(root.select_options().get(0).unwrap().value(), "us");
+    assert_eq!(root.select_options().get(0).unwrap().disabled(), false);
+
+    assert_eq!(root.select_options().get(1).unwrap().label(), "Canada");
+    assert_eq!(root.select_options().get(1).unwrap().value(), "ca");
+
+    assert_eq!(root.select_options().get(2).unwrap().label(), "Mexico");
+    assert_eq!(root.select_options().get(2).unwrap().value(), "mx");
+    assert_eq!(root.select_options().get(2).unwrap().disabled(), true);
+
+    // "Other" without explicit value defaults value to label
+    assert_eq!(root.select_options().get(3).unwrap().label(), "Other");
+    assert_eq!(root.select_options().get(3).unwrap().value(), "Other");
+
+    let artifacts = ssr_artifacts(&pb_bytes, "/select-test");
+    let html = &artifacts.shell_root_html;
+    assert!(html.contains("<select"), "Missing <select in HTML: {}", html);
+    assert!(
+        html.contains("<option value=\"us\">United States</option>"),
+        "Missing US option in HTML: {}",
+        html
+    );
+    assert!(
+        html.contains("<option value=\"ca\" selected>Canada</option>"),
+        "Missing Canada option with selected in HTML: {}",
+        html
+    );
+    assert!(
+        html.contains("<option value=\"mx\" disabled>Mexico</option>"),
+        "Missing Mexico option with disabled in HTML: {}",
+        html
+    );
+    assert!(
+        html.contains("<option value=\"Other\">Other</option>"),
+        "Missing Other option in HTML: {}",
+        html
+    );
+}

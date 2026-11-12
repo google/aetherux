@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="" style="--sys-font-scale: 1.0;">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="script-src 'self' https://esm.sh 'sha256-(script with color_scheme.js)' 'sha256-9iSxFdLqTve7F6WiuFkjmq4SGgUuLqvFwZe8JqVWdig=' 'sha256-+CiJPoYk0G3T4Og/Cw4LA3FefsuENWH9QSJLp3YKye8=' 'sha256-P4WL0WkDivWoPw3v0LfQoKjNwyNAOAmXX+KVBSEItWE=' 'sha256-0hQODnVwCdaj0PZ1e341iKub+MebGj5owQ+DopW/yFM=' 'sha256-h7bIgM/zCM1CQAjigbSBKyP1NrdSJwGVY/N4fH0AorM='; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; require-trusted-types-for 'script'; trusted-types aether">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lesson 2: State and user inputs</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="/favicon.ico">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <meta property="og:title" content="Lesson 2: State and user inputs">
+  <meta name="description" content="Explore reactive local state, session state, and form controls in Aether.">
+  <meta property="og:description" content="Explore reactive local state, session state, and form controls in Aether.">
+  <link rel="canonical" href="https://aether.example/jsx/02_interactive_states">
+  <meta property="og:url" content="https://aether.example/jsx/02_interactive_states">
+  <style id="__AE_INLINE_STYLES__" ae-styles="app0c55">/* application css */</style><link id="__AE_STYLES__" rel="preload" href="/_aether/styles/aether.app0c55.css" as="style" ae-styles="app0c55"><link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">
+  <style>
+@layer reset, tokens, components, app, atomic, web, inline;
+@layer atomic {
+}
+@layer inline {
+  .ae_4SKqd2 { border: 1px solid var(--color-border); }
+  .ae_9xDobG { gap: 8px; }
+  .ae_BpQ9al { color: var(--color-error, #ef4444); }
+  .ae_EmW773 { display: inline-block; }
+  .ae_NhauMQ { color: var(--color-text); }
+  .ae_O7yGva { width: 100%; }
+  .ae_T17EFo { gap: 6px; }
+  .ae_Z0VW5L { color: var(--color-primary); }
+  .ae_beZmI5 { height: 80px; }
+  .ae_f95cy6 { padding: 12px; }
+  .ae_g6Tq7s { padding: 16px; }
+  .ae_l3swdX { gap: 16px; }
+  .ae_pWU8dI { width: 80px; }
+  .ae_rLZak2 { color: var(--color-text-muted); }
+  .ae_vD7m4t { gap: 12px; }
+  .ae_vfAxHW { gap: 4px; }
+  .ae_0qdEmb { flex-basis: 0%; }
+  .ae_8T5f17 { font-weight: 700; }
+  .ae_9efQOl { font-size: var(--text-sm); }
+  .ae_EYNbP4 { background-color: var(--color-primary-subtle); }
+  .ae_FNE5Ju { text-align: center; }
+  .ae_N7KoYm { flex-grow: 1; }
+  .ae_OVijWH { background-color: var(--color-surface-subtle); }
+  .ae_e7ScFQ { font-weight: 600; }
+  .ae_ecBTzI { font-size: var(--text-xs); }
+  .ae_sdJvwj { border-radius: 8px; }
+  .ae_tsln3W { border-radius: 12px; }
+  .ae_w08h3p { background-color: var(--color-surface); }
+  .ae_y1RKfn { border-radius: 24px; }
+  .ae_9pumZh { align-items: center; }
+  .ae_J5u2vp { flex-direction: column; }
+  .ae_WJttiA { flex-wrap: wrap; }
+  .ae_YhSsaI { justify-items: center; }
+  .ae_oydZKx { flex-direction: row; }
+  .ae_pJliTN { justify-content: space-between; }
+  .ae_rpwu71 { justify-content: center; }
+}
+  </style>
+  
+  <script>window.__AE_DEFAULT_THEME__="system";/* color_scheme.js: 2754 bytes */</script>
+  
+  <link rel="modulepreload" href="/_aether/scripts/aether.0badf00d.js">
+  <script type="importmap">{"imports":{"aether/plugins/canvas2d":"/_aether/scripts/plugins/canvas2d.canvas2d0000.js","aether/plugins/gestures":"/_aether/scripts/plugins/gestures.gestures0000.js","aether/plugins/iframe":"/_aether/scripts/plugins/iframe.iframe0000.js","aether/plugins/media":"/_aether/scripts/plugins/media.media0000.js","aether/plugins/offline":"/_aether/scripts/plugins/offline.offline0000.js","aether/plugins/playback":"/_aether/scripts/plugins/playback.playback0000.js","aether/plugins/rate_limit":"/_aether/scripts/plugins/rate_limit.rate_limit0000.js","aether/plugins/react_bridge":"/_aether/scripts/plugins/react_bridge.react_bridge0000.js","aether/plugins/rich_text":"/_aether/scripts/plugins/rich_text.rich_text0000.js","aether/plugins/sandbox":"/_aether/scripts/plugins/sandbox.sandbox0000.js","aether/plugins/style_switch":"/_aether/scripts/plugins/style_switch.style_switch0000.js","aether/plugins/svg_motion":"/_aether/scripts/plugins/svg_motion.svg_motion0000.js","aether/plugins/system":"/_aether/scripts/plugins/system.system0000.js","aether/plugins/text_fit":"/_aether/scripts/plugins/text_fit.text_fit0000.js","aether/plugins/transitions":"/_aether/scripts/plugins/transitions.transitions0000.js","react":"https://esm.sh/react@19","react-dom/client":"https://esm.sh/react-dom@19/client"}}</script>
+  <link rel="modulepreload" href="/_aether/scripts/plugins/system.system0000.js">
+</head>
+<body class="">
+<main id="ae-root" ae-trusted="true" ae-route="/jsx/02_interactive_states" class="ae-screen" role="main"><div class="ae_J5u2vp tutorial-screen-container ae-stack ae-col"><div class="ae_O7yGva ae_oydZKx ae_pJliTN ae_9pumZh tutorial-header-container ae-stack ae-row" ae-lfh="lfh_cCdDVTXRZEe"><button id="n_REiMpl" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="fade" ae-to="/jsx/00_overview_hub">🏠 Tutorial</button><div class="ae_oydZKx ae_9xDobG ae_9pumZh ae-stack ae-row"><button id="n_dOBwkS" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-transition="slide-right" ae-to="/jsx/01_layout_fundamentals">◀ Previous</button><button id="n_NtCVCc" class="ae_ecBTzI ae_e7ScFQ tutorial-nav-pill ae-button-ghost ae-button-sm" type="button" ae-prefetch="viewport" ae-transition="slide-left" ae-to="/jsx/03_design_tokens_theming">Next ▶</button></div></div><div class="ae_N7KoYm ae_0qdEmb ae_J5u2vp ae-scroll ae-col"><div class="ae_J5u2vp ae_g6Tq7s ae_l3swdX ae-stack ae-col"><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae-stack ae-col"><h1 class="tutorial-title-large">Lesson 2: State and user inputs</h1><p class="tutorial-body-medium">Learn how to accept text input and bind user interactions, such as taps and typing, to dynamic local variables.</p></div></div><h2 class="tutorial-title-medium">State-driven UI updates</h2><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_9xDobG ae_9pumZh ae-stack ae-col"><h3>Reactive counter</h3><div class="ae_pWU8dI ae_beZmI5 ae_g6Tq7s ae_9pumZh ae_YhSsaI ae_EYNbP4 ae_y1RKfn ae-box"><span id="badge_counter_text" class="ae_O7yGva ae_EmW773 ae_Z0VW5L ae_FNE5Ju tutorial-display"><!--ae-s:badge_counter_text:count-->0<!--/ae-s:badge_counter_text--></span></div><div class="ae_O7yGva ae_WJttiA ae_oydZKx ae_l3swdX ae_rpwu71 ae-stack ae-row"><button id="n_TXlLSH" class="ae-button-secondary ae-button-md" type="button" ae-click="a_DMAOm8">Decrement</button><button id="n_ChXfJL" class="ae-button-secondary ae-button-md" type="button" ae-click="a_JoBWcL">Increment</button></div></div></div><div class="ae_g6Tq7s ae_w08h3p ae_tsln3W ae_4SKqd2 ae-block"><div class="ae_J5u2vp ae_vD7m4t ae-stack ae-col"><h3>Dynamic text input</h3><input type="text" id="n_cUe5Kh" class="ae-input" placeholder="Type your name" ae-bind="session.username" /><div class="ae_J5u2vp ae_vfAxHW ae-stack ae-col"><input type="text" id="n_uzCBTd" class="ae-input" placeholder="Enter five-digit ZIP code" ae-bind="zipcode" title="Enter a five-digit ZIP code" /><!--ae-attr:n_hp8jwS:zipcode:visibleKey:e_q958mV--><span id="n_hp8jwS" class="ae_ecBTzI ae_BpQ9al" style="display: none">Enter a five-digit ZIP code</span></div><textarea id="n_Dzr3sp" class="ae-input" wrap="off" placeholder="Type your bio" ae-bind="session.bio"></textarea><div class="ae_f95cy6 ae_OVijWH ae_sdJvwj ae_4SKqd2 ae-block"><div class="ae_oydZKx ae_T17EFo ae-stack ae-row"><span class="ae_9efQOl ae_rLZak2">Hello,</span><span id="n_4eE1ax" class="ae_9efQOl ae_8T5f17 ae_Z0VW5L" ae-expr="e_9ffRHw"><!--ae-s:n_4eE1ax:session.username-->Stranger<!--/ae-s:n_4eE1ax--></span></div></div><!--ae-attr:n_DV6Xpv:sys.theme:style.backgroundColor:e_U82Dpm--><div id="n_DV6Xpv" class="ae_f95cy6 ae_sdJvwj ae-block" style="background-color: #f8fafc"><div class="ae_J5u2vp ae_T17EFo ae-stack ae-col"><span class="ae_ecBTzI ae_8T5f17 ae_rLZak2">Bio:</span><span id="n_zqcJCU" class="ae_9efQOl ae_NhauMQ" ae-expr="e_tqWKzw"><!--ae-s:n_zqcJCU:session.bio-->No bio provided<!--/ae-s:n_zqcJCU--></span></div></div></div></div></div></div></div></main>
+<script>window.__ae_render_ms=performance.now()-window.__ae_page_start;</script><script id="__AE_STATE__" type="application/json">{"count":0,"session.bio":"","session.username":"","stepValue":1,"zipcode":""}</script>
+<script id="__AE_SYSTEM__" type="application/json">{"is_trusted":true,"theme":"system","platform":"web","scale":"1.0","locale":"en","dir":"ltr","prefetch":"hover","allowed_rpc":[]}</script>
+<script id="__AE_MANIFEST__" type="application/json">{"lfh":"lfh_14fGOh41DUJ","route":"/jsx/02_interactive_states"}</script><script type="module" id="__AE_RUNTIME__" ae-hash="0badf00d">
+/* aether runtime bundle */
+</script>
+<script type="module" ae-route-script="/_aether/scripts/routes/jsx/02_interactive_states.d10a1d31.js">
+window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
+"a_DMAOm8":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["count"] = (((s?.count ?? p?.count ?? 0)) - (1)); }},
+"a_JoBWcL":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["count"] = (((s?.count ?? p?.count ?? null)) + (1)); }},
+"e_9ffRHw":(s,p,Aether)=>((((Aether?.session?.username ?? s?.['session.username'] ?? null)) === ("")) ? ("Stranger") : (((Aether?.session?.username ?? s?.['session.username'] ?? null)) + ("!"))),
+"e_RKU5ih":(s,p)=>((s?.zipcode ?? p?.zipcode ?? null)),
+"e_U82Dpm":(s,p,Aether)=>{var sys = Aether && Aether.sys;return (((sys?.theme ?? 'light')) === ("dark")) ? ("#0f172a") : ("#f8fafc")},
+"e_bsjS4z":(s,p,Aether)=>((Aether?.session?.username ?? s?.['session.username'] ?? null)),
+"e_q958mV":(s,p)=>((((s?.zipcode ?? p?.zipcode ?? null)) !== ("")) && (!(new RegExp("^[0-9]{5}$").test((s?.zipcode ?? p?.zipcode ?? null))))),
+"e_qPwYwr":(s,p,Aether)=>((Aether?.session?.bio ?? s?.['session.bio'] ?? null)),
+"e_tqWKzw":(s,p,Aether)=>(((Aether?.session?.bio ?? s?.['session.bio'] ?? null)) || ("No bio provided"))
+});
+</script>
+
+<script type="module" id="__AE_BOOT__">window.Aether.boot();</script>
+</body>
+</html>

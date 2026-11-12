@@ -1,0 +1,59 @@
+[
+  {
+    "version": "v1.0",
+    "createSurface": {
+      "surfaceId": "booking-form",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+      "components": [
+        {"id": "root", "component": "Card", "child": "booking-column"},
+        {"id": "booking-column", "component": "Column", "children": ["booking-title", "restaurant-image", "restaurant-address", "party-size-field", "datetime-field", "dietary-field", "submit-button"]},
+        {"id": "booking-title", "component": "Text", "text": {"@call": "formatString", "args": {"value": "## Book a table at ${/restaurantName}"}}},
+        {"id": "restaurant-image", "component": "Image", "variant": "header", "fit": "cover", "url": {"@path": "/imageUrl"}, "description": {"@path": "/restaurantName"}},
+        {"id": "restaurant-address", "component": "Text", "variant": "caption", "text": {"@path": "/address"}},
+        {
+          "id": "party-size-field",
+          "component": "TextField",
+          "label": "Party size",
+          "variant": "number",
+          "value": {"@path": "/partySize"},
+          "checks": [
+            {"condition": {"@call": "required", "args": {"value": {"@path": "/partySize"}}}, "message": "Party size is required."},
+            {"condition": {"@call": "numeric", "args": {"value": {"@path": "/partySize"}, "min": 1, "max": 20}}, "message": "Party size must be between 1 and 20."}
+          ]
+        },
+        {
+          "id": "datetime-field",
+          "component": "DateTimeInput",
+          "label": "Date & time",
+          "enableDate": true,
+          "enableTime": true,
+          "value": {"@path": "/reservationTime"},
+          "checks": [
+            {"condition": {"@call": "required", "args": {"value": {"@path": "/reservationTime"}}}, "message": "Choose a date and time."}
+          ]
+        },
+        {"id": "dietary-field", "component": "TextField", "label": "Dietary requirements", "placeholder": "Allergies or special requests", "variant": "longText", "value": {"@path": "/dietary"}},
+        {
+          "id": "submit-button",
+          "component": "Button",
+          "child": "submit-reservation-text",
+          "variant": "primary",
+          "checks": [
+            {"condition": {"@call": "required", "args": {"value": {"@path": "/reservationTime"}}}},
+            {"condition": {"@call": "numeric", "args": {"value": {"@path": "/partySize"}, "min": 1, "max": 20}}}
+          ],
+          "action": {"functionCall": {"@call": "openUrl", "args": {"url": "/restaurants/confirmation"}}}
+        },
+        {"id": "submit-reservation-text", "component": "Text", "text": "Submit Reservation"}
+      ],
+      "dataModel": {
+        "restaurantName": "Xi'an Famous Foods",
+        "address": "81 St Marks Pl, New York, NY 10003",
+        "imageUrl": "https://picsum.photos/seed/xian/400/300",
+        "partySize": "2",
+        "reservationTime": "",
+        "dietary": ""
+      }
+    }
+  }
+]

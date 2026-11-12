@@ -1,0 +1,112 @@
+{
+  "i18n_demo": {
+    "nav_home": "🏠 الدليل",
+    "nav_prev": "▶ السابق",
+    "nav_next": "التالي ◀",
+    "title": "الدرس 17: التدويل",
+    "intro": "كل نص في هذه الشاشة يأتي من مجلد اللغات في التطبيق. بدّل اللغة لترى النص المترجم وقواعد الجمع والتنسيق المحلي والتخطيط المعكوس.",
+    "language": {
+      "heading": "اختر لغة",
+      "deviceDefault": "الإعداد الافتراضي للجهاز",
+      "active": "اللغة النشطة: {{language}}",
+      "deviceLocale": "لغة الجهاز: {{tag}}",
+      "direction": "اتجاه النص: {{dir}}"
+    },
+    "plural": {
+      "heading": "صيغ الجمع",
+      "body": "للإنجليزية صيغتان للجمع، وللعربية ست صيغ، ولليابانية صيغة واحدة. انتقل من 0 إلى 12 ثم اقفز إلى 100.",
+      "items_zero": "لا توجد عناصر في سلتك ({{count}})",
+      "items_one": "عنصر واحد في سلتك ({{count}})",
+      "items_two": "عنصران في سلتك ({{count}})",
+      "items_few": "{{count}} عناصر في سلتك",
+      "items_many": "{{count}} عنصرًا في سلتك",
+      "items_other": "{{count}} عنصر في سلتك",
+      "decrement": "إزالة عنصر",
+      "increment": "إضافة عنصر",
+      "hundred": "اقفز إلى 100"
+    },
+    "ordinal": {
+      "heading": "الأعداد الترتيبية",
+      "place_ordinal_other": "أنهيت في المركز {{count}}"
+    },
+    "context": {
+      "heading": "السياق",
+      "male": "هو",
+      "female": "هي",
+      "other": "هم",
+      "invite": "ادعُهم إلى الحفلة",
+      "invite_male": "ادعُه إلى الحفلة",
+      "invite_female": "ادعُها إلى الحفلة"
+    },
+    "format": {
+      "heading": "الأرقام والتواريخ",
+      "body": "تتبع الأرقام والتواريخ لغة الجهاز ({{tag}})، وليس لغة التطبيق.",
+      "decimal": "عشري",
+      "currency": "عملة",
+      "merchant": "سعر التاجر (ja-JP)",
+      "percent": "نسبة مئوية",
+      "compact": "مختصر",
+      "date": "التاريخ",
+      "relative": "الوقت النسبي",
+      "list": "قائمة",
+      "due": "الاستحقاق {{days, relativetime(day)}}",
+      "basket": "السلة: {{items, list}}",
+      "nested": "الملخص: $t(i18n_demo.plural.items, {\"count\": 3})",
+      "rich": "اقرأ <link>دليل التدويل</link> لرسائل <b>النص المنسق</b>."
+    },
+    "rtl": {
+      "heading": "التخطيط من اليمين إلى اليسار",
+      "body": "تتبع الحشوات والهوامش المنطقية (ps-*، ms-*) اتجاه القراءة. ينعكس السهم في اللغات المكتوبة من اليمين إلى اليسار، أما الشعار فلا ينعكس أبدًا.",
+      "next": "متابعة",
+      "logoAlt": "شعار Aether",
+      "mixedLabel": "نص مختلط الاتجاه (dir=auto)",
+      "mixedSample": "Aether UX 2.0 متاح الآن بأربع لغات"
+    },
+    "form": {
+      "heading": "رسائل التحقق",
+      "body": "أرسل النموذج فارغًا لترى رسالة التحقق المدمجة في إطار العمل باللغة النشطة.",
+      "nameLabel": "الاسم المعروض",
+      "namePlaceholder": "اسمك",
+      "submit": "إرسال"
+    }
+  },
+  "aether": {
+    "validation": {
+      "required": "هذا الحقل مطلوب",
+      "pattern": "تنسيق غير صالح",
+      "regex": "تنسيق غير صالح",
+      "minlength": "يجب ألا يقل عن {min} أحرف",
+      "maxlength": "يجب ألا يزيد عن {max} أحرف",
+      "min": "يجب ألا تقل القيمة عن {min}",
+      "max": "يجب ألا تتجاوز القيمة {max}",
+      "cel": "لم يتحقق شرط التحقق",
+      "custom": "لم يتحقق شرط التحقق",
+      "invalid": "قيمة غير صالحة"
+    },
+    "docs": {
+      "search": "بحث",
+      "search_label": "البحث في الوثائق",
+      "search_placeholder": "ابحث في الوثائق... (اضغط Esc للخروج)",
+      "on_this_page": "في هذه الصفحة",
+      "previous": "السابق",
+      "next": "التالي",
+      "toggle_navigation": "تبديل قائمة التنقل",
+      "toggle_theme": "تبديل سمة الألوان",
+      "copy_markdown_url": "نسخ رابط Markdown",
+      "untranslated": "لم تُترجم هذه الصفحة بعد؛ يُعرض النص الأصلي."
+    }
+  },
+  "docs": {
+    "title": "وثائق المطوّرين",
+    "label": "الوثائق",
+    "exit_label": "العودة إلى Aether",
+    "nav": {
+      "getting_started": "البدء",
+      "components": "المكوّنات",
+      "state_and_navigation": "الحالة والتنقل",
+      "client_sdks": "حزم SDK للعملاء",
+      "backend_and_operations": "الخادم والعمليات",
+      "additional_resources": "موارد إضافية"
+    }
+  }
+}

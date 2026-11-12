@@ -1,0 +1,56 @@
+{
+  "_readme": [
+    "Ratchet for the web runtime's DOM/script sinks. tools/testing/run_web_runtime_test.py",
+    "(test_web_runtime_sink_ledger) counts every pattern below over client/web/runtime/src/**/*.ts",
+    "and requires the counts to equal this file exactly, so a new sink cannot appear silently and",
+    "a removed one must lower its number in the same change. Numbers only go down; when one",
+    "reaches zero, delete its entry. Regular expressions are Python `re` syntax."
+  ],
+  "patterns": {
+    "Function(": "(?<![\\w.$])Function\\s*\\(",
+    "eval(": "(?<![\\w.$])eval\\s*\\(",
+    "innerHTML =": "\\binnerHTML\\s*=(?!=)",
+    "outerHTML =": "\\bouterHTML\\s*=(?!=)",
+    "insertAdjacentHTML(": "\\binsertAdjacentHTML\\s*\\(",
+    "createContextualFragment(": "\\bcreateContextualFragment\\s*\\(",
+    "createElement('script')": "createElement\\(\\s*['\"]script['\"]\\s*\\)",
+    "srcdoc =": "\\bsrcdoc\\s*=(?!=)",
+    "document.write(": "\\bdocument\\.write(?:ln)?\\s*\\(",
+    "postMessage(..., '*')": "postMessage\\([^;]*?['\"]\\*['\"]",
+    "new Worker(": "\\bnew\\s+Worker\\s*\\(",
+    "importScripts(": "\\bimportScripts\\s*\\("
+  },
+  "counts": {
+    "src/plugins/component_cache.ts": {
+      "innerHTML =": 1
+    },
+    "src/plugins/iframe.ts": {
+      "postMessage(..., '*')": 1
+    },
+    "src/plugins/images.ts": {
+      "innerHTML =": 2
+    },
+    "src/plugins/overlays.ts": {
+      "innerHTML =": 1
+    },
+    "src/plugins/range_stream.ts": {
+      "innerHTML =": 1,
+      "createContextualFragment(": 1
+    },
+    "src/plugins/sandbox.ts": {
+      "srcdoc =": 1,
+      "postMessage(..., '*')": 1
+    },
+    "src/plugins/spa.ts": {
+      "createElement('script')": 1
+    },
+    "src/plugins/subtree.ts": {
+      "createContextualFragment(": 1
+    },
+    "src/sandbox_runner.ts": {
+      "postMessage(..., '*')": 1,
+      "new Worker(": 1,
+      "importScripts(": 1
+    }
+  }
+}

@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+from __future__ import annotations
+
+"""AetherUX Multiplatform App Icon & Static Asset Generator.
+
+Generates all required icon sizes, density buckets, vector/raster formats,
+and platform catalog descriptors for Web (PWA, Favicon), Android (Legacy,
+Round, Adaptive), and iOS (Asset Catalog AppIcon.appiconset) from a single
+canonical SVG icon (`src/icon.svg`).
+
+Design Rules:
+  - Source files in `src/` are immutable and NEVER modified by this tool.
+  - All outputs are emitted to `dist/`, `android/res/`, and `ios/Assets.xcassets/`.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from typing import Optional, Tuple
+
+
+def find_convert_bin() -> Optional[str]:
+  """Locate ImageMagick `convert`, `magick`, or `rsvg-convert` binary."""
+  for cmd in ["convert", "magick", "rsvg-convert"]:
+    found = shutil.which(cmd)
+    if found:
+      return found
+  for cand in ["/usr/bin/convert", "/usr/local/bin/convert", "/opt/homebrew/bin/convert", "/opt/homebrew/bin/magick"]:
+    if os.path.exists(cand) and os.access(cand, os.X_OK):
+      return cand
+  return None
+
+
+def rasterize_svg(
+    convert_bin: str,
+    src_svg: str,
+    dest_png: str,
+    width: int,
+    height: int,
+    padding_pct: float = 0.0,
+    round_mask: bool = False,
+    opaque: bool = False,
+) -> bool:
+  """Renders an SVG to PNG at exact pixel dimensions with anti-aliasing."""
+  os.makedirs(os.path.dirname(dest_png), exist_ok=True)
+  try:
+    if os.path.exists(dest_png):
+      os.chmod(dest_png, 0o644)
+      os.remove(dest_png)
+  except Exception:
+    pass
+
+  try:
+    bg_opts = (
+        [
+            "-background",
+            "white",
+            "-alpha",
+            "remove",
+            "-alpha",
+            "off",
+            "-type",
+            "TrueColor",
+        ]
+        if opaque
+        else ["-background", "none"]
+    )
+    out_spec = f"PNG24:{dest_png}" if opaque else dest_png
+    if padding_pct > 0.0:
+      # Render scaled inside transparent/opaque canvas
+      inner_w = int(width * (1.0 - padding_pct * 2))
+      inner_h = int(height * (1.0 - padding_pct * 2))
+      cmd = (
+          [
+              convert_bin,
+              "-density",
+              "384",
+              src_svg,
+              "-resize",
+              f"{inner_w}x{inner_h}",
+              "-gravity",
+              "center",
+              "-extent",
+              f"{width}x{height}",
+          ]
+          + bg_opts
+          + [out_spec]
+      )
+    else:
+      cmd = (
+          [
+              convert_bin,
+              "-density",
+              "384",
+              src_svg,
+              "-resize",
+              f"{width}x{height}!",
+          ]
+          + bg_opts
+          + [out_spec]
+      )
+
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if round_mask and os.path.exists(dest_png):
+      # Apply circular alpha mask for round icons
+      radius = min(width, height) // 2
+      mask_cmd = [
+          convert_bin,
+          dest_png,
+          "(",
+          "+clone",
+          "-threshold",
+          "-1",
+          "-draw",
+          f"circle {radius},{radius} {radius},0",
+          ")",
+          "-channel",
+          "Alpha",
+          "-compose",
+          "Dst_In",
+          "-composite",
+          dest_png,
+      ]
+      subprocess.run(mask_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if os.path.exists(dest_png):
+      os.chmod(dest_png, 0o644)
+      return True
+  except Exception as e:
+    print(f"⚠️ [Icon Generator] Failed rasterizing {src_svg} -> {dest_png} ({width}x{height}): {e}")
+    return False
+  return False
+
+
+def build_ico_container(
+    convert_bin: str,
+    png_layers: list[str],
+    dest_ico: str,
+) -> bool:
+  """Combines multiple PNG renders into a multi-resolution .ico file."""
+  try:
+    if os.path.exists(dest_ico):
+      os.chmod(dest_ico, 0o644)
+      os.remove(dest_ico)
+  except Exception:
+    pass
+
+  cmd = [convert_bin] + png_layers + [dest_ico]
+  try:
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if os.path.exists(dest_ico):
+      os.chmod(dest_ico, 0o644)
+      return True
+  except Exception as e:
+    print(f"⚠️ [Icon Generator] Failed building ICO {dest_ico}: {e}")
+  return False
+
+
+def generate_web_icons(
+    src_svg: str,
+    dist_dir: str,
+    app_name: str = "Aether App",
+    theme_color: str = "#000000",
+    bg_color: str = "#ffffff",
+) -> None:
+  """Generates all Web/PWA icon assets into dist/."""
+  convert_bin = find_convert_bin()
+  os.makedirs(dist_dir, exist_ok=True)
+
+  # 1. dist/favicon.svg (vector)
+  dist_favicon_svg = os.path.join(dist_dir, "favicon.svg")
+  dist_icon_svg = os.path.join(dist_dir, "icon.svg")
+  for target in [dist_favicon_svg, dist_icon_svg]:
+    try:
+      if os.path.exists(target):
+        os.chmod(target, 0o644)
+        os.remove(target)
+      shutil.copy2(src_svg, target)
+      os.chmod(target, 0o644)
+    except Exception:
+      pass
+
+  if not convert_bin:
+    print("ℹ️  [Icon Generator] Vector SVG icons and adaptive XML generated. (Optional: ImageMagick for raster PNG scaling).")
+    return
+
+  # 2. Raster sizes for Web / PWA
+  web_sizes = {
+      "favicon-16.png": 16,
+      "favicon-32.png": 32,
+      "favicon-48.png": 48,
+      "apple-touch-icon.png": 180,
+      "icon-192.png": 192,
+      "icon-512.png": 512,
+  }
+
+  rendered_pngs = {}
+  scratch_dir = os.path.join(dist_dir, ".icon_scratch")
+  os.makedirs(scratch_dir, exist_ok=True)
+
+  for filename, size in web_sizes.items():
+    dest_path = (
+        os.path.join(scratch_dir, filename)
+        if filename.startswith("favicon-")
+        else os.path.join(dist_dir, filename)
+    )
+    if rasterize_svg(convert_bin, src_svg, dest_path, size, size):
+      rendered_pngs[filename] = dest_path
+
+  # 3. Assemble multi-resolution dist/favicon.ico (16, 32, 48)
+  ico_layers = [
+      rendered_pngs[f]
+      for f in ["favicon-16.png", "favicon-32.png", "favicon-48.png"]
+      if f in rendered_pngs
+  ]
+  if ico_layers:
+    build_ico_container(convert_bin, ico_layers, os.path.join(dist_dir, "favicon.ico"))
+
+  # Clean scratch files
+  shutil.rmtree(scratch_dir, ignore_errors=True)
+
+  # 4. Generate site.webmanifest
+  manifest = {
+      "name": app_name,
+      "short_name": app_name,
+      "icons": [
+          {
+              "src": "/favicon.svg",
+              "sizes": "any",
+              "type": "image/svg+xml",
+              "purpose": "any",
+          },
+          {
+              "src": "/icon-192.png",
+              "sizes": "192x192",
+              "type": "image/png",
+              "purpose": "any maskable",
+          },
+          {
+              "src": "/icon-512.png",
+              "sizes": "512x512",
+              "type": "image/png",
+              "purpose": "any maskable",
+          },
+      ],
+      "theme_color": theme_color,
+      "background_color": bg_color,
+      "display": "standalone",
+  }
+
+  manifest_path = os.path.join(dist_dir, "site.webmanifest")
+  with open(manifest_path, "w") as f:
+    json.dump(manifest, f, indent=2)
+  os.chmod(manifest_path, 0o644)
+
+
+def generate_android_icons(
+    src_svg: str,
+    res_dir: str,
+    bg_color: str = "#202124",
+) -> None:
+  """Generates Android standard, round, and adaptive launcher icons."""
+  convert_bin = find_convert_bin()
+  if not convert_bin:
+    return
+
+  densities = {
+      "mipmap-mdpi": (48, 108),
+      "mipmap-hdpi": (72, 162),
+      "mipmap-xhdpi": (96, 216),
+      "mipmap-xxhdpi": (144, 324),
+      "mipmap-xxxhdpi": (192, 432),
+  }
+
+  for bucket, (launcher_sz, fg_sz) in densities.items():
+    bucket_dir = os.path.join(res_dir, bucket)
+    os.makedirs(bucket_dir, exist_ok=True)
+
+    # 1. Standard ic_launcher.png
+    rasterize_svg(
+        convert_bin,
+        src_svg,
+        os.path.join(bucket_dir, "ic_launcher.png"),
+        launcher_sz,
+        launcher_sz,
+    )
+
+    # 2. Round ic_launcher_round.png
+    rasterize_svg(
+        convert_bin,
+        src_svg,
+        os.path.join(bucket_dir, "ic_launcher_round.png"),
+        launcher_sz,
+        launcher_sz,
+        round_mask=True,
+    )
+
+    # 3. Adaptive Foreground ic_launcher_foreground.png (66.6% safe zone centered in 108dp canvas)
+    rasterize_svg(
+        convert_bin,
+        src_svg,
+        os.path.join(bucket_dir, "ic_launcher_foreground.png"),
+        fg_sz,
+        fg_sz,
+        padding_pct=0.166,
+    )
+
+  # 4. Adaptive background & XML definitions
+  drawable_dir = os.path.join(res_dir, "drawable")
+  anydpi_dir = os.path.join(res_dir, "mipmap-anydpi-v26")
+  os.makedirs(drawable_dir, exist_ok=True)
+  os.makedirs(anydpi_dir, exist_ok=True)
+
+  bg_xml = f"""<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="{bg_color}"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>
+"""
+  with open(os.path.join(drawable_dir, "ic_launcher_background.xml"), "w") as f:
+    f.write(bg_xml)
+
+  adaptive_launcher_xml = """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
+"""
+  with open(os.path.join(anydpi_dir, "ic_launcher.xml"), "w") as f:
+    f.write(adaptive_launcher_xml)
+  with open(os.path.join(anydpi_dir, "ic_launcher_round.xml"), "w") as f:
+    f.write(adaptive_launcher_xml)
+
+  # 5. Play Store Icon (512x512)
+  parent_android = os.path.dirname(res_dir.rstrip("/"))
+  rasterize_svg(
+      convert_bin,
+      src_svg,
+      os.path.join(parent_android, "playstore-icon.png"),
+      512,
+      512,
+  )
+
+
+def generate_ios_icons(
+    src_svg: str,
+    xcassets_appicon_dir: str,
+) -> None:
+  """Generates Apple Asset Catalog AppIcon.appiconset with Contents.json."""
+  convert_bin = find_convert_bin()
+  if not convert_bin:
+    return
+
+  os.makedirs(xcassets_appicon_dir, exist_ok=True)
+
+  # iOS AppIcon Specifications (idiom, size_pt, scale, pixel_dim, filename)
+  ios_specs = [
+      # iPhone Notification
+      ("iphone", "20x20", "2x", 40, "icon-40.png"),
+      ("iphone", "20x20", "3x", 60, "icon-60.png"),
+      # iPhone Settings
+      ("iphone", "29x29", "2x", 58, "icon-58.png"),
+      ("iphone", "29x29", "3x", 87, "icon-87.png"),
+      # iPhone Spotlight
+      ("iphone", "40x40", "2x", 80, "icon-80.png"),
+      ("iphone", "40x40", "3x", 120, "icon-120.png"),
+      # iPhone App
+      ("iphone", "60x60", "2x", 120, "icon-120.png"),
+      ("iphone", "60x60", "3x", 180, "icon-180.png"),
+      # iPad Notifications
+      ("ipad", "20x20", "1x", 20, "icon-20.png"),
+      ("ipad", "20x20", "2x", 40, "icon-40.png"),
+      # iPad Settings
+      ("ipad", "29x29", "1x", 29, "icon-29.png"),
+      ("ipad", "29x29", "2x", 58, "icon-58.png"),
+      # iPad Spotlight
+      ("ipad", "40x40", "1x", 40, "icon-40.png"),
+      ("ipad", "40x40", "2x", 80, "icon-80.png"),
+      # iPad App
+      ("ipad", "76x76", "1x", 76, "icon-76.png"),
+      ("ipad", "76x76", "2x", 152, "icon-152.png"),
+      # iPad Pro App
+      ("ipad", "83.5x83.5", "2x", 167, "icon-167.png"),
+      # App Store Marketing
+      ("ios-marketing", "1024x1024", "1x", 1024, "icon-1024.png"),
+  ]
+
+  images_json = []
+  rendered_files = set()
+
+  for idiom, size_pt, scale, px_dim, filename in ios_specs:
+    dest_path = os.path.join(xcassets_appicon_dir, filename)
+    if filename not in rendered_files:
+      # Apple App Store Connect (ITMS-90717) requires iOS app icons to be opaque
+      # 24-bit RGB PNGs without an alpha channel.
+      rasterize_svg(
+          convert_bin, src_svg, dest_path, px_dim, px_dim, opaque=True
+      )
+      rendered_files.add(filename)
+
+    images_json.append({
+        "size": size_pt,
+        "idiom": idiom,
+        "filename": filename,
+        "scale": scale,
+    })
+
+  contents = {
+      "images": images_json,
+      "info": {
+          "version": 1,
+          "author": "aether",
+      },
+  }
+
+  contents_path = os.path.join(xcassets_appicon_dir, "Contents.json")
+  with open(contents_path, "w") as f:
+    json.dump(contents, f, indent=2)
+  os.chmod(contents_path, 0o644)
+
+
+def generate_all_icons(
+    app_root: str,
+    app_name: str = "Aether App",
+    dist_dir_name: str = "dist",
+) -> None:
+  """Discovers icon.svg and generates all multiplatform icons."""
+  src_icon = os.path.join(app_root, "src", "icon.svg")
+  if not os.path.exists(src_icon):
+    return
+
+  dist_dir = (
+      dist_dir_name
+      if os.path.isabs(dist_dir_name)
+      else (
+          os.environ.get("AETHER_DIST_DIR")
+          or os.path.join(app_root, dist_dir_name)
+      )
+  )
+
+  # 1. Web icons in dist/
+  generate_web_icons(src_icon, dist_dir, app_name)
+
+  out_app_dir = os.path.dirname(os.path.abspath(dist_dir.rstrip("/")))
+  if os.path.abspath(out_app_dir) == os.path.abspath(app_root):
+    project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    out_root = os.environ.get("AETHER_OUT_ROOT", os.path.join(project_root, "bazel-bin"))
+    rel_app_dir = os.path.relpath(app_root, project_root)
+    if rel_app_dir.startswith(".."):
+      rel_app_dir = os.path.join("apps", os.path.basename(app_root))
+    out_app_dir = os.path.join(out_root, rel_app_dir)
+
+  # 2. Android icons in out_app_dir/android and dist/android/res
+  android_targets = [
+      os.path.join(out_app_dir, "android", "app", "src", "main", "res"),
+      os.path.join(dist_dir, "android", "res"),
+  ]
+  for target_res in android_targets:
+    generate_android_icons(src_icon, target_res)
+
+  # 3. iOS icons in out_app_dir/ios and dist/ios/Assets.xcassets
+  ios_targets = [
+      os.path.join(out_app_dir, "ios", "Assets.xcassets", "AppIcon.appiconset"),
+      os.path.join(dist_dir, "ios", "Assets.xcassets", "AppIcon.appiconset"),
+  ]
+  for target_appicon in ios_targets:
+    generate_ios_icons(src_icon, target_appicon)
+
+  print(f"✨ [Icon Generator] Multiplatform assets generated for '{app_name}' (Web, Android, iOS).")
+
+
+if __name__ == "__main__":
+  if len(sys.argv) < 2:
+    print("Usage: python3 icon_generator.py <app_root_or_src_icon> [app_name]")
+    sys.exit(1)
+
+  target = sys.argv[1]
+  name = sys.argv[2] if len(sys.argv) > 2 else "Aether App"
+
+  if os.path.isdir(target):
+    generate_all_icons(target, name)
+  elif os.path.isfile(target):
+    parent = os.path.dirname(os.path.dirname(os.path.abspath(target)))
+    generate_all_icons(parent, name)
