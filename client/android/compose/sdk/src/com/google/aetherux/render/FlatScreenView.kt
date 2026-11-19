@@ -46,7 +46,7 @@ import kotlin.math.roundToInt
 // ComposeView instead.
 
 /**
- * Hosts the screen of a [UiViewportState] (its root, or the node [bindViewport] names) as Android
+ * Hosts the screen of a [AetherHostState] (its root, or the node [bindViewport] names) as Android
  * Views.
  *
  * When the node's subtree is `FLAT_PURE` or `FLAT_HYBRID` (a sized vertical `SCROLL_VIEW` is an
@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
  * `android.app.Activity`), this view installs one tied to its attach state, with a
  * `SavedStateRegistryOwner`, so the fallback can compose.
  *
- * Data updates are observed through [UiViewportState.nodeChangeListeners]: a change outside the
+ * Data updates are observed through [AetherHostState.nodeChangeListeners]: a change outside the
  * mounted scroll views rebuilds the scene (a native cache lookup when nothing under the root
  * changed); a change inside one is handled by that list. Call [bindViewport] again after the
  * viewport loads a new layout, and [release] when done.
@@ -79,7 +79,7 @@ import kotlin.math.roundToInt
  * ([PerfFlags.backgroundSceneBuild]).
  */
 open class FlatScreenView(context: Context) : ViewGroup(context) {
-  private var viewportState: UiViewportState? = null
+  private var viewportState: AetherHostState? = null
   private var stateStore: StateStore? = null
   private var nodeId = ""
   private var layoutCache: LayoutCache? = null
@@ -197,35 +197,35 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   }
 
   private sealed class PendingStateOp {
-    abstract fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray
+    abstract fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray
 
     class FloatOp(val key: String, val value: Double) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         vs.applyStateFloatRaw(vp, key, value, scratch)
     }
 
     class BooleanOp(val key: String, val value: Boolean) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         vs.applyStateBooleanRaw(vp, key, value, scratch)
     }
 
     class StringOp(val key: String, val value: String) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         vs.applyStateStringRaw(vp, key, value, scratch)
     }
 
     class PairsOp(val pairs: Array<String>) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         vs.applyDataUpdatePairsRaw(vp, pairs, scratch)
     }
 
     class ChangedKeysOp(val keys: Array<String>) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         vs.applyChangedKeysRaw(vp, keys)
     }
 
-    class CustomOp(val mutation: (UiViewportState) -> LongArray) : PendingStateOp() {
-      override fun execute(vs: UiViewportState, vp: Long, scratch: LongArray): LongArray =
+    class CustomOp(val mutation: (AetherHostState) -> LongArray) : PendingStateOp() {
+      override fun execute(vs: AetherHostState, vp: Long, scratch: LongArray): LongArray =
         mutation(vs)
     }
   }
@@ -276,19 +276,19 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
 
       override fun onStateMutation(
         expectLargeBuild: Boolean,
-        mutation: (UiViewportState) -> LongArray,
+        mutation: (AetherHostState) -> LongArray,
       ): Boolean = enqueueStateOp(PendingStateOp.CustomOp(mutation), expectLargeBuild)
     }
 
   /**
    * Queues a composite state mutation (such as `StateStore.applyStateDelta` followed by
-   * [UiViewportState.applyChangedKeys]) to run on the background prefetch thread immediately before
+   * [AetherHostState.applyChangedKeys]) to run on the background prefetch thread immediately before
    * building the updated [FlatScene], leaving only the $O(1)$ scene pointer swap on the UI thread.
    */
   @JvmOverloads
   fun submitStateUpdate(
     expectLargeBuild: Boolean = false,
-    mutation: (UiViewportState, StateStore) -> LongArray,
+    mutation: (AetherHostState, StateStore) -> LongArray,
   ) {
     val vs = viewportState ?: pendingColdBoot?.viewportState ?: return
     val store = stateStore ?: pendingColdBoot?.stateStore ?: return
@@ -391,7 +391,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     }
   }
 
-  private fun drainPendingStateOpsOnBg(vs: UiViewportState, vp: Long): LongArray {
+  private fun drainPendingStateOpsOnBg(vs: AetherHostState, vp: Long): LongArray {
     var acc: LongArray? = null
     val scratch = BG_SCRATCH_BUF_TLS.get()!!
     val prev = EXECUTING_BG_BATCH_TLS.get() == true
@@ -532,7 +532,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
    * Drains any queued [pendingStateOps] and builds [build]'s scene on the shared prefetch thread,
    * then posts completion to the UI thread.
    */
-  private fun postStateAndSceneBuild(vs: UiViewportState, build: PendingSceneBuild) {
+  private fun postStateAndSceneBuild(vs: AetherHostState, build: PendingSceneBuild) {
     val p = build.params
     FlatScenePrefetcher.postColdBoot {
       android.os.Trace.beginSection(UPDATE_BUILD_TRACE_SECTION)
@@ -786,7 +786,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   @JvmOverloads
   fun mountSerializedLayout(
     screenBytes: ByteArray,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
     stateStore: StateStore? = null,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -795,7 +795,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     forceAsyncColdBoot: Boolean = false,
     onAsyncStart: (() -> Unit)? = null,
     onAsyncFinish: ((FlatScreenView) -> Unit)? = null,
-  ): Pair<UiViewportState, StateStore> =
+  ): Pair<AetherHostState, StateStore> =
     mountSerializedLayoutInternal(
       screenBytes = screenBytes,
       screenBytesSupplier = null,
@@ -818,7 +818,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   @JvmOverloads
   fun mountSerializedLayout(
     screenBytesSupplier: () -> ByteArray,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
     stateStore: StateStore? = null,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -828,7 +828,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     expectLargeTree: Boolean = false,
     onAsyncStart: (() -> Unit)? = null,
     onAsyncFinish: ((FlatScreenView) -> Unit)? = null,
-  ): Pair<UiViewportState, StateStore> =
+  ): Pair<AetherHostState, StateStore> =
     mountSerializedLayoutInternal(
       screenBytes = null,
       screenBytesSupplier = screenBytesSupplier,
@@ -847,7 +847,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   private fun mountSerializedLayoutInternal(
     screenBytes: ByteArray?,
     screenBytesSupplier: (() -> ByteArray)?,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     stateStore: StateStore?,
     nodeId: String,
     layoutCache: LayoutCache?,
@@ -857,12 +857,15 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     expectLargeTree: Boolean,
     onAsyncStart: (() -> Unit)?,
     onAsyncFinish: ((FlatScreenView) -> Unit)?,
-  ): Pair<UiViewportState, StateStore> {
+  ): Pair<AetherHostState, StateStore> {
     val runAsync =
       forceAsyncColdBoot || !FastTextFontRegistry.isInitialized || PerfFlags.backgroundSceneBuild
     if (!runAsync) {
-      val vs = viewportState ?: UiViewportState()
+      val vs = viewportState ?: AetherHostState()
       val store = stateStore ?: StateStore()
+      if (store.getState("sys.platform").isNullOrEmpty()) {
+        store.setState("sys.platform", "android")
+      }
       val bytes = screenBytes ?: screenBytesSupplier!!.invoke()
       applySerializedLayout(bytes, vs, store)
       bindViewport(vs, store, nodeId, layoutCache, navigationListener)
@@ -878,7 +881,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     }
 
     dropPendingSceneBuilds()
-    val vs = viewportState ?: UiViewportState(deferNativeInit = true)
+    val vs = viewportState ?: AetherHostState(deferNativeInit = true)
     val store = stateStore ?: StateStore(deferNativeInit = true)
     vs.flatScreenUpdateSink = updateSink
     val gen = ++mountGeneration
@@ -938,6 +941,9 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
       try {
         vs.ensureNativeInitialized()
         store.ensureNativeInitialized()
+        if (store.getState("sys.platform").isNullOrEmpty()) {
+          store.setState("sys.platform", "android")
+        }
         android.os.Trace.beginSection(FAST_TEXT_REGISTRY_INIT_TRACE_SECTION)
         try {
           FastTextFontRegistry.ensureInitialized()
@@ -1418,7 +1424,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
    */
   private class PendingColdBoot(
     val gen: Int,
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val stateStore: StateStore,
     val nodeId: String,
     val layoutCache: LayoutCache?,
@@ -1564,7 +1570,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   }
 
   private fun applyPrebuiltColdBoot(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String,
     layoutCache: LayoutCache?,
@@ -1593,6 +1599,9 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
       fallback = null
     }
     rootMountRefusedHandle = INVALID_NODE_HANDLE
+    if (stateStore.getState("sys.platform").isNullOrEmpty()) {
+      stateStore.setState("sys.platform", "android")
+    }
     this.viewportState = viewportState
     this.stateStore = stateStore
     this.nodeId = nodeId
@@ -1635,7 +1644,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
    */
   @JvmOverloads
   fun bindViewport(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -1661,6 +1670,9 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
         removeView(it)
       }
       fallback = null
+    }
+    if (stateStore.getState("sys.platform").isNullOrEmpty()) {
+      stateStore.setState("sys.platform", "android")
     }
     this.viewportState = viewportState
     this.stateStore = stateStore
@@ -1996,7 +2008,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
     releasePooledHostView(context, h)
   }
 
-  private fun createHost(vs: UiViewportState): FlatHostView {
+  private fun createHost(vs: AetherHostState): FlatHostView {
     val store = checkNotNull(stateStore)
     val cache = layoutCache
     val nav = navigationListener
@@ -2044,7 +2056,7 @@ open class FlatScreenView(context: Context) : ViewGroup(context) {
   }
 
   private fun obtainHybridContent(
-    vs: UiViewportState,
+    vs: AetherHostState,
     store: StateStore,
     cache: LayoutCache?,
     nav: com.google.aetherux.adapter.NavigationListener?,

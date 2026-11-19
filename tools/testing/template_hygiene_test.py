@@ -27,6 +27,21 @@ _APPS_DIR = os.path.join(_PROJECT_ROOT, "apps")
 _TEMPLATES_DIR = os.path.join(_APPS_DIR, "templates")
 _SCAFFOLDER = os.path.join(_PROJECT_ROOT, "tools", "scaffolder.py")
 
+# The default theme (`core/styles/aether-theme*.css`) and the copies of it that
+# apps start from (`src/styles/theme*.css`).
+_THEME_SOURCES = {
+    "theme.css": os.path.join(
+        _PROJECT_ROOT, "core", "styles", "aether-theme.css"
+    ),
+    "theme.web.css": os.path.join(
+        _PROJECT_ROOT, "core", "styles", "aether-theme.web.css"
+    ),
+}
+_THEME_COPIES = (
+    os.path.join(_TEMPLATES_DIR, "blank", "src", "styles"),
+    os.path.join(_APPS_DIR, "aetherux", "src", "styles"),
+)
+
 # Installed by the scaffolder from _CANONICAL_DIR. Must not be duplicated.
 _CANONICAL_FILES = ("aether.d.ts", "ambient.d.ts", "tsconfig.json")
 
@@ -50,6 +65,24 @@ class TemplateHygieneTest(unittest.TestCase):
           f"Canonical file missing: {path}. tools/scaffolder.py copies this "
           "into every new app and will refuse to scaffold without it.",
       )
+
+  def test_theme_copies_match_the_default_theme(self):
+    """The template and the showcase ship Aether's default theme unmodified."""
+    for directory in _THEME_COPIES:
+      for name, source in _THEME_SOURCES.items():
+        copy = os.path.join(directory, name)
+        rel = os.path.relpath(copy, _PROJECT_ROOT)
+        self.assertTrue(os.path.exists(copy), f"{rel} is missing")
+        with open(source, "rb") as f:
+          expected = f.read()
+        with open(copy, "rb") as f:
+          actual = f.read()
+        self.assertEqual(
+            actual,
+            expected,
+            f"{rel} differs from {os.path.relpath(source, _PROJECT_ROOT)}. "
+            "Edit the default theme in core/styles/ and copy it.",
+        )
 
   def test_templates_do_not_duplicate_canonical_files(self):
     """A template copy is dead weight that can only drift."""
@@ -119,17 +152,17 @@ class TemplateHygieneTest(unittest.TestCase):
     self.assertIn("{{APP_NAME}}", content)
 
     for skill_name in (
-        "aether_kt_genui",
-        "aether_kt_design_to_code",
-        "aether_kt_migrate",
-        "aether_swift_genui",
-        "aether_swift_design_to_code",
-        "aether_swift_migrate",
+        "aether_compose_genui",
+        "aether_compose_design_to_code",
+        "aether_compose_migrate",
+        "aether_swiftui_genui",
+        "aether_swiftui_design_to_code",
+        "aether_swiftui_migrate",
         "aether_jsx_genui",
         "aether_jsx_design_to_code",
-        "aether_dart_genui",
-        "aether_dart_design_to_code",
-        "aether_dart_migrate",
+        "aether_flutter_genui",
+        "aether_flutter_design_to_code",
+        "aether_flutter_migrate",
         "aether_a2ui",
     ):
       skill_file = os.path.join(_PROJECT_ROOT, "skills", skill_name, "SKILL.md")

@@ -23,6 +23,10 @@ export type ProviderName = 'gemini' | 'openai' | 'anthropic' | 'ollama' | 'cmd';
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
 /** Complexity tier for an evaluation task. */
 export type TaskTier = 1 | 2 | 3 | 4 | string;
+/** Named evaluation suite supported by the benchmark harness. */
+export type EvalSuiteName = 'v2' | 'tutorials';
+/** Target platform rendering flag (`native` maps kt/dart->android, swift->ios, jsx->web). */
+export type PlatformFlag = 'native' | 'android' | 'ios' | 'web';
 
 export interface PromptTask {
   id: string;
@@ -37,6 +41,11 @@ export interface PromptTask {
   stepsFile: string;
   expectStepChange: boolean;
   prompt: string;
+  canonicalStem?: string;
+  platform?: 'android' | 'ios' | 'web';
+  tasksBaseDir?: string;
+  /** `--standalone`: the code must be stock platform code with no Aether runtime. */
+  standalone?: boolean;
 }
 
 export interface DesignTask {
@@ -52,6 +61,11 @@ export interface DesignTask {
   stepsFile: string;
   prompt: string;
   passThresholdPct?: number;
+  canonicalStem?: string;
+  platform?: 'android' | 'ios' | 'web';
+  tasksBaseDir?: string;
+  /** `--standalone`: the code must be stock platform code with no Aether runtime. */
+  standalone?: boolean;
 }
 
 export type EvalTask =
@@ -87,6 +101,11 @@ export interface CaptureComparisonResult {
   height_px: number;
   similarity_pct?: number;
   mean_similarity_pct?: number;
+  /**
+   * Similarity after aligning horizontal bands of the render to the mock (tolerates a
+   * vertical shift that accumulates down a long page). Reported, never gating.
+   */
+  aligned_similarity_pct?: number;
   mismatched_pixels?: number;
 }
 
@@ -98,6 +117,8 @@ export interface AuditDiagnosticItem {
   suggested_fix?: string;
   /** Where the node was written, when the dialect maps nodes back to source (JSX). */
   span?: {line?: number; column?: number; snippet?: string};
+  /** The component that produced the node, in every dialect when the renderer knows it. */
+  component_name?: string;
 }
 
 export interface RenderCliReport {
@@ -113,6 +134,8 @@ export interface RenderCliReport {
   visible_node_count: number;
   total_node_count: number;
   compiler_diagnostics: CompilerDiagnostic[];
+  /** With `--standalone`: Aether-only constructs (`AE2119`) in the source. */
+  standalone_violations?: number;
   script_errors: Array<
     {trigger?: string; script?: string; error?: string} | string
   >;
@@ -156,6 +179,8 @@ export interface StageOutcome {
   interactiveSimilarityPct: number | null;
   holdoutSimilarityPct: number | null;
   minSimilarityPct: number | null;
+  /** Min band-aligned similarity across captures, when the renderer reports it. Never gating. */
+  minAlignedSimilarityPct?: number | null;
   goldenPass: boolean;
   overallPass: boolean;
   sourceLoc: number;
@@ -163,6 +188,10 @@ export interface StageOutcome {
   compilerDiagnostics: CompilerDiagnostic[];
   scriptErrors: string[];
   auditFindings: string[];
+  /** Scene-to-golden calibration diagnostics (`AE6301`-`AE6304`), for D2C repair prompts. */
+  goldenFindings?: string[];
+  /** `--standalone`: Aether-only constructs (`AE2119`) left in the code; 0 otherwise. */
+  standaloneViolations?: number;
   visualQuality?: VisualQualityBreakdown;
 }
 
@@ -220,6 +249,21 @@ export interface TaskEvalResult {
   timings: TimingBreakdown;
   codePath: string;
   contactSheetPath?: string;
+  /** Run with `--standalone`. */
+  standalone?: boolean;
+  /** `--standalone`: the final code through the platform's own compiler, when configured. */
+  nativeCheck?: NativeCheckResult;
+}
+
+/**
+ * The final code through the platform's own compiler or type checker
+ * (`AETHER_NATIVE_CHECK_<KT|SWIFT|JSX|DART>`); `skipped` when none is configured.
+ */
+export interface NativeCheckResult {
+  status: 'pass' | 'fail' | 'skipped';
+  command?: string;
+  /** The tail of the checker's output when it failed. */
+  output?: string;
 }
 
 export interface AggregateStageSummary {
@@ -228,7 +272,10 @@ export interface AggregateStageSummary {
   auditCleanRatePct: number;
   goldenPassRatePct: number;
   overallPassRatePct: number;
+  /** Share of outcomes with no Aether-only construct (`AE2119`); 100 outside `--standalone`. */
+  standaloneCleanRatePct?: number;
   avgMinSimilarityPct: number | null;
+  avgMinAlignedSimilarityPct?: number | null;
   avgHoldoutSimilarityPct: number | null;
   avgVisualQualityScore: number;
 }
@@ -249,6 +296,12 @@ export interface EvalSummary {
     plusFix: AggregateStageSummary;
     plusFit: AggregateStageSummary;
     plusRepairAndFit: AggregateStageSummary;
+  };
+  /** `--standalone` runs: the final code's native compiler results. */
+  standalone?: {
+    nativeChecked: number;
+    nativePassed: number;
+    nativePassRatePct: number | null;
   };
   /** What `aether fix` did across the tasks, without an LLM turn. */
   fix: {
@@ -303,4 +356,24 @@ export interface CliOptions {
   filter?: string;
   concurrency: number;
   outDir: string;
+  suite?: EvalSuiteName;
+  platform?: PlatformFlag;
+  /** A previous run's out dir; tasks whose final pass differs from it are reported as flips. */
+  baselineDir?: string;
+  /** Total runs per flipped task (current run + repeats) before a flip is credited. */
+  repeatFlips?: number;
+  /**
+   * Which D2C similarity gates `goldenPass`: `either` (the default; passes if either strict or
+   * aligned clears the threshold), `strict` (row-by-row), or `aligned` (per-band best vertical
+   * offset). Both scores are always reported.
+   */
+  goldenGate?: GoldenGate;
+  /**
+   * `--standalone`: ask for stock Compose/SwiftUI/Flutter/React code (no Aether runtime), check
+   * it with `aether render --standalone` (an Aether-only construct, `AE2119`, fails the stage),
+   * and run the final code through `AETHER_NATIVE_CHECK_<DIALECT>` when set.
+   */
+  standalone?: boolean;
 }
+
+export type GoldenGate = 'strict' | 'aligned' | 'either';

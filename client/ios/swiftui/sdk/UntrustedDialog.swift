@@ -43,7 +43,7 @@ public struct UntrustedDialogButton: Equatable, Sendable {
 /// buttons only dismiss, an untrusted `confirm` can never produce a "user said OK" signal --
 /// `target_state_key` / `target_binding` are never written on this path.
 ///
-/// Mirrors Android's `UiViewportState.DialogModel` + `untrustedDialog`.
+/// Mirrors Android's `AetherHostState.DialogModel` + `untrustedDialog`.
 public struct UntrustedDialogModel: Equatable, Sendable {
   public let title: String
   public let message: String
@@ -61,7 +61,7 @@ public struct UntrustedDialogModel: Equatable, Sendable {
 ///
 /// A process-wide singleton rather than a parameter threaded through the dispatchers, for the same
 /// reason `Router.shared` exists: iOS has no per-viewport observable
-/// (`UiViewportState` is the UniFFI binding to the Rust core) and `handleProtoAction` /
+/// (`AetherHostState` is the UniFFI binding to the Rust core) and `handleProtoAction` /
 /// `handleProtoCommand` are free functions reached from a dozen call sites. Writes are marshalled to
 /// the main thread because `@Published` drives SwiftUI; when already on the main thread they apply
 /// synchronously, which is what lets tests assert right after dispatching.
@@ -116,7 +116,7 @@ struct UntrustedDialogOverlayHost: View {
 ///
 /// The visual contract -- dim backdrop that dismisses on tap, 90%-width amber-bordered card,
 /// "Untrusted Route Notice" header, the generic default titles ("Alert"/"Confirm") suppressed, and
-/// buttons that only dismiss -- mirrors Android's `UntrustedDialogOverlay` in UiViewportCanvas.kt.
+/// buttons that only dismiss -- mirrors Android's `UntrustedDialogOverlay` in AetherHost.kt.
 struct UntrustedDialogOverlay: View {
   let dialog: UntrustedDialogModel
   let onDismiss: () -> Void

@@ -21,6 +21,7 @@ import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Icons;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -176,7 +177,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -266,7 +267,7 @@ void main() {
         final buildCounts = <int, int>{};
         await tester.pumpWidget(
           _wrapViewport(
-            UiViewportCanvas(
+            AetherHost(
               controller: controller,
               debugOnNodeBuild: (handle) {
                 buildCounts[handle] = (buildCounts[handle] ?? 0) + 1;
@@ -411,7 +412,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -457,9 +458,7 @@ void main() {
         );
 
         final dlgHandle = controller.tree.findById('info_dialog').handle;
-        final viewportTopLeft = tester.getTopLeft(
-          find.byType(UiViewportCanvas),
-        );
+        final viewportTopLeft = tester.getTopLeft(find.byType(AetherHost));
         await tester.tapAt(viewportTopLeft + const Offset(8, 8));
         await tester.pump();
         expect(dlgHandle, greaterThanOrEqualTo(0));
@@ -527,7 +526,7 @@ void main() {
         );
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -589,8 +588,14 @@ void main() {
                 'children': <Object?>[
                   <String, Object?>{
                     'id': 'card_fallback',
-                    'type': 'TEXT',
-                    'text_value': 'FallbackCardContent',
+                    'type': 'FALLBACK',
+                    'children': <Object?>[
+                      <String, Object?>{
+                        'id': 'card_fallback_text',
+                        'type': 'TEXT',
+                        'text_value': 'FallbackCardContent',
+                      },
+                    ],
                   },
                 ],
               },
@@ -601,8 +606,14 @@ void main() {
                 'children': <Object?>[
                   <String, Object?>{
                     'id': 'unknown_fallback',
-                    'type': 'TEXT',
-                    'text_value': 'UnregisteredFallback',
+                    'type': 'FALLBACK',
+                    'children': <Object?>[
+                      <String, Object?>{
+                        'id': 'unknown_fallback_text',
+                        'type': 'TEXT',
+                        'text_value': 'UnregisteredFallback',
+                      },
+                    ],
                   },
                 ],
               },
@@ -619,7 +630,7 @@ void main() {
         _loadScreenFixture(trustedCtrl, spec, isTrusted: true);
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: trustedCtrl)),
+          _wrapViewport(AetherHost(controller: trustedCtrl)),
         );
         await tester.pump();
         expect(find.text('NativeCard:99.9%'), findsOneWidget);
@@ -637,7 +648,7 @@ void main() {
         _loadScreenFixture(untrustedCtrl, spec, isTrusted: false);
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: untrustedCtrl)),
+          _wrapViewport(AetherHost(controller: untrustedCtrl)),
         );
         await tester.pump();
         expect(find.text('NativeCard:99.9%'), findsNothing);
@@ -672,7 +683,7 @@ void main() {
         }
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
         expect(
@@ -723,7 +734,7 @@ void main() {
                 child: SizedBox(
                   width: 430,
                   height: 840,
-                  child: UiViewportCanvas(controller: controller),
+                  child: AetherHost(controller: controller),
                 ),
               ),
             ),
@@ -870,7 +881,7 @@ void main() {
                         child: SizedBox(
                           width: vpWidth,
                           height: vpHeight,
-                          child: UiViewportCanvas(controller: controller),
+                          child: AetherHost(controller: controller),
                         ),
                       ),
                     ),
@@ -1068,7 +1079,7 @@ void main() {
                   home: SizedBox(
                     width: 430,
                     height: 1600,
-                    child: UiViewportCanvas(
+                    child: AetherHost(
                       controller: controller,
                       platformOverride: platform,
                     ),
@@ -1134,7 +1145,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1188,7 +1199,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: controller)),
+        _wrapViewport(AetherHost(controller: controller)),
       );
       await tester.pump();
 
@@ -1243,7 +1254,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1328,7 +1339,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1389,7 +1400,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1450,7 +1461,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1520,7 +1531,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1593,7 +1604,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1670,7 +1681,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1748,7 +1759,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1760,7 +1771,7 @@ void main() {
         );
         expect(iconWidget.size, 32.0);
         expect(iconWidget.fill, 0.0);
-        expect(iconWidget.icon?.codePoint, 0xe25c);
+        expect(iconWidget.icon, Icons.favorite_border);
 
         expect(
           find.descendant(
@@ -1868,7 +1879,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1922,7 +1933,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -1991,7 +2002,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -2090,7 +2101,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -2391,7 +2402,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -2448,7 +2459,7 @@ void main() {
               padding: const EdgeInsets.fromLTRB(4, 24, 6, 16),
               textScaler: const TextScaler.linear(1.25),
             ),
-            child: UiViewportCanvas(controller: controller),
+            child: AetherHost(controller: controller),
           ),
         );
 
@@ -2773,7 +2784,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -2910,7 +2921,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -3135,7 +3146,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -3217,7 +3228,7 @@ void main() {
                   child: SizedBox(
                     width: 360,
                     height: 640,
-                    child: UiViewportCanvas(controller: controller),
+                    child: AetherHost(controller: controller),
                   ),
                 ),
               ),
@@ -3298,7 +3309,7 @@ void main() {
       controller.setThemeVariable('--heading-font', 'AetherMono');
 
       await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: controller)),
+        _wrapViewport(AetherHost(controller: controller)),
       );
       await tester.pump();
 
@@ -3490,7 +3501,7 @@ void main() {
               home: SizedBox(
                 width: 420,
                 height: 800,
-                child: UiViewportCanvas(controller: smokeCtrl),
+                child: AetherHost(controller: smokeCtrl),
               ),
             ),
           );
@@ -3519,7 +3530,7 @@ void main() {
               child: SizedBox(
                 width: 420,
                 height: 800,
-                child: UiViewportCanvas(controller: controller),
+                child: AetherHost(controller: controller),
               ),
             ),
           ),
@@ -3805,7 +3816,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 

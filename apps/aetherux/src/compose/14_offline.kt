@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -57,7 +67,7 @@ class OfflineScreen {
   }
 
   @Composable
-  fun Content() {
+  fun Content(newsFeed: List<Map<String, Any?>> = emptyList()) {
     Column(modifier = Modifier.tutorialScreenContainer()) {
       TutorialHeader(prevPath = "13_component_gallery", nextPath = "15_async_resources")
       Column(
@@ -130,7 +140,7 @@ class OfflineScreen {
         // Render Persisted Feed Items
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           LazyColumn {
-            items("news_feed", key = { it.id }) { item ->
+            items(newsFeed, key = { it["id"] as String }) { item ->
               Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier =
@@ -149,26 +159,26 @@ class OfflineScreen {
                         .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(4.dp))
                   ) {
                     Text(
-                      text = item.category,
+                      text = item["category"] as String,
                       fontSize = 12.sp,
                       fontWeight = FontWeight.Bold,
                       color = AetherTheme.colors.primary,
                     )
                   }
                   Text(
-                    text = item.source,
+                    text = item["source"] as String,
                     fontSize = 12.sp,
                     color = AetherTheme.colors.textMuted,
                   )
                   Spacer(modifier = Modifier.weight(1.0f))
                   Text(
-                    text = item.time,
+                    text = item["time"] as String,
                     fontSize = 12.sp,
                     color = AetherTheme.colors.textMuted,
                   )
                 }
                 Text(
-                  text = item.title,
+                  text = item["title"] as String,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                   color = AetherTheme.colors.text,

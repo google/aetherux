@@ -2,7 +2,7 @@
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/media-player",
   "version": "1.0.0",
-  "contract": "^2",
+  "contract": "^3",
   "component": "MediaPlayer",
   "description": "Advanced adaptive streaming media player (ExoPlayer / Media3 on Android, AVFoundation on iOS, Shaka Player on Web) with DASH/HLS, tracks, captions, and PiP.",
   "props": {
@@ -75,5 +75,15 @@
     "assets": ["web/media_player_view.mjs"],
     "preload": "auto"
   },
-  "security": {"untrusted_routes": "allowed", "network": ["https"]}
+  "capabilities": {
+    "network": {
+      "schemes": ["https"],
+      "props": ["src", "drmLicenseUrl", "subtitles", "remotePlayback"]
+    }
+  },
+  "security": {
+    "untrusted_routes": "allowed",
+    "untrusted": {"allow": ["network"]},
+    "network": ["https"]
+  }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LayoutBoundsProbe
 import com.google.aetherux.render.LocalViewportHandle
 import com.google.aetherux.render.LocalViewportState
@@ -45,7 +46,6 @@ import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.child
 import com.google.aetherux.render.upbRoot
@@ -111,7 +111,7 @@ class RenderParityTest {
   private class MountSpec(
     val runId: Int,
     val rootId: String,
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val stateStore: StateStore,
     val whiteSurface: Boolean = false,
   )
@@ -169,7 +169,7 @@ class RenderParityTest {
       val spec = activeMount.value
       if (spec != null) {
         key(spec.runId) {
-          // As UiViewportCanvas does, `sys.dir` sets the root layout direction.
+          // As AetherHost does, `sys.dir` sets the root layout direction.
           val dir =
             if (spec.stateStore.getState("sys.dir")?.trim()?.lowercase() == "rtl") {
               LayoutDirection.Rtl
@@ -216,7 +216,7 @@ class RenderParityTest {
   ): ByteArray {
     ensureHost()
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val viewportId = ScrollRegistry.idFor(viewportState)
     val scrollState = ScrollState(0)
     LayoutBoundsProbe.clear()

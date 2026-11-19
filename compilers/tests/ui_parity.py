@@ -1341,15 +1341,25 @@ def diff_rendered(
   ob = _visible_boxes(other.get("boxes", []))
   used: set[int] = set()
   for a in jb:
-    best, best_iou = None, 0.5
+    best, best_key = None, (False, 0.5)
     for k, b in enumerate(ob):
       if k in used or b["kind"] != a["kind"]:
         continue
       score = max(
           _iou(a["rect"], mapped(b["rect"])), _iou(a["rect"], b["rect"])
       )
-      if score > best_iou:
-        best, best_iou = k, score
+      if score <= 0.5:
+        continue
+      # Concentric shadow layers on the same box (e.g. spread -3 inside -2)
+      # both overlap >0.9; pair matching shadow specs before comparing rects.
+      same_shadow = (
+          score > 0.8
+          and a["kind"] == "shadow"
+          and a.get("shadow") == b.get("shadow")
+      )
+      cand_key = (same_shadow, score)
+      if cand_key > best_key:
+        best, best_key = k, cand_key
     path = f"box[{a['kind']} {_fmt_rect(a['rect'])}]"
     if best is None:
       add(

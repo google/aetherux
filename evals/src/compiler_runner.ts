@@ -24,8 +24,9 @@ import {
   buildSystemPrompt,
   buildTaskUserPrompt,
   DIALECT_EXTENSION,
+  repairImages,
 } from './prompts.ts';
-import {getSmokeCode} from './smoke_seed.ts';
+import {getSmokeCode, resolveTutorialCanonicalStem} from './smoke_seed.ts';
 import type {
   Arm,
   AuditDiagnosticItem,
@@ -33,6 +34,8 @@ import type {
   CompilerProfileName,
   Dialect,
   EvalTask,
+  GoldenGate,
+  NativeCheckResult,
   RenderCliReport,
   StageOutcome,
   TaskEvalResult,
@@ -48,7 +51,9 @@ export function findToolBinary(repoRoot: string, toolName: string): string {
       ? 'AETHER_RENDER_BIN'
       : toolName === 'aether_fix_cli'
         ? 'AETHER_FIX_BIN'
-        : 'AETHER_FIT_BIN';
+        : toolName === 'seed_tutorial_evals'
+          ? 'AETHER_SEED_TUTORIAL_BIN'
+          : 'AETHER_FIT_BIN';
   const envOverride = process.env[envKey];
   if (envOverride && fs.existsSync(envOverride)) {
     return envOverride;
@@ -59,6 +64,13 @@ export function findToolBinary(repoRoot: string, toolName: string): string {
   const candidates = [
     path.join(outRoot, 'tools', `${toolName}.darwin_arm64`),
     path.join(outRoot, 'tools', toolName),
+    path.join(outRoot, 'tools', 'fix', toolName),
+    path.join(outRoot, 'tools', 'fit', toolName),
+    path.join(outRoot, 'evals', toolName),
+    ...convenienceOutRoots(repoRoot).flatMap((root) => [
+      path.join(root, 'tools', toolName),
+      path.join(root, 'evals', toolName),
+    ]),
     path.join(repoRoot, 'bin', toolName),
     path.join(repoRoot, 'lib', 'tools', toolName),
     path.join(repoRoot, 'tools', toolName),
@@ -73,10 +85,41 @@ export function findToolBinary(repoRoot: string, toolName: string): string {
   return path.join(repoRoot, 'bin', 'aether');
 }
 
+/**
+ * Build output roots for `repoRoot` under the workspace's `*-bin` convenience symlinks, when
+ * the project is nested inside a larger workspace: for each ancestor directory `A`, every
+ * `A/<name>-bin/<path from A to repoRoot>`.
+ */
+export function convenienceOutRoots(repoRoot: string): string[] {
+  const roots: string[] = [];
+  let dir = path.resolve(repoRoot);
+  for (let depth = 0; depth < 8; depth++) {
+    const rel = path.relative(dir, repoRoot);
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if (e.endsWith('-bin')) {
+        roots.push(path.join(dir, e, rel));
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return roots;
+}
+
 function isStageOutcomeBetterOrEqual(
   candidate: StageOutcome,
   baseline: StageOutcome,
   track: 'p2c' | 'd2c',
+  goldenGate: GoldenGate = 'either',
 ): boolean {
   if (candidate.overallPass && !baseline.overallPass) return true;
   if (baseline.overallPass && !candidate.overallPass) return false;
@@ -86,9 +129,21 @@ function isStageOutcomeBetterOrEqual(
   if (candidate.compiled !== baseline.compiled) {
     return candidate.compiled;
   }
+  const candStandalone = candidate.standaloneViolations ?? 0;
+  const baseStandalone = baseline.standaloneViolations ?? 0;
+  if (candStandalone !== baseStandalone) {
+    return candStandalone < baseStandalone;
+  }
   if (track === 'd2c') {
-    const cs = candidate.minSimilarityPct ?? 0;
-    const bs = baseline.minSimilarityPct ?? 0;
+    const score = (o: StageOutcome): number => {
+      const strict = o.minSimilarityPct ?? 0;
+      const aligned = o.minAlignedSimilarityPct ?? strict;
+      if (goldenGate === 'aligned') return aligned;
+      if (goldenGate === 'either') return Math.max(strict, aligned);
+      return strict;
+    };
+    const cs = score(candidate);
+    const bs = score(baseline);
     if (Math.abs(cs - bs) > 0.05) {
       return cs >= bs;
     }
@@ -109,6 +164,7 @@ function emptyStageOutcome(): StageOutcome {
     interactiveSimilarityPct: null,
     holdoutSimilarityPct: null,
     minSimilarityPct: null,
+    minAlignedSimilarityPct: null,
     goldenPass: false,
     overallPass: false,
     sourceLoc: 0,
@@ -116,21 +172,108 @@ function emptyStageOutcome(): StageOutcome {
     compilerDiagnostics: [],
     scriptErrors: [],
     auditFindings: [],
+    goldenFindings: [],
+    standaloneViolations: 0,
   };
 }
 
 /**
- * The source line and snippet of an audit finding, when the renderer could map the node back to
- * the author's file (JSX). Kotlin and Dart compile through generated TSX and report no location;
- * their findings name the node by kind and text instead.
+ * Where an audit finding was written. All four UI dialects (JSX, Compose, Flutter, and SwiftUI)
+ * carry authored source lines, snippets, and enclosing component names (`@Composable` function,
+ * `Widget` class, or `View` struct); falls back to the component name alone if a finding has no
+ * line span.
  */
 export function formatAuditLocation(d: AuditDiagnosticItem): string {
   const line = d.span?.line ?? 0;
   const snippet = (d.span?.snippet ?? '').trim().replace(/\s+/g, ' ');
-  if (line <= 0 || (line === 1 && !snippet)) return '';
+  const component = (d.component_name ?? '').trim();
+  const inComponent = component ? ` in \`${component}\`` : '';
+  if (line <= 0 || (line === 1 && !snippet)) {
+    return component ? ` In component \`${component}\`.` : '';
+  }
   const shown = snippet.length > 80 ? `${snippet.slice(0, 77)}...` : snippet;
-  return shown ? ` At line ${line}: \`${shown}\`.` : ` At line ${line}.`;
+  return shown
+    ? ` At line ${line}${inComponent}: \`${shown}\`.`
+    : ` At line ${line}${inComponent}.`;
 }
+
+/**
+ * Audit codes that count as layout violations: concrete geometry breakage (`AE6101`-`AE6104`)
+ * and overlapping tap targets (`AE6202`). Text truncation (`AE6105`) is a suggestion and does
+ * not count.
+ */
+export const LAYOUT_VIOLATION_CODES: ReadonlySet<string> = new Set([
+  'AE6101',
+  'AE6102',
+  'AE6103',
+  'AE6104',
+  'AE6202',
+]);
+
+/**
+ * Post-render scene-to-golden calibration codes (`AE6301`-`AE6304`). Never count as layout
+ * violations in `auditClean`, but surface exact per-node `dp` drift and `#HEX` corrections
+ * to Stage 3 D2C repair prompts when a screen fails golden similarity.
+ */
+export const GOLDEN_CALIBRATION_CODES: ReadonlySet<string> = new Set([
+  'AE6301',
+  'AE6302',
+  'AE6303',
+  'AE6304',
+]);
+
+/**
+ * Whether a stage passes. Both tracks hold the code to the same bar: it compiles, mounts, runs
+ * its interactive steps without script errors (a P2C task whose step must change the UI also
+ * checks that it did), and leaves no layout violation (`LAYOUT_VIOLATION_CODES`) in the audit.
+ * A D2C task must also match its mocks (`goldenPass`); a P2C task has none.
+ */
+/**
+ * Whether a D2C render's similarity clears `threshold` under `gate`: the strict (row-by-row)
+ * minimum, the aligned (per-band best offset) minimum, or either. A gate whose score is missing
+ * falls back to the strict score, so a render without an aligned score is judged as before.
+ */
+export function goldenGatePasses(
+  minStrict: number | null,
+  minAligned: number | null,
+  threshold: number,
+  gate: GoldenGate,
+): boolean {
+  const strictOk = minStrict !== null && minStrict >= threshold;
+  const alignedOk = minAligned !== null ? minAligned >= threshold : strictOk;
+  switch (gate) {
+    case 'strict':
+      return strictOk;
+    case 'aligned':
+      return alignedOk;
+    case 'either':
+      return strictOk || alignedOk;
+  }
+}
+
+export function stagePasses(
+  track: 'p2c' | 'd2c',
+  o: {
+    compiled: boolean;
+    mounted: boolean;
+    stepsAllOk: boolean;
+    auditClean: boolean;
+    goldenPass: boolean;
+    /** `--standalone`: no Aether-only construct (`AE2119`) is left. */
+    standaloneClean?: boolean;
+  },
+): boolean {
+  const functional = o.compiled && o.mounted && o.stepsAllOk;
+  return (
+    functional &&
+    o.auditClean &&
+    (o.standaloneClean ?? true) &&
+    (track === 'p2c' || o.goldenPass)
+  );
+}
+
+/** The diagnostic code `aether render --standalone` reports for an Aether-only construct. */
+export const STANDALONE_CODE = 'AE2119';
 
 function framesDiffer(pngPathA: string, pngPathB: string): boolean {
   if (!fs.existsSync(pngPathA) || !fs.existsSync(pngPathB)) {
@@ -161,6 +304,7 @@ export async function runAetherRenderOnFile(
   task: EvalTask,
   contactSheetPath: string,
   compilerProfile: CompilerProfileName = 'parity',
+  goldenGate: GoldenGate = 'either',
 ): Promise<{
   report: RenderCliReport;
   outcome: StageOutcome;
@@ -190,26 +334,22 @@ export async function runAetherRenderOnFile(
     '--contact-sheet',
     contactSheetPath,
   );
+  if (task.platform) {
+    args.push('--platform', task.platform);
+  }
+  if (task.standalone) {
+    args.push('--standalone');
+  }
 
+  const tasksBaseDir =
+    task.tasksBaseDir || path.join(repoRoot, 'evals', 'tasks');
   if (task.track === 'p2c') {
-    const stepsFile = path.join(
-      repoRoot,
-      'evals',
-      'tasks',
-      'prompt_to_code',
-      task.stepsFile,
-    );
+    const stepsFile = path.join(tasksBaseDir, 'prompt_to_code', task.stepsFile);
     if (fs.existsSync(stepsFile)) {
       args.push('--steps', stepsFile);
     }
   } else {
-    const taskDir = path.join(
-      repoRoot,
-      'evals',
-      'tasks',
-      'design_to_code',
-      task.slug,
-    );
+    const taskDir = path.join(tasksBaseDir, 'design_to_code', task.slug);
     const stepsFile = path.join(taskDir, task.stepsFile);
     const mocksDir = path.join(taskDir, 'mocks');
     const threshold = task.passThresholdPct ?? 90.0;
@@ -310,9 +450,8 @@ export async function runAetherRenderOnFile(
   const functionalPass = compiled && mounted && stepsAllOk;
 
   const auditDiagnostics = report.audit?.diagnostics ?? [];
-  // Filter to layout geometry & hit-target overlap errors (AE6101-AE6104, AE6202)
-  const layoutFindings = auditDiagnostics.filter(
-    (d) => d.code.startsWith('AE61') || d.code === 'AE6202',
+  const layoutFindings = auditDiagnostics.filter((d) =>
+    LAYOUT_VIOLATION_CODES.has(d.code),
   );
   const auditViolations = layoutFindings.length;
   const auditClean = compiled && auditViolations === 0;
@@ -322,13 +461,26 @@ export async function runAetherRenderOnFile(
       formatAuditLocation(d) +
       (d.suggested_fix ? ` Fix: ${d.suggested_fix}` : ''),
   );
+  const goldenFindings = auditDiagnostics
+    .filter((d) => GOLDEN_CALIBRATION_CODES.has(d.code))
+    .slice(0, 12)
+    .map(
+      (d) =>
+        `[${d.code}] ${d.title}: ${d.message}` +
+        formatAuditLocation(d) +
+        (d.suggested_fix ? ` Fix: ${d.suggested_fix}` : ''),
+    );
 
   let initialSim: number | null = null;
   let interactiveSim: number | null = null;
   let holdoutSim: number | null = null;
   const allSims: number[] = [];
+  const alignedSims: number[] = [];
 
   for (const cap of captures) {
+    if (typeof cap.aligned_similarity_pct === 'number') {
+      alignedSims.push(cap.aligned_similarity_pct);
+    }
     const sim =
       typeof cap.mean_similarity_pct === 'number'
         ? cap.mean_similarity_pct
@@ -351,15 +503,26 @@ export async function runAetherRenderOnFile(
   const threshold =
     task.track === 'd2c' ? (task.passThresholdPct ?? 90.0) : 90.0;
 
+  const minAligned = alignedSims.length > 0 ? Math.min(...alignedSims) : null;
   const goldenPass =
     task.track === 'p2c'
       ? true
-      : compiled && minSim !== null && minSim >= threshold;
+      : compiled && goldenGatePasses(minSim, minAligned, threshold, goldenGate);
 
-  const overallPass =
-    task.track === 'p2c'
-      ? functionalPass && auditClean
-      : compiled && mounted && stepsAllOk && goldenPass;
+  const standaloneViolations = task.standalone
+    ? (report.standalone_violations ??
+      (report.compiler_diagnostics ?? []).filter(
+        (d) => d.code === STANDALONE_CODE,
+      ).length)
+    : 0;
+  const overallPass = stagePasses(task.track, {
+    compiled,
+    mounted,
+    stepsAllOk,
+    auditClean,
+    goldenPass,
+    standaloneClean: standaloneViolations === 0,
+  });
 
   const compilerDiagnostics = [...(report.compiler_diagnostics ?? [])];
   if (
@@ -390,6 +553,7 @@ export async function runAetherRenderOnFile(
     interactiveSimilarityPct: interactiveSim,
     holdoutSimilarityPct: holdoutSim,
     minSimilarityPct: minSim,
+    minAlignedSimilarityPct: minAligned,
     goldenPass,
     overallPass,
     sourceLoc: report.source_loc ?? 0,
@@ -397,33 +561,25 @@ export async function runAetherRenderOnFile(
     compilerDiagnostics,
     scriptErrors: rawScriptErrors,
     auditFindings,
+    goldenFindings,
+    standaloneViolations,
   };
 
   return {report, outcome, auditWallMs};
 }
 
-export async function runAetherFitOnFile(
+/**
+ * The `aether_fit_cli` arguments for `task`: both tracks fit with `--audit`, so the layout
+ * violations a pass requires to be gone count. A design also matches its visible mocks; a
+ * Prompt-to-Code task has none and fits its layout alone at the task viewport.
+ */
+export function fitArgs(
   repoRoot: string,
   codeFilePath: string,
   task: EvalTask,
   arm: Arm,
   compilerProfile: CompilerProfileName = 'parity',
-): Promise<number> {
-  if (task.track !== 'd2c') {
-    return 0;
-  }
-  const fitBin = findToolBinary(repoRoot, 'aether_fit_cli');
-  if (!fs.existsSync(fitBin) || path.basename(fitBin) === 'aether') {
-    return 0;
-  }
-
-  const taskDir = path.join(
-    repoRoot,
-    'evals',
-    'tasks',
-    'design_to_code',
-    task.slug,
-  );
+): string[] {
   const args: string[] = [
     '--input',
     codeFilePath,
@@ -435,8 +591,23 @@ export async function runAetherFitOnFile(
     '40',
     '--max-seconds',
     '4',
+    '--audit',
   ];
-
+  if (task.platform) {
+    args.push('--platform', task.platform);
+  }
+  if (task.standalone) {
+    args.push('--standalone');
+  }
+  if (task.track === 'p2c') {
+    // An audit costs a fraction of a mock comparison, so the same time buys more candidates.
+    args[args.indexOf('--max-renders') + 1] = '200';
+    args.push('--viewport', task.viewport);
+    return args;
+  }
+  const tasksBaseDir =
+    task.tasksBaseDir || path.join(repoRoot, 'evals', 'tasks');
+  const taskDir = path.join(tasksBaseDir, 'design_to_code', task.slug);
   for (const relMock of task.visibleMocks) {
     const p = path.join(taskDir, relMock);
     if (fs.existsSync(p)) {
@@ -450,7 +621,21 @@ export async function runAetherFitOnFile(
       args.push('--calibration', calPath);
     }
   }
+  return args;
+}
 
+export async function runAetherFitOnFile(
+  repoRoot: string,
+  codeFilePath: string,
+  task: EvalTask,
+  arm: Arm,
+  compilerProfile: CompilerProfileName = 'parity',
+): Promise<number> {
+  const fitBin = findToolBinary(repoRoot, 'aether_fit_cli');
+  if (!fs.existsSync(fitBin) || path.basename(fitBin) === 'aether') {
+    return 0;
+  }
+  const args = fitArgs(repoRoot, codeFilePath, task, arm, compilerProfile);
   const t0 = performance.now();
   try {
     await execFileAsync(fitBin, args, {
@@ -483,20 +668,19 @@ export interface FixRunResult {
 }
 
 /**
- * Runs `aether fix` (`aether_fix_cli --json`) on a JSX/TSX file in place: the
- * compiler's machine-applicable edits, applied and recompiled with no LLM
- * turn. Other dialects, and a missing binary, are a no-op.
+ * Runs `aether fix` (`aether_fix_cli --json`) on a source file in place, for
+ * every dialect: the JSX compiler's machine-applicable edits, and for Compose,
+ * SwiftUI and Flutter the icon catalog variants and unused platform imports.
+ * Applied and recompiled with no LLM turn. A missing binary is a no-op.
  */
 export async function runAetherFixOnFile(
   repoRoot: string,
   codeFilePath: string,
   dialect: Dialect,
   compilerProfile: CompilerProfileName = 'parity',
+  standalone = false,
 ): Promise<FixRunResult> {
   const none: FixRunResult = {ms: 0, appliedCodes: []};
-  if (dialect !== 'jsx') {
-    return none;
-  }
   const fixBin = findToolBinary(repoRoot, 'aether_fix_cli');
   if (!fs.existsSync(fixBin) || path.basename(fixBin) === 'aether') {
     return none;
@@ -506,7 +690,14 @@ export async function runAetherFixOnFile(
   try {
     const res = await execFileAsync(
       fixBin,
-      ['--input', codeFilePath, '--profile', compilerProfile, '--json'],
+      [
+        '--input',
+        codeFilePath,
+        '--profile',
+        compilerProfile,
+        '--json',
+        ...(standalone ? ['--standalone'] : []),
+      ],
       {cwd: path.dirname(codeFilePath), maxBuffer: 8 * 1024 * 1024},
     );
     stdout = res.stdout;
@@ -526,6 +717,99 @@ export async function runAetherFixOnFile(
   }
 }
 
+function copyDirRecursiveSync(srcDir: string, destDir: string): void {
+  if (!fs.existsSync(srcDir)) return;
+  fs.mkdirSync(destDir, {recursive: true});
+  for (const entry of fs.readdirSync(srcDir, {withFileTypes: true})) {
+    const srcPath = path.join(srcDir, entry.name);
+    const destPath = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursiveSync(srcPath, destPath);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+function stageTutorialSharedFiles(
+  repoRoot: string,
+  targetDir: string,
+  tutStem?: string,
+): void {
+  fs.mkdirSync(targetDir, {recursive: true});
+  const appRoot = path.join(repoRoot, 'apps', 'aetherux');
+  const srcRoot = path.join(appRoot, 'src');
+  const appConfig = path.join(appRoot, 'aether_app_config.json');
+  if (fs.existsSync(appConfig)) {
+    fs.copyFileSync(appConfig, path.join(targetDir, 'aether_app_config.json'));
+  }
+  for (const dirName of [
+    'styles',
+    'images',
+    'resources',
+    'locales',
+    'native_views',
+  ]) {
+    copyDirRecursiveSync(
+      path.join(appRoot, dirName),
+      path.join(targetDir, dirName),
+    );
+    copyDirRecursiveSync(
+      path.join(srcRoot, dirName),
+      path.join(targetDir, dirName),
+    );
+  }
+  const helperFiles: Array<[string, string]> = [
+    [path.join(srcRoot, 'jsx', 'TutorialHeader.tsx'), 'TutorialHeader.tsx'],
+    [path.join(srcRoot, 'jsx', 'lazy_feed_item.tsx'), 'lazy_feed_item.tsx'],
+    [path.join(srcRoot, 'compose', 'TutorialHeader.kt'), 'TutorialHeader.kt'],
+    [path.join(srcRoot, 'compose', 'lazy_feed_item.kt'), 'lazy_feed_item.kt'],
+    [
+      path.join(srcRoot, 'flutter', 'tutorial_header.dart'),
+      'tutorial_header.dart',
+    ],
+    [path.join(srcRoot, 'flutter', 'global.dart'), 'global.dart'],
+    [
+      path.join(srcRoot, 'flutter', 'lazy_feed_item.dart'),
+      'lazy_feed_item.dart',
+    ],
+    [
+      path.join(srcRoot, 'swiftui', 'TutorialHeader.swift'),
+      'TutorialHeader.swift',
+    ],
+    [
+      path.join(srcRoot, 'swiftui', 'lazy_feed_item.swift'),
+      'lazy_feed_item.swift',
+    ],
+  ];
+  for (const [srcFile, destName] of helperFiles) {
+    if (fs.existsSync(srcFile)) {
+      if (destName === 'TutorialHeader.tsx') {
+        // Support both `import TutorialHeader from './TutorialHeader'` and `import { TutorialHeader } from './TutorialHeader'`
+        const raw = fs.readFileSync(srcFile, 'utf8');
+        const dualExport = raw.includes('export {TutorialHeader}')
+          ? raw
+          : `${raw}\nexport {TutorialHeader};\n`;
+        fs.writeFileSync(path.join(targetDir, destName), dualExport, 'utf8');
+      } else {
+        fs.copyFileSync(srcFile, path.join(targetDir, destName));
+      }
+    }
+  }
+  if (tutStem) {
+    for (const mockJson of [
+      path.join(srcRoot, 'jsx', `${tutStem}.mock.json`),
+      path.join(srcRoot, `${tutStem}.mock.json`),
+    ]) {
+      if (fs.existsSync(mockJson)) {
+        fs.copyFileSync(mockJson, path.join(targetDir, 'component.mock.json'));
+        fs.copyFileSync(mockJson, path.join(targetDir, `${tutStem}.mock.json`));
+        break;
+      }
+    }
+  }
+}
+
 function stageIsolatedWorkDir(
   repoRoot: string,
   task: EvalTask,
@@ -535,14 +819,10 @@ function stageIsolatedWorkDir(
   const tmpDir = fs.mkdtempSync(
     path.join(os.tmpdir(), `aether_eval_${task.id}_${dialect}_${arm}_`),
   );
+  const tasksBaseDir =
+    task.tasksBaseDir || path.join(repoRoot, 'evals', 'tasks');
   if (task.track === 'd2c') {
-    const srcTaskDir = path.join(
-      repoRoot,
-      'evals',
-      'tasks',
-      'design_to_code',
-      task.slug,
-    );
+    const srcTaskDir = path.join(tasksBaseDir, 'design_to_code', task.slug);
     const mocksDir = path.join(tmpDir, 'mocks');
     fs.mkdirSync(mocksDir, {recursive: true});
     // Copy ONLY visible mocks (initial.png + step_1.png), never holdout.png!
@@ -557,7 +837,51 @@ function stageIsolatedWorkDir(
       fs.copyFileSync(srcSteps, path.join(tmpDir, task.stepsFile));
     }
   }
+  if (task.id.startsWith('tut_')) {
+    const tutStem = resolveTutorialCanonicalStem(task.id, task.canonicalStem);
+    stageTutorialSharedFiles(repoRoot, tmpDir, tutStem);
+    stageTutorialSharedFiles(repoRoot, path.join(tmpDir, 'sub'), tutStem);
+  }
   return tmpDir;
+}
+
+/**
+ * `--standalone`: runs the final code through the platform's own compiler or type checker,
+ * configured per dialect as `AETHER_NATIVE_CHECK_<KT|SWIFT|JSX|DART>`: a shell command in which
+ * `{file}` is the code's path (for example `tsc --noEmit --jsx react-jsx --strict {file}` or
+ * `swiftc -typecheck -sdk "$(xcrun --show-sdk-path --sdk iphonesimulator)" -target
+ * arm64-apple-ios17.0-simulator {file}`). Without one the check is `skipped`.
+ */
+export async function runNativeCheck(
+  dialect: Dialect,
+  filePath: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<NativeCheckResult> {
+  const template = env[`AETHER_NATIVE_CHECK_${dialect.toUpperCase()}`]?.trim();
+  if (!template) {
+    return {status: 'skipped'};
+  }
+  const quoted = `'${filePath.replaceAll("'", "'\\''")}'`;
+  const command = template.includes('{file}')
+    ? template.replaceAll('{file}', quoted)
+    : `${template} ${quoted}`;
+  try {
+    await execFileAsync('sh', ['-c', command], {
+      cwd: path.dirname(filePath),
+      maxBuffer: 8 * 1024 * 1024,
+      timeout: 300_000,
+    });
+    return {status: 'pass', command};
+  } catch (err) {
+    const e = err as {stdout?: string; stderr?: string; message?: string};
+    const output =
+      `${e.stdout ?? ''}${e.stderr ?? ''}`.trim() || e.message || '';
+    return {
+      status: 'fail',
+      command,
+      output: output.split('\n').slice(-20).join('\n'),
+    };
+  }
 }
 
 export async function evaluateSingleTask(
@@ -567,12 +891,20 @@ export async function evaluateSingleTask(
   arm: Arm,
   options: CliOptions,
 ): Promise<TaskEvalResult> {
+  const standalone = options.standalone ?? false;
+  if (standalone && !task.standalone) {
+    task = {...task, standalone: true};
+  }
   const ext = DIALECT_EXTENSION[dialect];
   const compilerProfile = options.compilerProfile ?? 'parity';
+  const platformSuffix =
+    options.platform && options.platform !== 'native'
+      ? `_${options.platform}`
+      : '';
   const artifactsDir = path.join(
     options.outDir,
     'artifacts',
-    `${dialect}_${arm}`,
+    `${dialect}_${arm}${platformSuffix}${standalone ? '_standalone' : ''}`,
     task.id,
   );
   fs.mkdirSync(artifactsDir, {recursive: true});
@@ -587,8 +919,9 @@ export async function evaluateSingleTask(
         fs.readFileSync(cachedResultPath, 'utf8'),
       ) as TaskEvalResult;
       if (
-        !cached.compilerProfile ||
-        cached.compilerProfile === compilerProfile
+        (!cached.compilerProfile ||
+          cached.compilerProfile === compilerProfile) &&
+        (cached.standalone ?? false) === standalone
       ) {
         return cached;
       }
@@ -598,8 +931,12 @@ export async function evaluateSingleTask(
   }
 
   const isolatedDir = stageIsolatedWorkDir(repoRoot, task, dialect, arm);
-  const stagedCodePath = path.join(isolatedDir, `component${ext}`);
-  const finalCodePath = path.join(artifactsDir, `component${ext}`);
+  const tutStem = resolveTutorialCanonicalStem(task.id, task.canonicalStem);
+  const stagedExt = arm === 'smoke' && tutStem === 'index' ? '.tsx' : ext;
+  const stagedCodePath = task.id.startsWith('tut_')
+    ? path.join(isolatedDir, 'sub', `component${stagedExt}`)
+    : path.join(isolatedDir, `component${stagedExt}`);
+  const finalCodePath = path.join(artifactsDir, `component${stagedExt}`);
   const contactSheetPath = path.join(artifactsDir, 'contact_sheet.png');
 
   let zeroShotTokens = emptyTokenUsage();
@@ -610,13 +947,13 @@ export async function evaluateSingleTask(
 
   try {
     // Stage 1: 0-Shot generation
-    const stage1Path = path.join(artifactsDir, `stage1_zeroshot${ext}`);
+    const stage1Path = path.join(artifactsDir, `stage1_zeroshot${stagedExt}`);
     const stage1TelemetryPath = path.join(
       artifactsDir,
       'stage1_telemetry.json',
     );
     if (arm === 'smoke') {
-      code = getSmokeCode(repoRoot, task.id, dialect);
+      code = getSmokeCode(repoRoot, task.id, dialect, task.canonicalStem);
     } else if (
       process.env.AETHER_EVALS_NO_CACHE !== '1' &&
       fs.existsSync(stage1Path) &&
@@ -639,6 +976,7 @@ export async function evaluateSingleTask(
         dialect,
         arm,
         task.track,
+        task.standalone ?? false,
       );
       const {promptText, imagePaths} = buildTaskUserPrompt(
         repoRoot,
@@ -673,12 +1011,15 @@ export async function evaluateSingleTask(
     fs.writeFileSync(stagedCodePath, code, 'utf8');
     fs.writeFileSync(stage1Path, code, 'utf8');
 
+    const goldenGate = options.goldenGate ?? 'either';
+
     const stage1Eval = await runAetherRenderOnFile(
       repoRoot,
       stagedCodePath,
       task,
       contactSheetPath,
       compilerProfile,
+      goldenGate,
     );
     const zeroShotOutcome = stage1Eval.outcome;
     let latestReport = stage1Eval.report;
@@ -694,6 +1035,7 @@ export async function evaluateSingleTask(
         stagedCodePath,
         dialect,
         compilerProfile,
+        task.standalone ?? false,
       );
       fixMs += fixRun.ms;
       if (fixRun.appliedCodes.length > 0) {
@@ -704,12 +1046,14 @@ export async function evaluateSingleTask(
           task,
           contactSheetPath,
           compilerProfile,
+          goldenGate,
         );
         if (
           isStageOutcomeBetterOrEqual(
             fixEval.outcome,
             zeroShotOutcome,
             task.track,
+            goldenGate,
           )
         ) {
           fixAppliedCodes = fixRun.appliedCodes;
@@ -735,7 +1079,10 @@ export async function evaluateSingleTask(
     let fitStageMs = 0;
     let plusFitOutcome: StageOutcome = {...plusFixOutcome};
 
-    if (options.fit && plusFixOutcome.compiled && task.track === 'd2c') {
+    // A Prompt-to-Code task fits only its layout, so one that lays out cleanly is left alone.
+    const fitHasWork = task.track === 'd2c' || !plusFixOutcome.auditClean;
+    if (options.fit && plusFixOutcome.compiled && fitHasWork) {
+      const beforeFit = fs.readFileSync(stagedCodePath, 'utf8');
       fitStageMs = await runAetherFitOnFile(
         repoRoot,
         stagedCodePath,
@@ -744,21 +1091,46 @@ export async function evaluateSingleTask(
         compilerProfile,
       );
       const fittedCode = fs.readFileSync(stagedCodePath, 'utf8');
-      fs.writeFileSync(
-        path.join(artifactsDir, `stage2_fitted${ext}`),
-        fittedCode,
-        'utf8',
-      );
-      const stage2Eval = await runAetherRenderOnFile(
-        repoRoot,
-        stagedCodePath,
-        task,
-        contactSheetPath,
-        compilerProfile,
-      );
-      plusFitOutcome = stage2Eval.outcome;
-      latestReport = stage2Eval.report;
-      latestOutcome = plusFitOutcome;
+      if (fittedCode !== beforeFit) {
+        const stage2Eval = await runAetherRenderOnFile(
+          repoRoot,
+          stagedCodePath,
+          task,
+          contactSheetPath,
+          compilerProfile,
+          goldenGate,
+        );
+        // The fit scores one viewport without the step script: keep it only when the full
+        // check agrees it is no worse.
+        if (
+          isStageOutcomeBetterOrEqual(
+            stage2Eval.outcome,
+            plusFixOutcome,
+            task.track,
+            goldenGate,
+          )
+        ) {
+          fs.writeFileSync(
+            path.join(artifactsDir, `stage2_fitted${ext}`),
+            fittedCode,
+            'utf8',
+          );
+          plusFitOutcome = stage2Eval.outcome;
+          latestReport = stage2Eval.report;
+          latestOutcome = plusFitOutcome;
+        } else {
+          fs.writeFileSync(stagedCodePath, beforeFit, 'utf8');
+          // Re-render so the contact sheet shows the code that is kept.
+          await runAetherRenderOnFile(
+            repoRoot,
+            stagedCodePath,
+            task,
+            contactSheetPath,
+            compilerProfile,
+            goldenGate,
+          );
+        }
+      }
     }
 
     const fitImprovedZeroShot =
@@ -803,18 +1175,40 @@ export async function evaluateSingleTask(
           }
         }
         fs.writeFileSync(stagedCodePath, cachedRepCode, 'utf8');
+        if (options.fix) {
+          fixMs += (
+            await runAetherFixOnFile(
+              repoRoot,
+              stagedCodePath,
+              dialect,
+              compilerProfile,
+              task.standalone ?? false,
+            )
+          ).ms;
+        }
+        if (options.fit) {
+          postRepairFitMs += await runAetherFitOnFile(
+            repoRoot,
+            stagedCodePath,
+            task,
+            arm,
+            compilerProfile,
+          );
+        }
         const repEval = await runAetherRenderOnFile(
           repoRoot,
           stagedCodePath,
           task,
           contactSheetPath,
           compilerProfile,
+          goldenGate,
         );
         if (
           isStageOutcomeBetterOrEqual(
             repEval.outcome,
             plusRepairOutcome,
             task.track,
+            goldenGate,
           )
         ) {
           plusRepairOutcome = repEval.outcome;
@@ -829,24 +1223,33 @@ export async function evaluateSingleTask(
           dialect,
           arm,
           task.track,
+          task.standalone ?? false,
         );
         let currentCode = fs.readFileSync(stagedCodePath, 'utf8');
         let currentOutcome = plusFitOutcome;
 
         for (let r = 0; r < options.repairRetries; r++) {
+          // The model sees what its code rendered (and, for a design, where it differs from
+          // the mocks) next to the task's own images.
+          // Code that did not compile or mount left the captures of an earlier render: attach
+          // the task images only, not a render of other code.
+          const rendered = currentOutcome.compiled && currentOutcome.mounted;
+          const attached = repairImages(
+            buildTaskUserPrompt(repoRoot, task, dialect, arm).imagePaths,
+            rendered
+              ? path.join(path.dirname(stagedCodePath), 'captures')
+              : null,
+            task.track,
+          );
           const repairPrompt = buildRepairPrompt(
             task,
             dialect,
             currentCode,
             currentOutcome,
             fixAppliedCodes,
+            attached,
           );
-          const {imagePaths} = buildTaskUserPrompt(
-            repoRoot,
-            task,
-            dialect,
-            arm,
-          );
+          const imagePaths = attached.map((img) => img.path);
           let repRes;
           try {
             repRes = await generateCode({
@@ -891,12 +1294,13 @@ export async function evaluateSingleTask(
                 stagedCodePath,
                 dialect,
                 compilerProfile,
+                task.standalone ?? false,
               )
             ).ms;
             currentCode = fs.readFileSync(stagedCodePath, 'utf8');
           }
 
-          if (options.fit && task.track === 'd2c') {
+          if (options.fit) {
             postRepairFitMs += await runAetherFitOnFile(
               repoRoot,
               stagedCodePath,
@@ -913,6 +1317,7 @@ export async function evaluateSingleTask(
             task,
             contactSheetPath,
             compilerProfile,
+            goldenGate,
           );
           currentOutcome = repEval.outcome;
           if (
@@ -920,6 +1325,7 @@ export async function evaluateSingleTask(
               repEval.outcome,
               plusRepairOutcome,
               task.track,
+              goldenGate,
             )
           ) {
             plusRepairOutcome = repEval.outcome;
@@ -944,6 +1350,9 @@ export async function evaluateSingleTask(
     }
 
     fs.copyFileSync(stagedCodePath, finalCodePath);
+    const nativeCheck = standalone
+      ? await runNativeCheck(dialect, finalCodePath)
+      : undefined;
 
     if (options.judge) {
       const vq = await evaluateVisualQuality(
@@ -1020,6 +1429,8 @@ export async function evaluateSingleTask(
       contactSheetPath: fs.existsSync(contactSheetPath)
         ? contactSheetPath
         : undefined,
+      standalone,
+      nativeCheck,
     };
     if (arm !== 'smoke') {
       fs.writeFileSync(

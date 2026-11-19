@@ -57,15 +57,15 @@ swift_library(
     ],
     copts = [
         "-module-alias",
-        "AetherUXSdk=experimental_users_binghamj_aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
+        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
     ] + select({
         "@platforms//os:macos": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_macos_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
         ],
         "//conditions:default": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_ios_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
         ],
     }),
     features = [
@@ -105,15 +105,15 @@ swift_library(
     ],
     copts = [
         "-module-alias",
-        "AetherUXSdk=experimental_users_binghamj_aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
+        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
     ] + select({
         "@platforms//os:macos": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_macos_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
         ],
         "//conditions:default": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_ios_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
         ],
     }),
     features = [
@@ -146,21 +146,21 @@ swift_library(
     srcs = ["test/HarnessSessionTest.swift"],
     copts = [
         "-module-alias",
-        "AetherProtocol=experimental_users_binghamj_aether_ux_protocol_AetherProtocol",
+        "AetherProtocol=aether_ux_protocol_AetherProtocol",
         "-module-alias",
-        "AetherUXHarness=experimental_users_binghamj_aether_ux_client_ios_harness_aetherux_harness_lib",
+        "AetherUXHarness=aether_ux_client_ios_harness_aetherux_harness_lib",
         "-module-alias",
-        "AetherUXSdk=experimental_users_binghamj_aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
+        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
         "-module-alias",
-        "aether_devtools=experimental_users_binghamj_aether_ux_client_ios_devtools_aether_devtools_swift_lib",
+        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
     ] + select({
         "@platforms//os:macos": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_macos_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
         ],
         "//conditions:default": [
             "-module-alias",
-            "aether_client_core_shared=experimental_users_binghamj_aether_ux_client_core_ios_aether_client_core_swift_lib",
+            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
         ],
     }),
     features = [

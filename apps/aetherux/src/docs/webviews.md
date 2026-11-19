@@ -57,27 +57,48 @@ The following table lists the properties supported on `<HTML>` / `<iframe>`:
 
 ## Inline HTML and remote URLs
 
-Use `srcDoc` (or `sourceHTML` in Compose) to render isolated HTML markup, or `src` to embed an external URL:
+Use `srcDoc` (`WebView.loadDataWithBaseURL` inside `AndroidView` in Compose, or
+`WebPage.load(html:)` shown by an iOS 26 WebKit `WebView(page)` in SwiftUI) to
+render isolated HTML markup, or `src` (`WebView.loadUrl`, or SwiftUI
+`WebView(url:)`) to embed an external URL:
 
 \=== "Compose"
 
 ```kotlin
-HTML(
-  sourceHTML =
-    "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+AndroidView(
+  factory = { context ->
+    WebView(context).apply {
+      contentDescription = "Status widget"
+      loadDataWithBaseURL(
+        null,
+        "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+        "text/html",
+        "UTF-8",
+        null,
+      )
+    }
+  },
   modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)),
 )
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var page = WebPage()
+-->
+
 ```swift
-Html(
-  srcDoc: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
-  title: "Status widget"
-)
-.frame(maxWidth: .infinity, height: 120)
-.cornerRadius(8)
+// import WebKit; @State private var page = WebPage()
+WebView(page)
+  .accessibilityLabel("Status widget")
+  .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
+  .clipShape(RoundedRectangle(cornerRadius: 8))
+  .onAppear {
+    page.load(
+      html: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>"
+    )
+  }
 ```
 
 === "JSX"
@@ -118,11 +139,15 @@ Aether's `iframe` runtime plugin manages bidirectional `postMessage` communicati
 1. **Host → Guest (`params`)**: When you bind `params` on `<HTML>` or `<iframe>`, the runtime buffers updates until the guest frame finishes loading (or posts `{ type: "aether:ready" }`) and then sends `{ type: "aether:params", params }` to the frame's `window` whenever the serialized JSON changes.
 2. **Guest → Host (`onMessage`)**: When code inside the guest frame calls `window.parent.postMessage({ type: "aether:message", data: payload }, "*")`, Aether dispatches the `onMessage` action on the owning `<HTML>` / `<iframe>` element with `$event.data` and `$event.origin`.
 
+<!-- snippet: expr
+const [selectedPoint, setSelectedPoint] = useState("");
+-->
+
 ```jsx
 <iframe
   title="Interactive chart"
   src="/widgets/chart.html"
-  params={{ theme: sys.theme, series: state.metrics }}
+  params={{ theme: Aether.sys.theme, series: state.metrics }}
   onMessage={(e) => setSelectedPoint(e.data)}
   style={{ width: "100%", height: 240, borderRadius: 12 }}
 />
@@ -147,9 +172,9 @@ viewport as `<HTML>`, but the runtime owns the frame. The frame is never a plain
     expression that is resolved again whenever its value changes) and asks a
     resolver what to load. If the app registered the host function
     `mcp.readResource` (`Aether.host.register` on the web,
-    `AetherHostFunctionRegistry` on Android, the iOS registry), that function
-    answers with `{format, url | html, meta}`. Its answer is always untrusted.
-    Otherwise the client calls the Aether server's
+    `HostFunctionRegistry` on Android, the iOS registry), that function answers
+    with `{format, url | html, meta}`. Its answer is always untrusted. Otherwise
+    the client calls the Aether server's
     `GET /_aether/api/v1/mcp_apps/resolve?uri=…&server=…&accept=html`. It calls
     it on the page's origin on the web, and on the base URL the screen was
     loaded from on mobile. Only `format: "html"` and http(s) URLs are accepted.

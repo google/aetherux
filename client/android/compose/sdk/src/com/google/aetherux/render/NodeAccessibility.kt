@@ -123,7 +123,7 @@ internal fun Modifier.applyDecoratedA11ySemantics(
   parentHandle: Long,
   cachedNodeId: String?,
   hasBoundsTransition: Boolean,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): Modifier {
   var layoutModifier: Modifier = this
   if ((renderFlags and RENDER_FLAG_HAS_A11Y_PROPS) != 0L) {
@@ -346,7 +346,7 @@ private fun SemanticsPropertyReceiver.applySemanticTagRole(
 private fun Modifier.labelActivatesControl(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): Modifier {
   val target = node.labelsNodeId(styleVp).trim().removePrefix("#")
   if (target.isEmpty() || viewportState == null) return this

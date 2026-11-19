@@ -159,7 +159,7 @@ final class FlexItemSpecMemo: @unchecked Sendable {
 internal func buildStackChildFlexSpec(
   node: UpbNode,
   vp: Int64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   layoutDirection: LayoutDirection = .leftToRight,
   inScroll: Bool = false,
   viewportSize: CGSize? = nil,
@@ -192,7 +192,7 @@ private func computeStackChildFlexSpec(
   node: UpbNode,
   flags: UInt64,
   vp: Int64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   layoutDirection: LayoutDirection,
   inScroll: Bool
 ) -> FlexItemSpec {

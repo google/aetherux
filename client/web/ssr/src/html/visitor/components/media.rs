@@ -314,7 +314,7 @@ impl<'a> SinglePassVisitor<'a> {
         _node_id: &str,
         frame: NodeFrame<'a>,
     ) {
-        let NodeFrame { mut classes, action_attr, id_attr, style_attr, .. } = frame;
+        let NodeFrame { mut classes, resolved_base, action_attr, id_attr, style_attr, .. } = frame;
         if !classes.iter().any(|c| c == "ae-icon") {
             classes.push(Cow::Borrowed("ae-icon"));
         }
@@ -332,14 +332,20 @@ impl<'a> SinglePassVisitor<'a> {
                 raw_name = prop.string_value().to_str().unwrap_or("").to_string();
             }
         }
+        let css_weight = resolved_base.text_style().font_weight() as i32;
+        let bundle_opt = self.frozen_registry.icons.as_deref();
+        let mut branch_literals = Vec::new();
         for sb in node.state_bindings().iter() {
+            let b_key = aether_style_kv::effective_binding_key(sb);
             if matches!(
                 aether_style_kv::effective_binding_field(sb),
                 Some(
                     layout_rust_proto::BindingField::FormFieldName
                         | layout_rust_proto::BindingField::Value
                 )
-            ) {
+            ) || b_key == "name"
+            {
+                collect_icon_expr_literals(&sb.ast(), self.state_val, &mut branch_literals);
                 if let Some(evaluated) = self.eval_expr(&sb.ast()) {
                     if !evaluated.is_empty() {
                         raw_name = evaluated;
@@ -348,10 +354,22 @@ impl<'a> SinglePassVisitor<'a> {
                 }
             }
         }
-        let icon = web_icon(icons::semantic_key(&raw_name));
-        let glyph = icon.glyph;
-        let mut icon_attrs = format!(" data-icon=\"{}\"", crate::escape_html(icon.material));
-        if node.mirror_in_rtl() || icon.mirror_rtl {
+        // Pre-inline `<symbol>` definitions for all reachable literal branches of a state-bound
+        // icon expression so client-side state toggles swap `<use href="#...">` without fetching.
+        if !branch_literals.is_empty() {
+            if let Some(sym_map) = self.icon_symbols.as_deref_mut() {
+                for cand in &branch_literals {
+                    let branch_res =
+                        resolve_web_icon(cand, node.icon_fill(), css_weight, bundle_opt);
+                    if let Some((sym_id, sym_xml, _)) = branch_res.symbol {
+                        sym_map.entry(sym_id).or_insert(sym_xml);
+                    }
+                }
+            }
+        }
+        let resolved = resolve_web_icon(&raw_name, node.icon_fill(), css_weight, bundle_opt);
+        let mut icon_attrs = format!(" data-icon=\"{}\"", crate::escape_html(&resolved.data_icon));
+        if node.mirror_in_rtl() || resolved.mirror_rtl {
             icon_attrs.push_str(" data-rtl-mirror=\"true\"");
         }
         // Fill only; the corner style (`icon-style.family`) reaches CSS as the
@@ -363,9 +381,10 @@ impl<'a> SinglePassVisitor<'a> {
             layout_rust_proto::IconFill::Filled => {
                 icon_attrs.push_str(" data-icon-fill=\"filled\"")
             }
-            _ if icon.implies_outline => icon_attrs.push_str(" data-icon-fill=\"outline\""),
+            _ if resolved.implies_outline => icon_attrs.push_str(" data-icon-fill=\"outline\""),
             _ => {}
         }
+        let inner = resolved.into_inner_html(&mut self.icon_symbols);
         if !node.a11y_label().is_empty() || action_attr.contains(" aria-label=") {
             if !action_attr.contains(" role=") {
                 icon_attrs.push_str(" role=\"img\"");
@@ -375,12 +394,7 @@ impl<'a> SinglePassVisitor<'a> {
         }
         self.html_buf.push_str(&format!(
             "<span{}{}{}{}{}>{}</span>",
-            id_attr,
-            class_attr,
-            style_attr,
-            action_attr,
-            icon_attrs,
-            crate::escape_html(glyph)
+            id_attr, class_attr, style_attr, action_attr, icon_attrs, inner
         ));
     }
 

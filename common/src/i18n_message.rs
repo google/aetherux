@@ -14,7 +14,7 @@
 
 //! Typed internationalized message AST shared across compile-time catalog
 //! loaders (`compilers/i18n_catalog`), compilers (`compilers/jsx`,
-//! `compilers/kt`), `server`, `client/web/ssr`, and `core`.
+//! `compilers/compose`), `server`, `client/web/ssr`, and `core`.
 //!
 //! At compile time, both i18next syntax (`{{name}}`, `{{- name}}`,
 //! `{{v, number}}`, `{{v, currency(USD)}}`, `{{v, datetime}}`, `$t(key)`,
@@ -866,11 +866,7 @@ fn format_message_inner(
                 if let (Some(list), Some(start), Some(idx)) = (runs.as_mut(), start, run_index) {
                     let end = out.encode_utf16().count();
                     if end > start {
-                        let run = I18nRichRun {
-                            tag: tag.name.clone(),
-                            start,
-                            length: end - start,
-                        };
+                        let run = I18nRichRun { tag: tag.name.clone(), start, length: end - start };
                         list.insert(idx.min(list.len()), run);
                     }
                 }
@@ -1623,7 +1619,10 @@ mod tests {
             I18nToken::Literal("Read the ".to_string()),
             tag(
                 "link",
-                vec![tag("b", vec![I18nToken::Literal("terms".to_string())]), I18nToken::Literal(" now".to_string())],
+                vec![
+                    tag("b", vec![I18nToken::Literal("terms".to_string())]),
+                    I18nToken::Literal(" now".to_string()),
+                ],
             ),
             tag("br", vec![]),
             I18nToken::Literal("😀 ".to_string()),
@@ -1643,17 +1642,23 @@ mod tests {
         );
         // Plain formatting yields the same text without runs.
         assert_eq!(format_message(&msg, &params, "en", &FallbackI18nValueFormatter), text);
-        assert_eq!(
-            rich_runs_to_json(&runs[..1]),
-            r#"[{"tag":"link","start":9,"length":9}]"#
-        );
+        assert_eq!(rich_runs_to_json(&runs[..1]), r#"[{"tag":"link","start":9,"length":9}]"#);
     }
 
     #[test]
     fn format_message_rich_skips_empty_tags_and_handles_plural_inside_tag() {
         let mut branches = BTreeMap::new();
-        branches.insert("one".to_string(), I18nMessage::new(vec![I18nToken::Pound(true), I18nToken::Literal(" file".to_string())]));
-        branches.insert("other".to_string(), I18nMessage::new(vec![I18nToken::Pound(true), I18nToken::Literal(" files".to_string())]));
+        branches.insert(
+            "one".to_string(),
+            I18nMessage::new(vec![I18nToken::Pound(true), I18nToken::Literal(" file".to_string())]),
+        );
+        branches.insert(
+            "other".to_string(),
+            I18nMessage::new(vec![
+                I18nToken::Pound(true),
+                I18nToken::Literal(" files".to_string()),
+            ]),
+        );
         let msg = I18nMessage::new(vec![
             tag("b", vec![]),
             tag(
@@ -1666,10 +1671,13 @@ mod tests {
                 })],
             ),
         ]);
-        let (text, runs) =
-            format_message_rich(&msg, &params_from(&[("count", "3")]), "en", &FallbackI18nValueFormatter);
+        let (text, runs) = format_message_rich(
+            &msg,
+            &params_from(&[("count", "3")]),
+            "en",
+            &FallbackI18nValueFormatter,
+        );
         assert_eq!(text, "3 files");
         assert_eq!(runs, vec![I18nRichRun { tag: "strong".to_string(), start: 0, length: 7 }]);
     }
-
 }

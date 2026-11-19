@@ -47,6 +47,30 @@ button:focus-visible {
   }
 }
 
+/* Compact single-row tutorial language selector on the launcher card */
+.tutorial-lang-segment {
+  max-width: 100%;
+}
+
+.tutorial-lang-segment .ae-segment-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: var(--text-xs);
+}
+
+.tutorial-lang-segment .ae-segment-btn:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.tutorial-lang-segment .ae-segment-btn[aria-checked="true"]:hover,
+.tutorial-lang-segment .ae-segment-btn[data-selected="true"]:hover {
+  box-shadow: var(--shadow-1);
+}
+
 /* Studio Device Frame Web Overrides & Dynamic Viewport Scaling */
 .simulator-frames-container {
   background-image: radial-gradient(var(--studio-canvas-dot) 1px, transparent 0);

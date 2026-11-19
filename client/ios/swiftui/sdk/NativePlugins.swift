@@ -347,7 +347,7 @@ public struct PluginCallContext: @unchecked Sendable {
 }
 
 /// The one executor every plugin callback is resolved on -- the counterpart of Android's
-/// single-thread `jsDispatcher` (UiViewportCanvas.kt `resolveCallbackOnJsThread`).
+/// single-thread `jsDispatcher` (AetherHost.kt `resolveCallbackOnJsThread`).
 ///
 /// `AotEngine.resolvePluginCallback*` is itself thread-safe: it posts a job to the Boa script
 /// thread and blocks until the realm has run the continuation (boa_runtime.rs `post` / `wait`),
@@ -699,7 +699,7 @@ public func dispatchNativePluginCall(
     resolve(success: true, ["status": "ok"])
 
   case .routerReload:
-    // Parity with Android (UiViewportCanvas.kt): reload the current route on the
+    // Parity with Android (AetherHost.kt): reload the current route on the
     // shared engine's router and wake the drain, which turns the `ReloadScreen` into the
     // canvas' `onRefreshRequired`. The Rust `reload()` throws when its back stack is empty
     // (static mode, nothing bootstrapped or pushed); the NAVIGATE-replace of the host's
@@ -720,7 +720,7 @@ public func dispatchNativePluginCall(
     }
 
   case .systemRefresh:
-    // Parity with Android (UiViewportCanvas.kt): queue `RefreshViewport` on the
+    // Parity with Android (AetherHost.kt): queue `RefreshViewport` on the
     // shared engine's router and wake the drain, which calls the canvas' `onRefreshRequired`
     // for the screen on show. Looked up by state store rather than taken from `engine` because
     // that is the engine the canvas for this store drains; any other router goes unread.

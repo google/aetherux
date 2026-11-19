@@ -24,10 +24,7 @@
   if (typeof window === 'undefined') return;
   if (window.self !== window.top) return;
   const isStudioPath = (p: string) =>
-    p === '/studio' ||
-    p.startsWith('/studio/') ||
-    p === '/_aether/studio' ||
-    p.startsWith('/_aether/studio/');
+    p === '/_aether/studio' || p.startsWith('/_aether/studio/');
   if (isStudioPath(window.location.pathname)) return;
   if (customElements.get('ae-dev-pill')) return;
 

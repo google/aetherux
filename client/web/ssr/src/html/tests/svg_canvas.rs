@@ -438,3 +438,178 @@ fn svg_children_get_bindable_ids_token_paints_and_valid_smil() {
     assert!(!html.contains("values=\";"), "empty SMIL endpoint: {html}");
     assert!(html.contains(r#"<text font-size="11">"#), "font-size: {html}");
 }
+
+#[test]
+fn test_svg_hit_regions_ssr_emits_accessible_rects_subgraph_first() {
+    use layout_rust_proto::{
+        Action, NodeType, SvgElement, SvgElementType, SvgHitRegion, UINode, UIScreen,
+    };
+
+    let mut screen = UIScreen::new();
+    screen.set_screen_id("svg_hits");
+
+    let mut svg_root = SvgElement::new();
+    svg_root.set_type(SvgElementType::Svg);
+    svg_root.set_view_box("0 0 200 100");
+
+    let mut node_hit = SvgHitRegion::new();
+    node_hit.set_id("A");
+    node_hit.set_kind("node");
+    node_hit.set_label("Start & Go");
+    node_hit.set_x(20.0);
+    node_hit.set_y(10.0);
+    node_hit.set_width(60.0);
+    node_hit.set_height(40.0);
+    node_hit.set_callback("openStart");
+    node_hit.set_tooltip("Click <Start>");
+    svg_root.hit_regions_mut().push(node_hit);
+
+    let mut sg_hit = SvgHitRegion::new();
+    sg_hit.set_id("sg1");
+    sg_hit.set_kind("subgraph");
+    sg_hit.set_x(0.0);
+    sg_hit.set_y(0.0);
+    sg_hit.set_width(200.0);
+    sg_hit.set_height(100.0);
+    svg_root.hit_regions_mut().push(sg_hit);
+
+    let mut zero_hit = SvgHitRegion::new();
+    zero_hit.set_id("empty");
+    zero_hit.set_kind("node");
+    zero_hit.set_width(0.0);
+    zero_hit.set_height(20.0);
+    svg_root.hit_regions_mut().push(zero_hit);
+
+    let mut tap = Action::new();
+    tap.set_trigger("onTap");
+    tap.set_script_payload("e_tap01");
+
+    let mut svg_node = UINode::new();
+    svg_node.set_id("diagram");
+    svg_node.set_type(NodeType::Svg);
+    svg_node.set_svg_element(svg_root);
+    svg_node.actions_mut().push(tap);
+
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Stack);
+    root.children_mut().push(svg_node);
+    screen.set_root(root);
+
+    let frozen =
+        crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+    let html = transcode_upb_screen_direct(
+        &screen,
+        "/svg_hits",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap()
+    .shell_root_html;
+
+    assert!(html.contains(r#"data-ae-svg-hits="true""#), "missing root marker: {html}");
+    assert!(!html.contains(r#"data-ae-hit-id="empty""#), "zero-area region emitted: {html}");
+    let sg_pos = html.find(r#"data-ae-hit-id="sg1""#).expect("subgraph rect emitted");
+    let node_pos = html.find(r#"data-ae-hit-id="A""#).expect("node rect emitted");
+    assert!(sg_pos < node_pos, "subgraph must precede node in DOM paint order: {html}");
+    assert!(
+        html.contains(r#"role="button" tabindex="0" aria-label="Start &amp; Go""#),
+        "escaped aria-label: {html}"
+    );
+    assert!(
+        html.contains(r#"role="button" tabindex="0" aria-label="sg1""#),
+        "id fallback aria-label: {html}"
+    );
+    assert!(html.contains(r#"data-ae-hit-callback="openStart""#), "callback attr: {html}");
+    assert!(html.contains("<title>Click &lt;Start&gt;</title>"), "escaped tooltip title: {html}");
+}
+
+#[test]
+fn test_svg_hit_regions_ssr_emits_polygon_and_polyline_outlines() {
+    use layout_rust_proto::{
+        Action, NodeType, SvgElement, SvgElementType, SvgHitRegion, UINode, UIScreen,
+    };
+
+    let mut svg_root = SvgElement::new();
+    svg_root.set_type(SvgElementType::Svg);
+    svg_root.set_view_box("0 0 100 100");
+    let region = |id: &str, x: f32, y: f32, w: f32, h: f32, outline: &[f32], slop: f32| {
+        let mut r = SvgHitRegion::new();
+        r.set_id(id);
+        r.set_kind("node");
+        r.set_x(x);
+        r.set_y(y);
+        r.set_width(w);
+        r.set_height(h);
+        for &v in outline {
+            r.polygon_mut().push(v);
+        }
+        r.set_stroke_slop(slop);
+        r
+    };
+    svg_root.hit_regions_mut().push(region(
+        "diamond",
+        0.0,
+        0.0,
+        10.0,
+        10.0,
+        &[5.0, 0.0, 10.0, 5.0, 5.0, 10.0, 0.0, 5.0],
+        0.0,
+    ));
+    svg_root.hit_regions_mut().push(region(
+        "edge",
+        19.0,
+        19.0,
+        12.0,
+        2.0,
+        &[20.0, 20.0, 30.0, 20.0],
+        1.0,
+    ));
+    svg_root.hit_regions_mut().push(region("odd", 40.0, 40.0, 5.0, 5.0, &[1.0, 2.0, 3.0], 0.0));
+
+    let mut tap = Action::new();
+    tap.set_trigger("onTap");
+    tap.set_script_payload("e_tap01");
+    let mut svg_node = UINode::new();
+    svg_node.set_id("diagram");
+    svg_node.set_type(NodeType::Svg);
+    svg_node.set_svg_element(svg_root);
+    svg_node.actions_mut().push(tap);
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Stack);
+    root.children_mut().push(svg_node);
+    let mut screen = UIScreen::new();
+    screen.set_screen_id("svg_outlines");
+    screen.set_root(root);
+
+    let frozen =
+        crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+    let html = transcode_upb_screen_direct(
+        &screen,
+        "/svg_outlines",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+    )
+    .unwrap()
+    .shell_root_html;
+
+    assert!(
+        html.contains(r#"<polygon points="5,0 10,5 5,10 0,5" x="0" y="0" width="10" height="10" fill="transparent" pointer-events="all""#),
+        "closed outline: {html}"
+    );
+    assert!(
+        html.contains(r#"<polyline points="20,20 30,20" fill="none" stroke="transparent" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" pointer-events="stroke" data-ae-hit-slop="1" x="19""#),
+        "open outline: {html}"
+    );
+    assert!(
+        html.contains(r#"<rect x="40" y="40" width="5" height="5""#),
+        "malformed outline: {html}"
+    );
+}

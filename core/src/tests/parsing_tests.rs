@@ -18,7 +18,7 @@ use super::*;
 
 #[test]
 fn test_viewport_nested_patching() {
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
 
     // 1. Insert Root (parentId = "")
     viewport.apply_patch_instruction(
@@ -72,7 +72,7 @@ fn test_upb_parser_patching() {
     #[allow(unused_imports)]
     use crate::ProtoSerialize;
 
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     viewport.apply_patch_instruction(
         0,
         "".to_string(),
@@ -113,7 +113,7 @@ fn test_upb_parser_patching() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn test_upb_layout_parsing() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
 
     let json_input = r#"{
@@ -161,7 +161,7 @@ fn test_upb_layout_parsing() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn test_custom_components_and_state_bindings_parsing() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
 
     let json_input = r#"{
@@ -221,7 +221,7 @@ fn test_custom_components_and_state_bindings_parsing() {
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn test_animations_gestures_and_pagination_parsing() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
 
     let json_input = r##"{

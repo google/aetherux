@@ -49,7 +49,7 @@ class FlatScrollView(context: Context) : ScrollView(context) {
   /** Invoked when a dynamic update introduces a row that cannot be rendered as a flat scene. */
   internal var onFallbackRequired: (() -> Unit)? = null
 
-  private var boundViewportState: UiViewportState? = null
+  private var boundViewportState: AetherHostState? = null
   private var boundNodeId: String = ""
   private var boundNodeHandle: Long = INVALID_NODE_HANDLE
   private var directLazyTarget: LazyScrollTarget? = null
@@ -140,7 +140,7 @@ class FlatScrollView(context: Context) : ScrollView(context) {
    */
   @JvmOverloads
   fun bindViewport(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -159,7 +159,7 @@ class FlatScrollView(context: Context) : ScrollView(context) {
   }
 
   internal fun bindViewport(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -429,7 +429,7 @@ internal class FlatEagerColumnView(context: Context) : View(context) {
   internal var onPlanUpdated: ((LazyScrollPlan, Long) -> Unit)? = null
   internal var onFallbackRequired: (() -> Unit)? = null
 
-  @Volatile private var viewportState: UiViewportState? = null
+  @Volatile private var viewportState: AetherHostState? = null
   @Volatile private var scrollNodeHandle: Long = INVALID_NODE_HANDLE
   @Volatile private var scrollNodeId: String = ""
   @Volatile private var plan: LazyScrollPlan? = null
@@ -504,7 +504,7 @@ internal class FlatEagerColumnView(context: Context) : View(context) {
     if (index in 0 until entries.size) entries[index].topPx else null
 
   fun bind(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     scrollNodeHandle: Long,
     scrollNodeId: String,
     initialPlan: LazyScrollPlan,
@@ -592,7 +592,7 @@ internal class FlatEagerColumnView(context: Context) : View(context) {
     return UpbNode(scrollNodeHandle)
   }
 
-  private fun replanNow(vp: Long, vs: UiViewportState): LazyScrollPlan? {
+  private fun replanNow(vp: Long, vs: AetherHostState): LazyScrollPlan? {
     val node = resolveScrollNode(vp)
     if (!node.isValid) return null
     val pending = pendingRepeaters(node, vp, vs, observeComposeVersions = false)

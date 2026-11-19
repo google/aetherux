@@ -16,7 +16,8 @@
 """Generates pure-Kotlin protocol message builders and wire codecs from .proto files.
 
 Replaces `java_lite_proto_library` (`com.google.protobuf.GeneratedMessageLite`)
-for the Kotlin compiler (`compilers/kt`) and Android host/device test suites
+for the Kotlin compiler (`compilers/compose`) and Android host/device test
+suites
 with a zero-dependency, deterministic wire-format implementation generated
 directly from `protocol/layout.proto` and
 `protocol/google/api/expr/v1alpha1/syntax.proto`.

@@ -705,8 +705,8 @@ object MediaSessions {
 
 /**
  * Draws the picture-in-picture owner's surface over the whole window while the activity is in
- * picture-in-picture (STATE_SEMANTICS.md §23 rule 3). [UiViewportCanvas] places it last, so it
- * covers the screen when the canvas is the window's content.
+ * picture-in-picture (STATE_SEMANTICS.md §23 rule 3). [AetherHost] places it last, so it covers the
+ * screen when the canvas is the window's content.
  */
 @Composable
 fun PipOverlay() {

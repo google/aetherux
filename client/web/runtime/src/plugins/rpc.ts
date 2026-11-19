@@ -175,8 +175,8 @@ function cacheResource(id: string, url: string, entry: CachedResource): void {
 export function clearResourceCache(): void {
   resourceCache.clear();
   lastEvaluatedUrls.clear();
-  if (typeof localStorage !== 'undefined') {
-    try {
+  try {
+    if (typeof localStorage !== 'undefined') {
       const toRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -187,8 +187,8 @@ export function clearResourceCache(): void {
       for (const k of toRemove) {
         localStorage.removeItem(k);
       }
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
   const win = typeof window !== 'undefined' ? (window as any) : null;
   const live = win?.Aether?._liveState ?? win?.Aether?.state;
   if (live && typeof live === 'object') {
@@ -1205,6 +1205,11 @@ interface SubtreeWindow {
     };
   };
   Aether?: {
+    _liveState?: Record<string, unknown>;
+    applyStateUpdateImmediate?: (
+      data: Record<string, unknown>,
+      options?: unknown,
+    ) => void;
     applyTreePatches?: (payload: unknown) => Promise<void>;
     entities?: {
       setInitialEntities?: (entities: unknown) => void;
@@ -1229,6 +1234,15 @@ async function applyTreePatchesViaSubtreePlugin(
   }
   if (typeof fn === 'function') {
     await fn(treePatchesPayload);
+    const live = win?.Aether?._liveState;
+    if (
+      live &&
+      typeof live === 'object' &&
+      Object.keys(live).length > 0 &&
+      typeof win?.Aether?.applyStateUpdateImmediate === 'function'
+    ) {
+      win.Aether.applyStateUpdateImmediate(Object.assign({}, live));
+    }
   }
 }
 
@@ -1260,17 +1274,16 @@ export function applyServerActionBody(
   if (initialEntities) {
     win?.Aether?.entities?.setInitialEntities?.(initialEntities);
   }
+  const delta = rec.state_delta ?? rec.stateDelta;
+  if (delta && typeof delta === 'object') {
+    applyStateDelta(delta);
+  }
   const treePatchesPayload =
     rec.tree_patches ?? rec.treePatches ?? rec.web_patches ?? rec.webPatches;
   if (treePatchesPayload && !skipTreePatches) {
     void applyTreePatchesViaSubtreePlugin(treePatchesPayload);
   }
-  const delta = rec.state_delta ?? rec.stateDelta;
-  if (delta && typeof delta === 'object') {
-    applyStateDelta(delta);
-    return 'result' in rec ? rec.result : json;
-  }
-  if (treePatchesPayload) {
+  if ((delta && typeof delta === 'object') || treePatchesPayload) {
     return 'result' in rec ? rec.result : json;
   }
   if (!hasTarget) applyStateDelta(json);

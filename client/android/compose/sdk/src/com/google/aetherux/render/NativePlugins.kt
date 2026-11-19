@@ -69,7 +69,7 @@ internal fun isForbiddenActionRequestHeader(name: String): Boolean =
 fun dispatchNativePluginCall(
   call: ClientPluginCall,
   engine: AotEngine,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   scope: kotlinx.coroutines.CoroutineScope,
   context: android.content.Context? = null,
   onStateChanged: (() -> Unit)? = null,

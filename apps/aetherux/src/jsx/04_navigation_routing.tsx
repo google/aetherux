@@ -90,7 +90,6 @@ export default function NavigationRouting(props: any) {
                     {/* Click to Push screen */}
                     <Button
                       variant="primary"
-                      size="md"
                       onClick={() => router.push('/details')}>
                       Go to details screen
                     </Button>
@@ -175,14 +174,12 @@ export default function NavigationRouting(props: any) {
                     <HStack style={{gap: 12}}>
                       <Button
                         variant="secondary"
-                        size="md"
                         onClick={() => router.back()}>
                         Back to home
                       </Button>
 
                       <Button
                         variant="outline"
-                        size="md"
                         onClick={() => router.replace('/home')}>
                         Replace with /home
                       </Button>

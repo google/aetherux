@@ -322,7 +322,7 @@ func isDestinationAllowed(
 /// in which case navigation only switches `sys.active_route` and never fetches a new layout.
 ///
 /// The four keys are the ones `RouterBootstrapView.registerRoutesAndBootstrap` writes, in both
-/// leading-slash spellings; the same four Android checks (UiViewportCanvas.kt).
+/// leading-slash spellings; the same four Android checks (AetherHost.kt).
 internal func isKnownInPageRoute(stateStore: StateStore, _ targetUrl: String) -> Bool {
   let cleanUrl = targetUrl.hasPrefix("/") ? String(targetUrl.dropFirst()) : targetUrl
   return stateStore.getState(key: "_aether_known_routes.\(cleanUrl)") == "true"

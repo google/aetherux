@@ -14,7 +14,7 @@
 
 import SwiftUI
 
-struct TodoEntry: Identifiable {
+struct TodoEntry: Codable, Identifiable {
   let id: String
   var text: String
   var completed: Bool
@@ -145,9 +145,10 @@ struct TodoMVCScreen: View {
 
                 VStack {
                   AsyncImage(
-                    url:
-                      "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg",
-                    alt: ""
+                    url: URL(
+                      string:
+                        "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg"
+                    )
                   )
                   .frame(width: 20, height: 20)
                   .accessibilityHidden(true)
@@ -194,21 +195,21 @@ struct TodoMVCScreen: View {
                 Button("All") {
                   filter = "all"
                 }
-                .buttonStyle(filter == "all" ? .borderedProminent : .borderless)
+                .buttonStyle(filter == "all" ? .primary : .ghost)
                 .controlSize(.mini)
                 .id("btn_filter_all")
 
                 Button("Active") {
                   filter = "active"
                 }
-                .buttonStyle(filter == "active" ? .borderedProminent : .borderless)
+                .buttonStyle(filter == "active" ? .primary : .ghost)
                 .controlSize(.mini)
                 .id("btn_filter_active")
 
                 Button("Completed") {
                   filter = "completed"
                 }
-                .buttonStyle(filter == "completed" ? .borderedProminent : .borderless)
+                .buttonStyle(filter == "completed" ? .primary : .ghost)
                 .controlSize(.mini)
                 .id("btn_filter_completed")
               }

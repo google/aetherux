@@ -22,6 +22,10 @@ use super::*;
 pub fn extract_markdown_tab_blocks_cow(
     content: &str,
 ) -> (Cow<'_, str>, Vec<Vec<(String, String, String)>>) {
+    if let Some(clean) = blank_block_html_comments(content) {
+        let (rewritten, groups) = extract_markdown_tab_blocks_cow(&clean);
+        return (Cow::Owned(rewritten.into_owned()), groups);
+    }
     if !content.contains("===")
         && !content.contains(":::")
         && !has_multiline_table_continuation(content)
@@ -30,6 +34,61 @@ pub fn extract_markdown_tab_blocks_cow(
     }
     let (rewritten, groups) = extract_markdown_tab_blocks_slow(content);
     (Cow::Owned(rewritten), groups)
+}
+
+/// Blanks block-level HTML comments (`<!-- ... -->` alone on its lines, possibly spanning
+/// several, outside code fences), keeping line numbers. They are invisible on the page but can
+/// sit between a tab header and its fence: the docs' snippet type-check reads its hidden
+/// `<!-- snippet: ... -->` context from them. `None` when there is nothing to blank.
+pub fn blank_block_html_comments(content: &str) -> Option<String> {
+    if !content.contains("<!--") {
+        return None;
+    }
+    let mut out: Vec<&str> = Vec::new();
+    let mut changed = false;
+    let mut fence: Option<(u8, usize)> = None;
+    let mut in_comment = false;
+    for line in content.split('\n') {
+        let trimmed = line.trim();
+        if in_comment {
+            out.push("");
+            if let Some(end) = trimmed.find("-->") {
+                in_comment = false;
+                if !trimmed[end + 3..].trim().is_empty() {
+                    // Text after the comment on its closing line: not a pure comment block.
+                    return None;
+                }
+            }
+            continue;
+        }
+        if let Some((fb, fl)) = fence {
+            if is_closing_fence(trimmed, fb, fl) {
+                fence = None;
+            }
+            out.push(line);
+            continue;
+        }
+        if let Some((fb, fl, _)) = parse_opening_fence(trimmed) {
+            fence = Some((fb, fl));
+            out.push(line);
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("<!--") {
+            match rest.find("-->") {
+                Some(end) if rest[end + 3..].trim().is_empty() => {}
+                Some(_) => {
+                    out.push(line);
+                    continue;
+                }
+                None => in_comment = true,
+            }
+            out.push("");
+            changed = true;
+            continue;
+        }
+        out.push(line);
+    }
+    (changed && !in_comment).then(|| out.join("\n"))
 }
 
 #[inline]
@@ -541,7 +600,7 @@ pub(super) fn init_pure_tab_group_node_with_state_key(
             let is_first = idx == 0;
             let mut btn = tab_list_children.push_default();
             with_prefixed_id2("ae_tab_btn_", group_idx, idx, |id| {
-                init_node(&mut btn, id, NodeType::Button, &[]);
+                init_node(&mut btn, id, NodeType::Button, &["ae-doc-tab-btn"]);
             });
             btn.set_text_value(label);
             btn.set_a11y_role("tab");
@@ -551,7 +610,6 @@ pub(super) fn init_pure_tab_group_node_with_state_key(
             } else {
                 ComponentVariant::Ghost
             });
-            btn.set_size(ComponentSize::Xs);
 
             push_tap_set_string_state(&mut btn, group_id, label);
             push_tab_group_selection_bindings_mut(&mut btn, group_id, tab_group, idx);

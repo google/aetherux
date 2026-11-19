@@ -949,7 +949,7 @@ public protocol FilePickerAdapter: AnyObject {
 
     /// Topmost presented view controller of the active scene.
     ///
-    /// Mirrors the lookup already used for window titles in `UiViewportCanvas.swift`: prefer the
+    /// Mirrors the lookup already used for window titles in `AetherHost.swift`: prefer the
     /// foreground-active scene, then walk `presentedViewController` so the picker is not presented on
     /// a controller that is itself covered.
     private static func topViewController() -> UIViewController? {

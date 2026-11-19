@@ -81,5 +81,5 @@ class UserActivation(private val clockMs: () -> Long = { SystemClock.uptimeMilli
 }
 
 /** Whether [viewportState] holds a live user activation; never without a viewport. */
-internal fun hasUserActivation(viewportState: UiViewportState?): Boolean =
+internal fun hasUserActivation(viewportState: AetherHostState?): Boolean =
   viewportState?.userActivation?.isActive() == true

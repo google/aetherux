@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 
 @androidx.compose.runtime.Stable
 class ComposeComponentContext(
-  val viewportState: UiViewportState,
+  val viewportState: AetherHostState,
   val stateStore: StateStore,
   val scope: CoroutineScope,
   val layoutCache: LayoutCache?,
@@ -71,7 +71,7 @@ class ComposeComponentContext(
  */
 internal fun writeControlState(
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   key: String,
   value: String,
 ): String? {
@@ -140,7 +140,7 @@ internal sealed interface LazyFetch {
  * A lazy view's loaded layout and the evaluated `url` it was loaded for. The rendered subtree is
  * keyed on [url], so a new target (a bound `src`) never reuses the previous layout's composition.
  */
-internal class LoadedLazyView(val url: String, val viewport: UiViewportState)
+internal class LoadedLazyView(val url: String, val viewport: AetherHostState)
 
 /**
  * Requests the lazy view layout at [url]. With [advertiseLfhs], the layouts this client recently
@@ -465,7 +465,7 @@ object ComponentRegistry {
                   // owner, so it closes it on every path that does not publish it: a parse
                   // failure below, or cancellation of this coroutine while the handoff to the
                   // main thread is still pending. There is no finalizer to rescue it.
-                  val subViewport = UiViewportState()
+                  val subViewport = AetherHostState()
                   var published = false
                   try {
                     // The subtree belongs to the parent's route and runs under its trust.
@@ -691,7 +691,8 @@ object ComponentRegistry {
     // --- 2. CUSTOM NATIVE OVERRIDES AND ESCAPE HATCHES ---
 
     // A NATIVE_VIEW this client didn't link renders its per-instance fallback: the node's
-    // children (native_views/README.md §6.3), as on iOS and the web.
+    // `FALLBACK` child, authored as `fallback` (native_views/README.md §6.3), as on iOS and the
+    // web.
     val defaultNativeViewFallback: ComposeComponentBuilder = { node, layoutModifier, context ->
       RenderNativeViewFallback(node, layoutModifier, context)
     }
@@ -743,7 +744,7 @@ object ComponentRegistry {
     vp: Long,
     renderFlags: Long,
     layoutModifier: Modifier,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     layoutCache: LayoutCache?,
     env: LeanRenderEnv? = null,
   ) {
@@ -765,7 +766,7 @@ object ComponentRegistry {
     vp: Long,
     layoutModifier: Modifier,
     contentPaddingModifier: Modifier,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache?,
     navigationListener: NavigationListener?,
@@ -791,7 +792,7 @@ object ComponentRegistry {
     idx: Int,
     vp: Long,
     extraItemModifier: Modifier,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache?,
     navigationListener: NavigationListener?,
@@ -819,7 +820,7 @@ object ComponentRegistry {
     vp: Long,
     renderFlags: Long,
     layoutModifier: Modifier,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache?,
     navigationListener: NavigationListener?,

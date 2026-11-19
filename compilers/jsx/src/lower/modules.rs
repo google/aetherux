@@ -141,14 +141,20 @@ pub(super) struct ImportedName<'a> {
 pub(super) enum ImportKind<'a> {
     /// A function declaration a module of the graph exports: inlinable.
     Component { func: &'a Function<'a>, module: ModuleId },
+    /// A native view package or resolved local native view directory, carrying
+    /// its canonical `custom_type` component name.
+    NativeView(&'a str),
     /// A module of the graph that exports nothing of that name as a
     /// function declaration; the reason words the diagnostic.
     Unresolved(UnresolvedImport),
     /// An image asset.
     Image,
-    /// Anything else -- a package, a namespace import, a `.json` file, a
-    /// module that could not be read or is not a script: bound to nothing
-    /// the compiler inlines.
+    /// A project module whose path failed resolution (`AE1061` or `AE1062`
+    /// already reported as an error): under `Permissive`, a tag naming this
+    /// import recovers as a `NodeType::Custom` placeholder.
+    FailedModule,
+    /// Anything else -- a package, a namespace import, a `.json` file, or a
+    /// stylesheet: bound to nothing the compiler inlines.
     Opaque,
 }
 
@@ -157,15 +163,21 @@ pub(super) enum ImportKind<'a> {
 pub(super) enum ModuleSource {
     /// A script module of the graph.
     Script(ModuleId),
+    /// A local native view package directory or HTML template resolved on disk
+    /// inside `import_root`, exporting `component`.
+    NativeView(String),
     /// A `.json` file inside the source root, not read yet.
     Json(PathBuf),
     /// An image inside the source root; never read.
     Image(PathBuf),
     /// Any other file inside the source root (a stylesheet): binds nothing.
     Other(PathBuf),
-    /// Provided by the client shell (a framework package, `native_views`).
+    /// Provided by the client shell (a framework or registered native view package).
     Shell,
-    /// Outside the root, a bare package, or not found -- already reported.
+    /// A project module path that failed resolution (`AE1061` outside root or
+    /// `AE1062` not found) -- already reported as an error.
+    FailedProject,
+    /// A forbidden bare npm package (`AE1004`) -- already reported.
     Unresolved,
 }
 
@@ -187,6 +199,8 @@ pub(super) enum ReexportNames<'a> {
 pub(super) enum AssetExport {
     /// An image, by the source its importers bind (`image_source_url`).
     Image(String),
+    /// A native view component (`custom_type`), re-exported through a barrel.
+    NativeView(String),
     /// A JSON file's default, not read yet: the importer seeds the state
     /// key it binds with it.
     Json(PathBuf),
@@ -774,7 +788,7 @@ impl<'a> ModuleFunctions<'a> {
 
 enum ProjectModuleResolution {
     /// Not a local/project module specifier (e.g. a bare npm package like `lodash`, or
-    /// `native_views`).
+    /// a built-in framework / registered native view package).
     NotProjectModule,
     /// Resolved outside `import_root` (triggers AE1061 `ImportOutsideSourceRoot`).
     OutsideRoot(PathBuf),
@@ -809,7 +823,9 @@ impl<'a> Lowerer<'a> {
         }
         confined_candidates(requested, &self.graph.import_root).into_iter().any(|c| {
             self.graph.by_path.contains_key(&c) || self.graph.resolver.read_to_string(&c).is_ok()
-        })
+        }) || crate::resolver::confined_native_view_candidates(requested, &self.graph.import_root)
+            .into_iter()
+            .any(|c| self.graph.resolver.read_to_string(&c).is_ok())
     }
 
     fn resolve_project_module_request(
@@ -817,7 +833,7 @@ impl<'a> Lowerer<'a> {
         importer: ModuleId,
         src_path_str: &str,
     ) -> ProjectModuleResolution {
-        if src_path_str.is_empty() || src_path_str.contains("native_views") {
+        if src_path_str.is_empty() {
             return ProjectModuleResolution::NotProjectModule;
         }
         if src_path_str.starts_with('.') {
@@ -965,11 +981,21 @@ impl<'a> Lowerer<'a> {
             src_path_str
         };
         let is_i18next_import = src_path_str == "i18next" || src_path_str == "react-i18next";
-        let is_aether_import = src_path_str == "aether"
-            || src_path_str == "Aether"
-            || src_path_str == "aetherux"
-            || src_path_str.starts_with("@aether/")
-            || src_path_str.starts_with("@aetherux/");
+        let is_aether_import = matches!(
+            src_path_str,
+            "aether"
+                | "Aether"
+                | "aetherux"
+                | "aether/host"
+                | "@aether/client"
+                | "@aether/ui"
+                | "@aetherux/client"
+                | "@aetherux/react"
+                | "@aetherux/react-bridge"
+        );
+        let native_view_pkg_comp = (!is_image_import)
+            .then(|| aether_web_ssr::native_views::native_view_component_for_package(src_path_str))
+            .flatten();
         if let Some(specs) = &import_decl.specifiers {
             for spec in specs {
                 if let ImportDeclarationSpecifier::ImportSpecifier(s) = spec {
@@ -982,7 +1008,32 @@ impl<'a> Lowerer<'a> {
                     ImportDeclarationSpecifier::ImportDefaultSpecifier(d) => &d.local,
                     ImportDeclarationSpecifier::ImportNamespaceSpecifier(ns) => &ns.local,
                 };
-                let kind = if is_image_import { ImportKind::Image } else { ImportKind::Opaque };
+                let kind = if is_image_import {
+                    ImportKind::Image
+                } else if let Some(ref nv_comp) = native_view_pkg_comp {
+                    match spec {
+                        ImportDeclarationSpecifier::ImportDefaultSpecifier(_) => {
+                            ImportKind::NativeView(self.allocator.alloc_str(nv_comp))
+                        }
+                        ImportDeclarationSpecifier::ImportSpecifier(s) => {
+                            let imported_name = s.imported.name().as_str();
+                            if imported_name == nv_comp || imported_name == "default" {
+                                ImportKind::NativeView(self.allocator.alloc_str(nv_comp))
+                            } else {
+                                ImportKind::Unresolved(UnresolvedImport {
+                                    imported: imported_name.to_string(),
+                                    source: src_path_str.to_string(),
+                                    reason: UnresolvedReason::Missing,
+                                })
+                            }
+                        }
+                        ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {
+                            ImportKind::Opaque
+                        }
+                    }
+                } else {
+                    ImportKind::Opaque
+                };
                 let binding = if is_image_import {
                     Binding::ImageAsset { source: image_source.to_string() }
                 } else if is_i18next_import {
@@ -1018,7 +1069,9 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        // AE1032: Redundant Ambient Global Import
+        // AE1032: Redundant Ambient Global Import (for proprietary 'aether' /
+        // 'aetherux' hook imports; standard native 'react' imports are first-class
+        // and portable to stock React apps, so they must compile without AE1032).
         if matches!(
             src_path_str,
             "aether"
@@ -1058,6 +1111,7 @@ impl<'a> Lowerer<'a> {
                                 | "useAudio"
                                 | "useVideo"
                                 | "useDialog"
+                                | "useEffect"
                                 | "useMemo"
                                 | "useCallback"
                                 | "useReducer"
@@ -1200,8 +1254,21 @@ impl<'a> Lowerer<'a> {
         }
         let module = match self.load_project_module(import_decl.span, src_path_str, importer)? {
             ModuleSource::Script(module) => module,
+            ModuleSource::NativeView(component) => {
+                self.bind_local_native_view_imports(
+                    import_decl,
+                    src_path_str,
+                    &component,
+                    importer,
+                );
+                return Ok(());
+            }
             ModuleSource::Json(path) => {
                 self.import_json(import_decl, src_path_str, &path);
+                return Ok(());
+            }
+            ModuleSource::FailedProject => {
+                self.bind_failed_module_imports(import_decl, src_path_str, importer);
                 return Ok(());
             }
             // Provided by the shell, already reported, or a file that binds
@@ -1299,6 +1366,117 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    fn bind_local_native_view_imports(
+        &mut self,
+        import_decl: &'a ImportDeclaration<'a>,
+        source: &'a str,
+        component: &str,
+        importer: ModuleId,
+    ) {
+        let Some(specs) = &import_decl.specifiers else {
+            return;
+        };
+        let comp_alloc: &'a str = self.allocator.alloc_str(component);
+        for spec in specs {
+            match spec {
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(def) => {
+                    self.graph.modules[importer.index()].imports.insert(
+                        def.local.name.as_str(),
+                        ImportedName { source, kind: ImportKind::NativeView(comp_alloc) },
+                    );
+                }
+                ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                    if named.import_kind.is_type() {
+                        continue;
+                    }
+                    let imported_name = named.imported.name().as_str();
+                    let kind = if imported_name == component || imported_name == "default" {
+                        ImportKind::NativeView(comp_alloc)
+                    } else {
+                        ImportKind::Unresolved(UnresolvedImport {
+                            imported: imported_name.to_string(),
+                            source: source.to_string(),
+                            reason: UnresolvedReason::Missing,
+                        })
+                    };
+                    self.graph.modules[importer.index()]
+                        .imports
+                        .insert(named.local.name.as_str(), ImportedName { source, kind });
+                }
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => {}
+            }
+        }
+    }
+
+    fn bind_failed_module_imports(
+        &mut self,
+        import_decl: &'a ImportDeclaration<'a>,
+        source: &'a str,
+        importer: ModuleId,
+    ) {
+        let Some(specs) = &import_decl.specifiers else {
+            return;
+        };
+        for spec in specs {
+            let local = match spec {
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(def) => def.local.name.as_str(),
+                ImportDeclarationSpecifier::ImportSpecifier(named) => {
+                    if named.import_kind.is_type() {
+                        continue;
+                    }
+                    named.local.name.as_str()
+                }
+                ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => continue,
+            };
+            self.graph.modules[importer.index()]
+                .imports
+                .insert(local, ImportedName { source, kind: ImportKind::FailedModule });
+        }
+    }
+
+    fn probe_local_native_view_manifest(&self, requested: &Path) -> Option<String> {
+        if requested.extension().is_some() {
+            return None;
+        }
+        let manifest_path = normalize_lexically(&requested.join("aether_native_view.json"));
+        if !is_within(&manifest_path, &self.graph.import_root) {
+            return None;
+        }
+        let text = self.graph.resolver.read_to_string(&manifest_path).ok()?;
+        let parsed = serde_json::from_str::<serde_json::Value>(&text).ok();
+        let component = parsed
+            .as_ref()
+            .and_then(|v| v.get("component"))
+            .and_then(|c| c.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                requested
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })?;
+        if let Some(manifest) = parsed {
+            if manifest.get("name").is_some() {
+                aether_web_ssr::native_views::register_native_view_schema(&component, &manifest);
+            }
+        }
+        Some(component)
+    }
+
+    fn probe_implicit_local_native_view(&self, requested: &Path) -> Option<String> {
+        if requested.extension().is_some() {
+            return None;
+        }
+        let view = requested.file_name().and_then(|n| n.to_str()).filter(|s| !s.is_empty())?;
+        let exists =
+            crate::resolver::confined_native_view_candidates(requested, &self.graph.import_root)
+                .into_iter()
+                .any(|cand| self.graph.resolver.read_to_string(&cand).is_ok());
+        exists.then(|| view.to_owned())
+    }
+
     /// What the project module specifier `src` of `importer` names, loaded:
     /// the one place an import and a re-export resolve it, confine it to
     /// the source root, probe its candidates, and parse and recurse into the
@@ -1311,16 +1489,13 @@ impl<'a> Lowerer<'a> {
         src: &'a str,
         importer: ModuleId,
     ) -> Result<ModuleSource, CompileError> {
-        // `native_views` are provided by the shell whatever the specifier
-        // form (relative, `@/`, `/`, or a tsconfig alias), as in the
-        // preloader.
-        if src.contains("native_views") || crate::resolver::is_builtin_allowed_module(src) {
+        if crate::resolver::is_builtin_allowed_module(src) {
             return Ok(ModuleSource::Shell);
         }
         let requested = match self.resolve_project_module_request(importer, src) {
             ProjectModuleResolution::OutsideRoot(resolved) => {
                 self.report_outside_root(span, src, &resolved);
-                return Ok(ModuleSource::Unresolved);
+                return Ok(ModuleSource::FailedProject);
             }
             ProjectModuleResolution::NotProjectModule => {
                 self.report_forbidden_module_import(span, src);
@@ -1334,6 +1509,9 @@ impl<'a> Lowerer<'a> {
         if is_image_specifier(src) {
             return Ok(ModuleSource::Image(normalize_lexically(&requested)));
         }
+        if let Some(component) = self.probe_local_native_view_manifest(&requested) {
+            return Ok(ModuleSource::NativeView(component));
+        }
         let candidate = if requested.extension().is_none() {
             find_first_confined_candidate(&requested, &self.graph.import_root, |c| {
                 self.graph.by_path.contains_key(c) || self.graph.resolver.read_to_string(c).is_ok()
@@ -1343,10 +1521,28 @@ impl<'a> Lowerer<'a> {
         };
         let Some(candidate) = candidate else {
             self.report_outside_root(span, src, &requested);
-            return Ok(ModuleSource::Unresolved);
+            return Ok(ModuleSource::FailedProject);
         };
         if let Some(&module) = self.graph.by_path.get(&candidate) {
             return Ok(ModuleSource::Script(module));
+        }
+        if candidate.extension().and_then(|e| e.to_str()) == Some("html") {
+            return match self.graph.resolver.read_to_string(&candidate) {
+                Ok(_) => {
+                    if let Some(stem) =
+                        candidate.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty())
+                    {
+                        Ok(ModuleSource::NativeView(stem.to_owned()))
+                    } else {
+                        Ok(ModuleSource::Other(candidate))
+                    }
+                }
+                Err(error) => {
+                    let candidates = confined_candidates(&requested, &self.graph.import_root);
+                    self.report_module_not_found(span, src, &requested, &candidates, &error);
+                    Ok(ModuleSource::FailedProject)
+                }
+            };
         }
         let Ok(source_type) = SourceType::from_path(&candidate) else {
             return Ok(ModuleSource::Other(candidate));
@@ -1358,9 +1554,12 @@ impl<'a> Lowerer<'a> {
                 Ok(ModuleSource::Script(module))
             }
             Err(error) => {
+                if let Some(component) = self.probe_implicit_local_native_view(&requested) {
+                    return Ok(ModuleSource::NativeView(component));
+                }
                 let candidates = confined_candidates(&requested, &self.graph.import_root);
                 self.report_module_not_found(span, src, &requested, &candidates, &error);
-                Ok(ModuleSource::Unresolved)
+                Ok(ModuleSource::FailedProject)
             }
         }
     }
@@ -1389,7 +1588,40 @@ impl<'a> Lowerer<'a> {
                 }
                 return Ok(());
             }
-            ModuleSource::Shell | ModuleSource::Unresolved => return Ok(()),
+            ModuleSource::NativeView(component) => {
+                match names {
+                    ReexportNames::Named(specifiers) => {
+                        for specifier in specifiers.iter().filter(|s| !s.export_kind.is_type()) {
+                            let local = specifier.local.name().as_str();
+                            if local == "default" || local == component {
+                                let exported = specifier.exported.name().as_str();
+                                self.graph.modules[importer.index()]
+                                    .asset_reexports
+                                    .insert(exported, AssetExport::NativeView(component.clone()));
+                            } else {
+                                self.report_unsupported_asset_reexport(
+                                    specifier.span,
+                                    format!("'{src}' exports native view '{component}', so it has no export named '{local}'."),
+                                );
+                            }
+                        }
+                    }
+                    ReexportNames::Star => {
+                        let comp_str: &'a str = self.allocator.alloc_str(&component);
+                        self.graph.modules[importer.index()]
+                            .asset_reexports
+                            .insert(comp_str, AssetExport::NativeView(component));
+                    }
+                    ReexportNames::StarAs => self.report_unsupported_asset_reexport(
+                        span,
+                        format!("`export * as` from native view '{src}' is not supported."),
+                    ),
+                }
+                return Ok(());
+            }
+            ModuleSource::Shell | ModuleSource::FailedProject | ModuleSource::Unresolved => {
+                return Ok(())
+            }
             ModuleSource::Json(path) => AssetExport::Json(path),
             ModuleSource::Image(path) => {
                 AssetExport::Image(self.image_source_url(&path).unwrap_or_else(|| src.to_owned()))
@@ -1501,11 +1733,9 @@ impl<'a> Lowerer<'a> {
     /// AE1062: the module `source` names could not be read (`requested` is
     /// the path it resolved to before extension probing, `candidates` the
     /// files actually probed for it -- only those inside the root, so the
-    /// message never suggests a file the compiler would refuse to read). The
-    /// import binds nothing, so a tag using one of its names compiles as a
-    /// custom component (`custom_type`) for the host application to render
-    /// -- the intended path for host-registered components, and a silent one
-    /// until now, which is why this is a warning and not an error.
+    /// message never suggests a file the compiler would refuse to read).
+    /// Fails compilation under Parity and Strict; Permissive recovers tags
+    /// using its names as host-rendered custom components (`custom_type`).
     fn report_module_not_found(
         &mut self,
         raw_span: Span,
@@ -1540,17 +1770,17 @@ impl<'a> Lowerer<'a> {
             format!("Module '{}' could not be read ('{}': {}).", source, requested.display(), error)
         };
         self.sink.push(
-            AetherDiagnostic::warning_code(
+            AetherDiagnostic::error_code(
                 DiagnosticCode::ModuleNotFound,
                 message,
                 self.walk.file_path.to_string_lossy().to_string(),
             )
             .with_span(span)
             .with_explanation(
-                "Because the module could not be found, components imported from it compile as host-rendered custom components (`custom_type`).",
+                "Imported project modules and local native view folders must exist on disk within the source root (in Permissive Mode, unresolved tags recover as host-rendered `custom_type` components).",
             )
             .with_suggested_fix(
-                "Fix the import path or create the module. If this is a host-provided custom component, register it in the client's custom component registry.",
+                "Fix the import path or create the module on disk (or import packaged native views from their package name such as `@aether/maps`).",
             ),
         );
     }
@@ -2062,6 +2292,9 @@ impl<'a> Lowerer<'a> {
     fn local_asset(&self, id: ModuleId, local: &str) -> Option<AssetExport> {
         let module = &self.graph.modules[id.index()];
         let imported = module.imports.get(local)?;
+        if let ImportKind::NativeView(component) = imported.kind {
+            return Some(AssetExport::NativeView(component.to_owned()));
+        }
         if matches!(imported.kind, ImportKind::Image) {
             // Already the canonical source (`process_import_declaration`).
             return Some(AssetExport::Image(imported.source.to_owned()));
@@ -2133,6 +2366,16 @@ impl<'a> Lowerer<'a> {
                         AssetExport::Image(source) => {
                             let source: &'a str = self.allocator.alloc_str(&source);
                             images.push((local.name.as_str(), local.symbol_id.get(), source));
+                        }
+                        AssetExport::NativeView(component) => {
+                            let comp_alloc: &'a str = self.allocator.alloc_str(&component);
+                            bound.push((
+                                local.name.as_str(),
+                                local.symbol_id.get(),
+                                Binding::Import { source: source.to_string() },
+                                ImportKind::NativeView(comp_alloc),
+                                None,
+                            ));
                         }
                         AssetExport::Json(path) => {
                             json_seeds.push((local.name.as_str(), local.symbol_id.get(), path));

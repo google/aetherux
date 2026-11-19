@@ -248,7 +248,10 @@ async fn handle_fallback_unprefixed(
         || raw_path.ends_with(".kt")
         || raw_path.ends_with(".kts")
         || raw_path.ends_with(".swift")
-        || raw_path.ends_with(".dart");
+        || raw_path.ends_with(".dart")
+        || raw_path.ends_with(".a2ui.json")
+        || raw_path.ends_with(".a2ui.jsonl")
+        || raw_path.ends_with(".a2ui");
 
     let has_file_extension = raw_path.rsplit('/').next().map(|s| s.contains('.')).unwrap_or(false);
     let is_well_known_static =
@@ -269,8 +272,9 @@ async fn handle_fallback_unprefixed(
 
     // A route is never served as JSON: its page is HTML (and protobuf for
     // native clients). A `.json` path that is not a file in dist -- served
-    // just above -- is not found, never a route's page.
-    if raw_path.ends_with(".json") {
+    // just above -- is not found, never a route's page. (`.a2ui.json` is a
+    // layout source extension, like `.tsx` or `.kt`.)
+    if raw_path.ends_with(".json") && !raw_path.ends_with(".a2ui.json") {
         return (axum::http::StatusCode::NOT_FOUND, "Not Found").into_response();
     }
 
@@ -424,7 +428,20 @@ async fn handle_fallback_unprefixed(
     let clean_rel = raw_clean_rel;
     let dist_root = state.project_root.join(&state.config.routing.dist_dir);
     let mut clean_stem = clean_rel.clone();
-    for ext in &[".html", ".pb", ".tsx", ".jsx", ".kt", ".swift", ".dart", ".md", ".kts"] {
+    for ext in &[
+        ".a2ui.jsonl",
+        ".a2ui.json",
+        ".a2ui",
+        ".html",
+        ".pb",
+        ".tsx",
+        ".jsx",
+        ".kt",
+        ".swift",
+        ".dart",
+        ".md",
+        ".kts",
+    ] {
         if let Some(stripped) = clean_stem.strip_suffix(ext) {
             clean_stem = stripped.to_string();
         }
@@ -469,6 +486,7 @@ async fn handle_fallback_unprefixed(
         && (raw_path.starts_with("/_aether/scripts/")
             || raw_path.starts_with("/_aether/styles/")
             || raw_path.starts_with("/_aether/bundles/")
+            || raw_path.starts_with("/_aether/icons/")
             || raw_path.starts_with("/_aether/native_views/")
             || raw_path.starts_with("/native_views/")
             || raw_path.starts_with("/_aether/dict/")
@@ -483,7 +501,10 @@ async fn handle_fallback_unprefixed(
                 && !clean_rel.ends_with(".kt")
                 && !clean_rel.ends_with(".kts")
                 && !clean_rel.ends_with(".swift")
-                && !clean_rel.ends_with(".dart")));
+                && !clean_rel.ends_with(".dart")
+                && !clean_rel.ends_with(".a2ui.json")
+                && !clean_rel.ends_with(".a2ui.jsonl")
+                && !clean_rel.ends_with(".a2ui")));
 
     if !is_static_asset && !clean_stem.is_empty() {
         let mut query = layout::LayoutQuery::default();
@@ -651,6 +672,22 @@ fn serve_runtime_script(raw_path: &str, state: &ServerState) -> Option<axum::res
         return Some((axum::http::StatusCode::OK, headers, js_bytes).into_response());
     }
     None
+}
+
+/// A page without its `<link rel="compression-dictionary">` tags (whatever
+/// their `href`: a build under a `base_path` prefixes it), for native clients,
+/// which do not fetch the dictionary.
+pub(crate) fn strip_compression_dictionary_links(html: &str) -> String {
+    const OPEN: &str = r#"<link rel="compression-dictionary""#;
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find(OPEN) {
+        let Some(end) = rest[at..].find('>') else { break };
+        out.push_str(&rest[..at]);
+        rest = &rest[at + end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The shared Brotli dictionary, for browsers that advertise dictionary transport.
@@ -1075,7 +1112,7 @@ fn serve_cached_dist_file(
                         );
                     }
                 } else if is_mobile_native_client(&headers, None) {
-                    let stripped = html_content.replace(r#"<link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">"#, "");
+                    let stripped = strip_compression_dictionary_links(&html_content);
                     return Some(
                         (
                             axum::http::StatusCode::OK,

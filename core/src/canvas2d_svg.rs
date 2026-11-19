@@ -187,6 +187,8 @@ pub fn svg_root_is_actively_playing(root: SvgElementView<'_>, state: &Arc<StateS
 
 /// Decodes `(completed, playing, progress)` from the 12-byte `AE2D` header.
 pub fn decode_ae2d_animation_status(bytes: &[u8]) -> Option<(bool, bool, f32)> {
+    // Every chunk of an `AE2S` scene carries the same status.
+    let bytes = *split_ae2d_scene(bytes).first()?;
     if bytes.len() < AE2D_HEADER_BYTES || bytes[0..4] != AE2D_MAGIC {
         return None;
     }
@@ -199,6 +201,7 @@ pub fn decode_ae2d_animation_status(bytes: &[u8]) -> Option<(bool, bool, f32)> {
 
 /// Decodes the loop counter (bits 4..7) from the 12-byte `AE2D` header.
 pub fn decode_ae2d_loop_count(bytes: &[u8]) -> Option<u8> {
+    let bytes = *split_ae2d_scene(bytes).first()?;
     if bytes.len() < AE2D_HEADER_BYTES || bytes[0..4] != AE2D_MAGIC {
         return None;
     }
@@ -207,7 +210,7 @@ pub fn decode_ae2d_loop_count(bytes: &[u8]) -> Option<u8> {
 }
 
 /// Per-`<svg>` playback the host keeps across frames (one per node; see
-/// `UIViewportState::eval_svg_display_list`).
+/// `AetherHostState::eval_svg_display_list`).
 ///
 /// With it, playback is integrated frame by frame: the position moves by
 /// `dt * playback_speed`, so changing the speed (or its sign) continues from
@@ -499,6 +502,42 @@ pub(crate) struct SvgCompileCtx<'s, 'a> {
     pub(crate) vp_h: f32,
     /// Resolved CSS `currentColor` ARGB value for `fill="currentColor"` / `stroke="currentColor"`.
     pub(crate) current_color: u32,
+    /// Set when compiling one chunk of a retained scene (`canvas2d_scene.rs`):
+    /// only the leaf shapes in its range are emitted.
+    pub(crate) window: Option<LeafWindow>,
+}
+
+/// The leaf shapes (non-container elements, in document order) one chunk of
+/// a retained scene emits: `start..end`. A leaf that overflows the chunk
+/// ends it there (`end` shrinks to that leaf) unless it is the chunk's first,
+/// which is kept truncated.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LeafWindow {
+    pub(crate) next: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    /// Set when `end_chunk_if_full` stopped the chunk because it filled.
+    pub(crate) overflowed: bool,
+    /// A leaf alone overflowed a chunk and was kept truncated.
+    pub(crate) truncated: bool,
+    /// Leaves in range this pass reached (a pass past the last leaf reaches
+    /// none).
+    pub(crate) emitted: usize,
+}
+
+impl LeafWindow {
+    pub(crate) fn from(start: usize) -> Self {
+        Self::bounded(start, usize::MAX)
+    }
+
+    pub(crate) fn bounded(start: usize, end: usize) -> Self {
+        Self { next: 0, start, end, overflowed: false, truncated: false, emitted: 0 }
+    }
+
+    /// Whether the chunk filled before reaching its requested `end`.
+    pub(crate) fn filled(&self) -> bool {
+        self.overflowed
+    }
 }
 
 /// Like [`compile_svg_to_ae2d`], plus any `SvgElementView`s attached to child `UINode`s.
@@ -557,66 +596,40 @@ pub fn compile_svg_with_playback_and_color_to_ae2d<'a>(
     playback: Option<&mut SvgPlayback>,
     current_color: u32,
 ) -> Vec<u8> {
-    let mut enc = Canvas2DEncoder::new();
-    let mut defs: HashMap<String, SvgDefEntry<'a>> = HashMap::new();
-    collect_svg_defs(root, &mut defs, 0);
-    for extra in extra_children {
-        collect_svg_defs(*extra, &mut defs, 0);
-    }
+    compile_svg_scene(
+        root,
+        extra_children,
+        state,
+        frame,
+        target_width,
+        target_height,
+        playback,
+        current_color,
+        SceneBudget::TRUSTED,
+    )
+    .into_bytes()
+}
 
-    let (mut vp_w, mut vp_h) = (target_width, target_height);
+/// One compile pass over the whole tree into `enc`: the root prologue
+/// (`viewBox`), then the root's children and any extra children. With
+/// `ctx.window` set, only that chunk's leaves are emitted.
+pub(crate) fn compile_svg_pass<'a>(
+    enc: &mut Canvas2DEncoder,
+    root: SvgElementView<'a>,
+    extra_children: &[SvgElementView<'a>],
+    ctx: &mut SvgCompileCtx<'_, 'a>,
+    target_width: f32,
+    target_height: f32,
+) {
+    let (state, frame) = (ctx.state, ctx.frame);
     enc.save();
     let vb_str = root.view_box().to_str().unwrap_or_default();
     if let Some((vb_x, vb_y, vb_w, vb_h)) = parse_view_box(vb_str) {
         if vb_w > 0.0 && vb_h > 0.0 && target_width > 0.0 && target_height > 0.0 {
-            (vp_w, vp_h) = (vb_w, vb_h);
             let par = root.preserve_aspect_ratio().to_str().unwrap_or_default();
-            apply_view_box_transform(
-                &mut enc,
-                vb_x,
-                vb_y,
-                vb_w,
-                vb_h,
-                target_width,
-                target_height,
-                par,
-            );
+            apply_view_box_transform(enc, vb_x, vb_y, vb_w, vb_h, target_width, target_height, par);
         }
     }
-
-    let raw_t_ms = frame.map(|f| f.t * 1000.0).unwrap_or(0.0);
-    let (comp_dur_ms, has_indefinite_repeat) = svg_composition_timing(root, extra_children);
-    let playback = resolve_svg_playback(
-        root,
-        state,
-        frame,
-        raw_t_ms,
-        comp_dur_ms,
-        has_indefinite_repeat,
-        playback,
-    );
-    if comp_dur_ms > 0.0 || playback.force_freeze {
-        enc.set_animation_status(
-            playback.completed,
-            playback.is_playing,
-            playback.stopped,
-            playback.loops,
-            playback.effective_progress,
-        );
-    }
-
-    let mut ctx = SvgCompileCtx {
-        state,
-        frame,
-        t_ms: playback.t_ms,
-        force_freeze: playback.force_freeze,
-        defs: &defs,
-        anim_budget: SECURITY_SVG_MAX_ANIMATIONS,
-        vp_w,
-        vp_h,
-        current_color,
-    };
-
     // The root `<svg>`'s own presentation attributes reach every shape in it,
     // including those attached to child nodes.
     let initial = SvgInheritedPaint::default();
@@ -635,17 +648,31 @@ pub fn compile_svg_with_playback_and_color_to_ae2d<'a>(
         initial.clone()
     };
     if !root_is_container {
-        compile_svg_node(&mut enc, root, &mut ctx, 0, 1.0, &initial);
+        compile_svg_node(enc, root, ctx, 0, 1.0, &initial);
     } else {
-        for child in root.children() {
-            compile_svg_node(&mut enc, child, &mut ctx, 0, 1.0, &root_paint);
-        }
+        compile_svg_children(enc, root, ctx, 0, 1.0, &root_paint);
     }
     for extra in extra_children {
-        compile_svg_node(&mut enc, *extra, &mut ctx, 0, 1.0, &root_paint);
+        compile_svg_node(enc, *extra, ctx, 0, 1.0, &root_paint);
     }
     enc.restore();
-    enc.into_bytes()
+}
+
+/// The `viewBox` size the root resolves percentages against, else the target.
+pub(crate) fn svg_viewport_size(
+    root: SvgElementView<'_>,
+    target_width: f32,
+    target_height: f32,
+) -> (f32, f32) {
+    let vb_str = root.view_box().to_str().unwrap_or_default();
+    match parse_view_box(vb_str) {
+        Some((_, _, vb_w, vb_h))
+            if vb_w > 0.0 && vb_h > 0.0 && target_width > 0.0 && target_height > 0.0 =>
+        {
+            (vb_w, vb_h)
+        }
+        _ => (target_width, target_height),
+    }
 }
 
 pub(crate) fn collect_svg_defs<'a>(
@@ -921,7 +948,295 @@ pub(crate) fn resolve_svg_inherited_paint(
     }
 }
 
+/// Compiles `el`, honouring the chunk window (`ctx.window`) when one is set.
 pub(crate) fn compile_svg_node<'a>(
+    enc: &mut Canvas2DEncoder,
+    el: SvgElementView<'a>,
+    ctx: &mut SvgCompileCtx<'_, 'a>,
+    depth: usize,
+    parent_alpha: f32,
+    inherited: &SvgInheritedPaint,
+) {
+    let Some(window) = ctx.window else {
+        compile_svg_node_inner(enc, el, ctx, depth, parent_alpha, inherited);
+        return;
+    };
+    let ty = el.r#type();
+    if depth > SECURITY_SVG_MAX_DEPTH || svg_type_is_non_rendering(ty) {
+        return;
+    }
+    if matches!(ty, SvgElementType::G | SvgElementType::Svg) {
+        // Every leaf below starts at or after `next`.
+        if window.next < window.end && !enc.is_capped() {
+            compile_svg_node_inner(enc, el, ctx, depth, parent_alpha, inherited);
+        }
+        return;
+    }
+    let Some(i) = take_leaf(ctx) else { return };
+    let mark = enc.mark();
+    compile_svg_node_inner(enc, el, ctx, depth, parent_alpha, inherited);
+    end_chunk_if_full(enc, ctx, i, &mark);
+}
+
+/// Elements that draw nothing themselves.
+pub(crate) fn svg_type_is_non_rendering(ty: SvgElementType) -> bool {
+    matches!(
+        ty,
+        SvgElementType::Defs
+            | SvgElementType::LinearGradient
+            | SvgElementType::RadialGradient
+            | SvgElementType::Stop
+            | SvgElementType::ClipPath
+            | SvgElementType::Animate
+            | SvgElementType::AnimateTransform
+    )
+}
+
+/// Counts a leaf against the window; `Some(index)` if this chunk emits it.
+fn take_leaf(ctx: &mut SvgCompileCtx<'_, '_>) -> Option<usize> {
+    let w = ctx.window.as_mut()?;
+    let i = w.next;
+    w.next += 1;
+    let take = i >= w.start && i < w.end;
+    if take {
+        w.emitted += 1;
+    }
+    take.then_some(i)
+}
+
+/// After leaf `i`: if it overflowed, roll it back and end the chunk before it,
+/// or, when it is the chunk's first leaf, keep it truncated and end after it.
+/// Either way the reserve is released so open groups can close.
+fn end_chunk_if_full(
+    enc: &mut Canvas2DEncoder,
+    ctx: &mut SvgCompileCtx<'_, '_>,
+    i: usize,
+    mark: &EncoderMark,
+) {
+    if !enc.is_capped() {
+        return;
+    }
+    let Some(w) = ctx.window.as_mut() else { return };
+    w.overflowed = true;
+    if i > w.start {
+        enc.rollback(mark);
+        w.end = i;
+    } else {
+        w.end = i + 1;
+        w.truncated = true;
+    }
+    enc.release_reserve();
+}
+
+/// Compiles the children of a container, merging runs of simple sibling
+/// shapes that paint identically into one path (see [`svg_batch_key`]).
+pub(crate) fn compile_svg_children<'a>(
+    enc: &mut Canvas2DEncoder,
+    parent: SvgElementView<'a>,
+    ctx: &mut SvgCompileCtx<'_, 'a>,
+    depth: usize,
+    alpha: f32,
+    paint: &SvgInheritedPaint,
+) {
+    let children: Vec<SvgElementView<'a>> = parent.children().into_iter().collect();
+    let mut i = 0;
+    while i < children.len() {
+        let key = if alpha >= 1.0 && depth <= SECURITY_SVG_MAX_DEPTH {
+            svg_batch_key(children[i], ctx, paint)
+        } else {
+            None
+        };
+        if let Some(key) = key {
+            let mut j = i + 1;
+            while j < children.len() && svg_batch_key(children[j], ctx, paint) == Some(key) {
+                j += 1;
+            }
+            if j - i >= 2 {
+                emit_svg_batch(enc, &children[i..j], key, ctx);
+                i = j;
+                continue;
+            }
+        }
+        compile_svg_node(enc, children[i], ctx, depth, alpha, paint);
+        i += 1;
+    }
+}
+
+/// How a batchable shape paints: an opaque fill (circles, ellipses and
+/// rects, which all wind the same way, so their union under nonzero equals
+/// painting each) or an opaque stroke (any shape).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum SvgBatchKey {
+    Fill(u32),
+    Stroke { argb: u32, width: f32, cap: u8, join: u8, miter: f32 },
+}
+
+/// The batch a shape can join, or `None` if it must be drawn on its own:
+/// anything with its own transform, opacity, clip, mask, animation,
+/// gradient, dash, translucent paint, or both a fill and a stroke (merged,
+/// later fills would no longer cover earlier strokes).
+pub(crate) fn svg_batch_key(
+    el: SvgElementView<'_>,
+    ctx: &SvgCompileCtx<'_, '_>,
+    inherited: &SvgInheritedPaint,
+) -> Option<SvgBatchKey> {
+    let ty = el.r#type();
+    if !matches!(
+        ty,
+        SvgElementType::Circle
+            | SvgElementType::Ellipse
+            | SvgElementType::Rect
+            | SvgElementType::Line
+            | SvgElementType::Polyline
+            | SvgElementType::Polygon
+            | SvgElementType::Path
+    ) {
+        return None;
+    }
+    if el.has_transform()
+        || el.has_opacity()
+        || !el.clip_path_ref().to_str().unwrap_or_default().is_empty()
+        || !el.mask_ref().to_str().unwrap_or_default().is_empty()
+        || el.children().into_iter().next().is_some()
+    {
+        return None;
+    }
+    let paint = resolve_svg_inherited_paint(
+        el,
+        ctx.state,
+        ctx.frame,
+        &SmilScalars::new(),
+        &HashMap::new(),
+        inherited,
+    );
+    let fill = paint.fill.trim();
+    let stroke = paint.stroke.trim();
+    let has_fill = !fill.eq_ignore_ascii_case("none") && ty != SvgElementType::Line;
+    let has_stroke =
+        !stroke.is_empty() && !stroke.eq_ignore_ascii_case("none") && paint.stroke_width > 0.0;
+    let color = |s: &str, opacity: f32| -> Option<u32> {
+        if extract_paint_url_id(s).is_some() {
+            return None;
+        }
+        let base = if s.is_empty() {
+            0xFF00_0000
+        } else if s.eq_ignore_ascii_case("currentcolor") {
+            ctx.current_color
+        } else {
+            parse_css_color_argb(s)?
+        };
+        let argb = scale_argb_alpha(base, opacity);
+        (argb >> 24 == 0xFF).then_some(argb)
+    };
+    match (has_fill, has_stroke) {
+        (true, false) => {
+            if paint.evenodd
+                || !matches!(
+                    ty,
+                    SvgElementType::Circle | SvgElementType::Ellipse | SvgElementType::Rect
+                )
+            {
+                return None;
+            }
+            color(fill, paint.fill_opacity).map(SvgBatchKey::Fill)
+        }
+        (false, true) => {
+            let dash = paint.dasharray.trim();
+            if !dash.is_empty() && !dash.eq_ignore_ascii_case("none") {
+                return None;
+            }
+            let cap = match paint.linecap {
+                SvgStrokeLinecap::Round => 1,
+                SvgStrokeLinecap::Square => 2,
+                _ => 0,
+            };
+            let join = match paint.linejoin {
+                SvgStrokeLinejoin::Round => 1,
+                SvgStrokeLinejoin::Bevel => 2,
+                _ => 0,
+            };
+            color(stroke, paint.stroke_opacity).map(|argb| SvgBatchKey::Stroke {
+                argb,
+                width: paint.stroke_width,
+                cap,
+                join,
+                miter: paint.miterlimit,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Emits `run` (shapes sharing `key`) as one path and one paint.
+fn emit_svg_batch<'a>(
+    enc: &mut Canvas2DEncoder,
+    run: &[SvgElementView<'a>],
+    key: SvgBatchKey,
+    ctx: &mut SvgCompileCtx<'_, 'a>,
+) {
+    let run_end = ctx.window.map(|w| w.next + run.len());
+    // Skip the whole run when the chunk emits none of it.
+    if let Some(w) = ctx.window.as_mut() {
+        let (first, last) = (w.next, w.next + run.len());
+        if last <= w.start || first >= w.end || enc.is_capped() {
+            w.next = last;
+            return;
+        }
+    }
+    let (state, frame) = (ctx.state, ctx.frame);
+    let no_smil = SmilScalars::new();
+    let no_strings = HashMap::new();
+    enc.save();
+    enc.begin_path();
+    for el in run {
+        let index = if ctx.window.is_some() {
+            match take_leaf(ctx) {
+                Some(i) => Some(i),
+                None => continue,
+            }
+        } else {
+            None
+        };
+        let mark = enc.mark();
+        if el.r#type() == SvgElementType::Circle {
+            // Each circle starts its own subpath; `arc` alone would join it
+            // to the previous one with a line.
+            let num = |attr: &str, has: bool, expr: ProtoExprView<'_>| {
+                resolve_svg_num(attr, has, expr, state, frame, &no_smil, 0.0)
+            };
+            let cx = num("cx", el.has_cx(), el.cx());
+            let cy = num("cy", el.has_cy(), el.cy());
+            let r = num("r", el.has_r(), el.r());
+            if r > 0.0 {
+                enc.move_to(cx + r, cy);
+            }
+        }
+        emit_svg_shape_path(enc, *el, state, frame, &no_smil, &no_strings);
+        if let Some(i) = index {
+            end_chunk_if_full(enc, ctx, i, &mark);
+        }
+        if enc.is_capped() || ctx.window.is_some_and(|w| w.filled() && w.next >= w.end) {
+            break;
+        }
+    }
+    match key {
+        SvgBatchKey::Fill(argb) => {
+            enc.set_fill_color(argb);
+            enc.fill(false);
+        }
+        SvgBatchKey::Stroke { argb, width, cap, join, miter } => {
+            enc.set_stroke_color(argb);
+            enc.set_line_style(width, cap, join, miter);
+            enc.stroke();
+        }
+    }
+    enc.restore();
+    if let (Some(w), Some(end)) = (ctx.window.as_mut(), run_end) {
+        w.next = end;
+    }
+}
+
+fn compile_svg_node_inner<'a>(
     enc: &mut Canvas2DEncoder,
     el: SvgElementView<'a>,
     ctx: &mut SvgCompileCtx<'_, 'a>,
@@ -1056,9 +1371,7 @@ pub(crate) fn compile_svg_node<'a>(
 
     if ty == SvgElementType::G || ty == SvgElementType::Svg {
         if alpha > 0.0 {
-            for child in el.children() {
-                compile_svg_node(enc, child, ctx, depth + 1, alpha, &paint);
-            }
+            compile_svg_children(enc, el, ctx, depth + 1, alpha, &paint);
         }
         enc.restore();
         return;
@@ -2274,4 +2587,193 @@ pub(crate) fn eval_cubic_bezier_spline(spline_str: &str, x: f32) -> f32 {
         t = (t - err / d).clamp(0.0, 1.0);
     }
     sample_curve(y1, y2, t).clamp(0.0, 1.0)
+}
+
+/// Affine mapping between an `<svg>` element's `viewBox` user space and its
+/// rendered viewport box `(view_w, view_h)` (STATE_SEMANTICS.md §16.1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SvgViewBoxTransform {
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub translate_x: f32,
+    pub translate_y: f32,
+}
+
+impl SvgViewBoxTransform {
+    /// Computes the viewport transform matching [`apply_view_box_transform`].
+    /// Falls back to the 1:1 identity transform when `view_box` is empty or has
+    /// non-positive dimensions.
+    pub fn from_view_box(
+        view_box: &str,
+        preserve_aspect_ratio: &str,
+        view_w: f32,
+        view_h: f32,
+    ) -> Self {
+        if !(view_w.is_finite() && view_h.is_finite() && view_w > 0.0 && view_h > 0.0) {
+            return Self { scale_x: 1.0, scale_y: 1.0, translate_x: 0.0, translate_y: 0.0 };
+        }
+        let Some((vb_x, vb_y, vb_w, vb_h)) = parse_view_box(view_box) else {
+            return Self { scale_x: 1.0, scale_y: 1.0, translate_x: 0.0, translate_y: 0.0 };
+        };
+        if !(vb_w.is_finite() && vb_h.is_finite() && vb_w > 0.0 && vb_h > 0.0) {
+            return Self { scale_x: 1.0, scale_y: 1.0, translate_x: 0.0, translate_y: 0.0 };
+        }
+        let sx = view_w / vb_w;
+        let sy = view_h / vb_h;
+        let lower = preserve_aspect_ratio.trim().to_ascii_lowercase();
+        let mut words = lower.split_whitespace().filter(|w| *w != "defer");
+        let align = words.next().unwrap_or("xmidymid");
+        let is_slice = words.next() == Some("slice");
+        if align == "none" {
+            return Self {
+                scale_x: sx,
+                scale_y: sy,
+                translate_x: -vb_x * sx,
+                translate_y: -vb_y * sy,
+            };
+        }
+        let ax = if align.contains("xmin") {
+            0.0
+        } else if align.contains("xmax") {
+            1.0
+        } else {
+            0.5
+        };
+        let ay = if align.contains("ymin") {
+            0.0
+        } else if align.contains("ymax") {
+            1.0
+        } else {
+            0.5
+        };
+        let scale = if is_slice { sx.max(sy) } else { sx.min(sy) };
+        Self {
+            scale_x: scale,
+            scale_y: scale,
+            translate_x: (view_w - vb_w * scale) * ax - vb_x * scale,
+            translate_y: (view_h - vb_h * scale) * ay - vb_y * scale,
+        }
+    }
+
+    /// Maps a viewport-local point `(vx, vy)` back into SVG `viewBox` space.
+    pub fn to_svg_point(&self, vx: f32, vy: f32) -> Option<(f32, f32)> {
+        if !(self.scale_x > 0.0 && self.scale_y > 0.0) {
+            return None;
+        }
+        Some(((vx - self.translate_x) / self.scale_x, (vy - self.translate_y) / self.scale_y))
+    }
+
+    /// Maps an SVG `viewBox` rectangle `(x, y, w, h)` to viewport coordinates.
+    pub fn to_view_rect(&self, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+        (
+            self.translate_x + x * self.scale_x,
+            self.translate_y + y * self.scale_y,
+            w * self.scale_x,
+            h * self.scale_y,
+        )
+    }
+}
+
+/// Whether `(sx, sy)` hits a region with rectangle `(x, y, w, h)` and outline
+/// `polygon` / `stroke_slop` (STATE_SEMANTICS.md §16.1), and if so its area.
+#[allow(clippy::too_many_arguments)]
+pub fn svg_hit_region_area_at(
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    polygon: &[f32],
+    stroke_slop: f32,
+    sx: f32,
+    sy: f32,
+) -> Option<f32> {
+    if !(w > 0.0 && h > 0.0 && sx >= x && sx <= x + w && sy >= y && sy <= y + h) {
+        return None;
+    }
+    let n = polygon.len();
+    let (inside, area) = if stroke_slop > 0.0 && n >= 4 && n & 1 == 0 {
+        let slop2 = stroke_slop * stroke_slop;
+        let mut near = false;
+        let mut length = 0.0;
+        for s in polygon.windows(4).step_by(2) {
+            let (x1, y1, dx, dy) = (s[0], s[1], s[2] - s[0], s[3] - s[1]);
+            let len2 = dx * dx + dy * dy;
+            length += len2.sqrt();
+            let t = if len2 > 0.0 {
+                (((sx - x1) * dx + (sy - y1) * dy) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (qx, qy) = (x1 + t * dx - sx, y1 + t * dy - sy);
+            near |= qx * qx + qy * qy <= slop2;
+        }
+        (near, length * 2.0 * stroke_slop)
+    } else if (stroke_slop.is_nan() || stroke_slop <= 0.0) && n >= 6 && n & 1 == 0 {
+        let (mut inside, mut twice, mut j) = (false, 0.0, n - 2);
+        for i in (0..n).step_by(2) {
+            let (xi, yi, xj, yj) = (polygon[i], polygon[i + 1], polygon[j], polygon[j + 1]);
+            if (yi > sy) != (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi {
+                inside = !inside;
+            }
+            twice += xj * yi - xi * yj;
+            j = i;
+        }
+        (inside, (twice / 2.0).abs())
+    } else {
+        (true, 0.0)
+    };
+    inside.then_some(if area > 0.0 { area } else { w * h })
+}
+
+/// Resolves the hit region index at viewport-local coordinates `(vx, vy)` on
+/// `root` per STATE_SEMANTICS.md §16.1: `kind != "subgraph"` beats
+/// `"subgraph"`, smaller area (of the outline when there is one) beats larger,
+/// and ties break in favor of the later region index.
+pub fn hit_test_svg_element(
+    root: SvgElementView<'_>,
+    view_w: f32,
+    view_h: f32,
+    vx: f32,
+    vy: f32,
+) -> Option<usize> {
+    let regions = root.hit_regions();
+    if regions.is_empty() {
+        return None;
+    }
+    let vb = root.view_box().to_str().unwrap_or_default();
+    let par = root.preserve_aspect_ratio().to_str().unwrap_or_default();
+    let xf = SvgViewBoxTransform::from_view_box(vb, par, view_w, view_h);
+    let (sx, sy) = xf.to_svg_point(vx, vy)?;
+    let mut best: Option<(bool, f32, usize)> = None;
+    for (idx, region) in regions.iter().enumerate() {
+        let polygon: Vec<f32> = region.polygon().iter().collect();
+        let Some(area) = svg_hit_region_area_at(
+            region.x(),
+            region.y(),
+            region.width(),
+            region.height(),
+            &polygon,
+            region.stroke_slop(),
+            sx,
+            sy,
+        ) else {
+            continue;
+        };
+        let is_subgraph =
+            region.kind().to_str().is_ok_and(|k| k.trim().eq_ignore_ascii_case("subgraph"));
+        let wins = match best {
+            None => true,
+            Some((best_sub, best_area, _)) => {
+                if is_subgraph != best_sub {
+                    !is_subgraph
+                } else {
+                    area <= best_area
+                }
+            }
+        };
+        if wins {
+            best = Some((is_subgraph, area, idx));
+        }
+    }
+    best.map(|(_, _, idx)| idx)
 }

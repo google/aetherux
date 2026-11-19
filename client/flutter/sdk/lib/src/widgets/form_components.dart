@@ -25,7 +25,7 @@ import '../ffi/upb_tree.dart';
 import '../protocol/client_protocol.dart';
 import '../state/state_write_gate.dart';
 import 'node_style.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// One file selected via an `<input type="file">` control.
 final class PickedFile {

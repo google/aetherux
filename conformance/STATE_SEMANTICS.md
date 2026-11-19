@@ -525,7 +525,7 @@ Numbers are doubles, lengths are in dp, and offsets run along the logical axis.
 | Trigger | Fields |
 | ------- | ------ |
 | `onChange`, `onInput`, `onSubmit` | `value` (string, number or bool), `checked` (toggles) |
-| `onTap`, `onClick`, `onPress`, `onLongPress`, `onDoubleTap` | `x`, `y` (relative to the node) |
+| `onTap`, `onClick`, `onPress`, `onLongPress`, `onDoubleTap` | `x`, `y` (relative to the node); plus `id`, `kind`, `label`, `callback`, `tooltip` when a `NODE_TYPE_SVG` resolves an `SvgElement.hit_regions` entry (§16.1) |
 | `onScroll`, `onScrollStart`, `onScrollEnd` | `scrollX`, `scrollY`, `itemIndex`, `itemCount`, `contentWidth`, `contentHeight` |
 | `onVisible`, `onHidden`, `onVisibilityChange`, `onDwellCancel` | `visibleRatio`, `direction` (`"increase"` or `"decrease"`) |
 | `onActive`, `onInactive` | `visibleRatio`, `group` |
@@ -606,7 +606,7 @@ action lists. A scope is **mounted** while its guard is truthy.
   `LIFECYCLE_VECTORS` pins it, and the Kotlin, Swift, and Dart
   (`m1_widget_and_layout_test.dart`, `route_interaction_test.dart`) tests replay
   the table through the native pass API
-  (`UIViewportState::lifecycle_pass` / `lifecycle_leave`). The native clients
+  (`AetherHostState::lifecycle_pass` / `lifecycle_leave`). The native clients
   run what a pass returns -- typed commands through their action dispatcher,
   scripts on the script thread, synchronously and in order -- then derivation,
   then the next pass.
@@ -767,7 +767,7 @@ highlighted section.
   enclosing scroll viewports (iOS through the `aetherScrollViewport`
   environment).
 - A canvas or screen teardown removes its members silently (Android
-  `UiViewportState.close`, iOS `removeCanvas`, web: the member's screen is gone
+  `AetherHostState.close`, iOS `removeCanvas`, web: the member's screen is gone
   too); a single member unmounting while active fires `onInactive`.
 
 ## 16. SVG vector animation, scrubbing, playback control & path morphing
@@ -833,6 +833,48 @@ animations.
   runtime (`playback.ts`), Android and iOS (`Playback`), and all
   four run `conformance/testdata/playback_corpus.json`. For a package the
   playback state defaults to `"stopped"` when unset.
+
+### 16.1 SVG hit regions
+
+A `NODE_TYPE_SVG` root (`SvgElement.type == SVG_ELEMENT_TYPE_SVG`) may carry
+`SvgElement.hit_regions` (`SvgHitRegion {id, kind, label, x, y, width, height,
+callback, tooltip, polygon, stroke_slop}`) in the root SVG's `view_box`
+coordinate space (or 1:1 user units when `view_box` is absent or
+non-positive), mapped to and from the rendered viewport using
+`preserve_aspect_ratio` (default `"xMidYMid meet"`). Each region has a bounding
+rectangle and, optionally, an exact outline inside it: `polygon` is a flat
+`[x0, y0, x1, y1, ...]` list.
+
+- **Containment.** A region contains `(sx, sy)` when it has positive area
+  (`width > 0` and `height > 0`), the point is inside its rectangle
+  (`x <= sx <= x + width` and `y <= sy <= y + height`), and:
+  - with `stroke_slop > 0` and an even `polygon` length of at least 4, the
+    point is within `stroke_slop` of a segment of the open polyline
+    (no closing segment);
+  - otherwise, with an even `polygon` length of at least 6, the point is inside
+    the closed polygon by the even-odd rule (a ray toward `+x` crosses edges
+    `(i, j = i - 1)` where `(yi > sy) != (yj > sy)` and
+    `sx < (xj - xi) * (sy - yi) / (yj - yi) + xi` an odd number of times);
+  - otherwise (empty or malformed `polygon`) the rectangle is the shape.
+- **Tap resolution.** When `hit_regions` is non-empty, a primary tap at local
+  viewport point `(vx, vy)` maps to `(sx, sy)` in `view_box` coordinates and
+  selects among the regions containing `(sx, sy)`:
+  1. Any region with `kind != "subgraph"` beats a region with
+     `kind == "subgraph"`.
+  2. Smaller area beats larger area. A region's area is its polygon's shoelace
+     area, or its polyline's length times `2 * stroke_slop`, or (with no
+     outline, or when that is not positive) `width * height`.
+  3. Ties break in favor of the later region index (topmost paint order).
+- **Dispatch & background suppression.** A matched region dispatches the node's
+  primary tap action (`onTap` / `onPress` / `onClick`, or link navigation) with
+  `$event` bound to `{id, kind, label, callback, tooltip, x, y}`. Tapping
+  outside every hit region does **not** fire `onTap`. When `hit_regions` is
+  empty, whole-node `onTap` behaves like any other node.
+- **Accessibility.** Each positive-area hit region is exposed as an accessible
+  interactive control (`button` role, accessible name `label` when non-empty
+  else `id`, hint/tooltip `tooltip` when non-empty) positioned at its mapped
+  viewport bounds (the rectangle, whatever the outline) and activatable by
+  keyboard or screen reader.
 
 ## 17. Declarative transitions
 

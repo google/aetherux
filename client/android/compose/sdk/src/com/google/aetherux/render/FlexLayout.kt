@@ -293,7 +293,7 @@ internal class FlexMeasurePolicy(
     val y = t ?: b?.let { containerH - it - p.height } ?: staticY
 
     // The child's own modifier chain already offsets it by its insets (`absoluteOffset` in
-    // `UiViewportCanvas`, anchor + offset, as `Box` parents use it), so place the anchor.
+    // `AetherHost`, anchor + offset, as `Box` parents use it), so place the anchor.
     val selfOffX =
       (if (leftDp != null && leftDp != 0.dp) leftDp else -(rightDp ?: 0.dp)).roundToPx()
     val selfOffY = (if (a.top != null && a.top != 0.dp) a.top else -(a.bottom ?: 0.dp)).roundToPx()
@@ -2184,7 +2184,7 @@ internal fun <M : IntrinsicMeasurable> withoutSuspenseHidden(measurables: List<M
 internal inline fun observeFlexItemChanges(
   child: UpbNode,
   childFlags: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ) {
   if (
     (childFlags and RENDER_FLAG_MAY_BE_INVALIDATED) != 0L &&
@@ -2238,7 +2238,7 @@ internal fun scrollItemModifier(
   child: UpbNode,
   vp: Long,
   horizontal: Boolean,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   itemSizeModifier: Modifier,
 ): Modifier {
   val flex =
@@ -2258,7 +2258,7 @@ internal fun scrollItemModifier(
 internal fun scrollPaddingMainDp(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   horizontal: Boolean,
 ): Float {
   val p = node.paddingInsets(vp, viewportState) ?: return 0f
@@ -2272,7 +2272,7 @@ internal fun buildStackChildFlexModifier(
   childFlags: Long,
   isHorizontal: Boolean,
   lean: Boolean,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   inScroll: Boolean = false,
 ): Modifier {
   if (inScroll) {
@@ -2335,7 +2335,7 @@ internal fun buildStackChildFlexModifier(
         viewportState = viewportState,
       )
     viewportState.flexItemModifierSlots[slotIdx] =
-      UiViewportState.FlexItemModifierCacheEntry(
+      AetherHostState.FlexItemModifierCacheEntry(
         nodeHandle = handle,
         vp = vp,
         childFlags = childFlags,
@@ -2362,7 +2362,7 @@ private fun buildStackChildFlexModifierUncached(
   childFlags: Long,
   isHorizontal: Boolean,
   lean: Boolean,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   inScroll: Boolean = false,
 ): Modifier {
   val childHasLayout = (childFlags and RENDER_FLAG_HAS_LAYOUT_STYLE) != 0L

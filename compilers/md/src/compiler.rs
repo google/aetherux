@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use layout_rust_proto::{
-    BorderRadiusInfoMut, BorderSideMut, BorderStyle, ComponentSize, ComponentVariant,
+    BorderRadiusInfoMut, BorderSideMut, BorderStyle, ComponentVariant,
     EdgeInsetsMut, FontStyle, LayoutDirection, ListMarkerStyle, LoadingStrategy, NodeType,
     SemanticTag, TableHeaderScope, TargetContext, TextDecoration, UINode, UINodeMut, UIScreen,
 };
@@ -134,8 +134,9 @@ pub struct DocsManifest {
     pub search_index: Vec<SearchIndexItem>,
 }
 
-/// Copies the top-level `"icon"` or `"logo"` configuration from `aether_app_config.json` into any
-/// `markdown_mounts` entry that does not already define its own `"icon"` or `"logo"`.
+/// Copies the top-level `"app_icon"` (or deprecated `"icon"`) or `"logo"` configuration from
+/// `aether_app_config.json` into any `markdown_mounts` entry that does not already define its own
+/// `"icon"` or `"logo"`.
 pub fn apply_default_logo_to_mounts(mounts: &mut [Value], default_logo: Option<&Value>) {
     let Some(logo) = default_logo.filter(|v| !v.is_null()) else {
         return;

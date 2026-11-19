@@ -47,7 +47,7 @@ let aetherSuspenseSeedOwnerKey = "sys.suspense_seed_owner"
 private let aetherSuspenseSeedApplyLock = NSLock()
 
 /// The seed owner id of `viewportState`: its raw pointer, as in its suspension-source ids.
-func aetherSuspenseSeedOwner(_ viewportState: UiViewportState) -> String {
+func aetherSuspenseSeedOwner(_ viewportState: AetherHostState) -> String {
   String(viewportState.getRawPointerOrZero())
 }
 
@@ -56,7 +56,7 @@ func aetherSuspenseSeedOwner(_ viewportState: UiViewportState) -> String {
 /// goes through here. The viewport drops its unclaimed seeds once its root has rendered two
 /// frames (`SuspenseSeedSettler`).
 func applyAetherLayout(
-  bytes: Data, viewportState: UiViewportState, stateStore: StateStore
+  bytes: Data, viewportState: AetherHostState, stateStore: StateStore
 ) throws {
   aetherSuspenseSeedApplyLock.lock()
   defer { aetherSuspenseSeedApplyLock.unlock() }
@@ -129,7 +129,7 @@ func aetherAwaitFrames(_ frames: Int) async {
 /// sources mount and register, drops the viewport's seeds no source claimed
 /// (STATE_SEMANTICS.md §27 rule 5). Android's settle in `RenderComposeNode`.
 struct SuspenseSeedSettler: ViewModifier {
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let stateStore: StateStore
   let revision: UInt64
 

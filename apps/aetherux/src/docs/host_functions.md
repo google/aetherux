@@ -1,3 +1,4 @@
+---
 # Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
@@ -25,7 +26,7 @@ A layout calls a host function with `Aether.host(id, args?)`:
 \=== "Compose"
 
 ```kotlin
-Button(onClick = Aether.host("acme.openSettings")) { Text("Settings") }
+Button(onClick = { Aether.host("acme.openSettings") }) { Text("Settings") }
 Button(onClick = { Aether.host("acme.logEvent", "name" to "opened") }) { Text("Log") }
 ```
 
@@ -52,15 +53,21 @@ HStack(spacing: 8) {
 \=== "Flutter"
 
 ```dart
-ElevatedButton(
-  onPressed: () => const MethodChannel('aether/host').invokeMethod('acme.openSettings'),
-  child: const Text('Settings'),
-),
-ElevatedButton(
-  onPressed: () => const MethodChannel('aether/host')
-      .invokeMethod('acme.logEvent', {'name': 'opened'}),
-  child: const Text('Log'),
-),
+Row(
+  spacing: 8,
+  children: [
+    ElevatedButton(
+      onPressed: () =>
+          const MethodChannel('aether/host').invokeMethod('acme.openSettings'),
+      child: const Text('Settings'),
+    ),
+    ElevatedButton(
+      onPressed: () => const MethodChannel('aether/host')
+          .invokeMethod('acme.logEvent', {'name': 'opened'}),
+      child: const Text('Log'),
+    ),
+  ],
+)
 ```
 
 The id must be a string literal, so every function a layout can reach is visible in its
@@ -86,15 +93,17 @@ src/host_functions/
 
 ### Android: `android.kt`
 
+<!-- snippet: host -->
+
 ```kotlin
 package com.google.aetherux.app.host
 
 import android.content.Context
-import com.google.aetherux.render.AetherHostFunctionRegistry
+import com.google.aetherux.render.HostFunctionRegistry
 
 object AppHostFunctions {
   fun registerAll(app: Context) {
-    AetherHostFunctionRegistry.register("acme.openSettings") { call ->
+    HostFunctionRegistry.register("acme.openSettings") { call ->
       // call.args, call.payload and call.event; return a StateDelta's bytes, or null.
       null
     }
@@ -109,12 +118,14 @@ layout.
 
 ### iOS: `ios.swift`
 
+<!-- snippet: host -->
+
 ```swift
 import AetherUXSdk
 
 enum AppHostFunctions {
   static func registerAll() {
-    AetherHostFunctionRegistry.shared.register("acme.openSettings") { call in
+    HostFunctionRegistry.shared.register("acme.openSettings") { call in
       nil  // or a serialized StateDelta
     }
   }
@@ -137,7 +148,7 @@ function track(name: string) {
 
 export default {
   'acme.openSettings': {run: () => { location.assign('/settings'); }},
-  'acme.logEvent': {allowUntrusted: true, run: ({args}) => track(String(args.name))},
+  'acme.logEvent': {allowUntrusted: true, run: ({args}) => track(String(args['name']))},
 } satisfies HostFunctions;
 ```
 
@@ -159,18 +170,19 @@ Untrusted routes run in a sandbox frame, which never loads this script.
 If your app embeds the SDK or customizes its generated harness, call the registries directly,
 wherever you like. You don't need the folder for this, and you can use both ways together.
 
-| Platform | Call                                            |
-| -------- | ----------------------------------------------- |
-| Android  | `AetherHostFunctionRegistry.register(id,        |
-:          : allowUntrusted) { call -> … }`                  :
-| iOS      | `AetherHostFunctionRegistry.shared.register(id, |
-:          : allowUntrusted\:) { call in … }`                :
-| Web      | `Aether.host.register(id, (call, event) => …,   |
-:          : {allowUntrusted})`                              :
-| Windows  | `HostFunctionRegistry.Shared.Register(id, call  |
-:          : => …, allowUntrusted)`                          :
-| Flutter  | `StateBridge.registerHostFunction(id, (args) => |
-:          : …)`                                             :
+| Platform | Call                                      |
+| -------- | ----------------------------------------- |
+| Android  | `HostFunctionRegistry.register(id,        |
+:          : allowUntrusted) { call -> … }`            :
+| iOS      | `HostFunctionRegistry.shared.register(id, |
+:          : allowUntrusted\:) { call in … }`          :
+| Web      | `Aether.host.register(id, (call, event)   |
+:          : => …, {allowUntrusted})`                  :
+| Windows  | `HostFunctionRegistry.Shared.Register(id, |
+:          : call => …, allowUntrusted)`               :
+| Flutter  | `HostFunctionRegistry.register(id,        |
+:          : (instanceId, args, payload, type) async   :
+:          : => …, allowUntrusted\: …)`                :
 
 ## Trust
 

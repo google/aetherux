@@ -430,7 +430,7 @@ final class RichTextModel: @unchecked Sendable {
   /// Builds the model from the arena (same typography the SwiftUI text path resolves).
   @MainActor
   static func build(
-    node: UpbNode, vp: Int64, viewportState: UiViewportState, layoutDirection: LayoutDirection,
+    node: UpbNode, vp: Int64, viewportState: AetherHostState, layoutDirection: LayoutDirection,
     colorOverride: Color? = nil, interaction: InteractionText? = nil,
     stateStore: StateStore? = nil, flags: UInt64? = nil,
     isDark: Bool = upbColorSchemeIsDark(), stripSingleShadow: Bool = false
@@ -750,7 +750,7 @@ final class RichTextModel: @unchecked Sendable {
   private static func buildIndicator(
     node: UpbNode, vp: Int64, base: [NSAttributedString.Key: Any], size: CGFloat,
     design: PlatformFontDescriptor.SystemDesign?, nodeFamilyCss: String,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     attachments: inout [(location: Int, url: String)]
   ) -> NSAttributedString? {
     let text = node.truncationIndicatorText(vp: vp)
@@ -1858,7 +1858,7 @@ struct RichText: View {
 /// (RichText.kt).
 internal func aetherAttachmentAxis(
   isWidth: Bool, dp: Float, percentage: Float?, vw: Float?, vh: Float?, tokenKey: String,
-  isAuto: Bool, viewport: CGSize, viewportState: UiViewportState?
+  isAuto: Bool, viewport: CGSize, viewportState: AetherHostState?
 ) -> CGFloat? {
   let resolved: CGFloat?
   if isAuto {
@@ -1887,7 +1887,7 @@ internal func aetherAttachmentSize(width: CGFloat?, height: CGFloat?) -> CGSize 
 
 /// `aetherAttachmentSize` of `styled_runs[run].attachment`.
 private func aetherStyledRunAttachmentSize(
-  node: UpbNode, vp: Int64, run: Int32, viewportState: UiViewportState?
+  node: UpbNode, vp: Int64, run: Int32, viewportState: AetherHostState?
 ) -> CGSize {
   let viewport = aetherViewportBounds().size
   return aetherAttachmentSize(
@@ -1919,7 +1919,7 @@ private func aetherStyledRunAttachmentSize(
 
 /// `aetherAttachmentSize` of `truncation_indicator.styled_runs[run].attachment`.
 private func aetherIndicatorRunAttachmentSize(
-  node: UpbNode, vp: Int64, run: Int32, viewportState: UiViewportState?
+  node: UpbNode, vp: Int64, run: Int32, viewportState: AetherHostState?
 ) -> CGSize {
   let viewport = aetherViewportBounds().size
   return aetherAttachmentSize(

@@ -277,7 +277,7 @@ fn test_external_links_route_through_the_typed_link_handoff_not_navigate() {
     // hand an absolute URL to the platform browser. A sibling `Navigate`
     // would shadow that handoff, because mobile only falls back to the typed
     // link when the tap carries no navigate command (Android
-    // `UiViewportCanvas.kt:2417`, iOS `UiViewportCanvas.swift:1853`).
+    // `AetherHost.kt:2417`, iOS `AetherHost.swift:1853`).
     assert!(
         external.actions().is_empty(),
         "An in-app Navigate would suppress the platform external-link handoff"
@@ -1716,6 +1716,21 @@ fn test_a_tab_group_does_not_shift_the_line_numbers_of_later_diagnostics() {
 }
 
 #[test]
+fn test_block_html_comments_are_hidden_even_between_a_tab_header_and_its_fence() {
+    let md = "# T\n\n=== \"A\"\n\n<!-- snippet: expr\n@State private var on = false\n-->\n```swift\nToggle(\"On\", isOn: $on)\n```\n\n<!-- one line -->\n=== \"B\"\n\n```kotlin\nText(\"b\")\n```\n\nAfter.\n\n```md\n<!-- kept inside a fence -->\n```\n";
+    let (rewritten, groups) = extract_markdown_tab_blocks(md);
+    assert_eq!(groups.len(), 1, "{rewritten}");
+    assert_eq!(groups[0].len(), 2, "{groups:?}");
+    assert_eq!(groups[0][0].1, "swift");
+    assert_eq!(groups[0][0].2, "Toggle(\"On\", isOn: $on)");
+    assert_eq!(rewritten.lines().count(), md.lines().count());
+    assert!(!rewritten.contains("@State"), "{rewritten}");
+    assert!(rewritten.contains("<!-- kept inside a fence -->"), "{rewritten}");
+    let nodes = convert_markdown_to_uinodes(md, "/docs");
+    assert!(find_all(&nodes, |n| n.text_value().contains("snippet")).is_empty());
+}
+
+#[test]
 fn test_inline_html_formatting_lowers_to_typed_styles_not_stray_classes() {
     let md = "Press <kbd>Ctrl</kbd> and <mark>note this</mark> and <sub>x</sub>.\n";
     let nodes = convert_markdown_to_uinodes(md, "/docs");
@@ -3138,25 +3153,25 @@ class Screen extends StatelessWidget { @override Widget build(BuildContext c) =>
 === "Android"
 
 ```kotlin
-UiViewportCanvas()
+AetherHost()
 ```
 
 === "iOS"
 
 ```swift
-UiViewportCanvas()
+AetherHost()
 ```
 
 === "Windows"
 
 ```csharp
-UiViewportCanvas();
+AetherHost();
 ```
 
 === "Flutter"
 
 ```dart
-UiViewportCanvas()
+AetherHost()
 ```
 "#;
     let (screen, _) = build_markdown_screen_pure_pb(

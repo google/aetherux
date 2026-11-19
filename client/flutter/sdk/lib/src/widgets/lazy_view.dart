@@ -30,7 +30,7 @@ import '../state/observable_state_store.dart';
 import 'auth_offline_telemetry.dart';
 import 'lazy_view_loading.dart';
 import 'node_renderer.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// Raw HTTP response returned by [LazyViewHttp.fetcher] or
 /// [RuntimeController.lazyViewFetcher].
@@ -147,7 +147,7 @@ final class LoadedLazyLayout {
   final String url;
 
   /// Child [RuntimeController] owning the sub-viewport's native
-  /// `UIViewportState`.
+  /// `AetherHostState`.
   final RuntimeController controller;
 }
 

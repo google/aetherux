@@ -652,7 +652,6 @@ root {
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Primary"
                     variant: COMPONENT_VARIANT_PRIMARY
-                    size: COMPONENT_SIZE_MD
                     class_selectors: "ae-badge"
                   }
                   children {
@@ -661,7 +660,6 @@ root {
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Secondary"
                     variant: COMPONENT_VARIANT_SECONDARY
-                    size: COMPONENT_SIZE_MD
                     class_selectors: "ae-badge"
                   }
                   children {
@@ -670,7 +668,6 @@ root {
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Outline"
                     variant: COMPONENT_VARIANT_OUTLINE
-                    size: COMPONENT_SIZE_MD
                     class_selectors: "ae-badge"
                   }
                   children {
@@ -679,7 +676,6 @@ root {
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "Destructive"
                     variant: COMPONENT_VARIANT_DESTRUCTIVE
-                    size: COMPONENT_SIZE_MD
                     class_selectors: "ae-badge"
                   }
                   layout_style {

@@ -142,6 +142,22 @@ object DirectJniBridge {
    */
   @JvmStatic external fun nativeClearTokens()
 
+  /** Loads a serialized `IconBundle` into the native icon bundle resolver. */
+  @JvmStatic external fun nativeLoadIconBundleBytes(bytes: ByteArray): Boolean
+
+  /** Forgets the loaded `IconBundle` in the native icon bundle resolver (for tests). */
+  @JvmStatic external fun nativeClearIconBundle()
+
+  /** Generation counter of the native `IconBundle` resolver. */
+  @JvmStatic external fun nativeIconBundleGeneration(): Long
+
+  /**
+   * Resolves an `IconGlyph` protobuf byte array from the native `IconBundle` for `(name, fill,
+   * weight, platform)`, or `null` when absent.
+   */
+  @JvmStatic
+  external fun nativeIconGlyph(name: String, fill: Int, weight: Int, platform: Int): ByteArray?
+
   /**
    * The app's bundled fonts the loaded tokens list (`app_fonts::encoded`): `D\tsans|mono\t<family>`
    * lines for the default families, then `F\t<family>\t<weight>\t<max weight>\t<0|1>\t<src>` per

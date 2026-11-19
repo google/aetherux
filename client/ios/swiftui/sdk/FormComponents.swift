@@ -649,7 +649,7 @@ internal struct FormFieldTypography {
   let lineSpacing: CGFloat
   let tracking: CGFloat?
 
-  init(node: UpbNode, vp: Int64, viewportState: UiViewportState?) {
+  init(node: UpbNode, vp: Int64, viewportState: AetherHostState?) {
     let size = node.resolvedFontSizeVal(vp: vp, viewportState: viewportState)?
       .resolved(fontSize: 14.0)
     let weight = node.resolvedFontWeight(vp: vp)
@@ -702,7 +702,7 @@ internal struct ControlLabel: View {
   let node: UpbNode
   let vp: Int64
   let label: String
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
 
   var body: some View {
     let size =
@@ -779,30 +779,44 @@ internal struct ButtonPalette {
   let borderColor: Color?
 }
 
-/// The variant's colours in the theme's scheme, as Android's `RenderButtonNode` and the flat
-/// painter: primary / onPrimary, secondaryContainer / onSecondaryContainer, outline and ghost in
-/// primary (outline stroked in the theme's outline), destructive in error / onError.
+/// The variant's colours in the theme's scheme: the role colors of `.ae-button-<variant>`
+/// (aether-components.css), as Android's `RenderButtonNode` and the flat painter. Each slot is the
+/// app's `--button-<variant>-<slot>` token when it defines one, else the semantic default: primary
+/// in primary / onPrimary; secondary in surfaceContainer / text with a border stroke; outline in
+/// primary with a border stroke; ghost in text; destructive in error / onError.
 internal func aetherButtonPalette(
   variant: ComponentVariant, colors: AetherColorScheme = aetherThemeColors()
 ) -> ButtonPalette {
+  let base: ButtonPalette
+  let role: String
   switch variant {
   case .secondary:
-    return ButtonPalette(
-      background: colors.secondaryContainer, foreground: colors.onSecondaryContainer,
-      borderColor: nil)
+    role = "secondary"
+    base = ButtonPalette(
+      background: colors.surfaceContainer, foreground: colors.text, borderColor: colors.border)
   case .outline:
-    return ButtonPalette(
-      background: Color.clear, foreground: colors.primary, borderColor: colors.outline)
+    role = "outline"
+    base = ButtonPalette(
+      background: Color.clear, foreground: colors.primary, borderColor: colors.border)
   case .ghost:
-    return ButtonPalette(
-      background: Color.clear, foreground: colors.primary, borderColor: nil)
+    role = "ghost"
+    base = ButtonPalette(
+      background: Color.clear, foreground: colors.text, borderColor: nil)
   case .destructive:
-    return ButtonPalette(
+    role = "danger"
+    base = ButtonPalette(
       background: colors.error, foreground: colors.onError, borderColor: nil)
   default:
-    return ButtonPalette(
+    // An unspecified variant draws as primary but has no `.ae-button-primary` role on web.
+    role = variant == .primary ? "primary" : ""
+    base = ButtonPalette(
       background: colors.primary, foreground: colors.onPrimary, borderColor: nil)
   }
+  if colors.buttonRoles.isEmpty { return base }
+  return ButtonPalette(
+    background: colors.buttonRole(role, "bg") ?? base.background,
+    foreground: colors.buttonRole(role, "fg") ?? base.foreground,
+    borderColor: colors.buttonRole(role, "border") ?? base.borderColor)
 }
 
 /// Whether the box model around a built-in button owns its box: the node has CSS padding, a
@@ -899,26 +913,15 @@ internal func renderAetherButtonNode(
   let cssPadded = (renderFlags & STYLE_MASK_PADDING) != 0
   let explicitHeight = node.heightCgFloat(vp: vp, viewportState: context.viewportState)
   let explicitMaxHeight = node.maxHeightCgFloat(vp: vp, viewportState: context.viewportState)
-  let cssSized =
-    explicitHeight != nil
-    || node.minHeightCgFloat(vp: vp, viewportState: context.viewportState) != nil
-    || explicitMaxHeight != nil
   let isCompactCssHeight =
     (explicitHeight != nil && explicitHeight! <= 30)
     || (explicitMaxHeight != nil && explicitMaxHeight! <= 30)
-  // The typed size's font size is a fallback under the resolved font size. Its geometry
-  // (`.ae-button-{xs..xl}`) applies only to a button no CSS sizes or pads: with the stylesheet,
-  // `.ae-button-sm` resolves to the same height and padding, and a sized pressable chip
-  // (`.ae-chip .ae-chip-sm`) keeps the chip's content height and padding (web parity).
-  let typedSizeSpec = buttonSizeSpecFor(node.sizeVal(vp: vp))
-  let sizeSpec = (cssPadded || cssSized) ? nil : typedSizeSpec
+  // A typed size has no geometry of its own: the theme's `.ae-button-<size>` sizes the button
+  // through the stylesheet, and without a theme it is the platform's own button.
   let typedBg = node.backgroundColorVal(vp: vp, viewportState: context.viewportState)
   let typedFg = node.textColorVal(vp: vp, viewportState: context.viewportState)
   let typedBorder = node.borderVal(vp: vp, viewportState: context.viewportState)
   let typedRadius = node.cornerRadiusCgFloat(vp: vp, viewportState: context.viewportState)
-  let presetFontSize: CGFloat? =
-    node.fontSizeVal(vp: vp, viewportState: context.viewportState) == nil
-    ? typedSizeSpec?.fontSize : nil
 
   let palette = aetherButtonPalette(variant: variant)
   let foreground = typedFg ?? palette.foreground
@@ -932,8 +935,8 @@ internal func renderAetherButtonNode(
     boxModelPaints ? 0 : (typedBorder?.width ?? (palette.borderColor != nil ? 1 : 0))
   let borderColor = typedBorder?.color ?? palette.borderColor ?? Color.clear
   let radius = typedRadius ?? 8
-  let hPad = sizeSpec?.horizontal ?? (cssPadded ? 0 : 16)
-  let vPad = sizeSpec?.vertical ?? ((cssPadded || isCompactCssHeight) ? 0 : 8)
+  let hPad: CGFloat = cssPadded ? 0 : 16
+  let vPad: CGFloat = (cssPadded || isCompactCssHeight) ? 0 : 8
 
   let onPress: () -> Void = {
     // Form semantics run before the button's own handler, as on Android
@@ -1029,14 +1032,12 @@ internal func renderAetherButtonNode(
             node: node,
             vp: vp,
             label: label,
-            presetFontSize: presetFontSize,
             viewportState: context.viewportState
           )
         }
       }
       .padding(.horizontal, hPad)
       .padding(.vertical, vPad)
-      .frame(minHeight: sizeSpec?.height ?? 0)
       .frame(maxWidth: cssPadded ? nil : .infinity)
       .modifier(InteractionForegroundModifier(node: node, vp: vp, base: foreground))
       .background(background)
@@ -1088,8 +1089,7 @@ private struct ButtonDirectLabel: View {
   let node: UpbNode
   let vp: Int64
   let label: String
-  let presetFontSize: CGFloat?
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   @Environment(\.aetherInteractionText) private var interaction
 
   var body: some View {
@@ -1118,7 +1118,7 @@ private struct ButtonDirectLabel: View {
     }()
     let size =
       (resolved?.fontSize ?? node.resolvedFontSizeVal(vp: vp, viewportState: viewportState))?
-      .resolved(fontSize: 17.0) ?? presetFontSize
+      .resolved(fontSize: 17.0)
     let design: Font.Design? = {
       if let ff = resolved?.fontFamilyCss, let d = fontFamilyFromCss(ff) { return d }
       return node.resolvedFontDesign(vp: vp)
@@ -1283,7 +1283,7 @@ private struct DatePickerView: View {
     let defaultMinH: CGFloat? = {
       guard (flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT)) == 0
       else { return nil }
-      let targetOuterH = buttonSizeSpecFor(node.sizeVal(vp: vp))?.height ?? 48
+      let targetOuterH: CGFloat = 48
       let pad: EdgeInsets =
         (flags & STYLE_MASK_PADDING) != 0
         ? resolveNodeInsets(
@@ -1455,7 +1455,7 @@ private struct PickerView: View {
             || (!isCompactGhostPicker
               && (flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT)) == 0)
         else { return nil }
-        let targetOuterH = explicitOuterH ?? buttonSizeSpecFor(pickerSize)?.height ?? 48
+        let targetOuterH = explicitOuterH ?? 48
         let pad: EdgeInsets =
           (flags & STYLE_MASK_PADDING) != 0
           ? resolveNodeInsets(
@@ -1584,7 +1584,7 @@ extension UpbNode {
   /// Whether the stylesheet gives this node a width (a length, a percentage or full-width
   /// stretching), which wins over `size` / `cols` as in CSS. Mirrors Android
   /// `UpbNode.hasExplicitCssWidth`.
-  internal func hasExplicitCssWidth(vp: Int64, viewportState: UiViewportState?) -> Bool {
+  internal func hasExplicitCssWidth(vp: Int64, viewportState: AetherHostState?) -> Bool {
     (renderFlags(vp: vp) & (RENDER_FLAG_HAS_EXPLICIT_WIDTH | RENDER_FLAG_IS_FULL_WIDTH)) != 0
       || widthCgFloat(vp: vp, viewportState: viewportState) != nil
       || widthFraction(vp: vp) != nil
@@ -1603,7 +1603,7 @@ internal func columnFieldWidth(
 /// The `PlatformFont` a form control draws its text in (`FormFieldTypography`'s family, size,
 /// weight and style), for measuring it.
 internal func aetherFormFieldUIFont(
-  node: UpbNode, vp: Int64, viewportState: UiViewportState?
+  node: UpbNode, vp: Int64, viewportState: AetherHostState?
 ) -> PlatformFont {
   let size =
     node.resolvedFontSizeVal(vp: vp, viewportState: viewportState)?.resolved(fontSize: 17.0)
@@ -1817,7 +1817,7 @@ internal struct ContentEditableText: View {
   let node: UpbNode
   let vp: Int64
   let stateStore: StateStore
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let layoutDirection: LayoutDirection
   /// The component context, for the action dispatch (navigation, cache, namespace, scheduler).
   let context: SwiftUIComponentContext?

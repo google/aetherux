@@ -27,14 +27,14 @@ pub fn is_test_id_attr(key: &str) -> bool {
 }
 
 /// The static style of a node built from an attribute map by a fixture host (the core's
-/// `create_proto_node` / `UIViewportState::apply_patch_instruction`, and test hosts through
+/// `create_proto_node` / `AetherHostState::apply_patch_instruction`, and test hosts through
 /// their dev tooling): every attribute that is not one of the node keys the core's
 /// `apply_attributes_to_proto_node` reads is parsed as a style key into `layout_style`
 /// ([`crate::apply_layout_style_kv`]), with what has no typed field
 /// kept in `css_passthrough` and a value no typed field takes as a component prop.
 ///
 /// Static only. A reactive attribute (an evaluated state binding) never writes the node's style:
-/// bound style properties are typed `StyleOverride`s (`UIViewportState::apply_style_overrides`).
+/// bound style properties are typed `StyleOverride`s (`AetherHostState::apply_style_overrides`).
 pub fn apply_static_style_attributes(
     mut proto_node: layout_rust_proto::UINodeMut<'_>,
     attributes: &HashMap<String, String>,

@@ -66,7 +66,7 @@ class AgentToolException(message: String) : Exception(message)
  * The agent tools of the screen the app shows, for the OS agent surface (the AppFunctions
  * `tools/scaffolder.py` generates, `AetherAppFunctions.kt`) or an in-app agent.
  *
- * The shown [UiViewportCanvas] attaches its screen; [tools] lists its tools with their current
+ * The shown [AetherHost] attaches its screen; [tools] lists its tools with their current
  * availability, [addListener] follows changes (a screen change, a guard flipping), and [invoke]
  * runs a tool on that screen: the core maps the agent's argument names back to the author's, writes
  * the bound state keys and binds `$event = {args, agentInvoked}` to `on_execute`, which runs
@@ -136,12 +136,12 @@ object AgentTools {
   }
 
   /** The form [formId] of [viewportState]'s screen was submitted by the user. */
-  internal fun onFormSubmitted(viewportState: UiViewportState, formId: String) {
+  internal fun onFormSubmitted(viewportState: AetherHostState, formId: String) {
     session?.onFormSubmitted(viewportState, formId)
   }
 
   /** [viewportState]'s UPB tree generation advanced (a new screen replaced its previous root). */
-  internal fun onViewportGenerationChanged(viewportState: UiViewportState) {
+  internal fun onViewportGenerationChanged(viewportState: AetherHostState) {
     if (Looper.myLooper() == Looper.getMainLooper()) {
       session?.onViewportGenerationChanged(viewportState)
     } else {
@@ -242,7 +242,7 @@ internal object AgentToolCodec {
 
 /** One viewport source (root screen or a mounted `<LazyView>` sub-screen) in [AgentToolSession]. */
 internal class AgentToolSource(
-  val viewportState: UiViewportState,
+  val viewportState: AetherHostState,
   val stateStore: StateStore,
   var dispatch: (ClientAction, String) -> Unit,
   var onStateChanged: () -> Unit,
@@ -251,12 +251,12 @@ internal class AgentToolSource(
 
 /** One shown screen's tools: catalog refreshes, invocations, pending form submissions. */
 internal class AgentToolSession(
-  val viewportState: UiViewportState,
+  val viewportState: AetherHostState,
   internal val stateStore: StateStore,
   dispatch: (ClientAction, String) -> Unit,
   onStateChanged: () -> Unit,
 ) {
-  private class PendingKey(val viewportState: UiViewportState, val formId: String) {
+  private class PendingKey(val viewportState: AetherHostState, val formId: String) {
     override fun equals(other: Any?): Boolean =
       other is PendingKey && viewportState === other.viewportState && formId == other.formId
 
@@ -315,7 +315,7 @@ internal class AgentToolSession(
     return changed
   }
 
-  internal fun onViewportGenerationChanged(changedViewport: UiViewportState) {
+  internal fun onViewportGenerationChanged(changedViewport: AetherHostState) {
     if (disposed || allSources().none { it.viewportState === changedViewport }) return
     syncGenerations()
     syncListener()
@@ -342,7 +342,7 @@ internal class AgentToolSession(
   }
 
   /** Detaches a `<LazyView>` sub-screen source and fails its waiting form calls. */
-  internal fun removeSource(subViewport: UiViewportState) {
+  internal fun removeSource(subViewport: AetherHostState) {
     if (subSources.removeAll { it.viewportState === subViewport }) {
       cancelPendingFor(subViewport, "The screen changed.")
       syncListener()
@@ -404,7 +404,7 @@ internal class AgentToolSession(
     return rootSource
   }
 
-  private fun clearStaleFormDrafts(vpState: UiViewportState, fields: List<Pair<String, String>>) {
+  private fun clearStaleFormDrafts(vpState: AetherHostState, fields: List<Pair<String, String>>) {
     if (fields.isEmpty()) return
     val vp = vpState.getRawHandleOrZero()
     if (vp == 0L) return
@@ -477,11 +477,11 @@ internal class AgentToolSession(
 
   fun onFormSubmitted(formId: String) = onFormSubmitted(viewportState, formId)
 
-  fun onFormSubmitted(sourceViewport: UiViewportState, formId: String) {
+  fun onFormSubmitted(sourceViewport: AetherHostState, formId: String) {
     pending.remove(PendingKey(sourceViewport, formId))?.resume(Unit)
   }
 
-  fun cancelPendingFor(sourceViewport: UiViewportState, reason: String) {
+  fun cancelPendingFor(sourceViewport: AetherHostState, reason: String) {
     val victims = ArrayList<CancellableContinuation<Unit>>()
     val it = pending.entries.iterator()
     while (it.hasNext()) {
@@ -522,7 +522,7 @@ internal val LocalAgentToolSession = staticCompositionLocalOf<AgentToolSession?>
  */
 @Composable
 internal fun rememberAgentToolSession(
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutVersion: Any?,
   dispatch: (ClientAction, String) -> Unit,
@@ -552,7 +552,7 @@ internal fun rememberAgentToolSession(
 /** Attaches a mounted `<LazyView>` sub-screen's agent tools to the active [AgentToolSession]. */
 @Composable
 internal fun LazyAgentToolsAttachment(
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,

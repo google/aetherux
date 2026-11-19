@@ -25,10 +25,10 @@ import com.google.aetherux.protocol.TreePatches
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.protocol.UIScreen
 import com.google.aetherux.protocol.UpbByteString
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LayoutStream
 import com.google.aetherux.render.LayoutStreamReader
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.readLayoutStreamShell
 import com.google.common.truth.Truth.assertThat
@@ -144,7 +144,7 @@ class LayoutStreamTest {
     assertThat(bytes!!.toList()).isEqualTo(shell.toList())
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applySerializedLayout(bytes, viewportState, stateStore)
     // The shell's first frame shows the FALLBACK.
     assertThat(stateStore.getState("sys.suspense_pending")).isEqualTo("s")

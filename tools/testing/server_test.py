@@ -97,7 +97,7 @@ def find_rust_server():
 
 
 def find_kotlin_compilation_assets():
-  """Locates the Kotlin compiler jar library directory and coroutines jar in CitC or workstation."""
+  """Locates the Kotlin compiler jar library directory and coroutines jar in the workspace."""
   if not BAZEL_WORKSPACE_ROOT or not os.path.exists(BAZEL_WORKSPACE_ROOT):
     return None, None
 
@@ -644,7 +644,7 @@ def run_integration_tests(
 
     # ---------------------------------------------------------------------
     # TEST 4: JSX AND KOTLIN COMPOSE JIT COMPILATION SMOKE CHECK (1 OF EACH)
-    # Full 17-route UIScreen parity lives in verify_transcoder_parity.py
+    # Full UIScreen parity: compilers/compose:verify_compose_parity_test
     # ---------------------------------------------------------------------
     if success and daemon_ready:
       print(
@@ -765,7 +765,7 @@ def run_integration_tests(
           print(
               "     Helpful Tip: The server should serve the Web SDK from a"
               " clean relative directory without rewriting paths to absolute"
-              " CitC paths."
+              " workspace paths."
           )
           success = False
         # Structure Check: Verify micro-runtime functions are present

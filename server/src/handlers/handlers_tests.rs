@@ -145,10 +145,13 @@ fn test_static_html_dict_link_stripping_for_native_client() {
     native_headers.insert("x-aether-client", HeaderValue::from_static("native"));
 
     assert!(is_mobile_native_client(&native_headers, None));
-    let stripped = raw_html
-        .replace(r#"<link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">"#, "");
+    let stripped = strip_compression_dictionary_links(raw_html);
     assert!(!stripped.contains("compression-dictionary"));
     assert!(stripped.contains("aether.123.css"));
+    assert!(stripped.contains("<h1>Doc</h1>"));
+    // A build under a base path prefixes the dictionary's URL.
+    let based = raw_html.replace("/_aether/dict/", "/apps/demo/_aether/dict/");
+    assert_eq!(strip_compression_dictionary_links(&based), stripped);
 }
 
 #[test]

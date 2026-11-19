@@ -200,12 +200,16 @@ struct Contribution<'a> {
     style: LayoutStyleView<'a>,
 }
 
+/// The cascade order of the layers: the framework's structure, then the app's theme
+/// (`styles/theme.css`), its own rules (`styles/global.css`), and atomic classes, as the web's
+/// `@layer components, theme, app, atomic`. A class without a layer counts as the app's.
 fn layer_rank(layer: Layer) -> u8 {
     match layer {
         Layer::Components => 1,
-        Layer::App => 2,
-        Layer::Atomic => 3,
-        _ => 2,
+        Layer::Theme => 2,
+        Layer::App => 3,
+        Layer::Atomic => 4,
+        _ => 3,
     }
 }
 
@@ -754,6 +758,26 @@ mod tests {
             class("b", Layer::App, |c| c.set_base_style(bg(2))),
         ]);
         assert_eq!(base_bg(&intent(&["a", "b"]), &index, &LinkOptions::CSS), 2);
+    }
+
+    #[test]
+    fn theme_layer_sits_between_components_and_app() {
+        // A theme's compound rule beats the framework's, and loses to a plain app class.
+        let index = index(vec![
+            class("ae_compound_a_b", Layer::Components, |c| c.set_base_style(bg(1))),
+            class("ae_compound_a_b", Layer::Theme, |c| c.set_base_style(bg(2))),
+        ]);
+        assert_eq!(base_bg(&intent(&["a", "b"]), &index, &LinkOptions::CSS), 2);
+        let index = self::index(vec![
+            class("ae_compound_a_b", Layer::Theme, |c| {
+                c.set_base_style(bg(2));
+                c.set_hover_style(bg(3));
+            }),
+            class("b", Layer::App, |c| c.set_base_style(bg(4))),
+        ]);
+        let css = resolve(&intent(&["a", "b"]), &index, &LinkOptions::CSS);
+        assert_eq!(css.base.background_color().argb(), 4);
+        assert_eq!(css.with_states(&[InteractionState::Hover]).background_color().argb(), 4);
     }
 
     #[test]

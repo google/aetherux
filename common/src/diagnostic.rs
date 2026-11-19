@@ -147,8 +147,9 @@ diagnostic_codes! {
     // Relative imports are confined to the compile's source root: one that
     // resolves outside it is never read.
     ImportOutsideSourceRoot => "AE1061", "Import Outside Source Root", "architecture";
-    // A relative module the resolver cannot read. The import still binds
-    // its names to the custom-component fallback, hence a warning.
+    // A project module whose path does not exist or cannot be read. Fails
+    // compilation under Parity and Strict; Permissive recovers imported tags as
+    // host-rendered custom components.
     ModuleNotFound => "AE1062", "Module Not Found", "native_views";
     InvalidJsonImport => "AE1063", "Invalid JSON Import", "state";
     // A `sandbox` token HTML does not define (or no token at all). Browsers
@@ -338,6 +339,20 @@ diagnostic_codes! {
     // expressions: `$x^{2}$` renders `x2`, `\frac{a}{b}` reads `a` and `b`.
     // The finding carries the edit that keeps the characters as text.
     MathMarkupInJsxText => "AE1101", "Math Markup in JSX Text", "compatibility";
+    // A `material:<name>` literal (or Material `Icons.*` identifier) that does
+    // not exist in the Material Symbols variable font. An error suggesting close
+    // matches by edit distance (`material:rocket_lanch` -> `rocket_launch`).
+    UnknownMaterialSymbol => "AE1102", "Unknown Material Symbol", "primitives";
+    // An `Icon` node whose name expression has unbounded non-literal runtime
+    // branches while `icons.material.include` is empty. Always a warning
+    // (non-blocking in `permissive`/`parity`, blocking in `strict`).
+    DynamicIconNotBounded => "AE1103", "Dynamic Icon Name Not Bounded", "primitives";
+    // Children passed to a native view (`<Lottie>...</Lottie>`, a trailing
+    // content lambda or closure). A native view takes its content through
+    // props and its per-instance fallback through `fallback` (native view
+    // contract 3): its package cannot interpret Aether nodes. The children
+    // are dropped.
+    NativeViewChildren => "AE1104", "Native View Takes No Children", "native_views";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";
@@ -396,11 +411,17 @@ diagnostic_codes! {
     // or `onNotification` is used in a route while `aether_app_config.json`
     // does not enable `notifications`. A warning.
     NotificationsWithoutAppConfig => "AE2118", "Notifications Used Without App Config", "notifications";
+    // `--standalone` (tools, not the compilers): a Compose, SwiftUI, Flutter, or React source
+    // uses an Aether-only construct (`@Screen`, an Aether import, `<VStack>` without an import,
+    // `Color(hex:)`, ...) that a stock app without the Aether runtime does not have. An error
+    // naming the stock idiom (`tools/fix/src/standalone.rs`).
+    StandaloneAetherExtension => "AE2119", "Aether-Only Construct in Standalone Mode", "compatibility";
     ScopedFormatLocaleSkipped => "AE2504", "Scoped Format Locale Skipped for Runtime Options", "i18n";
 
     // 3xxx: Markdown and documentation compiler.
     MarkdownFrontmatterError => "AE3001", "Markdown Frontmatter Error", "compatibility";
     MarkdownMermaidSyntaxError => "AE3002", "Mermaid Diagram Syntax Error", "compatibility";
+    UnsupportedMermaidDiagramType => "AE3003", "Unsupported Mermaid Diagram Type", "compatibility";
 
     // 4xxx: HTML compiler.
     HtmlParserError => "AE4001", "HTML Parser Error", "web";
@@ -420,6 +441,11 @@ diagnostic_codes! {
     DynamicClassNotBounded => "AE5006", "Dynamic Class Name Not Bounded", "theming";
     StyleSwitchTooWide => "AE5007", "Style Switch Too Wide", "theming";
     UnknownDesignToken => "AE5008", "Unknown Design Token", "theming";
+    // An app stylesheet (`theme.css`, `global.css`) sets a color on a button variant class
+    // (`.ae-button-secondary { background-color }`). Android, iOS and Flutter draw a variant from
+    // its role tokens (`button.secondary.bg` in `tokens.json`), so the rule restyles web only. A
+    // warning naming the role token to define instead.
+    VariantColorOutsideTokenRole => "AE5009", "Button Variant Color Set Outside Its Token Role", "theming";
 
     // 6xxx: Headless Taffy + FastText layout, render-tier & ergonomic audit.
     FlatCanvasIneligibleSubtree => "AE6001", "Subtree Ineligible for Flat Canvas Tier", "architecture";

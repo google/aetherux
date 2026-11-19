@@ -19,6 +19,8 @@
 // pins the runtime-only policy around it.
 
 import {
+  applyStateDeltaViaStatePlugin,
+  effectiveOrigin,
   isRouteBlocked,
   isRpcAllowed,
   matchesRoutePattern,
@@ -26,6 +28,8 @@ import {
   normalizeRouteKey,
 } from '../../src/plugins/common';
 import {parseNavAction} from '../../src/plugins/spa';
+import {initStorage, safeLocalStorage} from '../../src/plugins/storage';
+import {sameOriginScriptURL} from '../../src/trusted_types';
 
 describe('normalizeRouteKey', () => {
   it('maps the empty and root routes to /index', () => {
@@ -235,5 +239,186 @@ describe('parseNavAction', () => {
     expect(parseNavAction('mailto:a@example.com')).toBeNull();
     expect(parseNavAction('/a\\b')).toBeNull();
     expect(parseNavAction('/a\u0000b')).toBeNull();
+  });
+});
+
+describe('applyStateDeltaViaStatePlugin', () => {
+  const win = globalThis as unknown as {
+    window?: unknown;
+    Aether?: unknown;
+    AetherPlugins?: unknown;
+  };
+  let installedWindow = false;
+  let savedAether: unknown;
+  let savedPlugins: unknown;
+
+  beforeEach(() => {
+    if (typeof win.window === 'undefined') {
+      win.window = globalThis;
+      installedWindow = true;
+    }
+    savedAether = win.Aether;
+    savedPlugins = win.AetherPlugins;
+  });
+
+  afterEach(() => {
+    win.Aether = savedAether;
+    win.AetherPlugins = savedPlugins;
+    if (installedWindow) {
+      delete win.window;
+      installedWindow = false;
+    }
+  });
+
+  it('drops StateDelta operations without the state plugin', () => {
+    const applied: unknown[] = [];
+    win.AetherPlugins = {};
+    win.Aether = {applyStateDelta: (d: unknown) => applied.push(d)};
+    spyOn(console, 'error');
+    applyStateDeltaViaStatePlugin({operations: [{op: 'add', path: 'todos'}]});
+    applyStateDeltaViaStatePlugin({stateDelta: {}});
+    expect(applied).toEqual([]);
+    expect(console.error).toHaveBeenCalledTimes(2);
+    applyStateDeltaViaStatePlugin({count: 1});
+    expect(applied).toEqual([{count: 1}]);
+  });
+
+  it('hands every delta to the state plugin when it is loaded', () => {
+    const applied: unknown[] = [];
+    win.AetherPlugins = {
+      state: {applyStateDelta: (d: unknown) => applied.push(d)},
+    };
+    win.Aether = {};
+    applyStateDeltaViaStatePlugin({operations: []});
+    expect(applied).toEqual([{operations: []}]);
+  });
+});
+
+describe('opaque-origin fallbacks', () => {
+  const g = globalThis as unknown as {
+    window?: {
+      origin?: string;
+      name?: string;
+      location?: {origin: string; href: string};
+    };
+    location?: {origin: string; href: string};
+  };
+  let savedWindow: unknown;
+  let savedLocation: unknown;
+
+  beforeEach(() => {
+    savedWindow = g.window;
+    savedLocation = g.location;
+  });
+
+  afterEach(() => {
+    if (savedWindow === undefined) delete g.window;
+    else g.window = savedWindow as typeof g.window;
+    if (savedLocation === undefined) delete g.location;
+    else g.location = savedLocation as typeof g.location;
+  });
+
+  it('derives effectiveOrigin and sameOriginScriptURL from location.href when location.origin is "null"', () => {
+    const loc = {
+      origin: 'null',
+      href: 'https://static-host.example.test/sub/index.html',
+    };
+    g.location = loc;
+    g.window = {origin: 'null', name: '', location: loc};
+    expect(effectiveOrigin()).toBe('https://static-host.example.test');
+    expect(
+      normalizeRouteKey('https://static-host.example.test/studio.html'),
+    ).toBe('/studio');
+    expect(sameOriginScriptURL('/_aether/scripts/plugins/canvas2d.js')).toBe(
+      '/_aether/scripts/plugins/canvas2d.js',
+    );
+  });
+
+  it('falls back to window.name storage when origin is opaque ("null")', () => {
+    const loc = {
+      origin: 'null',
+      href: 'https://static-host.example.test/index.html',
+    };
+    g.location = loc;
+    g.window = {origin: 'null', name: '', location: loc};
+    const st = safeLocalStorage();
+    expect(st).toBeDefined();
+    st!.setItem('storage.theme', '"dark"');
+    expect(st!.getItem('storage.theme')).toBe('"dark"');
+    expect(g.window.name).toContain('__ae_storage__:');
+  });
+
+  it('clears opaque-origin window.name storage on parent storageResetEpoch increment', () => {
+    let reloadCount = 0;
+    const listeners: Array<(e: unknown) => void> = [];
+    const parentWin = {id: 'studio-parent'};
+    const loc = {
+      origin: 'null',
+      href: 'https://static-host.example.test/index.html',
+      reload: () => {
+        reloadCount += 1;
+      },
+    };
+    g.location = loc;
+    g.window = {
+      origin: 'null',
+      name: '',
+      location: loc,
+      parent: parentWin,
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        if (type === 'message') listeners.push(fn);
+      },
+    };
+    initStorage();
+    expect(listeners.length).toBe(1);
+
+    const st = safeLocalStorage()!;
+    st.setItem('storage.tutorialLanguage', '"compose"');
+    expect(st.getItem('storage.tutorialLanguage')).toBe('"compose"');
+
+    // Initial params message establishes the baseline epoch without clearing.
+    listeners[0]({
+      source: parentWin,
+      data: {type: 'aether:params', params: {storageResetEpoch: 0}},
+    });
+    expect(reloadCount).toBe(0);
+    expect(st.getItem('storage.tutorialLanguage')).toBe('"compose"');
+
+    // Non-parent messages are ignored.
+    listeners[0]({
+      source: {id: 'other-frame'},
+      data: {type: 'aether:params', params: {storageResetEpoch: 1}},
+    });
+    expect(reloadCount).toBe(0);
+    expect(st.getItem('storage.tutorialLanguage')).toBe('"compose"');
+
+    // Parent increment clears storage.* and reloads the frame.
+    listeners[0]({
+      source: parentWin,
+      data: {type: 'aether:params', params: {storageResetEpoch: 1}},
+    });
+    expect(reloadCount).toBe(1);
+    expect(st.getItem('storage.tutorialLanguage')).toBeNull();
+    expect(g.window.name).not.toContain('tutorialLanguage');
+  });
+
+  it('does not bind opaque-origin storageResetEpoch listener on normal origins', () => {
+    const listeners: Array<(e: unknown) => void> = [];
+    const loc = {
+      origin: 'https://aetherux.dev',
+      href: 'https://aetherux.dev/index.html',
+    };
+    g.location = loc;
+    g.window = {
+      origin: 'https://aetherux.dev',
+      name: '',
+      location: loc,
+      parent: {id: 'other'},
+      addEventListener: (type: string, fn: (e: unknown) => void) => {
+        if (type === 'message') listeners.push(fn);
+      },
+    };
+    initStorage();
+    expect(listeners.length).toBe(0);
   });
 });

@@ -142,6 +142,16 @@ pub struct AuditOptions {
     pub max_depth_threshold: usize,
     pub max_hybrid_islands_threshold: usize,
     pub golden_reference: Option<AuditGoldenReference>,
+    /// Optional fallback file attribution when a dialect omits fine-grained spans.
+    pub generated_spans_authored_path: Option<String>,
+    /// Target platform style used when [`audit_pb_bytes`] instantiates a fresh [`RenderSession`].
+    pub platform: crate::RenderPlatform,
+    /// Icon catalog family used when [`audit_pb_bytes`] instantiates a fresh [`RenderSession`].
+    pub icon_set: crate::IconSet,
+    /// Standalone mode (`--standalone`): drop the findings that only concern Aether's own
+    /// runtime ([`STANDALONE_SUPPRESSED_AUDIT_CODES`]: flat-canvas render tiers), and draw
+    /// unbundled native icons as placeholders when [`audit_pb_bytes`] makes its own session.
+    pub standalone: bool,
 }
 
 impl Default for AuditOptions {
@@ -167,6 +177,10 @@ impl AuditOptions {
             max_depth_threshold: 24,
             max_hybrid_islands_threshold: FLAT_MAX_HYBRID_LEAVES as usize,
             golden_reference: None,
+            generated_spans_authored_path: None,
+            platform: crate::RenderPlatform::Android,
+            icon_set: crate::IconSet::Material,
+            standalone: false,
         }
     }
 
@@ -311,11 +325,22 @@ impl AuditReport {
             ));
         }
         for d in &self.diagnostics {
-            let loc = if let Some(orig) = &d.source_origin {
-                format!(
-                    "{}:{}:{} (<{}>)",
-                    orig.file_path, orig.span.line, orig.span.column, orig.tag_name
-                )
+            let loc = if let Some(orig) = d.source_origin.as_ref().filter(|o| o.span.line > 0) {
+                match &d.component_name {
+                    Some(comp) => format!(
+                        "{}:{}:{} (<{}> in {comp})",
+                        orig.file_path, orig.span.line, orig.span.column, orig.tag_name
+                    ),
+                    None => format!(
+                        "{}:{}:{} (<{}>)",
+                        orig.file_path, orig.span.line, orig.span.column, orig.tag_name
+                    ),
+                }
+            } else if let Some(orig) = &d.source_origin {
+                match &d.component_name {
+                    Some(comp) => format!("<{}> in {comp}", orig.tag_name),
+                    None => format!("<{}>", orig.tag_name),
+                }
             } else if d.span.line > 0 {
                 format!("line {}:{}", d.span.line, d.span.column)
             } else {
@@ -327,10 +352,14 @@ impl AuditReport {
             ));
             if let Some(orig) = &d.source_origin {
                 for cs in &orig.inline_call_stack {
-                    out.push_str(&format!(
-                        "  - Inlined from `<{}>` at `{}:{}:{}`\n",
-                        cs.component_name, cs.file_path, cs.span.line, cs.span.column
-                    ));
+                    if cs.span.line > 0 {
+                        out.push_str(&format!(
+                            "  - Inlined from `<{}>` at `{}:{}:{}`\n",
+                            cs.component_name, cs.file_path, cs.span.line, cs.span.column
+                        ));
+                    } else {
+                        out.push_str(&format!("  - Inlined from `<{}>`\n", cs.component_name));
+                    }
                 }
             }
             if let Some(geom) = &d.layout_context {
@@ -385,9 +414,63 @@ pub fn audit_pb_bytes(
         background_argb: None,
         assets_dir: options.assets_dir.clone(),
         initial_state_json: options.initial_state_json.clone(),
+        icon_set: options.icon_set,
+        platform: options.platform,
+        placeholder_unknown_icons: options.standalone,
     };
     let mut session = RenderSession::from_pb_bytes(pb_bytes, render_opts)?;
     audit_session(&mut session, options, span_resolver)
+}
+
+/// Audit codes that only concern Aether's own runtime (flat-canvas render tiers, hybrid islands
+/// in scroll items), dropped in standalone mode. Node-count and depth limits (`AE6004`,
+/// `AE6005`), geometry (`AE61xx`), accessibility (`AE62xx`), and golden drift (`AE63xx`) stay.
+pub const STANDALONE_SUPPRESSED_AUDIT_CODES: [&str; 3] = ["AE6001", "AE6002", "AE6003"];
+
+/// Baseline score of a component with zero gated layout violations when fitting without mocks.
+pub const AUDIT_CLEAN_SCORE: f64 = 100.0;
+
+/// Layout violation codes gated by `evals/` and `aether fit --audit`.
+pub const AUDIT_GATED_LAYOUT_CODES: [&str; 5] = ["AE6101", "AE6102", "AE6103", "AE6104", "AE6202"];
+
+/// Extracts the dp severity of a layout violation from its diagnostic message (e.g. overflow
+/// `by 12.0dp`, overlap `by 420.0x6.0dp`, or clip `by 6.0dp x 0.0dp`), defaulting to `10.0` dp.
+pub fn audit_violation_dp(code: &str, message: &str) -> f64 {
+    if code == "AE6101" {
+        return 10.0;
+    }
+    let Some(at) = message
+        .match_indices(" by ")
+        .map(|(i, _)| i + 4)
+        .find(|&i| message[i..].starts_with(|c: char| c.is_ascii_digit()))
+    else {
+        return 10.0;
+    };
+    let rest = &message[at..];
+    let end = rest.find("dp").map_or(rest.len(), |e| e + 2);
+    let end = match rest[end..].strip_prefix(" x ") {
+        Some(tail) => end + 3 + tail.find("dp").map_or(tail.len(), |e| e + 2),
+        None => end,
+    };
+    let nums: Vec<f64> = rest[..end]
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(|t| t.parse::<f64>().ok())
+        .collect();
+    match nums.as_slice() {
+        [a] => *a,
+        [a, b, ..] if *a > 0.0 && *b > 0.0 => a.min(*b),
+        [a, b, ..] => a.max(*b),
+        [] => 10.0,
+    }
+}
+
+/// Computes the composite layout violation penalty for `aether fit` coordinate descent.
+pub fn audit_layout_penalty(findings: &[(String, String)], per_finding: f64, per_dp: f64) -> f64 {
+    findings
+        .iter()
+        .filter(|(code, _)| AUDIT_GATED_LAYOUT_CODES.contains(&code.as_str()))
+        .map(|(code, msg)| per_finding + per_dp * audit_violation_dp(code, msg).min(100.0))
+        .sum()
 }
 
 /// Runs the headless multi-viewport layout and paint audit on serialized `.pb`
@@ -417,6 +500,9 @@ pub fn audit_session(
     let saved_opts = session.options.clone();
 
     let mut pending: Vec<PendingFinding> = Vec::new();
+    // Node descriptions and components from every audited viewport: a node that only exists
+    // (or only breaks) in one viewport is still named.
+    let mut node_context = NodeContext::default();
     let mut flat_tier = FlatTierSummary {
         max_hybrid_islands: options.max_hybrid_islands_threshold,
         ..FlatTierSummary::default()
@@ -452,8 +538,10 @@ pub fn audit_session(
         }
 
         let scene = session.render_scene()?;
+        let primary_w_dp = viewports.first().map_or(profile.width_dp, |vp| vp.width_dp);
         if let Some(tree) = session.viewport.current_render_tree() {
-            run_viewport_scene_pass(&tree, &scene, profile, &mut pending);
+            run_viewport_scene_pass(&tree, &scene, profile, primary_w_dp, &mut pending);
+            node_context.merge(describe_nodes(&tree));
             if let Some(ref golden_ref) = options.golden_reference {
                 let matches_vp = match golden_ref.viewport_name.as_deref() {
                     Some(name) => name == profile.name,
@@ -510,54 +598,217 @@ pub fn audit_session(
         );
     }
 
-    let node_descriptions = session
-        .viewport
-        .current_render_tree()
-        .map(|tree| describe_nodes(&tree))
-        .unwrap_or_default();
-    let diagnostics = finalize_and_deduplicate_findings(pending, span_resolver, &node_descriptions);
+    if let Some(tree) = session.viewport.current_render_tree() {
+        node_context.merge(describe_nodes(&tree));
+    }
+    let mut diagnostics = finalize_and_deduplicate_findings(pending, span_resolver, &node_context);
+    if options.standalone {
+        diagnostics.retain(|d| !STANDALONE_SUPPRESSED_AUDIT_CODES.contains(&d.code.as_str()));
+    }
+    if let Some(authored) = options.generated_spans_authored_path.as_deref() {
+        for diag in &mut diagnostics {
+            redact_generated_source_location(diag, authored);
+        }
+    }
     let audit_duration_us = t0.elapsed().as_micros() as u64;
 
     Ok(AuditReport { flat_tier, diagnostics, audit_duration_us })
 }
 
-/// Maps each node id (and its repeater base id) to a short description an author can find in
-/// their source, whatever the dialect: the node's kind and the first text it or its descendants
-/// show, e.g. `` `Button` with text "Save" ``.
-fn describe_nodes(tree: &UpbNodeTree) -> HashMap<String, String> {
-    let mut out = HashMap::new();
+/// What the audit knows about each node id (and its repeater base id), whatever the dialect.
+#[derive(Debug, Default)]
+struct NodeContext {
+    /// A short description an author can find in their source, e.g. `` `Button` with text
+    /// "Save" ``.
+    descriptions: HashMap<String, String>,
+    /// The component that produced the node: the nearest node at or above it that names its
+    /// component (`component_props["component_name"]`, which the Compose, Flutter, and SwiftUI
+    /// lowerings put on a component's root element).
+    components: HashMap<String, String>,
+}
+
+impl NodeContext {
+    /// Adds `other`'s entries, keeping the ones already present.
+    fn merge(&mut self, other: NodeContext) {
+        for (k, v) in other.descriptions {
+            self.descriptions.entry(k).or_insert(v);
+        }
+        for (k, v) in other.components {
+            self.components.entry(k).or_insert(v);
+        }
+    }
+
+    fn lookup<'a>(map: &'a HashMap<String, String>, id: &str) -> Option<&'a String> {
+        map.get(id).or_else(|| map.get(base_template_node_id(id)))
+    }
+}
+
+fn describe_nodes(tree: &UpbNodeTree) -> NodeContext {
+    let mut out = NodeContext::default();
     let root = tree.root();
     if root == INVALID_NODE_HANDLE {
         return out;
     }
-    let mut stack = vec![root];
-    while let Some(h) = stack.pop() {
-        for idx in 0..tree.child_count(h) {
-            stack.push(tree.child(h, idx));
-        }
+    let mut stack: Vec<(NodeHandle, Option<String>)> = vec![(root, None)];
+    while let Some((h, inherited)) = stack.pop() {
         let Some(node) = tree.node(h) else { continue };
+        let component = own_component_name(node).or(inherited);
+        for idx in 0..tree.child_count(h) {
+            stack.push((tree.child(h, idx), component.clone()));
+        }
         let id = node.id().to_str().unwrap_or("");
         if id.is_empty() {
             continue;
         }
-        // A node with no text is already named by its kind in the message; skip it.
-        let Some((text, own)) = first_text_in_subtree(tree, h) else { continue };
-        let kind = node_type_label(node.r#type());
-        let relation = if own { "with text" } else { "containing" };
-        let desc = format!("`{kind}` {relation} \"{}\"", truncate_preview(&text, 32));
-        out.entry(base_template_node_id(id).to_string()).or_insert_with(|| desc.clone());
-        out.insert(id.to_string(), desc);
+        let base = base_template_node_id(id).to_string();
+        if let Some(comp) = &component {
+            out.components.entry(base.clone()).or_insert_with(|| comp.clone());
+            out.components.insert(id.to_string(), comp.clone());
+        }
+        let Some(desc) = describe_node_identity(tree, h, node) else { continue };
+        out.descriptions.entry(base).or_insert_with(|| desc.clone());
+        out.descriptions.insert(id.to_string(), desc);
     }
     out
 }
 
-/// The first non-blank text shown by `h` or a descendant, searched breadth-first a few levels
-/// deep so a container is named by its label rather than by text far below it. The flag says
-/// whether the text is `h`'s own.
-fn first_text_in_subtree(tree: &UpbNodeTree, h: NodeHandle) -> Option<(String, bool)> {
-    const MAX_DEPTH: usize = 3;
+/// The component name a lowering recorded on `node` (`component_props["component_name"]`).
+fn own_component_name(node: UINodeView<'_>) -> Option<String> {
+    let value = node.component_props().get("component_name")?;
+    let name = value.string_value().to_str().unwrap_or("").trim().to_string();
+    (!name.is_empty()).then_some(name)
+}
+
+/// How far below a node the audit looks for text or a label to name it by.
+const DESCRIBE_MAX_DEPTH: usize = 6;
+
+/// Names `h` by what an author can search for: its own text, its own label (accessibility
+/// label, placeholder, alt text, title), the first text or label below it, the kinds of its
+/// children, or, for a leaf with none of these, the text beside it. `None` when nothing beats
+/// the kind the message already shows.
+fn describe_node_identity(
+    tree: &UpbNodeTree,
+    h: NodeHandle,
+    node: UINodeView<'_>,
+) -> Option<String> {
+    let kind = node_type_label(node.r#type());
+    let own_label = own_readable_label(node);
+    match first_text_within(tree, h, DESCRIBE_MAX_DEPTH) {
+        Some((text, true)) => {
+            return Some(format!("`{kind}` with text \"{}\"", truncate_preview(&text, 32)));
+        }
+        Some((text, false)) => {
+            return Some(match &own_label {
+                Some((what, label)) => {
+                    format!("`{kind}` with {what} \"{}\"", truncate_preview(label, 32))
+                }
+                None => format!("`{kind}` containing \"{}\"", truncate_preview(&text, 32)),
+            });
+        }
+        None => {}
+    }
+    if let Some((what, label)) = own_label {
+        return Some(format!("`{kind}` with {what} \"{}\"", truncate_preview(&label, 32)));
+    }
+    if let Some((what, label)) = first_label_within(tree, h, DESCRIBE_MAX_DEPTH) {
+        return Some(format!(
+            "`{kind}` containing a control with {what} \"{}\"",
+            truncate_preview(&label, 32)
+        ));
+    }
+    if tree.child_count(h) > 0 {
+        return summarize_children(tree, h).map(|summary| format!("`{kind}` containing {summary}"));
+    }
+    let parent = tree.parent(h);
+    if parent != INVALID_NODE_HANDLE {
+        for idx in 0..tree.child_count(parent) {
+            let sibling = tree.child(parent, idx);
+            if sibling == h {
+                continue;
+            }
+            if let Some((text, _)) = first_text_within(tree, sibling, 2) {
+                return Some(format!("`{kind}` next to \"{}\"", truncate_preview(&text, 32)));
+            }
+        }
+    }
+    None
+}
+
+/// The node's own accessible name, with what kind of name it is.
+fn own_readable_label(node: UINodeView<'_>) -> Option<(&'static str, String)> {
+    let candidates = [
+        ("label", node.a11y_label().to_str().unwrap_or("")),
+        ("label", node.label().to_str().unwrap_or("")),
+        ("placeholder", node.input_placeholder().to_str().unwrap_or("")),
+        ("alt text", node.image_alt().to_str().unwrap_or("")),
+        ("title", node.node_title().to_str().unwrap_or("")),
+    ];
+    candidates.into_iter().find_map(|(what, value)| {
+        let v = value.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!v.is_empty()).then_some((what, v))
+    })
+}
+
+/// The first own label (see [`own_readable_label`]) of a visible descendant of `h`, searched
+/// breadth-first up to `max_depth` levels down.
+fn first_label_within(
+    tree: &UpbNodeTree,
+    h: NodeHandle,
+    max_depth: usize,
+) -> Option<(&'static str, String)> {
+    let mut level: Vec<NodeHandle> = (0..tree.child_count(h)).map(|i| tree.child(h, i)).collect();
+    for _ in 0..max_depth {
+        let mut next = Vec::new();
+        for &n in &level {
+            let Some(nd) = tree.node(n) else { continue };
+            if node_self_is_intentionally_hidden(tree, n, nd) {
+                continue;
+            }
+            if let Some(found) = own_readable_label(nd) {
+                return Some(found);
+            }
+            next.extend((0..tree.child_count(n)).map(|i| tree.child(n, i)));
+        }
+        if next.is_empty() {
+            break;
+        }
+        level = next;
+    }
+    None
+}
+
+/// The kinds of `h`'s visible children, most common first by appearance, e.g. `` 2 `Svg` ``.
+fn summarize_children(tree: &UpbNodeTree, h: NodeHandle) -> Option<String> {
+    let mut counts: Vec<(&'static str, usize)> = Vec::new();
+    for idx in 0..tree.child_count(h) {
+        let c = tree.child(h, idx);
+        let Some(cn) = tree.node(c) else { continue };
+        if node_self_is_intentionally_hidden(tree, c, cn) {
+            continue;
+        }
+        let k = node_type_label(cn.r#type());
+        match counts.iter_mut().find(|(kind, _)| *kind == k) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((k, 1)),
+        }
+    }
+    if counts.is_empty() {
+        return None;
+    }
+    let parts: Vec<String> = counts.iter().take(3).map(|(k, n)| format!("{n} `{k}`")).collect();
+    Some(parts.join(", "))
+}
+
+/// The first non-blank text shown by `h` or a descendant, searched breadth-first up to
+/// `max_depth` levels deep so a container is named by its label rather than by text far below
+/// it. The flag says whether the text is `h`'s own.
+fn first_text_within(
+    tree: &UpbNodeTree,
+    h: NodeHandle,
+    max_depth: usize,
+) -> Option<(String, bool)> {
     let mut level = vec![h];
-    for _ in 0..=MAX_DEPTH {
+    for _ in 0..=max_depth {
         let mut next = Vec::new();
         for &n in &level {
             if n != h
@@ -586,6 +837,106 @@ fn first_text_in_subtree(tree: &UpbNodeTree, h: NodeHandle) -> Option<(String, b
         level = next;
     }
     None
+}
+
+/// The container `h` as an author would recognize it in a message: its kind, layout axis,
+/// wrapping, fixed size, and laid-out size, e.g. `` `Stack` (row, fixed width 320dp, 320x48dp) ``.
+fn describe_container(tree: &UpbNodeTree, h: NodeHandle, bounds_dp: Option<[f32; 4]>) -> String {
+    let Some(node) = tree.node(h) else {
+        return "its container".to_string();
+    };
+    let kind = node_type_label(node.r#type());
+    let st = effective_style(tree, h, node);
+    let mut parts: Vec<String> = Vec::new();
+    if node.r#type() == NodeType::Button {
+        // Every client lays a `BUTTON`'s children out in one centered row, whatever its
+        // `flexDirection` (`place_button`, Compose's `Button` `RowScope`).
+        parts.push("labels in one row".to_string());
+    } else {
+        match st.map(|s| s.direction()) {
+            Some(StackDirection::Horizontal) => parts.push("row".to_string()),
+            Some(StackDirection::Vertical) => parts.push("column".to_string()),
+            _ => {}
+        }
+    }
+    if st.is_some_and(|s| s.flex_wrap()) {
+        parts.push("wraps".to_string());
+    }
+    if let Some(w) = fixed_width_dp(st) {
+        parts.push(format!("fixed width {w:.0}dp"));
+    }
+    if let Some(hh) = fixed_height_dp(st) {
+        parts.push(format!("fixed height {hh:.0}dp"));
+    }
+    if let Some(b) = bounds_dp {
+        parts.push(format!("{:.0}x{:.0}dp", b[2], b[3]));
+    }
+    if parts.is_empty() {
+        format!("`{kind}`")
+    } else {
+        format!("`{kind}` ({})", parts.join(", "))
+    }
+}
+
+fn fixed_width_dp(st: Option<LayoutStyleView<'_>>) -> Option<f32> {
+    let st = st?;
+    (st.has_width() && st.width().has_dp()).then(|| st.width().dp())
+}
+
+fn fixed_height_dp(st: Option<LayoutStyleView<'_>>) -> Option<f32> {
+    let st = st?;
+    (st.has_height() && st.height().has_dp()).then(|| st.height().dp())
+}
+
+fn is_row(st: Option<LayoutStyleView<'_>>) -> bool {
+    st.is_some_and(|s| s.direction() == StackDirection::Horizontal)
+}
+
+/// Kinds drawn without intrinsic size: they need an explicit width and height.
+fn is_unsized_drawing(t: NodeType) -> bool {
+    matches!(t, NodeType::Svg | NodeType::Canvas)
+}
+
+/// The nearest common ancestor of `a` and `b`, if any.
+fn common_ancestor(tree: &UpbNodeTree, a: NodeHandle, b: NodeHandle) -> Option<NodeHandle> {
+    let mut a_chain = HashSet::new();
+    let mut cur = tree.parent(a);
+    while cur != INVALID_NODE_HANDLE {
+        a_chain.insert(cur);
+        cur = tree.parent(cur);
+    }
+    let mut cur = tree.parent(b);
+    while cur != INVALID_NODE_HANDLE {
+        if a_chain.contains(&cur) {
+            return Some(cur);
+        }
+        cur = tree.parent(cur);
+    }
+    None
+}
+
+/// A span with no location: line `0` tells every consumer there is no line to show.
+fn no_location_span() -> SourceSpan {
+    SourceSpan { line: 0, column: 0, offset: 0, length: 0, snippet: String::new() }
+}
+
+/// Attributes `diag` to the `authored` file and drops the line, column, and snippet its
+/// origin points at in generated TSX, which would mislead an author reading Kotlin, Dart, or
+/// Swift. The component names in the origin's inline call stack are kept.
+fn redact_generated_source_location(diag: &mut AetherDiagnostic, authored: &str) {
+    if diag.source_origin.is_none() {
+        return;
+    }
+    diag.file_path = authored.to_string();
+    diag.span = no_location_span();
+    if let Some(orig) = diag.source_origin.as_mut() {
+        orig.file_path = authored.to_string();
+        orig.span = no_location_span();
+        for frame in &mut orig.inline_call_stack {
+            frame.file_path = authored.to_string();
+            frame.span = no_location_span();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -638,7 +989,7 @@ fn default_severity_for_code(code: DiagnosticCode) -> DiagnosticSeverity {
 fn finalize_and_deduplicate_findings(
     pending: Vec<PendingFinding>,
     span_resolver: Option<&dyn Fn(&str) -> Option<NodeSourceOrigin>>,
-    node_descriptions: &HashMap<String, String>,
+    node_context: &NodeContext,
 ) -> Vec<AetherDiagnostic> {
     // Group findings by `(code, base_node_id, secondary_base_node_id)` so identical
     // issues triggered across multiple viewports or repeater rows are emitted once
@@ -690,9 +1041,7 @@ fn finalize_and_deduplicate_findings(
                 std::iter::once(first.node_id.as_str()).chain(first.secondary_node_id.as_deref());
             for id in ids {
                 let base = base_template_node_id(id);
-                if let Some(desc) =
-                    node_descriptions.get(id).or_else(|| node_descriptions.get(base))
-                {
+                if let Some(desc) = NodeContext::lookup(&node_context.descriptions, id) {
                     parts.push(format!("`{base}` is a {desc}"));
                 }
             }
@@ -784,11 +1133,15 @@ fn finalize_and_deduplicate_findings(
         if !first.node_id.is_empty() {
             diag = diag.with_node_id(first.node_id.clone());
         }
+        let mut component = None;
         if let Some(orig) = origin {
-            if let Some(last_frame) = orig.inline_call_stack.last() {
-                diag = diag.with_component_name(last_frame.component_name.clone());
-            }
+            component = orig.inline_call_stack.last().map(|f| f.component_name.clone());
             diag = diag.with_source_origin(orig);
+        }
+        if let Some(comp) = component
+            .or_else(|| NodeContext::lookup(&node_context.components, &first.node_id).cloned())
+        {
+            diag = diag.with_component_name(comp);
         }
         if let Some(mut geom) = first.geometry.clone() {
             if vp_names.len() > 1 {
@@ -1342,7 +1695,20 @@ fn node_has_visual_content(tree: &UpbNodeTree, h: NodeHandle, node: UINodeView<'
     }
 }
 
-fn node_allows_horizontal_scroll(st: Option<LayoutStyleView<'_>>) -> bool {
+/// A `ScrollView` scrolls along its stack direction (`core::computed` derives the
+/// scroll axis the same way): a row `ScrollView` scrolls horizontally, any other
+/// `ScrollView` vertically.
+fn scroll_view_is_horizontal(node: UINodeView<'_>, st: Option<LayoutStyleView<'_>>) -> bool {
+    node.r#type() == NodeType::ScrollView
+        && st.is_some_and(|st| {
+            aether_style_kv::flex_axis(st.direction()) == Some(aether_style_kv::FlexAxis::Row)
+        })
+}
+
+fn node_allows_horizontal_scroll(node: UINodeView<'_>, st: Option<LayoutStyleView<'_>>) -> bool {
+    if scroll_view_is_horizontal(node, st) {
+        return true;
+    }
     let Some(st) = st else {
         return false;
     };
@@ -1354,7 +1720,7 @@ fn node_allows_horizontal_scroll(st: Option<LayoutStyleView<'_>>) -> bool {
 
 fn node_allows_vertical_scroll(node: UINodeView<'_>, st: Option<LayoutStyleView<'_>>) -> bool {
     if node.r#type() == NodeType::ScrollView {
-        return true;
+        return !scroll_view_is_horizontal(node, st);
     }
     let Some(st) = st else {
         return false;
@@ -1473,12 +1839,126 @@ fn describe_layout_style(st: Option<LayoutStyleView<'_>>) -> String {
     }
 }
 
+/// The pure translation (`transform: translate(...)` / SwiftUI `.offset`, no scale, rotation or
+/// skew) node `h` draws at, in pixels: what the headless scene paints (`NodePaint::translate`).
+/// A percentage translate is a fraction of the node's border box `bb` (pixels).
+fn own_translate_px(tree: &UpbNodeTree, h: NodeHandle, density: f32, bb: [f32; 4]) -> [f32; 2] {
+    let Some(node) = tree.node(h) else { return [0.0, 0.0] };
+    let Some(st) = effective_style(tree, h, node).filter(|s| s.has_transform()) else {
+        return [0.0, 0.0];
+    };
+    let t = st.transform();
+    let unit = |s: f32| s == 0.0 || s == 1.0;
+    if !unit(t.scale_x())
+        || !unit(t.scale_y())
+        || t.rotate_deg() != 0.0
+        || t.skew_x_deg() != 0.0
+        || t.skew_y_deg() != 0.0
+    {
+        return [0.0, 0.0];
+    }
+    let px = |has: bool, d: layout_rust_proto::DimensionValueView<'_>, extent: f32| {
+        if has && d.has_dp() && d.dp().is_finite() {
+            d.dp() * density
+        } else if has && d.has_percentage() && d.percentage().is_finite() {
+            d.percentage() * extent
+        } else {
+            0.0
+        }
+    };
+    [
+        px(t.has_translate_x(), t.translate_x(), bb[2] - bb[0]),
+        px(t.has_translate_y(), t.translate_y(), bb[3] - bb[1]),
+    ]
+}
+
+/// `scene` with every geometry the audit reads -- paint slots, hit regions, accessibility,
+/// visibility and native mounts -- moved by the translations the scene paints with, so the
+/// checks see what is drawn and tapped: the platforms move a translated view's hit area with
+/// it (SwiftUI `.offset`, a Compose `graphicsLayer`, CSS `transform`). `None` when nothing is
+/// translated.
+fn translated_scene_for_audit(
+    tree: &UpbNodeTree,
+    scene: &FlatSceneSnapshot,
+    density: f32,
+) -> Option<FlatSceneSnapshot> {
+    let meta = scene.paint_meta.as_deref()?;
+    let slots = &meta.nodes;
+    let mut acc: Vec<[f32; 2]> = vec![[0.0, 0.0]; slots.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut any = false;
+    for i in 0..slots.len() {
+        while stack.last().is_some_and(|&top| (slots[top].end as usize) <= i) {
+            stack.pop();
+        }
+        let parent = stack.last().map(|&p| acc[p]).unwrap_or([0.0, 0.0]);
+        let own = own_translate_px(tree, slots[i].handle, density, slots[i].border_box);
+        any |= own != [0.0, 0.0];
+        acc[i] = [parent[0] + own[0], parent[1] + own[1]];
+        stack.push(i);
+    }
+    if !any {
+        return None;
+    }
+    let mut by_handle: HashMap<NodeHandle, [f32; 2]> = HashMap::with_capacity(slots.len());
+    for (i, s) in slots.iter().enumerate() {
+        by_handle.entry(s.handle).or_insert(acc[i]);
+    }
+    let shift = |r: &mut [f32; 4], [dx, dy]: [f32; 2]| {
+        r[0] += dx;
+        r[1] += dy;
+        r[2] += dx;
+        r[3] += dy;
+    };
+    let mut out = scene.clone();
+    let mut new_meta = meta.clone();
+    for (i, s) in new_meta.nodes.iter_mut().enumerate() {
+        let d = acc[i];
+        shift(&mut s.border_box, d);
+        shift(&mut s.content_box, d);
+        s.rect[0] += d[0];
+        s.rect[1] += d[1];
+    }
+    out.paint_meta = Some(std::sync::Arc::new(new_meta));
+    for hr in &mut out.hit_regions {
+        if let Some(&d) = by_handle.get(&hr.node_handle) {
+            shift(&mut hr.rect, d);
+        }
+    }
+    for a in &mut out.a11y_nodes {
+        if let Some(&d) = by_handle.get(&a.node_handle) {
+            shift(&mut a.rect, d);
+        }
+    }
+    for v in &mut out.visibility_nodes {
+        if let Some(&d) = by_handle.get(&v.node_handle) {
+            shift(&mut v.rect, d);
+        }
+    }
+    for m in &mut out.hybrid_mounts {
+        if let Some(&d) = by_handle.get(&m.node_handle) {
+            m.x += d[0];
+            m.y += d[1];
+        }
+    }
+    Some(out)
+}
+
 fn run_viewport_scene_pass(
     tree: &UpbNodeTree,
     scene: &FlatSceneSnapshot,
     profile: &AuditViewportProfile,
+    primary_w_dp: f32,
     pending: &mut Vec<PendingFinding>,
 ) {
+    // Viewport overflow (AE6102) is a layout property: a translation (`.offset`, CSS
+    // `transform`) moves what is drawn without changing layout or making the screen scroll, so
+    // it is read from the untranslated layout, `layout_slots`. Every other check reads the
+    // geometry as drawn.
+    let layout_slots: &[FlatNodePaintSlot] =
+        scene.paint_meta.as_deref().map_or(&[], |m| m.nodes.as_slice());
+    let translated = translated_scene_for_audit(tree, scene, profile.density.max(0.1));
+    let scene = translated.as_ref().unwrap_or(scene);
     let Some(paint_meta) = scene.paint_meta.as_deref() else {
         return;
     };
@@ -1492,16 +1972,20 @@ fn run_viewport_scene_pass(
     let vp_w_dp = profile.width_dp;
     let epsilon_dp = 1.5_f32;
 
-    if let Some(root_node) = tree.node(slots[0].handle) {
-        if let Some(root_st) = effective_style(tree, slots[0].handle, root_node) {
-            if root_st.has_width()
-                && root_st.width().has_dp()
-                && root_st.width().dp() > vp_w_dp + epsilon_dp
-            {
-                return;
-            }
-        }
+    // A root with a fixed width that fits the primary viewport (e.g. a 380dp or 390dp phone
+    // screen) is not re-audited inside a narrower secondary viewport such as `phone_a11y_2x`
+    // (320dp). A root wider than the primary viewport itself overflows it as a whole: that is
+    // one finding on the root, its descendants are not reported again for the same overflow,
+    // and every other check still runs so widening the root hides nothing else.
+    let root_fixed_w = tree.node(slots[0].handle).and_then(|root_node| {
+        effective_style(tree, slots[0].handle, root_node)
+            .filter(|st| st.has_width() && st.width().has_dp())
+            .map(|st| st.width().dp())
+    });
+    if root_fixed_w.is_some_and(|w| vp_w_dp + epsilon_dp < w.min(primary_w_dp)) {
+        return;
     }
+    let root_wider = root_fixed_w.is_some_and(|w| w > vp_w_dp + epsilon_dp);
 
     // Reconstruct parent index in `slots` using each slot's pre-order subtree `end` index,
     // and track whether each slot is inside a horizontally scrollable ancestor.
@@ -1520,7 +2004,7 @@ fn run_viewport_scene_pass(
         parent_slot_idx[i] = anc_stack.last().copied();
         let parent_scroll_x = parent_slot_idx[i].is_some_and(|p| in_horiz_scroll[p]);
         let self_scroll_x = tree.node(slots[i].handle).is_some_and(|n| {
-            node_allows_horizontal_scroll(effective_style(tree, slots[i].handle, n))
+            node_allows_horizontal_scroll(n, effective_style(tree, slots[i].handle, n))
         });
         in_horiz_scroll[i] = parent_scroll_x || self_scroll_x;
         anc_stack.push(i);
@@ -1560,17 +2044,87 @@ fn run_viewport_scene_pass(
             } else {
                 "height (0 dp)"
             };
+            let parent_desc = parent_idx.map(|p| {
+                describe_container(
+                    tree,
+                    slots[p].handle,
+                    Some(slot_bounds_dp(&slots[p], inv_density)),
+                )
+            });
+            // A sibling that takes the parent's whole main axis leaves nothing for this node.
+            // A parent that is itself zero on that axis crowds no one out: it collapsed, and
+            // every child with it.
+            let parent_collapsed = parent_idx.is_some_and(|p| {
+                let p_bounds = slot_bounds_dp(&slots[p], inv_density);
+                if w_dp < 0.5 {
+                    p_bounds[2] < 0.5
+                } else {
+                    p_bounds[3] < 0.5
+                }
+            });
+            let crowding_sibling = parent_idx.filter(|_| !parent_collapsed).and_then(|p| {
+                let p_bounds = slot_bounds_dp(&slots[p], inv_density);
+                let p_row = tree
+                    .node(slots[p].handle)
+                    .is_some_and(|pn| is_row(effective_style(tree, slots[p].handle, pn)));
+                (0..slots.len()).find(|&j| {
+                    j != i && parent_slot_idx[j] == Some(p) && {
+                        let b = slot_bounds_dp(&slots[j], inv_density);
+                        if p_row {
+                            w_dp < 0.5 && b[2] >= 0.5 && b[2] >= p_bounds[2] - epsilon_dp
+                        } else {
+                            h_dp < 0.5 && b[3] >= 0.5 && b[3] >= p_bounds[3] - epsilon_dp
+                        }
+                    }
+                })
+            });
+            let mut context = String::new();
+            if let Some(pd) = &parent_desc {
+                context.push_str(&format!(" It is inside {pd}."));
+            }
+            if parent_collapsed {
+                context.push_str(&format!(
+                    " That parent has zero {} itself, so nothing inside it can show.",
+                    if w_dp < 0.5 { "width" } else { "height" }
+                ));
+            }
+            if let Some(j) = crowding_sibling {
+                let sib_id = tree
+                    .node(slots[j].handle)
+                    .map(|n| n.id().to_str().unwrap_or("").to_string())
+                    .unwrap_or_default();
+                context.push_str(&format!(
+                    " Its sibling `{sib_id}` takes the parent's whole {}.",
+                    if w_dp < 0.5 { "width" } else { "height" }
+                ));
+            }
+            let suggested_fix = if is_unsized_drawing(slot.node_type) {
+                format!(
+                    "A `{}` has no size of its own: give it an explicit width and height.",
+                    node_type_label(slot.node_type)
+                )
+            } else if parent_collapsed {
+                if w_dp < 0.5 {
+                    "Give the parent a width: a fixed width, or let it fill its container (`width: '100%'`, `fillMaxWidth()`, `.frame(maxWidth: .infinity)`, `Expanded` / `double.infinity`). Check why its own parent does not stretch it.".to_string()
+                } else {
+                    "Give the parent a height: a fixed height, or let it fill its container (`height: '100%'` / `alignSelf: 'stretch'`, `fillMaxHeight()`, `.frame(maxHeight: .infinity)`). Check why its own parent does not stretch it.".to_string()
+                }
+            } else if crowding_sibling.is_some() {
+                "Let the sibling shrink or share the space (weight / Expanded / flex: 1 with minWidth: 0), or give this node a minimum size.".to_string()
+            } else {
+                "Give the node a width and height, or let it fill its parent. Check that the parent has a size too.".to_string()
+            };
             pending.push(PendingFinding {
                 code: DiagnosticCode::ZeroSizeVisibleNode,
                 node_id: node_id.clone(),
                 secondary_node_id: None,
                 viewport_name: Some(profile.name.clone()),
                 message: format!(
-                    "`{}` node `{node_id}` has zero {collapsed_axis} in viewport `{}`, so it is invisible.",
+                    "`{}` node `{node_id}` has zero {collapsed_axis} in viewport `{}`, so it is invisible.{context}",
                     node_type_label(slot.node_type),
                     profile.name
                 ),
-                suggested_fix: "Give the node a width and height, or let it fill its parent. Check that the parent has a size too.".to_string(),
+                suggested_fix,
                 geometry: Some(make_geometry_context(
                     tree,
                     slot.handle,
@@ -1596,37 +2150,104 @@ fn run_viewport_scene_pass(
             }
             found
         };
+        let layout_bounds_dp =
+            layout_slots.get(i).map_or(bounds_dp, |s| slot_bounds_dp(s, inv_density));
+        let [lx_dp, ly_dp, lw_dp, lh_dp] = layout_bounds_dp;
+        // An ancestor that clips horizontally (`overflow: hidden`, `.clip`, `.clipped()`,
+        // `ClipRRect`) and itself fits the viewport cuts this node off at its own edge: what
+        // sticks out is never drawn and the screen does not scroll (a decorative glow positioned
+        // at `right: -20px`).
+        let clipped_by_fitting_ancestor = {
+            let mut cur = parent_idx;
+            let mut found = false;
+            while let Some(p) = cur {
+                let p_clips_x = tree.node(slots[p].handle).is_some_and(|pn| {
+                    node_clips_overflow(effective_style(tree, slots[p].handle, pn)).0
+                });
+                if p_clips_x {
+                    let [px, _, pw, _] =
+                        layout_slots.get(p).map_or(slot_bounds_dp(&slots[p], inv_density), |s| {
+                            slot_bounds_dp(s, inv_density)
+                        });
+                    if px >= -epsilon_dp && px + pw <= vp_w_dp + epsilon_dp {
+                        found = true;
+                        break;
+                    }
+                }
+                cur = parent_slot_idx[p];
+            }
+            found
+        };
         if !in_horiz_scroll[i]
             && !ancestor_already_overflowed
-            && w_dp > 0.5
-            && (x_dp + w_dp > vp_w_dp + epsilon_dp || x_dp < -epsilon_dp)
+            && !clipped_by_fitting_ancestor
+            && (!root_wider || i == 0)
+            && lw_dp > 0.5
+            && (lx_dp + lw_dp > vp_w_dp + epsilon_dp || lx_dp < -epsilon_dp)
         {
             horiz_overflow_ancestors.insert(i);
-            let right_over_dp = ((x_dp + w_dp) - vp_w_dp).max(0.0);
-            let left_over_dp = (-x_dp).max(0.0);
+            let right_over_dp = ((lx_dp + lw_dp) - vp_w_dp).max(0.0);
+            let left_over_dp = (-lx_dp).max(0.0);
             let over_dp = right_over_dp.max(left_over_dp);
+            let own_fixed_w = fixed_width_dp(st).filter(|w| *w > vp_w_dp + epsilon_dp);
+            let self_is_row = is_row(st) && !st.is_some_and(|s| s.flex_wrap());
+            let parent_is_row = parent_idx.is_some_and(|p| {
+                tree.node(slots[p].handle).is_some_and(|pn| {
+                    let pst = effective_style(tree, slots[p].handle, pn);
+                    is_row(pst) && !pst.is_some_and(|s| s.flex_wrap())
+                })
+            });
+            let child_count = tree.child_count(slot.handle);
+            let mut context = String::new();
+            if let Some(w) = own_fixed_w {
+                context.push_str(&format!(" It has a fixed width of {w:.0}dp."));
+            } else if self_is_row && child_count > 1 {
+                context.push_str(&format!(
+                    " It is a row of {child_count} children that does not wrap."
+                ));
+            }
+            if let Some(p) = parent_idx {
+                context.push_str(&format!(
+                    " It is inside {}.",
+                    describe_container(
+                        tree,
+                        slots[p].handle,
+                        Some(slot_bounds_dp(&slots[p], inv_density))
+                    )
+                ));
+            }
+            let suggested_fix = if own_fixed_w.is_some() {
+                "Replace the fixed width with fill-width (fillMaxWidth / double.infinity / .frame(maxWidth: .infinity) / width: '100%'), or a maximum width.".to_string()
+            } else if self_is_row {
+                "Let the row wrap (FlowRow / Wrap / flexWrap: 'wrap'), let its children shrink (weight / Expanded / flex: 1 with minWidth: 0), or make it scroll horizontally.".to_string()
+            } else if parent_is_row {
+                "Its row does not wrap: let this child shrink (weight / Expanded / flex: 1 with minWidth: 0), let the row wrap, or make the row scroll horizontally.".to_string()
+            } else {
+                "Replace fixed widths with fill-width, let rows wrap, or let children shrink."
+                    .to_string()
+            };
             pending.push(PendingFinding {
                 code: DiagnosticCode::HorizontalViewportOverflow,
                 node_id: node_id.clone(),
                 secondary_node_id: None,
                 viewport_name: Some(profile.name.clone()),
                 message: format!(
-                    "`{}` node `{node_id}` overflows the `{}` viewport ({:.0}dp wide) by {:.1}dp. Node rect: [{:.1}, {:.1}, {:.1}, {:.1}] dp.",
+                    "`{}` node `{node_id}` overflows the `{}` viewport ({:.0}dp wide) by {:.1}dp. Node rect: [{:.1}, {:.1}, {:.1}, {:.1}] dp.{context}",
                     node_type_label(slot.node_type),
                     profile.name,
                     profile.width_dp,
                     over_dp,
-                    x_dp,
-                    y_dp,
-                    w_dp,
-                    h_dp,
+                    lx_dp,
+                    ly_dp,
+                    lw_dp,
+                    lh_dp,
                 ),
-                suggested_fix: "Replace fixed widths with fill-width, let rows wrap, or let children shrink.".to_string(),
+                suggested_fix,
                 geometry: Some(make_geometry_context(
                     tree,
                     slot.handle,
                     profile,
-                    bounds_dp,
+                    layout_bounds_dp,
                     parent_bounds_dp,
                 )),
             });
@@ -1658,7 +2279,7 @@ fn run_viewport_scene_pass(
                     break;
                 };
                 let p_st = effective_style(tree, p_slot.handle, p_node);
-                any_scroll_x |= node_allows_horizontal_scroll(p_st);
+                any_scroll_x |= node_allows_horizontal_scroll(p_node, p_st);
                 any_scroll_y |= node_allows_vertical_scroll(p_node, p_st);
                 let (clip_x, clip_y) = node_clips_overflow(p_st);
                 if clip_x || clip_y {
@@ -1677,19 +2298,44 @@ fn run_viewport_scene_pass(
                     if over_x_dp > epsilon_dp || over_y_dp > epsilon_dp {
                         clipped_overflow_ancestors.insert(i);
                         let p_id = p_node.id().to_str().unwrap_or("");
+                        let p_desc = describe_container(tree, p_slot.handle, Some(p_rect_dp));
+                        let clipped_y = over_y_dp > epsilon_dp;
+                        let clipped_x = over_x_dp > epsilon_dp;
+                        let mut fixes: Vec<String> = Vec::new();
+                        if clipped_y {
+                            fixes.push(match fixed_height_dp(p_st) {
+                                Some(fh) => format!(
+                                    "The container's fixed height ({fh:.0}dp) is shorter than its content: remove it or use a minimum height, or let the container scroll vertically."
+                                ),
+                                None => "The container is shorter than its content: let it grow, reduce the content, or let it scroll vertically.".to_string(),
+                            });
+                        }
+                        if clipped_x {
+                            fixes.push(match fixed_width_dp(p_st) {
+                                Some(fw) => format!(
+                                    "The container's fixed width ({fw:.0}dp) is narrower than its content: remove it, let the content wrap or shrink (weight / Expanded / flex: 1 with minWidth: 0), or let it scroll horizontally."
+                                ),
+                                None => "The container is narrower than its content: let the content wrap or shrink (weight / Expanded / flex: 1 with minWidth: 0), or let it scroll horizontally.".to_string(),
+                            });
+                        }
+                        let axis = match (clipped_x, clipped_y) {
+                            (true, true) => "on both axes",
+                            (true, false) => "horizontally",
+                            _ => "vertically",
+                        };
                         pending.push(PendingFinding {
                             code: DiagnosticCode::ClippedChildOverflow,
                             node_id: node_id.clone(),
                             secondary_node_id: Some(p_id.to_string()),
                             viewport_name: Some(profile.name.clone()),
                             message: format!(
-                                "`{}` node `{node_id}` is cut off by its container `{p_id}` by {:.1}dp x {:.1}dp in viewport `{}`.",
+                                "`{}` node `{node_id}` is cut off {axis} by its container `{p_id}`, a {p_desc}, by {:.1}dp x {:.1}dp in viewport `{}`.",
                                 node_type_label(slot.node_type),
                                 over_x_dp,
                                 over_y_dp,
                                 profile.name,
                             ),
-                            suggested_fix: "Remove the fixed height on the container, let content wrap, or make the container scroll.".to_string(),
+                            suggested_fix: fixes.join(" "),
                             geometry: Some(make_geometry_context(
                                 tree,
                                 slot.handle,
@@ -1832,7 +2478,7 @@ fn subtree_visual_bounds_dp(
     if let Some(node) = tree.node(slots[slot_idx].handle) {
         let st = effective_style(tree, slots[slot_idx].handle, node);
         let (clip_x, clip_y) = node_clips_overflow(st);
-        let scroll_x = node_allows_horizontal_scroll(st);
+        let scroll_x = node_allows_horizontal_scroll(node, st);
         let scroll_y = node_allows_vertical_scroll(node, st);
         clamp_x = clip_x || scroll_x;
         clamp_y = clip_y || scroll_y;
@@ -1846,9 +2492,23 @@ fn subtree_visual_bounds_dp(
     let mut max_y = base[1] + base[3];
     let end = (slots[slot_idx].end as usize).min(slots.len());
     for desc in &slots[(slot_idx + 1)..end] {
-        let db = slot_bounds_dp(desc, inv_density);
+        let mut db = slot_bounds_dp(desc, inv_density);
         if db[2] <= 0.5 || db[3] <= 0.5 {
             continue;
+        }
+        // Native selection and range controls (`Slider`, `Switch`, `Checkbox`, `RadioButton`)
+        // reserve a 24–44dp M3 touch-target layout box centered around their ~20dp visual track
+        // and thumb. When centered inside a compact wrapper row (`base[3] < db[3]`), only the
+        // control's visual track/thumb height extends the wrapper's visual bounds.
+        if matches!(
+            desc.node_type,
+            NodeType::Slider | NodeType::Switch | NodeType::Checkbox | NodeType::RadioButton
+        ) && db[3] > 24.0
+            && base[3] < db[3]
+        {
+            let vis_h = 20.0_f32.min(db[3]);
+            db[1] += (db[3] - vis_h) * 0.5;
+            db[3] = vis_h;
         }
         min_x = min_x.min(db[0]);
         min_y = min_y.min(db[1]);
@@ -1921,6 +2581,12 @@ fn check_sibling_overlaps(
             if node_is_positioned_overlay(effective_style(tree, slot_a.handle, node_a)) {
                 continue;
             }
+            if matches!(node_a.r#type(), NodeType::Box | NodeType::Stack)
+                && tree.child_count(slot_a.handle) == 0
+                && !node_has_visual_content(tree, slot_a.handle, node_a)
+            {
+                continue;
+            }
             for &idx_b in &child_indices[(a_pos + 1)..] {
                 let slot_b = &slots[idx_b];
                 let bounds_b = subtree_visual_bounds_dp(tree, slots, idx_b, inv_density);
@@ -1933,22 +2599,37 @@ fn check_sibling_overlaps(
                 if node_is_positioned_overlay(effective_style(tree, slot_b.handle, node_b)) {
                     continue;
                 }
+                if matches!(node_b.r#type(), NodeType::Box | NodeType::Stack)
+                    && tree.child_count(slot_b.handle) == 0
+                    && !node_has_visual_content(tree, slot_b.handle, node_b)
+                {
+                    continue;
+                }
                 let (area, [iw, ih]) = rect_intersection_area(bounds_a, bounds_b);
                 if iw > epsilon_dp && ih > epsilon_dp && area > epsilon_dp * epsilon_dp {
                     let id_a = node_a.id().to_str().unwrap_or("").to_string();
                     let id_b = node_b.id().to_str().unwrap_or("").to_string();
+                    let p_desc = describe_container(tree, p_slot.handle, Some(p_bounds_dp));
+                    let layered = [node_a.r#type(), node_b.r#type()]
+                        .into_iter()
+                        .any(|t| is_unsized_drawing(t) || t == NodeType::Image);
+                    let suggested_fix = if layered {
+                        "If they are meant to sit on top of each other (a ring or chart and its center label, an image and its badge), put them in a ZStack / Stack / Box with the top layer positioned absolutely. Otherwise remove the fixed size or negative spacing that makes them collide.".to_string()
+                    } else {
+                        "Remove fixed sizes that are smaller than the content, or negative spacing. If the overlap is intended, layer them in a ZStack / Stack / Box with absolute positioning.".to_string()
+                    };
                     pending.push(PendingFinding {
                         code: DiagnosticCode::SiblingLayoutOverlap,
                         node_id: id_b.clone(),
                         secondary_node_id: Some(id_a.clone()),
                         viewport_name: Some(profile.name.clone()),
                         message: format!(
-                            "`{id_b}` overlaps the sibling before it, `{id_a}`, by {:.1}x{:.1}dp in viewport `{}`.",
+                            "`{id_b}` overlaps the sibling before it, `{id_a}`, by {:.1}x{:.1}dp inside {p_desc} in viewport `{}`.",
                             iw,
                             ih,
                             profile.name,
                         ),
-                        suggested_fix: "Remove fixed sizes that are smaller than the content. If the overlap is intended, use a stack.".to_string(),
+                        suggested_fix,
                         geometry: Some(make_geometry_context(
                             tree,
                             slot_b.handle,
@@ -1989,7 +2670,7 @@ fn compute_clipped_target_rect_dp(
         if let Some(anc_node) = tree.node(cur) {
             let st = effective_style(tree, cur, anc_node);
             let (clip_x, clip_y) = node_clips_overflow(st);
-            let scroll_x = node_allows_horizontal_scroll(st);
+            let scroll_x = node_allows_horizontal_scroll(anc_node, st);
             let scroll_y = node_allows_vertical_scroll(anc_node, st);
             if clip_x || scroll_x || clip_y || scroll_y {
                 if let Some(&slot_idx) = slot_by_handle.get(&cur) {
@@ -2299,20 +2980,31 @@ fn check_interactive_targets(
             };
             let (area, [iw, ih]) = rect_intersection_area(ra, rb);
             if iw > epsilon_dp && ih > epsilon_dp && area > epsilon_dp * epsilon_dp {
+                let shared = common_ancestor(tree, a.handle, b.handle);
+                let inside = shared
+                    .map(|h| format!(" inside {}", describe_container(tree, h, None)))
+                    .unwrap_or_default();
+                let shared_row = shared.is_some_and(|h| {
+                    tree.node(h).is_some_and(|n| is_row(effective_style(tree, h, n)))
+                });
                 pending.push(PendingFinding {
                     code: DiagnosticCode::OverlappingHitTargets,
                     node_id: b.node_id.clone(),
                     secondary_node_id: Some(a.node_id.clone()),
                     viewport_name: Some(profile.name.clone()),
                     message: format!(
-                        "Tap target `{}` overlaps tap target `{}` by {:.1}x{:.1}dp in viewport `{}`.",
+                        "Tap target `{}` overlaps tap target `{}` by {:.1}x{:.1}dp{inside} in viewport `{}`.",
                         b.node_id,
                         a.node_id,
                         iw,
                         ih,
                         profile.name
                     ),
-                    suggested_fix: "Add spacing between the controls, or let the row wrap.".to_string(),
+                    suggested_fix: if shared_row {
+                        "Add spacing between the controls, or let the row wrap.".to_string()
+                    } else {
+                        "Add spacing between the controls, or move one so their tap areas do not overlap (for example, out of a stack that layers them).".to_string()
+                    },
                     geometry: Some(make_geometry_context(
                         tree,
                         b.handle,
@@ -2812,15 +3504,15 @@ mod node_description_tests {
 
     #[test]
     fn findings_name_both_nodes_by_kind_and_text() {
-        let descriptions = HashMap::from([
-            ("n_a".to_string(), "`Button` with text \"Save\"".to_string()),
-            ("n_b".to_string(), "`Box` containing \"Cancel\"".to_string()),
-        ]);
-        let out = finalize_and_deduplicate_findings(
-            vec![finding("n_a", Some("n_b"))],
-            None,
-            &descriptions,
-        );
+        let context = NodeContext {
+            descriptions: HashMap::from([
+                ("n_a".to_string(), "`Button` with text \"Save\"".to_string()),
+                ("n_b".to_string(), "`Box` containing \"Cancel\"".to_string()),
+            ]),
+            components: HashMap::new(),
+        };
+        let out =
+            finalize_and_deduplicate_findings(vec![finding("n_a", Some("n_b"))], None, &context);
         assert_eq!(out.len(), 1);
         assert_eq!(
             out[0].message,
@@ -2831,12 +3523,17 @@ mod node_description_tests {
 
     #[test]
     fn repeater_instances_use_their_template_description_and_unknown_nodes_add_nothing() {
-        let descriptions =
-            HashMap::from([("n_row".to_string(), "`Text` with text \"Row\"".to_string())]);
+        let context = NodeContext {
+            descriptions: HashMap::from([(
+                "n_row".to_string(),
+                "`Text` with text \"Row\"".to_string(),
+            )]),
+            components: HashMap::from([("n_row".to_string(), "RowCard".to_string())]),
+        };
         let out = finalize_and_deduplicate_findings(
             vec![finding("n_list:k1:n_row", None), finding("n_other", None)],
             None,
-            &descriptions,
+            &context,
         );
         assert_eq!(out.len(), 2);
         assert!(
@@ -2844,6 +3541,55 @@ mod node_description_tests {
             "{}",
             out[0].message
         );
+        assert_eq!(out[0].component_name.as_deref(), Some("RowCard"));
         assert_eq!(out[1].message, "Tap targets overlap.");
+        assert_eq!(out[1].component_name, None);
+    }
+
+    #[test]
+    fn redaction_drops_generated_lines_but_keeps_component_names() {
+        let mut diag = AetherDiagnostic::from_code(
+            DiagnosticCode::HorizontalViewportOverflow,
+            DiagnosticSeverity::Warning,
+            "m".to_string(),
+            "/v/Screen.tsx".to_string(),
+        )
+        .with_span(SourceSpan {
+            line: 12,
+            column: 5,
+            offset: 100,
+            length: 8,
+            snippet: "<HStack>".to_string(),
+        })
+        .with_component_name("WideChip".to_string())
+        .with_source_origin(NodeSourceOrigin {
+            node_id: "n_a".to_string(),
+            tag_name: "HStack".to_string(),
+            file_path: "/v/Screen.tsx".to_string(),
+            span: SourceSpan { line: 12, ..SourceSpan::default() },
+            inline_call_stack: vec![aether_common::diagnostic::ComponentCallSite {
+                component_name: "WideChip".to_string(),
+                file_path: "/v/Screen.tsx".to_string(),
+                span: SourceSpan { line: 30, ..SourceSpan::default() },
+            }],
+        });
+        redact_generated_source_location(&mut diag, "/src/Screen.kt");
+        assert_eq!(diag.file_path, "/src/Screen.kt");
+        assert_eq!((diag.span.line, diag.span.snippet.as_str()), (0, ""));
+        let orig = diag.source_origin.as_ref().unwrap();
+        assert_eq!((orig.file_path.as_str(), orig.span.line), ("/src/Screen.kt", 0));
+        assert_eq!(orig.inline_call_stack[0].component_name, "WideChip");
+        assert_eq!(orig.inline_call_stack[0].span.line, 0);
+        assert_eq!(diag.component_name.as_deref(), Some("WideChip"));
+
+        // A finding with no origin has no generated location to drop.
+        let mut plain = AetherDiagnostic::from_code(
+            DiagnosticCode::HorizontalViewportOverflow,
+            DiagnosticSeverity::Warning,
+            "m".to_string(),
+            String::new(),
+        );
+        redact_generated_source_location(&mut plain, "/src/Screen.kt");
+        assert_eq!(plain.file_path, "");
     }
 }

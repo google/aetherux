@@ -99,7 +99,7 @@ import com.google.aetherux.adapter.NavigationListener
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 
-/** What a run action needs from the canvas (provided at the root, see UiViewportCanvas). */
+/** What a run action needs from the canvas (provided at the root, see AetherHost). */
 internal class RunActionEnv(
   val stateStore: StateStore,
   val layoutCache: LayoutCache?,
@@ -347,7 +347,7 @@ internal fun attachmentAxisDp(
   isAuto: Boolean,
   viewportWidthDp: Float,
   viewportHeightDp: Float,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): Float? {
   val resolved =
     when {
@@ -375,7 +375,7 @@ private fun styledRunAttachmentSizeDp(
   node: UpbNode,
   vp: Long,
   runRef: Int,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): AttachmentSizeDp {
   val vwDp = effectiveViewportWidthDp(viewportState)
   val vhDp = effectiveViewportHeightDp(viewportState)
@@ -418,7 +418,7 @@ private fun indicatorRunAttachmentSizeDp(
   node: UpbNode,
   vp: Long,
   i: Int,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): AttachmentSizeDp {
   val vwDp = effectiveViewportWidthDp(viewportState)
   val vhDp = effectiveViewportHeightDp(viewportState)
@@ -556,7 +556,7 @@ internal fun buildRichContent(
   textTransformCode: Int,
   spans: IntArray?,
   baseStyle: TextStyle,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): RichContent {
   val base =
     if (spans != null && spans.size >= PACKED_TEXT_SPAN_INTS) {
@@ -716,7 +716,7 @@ internal fun buildIndicator(
   vp: Long,
   baseStyle: TextStyle,
   attachments: MutableMap<String, RichAttachment>? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): AnnotatedString? {
   val text = node.truncationIndicatorText(vp)
   if (text.isEmpty()) return null
@@ -1160,7 +1160,7 @@ internal fun runRefAt(layout: TextLayoutResult, position: Offset): Int? {
 internal fun runActionDispatch(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   env: LeanRenderEnv?,
 ): (Int, Array<String>) -> Boolean {
   val actionEnv = LocalRunActionEnv.current
@@ -1208,7 +1208,7 @@ internal fun dispatchRunAction(
   context: Context,
   onStateChanged: (() -> Unit)?,
   engine: AotEngine?,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   currentPath: String,
 ): Boolean {
   // `run_ref` -1 is "no run"; indicator refs (`PACKED_TEXT_SPAN_RUN_REF_INDICATOR`) are negative.
@@ -1289,7 +1289,7 @@ internal suspend fun PointerInputScope.runActionGestures(
 internal fun RenderRichTextNode(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   env: LeanRenderEnv?,
   modifier: Modifier,
   style: TextStyle,

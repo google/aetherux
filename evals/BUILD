@@ -40,6 +40,36 @@ rust_test(
     data = ["//core:hermetic_test_fonts"],
 )
 
+rust_binary(
+    name = "seed_tutorial_evals",
+    srcs = ["tools/seed_tutorial_evals.rs"],
+    data = [
+        "//apps/aetherux:corpus_sources",
+        "//core:hermetic_test_fonts",
+        "//native_views:manifests",
+    ],
+    edition = "2021",
+    deps = [
+        "//compilers/jsx:aether_compiler",
+        "//tools:aether_mock_inspect",
+        "//tools:aether_render_lib",
+        "//third_party/protobuf/rust:protobuf",
+        "@crate_index//:serde",
+        "@crate_index//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "seed_tutorial_evals_test",
+    size = "medium",
+    crate = ":seed_tutorial_evals",
+    data = [
+        "//apps/aetherux:corpus_sources",
+        "//core:hermetic_test_fonts",
+        "//native_views:manifests",
+    ],
+)
+
 filegroup(
     name = "oss_sources",
     srcs = glob(

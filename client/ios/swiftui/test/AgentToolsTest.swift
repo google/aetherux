@@ -59,9 +59,9 @@ final class AgentToolsTest: XCTestCase {
   }
 
   private func applied(_ tool: Aetherux_Protocol_AgentToolDeclaration) throws -> (
-    UiViewportState, StateStore, Recorder
+    AetherHostState, StateStore, Recorder
   ) {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     var root = Aetherux_Protocol_UINode()
     root.id = "root"
@@ -145,7 +145,7 @@ final class AgentToolsTest: XCTestCase {
   }
 
   func testUnboundFormFieldIsFilledAndCollectedAfterInvoke() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     var input = Aetherux_Protocol_UINode()
     input.id = "city_in"
@@ -201,9 +201,9 @@ final class AgentToolsTest: XCTestCase {
   }
 
   func testLazySubScreensExposeToolsInMountOrderWithRootWinning() async throws {
-    let rootVp = UiViewportState()
-    let subVp1 = UiViewportState()
-    let subVp2 = UiViewportState()
+    let rootVp = AetherHostState()
+    let subVp1 = AetherHostState()
+    let subVp2 = AetherHostState()
     let store = StateStore()
 
     var emptyRoot = Aetherux_Protocol_UIScreen()
@@ -367,11 +367,11 @@ final class AgentToolsTest: XCTestCase {
         }
       }
 
-      let rootVp = UiViewportState()
-      var subSlots: [String: UiViewportState] = [:]
+      let rootVp = AetherHostState()
+      var subSlots: [String: AetherHostState] = [:]
       var pendingCalls: [String: TrackedAgentCall] = [:]
 
-      let dispatchFor: (UiViewportState) -> Intents.Dispatch = { _ in
+      let dispatchFor: (AetherHostState) -> Intents.Dispatch = { _ in
         return { action, key in
           handleProtoAction(
             action,
@@ -382,7 +382,7 @@ final class AgentToolsTest: XCTestCase {
         }
       }
 
-      func loadIntoViewport(_ vpState: UiViewportState, pbBase64: String) throws {
+      func loadIntoViewport(_ vpState: AetherHostState, pbBase64: String) throws {
         let pbData = try XCTUnwrap(Data(base64Encoded: pbBase64), "[\(caseId)] valid base64")
         try applySerializedLayout(bytes: pbData, viewportState: vpState, stateStore: store)
         RouteTrustRegistry.shared.register(trust, for: store)
@@ -600,7 +600,7 @@ final class AgentToolsTest: XCTestCase {
             Intents.shared.addSubViewport(
               viewportState: existingVp, stateStore: store, dispatch: dispatchFor(existingVp))
           } else {
-            let subVp = UiViewportState()
+            let subVp = AetherHostState()
             try loadIntoViewport(subVp, pbBase64: subPb)
             subSlots[slotId] = subVp
             Intents.shared.addSubViewport(

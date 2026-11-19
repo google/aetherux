@@ -716,6 +716,211 @@ describeDom('blank/index golden page (trusted), booted', () => {
       expect(page.errors).toEqual([]);
     });
   });
+
+  describe('SVG hit regions (data-ae-svg-hits)', () => {
+    it('resolves priority on click, suppresses blank-area clicks, and supports keyboard activation without SVGElement.click()', () => {
+      const {document, window} = page;
+      const seen: Array<Record<string, unknown>> = [];
+      window.__ae_expr_manifest['e_svg_hit'] = (
+        _state: unknown,
+        props: {$event: Record<string, unknown>},
+      ) => {
+        seen.push(props.$event);
+      };
+
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNs, 'svg');
+      svg.setAttribute('viewBox', '0 0 200 100');
+      svg.setAttribute('data-ae-svg-hits', 'true');
+      svg.setAttribute('ae-click', 'e_svg_hit');
+      svg.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 200,
+          height: 100,
+          right: 200,
+          bottom: 100,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+
+      const makeRect = (attrs: Record<string, string>) => {
+        const r = document.createElementNS(svgNs, 'rect');
+        r.setAttribute('role', 'button');
+        r.setAttribute('tabindex', '0');
+        for (const [k, v] of Object.entries(attrs)) {
+          r.setAttribute(k, v);
+        }
+        return r;
+      };
+
+      const sgRect = makeRect({
+        'x': '0',
+        'y': '0',
+        'width': '120',
+        'height': '100',
+        'data-ae-hit-id': 'sg1',
+        'data-ae-hit-kind': 'subgraph',
+        'data-ae-hit-label': 'Cluster',
+      });
+      const nodeRect = makeRect({
+        'x': '20',
+        'y': '10',
+        'width': '60',
+        'height': '40',
+        'data-ae-hit-id': 'A',
+        'data-ae-hit-kind': 'node',
+        'data-ae-hit-label': 'Start',
+        'data-ae-hit-callback': 'cbStart',
+        'data-ae-hit-tooltip': 'Begin flow',
+      });
+      svg.appendChild(sgRect);
+      svg.appendChild(nodeRect);
+      document.getElementById('ae-root').appendChild(svg);
+
+      // 1. Overlapping subgraph + node resolves node (`kind != "subgraph"` wins).
+      svg.dispatchEvent(
+        new window.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 40,
+          clientY: 25,
+        }),
+      );
+      expect(seen.length).toBe(1);
+      expect(seen[0]).toEqual({
+        id: 'A',
+        kind: 'node',
+        label: 'Start',
+        callback: 'cbStart',
+        tooltip: 'Begin flow',
+        x: 40,
+        y: 25,
+      });
+
+      // 2. Click inside subgraph but outside node resolves subgraph.
+      svg.dispatchEvent(
+        new window.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 100,
+          clientY: 80,
+        }),
+      );
+      expect(seen.length).toBe(2);
+      expect(seen[1].id).toBe('sg1');
+      expect(seen[1].kind).toBe('subgraph');
+
+      // 3. Click in blank area outside all hit regions (`x = 170`) suppresses `onTap`.
+      svg.dispatchEvent(
+        new window.MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          clientX: 170,
+          clientY: 50,
+        }),
+      );
+      expect(seen.length).toBe(2);
+
+      // 4. Enter / Space on an SVG `<rect>` activates the hit region cleanly without `.click()`.
+      expect((nodeRect as unknown as {click?: unknown}).click).toBeUndefined();
+      nodeRect.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(seen.length).toBe(3);
+      expect(seen[2]).toEqual({
+        id: 'A',
+        kind: 'node',
+        label: 'Start',
+        callback: 'cbStart',
+        tooltip: 'Begin flow',
+        x: 50,
+        y: 30,
+      });
+      expect(page.errors).toEqual([]);
+    });
+
+    it('follows polygon and polyline outlines, and breaks equal-area ties toward the later target', () => {
+      const {document, window} = page;
+      const seen: Array<Record<string, unknown>> = [];
+      window.__ae_expr_manifest['e_svg_outline'] = (
+        _state: unknown,
+        props: {$event: Record<string, unknown>},
+      ) => {
+        seen.push(props.$event);
+      };
+      const svgNs = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(svgNs, 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('data-ae-svg-hits', 'true');
+      svg.setAttribute('ae-click', 'e_svg_outline');
+      svg.getBoundingClientRect = () =>
+        ({
+          left: 0,
+          top: 0,
+          width: 100,
+          height: 100,
+          right: 100,
+          bottom: 100,
+          x: 0,
+          y: 0,
+        }) as DOMRect;
+      const make = (tag: string, attrs: Record<string, string>) => {
+        const el = document.createElementNS(svgNs, tag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+        svg.appendChild(el);
+      };
+      const box = {x: '0', y: '0', width: '40', height: '40'};
+      make('rect', {
+        ...box,
+        'data-ae-hit-id': 'square_under',
+        'data-ae-hit-kind': 'node',
+      });
+      make('rect', {
+        ...box,
+        'data-ae-hit-id': 'square_over',
+        'data-ae-hit-kind': 'node',
+      });
+      make('polygon', {
+        ...box,
+        'points': '20,0 40,20 20,40 0,20',
+        'data-ae-hit-id': 'diamond',
+        'data-ae-hit-kind': 'node',
+      });
+      make('polyline', {
+        'x': '48',
+        'y': '48',
+        'width': '44',
+        'height': '44',
+        'points': '50,50 90,50 90,90',
+        'data-ae-hit-slop': '2',
+        'data-ae-hit-id': 'edge',
+        'data-ae-hit-kind': 'message',
+      });
+      document.getElementById('ae-root').appendChild(svg);
+      const click = (x: number, y: number) =>
+        svg.dispatchEvent(
+          new window.MouseEvent('click', {
+            bubbles: true,
+            cancelable: true,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+
+      click(20, 20); // Inside the diamond: its outline is smaller than the squares.
+      click(3, 3); // Outside the diamond: the later of two equal squares.
+      click(70, 51); // Within the polyline's slop.
+      click(60, 80); // Inside the polyline's bounds, far from it: suppressed.
+      expect(seen.map((e) => e.id)).toEqual(['diamond', 'square_over', 'edge']);
+      expect(page.errors).toEqual([]);
+    });
+  });
 });
 
 describeDom(

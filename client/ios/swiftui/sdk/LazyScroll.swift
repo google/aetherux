@@ -414,7 +414,7 @@ private func unpackLazyScrollKeepReason(_ code: Int64) -> LazyScrollKeepReason {
 func planLazyScroll(
   scroll: UpbNode,
   vp: Int64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   isVirtualized: Bool,
   isNested: Bool,
@@ -624,7 +624,7 @@ func planLazyScroll(
 
 /// Whether `node` has a bounded height: a `height` or `max-height` that resolves to points.
 private func lazyScrollHasBoundedHeight(
-  _ node: UpbNode, vp: Int64, viewportState: UiViewportState
+  _ node: UpbNode, vp: Int64, viewportState: AetherHostState
 ) -> Bool {
   return (node.renderFlags(vp: vp) & RENDER_FLAG_HAS_SIZE_CONSTRAINTS) != 0
     && (node.heightCgFloat(vp: vp, viewportState: viewportState) != nil
@@ -1276,7 +1276,7 @@ final class LazyPrefetch {
 // MARK: - Windowed repeaters
 //
 // With a repeater window (`PerfFlags.repeaterWindow`, handed to the core by
-// `UiViewportState.syncRepeaterWindow()`), an `EACH` that is a child of a vertical `SCROLL_VIEW`,
+// `AetherHostState.syncRepeaterWindow()`), an `EACH` that is a child of a vertical `SCROLL_VIEW`,
 // or of the `STACK` that is its only child, mounts only its first items in the core; a 1,000-row
 // feed then inflates a screenful of subtrees, not 1,000. Every path that renders such a repeater
 // must make all of it reachable:
@@ -1308,14 +1308,14 @@ var repeaterChunk: Int { max(PerfFlags.repeaterWindow, minRepeaterChunk) }
 /// configured and `vp` is the live viewport tree (an outgoing screen's snapshot is not the tree
 /// the core windows). Stable for as long as the flags are, so a row's modifiers never switch
 /// branches, and lose their state, as items mount.
-func repeaterWindowingActive(vp: Int64, viewportState: UiViewportState) -> Bool {
-  return UiViewportState.effectiveRepeaterWindow > 0 && vp != 0
+func repeaterWindowingActive(vp: Int64, viewportState: AetherHostState) -> Bool {
+  return AetherHostState.effectiveRepeaterWindow > 0 && vp != 0
     && vp == viewportState.getRawPointerOrZero()
 }
 
 /// Items of the repeater at `handle` its window leaves unmounted; 0 when `vp` is not the live
 /// viewport tree.
-func repeaterPending(_ handle: Int64, vp: Int64, viewportState: UiViewportState) -> Int {
+func repeaterPending(_ handle: Int64, vp: Int64, viewportState: AetherHostState) -> Int {
   guard vp != 0, vp == viewportState.getRawPointerOrZero() else { return 0 }
   return viewportState.repeaterPending(handle)
 }
@@ -1328,7 +1328,7 @@ private func windowNodeType(_ node: UpbNode, vp: Int64) -> ClientNodeType {
 
 /// Whether a repeater the core may window under `scroll` -- one of its children, or of its sole
 /// `STACK` child, as Android's `pendingRepeaters` scans -- still has items to mount.
-func scrollHasPendingRepeaters(_ scroll: UpbNode, vp: Int64, viewportState: UiViewportState)
+func scrollHasPendingRepeaters(_ scroll: UpbNode, vp: Int64, viewportState: AetherHostState)
   -> Bool
 {
   guard vp != 0, vp == viewportState.getRawPointerOrZero() else { return false }
@@ -1352,7 +1352,7 @@ func scrollHasPendingRepeaters(_ scroll: UpbNode, vp: Int64, viewportState: UiVi
 
 /// Returns the handles of repeaters the core may window under `scroll` (its direct children or
 /// those of its sole `STACK` child) that still have unmounted items.
-func scrollPendingRepeaters(_ scroll: UpbNode, vp: Int64, viewportState: UiViewportState)
+func scrollPendingRepeaters(_ scroll: UpbNode, vp: Int64, viewportState: AetherHostState)
   -> [Int64]
 {
   guard vp != 0, vp == viewportState.getRawPointerOrZero() else { return [] }
@@ -1416,7 +1416,7 @@ final class ScrollEndGate: @unchecked Sendable {
   /// Runs `fire` now, unless a windowed repeater of `scroll` is pending; then keeps it for
   /// `repeaterFinished(_:vp:viewportState:)`.
   func reachedEnd(
-    scroll: UpbNode, vp: Int64, viewportState: UiViewportState, fire: @escaping () -> Void
+    scroll: UpbNode, vp: Int64, viewportState: AetherHostState, fire: @escaping () -> Void
   ) {
     let key = Key(vp: vp, scroll: scroll.handle)
     if scrollHasPendingRepeaters(scroll, vp: vp, viewportState: viewportState) {
@@ -1433,7 +1433,7 @@ final class ScrollEndGate: @unchecked Sendable {
 
   /// Runs the end action `repeater`'s scroll view held back, if any, now that none of its
   /// windowed repeaters is pending.
-  func repeaterFinished(_ repeater: UpbNode, vp: Int64, viewportState: UiViewportState) {
+  func repeaterFinished(_ repeater: UpbNode, vp: Int64, viewportState: AetherHostState) {
     guard let scroll = windowingScroll(of: repeater, vp: vp) else { return }
     let key = Key(vp: vp, scroll: scroll.handle)
     lock.lock()
@@ -1517,7 +1517,7 @@ func materializeWindowedRepeater(
 struct ScrollTargetResolver {
   let scroll: UpbNode
   let vp: Int64
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let tracker: NodeInvalidationTracker
 
   /// Mounts the rows `targetId` needs (`revealScrollTarget`); whether it mounted any.
@@ -1541,7 +1541,7 @@ struct ScrollTargetResolver {
 
 /// Mounts the windowed-repeater rows a scroll to `targetId` needs. When `targetId` names a row
 /// past the mounted window, or a node inside one, the core mounts up to that row plus a chunk
-/// (`UiViewportState.revealId`), and the mounted nodes that changed (the repeater among them)
+/// (`AetherHostState.revealId`), and the mounted nodes that changed (the repeater among them)
 /// re-render through `tracker`. Returns whether anything was mounted; the new rows render on a
 /// later turn, which `scrollAlong` waits for.
 ///
@@ -1549,7 +1549,7 @@ struct ScrollTargetResolver {
 /// and it mounts at most up to the target.
 @MainActor
 func revealScrollTarget(
-  _ targetId: String, vp: Int64, viewportState: UiViewportState, tracker: NodeInvalidationTracker
+  _ targetId: String, vp: Int64, viewportState: AetherHostState, tracker: NodeInvalidationTracker
 ) -> Bool {
   guard !targetId.isEmpty, repeaterWindowingActive(vp: vp, viewportState: viewportState),
     viewportState.findNodeById(targetId) == nil
@@ -1574,7 +1574,7 @@ func revealScrollTarget(
 /// not under `scroll`.
 @MainActor
 func scrollTargetPath(
-  _ targetId: String, scroll: UpbNode, vp: Int64, viewportState: UiViewportState
+  _ targetId: String, scroll: UpbNode, vp: Int64, viewportState: AetherHostState
 ) -> [String] {
   guard vp != 0, vp == viewportState.getRawPointerOrZero(),
     let target = viewportState.findNodeById(targetId)

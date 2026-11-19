@@ -45,7 +45,13 @@ import {
   UNSUPPORTED_CANVAS_APIS,
 } from '../../src/canvas2d_codec';
 import {AE} from '../../src/constants';
-import {BootedPage, bootGoldenPage, describeDom, specEnv} from '../harness';
+import {
+  BootedPage,
+  bootGoldenPage,
+  describeDom,
+  readConformanceJson,
+  specEnv,
+} from '../harness';
 
 function record(opts: {now?: () => number; deadline?: number} = {}) {
   return createRecordingContext({
@@ -103,6 +109,7 @@ describe('canvas2d codec: limits match core', () => {
     ],
     ['CANVAS_SCRATCH_BYTES', Number(AE.CANVAS_SCRATCH_BYTES)],
     ['SECURITY_CANVAS_MAX_BYTES', Number(AE.SECURITY_CANVAS_MAX_BYTES)],
+    ['SECURITY_CANVAS_MAX_COST', Number(AE.SECURITY_CANVAS_MAX_COST)],
     ['CANVAS_MAX_DASH_ENTRIES', Number(AE.CANVAS_MAX_DASH_ENTRIES)],
     ['CANVAS_MAX_GRADIENT_STOPS', Number(AE.CANVAS_MAX_GRADIENT_STOPS)],
   ];
@@ -111,6 +118,181 @@ describe('canvas2d codec: limits match core', () => {
       expect(value).toBe(rustValue(coreConstants(), name));
     });
   }
+});
+
+describe('canvas2d codec: shared frame budget corpus', () => {
+  interface CorpusOp {
+    op: string;
+    args?: unknown[];
+    coords?: number[];
+    stops?: Array<[number, string]>;
+    repeatStops?: number;
+  }
+  interface CorpusCase {
+    name: string;
+    limits: {commands: number; bytes: number; cost: number};
+    ops: CorpusOp[];
+    expect: {keptCommands: number; cost: number; truncated: boolean};
+  }
+
+  function applyOps(ctx: any, ops: CorpusOp[]): void {
+    for (const step of ops) {
+      const a = step.args || [];
+      switch (step.op) {
+        case 'save':
+          ctx.save();
+          break;
+        case 'restore':
+          ctx.restore();
+          break;
+        case 'translate':
+          ctx.translate(a[0], a[1]);
+          break;
+        case 'beginPath':
+          ctx.beginPath();
+          break;
+        case 'moveTo':
+          ctx.moveTo(a[0], a[1]);
+          break;
+        case 'lineTo':
+          ctx.lineTo(a[0], a[1]);
+          break;
+        case 'quadraticCurveTo':
+          ctx.quadraticCurveTo(a[0], a[1], a[2], a[3]);
+          break;
+        case 'bezierCurveTo':
+          ctx.bezierCurveTo(a[0], a[1], a[2], a[3], a[4], a[5]);
+          break;
+        case 'arc':
+          ctx.arc(a[0], a[1], a[2], a[3], a[4], a[5]);
+          break;
+        case 'closePath':
+          ctx.closePath();
+          break;
+        case 'fill':
+          ctx.fill(a[0]);
+          break;
+        case 'stroke':
+          ctx.stroke();
+          break;
+        case 'fillRect':
+          ctx.fillRect(a[0], a[1], a[2], a[3]);
+          break;
+        case 'fillText':
+          ctx.fillText(a[0], a[1], a[2]);
+          break;
+        case 'linearGradient': {
+          const c = step.coords || [0, 0, 0, 0];
+          const g = ctx.createLinearGradient(c[0], c[1], c[2], c[3]);
+          for (const st of step.stops || []) g.addColorStop(st[0], st[1]);
+          ctx.fillStyle = g;
+          break;
+        }
+        case 'radialGradient': {
+          const c = step.coords || [0, 0, 0, 0, 0, 0];
+          const g = ctx.createRadialGradient(
+            c[0],
+            c[1],
+            c[2],
+            c[3],
+            c[4],
+            c[5],
+          );
+          const rep = step.repeatStops || 0;
+          for (let i = 0; i < rep; i++) {
+            g.addColorStop(i / Math.max(1, rep), '#336699');
+          }
+          ctx.fillStyle = g;
+          break;
+        }
+        default:
+          throw new Error('unsupported corpus op: ' + step.op);
+      }
+    }
+  }
+
+  it('matches core cost-weighted accounting and truncation across all corpus cases', () => {
+    const corpus = readConformanceJson<{cases: CorpusCase[]}>(
+      'canvas_budget_corpus.json',
+    );
+    expect(corpus.cases.length).toBeGreaterThan(0);
+    for (const c of corpus.cases) {
+      const rec = createRecordingContext({
+        width: 200,
+        height: 100,
+        measure: estimateTextMetrics,
+        now: () => 0,
+        deadline: 1e9,
+        limits: c.limits,
+      });
+      applyOps(rec.ctx, c.ops);
+      expect(rec.commands.length)
+        .withContext(c.name + ': keptCommands')
+        .toBe(c.expect.keptCommands);
+      expect(rec.cost())
+        .withContext(c.name + ': cost')
+        .toBe(c.expect.cost);
+      expect(rec.truncated())
+        .withContext(c.name + ': truncated')
+        .toBe(c.expect.truncated);
+
+      // Also verify encodeCommands enforces the identical limits on an uncapped list.
+      const full = record();
+      applyOps(full.ctx, c.ops);
+      const decoded = decodeCommands(
+        encodeCommands(full.commands, false, c.limits),
+      )!;
+      expect(decoded.commands.length)
+        .withContext(c.name + ': encoded keptCommands')
+        .toBe(c.expect.keptCommands);
+      expect(decoded.truncated)
+        .withContext(c.name + ': encoded truncated')
+        .toBe(c.expect.truncated);
+    }
+  });
+});
+
+describe('canvas2d codec: ctx.isPointInPath', () => {
+  it('evaluates points in untransformed canvas coordinates across transforms, fill rules, and curves', () => {
+    const rec = record();
+    const ctx = rec.ctx as any;
+
+    // 1. Transformed rect [10, 10, 20, 20] under translate(40, 5) * scale(2, 2) -> [60..100, 25..65].
+    ctx.save();
+    ctx.translate(40, 5);
+    ctx.scale(2, 2);
+    ctx.beginPath();
+    ctx.rect(10, 10, 20, 20);
+    ctx.restore();
+    expect(ctx.isPointInPath(80, 45)).toBeTrue();
+    expect(ctx.isPointInPath(60, 25)).toBeTrue(); // boundary included
+    expect(ctx.isPointInPath(20, 20)).toBeFalse();
+    expect(ctx.isPointInPath(NaN, 45)).toBeFalse();
+    expect(ctx.isPointInPath(80, NaN)).toBeFalse();
+
+    // 2. Concentric CW rectangles: hole under evenodd, filled under nonzero.
+    ctx.beginPath();
+    ctx.rect(0, 0, 100, 100);
+    ctx.rect(25, 25, 50, 50);
+    expect(ctx.isPointInPath(50, 50, 'nonzero')).toBeTrue();
+    expect(ctx.isPointInPath(50, 50, 'evenodd')).toBeFalse();
+    expect(ctx.isPointInPath(10, 10, 'evenodd')).toBeTrue();
+
+    // 3. Arc, roundRect, and drawPath.
+    ctx.beginPath();
+    ctx.arc(50, 50, 20, 0, Math.PI * 2);
+    expect(ctx.isPointInPath(50, 50)).toBeTrue();
+    expect(ctx.isPointInPath(80, 80)).toBeFalse();
+
+    ctx.beginPath();
+    ctx.roundRect(10, 10, 60, 40, 12);
+    expect(ctx.isPointInPath(40, 30)).toBeTrue();
+    expect(ctx.isPointInPath(10.5, 10.5)).toBeFalse(); // outside rounded corner
+
+    ctx.beginPath();
+    ctx.drawPath('M 0 0 L 40 0 Q 60 20 40 40 L 0 40 Z');
+    expect(ctx.isPointInPath(45, 20)).toBeTrue();
+  });
 });
 
 describe('canvas2d codec: draw arguments', () => {
@@ -289,11 +471,18 @@ describe('canvas2d codec: recording facade', () => {
   it('counts a repeated string once', () => {
     const rec = record();
     const ctx = rec.ctx as any;
-    const long = 'y'.repeat(30000);
+    // 3 * 21840 > SECURITY_CANVAS_MAX_BYTES without string-table deduplication,
+    // while 3 * 21841 = 65523 <= SECURITY_CANVAS_MAX_COST.
+    const long = 'y'.repeat(21840);
     ctx.fillText(long, 0, 0);
     ctx.fillText(long, 0, 0);
     ctx.fillText(long, 0, 0);
     expect(rec.truncated()).toBeFalse();
+    expect(calls(rec.commands, 'fillText').length).toBe(3);
+    expect(rec.bytes()).toBeLessThan(22000);
+    // A 4th call exceeds SECURITY_CANVAS_MAX_COST despite staying ~22 KiB.
+    ctx.fillText(long, 0, 0);
+    expect(rec.truncated()).toBeTrue();
     expect(calls(rec.commands, 'fillText').length).toBe(3);
   });
 
@@ -899,6 +1088,76 @@ describeDom('canvas2d plugin on a booted page', () => {
     expect(log).toContain('stroke');
   });
 
+  it('draws a static canvas whose route script lands after the chunk', async () => {
+    // SPA navigation from a page without a canvas: runRouteScripts imports
+    // the canvas2d chunk (payload.plugin_urls), which hydrates the page at
+    // once, before the route script defining the draw fn has run. The
+    // canvas is then managed, so the hydration after the route script must
+    // still draw it: a static canvas is never ticked again.
+    const log: string[] = [];
+    page = bootGoldenPage(ROUTE, {
+      beforeBoot: (win) => {
+        stubCanvas(win, log);
+        win.document
+          .querySelectorAll('link[href*="/plugins/canvas2d."]')
+          .forEach((l: Element) => l.remove());
+        win.document
+          .getElementById('wave_canvas')
+          .removeAttribute(AE.ATTR_ANIMATE);
+      },
+    });
+    await page.settle();
+    const win = page.window;
+    const canvas = page.document.getElementById('wave_canvas')!;
+    const name = canvas.getAttribute(AE.ATTR_DRAW_FN)!;
+    const helpers = win.Aether.helpers ?? {};
+    const fromHelpers = Object.prototype.hasOwnProperty.call(helpers, name);
+    const drawFn = fromHelpers ? helpers[name] : win[name];
+    expect(typeof drawFn).toBe('function');
+    if (fromHelpers) delete helpers[name];
+    delete win[name];
+    const warn = spyOn(win.console, 'warn');
+
+    // The chunk lands while the route script is still loading.
+    win.Aether.routeScriptsInFlight = 1;
+    win.eval(pluginJs());
+    await page.settle();
+    expect(log).not.toContain('stroke');
+    expect(warn).not.toHaveBeenCalled();
+
+    // The route script runs, then the page is hydrated again (spa.ts).
+    if (fromHelpers) helpers[name] = drawFn;
+    else win[name] = drawFn;
+    win.Aether.routeScriptsInFlight = 0;
+    win.AetherPlugins.canvas2d.afterHydrate(
+      page.document.getElementById('ae-root'),
+    );
+    await page.settle();
+    expect(log).toContain('stroke');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns about a missing draw fn when no route script is loading', async () => {
+    page = bootGoldenPage(ROUTE, {
+      beforeBoot: (win) => {
+        stubCanvas(win, []);
+        win.document
+          .querySelectorAll('link[href*="/plugins/canvas2d."]')
+          .forEach((l: Element) => l.remove());
+        win.document
+          .getElementById('wave_canvas')
+          .setAttribute(AE.ATTR_DRAW_FN, '__ae_canvas_draw_missing');
+      },
+    });
+    await page.settle();
+    const warn = spyOn(page.window.console, 'warn');
+    page.window.eval(pluginJs());
+    await page.settle();
+    expect(warn).toHaveBeenCalledWith(
+      jasmine.stringMatching(/__ae_canvas_draw_missing is not defined/),
+    );
+  });
+
   it('draws a static sandboxed canvas once its route script lands', async () => {
     const log: string[] = [];
     const sent: any[] = [];
@@ -1075,7 +1334,7 @@ describeDom('canvas2d plugin on a booted page', () => {
     expect(log).not.toContain('lineTo');
     const tick = sent[1];
     expect(tick.entries.length).toBe(1);
-    expect(tick.entries[0].fn).toBe('__ae_canvas_draw_1');
+    expect(tick.entries[0].fn).toMatch(/^__ae_canvas_draw_[0-9A-Za-z]+_1$/);
     expect(tick.entries[0].stateVersion).toBe(sent[0].version);
     expect(typeof sandbox.onCanvasFrame).toBe('function');
 

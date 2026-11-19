@@ -38,6 +38,15 @@ pub fn apply_lfh_deduplication_and_indexing(
     client_cached_lfh: Option<&str>,
     state: &crate::state::ServerState,
 ) -> usize {
+    // `sys.base_path` for native clients (aether_common::route_url): where the
+    // app's other routes and assets are. Server responses use clean URLs, so
+    // `url_style` stays unset.
+    if final_response.base_path().is_empty() {
+        let base_path = crate::config::get_base_path();
+        if !base_path.is_empty() {
+            final_response.set_base_path(base_path);
+        }
+    }
     if final_response.styles_hash().is_empty() {
         let (discovered_hash, _) = crate::jit::engine::resolve_styles_metadata();
         if let Some(dh) = discovered_hash {

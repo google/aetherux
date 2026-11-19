@@ -35,7 +35,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../protocol/client_protocol.dart';
-import '../widgets/ui_viewport_canvas.dart';
+import '../widgets/runtime_controller.dart';
 
 /// One parameter of an agent tool.
 @immutable

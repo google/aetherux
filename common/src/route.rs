@@ -326,6 +326,16 @@ pub fn is_route_trusted(route: &str, trusted_routes: &[String]) -> bool {
     }
 }
 
+/// Returns `true` when `route` names the built-in Aether Studio workbench
+/// (`/_aether/studio`, `/_aether/studio/*`). An app's own `/studio` route is an
+/// ordinary route.
+pub fn is_studio_framework_route(route: &str) -> bool {
+    let Some(key) = route_trust_key(route) else {
+        return false;
+    };
+    key == "_aether/studio" || key.starts_with("_aether/studio/")
+}
+
 /// Appends implicit wildcard trust patterns (`<dir>/*` and `<route>/*`) for
 /// every entry in `markdown_mounts`. Because the Markdown compiler never emits
 /// user scripts (`Action.script`, `html_source`, or route JS modules), mounted
@@ -425,7 +435,7 @@ pub fn apply_base_path(route: &str, base_path: &str) -> String {
 
 /// Whether `s` starts with an RFC 3986 scheme (`ALPHA *( ALPHA / DIGIT / "+" /
 /// "-" / "." ) ":"`) before any `/`, `?` or `#`.
-fn url_has_scheme(s: &str) -> bool {
+pub(crate) fn url_has_scheme(s: &str) -> bool {
     let Some(colon) = s.find(':') else { return false };
     let scheme = &s[..colon];
     let mut chars = scheme.chars();
@@ -501,7 +511,7 @@ pub fn route_pattern_matches(key: &str, pattern: &str) -> bool {
             && key.strip_prefix(pattern_key.as_str()).is_some_and(|rest| rest.starts_with('/')))
 }
 
-fn trim_route_whitespace(s: &str) -> &str {
+pub(crate) fn trim_route_whitespace(s: &str) -> &str {
     s.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'))
 }
 
@@ -747,6 +757,19 @@ mod tests {
         assert!(!is_route_trusted("untrusted", &trusted));
         assert!(!is_route_trusted("/profile", &trusted));
         assert!(!is_route_trusted("api/data", &trusted));
+    }
+
+    #[test]
+    fn test_is_studio_framework_route() {
+        // An app's own `/studio` is an ordinary route; Aether Studio is only `/_aether/studio`.
+        assert!(!is_studio_framework_route("/studio"));
+        assert!(!is_studio_framework_route("/studio/index.tsx"));
+        assert!(is_studio_framework_route("/_aether/studio"));
+        assert!(is_studio_framework_route("/_aether/studio/index.html"));
+        assert!(is_studio_framework_route("/_aether/studio/components/editor.html"));
+        assert!(!is_studio_framework_route("/studiox"));
+        assert!(!is_studio_framework_route("/elsewhere/studio"));
+        assert!(!is_studio_framework_route("/_aether/studio/../admin"));
     }
 
     #[test]

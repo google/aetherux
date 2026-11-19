@@ -88,6 +88,8 @@ rust_test(
     data = [
         "testdata/payload_ledger.txt",
         "//apps/aetherux/src/styles:global.css",
+        "//apps/aetherux/src/styles:theme.css",
+        "//apps/aetherux/src/styles:theme.web.css",
         "//apps/templates/blank:template_sources",
         "//compilers/jsx:route_goldens",
     ],

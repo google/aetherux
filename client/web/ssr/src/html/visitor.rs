@@ -33,8 +33,8 @@ use super::attrs::push_item_attr;
 use super::attrs::url_attr;
 use super::commands::command_uses_notifications;
 use super::commands::command_uses_web_grpc;
-use super::icon::web_icon;
-use super::icon::WebIcon;
+use super::icon::collect_icon_expr_literals;
+use super::icon::resolve_web_icon;
 use super::node_style::css_override_value;
 use super::node_style::node_prop_decls;
 use super::node_style::WebNodeStyle;
@@ -169,7 +169,7 @@ pub(in crate::html) enum Kind<'n> {
     Video,
     Svg,
     Html,
-    /// A `<NativeView>` host that names no registered view: its children render inside a
+    /// A `<NativeView>` host that names no registered view: its fallback renders inside a
     /// plain native-view container.
     NativeView,
     Checkbox,
@@ -303,6 +303,9 @@ pub struct SinglePassVisitor<'a> {
     pub row_recorder: std::cell::RefCell<Option<RowRecorder>>,
     /// The screen's declarative WebMCP attributes (`super::agent_tools`), by node id.
     pub agent_stamps: &'a super::agent_tools::AgentToolStamps,
+    /// Per-page deduplicated SVG `<symbol id="ae-i-...">` map (`None` when rendering isolated
+    /// DOM patch fragments).
+    pub icon_symbols: Option<&'a mut std::collections::BTreeMap<String, String>>,
 }
 
 impl<'a> SinglePassVisitor<'a> {

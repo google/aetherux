@@ -21,10 +21,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.google.aetherux.adapter.RenderTelemetry
 import com.google.aetherux.adapter.Telemetry
 import com.google.aetherux.adapter.TelemetryAdapter
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -154,7 +154,7 @@ class ClientRenderBenchmarkTest {
     Telemetry.register(adapter)
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applySerializedLayout(
       TestLinker.goldenRoute("core/test/search_dashboard.pb"),
       viewportState,
@@ -162,7 +162,7 @@ class ClientRenderBenchmarkTest {
     )
 
     composeTestRule.setContent {
-      UiViewportCanvas(viewportState = viewportState, stateStore = stateStore)
+      AetherHost(viewportState = viewportState, stateStore = stateStore)
     }
     composeTestRule.waitForIdle()
 

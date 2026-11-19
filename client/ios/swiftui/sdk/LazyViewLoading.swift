@@ -66,7 +66,7 @@ func hidingSuspenseId(_ pending: String?, candidates: [String]) -> String? {
 
 /// Whether each pending `SUSPENSE`'s shown `FALLBACK` is within a viewport of the screen, keyed
 /// `"<viewport>:<suspense id>"`. A lazy view its content hides waits on this instead of its own
-/// box. Android's `UiViewportState.suspenseFallbackNear`.
+/// box. Android's `AetherHostState.suspenseFallbackNear`.
 ///
 /// `@unchecked Sendable`: only the views' main-thread callbacks read or write it, so it is
 /// main-thread-confined like the views that observe it (as `UntrustedDialogPresenter` is).
@@ -88,7 +88,7 @@ final class SuspenseFallbackNear: ObservableObject, @unchecked Sendable {
 
 /// The viewport lazy views measure against: the canvas's own coordinate space and size, so a
 /// canvas that does not start at the window's origin (below a navigation bar, in a sheet or a
-/// split pane) measures from its own top-left. Declared by `UiViewportCanvas`.
+/// split pane) measures from its own top-left. Declared by `AetherHost`.
 enum LazyViewport {
   static let space = "aether.lazy.viewport"
 }

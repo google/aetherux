@@ -102,10 +102,15 @@ SwiftUI, `useNotifications()` in JSX, or `useNotifications()` /
 ```kotlin
 package app.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
-@Screen(title = "Notification Settings")
 @Composable
 fun NotificationSettingsScreen() {
   var statusMessage by remember { mutableStateOf("") }
@@ -124,7 +129,7 @@ fun NotificationSettingsScreen() {
         onClick = {
           Aether.notifications.requestPermission(
             onSuccess = { Aether.notifications.register() },
-            onError = { err -> statusMessage = err.error },
+            onError = { err -> statusMessage = err.message },
           )
         }
       ) {
@@ -148,7 +153,7 @@ import SwiftUI
 @Screen(title: "Notification Settings")
 struct NotificationSettingsScreen: View {
   @State private var statusMessage = ""
-  let notifications = useNotifications()
+  @Environment(\.aetherNotifications) private var notifications
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
@@ -168,6 +173,9 @@ struct NotificationSettingsScreen: View {
       }
     }
     .padding(16)
+    .onNotification { event in
+      statusMessage = "New alert: \(event.title) (\(event.route))"
+    }
   }
 }
 ```
@@ -175,46 +183,44 @@ struct NotificationSettingsScreen: View {
 \=== "JSX"
 
 ```tsx
-import Aether, { useState, useNotifications, Column, Row, Text, Button } from 'aetherux';
-
 export default function NotificationSettingsScreen() {
   const { permission, registered, requestPermission, register, unregister } = useNotifications();
   const [statusMessage, setStatusMessage] = useState("");
 
   return (
-    <Column
-      style={{ gap: 12, padding: 16 }}
+    <div
+      style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16 }}
       onNotification={(e) => {
         setStatusMessage(`New alert: ${e.title} (${e.route})`);
       }}
     >
-      <Text>Permission: {permission}</Text>
-      <Text>Registered: {registered ? "yes" : "no"}</Text>
-      <Row style={{ gap: 8 }}>
+      <p>Permission: {permission}</p>
+      <p>Registered: {registered ? "yes" : "no"}</p>
+      <div style={{ display: "flex", gap: 8 }}>
         {permission === "default" && (
-          <Button
-            onTap={() =>
+          <button
+            onClick={() =>
               requestPermission()
                 .then(() => register())
                 .catch((err) => setStatusMessage(err.error))
             }
           >
             Enable notifications
-          </Button>
+          </button>
         )}
         {permission === "granted" && !registered && (
-          <Button onTap={() => register().catch((err) => setStatusMessage(err.error))}>
+          <button onClick={() => register().catch((err) => setStatusMessage(err.error))}>
             Register device
-          </Button>
+          </button>
         )}
         {registered && (
-          <Button onTap={() => unregister()}>
+          <button onClick={() => unregister()}>
             Mute this device
-          </Button>
+          </button>
         )}
-      </Row>
-      {statusMessage !== "" && <Text>{statusMessage}</Text>}
-    </Column>
+      </div>
+      {statusMessage !== "" && <p>{statusMessage}</p>}
+    </div>
   );
 }
 ```
@@ -222,10 +228,8 @@ export default function NotificationSettingsScreen() {
 \=== "Flutter"
 
 ```dart
-import 'package:aether_flutter/aether_annotations.dart';
 import 'package:flutter/material.dart';
 
-@Screen(title: 'Notification Settings')
 class NotificationSettingsScreen extends StatefulWidget {
   const NotificationSettingsScreen({super.key});
 
@@ -366,20 +370,24 @@ Android push provider can assign a custom `PushTransport` to
 The iOS SDK includes a zero-dependency `ApnsPushTransport` backed by
 `UNUserNotificationCenter` and `UIApplication.registerForRemoteNotifications()`,
 and `aether scaffold` stages `AetherApp.entitlements` with `aps-environment`.
-Forward APNs callbacks in your `UIApplicationDelegate`:
+Forward APNs callbacks in your `UIApplicationDelegate` (or attach
+`@UIApplicationDelegateAdaptor(AetherAppDelegate.self)` directly in a SwiftUI
+`App`):
+
+<!-- snippet: host -->
 
 ```swift
+import AetherUXSdk
 import UIKit
 import UserNotifications
-import aether_client_ios_sdk
 
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
   func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    AetherAppDelegate.installNotificationCenterDelegate()
-    AetherAppDelegate.handleLaunchOptions(launchOptions)
+    UNUserNotificationCenter.current().delegate = self
+    AetherAppDelegate.recordLaunchOptions(launchOptions)
     return true
   }
 
@@ -387,14 +395,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     _ application: UIApplication,
     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data
   ) {
-    AetherAppDelegate.didRegisterForRemoteNotifications(deviceToken: deviceToken)
+    AetherAppDelegate.didRegister(deviceToken: deviceToken)
   }
 
   func application(
     _ application: UIApplication,
-    didFailToRegisterForRemoteNotificationsWithError error: Error
+    didFailToRegisterForRemoteNotificationsWithError error: any Error
   ) {
-    AetherAppDelegate.didFailToRegisterForRemoteNotifications(error: error)
+    AetherAppDelegate.didFailToRegister(error: error)
   }
 }
 ```

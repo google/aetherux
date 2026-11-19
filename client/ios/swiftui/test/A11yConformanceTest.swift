@@ -166,7 +166,7 @@ final class A11yConformanceTest: XCTestCase {
   /// Mounts `data` and returns the normalized records by node id and how many came from flat
   /// canvas accessibility elements.
   private func extract(_ data: Data, host: GoldenRouteHost) throws -> ([String: Record], Int) {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     let tracker = NodeInvalidationTracker()
     LayoutBoundsProbe.clear()

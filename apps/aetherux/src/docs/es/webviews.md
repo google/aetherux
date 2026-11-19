@@ -53,27 +53,47 @@ En la siguiente tabla se enumeran las propiedades compatibles con `<HTML>` / `<i
 
 ## HTML en línea y URL remotas
 
-Usa `srcDoc` (o `sourceHTML` en Compose) para renderizar marcado HTML aislado, o `src` para incrustar una URL externa:
+Usa `srcDoc` (o `WebView.loadDataWithBaseURL` dentro de `AndroidView` en
+Compose) para renderizar marcado HTML aislado, o `src` (`WebView.loadUrl`) para
+incrustar una URL externa:
 
 \=== "Compose"
 
 ```kotlin
-HTML(
-  sourceHTML =
-    "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+AndroidView(
+  factory = { context ->
+    WebView(context).apply {
+      contentDescription = "Status widget"
+      loadDataWithBaseURL(
+        null,
+        "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+        "text/html",
+        "UTF-8",
+        null,
+      )
+    }
+  },
   modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)),
 )
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var page = WebPage()
+-->
+
 ```swift
-Html(
-  srcDoc: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
-  title: "Status widget"
-)
-.frame(maxWidth: .infinity, height: 120)
-.cornerRadius(8)
+// import WebKit; @State private var page = WebPage()
+WebView(page)
+  .accessibilityLabel("Status widget")
+  .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
+  .clipShape(RoundedRectangle(cornerRadius: 8))
+  .onAppear {
+    page.load(
+      html: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>"
+    )
+  }
 ```
 
 === "JSX"
@@ -114,11 +134,15 @@ El complemento de tiempo de ejecución `iframe` de Aether gestiona la comunicaci
 1. **Host → Invitado (`params`)**: cuando vinculas `params` en `<HTML>` o `<iframe>`, el entorno de ejecución almacena en búfer las actualizaciones hasta que el marco invitado termina de cargarse (o envía `{ type: "aether:ready" }`) y luego envía `{ type: "aether:params", params }` al objeto `window` del marco cada vez que cambia el JSON serializado.
 2. **Invitado → Host (`onMessage`)**: cuando el código dentro del marco invitado llama a `window.parent.postMessage({ type: "aether:message", data: payload }, "*")`, Aether despacha la acción `onMessage` en el elemento `<HTML>` / `<iframe>` propietario con `$event.data` y `$event.origin`.
 
+<!-- snippet: expr
+const [selectedPoint, setSelectedPoint] = useState("");
+-->
+
 ```jsx
 <iframe
   title="Interactive chart"
   src="/widgets/chart.html"
-  params={{ theme: sys.theme, series: state.metrics }}
+  params={{ theme: Aether.sys.theme, series: state.metrics }}
   onMessage={(e) => setSelectedPoint(e.data)}
   style={{ width: "100%", height: 240, borderRadius: 12 }}
 />

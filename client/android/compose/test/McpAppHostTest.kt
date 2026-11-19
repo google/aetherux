@@ -21,6 +21,8 @@ import android.webkit.WebView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.AgentTools
 import com.google.aetherux.render.ClientAction
 import com.google.aetherux.render.HostFunctionRegistry
@@ -43,8 +45,6 @@ import com.google.aetherux.render.McpAppHttp
 import com.google.aetherux.render.McpAppResolution
 import com.google.aetherux.render.McpAppSlotMode
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbBinaryWriter
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.configureMcpAppWebView
@@ -74,7 +74,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
-class McpAppHostTest : UiViewportCanvasTestBase() {
+class McpAppHostTest : AetherHostTestBase() {
 
   /** Records what a [McpAppController] asks of its environment; resolutions wait for [finish]. */
   private class FakeDeps : McpAppHostDeps {
@@ -787,9 +787,7 @@ class McpAppHostTest : UiViewportCanvasTestBase() {
       applySerializedLayout(TestLinker.linked(parentScreen), parentVp, parentStore)
       assertThat(parentStore.getState("mcp_apps.seat_map.format")).isEqualTo("aether")
 
-      composeTestRule.setContent {
-        UiViewportCanvas(viewportState = parentVp, stateStore = parentStore)
-      }
+      composeTestRule.setContent { AetherHost(viewportState = parentVp, stateStore = parentStore) }
 
       fun awaitComposeState(key: String, expected: String) {
         composeTestRule.waitUntil(5_000) {
@@ -869,7 +867,7 @@ class McpAppHostTest : UiViewportCanvasTestBase() {
     val parentVp = trustedViewportState()
     val parentStore = StateStore()
     val guestStore = StateStore()
-    val guestVp = UiViewportState()
+    val guestVp = AetherHostState()
     val guestEngine = guestVp.getOrCreateEngine(guestStore)
     val handle =
       com.google.aetherux.render.McpAppGuestHandle(

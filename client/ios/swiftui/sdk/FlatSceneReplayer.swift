@@ -754,6 +754,46 @@ internal final class FlatSceneReplayer {
       let rect = Self.readRect(ops, p)
       guard rect.width > 0, rect.height > 0 else { return }
       let flags = ops[p + 6]
+      let cssWeight = ops[p + 7]
+      let iconFill: IconFill =
+        (flags & FlatOps.ICON_FLAG_FILL_OUTLINE) != 0
+        ? .outline
+        : ((flags & FlatOps.ICON_FLAG_FILL_FILLED) != 0 ? .filled : .unspecified)
+      if let bundleGlyph = SemanticIcons.resolveBundleGlyph(
+        name, fill: iconFill, cssWeight: cssWeight)
+      {
+        let tintColor: CGColor =
+          (flags & FlatOps.ICON_FLAG_DEFAULT_TINT) != 0
+          ? UIColor.label.cgColor : cgColorFromArgb(ops[p + 5])
+        let flip =
+          (flags & FlatOps.ICON_FLAG_RTL) != 0
+          && ((flags & FlatOps.ICON_FLAG_MIRROR_IN_RTL) != 0 || bundleGlyph.mirrorRtl)
+        cgContext.saveGState()
+        if flip {
+          cgContext.translateBy(x: rect.maxX, y: rect.minY)
+          cgContext.scaleBy(
+            x: -rect.width / bundleGlyph.viewBoxW, y: rect.height / bundleGlyph.viewBoxH)
+        } else {
+          cgContext.translateBy(x: rect.minX, y: rect.minY)
+          cgContext.scaleBy(
+            x: rect.width / bundleGlyph.viewBoxW, y: rect.height / bundleGlyph.viewBoxH)
+        }
+        if bundleGlyph.viewBoxMinX != 0 || bundleGlyph.viewBoxMinY != 0 {
+          cgContext.translateBy(x: -bundleGlyph.viewBoxMinX, y: -bundleGlyph.viewBoxMinY)
+        }
+        for bp in bundleGlyph.paths {
+          let baseCg = bp.argb != 0 ? cgColorFromArgb(Int32(bitPattern: bp.argb)) : tintColor
+          let finalCg =
+            bp.opacity < 1.0
+            ? (baseCg.copy(alpha: baseCg.alpha * bp.opacity) ?? baseCg) : baseCg
+          cgContext.beginPath()
+          cgContext.addPath(bp.path.cgPath)
+          cgContext.setFillColor(finalCg)
+          cgContext.fillPath(using: bp.evenOdd ? .evenOdd : .winding)
+        }
+        cgContext.restoreGState()
+        return
+      }
       let resolved = SemanticIcons.resolve(name)
       guard !resolved.symbol.isEmpty else { return }
       let pointSize = max(1, Self.cg(ops, p + 8))

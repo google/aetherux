@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /// Compiles a SwiftUI (`.swift`) layout in-process using
-/// `aether_swift_compiler` (`compilers/swift`), populating any referenced
+/// `aether_swift_compiler` (`compilers/swiftui`), populating any referenced
 /// i18n catalog messages on the resulting `UIScreen`.
 pub fn compile_swift_in_process(
     code: &str,

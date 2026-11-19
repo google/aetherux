@@ -27,7 +27,12 @@ Aether admite tres formas de ampliar tu biblioteca de componentes:
     Compose o Dart. No requieren código de host específico de la plataforma y se
     renderizan en Android, iOS y la Web.
 * **Paquetes de vistas nativas (`src/native_views/` o `@aether/*`)**: componentes respaldados por implementaciones específicas de cada plataforma en Jetpack Compose, SwiftUI y elementos personalizados web o componentes de React, acompañados de un manifiesto (`aether_native_view.json`) y una interfaz de usuario alternativa (fallback).
-* **Componentes registrados en el host**: componentes registrados directamente en el registro de componentes personalizados de la aplicación cliente. Cuando importas un componente que no tiene un módulo de origen coincidente (por ejemplo, `import Chart from "./widgets/Chart"`), el compilador emite la advertencia de diagnóstico `AE1062` y serializa la etiqueta como `Chart` para que la renderice el entorno de ejecución del host.
+*   **Componentes registrados en el host**: elementos personalizados registrados
+    directamente en el registro de componentes personalizados de la aplicación
+    cliente (por ejemplo, `<my-chart />` o `<NativeView type="Chart" />`).
+    Importar una ruta relativa que no existe en disco emite el error de
+    diagnóstico `AE1062` (recuperándose como un componente personalizado
+    renderizado por el host solo en el modo permisivo).
 
 ## Estructura de directorios
 
@@ -45,14 +50,19 @@ src/native_views/NativeMapView/
 ## Declarar una vista nativa en una ruta
 
 Una vez configurado un paquete de vista nativa en tu proyecto, puedes usarlo en
-JSX, Compose o Dart con comprobación de propiedades en tiempo de compilación:
+Compose, SwiftUI, JSX o Flutter con comprobación de propiedades en tiempo de
+compilación:
 
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 
-@Screen(id = "store_locator", title = "Store Locator")
 @Composable
 fun StoreLocatorScreen() {
   NativeMapView(
@@ -69,7 +79,7 @@ fun StoreLocatorScreen() {
 ```swift
 import SwiftUI
 
-@Screen(id: "store_locator", title: "Store Locator")
+@Screen(title: "Store Locator")
 struct StoreLocatorScreen: View {
   var body: some View {
     NativeMapView(
@@ -85,8 +95,8 @@ struct StoreLocatorScreen: View {
 
 === "JSX"
 
-```jsx
-import { NativeMapView } from "aetherux";
+```tsx
+import { NativeMapView } from "@aether/maps";
 
 export default function StoreLocatorScreen() {
   return (
@@ -106,11 +116,9 @@ export default function StoreLocatorScreen() {
 \=== "Flutter"
 
 ```dart
-import 'package:aether_flutter/aether_annotations.dart';
 import 'package:aether_flutter/native_map_view.dart';
 import 'package:flutter/material.dart';
 
-@Screen(id: 'store_locator', title: 'Store Locator')
 class StoreLocatorScreen extends StatelessWidget {
   const StoreLocatorScreen({super.key});
 
@@ -120,10 +128,10 @@ class StoreLocatorScreen extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         height: 300,
-        child: NativeMapView(
-          latitude: '37.7749',
-          longitude: '-122.4194',
-          zoom: '14',
+        child: const NativeMapView(
+          latitude: 37.7749,
+          longitude: -122.4194,
+          zoom: 14,
         ),
       ),
     );
@@ -167,21 +175,38 @@ Cuando ejecutas `bin/aether build`, la canalización de compilación realiza los
     manifiesto de cada paquete, aplicando los tipos de propiedades (`AE1066`) y
     señalando las propiedades no declaradas (`AE1049`) en tiempo de compilación.
 4. Genera `NativeViewsRegistry.kt` y `NativeViewsRegistry.swift` para los clientes móviles e incrusta la versión del cliente enviada en el encabezado de solicitud `X-Aether-Client-Version`.
-5. En el servidor, si el encabezado `X-Aether-Client-Version` de un cliente solicitante no incluye un paquete de vista nativa utilizado en una ruta, el servidor reemplaza automáticamente esa vista nativa por sus elementos secundarios alternativos antes de enviar la respuesta del diseño.
+5.  En el servidor, si el encabezado `X-Aether-Client-Version` de un cliente
+    solicitante no incluye un paquete de vista nativa utilizado en una ruta, el
+    servidor reemplaza automáticamente esa vista nativa por su contenido
+    alternativo (`fallback`) antes de enviar la respuesta del diseño.
 
 ## Paquetes oficiales de primera parte
 
-Aether incluye dos paquetes oficiales de vistas nativas de primera parte:
+Aether incluye paquetes oficiales de vistas nativas de primera parte:
 
-* **`@aether/lottie` (`<Lottie>` / `Lottie()`)**: renderiza animaciones vectoriales JSON de Bodymovin (`.json`) y `dotLottie` (`.lottie`) en Android (`lottie-compose`), iOS (`lottie-ios`) y la Web (`lottie-web`).
-* **`@aether/three-live` (`<ThreeLive>` / `ThreeLive()`, `<xr-live>`)**: renderiza escenas 3D interactivas y recursos GLB/glTF en la Web (`<three-live>` WebGL2/WebXR), Android (Filament) e iOS (RealityKit).
+*   **`@aether/lottie` (`<Lottie>` / `Lottie()`)**: renderiza animaciones
+    vectoriales JSON de Bodymovin (`.json`) y `dotLottie` (`.lottie`) en Android
+    (`lottie-compose`), iOS (`lottie-ios`), Web (`lottie-web`) y Flutter
+    (`lottie`).
+*   **`@aether/three-live` (`<ThreeLive>` / `ThreeLive()`, `<xr-live>`)**:
+    renderiza escenas 3D interactivas y recursos GLB/glTF en Android (Filament),
+    iOS (RealityKit) y Web (`<three-live>` WebGL2/WebXR).
+*   **`@aether/mermaid-live` (`<MermaidLive>` / `MermaidLive()`)**: renderiza
+    diagramas compatibles con Mermaid en Android, iOS, Web y Flutter mediante el
+    motor independiente Mermaid-Live.
 
-Consulta los paquetes de código fuente en `native_views/lottie/` y `native_views/three-live/` (incluidos sus manifiestos `aether_native_view.json`) para ver la lista completa de propiedades, eventos y opciones de configuración de plataforma admitidos.
+Consulta la documentación de cada biblioteca y los paquetes en
+`native_views/lottie/`, `native_views/three-live/` y
+`native_views/mermaid-live/` (incluidos sus manifiestos
+`aether_native_view.json`) para ver la lista completa de propiedades, eventos y
+opciones de configuración de plataforma admitidos.
 
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.runtime.Composable
+import coil3.compose.AsyncImage
+import com.google.aetherux.Lottie
 
 @Composable
 fun CelebrationBanner() {
@@ -189,9 +214,10 @@ fun CelebrationBanner() {
     url = "/assets/confetti.lottie",
     playbackState = "playing",
     loop = true,
-  ) {
-    Image(src = "/assets/confetti_poster.png", alt = "Celebration confetti")
-  }
+    fallback = {
+      AsyncImage(model = "/assets/confetti_poster.png", contentDescription = "Celebration confetti")
+    },
+  )
 }
 ```
 
@@ -205,12 +231,12 @@ struct CelebrationBanner: View {
     Lottie(
       url: "/assets/confetti.lottie",
       playbackState: "playing",
-      loop: true
-    ) {
-      Fallback {
-        AsyncImage(url: "/assets/confetti_poster.png", alt: "Celebration confetti")
+      loop: true,
+      fallback: {
+        AsyncImage(url: URL(string: "/assets/confetti_poster.png"))
+          .accessibilityLabel("Celebration confetti")
       }
-    }
+    )
   }
 }
 ```
@@ -218,13 +244,16 @@ struct CelebrationBanner: View {
 \=== "JSX"
 
 ```tsx
-import { Lottie, Image } from "aetherux";
+import { Lottie } from "@aether/lottie";
 
 export default function CelebrationBanner() {
   return (
-    <Lottie url="/assets/confetti.lottie" playbackState="playing" loop>
-      <Image src="/assets/confetti_poster.png" alt="Celebration confetti" />
-    </Lottie>
+    <Lottie
+      url="/assets/confetti.lottie"
+      playbackState="playing"
+      loop
+      fallback={<img src="/assets/confetti_poster.png" alt="Celebration confetti" />}
+    />
   );
 }
 ```
@@ -256,14 +285,22 @@ class CelebrationBanner extends StatelessWidget {
 
 Un directorio completo de un paquete de vista nativa contiene los siguientes archivos:
 
-* `aether_native_view.json`: manifiesto del paquete que declara `name`, `version`, `contract` (`"^2"`), `component`, `props`, `types`, `events`, `playback`, `security` y bloques por plataforma (`android`, `ios`, `web`).
+*   `aether_native_view.json`: manifiesto del paquete que declara `name`,
+    `version`, `contract` (`"^3"`), `component`, `props`, `types`, `events`,
+    `playback`, `security` y bloques por plataforma (`android`, `ios`, `web`).
 * `android/<View>.kt` e `ios/<View>.swift`: implementaciones de plataforma que registran el componente mediante `NativeViews.register("<Component>", allowUntrusted = ...)`.
 * `web/web.html` y `web/<view>.mjs`: elemento personalizado web o módulo de componente de React.
-* `fallback.tsx`: componente alternativo predeterminado de Aether que se renderiza cuando no se proporcionan elementos secundarios alternativos por instancia.
+*   `fallback.tsx`: la implementación de Aether del paquete para las plataformas
+    que no implementa de forma nativa.
 
 ### Registro en Android
 
 En Android, un paquete de vista nativa registra su implementación de Jetpack Compose con `NativeViews.register`:
+
+<!-- snippet: host
+@androidx.compose.runtime.Composable
+fun GoogleMapView(latitude: Double, longitude: Double, modifier: androidx.compose.ui.Modifier) {}
+-->
 
 ```kotlin
 package com.google.aetherux.views.maps
@@ -283,18 +320,31 @@ Dentro del bloque de registro:
 
 * `props` lee las propiedades del nodo mediante descriptores de acceso con tipo (`string`, `number`, `boolean`, `list`, `obj`) y recompone automáticamente cuando se actualizan los enlaces reactivos.
 * `dispatch("onMarkerClick", "id" to markerId)` activa los controladores de eventos declarados del nodo con los campos de carga útil `$event`.
-* `Fallback(modifier)` renderiza los elementos secundarios alternativos del nodo.
+*   `Fallback(modifier)` renderiza el `fallback` del nodo.
 
 iOS ofrece la API equivalente `NativeViews.register("NativeMapView") { scope in ... }` en SwiftUI.
 
-### Elementos secundarios alternativos
+### Contenido alternativo (`fallback`)
 
-Cualquier elemento secundario que pases dentro de una etiqueta de vista nativa actúa como su interfaz de usuario alternativa por instancia. Se renderiza automáticamente cuando el binario del cliente no incluye el paquete, en rutas no confiables cuando el paquete no permite la ejecución no confiable y durante el renderizado inicial del HTML generado en el servidor en la Web:
+La propiedad `fallback` de una vista nativa es su interfaz de usuario
+alternativa por instancia. Una vista nativa no acepta elementos secundarios: su
+paquete no puede interpretar nodos de Aether, así que pasarlos es un error de
+compilación (`AE1104`). El contenido alternativo se renderiza automáticamente
+cuando el binario del cliente no incluye el paquete, en rutas no confiables
+cuando el paquete no permite la ejecución no confiable y durante el renderizado
+inicial del HTML generado en el servidor en la Web:
+
+<!-- snippet: expr
+import { Lottie } from "@aether/lottie";
+---
+-->
 
 ```jsx
-<Lottie url="https://example.com/heart.json" playbackState="playing">
-  <Image src="/heart_poster.png" alt="Heart illustration" />
-</Lottie>
+<Lottie
+  url="https://example.com/heart.json"
+  playbackState="playing"
+  fallback={<Image src="/heart_poster.png" alt="Heart illustration" />}
+/>
 ```
 
 ## Vistas nativas de React en la Web
@@ -308,6 +358,8 @@ Puedes crear vistas nativas de React para la Web utilizando tres patrones según
 #### Modelo 1: Componente de React estándar (recomendado para reutilización)
 
 Escribe un componente de React estándar que reciba propiedades y callbacks de eventos directamente:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CustomCard/web.mjs
@@ -328,6 +380,8 @@ Aether pasa automáticamente las actualizaciones de propiedades reactivas y cone
 #### Modelo 2: Hooks del puente de React de Aether
 
 Cuando un componente de React necesita suscribirse a claves de estado compartidas de la pantalla o enviar acciones directamente, importa `useAetherState` y `useAetherAction` desde `@aetherux/react-bridge`:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CartDrawer/web.mjs
@@ -350,6 +404,8 @@ export default function CartDrawer() {
 #### Modelo 3: Propiedades inyectadas en tiempo de ejecución
 
 Cada vista nativa de React montada también recibe `state` y `Aether` en su objeto de propiedades para lograr una integración ligera sin importar `@aetherux/react-bridge`:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/MetricCard/web.mjs

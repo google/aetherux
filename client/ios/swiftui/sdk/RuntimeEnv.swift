@@ -18,7 +18,7 @@ import os
 
 /// Process-wide configuration for the Aether UX SDK.
 ///
-/// Hosts configure this once at startup (before the first `UiViewportCanvas` is created), e.g.
+/// Hosts configure this once at startup (before the first `AetherHost` is created), e.g.
 ///
 /// ```swift
 /// RuntimeEnv.shared.baseURL = URL(string: "https://aether.example.com")!
@@ -230,12 +230,24 @@ public final class RuntimeEnv: @unchecked Sendable {
     return URL(string: pathURL.absoluteString + "?" + RuntimeEnv.percentEncodedQuery(query))
   }
 
-  /// Resolves the app route or lazy view layout `route` like `resolve(_:)`, after putting it under
-  /// `basePath` (`aetheruxClientApplyBasePath`: absolute URLs and routes already under it are left
-  /// as they are). Static assets and resources are not mounted under it; use `resolve(_:)`.
+  /// Resolves the app route or lazy view layout `route` like `resolve(_:)`, as the URL of its
+  /// native page: `<basePath>/<route>.pb` (`aetheruxClientRouteUrl`, the shared
+  /// `aether_common::route_url` rules: `/` is `index.pb`, absolute URLs and `#anchor`s are left as
+  /// they are, and a target already under `basePath` is not prefixed again). A static host serves
+  /// that file as it is; `aether_server` strips the extension and renders the route. Static assets
+  /// and resources are not mounted under it; use `resolve(_:)`.
   public func resolveRoute(_ route: String) -> URL? {
-    let base = basePath
-    return resolve(base.isEmpty ? route : aetheruxClientApplyBasePath(route: route, basePath: base))
+    resolve(aetheruxClientRouteUrl(route: route, basePath: basePath))
+  }
+
+  /// Adopts the `base_path` a fetched layout (`layoutBytes`, a serialized `LayoutResponse`)
+  /// carries, when it carries one: a page fetched from a static host names where the app's other
+  /// routes and assets are. A layout without one leaves `basePath` as it is (the shipped bundle's).
+  public func adoptBasePath(fromLayout layoutBytes: Data) {
+    let layoutBasePath = aetheruxClientLayoutBasePath(layoutBytes: layoutBytes)
+    if !layoutBasePath.isEmpty {
+      basePath = layoutBasePath
+    }
   }
 
   /// Bytes that may appear unescaped in a URL query (RFC 3986 `query`): unreserved, sub-delims,

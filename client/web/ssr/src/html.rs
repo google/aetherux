@@ -33,9 +33,10 @@
 pub(crate) mod actions;
 pub(crate) mod agent_tools;
 mod attrs;
+mod catalog_icon_paths;
 pub(crate) mod commands;
 pub(crate) mod entry;
-mod icon;
+pub(crate) mod icon;
 mod lfh;
 mod loops;
 mod manifest_js;

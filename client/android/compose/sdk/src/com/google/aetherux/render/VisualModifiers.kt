@@ -1981,7 +1981,7 @@ internal fun Modifier.aetherSkew(
 fun resolveNodeCornerShape(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   hasRadius: Boolean,
   interactionCornerRadius: Dp?,
   effectiveLayoutDirection: androidx.compose.ui.unit.LayoutDirection,
@@ -1989,16 +1989,18 @@ fun resolveNodeCornerShape(
   if (!hasRadius && interactionCornerRadius == null) {
     return androidx.compose.ui.graphics.RectangleShape to false
   }
-  val crTopLeft = if (hasRadius) node.borderTopLeftRadiusDp(styleVp, viewportState) else null
-  val crTopRight = if (hasRadius) node.borderTopRightRadiusDp(styleVp, viewportState) else null
-  val crBottomLeft = if (hasRadius) node.borderBottomLeftRadiusDp(styleVp, viewportState) else null
+  // Each corner is a length or a percentage (`border-radius: 50%`, Compose `CornerSize(percent)`).
+  val crTopLeft = if (hasRadius) node.borderTopLeftRadiusSpec(styleVp, viewportState) else null
+  val crTopRight = if (hasRadius) node.borderTopRightRadiusSpec(styleVp, viewportState) else null
+  val crBottomLeft =
+    if (hasRadius) node.borderBottomLeftRadiusSpec(styleVp, viewportState) else null
   val crBottomRight =
-    if (hasRadius) node.borderBottomRightRadiusDp(styleVp, viewportState) else null
-  val crTopStart = if (hasRadius) node.borderTopStartRadiusDp(styleVp, viewportState) else null
-  val crTopEnd = if (hasRadius) node.borderTopEndRadiusDp(styleVp, viewportState) else null
+    if (hasRadius) node.borderBottomRightRadiusSpec(styleVp, viewportState) else null
+  val crTopStart = if (hasRadius) node.borderTopStartRadiusSpec(styleVp, viewportState) else null
+  val crTopEnd = if (hasRadius) node.borderTopEndRadiusSpec(styleVp, viewportState) else null
   val crBottomStart =
-    if (hasRadius) node.borderBottomStartRadiusDp(styleVp, viewportState) else null
-  val crBottomEnd = if (hasRadius) node.borderBottomEndRadiusDp(styleVp, viewportState) else null
+    if (hasRadius) node.borderBottomStartRadiusSpec(styleVp, viewportState) else null
+  val crBottomEnd = if (hasRadius) node.borderBottomEndRadiusSpec(styleVp, viewportState) else null
 
   val hasLogical =
     crTopStart != null || crTopEnd != null || crBottomStart != null || crBottomEnd != null
@@ -2017,6 +2019,7 @@ fun resolveNodeCornerShape(
     return androidx.compose.ui.graphics.RectangleShape to false
   }
 
+  val square = CornerSpec()
   if (!hasLogical) {
     if (
       crTopLeft != null &&
@@ -2024,22 +2027,18 @@ fun resolveNodeCornerShape(
         crTopLeft == crBottomLeft &&
         crTopLeft == crBottomRight
     ) {
-      return if (crTopLeft > 0.dp) {
-        RoundedCornerShape(crTopLeft) to true
+      return if (crTopLeft.isRounded) {
+        RoundedCornerShape(crTopLeft.toCornerSize()) to true
       } else {
         androidx.compose.ui.graphics.RectangleShape to false
       }
     }
-    val tl = crTopLeft ?: 0.dp
-    val tr = crTopRight ?: 0.dp
-    val br = crBottomRight ?: 0.dp
-    val bl = crBottomLeft ?: 0.dp
-    return if (tl > 0.dp || tr > 0.dp || br > 0.dp || bl > 0.dp) {
-      AbsoluteRoundedCornerShape(topLeft = tl, topRight = tr, bottomRight = br, bottomLeft = bl) to
-        true
-    } else {
-      androidx.compose.ui.graphics.RectangleShape to false
-    }
+    return absoluteCornerShape(
+      crTopLeft ?: square,
+      crTopRight ?: square,
+      crBottomRight ?: square,
+      crBottomLeft ?: square,
+    )
   }
 
   if (!hasPhysical) {
@@ -2049,35 +2048,54 @@ fun resolveNodeCornerShape(
         crTopStart == crBottomStart &&
         crTopStart == crBottomEnd
     ) {
-      return if (crTopStart > 0.dp) {
-        RoundedCornerShape(crTopStart) to true
+      return if (crTopStart.isRounded) {
+        RoundedCornerShape(crTopStart.toCornerSize()) to true
       } else {
         androidx.compose.ui.graphics.RectangleShape to false
       }
     }
-    val ts = crTopStart ?: 0.dp
-    val te = crTopEnd ?: 0.dp
-    val be = crBottomEnd ?: 0.dp
-    val bs = crBottomStart ?: 0.dp
-    return if (ts > 0.dp || te > 0.dp || be > 0.dp || bs > 0.dp) {
-      RoundedCornerShape(topStart = ts, topEnd = te, bottomEnd = be, bottomStart = bs) to true
+    val ts = crTopStart ?: square
+    val te = crTopEnd ?: square
+    val be = crBottomEnd ?: square
+    val bs = crBottomStart ?: square
+    return if (ts.isRounded || te.isRounded || be.isRounded || bs.isRounded) {
+      RoundedCornerShape(
+        topStart = ts.toCornerSize(),
+        topEnd = te.toCornerSize(),
+        bottomEnd = be.toCornerSize(),
+        bottomStart = bs.toCornerSize(),
+      ) to true
     } else {
       androidx.compose.ui.graphics.RectangleShape to false
     }
   }
 
   val isRtl = effectiveLayoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
-  val tl = (if (isRtl) crTopEnd else crTopStart) ?: crTopLeft ?: 0.dp
-  val tr = (if (isRtl) crTopStart else crTopEnd) ?: crTopRight ?: 0.dp
-  val bl = (if (isRtl) crBottomEnd else crBottomStart) ?: crBottomLeft ?: 0.dp
-  val br = (if (isRtl) crBottomStart else crBottomEnd) ?: crBottomRight ?: 0.dp
-  return if (tl > 0.dp || tr > 0.dp || br > 0.dp || bl > 0.dp) {
-    AbsoluteRoundedCornerShape(topLeft = tl, topRight = tr, bottomRight = br, bottomLeft = bl) to
-      true
+  return absoluteCornerShape(
+    (if (isRtl) crTopEnd else crTopStart) ?: crTopLeft ?: square,
+    (if (isRtl) crTopStart else crTopEnd) ?: crTopRight ?: square,
+    (if (isRtl) crBottomStart else crBottomEnd) ?: crBottomRight ?: square,
+    (if (isRtl) crBottomEnd else crBottomStart) ?: crBottomLeft ?: square,
+  )
+}
+
+/** Physical corners as an [AbsoluteRoundedCornerShape], or a rectangle when none is rounded. */
+private fun absoluteCornerShape(
+  tl: CornerSpec,
+  tr: CornerSpec,
+  br: CornerSpec,
+  bl: CornerSpec,
+): Pair<androidx.compose.ui.graphics.Shape, Boolean> =
+  if (tl.isRounded || tr.isRounded || br.isRounded || bl.isRounded) {
+    AbsoluteRoundedCornerShape(
+      topLeft = tl.toCornerSize(),
+      topRight = tr.toCornerSize(),
+      bottomRight = br.toCornerSize(),
+      bottomLeft = bl.toCornerSize(),
+    ) to true
   } else {
     androidx.compose.ui.graphics.RectangleShape to false
   }
-}
 
 /** The render-flag bits [leanPaintEntry]'s values depend on (each gates one paint reader). */
 private const val LEAN_PAINT_FLAG_MASK =
@@ -2112,11 +2130,11 @@ internal class LeanPaintEntry(
 )
 
 /**
- * [node]'s paint values from [UiViewportState.leanPaintSlots], keyed by its paint facet id
+ * [node]'s paint values from [AetherHostState.leanPaintSlots], keyed by its paint facet id
  * ([paintFacetId]); built from the node on a miss. Null for a node whose paint has no facet id (its
  * own `layout_style`, no style, a stale handle): the caller reads the node directly. A facet id
  * names the same resolved paint for every node until the layout generation, the color scheme
- * ([UiViewportState.paintEpoch]) or the layout direction changes, all of which are in the key.
+ * ([AetherHostState.paintEpoch]) or the layout direction changes, all of which are in the key.
  */
 internal fun leanPaintEntry(
   node: UpbNode,
@@ -2221,7 +2239,7 @@ internal class LeanBorderEntry(
 )
 
 /**
- * [node]'s border from [UiViewportState.leanBorderSlots]. A border's width and style live in the
+ * [node]'s border from [AetherHostState.leanBorderSlots]. A border's width and style live in the
  * layout facet and its color in the paint facet, so the pair of ids names one resolved border. Null
  * when there is nothing to share (no border, own `layout_style`, no layout facet): the caller reads
  * the node directly.

@@ -92,7 +92,7 @@ private final class LessonURLProtocol: URLProtocol {
 ///
 /// Mirrors the Flutter (`route_interaction_test.dart`) and Android (`LessonInteractionTest.kt`)
 /// lesson interaction suites: mounts each compiled `.pb` golden route inside a hosted
-/// `UiViewportCanvas`, drives user interactions through the SDK's real control and click handlers
+/// `AetherHost`, drives user interactions through the SDK's real control and click handlers
 /// (`FlatNodeActions.click`, `commitControlChange`, `NativeTextField.performSubmit`), verifies the
 /// resulting arena tree and state mutations, and writes mid-flow PNG screenshots to
 /// `TEST_UNDECLARED_OUTPUTS_DIR`.
@@ -129,7 +129,7 @@ final class LessonInteractionTest: XCTestCase {
   private var mockJsonByRoute: [String: Data] = [:]
   private var window: UIWindow!
   private var hostingController: UIHostingController<AnyView>!
-  private var viewportState: UiViewportState!
+  private var viewportState: AetherHostState!
   private var stateStore: StateStore!
   private var layoutCache: LayoutCache!
   private var navListener: TestNavListener!
@@ -163,7 +163,7 @@ final class LessonInteractionTest: XCTestCase {
     urlSessionForServerActions = URLSession(configuration: config)
     LessonURLProtocol.resetPaths()
 
-    viewportState = UiViewportState()
+    viewportState = AetherHostState()
     stateStore = StateStore()
     layoutCache = LayoutCache()
     navListener = TestNavListener()
@@ -277,7 +277,7 @@ final class LessonInteractionTest: XCTestCase {
     }
 
     hostingController.rootView = AnyView(
-      UiViewportCanvas(
+      AetherHost(
         viewportState: viewportState,
         stateStore: stateStore,
         trust: .hostOwned,
@@ -827,7 +827,7 @@ final class LessonInteractionTest: XCTestCase {
     // Simulate ContentView.navigate mounting the bundled layout first and performFetch replacing
     // viewportState milliseconds later on the same route (which exercises NodeInvalidationTracker's
     // reference-counted subjects/observedKeys when old.onDisappear runs after new.body).
-    viewportState = UiViewportState()
+    viewportState = AetherHostState()
     _ = stateStore.resetRouteState()
     try mountRoute("02_interactive_states")
 
@@ -835,9 +835,10 @@ final class LessonInteractionTest: XCTestCase {
     XCTAssertEqual(FastTextRenderProbe.renderedText(for: "badge_counter_text"), "0")
     XCTAssertEqual(FastTextRenderProbe.renderedText(for: "n_4eE1ax"), "Stranger")
 
-    // Verify `<textarea placeholder="Type your bio">` placeholder aligns horizontally (`minX`) and
-    // is vertically centered (`midY` relative to the 44pt `.ae-input` box) like the `<input>`
-    // placeholders above it.
+    // Verify `<textarea placeholder="Type your bio">` placeholder aligns horizontally (`minX`) with
+    // the `<input>` placeholders above it and sits below them. The fields are unstyled, so each is
+    // the platform's own control (a multi-line field is taller than a single-line one): their
+    // vertical strides differ by design.
     let phFrames = findPlaceholderLabelFrames()
     if let namePh = phFrames["Type your name"],
       let zipPh = phFrames["Enter five-digit ZIP code"],
@@ -855,9 +856,9 @@ final class LessonInteractionTest: XCTestCase {
         bioPh.height, namePh.height, accuracy: 2.0,
         "Bio textarea placeholder height (\(bioPh.height)) must match Name input placeholder height (\(namePh.height))"
       )
-      XCTAssertEqual(
-        bioPh.midY - zipPh.midY, zipPh.midY - namePh.midY, accuracy: 1.5,
-        "Bio textarea placeholder vertical center stride (\(bioPh.midY - zipPh.midY)) must match Name-to-ZIP vertical center stride (\(zipPh.midY - namePh.midY))"
+      XCTAssertGreaterThan(
+        bioPh.midY, zipPh.midY,
+        "Bio textarea placeholder (\(bioPh.midY)) must sit below the ZIP placeholder (\(zipPh.midY))"
       )
     } else {
       XCTFail("Expected placeholder labels in view hierarchy, found: \(phFrames.keys.sorted())")
@@ -938,9 +939,10 @@ final class LessonInteractionTest: XCTestCase {
     typeInto(index: 1, text: "94043", blur: false)
     XCTAssertFalse(hasVisibleText("Enter a five-digit ZIP code", substring: true))
 
-    // Verify the `<textarea placeholder="Type your bio">` node carries its placeholder and
-    // `:focus` border + box-shadow focus ring, and that focusing an `<input>` drives
-    // `InteractiveSwiftUINode`'s `:focus` shadow canvas without dropping focus.
+    // Verify the `<textarea placeholder="Type your bio">` node carries its placeholder, and that an
+    // unstyled `<input>` is the platform's own field: no Aether `:focus` ring (the native field
+    // draws its own focus), and a focus request makes it the first responder (the field consumes
+    // the request, clearing `sys.focus_target_id`).
     let vp = viewportState.getRawPointerOrZero()
     let inputs = collectVisibleNodes().filter {
       ClientNodeType.fromProtoType($0.type(vp: vp)) == .input
@@ -953,17 +955,21 @@ final class LessonInteractionTest: XCTestCase {
     let firstInput = inputs[0]
     let firstInputId = firstInput.id(vp: vp)
     let focusUpb = firstInput.upb(vp: vp).stateStyle(vp: vp, active: [.focus, .focusVisible])
-    XCTAssertTrue(focusUpb.isValid, "Input node must resolve a valid :focus style variant")
-    XCTAssertFalse(
-      focusUpb.boxShadowsList(vp: vp, viewportState: viewportState).isEmpty,
-      "Input :focus style must include the 1px focus-ring box-shadow"
+    XCTAssertTrue(
+      !focusUpb.isValid || focusUpb.boxShadowsList(vp: vp, viewportState: viewportState).isEmpty,
+      "An unstyled <input> is the platform's field: the stylesheet gives it no :focus ring"
     )
     stateStore.setState(key: "sys.focus_target_id", value: firstInputId)
     settle(0.15)
-    XCTAssertTrue(
-      hasRenderedFocusShadowCanvas(),
-      "Focusing an <input> on Lesson 02 must render its :focus box-shadow ring on screen"
+    XCTAssertEqual(
+      stateStore.getState(key: "sys.focus_target_id"), "",
+      "The focused <input> on Lesson 02 must consume the focus request"
     )
+    let firstLiveField = try XCTUnwrap(
+      findLiveTextField(placeholder: firstInput.placeholderStr(vp: vp) ?? ""),
+      "Expected the first <input>'s live UITextField")
+    XCTAssertTrue(
+      firstLiveField.isFirstResponder, "Focusing an <input> on Lesson 02 must focus its field")
 
     typeInto(index: 2, text: "Ships SDUI on iOS.")
     XCTAssertTrue(hasVisibleText("Ships SDUI on iOS.", substring: true))
@@ -996,7 +1002,7 @@ final class LessonInteractionTest: XCTestCase {
       return
     }
     FastTextRenderProbe.reset()
-    let nextVp = UiViewportState()
+    let nextVp = AetherHostState()
     _ = stateStore.resetRouteState()
     try applySerializedLayout(bytes: data01, viewportState: nextVp, stateStore: stateStore)
     LfhCache.shared.syncNativeAssets()
@@ -1013,7 +1019,7 @@ final class LessonInteractionTest: XCTestCase {
     )
     viewportState = nextVp
     hostingController.rootView = AnyView(
-      UiViewportCanvas(
+      AetherHost(
         viewportState: viewportState,
         stateStore: stateStore,
         trust: .hostOwned.withRoute("/jsx/01_layout_fundamentals"),
@@ -1081,25 +1087,6 @@ final class LessonInteractionTest: XCTestCase {
     )
   }
 
-  private func hasRenderedFocusShadowCanvas() -> Bool {
-    guard let rootView = hostingController?.view else { return false }
-    var found = false
-    func walk(_ view: UIView) {
-      if let shadowView = view as? ShadowCanvasView,
-        !shadowView.shadows.isEmpty,
-        shadowView.bounds.width > 0,
-        shadowView.bounds.height > 0
-      {
-        found = true
-      }
-      for sub in view.subviews {
-        walk(sub)
-      }
-    }
-    walk(rootView)
-    return found
-  }
-
   private func findLiveTextField(placeholder: String) -> UITextField? {
     guard let rootView = hostingController?.view else { return nil }
     var matched: UITextField?
@@ -1141,7 +1128,7 @@ final class LessonInteractionTest: XCTestCase {
     currentRoute = name
     inputFieldsByNodeId = [:]
     FastTextRenderProbe.reset()
-    let newViewportState = UiViewportState()
+    let newViewportState = AetherHostState()
     newViewportState.setLayoutCache(cache: layoutCache)
     _ = stateStore.resetRouteState()
     RouteTrustRegistry.shared.register(.hostOwned, for: stateStore)
@@ -1157,7 +1144,7 @@ final class LessonInteractionTest: XCTestCase {
     }
     viewportState = newViewportState
     hostingController.rootView = AnyView(
-      UiViewportCanvas(
+      AetherHost(
         viewportState: viewportState,
         stateStore: stateStore,
         trust: .hostOwned,
@@ -1173,7 +1160,7 @@ final class LessonInteractionTest: XCTestCase {
 
   func testLesson02_liveTextFieldFocusPreservedAcrossKeyboardResizeAndZipValidation() throws {
     // Reproduce the real app flow: launch on 00_overview_hub -> 01_layout_fundamentals ->
-    // 02_interactive_states with an in-place UiViewportCanvas swap.
+    // 02_interactive_states with an in-place AetherHost swap.
     try swapRouteInPlace("00_overview_hub")
     try swapRouteInPlace("01_layout_fundamentals")
     try swapRouteInPlace("02_interactive_states")
@@ -1187,18 +1174,19 @@ final class LessonInteractionTest: XCTestCase {
     let zipNodeId = zipNode.id(vp: vp)
 
     // 1. Focus the ZIP input on first tap and simulate the software keyboard geometry resize
-    // (`onGeometryChange` -> `stateStore.commitBatch()`). Both the live `UITextField` instance and
-    // its `:focus` shadow ring must stay mounted in place without recreation!
+    // (`onGeometryChange` -> `stateStore.commitBatch()`). The live `UITextField` instance must stay
+    // mounted in place without recreation, and must stay the first responder.
     let liveZipBefore = try XCTUnwrap(
       findLiveTextField(placeholder: "Enter five-digit ZIP code"),
       "Expected to find live mounted UITextField for ZIP code before focus"
     )
     stateStore.setState(key: "sys.focus_target_id", value: zipNodeId)
     settle(0.10)
-    XCTAssertTrue(
-      hasRenderedFocusShadowCanvas(),
-      "First tap on ZIP input must render the :focus shadow ring"
+    XCTAssertEqual(
+      stateStore.getState(key: "sys.focus_target_id"), "",
+      "The ZIP field must consume the focus request"
     )
+    XCTAssertTrue(liveZipBefore.isFirstResponder, "First tap on ZIP input must focus it")
     let liveZipDuringFocus = try XCTUnwrap(
       findLiveTextField(placeholder: "Enter five-digit ZIP code"),
       "Expected to find live mounted UITextField for ZIP code after focus"
@@ -1206,7 +1194,7 @@ final class LessonInteractionTest: XCTestCase {
     XCTAssertEqual(
       ObjectIdentifier(liveZipBefore),
       ObjectIdentifier(liveZipDuringFocus),
-      "Gaining :focus and activating the focus shadow ring must preserve the exact UITextField instance"
+      "Gaining :focus must preserve the exact UITextField instance"
     )
     // Simulate a real GeometryReader keyboard resize on the UIHostingController view right when
     // the software keyboard pops up on first tap, as well as the stateStore metric batch.
@@ -1219,8 +1207,8 @@ final class LessonInteractionTest: XCTestCase {
     stateStore.commitBatch()
     settle(0.15)
     XCTAssertTrue(
-      hasRenderedFocusShadowCanvas(),
-      "Keyboard geometry resize after first tap must NOT clear focus or drop the :focus shadow ring"
+      liveZipBefore.isFirstResponder,
+      "Keyboard geometry resize after first tap must NOT clear focus"
     )
     let liveZipAfterKeyboard = try XCTUnwrap(
       findLiveTextField(placeholder: "Enter five-digit ZIP code"),

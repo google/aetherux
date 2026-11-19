@@ -41,6 +41,7 @@ import com.google.aetherux.protocol.ComponentVariant
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.SemanticTag
 import com.google.aetherux.protocol.UINode
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.AppPolicy
 import com.google.aetherux.render.CapabilityConsent
 import com.google.aetherux.render.ComponentRegistry
@@ -51,8 +52,8 @@ import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.ResolvedRoute
 import com.google.aetherux.render.RouteMode
 import com.google.aetherux.render.RouteResolver
+import com.google.aetherux.render.RuntimeEnv
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applyResolvedRoute
 import com.google.aetherux.render.childCount
 import com.google.aetherux.render.isStackLayout
@@ -133,7 +134,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       uiNode("map_root", NodeType.NODE_TYPE_BOX) { r ->
         for ((type, _) in expected) r.addChildren(uiNode("map_${type.number}", type))
       }
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, StateStore(), root)
       val vp = viewportState.getRawHandle()
@@ -394,6 +395,12 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     assertThat(com.google.aetherux.render.SemanticIcons.resolveOutlineSvgPath("delete"))
       .isNotEqualTo(com.google.aetherux.render.SemanticIcons.resolveSvgPath("delete"))
     assertThat(com.google.aetherux.render.SemanticIcons.resolveOutlineSvgPath("add")).isNull()
+    // Every catalog icon has a generated glyph (not just a hand-drawn few); outline aliases draw
+    // their outline glyph, and a name outside the catalog draws none.
+    assertThat(com.google.aetherux.render.SemanticIcons.resolveSvgPath("videocam")).isNotNull()
+    assertThat(com.google.aetherux.render.SemanticIcons.resolveOutlineSvgPath("favorite"))
+      .isNotEqualTo(com.google.aetherux.render.SemanticIcons.resolveSvgPath("favorite"))
+    assertThat(com.google.aetherux.render.SemanticIcons.resolveSvgPath("not_an_icon")).isNull()
   }
 
   /**
@@ -433,6 +440,67 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       .isEmpty()
     assertThat(com.google.aetherux.render.SemanticIcons.resolveIconName("material:star"))
       .isEqualTo("star")
+  }
+
+  /**
+   * `IconBundle` glyphs render `material:<name>` and multi-color custom SVGs without text fallback.
+   */
+  @Test
+  fun iconBundleRendersMaterialSymbolsAndCustomMultiColorSvgs() {
+    val bundle =
+      com.google.aetherux.protocol.IconBundle.newBuilder()
+        .setBundleHash("test1234")
+        .addGlyphs(
+          com.google.aetherux.protocol.IconGlyph.newBuilder()
+            .setName("material:rocket_launch")
+            .setFill(com.google.aetherux.protocol.IconFill.ICON_FILL_FILLED)
+            .addPaths(com.google.aetherux.protocol.IconPath.newBuilder().setD("M2 2L22 12L2 22Z"))
+        )
+        .addGlyphs(
+          com.google.aetherux.protocol.IconGlyph.newBuilder()
+            .setName("brand_mark")
+            .setViewBox("0 0 32 32")
+            .addPaths(
+              com.google.aetherux.protocol.IconPath.newBuilder()
+                .setD("M0 0H16V16H0Z")
+                .setArgb(0xFF4285F4.toInt())
+                .setEvenOdd(true)
+            )
+            .addPaths(
+              com.google.aetherux.protocol.IconPath.newBuilder()
+                .setD("M16 16H32V32H16Z")
+                .setArgb(0xFF34A853.toInt())
+                .setOpacity(0.8f)
+            )
+        )
+        .build()
+    try {
+      assertThat(com.google.aetherux.render.SemanticIcons.loadIconBundleBytes(bundle.toByteArray()))
+        .isTrue()
+      render(
+        iconRow(
+          "rocket" to { it.setTextValue("material:rocket_launch") },
+          "brand" to { it.setTextValue("app:brand_mark") },
+        )
+      )
+      iconTag("aether_icon:rocket_launch").assertExists()
+      iconTag("aether_icon:brand_mark").assertExists()
+      composeTestRule.onNodeWithText("rocket_launch").assertDoesNotExist()
+      composeTestRule.onNodeWithText("brand_mark").assertDoesNotExist()
+      val resolvedBrand =
+        com.google.aetherux.render.SemanticIcons.resolveBundleGlyph(
+          "app:brand_mark",
+          com.google.aetherux.render.IconFill.ICON_FILL_UNSPECIFIED,
+          0,
+        )
+      assertThat(resolvedBrand).isNotNull()
+      assertThat(resolvedBrand!!.viewBoxW).isEqualTo(32f)
+      assertThat(resolvedBrand.paths).hasSize(2)
+      assertThat(resolvedBrand.paths[0].evenOdd).isTrue()
+      assertThat(resolvedBrand.paths[0].argb).isEqualTo(0xFF4285F4.toInt())
+    } finally {
+      com.google.aetherux.render.SemanticIcons.clearIconBundle()
+    }
   }
 
   /**
@@ -844,7 +912,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
         )
       }
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       stateStore.setState("row0_label_a", "Initial Row 0A")
       stateStore.setState("row0_label_b", "Initial Row 0B")
@@ -921,9 +989,9 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     val scrollIdA = "flat_screen_pool_a_${System.nanoTime()}"
     val scrollIdB = "flat_screen_pool_b_${System.nanoTime()}"
     val storeA = StateStore()
-    val vpA = UiViewportState()
+    val vpA = AetherHostState()
     val storeB = StateStore()
-    val vpB = UiViewportState()
+    val vpB = AetherHostState()
     try {
       applyTestScreen(vpA, storeA, headerAndSizedList(scrollIdA, rows = 25))
       applyTestScreen(vpB, storeB, headerAndSizedList(scrollIdB, rows = 25))
@@ -1238,30 +1306,35 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       urlConnectionFactory = { url -> FakeLayoutConnection(url, bareScreenWithField18, null) }
       assertThat(RouteResolver.fetch("/a", "http://app.test", null)?.isTrusted).isFalse()
 
-      // Static CDN .pb URL fallback:
-      // 1) 404 on extensionless `/jsx/01_hello_world` falls back to `/jsx/01_hello_world.pb`.
-      // 2) 200 text/html on `/docs` falls back to `/docs.pb` (404) then `/docs/index.pb` (200).
+      // A static CDN: every route is fetched as its explicit `.pb` page, in one request (a
+      // directory route as `<dir>.pb`, which the bundler writes beside `<dir>/index.pb`). A page
+      // naming a `base_path` puts later routes under it.
+      val staticRequests = java.util.Collections.synchronizedList(mutableListOf<String>())
+      val prevBasePath = RuntimeEnv.basePath
       urlConnectionFactory = { url ->
+        staticRequests.add(url.path)
         when (url.path) {
-          "/jsx/01_hello_world.pb" -> FakeLayoutConnection(url, trustedEnvelope, null)
-          "/docs" ->
-            FakeLayoutConnection(
-              url,
-              "<!DOCTYPE html><html></html>".toByteArray(),
-              null,
-              statusCode = 200,
-              contentType = "text/html; charset=utf-8",
-            )
-          "/docs/index.pb" -> FakeLayoutConnection(url, trustedEnvelope, null)
+          "/jsx/01_hello_world.pb",
+          "/docs.pb",
+          "/site/next.pb" -> FakeLayoutConnection(url, trustedEnvelope, null)
           else -> FakeLayoutConnection(url, ByteArray(0), null, statusCode = 404)
         }
       }
-      val fileRoute = RouteResolver.fetch("/jsx/01_hello_world", "http://app.test", null)
-      assertThat(fileRoute).isNotNull()
-      assertThat(fileRoute?.isTrusted).isTrue()
-      val dirRoute = RouteResolver.fetch("/docs", "http://app.test", null)
-      assertThat(dirRoute).isNotNull()
-      assertThat(dirRoute?.isTrusted).isTrue()
+      try {
+        RuntimeEnv.basePath = ""
+        val fileRoute = RouteResolver.fetch("/jsx/01_hello_world", "http://app.test", null)
+        assertThat(fileRoute).isNotNull()
+        assertThat(fileRoute?.isTrusted).isTrue()
+        val dirRoute = RouteResolver.fetch("/docs", "http://app.test", null)
+        assertThat(dirRoute).isNotNull()
+        assertThat(dirRoute?.isTrusted).isTrue()
+        assertThat(staticRequests).containsExactly("/jsx/01_hello_world.pb", "/docs.pb").inOrder()
+        RuntimeEnv.basePath = "/site"
+        assertThat(RouteResolver.fetch("/next", "http://app.test", null)).isNotNull()
+        assertThat(staticRequests.last()).isEqualTo("/site/next.pb")
+      } finally {
+        RuntimeEnv.basePath = prevBasePath
+      }
     } finally {
       urlConnectionFactory = prevFactory
     }
@@ -1282,7 +1355,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     PerfFlags.lazyScrollMinItems = 1
     PerfFlags.flatCanvasLists = true
     RouteResolver.mode = RouteMode.PRODUCTION
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     vs.serverBaseUrl = "http://app.test"
@@ -1326,7 +1399,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       assertThat(vs.isTrusted).isTrue()
       val shownPaths = java.util.Collections.synchronizedList(mutableListOf<String>())
       composeTestRule.setContent {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = vs,
           stateStore = store,
           activePath = "/index",
@@ -1342,11 +1415,11 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
         composeTestRule.waitForIdle()
       }
 
-      // 1. "Start tutorial ➔" is a NAVIGATE the router has no template for: resolved from the app
-      // server and shown under its `X-Aether-Trust`.
+      // 1. "Start tutorial ➔" defaults to JSX (`storage.tutorialLanguage = "jsx"`), a NAVIGATE
+      // the router has no template for: resolved from the app server under its `X-Aether-Trust`.
       composeTestRule.onNodeWithText("Start tutorial ➔").performClick()
       idleUntil { shownPaths.lastOrNull() == "/jsx/00_overview_hub" }
-      assertThat(requested).contains("http://app.test/jsx/00_overview_hub")
+      assertThat(requested).contains("http://app.test/jsx/00_overview_hub.pb")
       assertThat(vs.currentRoute).isEqualTo("/jsx/00_overview_hub")
       assertThat(vs.isTrusted).isTrue()
 
@@ -1357,6 +1430,17 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       idleUntil { shownPaths.lastOrNull() == "/index" }
       assertThat(vs.currentRoute).isEqualTo("/index")
       assertThat(vs.isTrusted).isTrue()
+
+      // 2b. Selecting another language in the segmented control updates storage and routes there.
+      composeTestRule.onNodeWithText("Compose").performClick()
+      composeTestRule.waitForIdle()
+      composeTestRule.onNodeWithText("Start tutorial ➔").performClick()
+      idleUntil { shownPaths.lastOrNull() == "/compose/00_overview_hub" }
+      assertThat(requested).contains("http://app.test/compose/00_overview_hub.pb")
+      composeTestRule.runOnUiThread {
+        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+      }
+      idleUntil { shownPaths.lastOrNull() == "/index" }
 
       // 3. The URL field keeps focus once `:focus` styles it, takes the typed URL, and Launch
       // commits it before its handler reads it.
@@ -1483,7 +1567,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     val context =
       androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
     val cache = LayoutCache().apply { initialize(context) }
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     vs.serverBaseUrl = "http://unreachable.test:8080"
@@ -1501,7 +1585,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       applyResolvedRoute(installed!!, vs, store, cache)
       assertThat(vs.isTrusted).isTrue()
       composeTestRule.setContent {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = vs,
           stateStore = store,
           layoutCache = cache,
@@ -1559,7 +1643,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
    */
   @Test
   fun aRouterTemplateWithoutTrustRunsUntrusted() {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     try {
@@ -1578,7 +1662,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       router.seedRoot("/")
       router.push("/unvouched", emptyList())
       composeTestRule.setContent {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = vs,
           stateStore = store,
           activePath = "/",
@@ -1600,7 +1684,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
    */
   @Test
   fun aResolvedRouteKeepsItsTrustWhenShownAgainFromItsTemplate() {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     try {
@@ -1615,12 +1699,12 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       // Queued before the canvas starts, which applies what the router already holds, in order.
       val router = vs.getOrCreateEngine(store, null).getRouter()
       router.seedRoot("/")
-      router.pushLayout("/hub", hub, trust = UiViewportState.RouteTrust(true, emptyList(), "/hub"))
+      router.pushLayout("/hub", hub, trust = AetherHostState.RouteTrust(true, emptyList(), "/hub"))
       router.registerRoute("/unvouched", index)
       router.push("/unvouched", emptyList())
       router.push("/hub", emptyList())
       composeTestRule.setContent {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = vs,
           stateStore = store,
           activePath = "/",
@@ -1645,7 +1729,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     val prevMode = RouteResolver.mode
     val prevFactory = urlConnectionFactory
     RouteResolver.mode = RouteMode.PRODUCTION
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     vs.serverBaseUrl = "http://app.test"
@@ -1670,7 +1754,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
         store,
       )
       composeTestRule.setContent {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = vs,
           stateStore = store,
           activePath = "/jsx/00_overview_hub",
@@ -1694,7 +1778,8 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
         .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
       composeTestRule.waitUntil(15_000) {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-        requested.contains("http://app.test/")
+        // The route's explicit `.pb` page: `/` is `index.pb`.
+        requested.contains("http://app.test/index.pb")
       }
     } finally {
       urlConnectionFactory = prevFactory
@@ -1825,7 +1910,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
 
   @Test
   fun anOriginSessionAsksBeforeSensitiveCapabilities() {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     try {
       fun outcome(): String {
         var result = "pending"
@@ -1860,7 +1945,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
 
   @Test
   fun aSessionOpenedUntrustedKeepsEveryRouteUntrusted() {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     vs.setStateStore(store)
     try {
@@ -1879,7 +1964,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
 
   @Test
   fun trustedRouteRemountPreservesAndReadsStorageInApplyResolvedRoute() {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val store = StateStore()
     val cache = com.google.aetherux.render.LayoutCache()
     vs.setStateStore(store)
@@ -2040,7 +2125,7 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       }
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, stateStore, screenRoot)
     composeTestRule.setContent {
       com.google.aetherux.render.RenderComposeNode(
@@ -2053,5 +2138,153 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
     composeTestRule.onNodeWithText("Blurred Overlay").assertIsDisplayed()
     assertThat(viewportState.backdropBlurScope.hasSubscribers).isTrue()
     assertThat(viewportState.backdropBlurScope.contributors.size).isEqualTo(2)
+  }
+
+  private fun withCapabilityTestView(
+    block:
+      (
+        componentName: String,
+        buildScreen: () -> com.google.aetherux.protocol.UINode,
+        lastScope: () -> com.google.aetherux.render.NativeViewScope?,
+      ) -> Unit
+  ) {
+    val componentName = "TestCapThreeView_${System.nanoTime()}"
+    val registeredPolicy =
+      com.google.aetherux.render.NativeViewPolicy(
+        declaredCapabilities = setOf("scripts", "network", "camera", "sensors"),
+        untrustedAllow = setOf("scripts"),
+        untrustedBlocked = false,
+        networkSchemes = setOf("https", "wss"),
+        gatedProps =
+          mapOf(
+            "code" to setOf("scripts"),
+            "ar" to setOf("camera"),
+            "sharedRoom" to setOf("network"),
+            "xrHands" to setOf("sensors"),
+          ),
+        gatedEvents = mapOf("onGesture" to setOf("sensors"), "onPeerJoin" to setOf("network")),
+      )
+
+    var capturedScope: com.google.aetherux.render.NativeViewScope? = null
+    com.google.aetherux.render.NativeViews.register(componentName, policy = registeredPolicy) {
+      modifier ->
+      capturedScope = this
+      androidx.compose.material3.Text(
+        text =
+          "CapView:${capabilitySpec()}:${props.string("code") ?: "none"}:${props.string("ar") ?: "no-ar"}",
+        modifier = modifier,
+      )
+    }
+
+    val buildScreen = {
+      uiNode("cap_root", NodeType.NODE_TYPE_STACK) { stack ->
+        stack.addChildren(
+          uiNode(
+            "cap_nv",
+            NodeType.NODE_TYPE_NATIVE_VIEW,
+            props =
+              mapOf(
+                "code" to "scene.add(cube);",
+                "ar" to "true",
+                "sharedRoom" to "lobby",
+                "xrHands" to "gestures",
+                "capabilities" to "all",
+                "data-ae-capabilities" to "all",
+              ),
+          ) { nv ->
+            nv.setCustomType(componentName)
+            nv.addActions(typedSetState("onMeshClick", "sandbox.mesh", "cube"))
+            nv.addActions(typedSetState("onGesture", "sandbox.gesture", "pinch"))
+            nv.addChildren(
+              uiNode("cap_fb", NodeType.NODE_TYPE_FALLBACK) { fb ->
+                fb.addChildren(
+                  uiNode("cap_fb_txt", NodeType.NODE_TYPE_TEXT) { it.setTextValue("CapFallback") }
+                )
+              }
+            )
+          }
+        )
+      }
+    }
+
+    try {
+      block(componentName, buildScreen, { capturedScope })
+    } finally {
+      com.google.aetherux.render.NativeViews.clearConfiguredPolicies()
+      com.google.aetherux.render.CustomComponentRegistry.unregister(componentName)
+    }
+  }
+
+  @Test
+  fun nativeViewCapabilityPolicyStripsUngrantedPropsAndEventsOnUntrustedRoutes() {
+    withCapabilityTestView { _, buildScreen, lastScope ->
+      val untrustedStore = render(buildScreen(), trusted = false)
+      composeTestRule.onNodeWithText("CapView:scripts:scene.add(cube);:no-ar").assertIsDisplayed()
+
+      val scope = checkNotNull(lastScope())
+      assertThat(scope.capabilities).containsExactly("scripts")
+      assertThat(scope.hasCapability("scripts")).isTrue()
+      assertThat(scope.hasCapability("camera")).isFalse()
+      assertThat(scope.props.has("sharedRoom")).isFalse()
+      assertThat(scope.props.has("xrHands")).isFalse()
+      assertThat(scope.props.has("capabilities")).isFalse()
+      assertThat(scope.props.has("data-ae-capabilities")).isFalse()
+      assertThat(scope.isNetworkUrlAllowed("/assets/scene.glb")).isTrue()
+      assertThat(scope.isNetworkUrlAllowed("data:model/gltf-binary;base64,AA==")).isTrue()
+      assertThat(scope.isNetworkUrlAllowed("https://cdn.example/scene.glb")).isFalse()
+
+      composeTestRule.runOnIdle {
+        scope.dispatch("onMeshClick")
+        scope.dispatch("onGesture")
+      }
+      composeTestRule.waitForIdle()
+      assertThat(untrustedStore.getState("sandbox.mesh")).isEqualTo("cube")
+      assertThat(untrustedStore.getState("sandbox.gesture")).isNull()
+    }
+  }
+
+  @Test
+  fun nativeViewConfigurePolicyWidensCapabilitiesAndPreservesRegisteredGates() {
+    withCapabilityTestView { componentName, buildScreen, lastScope ->
+      com.google.aetherux.render.NativeViews.configurePolicy(
+        componentName,
+        com.google.aetherux.render.NativeViewPolicy(
+          declaredCapabilities = setOf("scripts", "network", "camera", "sensors"),
+          untrustedAllow = setOf("scripts", "sensors", "network"),
+          untrustedBlocked = false,
+          networkSchemes = setOf("https", "wss"),
+          untrustedOrigins = setOf("https://cdn.example", "wss://live.example"),
+        ),
+      )
+
+      val widenedStore = render(buildScreen(), trusted = false)
+      val scope = checkNotNull(lastScope())
+      assertThat(scope.capabilities).containsExactly("scripts", "sensors", "network")
+      assertThat(scope.capabilitySpec())
+        .isEqualTo("network:https,wss@https://cdn.example,wss://live.example scripts sensors")
+      assertThat(scope.props.string("xrHands")).isEqualTo("gestures")
+      assertThat(scope.props.string("sharedRoom")).isEqualTo("lobby")
+      assertThat(scope.props.has("ar")).isFalse()
+      assertThat(scope.isNetworkUrlAllowed("https://cdn.example/scene.glb")).isTrue()
+      assertThat(scope.isNetworkUrlAllowed("https://other.example/scene.glb")).isFalse()
+      assertThat(scope.isNetworkUrlAllowed("http://cdn.example/scene.glb")).isFalse()
+
+      composeTestRule.runOnIdle { scope.dispatch("onGesture") }
+      composeTestRule.waitForIdle()
+      assertThat(widenedStore.getState("sandbox.gesture")).isEqualTo("pinch")
+    }
+  }
+
+  @Test
+  fun nativeViewCapabilityPolicyGrantsAllDeclaredCapabilitiesOnTrustedRoutes() {
+    withCapabilityTestView { _, buildScreen, lastScope ->
+      render(buildScreen(), trusted = true)
+      val trustedScope = checkNotNull(lastScope())
+      assertThat(trustedScope.capabilitySpec()).isEqualTo("all")
+      assertThat(trustedScope.capabilities)
+        .containsExactly("scripts", "network", "camera", "sensors")
+      assertThat(trustedScope.props.string("ar")).isEqualTo("true")
+      assertThat(trustedScope.isNetworkUrlAllowed("https://other.example/scene.glb")).isTrue()
+    }
   }
 }

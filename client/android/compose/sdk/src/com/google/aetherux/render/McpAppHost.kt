@@ -189,7 +189,7 @@ internal fun mcpAppLazySlotMode(node: UpbNode, vp: Long): McpAppSlotMode {
   return mcpAppLazySlotMode(true, node.mcpAppSlotRole(vp), node.mcpAppSlotEmbedId(vp))
 }
 
-/** One entry of `UiViewportState.mcpAppEmbeds`. */
+/** One entry of `AetherHostState.mcpAppEmbeds`. */
 internal data class McpAppEmbedInfo(val id: String, val server: String, val displayMode: String)
 
 /** One queued `Aether.mcpApp.*` JSON-RPC request/notification drained from a guest `StateStore`. */
@@ -488,7 +488,7 @@ internal fun writeMcpAppSlotState(
  * `auto` `HOST` layout mounts its native `AETHER_CONTENT` branch first and hands off to
  * `HTML_CONTENT` only when the resolver returns HTML.
  */
-internal fun seedMcpAppSlotState(viewportState: UiViewportState, stateStore: StateStore) {
+internal fun seedMcpAppSlotState(viewportState: AetherHostState, stateStore: StateStore) {
   if (!viewportState.mcpAppHasEmbeds()) return
   for (embed in McpAppCodec.decodeEmbeds(viewportState.mcpAppEmbeds())) {
     if (!isValidMcpAppEmbedId(embed.id)) continue
@@ -509,16 +509,16 @@ internal object McpAppHandoffCache {
   private data class Entry(val uri: String, val resolution: McpAppResolution)
 
   private val map =
-    Collections.synchronizedMap(WeakHashMap<UiViewportState, MutableMap<String, Entry>>())
+    Collections.synchronizedMap(WeakHashMap<AetherHostState, MutableMap<String, Entry>>())
 
-  fun put(viewportState: UiViewportState, embedId: String, uri: String, r: McpAppResolution) {
+  fun put(viewportState: AetherHostState, embedId: String, uri: String, r: McpAppResolution) {
     synchronized(map) {
       val inner = map.getOrPut(viewportState) { HashMap() }
       inner[embedId] = Entry(uri, r)
     }
   }
 
-  fun consume(viewportState: UiViewportState, embedId: String, uri: String): McpAppResolution? {
+  fun consume(viewportState: AetherHostState, embedId: String, uri: String): McpAppResolution? {
     synchronized(map) {
       val inner = map[viewportState] ?: return null
       val entry = inner.remove(embedId) ?: return null
@@ -536,7 +536,7 @@ internal object McpAppHandoffCache {
 internal class McpAppGuestHandle(
   val embedId: String,
   val guestStore: StateStore,
-  val guestViewport: UiViewportState,
+  val guestViewport: AetherHostState,
   val guestEngine: AotEngine,
   private val onWakeup: () -> Unit,
   private val onToolCall: (name: String, argumentsRaw: String) -> Unit,
@@ -586,7 +586,7 @@ internal object McpAppGuestRegistry {
   fun isOutboundRpcAllowed(
     rawUrl: String,
     resolvedUrl: String?,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     stateStore: StateStore,
   ): Boolean {
     if (byStore.containsKey(stateStore)) {
@@ -613,22 +613,22 @@ internal fun interface McpAppCancellable {
 
 /** What [McpAppController] needs from the viewport, the store, the network and the main thread. */
 internal interface McpAppHostDeps {
-  /** `UiViewportState.mcpAppUri`: the embed's current URI ("" for none). */
+  /** `AetherHostState.mcpAppUri`: the embed's current URI ("" for none). */
   fun uri(embedId: String): String
 
-  /** `UiViewportState.mcpAppActions`, decoded. */
+  /** `AetherHostState.mcpAppActions`, decoded. */
   fun actions(embedId: String, trigger: String, eventJson: String): List<ClientAction>
 
-  /** `UiViewportState.mcpAppResetSession`: the teardown to post to the old document, or "". */
+  /** `AetherHostState.mcpAppResetSession`: the teardown to post to the old document, or "". */
   fun resetSession(embedId: String): String
 
-  /** `UiViewportState.mcpAppHandleMessage`, decoded, with the page's theme and client version. */
+  /** `AetherHostState.mcpAppHandleMessage`, decoded, with the page's theme and client version. */
   fun handleMessage(embedId: String, message: String): McpAppBridgeOutcome
 
-  /** `UiViewportState.mcpAppCompleteToolCall`. */
+  /** `AetherHostState.mcpAppCompleteToolCall`. */
   fun completeToolCall(embedId: String, toolCallId: String, eventJson: String): String
 
-  /** `UiViewportState.mcpAppPendingNotifications`, decoded, with the page's theme. */
+  /** `AetherHostState.mcpAppPendingNotifications`, decoded, with the page's theme. */
   fun pendingNotifications(embedId: String): List<String>
 
   /** Resolves [uri] off the main thread and calls [done] on it (unless cancelled). */
@@ -1108,7 +1108,7 @@ internal class McpAppResolver(
         )
       val body = HostFunctionRegistry.invoke(call, isTrusted())?.toString(Charsets.UTF_8)
       return McpAppCodec.decodeResolutionWithAccept(
-        UiViewportState.mcpAppValidateResolutionWithAccept(
+        AetherHostState.mcpAppValidateResolutionWithAccept(
           body.orEmpty(),
           200,
           base,
@@ -1117,7 +1117,7 @@ internal class McpAppResolver(
         )
       )
     }
-    val url = UiViewportState.mcpAppResolveRequestUrlWithAccept(base, uri, server, normalizedAccept)
+    val url = AetherHostState.mcpAppResolveRequestUrlWithAccept(base, uri, server, normalizedAccept)
     if (url.isEmpty()) {
       return McpAppResolution.failure(
         "No resolver is available for this screen.",
@@ -1132,7 +1132,7 @@ internal class McpAppResolver(
         return McpAppResolution.failure("The resolver could not be reached.", MCP_APP_KIND_RESOLVE)
       }
     return McpAppCodec.decodeResolutionWithAccept(
-      UiViewportState.mcpAppValidateResolutionWithAccept(
+      AetherHostState.mcpAppValidateResolutionWithAccept(
         body,
         status,
         base,
@@ -1144,7 +1144,7 @@ internal class McpAppResolver(
 }
 
 /** The URL [viewportState]'s screen was loaded from, to resolve against; "" when unknown. */
-internal fun mcpAppScreenBaseUrl(viewportState: UiViewportState): String {
+internal fun mcpAppScreenBaseUrl(viewportState: AetherHostState): String {
   val configured = viewportState.serverBaseUrl.ifEmpty { null }
   val route = viewportState.currentRoute.trim().trimStart('/')
   val url =
@@ -1155,7 +1155,7 @@ internal fun mcpAppScreenBaseUrl(viewportState: UiViewportState): String {
 
 /** [McpAppHostDeps] over a viewport, its store and the main thread. */
 internal class ViewportMcpAppDeps(
-  private val viewportState: UiViewportState,
+  private val viewportState: AetherHostState,
   private val stateStore: StateStore,
   private val scope: CoroutineScope,
   private val theme: () -> String,
@@ -1560,7 +1560,7 @@ internal fun McpAppHtmlSlot(
 private val mcpAppGuestCounter = AtomicLong(0L)
 
 /**
- * Mounted native `.pb` MCP App guest state: an isolated `(StateStore, UiViewportState, AotEngine)`
+ * Mounted native `.pb` MCP App guest state: an isolated `(StateStore, AetherHostState, AotEngine)`
  * tuple whose Boa realm, state keys, declarative resources, and `agent_tools` never touch the
  * embedding host screen.
  */
@@ -1571,7 +1571,7 @@ internal class McpAppAetherGuest(
   val trusted: Boolean,
   val prefersBorder: Boolean,
   val guestStore: StateStore,
-  val guestViewport: UiViewportState,
+  val guestViewport: AetherHostState,
   val guestEngine: AotEngine,
   val guestRouter: Router,
   val guestLifecycle: LifecycleScopeRunner,
@@ -1654,7 +1654,7 @@ private fun jsExecutorDestroyGuest(
   lifecycle: LifecycleScopeRunner,
   engine: AotEngine,
   router: Router,
-  viewport: UiViewportState,
+  viewport: AetherHostState,
   onAfterTeardown: (suspend () -> Unit)? = null,
 ) {
   CoroutineScope(SupervisorJob() + jsDispatcher).launch {
@@ -1687,7 +1687,7 @@ private fun jsExecutorDestroyGuest(
  * Renders a native `.pb` MCP App slot (`LAZY_VIEW` with role `SOLE` or `AETHER_CONTENT`), resolving
  * `ui://` via `/_aether/api/v1/mcp_apps/resolve` (or `mcp.readResource`), handing off to
  * [McpAppHtmlSlot] without double-fetching when an `auto` embed resolves to HTML, and mounting the
- * `.pb` subtree inside an isolated `(StateStore, UiViewportState, AotEngine)` sandbox.
+ * `.pb` subtree inside an isolated `(StateStore, AetherHostState, AotEngine)` sandbox.
  */
 @Composable
 internal fun McpAppAetherSlot(
@@ -2012,7 +2012,7 @@ internal fun McpAppAetherSlot(
 
         val guestNs = "mcp_app:$embedId:${mcpAppGuestCounter.incrementAndGet()}"
         val guestStore = StateStore()
-        val guestViewport = UiViewportState()
+        val guestViewport = AetherHostState()
         val guestScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val stateChannel = Channel<Unit>(Channel.CONFLATED)
         val outboxChannel = Channel<Unit>(Channel.CONFLATED)

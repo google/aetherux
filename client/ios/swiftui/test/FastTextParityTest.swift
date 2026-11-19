@@ -61,7 +61,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = textNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -133,7 +133,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = textNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -202,7 +202,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = textNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -262,7 +262,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = attNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -292,7 +292,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = centerNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -337,7 +337,7 @@ final class FastTextParityTest: XCTestCase {
     screen.root = textNode
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     viewport.applyColorScheme(dark: true)
     defer {
       viewport.applyColorScheme(dark: false)
@@ -391,7 +391,7 @@ final class FastTextParityTest: XCTestCase {
         var screen = Aetherux_Protocol_UIScreen()
         screen.root = textNode
         let stateStore = StateStore()
-        let viewport = UiViewportState()
+        let viewport = AetherHostState()
         try applySerializedLayout(
           bytes: TestLinker.link(screen),
           viewportState: viewport,
@@ -434,7 +434,7 @@ final class FastTextParityTest: XCTestCase {
         var screen = Aetherux_Protocol_UIScreen()
         screen.root = textNode
         let stateStore = StateStore()
-        let viewport = UiViewportState()
+        let viewport = AetherHostState()
         try applySerializedLayout(
           bytes: TestLinker.link(screen),
           viewportState: viewport,

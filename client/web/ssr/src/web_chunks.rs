@@ -16,25 +16,25 @@
 
 use super::*;
 
-/// The runtime's plugin order: client/web/runtime/plugin_order.txt, which
-/// gen_aether_entry.py also reads, so the bundle and the SSR cannot disagree.
-const PLUGIN_ORDER_TXT: &str = include_str!(env!("AETHER_PLUGIN_ORDER_PATH"));
-
-/// A plugin's position in `PLUGIN_ORDER_TXT`; unlisted plugins sort after
-/// every listed one (ties keep the caller's order, i.e. alphabetical).
+/// A plugin's position in the runtime's evaluation order
+/// (`client/web/runtime/plugins.json`); an app's own plugins sort after every
+/// built-in one (ties keep the caller's order, i.e. alphabetical).
 pub fn plugin_order_rank(name: &str) -> usize {
-    PLUGIN_ORDER_TXT
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or("").trim())
-        .filter(|l| !l.is_empty())
-        .position(|l| l == name)
-        .unwrap_or(usize::MAX)
+    aether_runtime_plan::plugin_rank(name)
 }
 
-/// Whether `name` is one of the framework's built-in web runtime plugins
-/// listed in `client/web/runtime/plugin_order.txt`.
+/// Whether `name` is one of the runtime's built-in plugins (`plugins.json`).
 pub fn is_builtin_plugin(name: &str) -> bool {
-    plugin_order_rank(name) != usize::MAX
+    aether_runtime_plan::is_builtin_plugin(name)
+}
+
+/// The runtime's URL path (`<scripts_base>/aether.<hash>.js`).
+fn runtime_script_path(web_head: Option<&WebHeadConfig>, hash: &str) -> String {
+    let rel = format!("aether.{hash}.js");
+    match web_head {
+        Some(h) => h.script_path(&rel),
+        None => format!("{APP_SCRIPTS_BASE}/{rel}"),
+    }
 }
 
 pub fn format_plugins_head_tags(
@@ -53,9 +53,11 @@ fn format_plugins_head_tags_and_csp_with_config<'a>(
         return (std::borrow::Cow::Borrowed(""), &[], None);
     }
     let (import_map_tag, origins, import_map_csp_hash) = head_config.import_map_and_origins();
+    let is_html_url_style = aether_common::route_url::UrlStyle::parse(&head_config.url_style)
+        == aether_common::route_url::UrlStyle::Html;
 
-    let mut preloads: Vec<String> = Vec::new();
-    // Lazy plugins preload in the runtime's plugin order (plugin_order.txt),
+    let mut preloads: Vec<(String, bool)> = Vec::new();
+    // Lazy plugins preload in the runtime's plugin order (plugins.json),
     // the order the bundle imports and hydrates them in.
     let mut ordered: Vec<(&String, &PluginDetails)> = head_config.plugins.iter().collect();
     ordered.sort_by_key(|(name, _)| plugin_order_rank(name));
@@ -74,23 +76,19 @@ fn format_plugins_head_tags_and_csp_with_config<'a>(
                 }
             };
             if should_preload {
-                let chunk_path = match &details.hash {
-                    Some(h) if !h.is_empty() => {
-                        format!("/_aether/scripts/plugins/{}.{}.js", name, h)
-                    }
-                    _ => format!("/_aether/scripts/plugins/{}.js", name),
-                };
-                preloads.push(chunk_path);
+                let chunk_path = head_config.plugin_chunk_path(name, details);
+                let is_iife_plugin = name != "react_bridge";
+                preloads.push((chunk_path, is_iife_plugin));
                 for url in details.imports.values() {
-                    if !preloads.contains(url) {
-                        preloads.push(url.clone());
+                    if !preloads.iter().any(|(u, _)| u == url) {
+                        preloads.push((url.clone(), false));
                     }
                 }
                 if name == "react_bridge" {
                     for view in artifacts.get_react_native_views() {
                         let comp_path = format!("/_aether/native_views/{}/web.js", view);
-                        if !preloads.contains(&comp_path) {
-                            preloads.push(comp_path);
+                        if !preloads.iter().any(|(u, _)| u == &comp_path) {
+                            preloads.push((comp_path, false));
                         }
                     }
                 }
@@ -108,10 +106,18 @@ fn format_plugins_head_tags_and_csp_with_config<'a>(
 
     let mut out = String::with_capacity(import_map_tag.len() + preloads.len() * 80);
     out.push_str(import_map_tag);
-    for url in preloads {
-        out.push_str("  <link rel=\"modulepreload\" href=\"");
-        out.push_str(&html_escape_cow(&url));
-        out.push_str("\">\n");
+    for (url, is_iife_plugin) in preloads {
+        let asset_url = crate::url_base::asset_url(&url);
+        let escaped = html_escape_cow(&asset_url);
+        if is_html_url_style && is_iife_plugin {
+            out.push_str("  <script src=\"");
+            out.push_str(&escaped);
+            out.push_str("\" defer></script>\n");
+        } else {
+            out.push_str("  <link rel=\"modulepreload\" href=\"");
+            out.push_str(&escaped);
+            out.push_str("\">\n");
+        }
     }
 
     (std::borrow::Cow::Owned(out), origins.as_slice(), import_map_csp_hash.as_deref())
@@ -547,12 +553,20 @@ fn build_aether_html_chunks_from_artifacts_impl(
         if should_inline_script {
             let csp_hash = runtime_js_csp_hash(active_runtime_js);
             (
-                if script_strategy == crate::css::ScriptInlineStrategy::Always {
+                if script_strategy == crate::css::ScriptInlineStrategy::Always
+                    || web_head.is_some_and(|h| {
+                        aether_common::route_url::UrlStyle::parse(&h.url_style)
+                            == aether_common::route_url::UrlStyle::Html
+                    })
+                {
                     String::new()
                 } else {
                     format!(
-                        r#"<link rel="modulepreload" href="/_aether/scripts/aether.{hash}.js">"#,
-                        hash = active_runtime_hash
+                        r#"<link rel="modulepreload" href="{}">"#,
+                        crate::url_base::asset_url(&runtime_script_path(
+                            web_head,
+                            active_runtime_hash,
+                        ))
                     )
                 },
                 format!(
@@ -571,9 +585,10 @@ fn build_aether_html_chunks_from_artifacts_impl(
             (
                 String::new(),
                 format!(
-                    r#"<script type="module" id="{}" src="/_aether/scripts/aether.{hash}.js" {}="{hash}"></script>
+                    r#"<script type="module" id="{}" src="{}" {}="{hash}"></script>
 "#,
                     ID_RUNTIME,
+                    crate::url_base::asset_url(&runtime_script_path(web_head, active_runtime_hash)),
                     ATTR_HASH,
                     hash = active_runtime_hash
                 ),
@@ -627,7 +642,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
         modular_style_tags.push_str("  <link");
         modular_style_tags.push_str(id_attr);
         modular_style_tags.push_str(" rel=\"stylesheet\" href=\"");
-        modular_style_tags.push_str(url);
+        modular_style_tags.push_str(&crate::url_base::asset_url(url));
         modular_style_tags.push_str("\">\n");
     }
 
@@ -661,7 +676,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
             scripts
                 .page_path(&artifacts.route)
                 .map(|p| {
-                    let url = format!("{}{}", crate::html::route_scripts::ROUTE_SCRIPTS_URL_PREFIX, p);
+                    let url = crate::html::route_scripts::route_script_url(&p);
                     format!(
                         "<script type=\"module\" src=\"{url}\" {attr}=\"{url}\" ae-route-bytes=\"{bytes}\"></script>\n",
                         url = url,
@@ -678,10 +693,9 @@ fn build_aether_html_chunks_from_artifacts_impl(
                 .page_path(&artifacts.route)
                 .map(|p| {
                     format!(
-                        " {}=\"{}{}\"",
+                        " {}=\"{}\"",
                         crate::html::route_scripts::ATTR_ROUTE_SCRIPT,
-                        crate::html::route_scripts::ROUTE_SCRIPTS_URL_PREFIX,
-                        p
+                        crate::html::route_scripts::route_script_url(&p),
                     )
                 })
                 .unwrap_or_default();
@@ -1089,9 +1103,10 @@ fn build_aether_html_chunks_from_artifacts_impl(
             std::borrow::Cow::Borrowed("")
         };
         if effective_head_cfg.web_app_manifest {
-            favicons_block
-                .to_mut()
-                .push_str("  <link rel=\"manifest\" href=\"/site.webmanifest\">\n");
+            favicons_block.to_mut().push_str(&format!(
+                "  <link rel=\"manifest\" href=\"{}\">\n",
+                crate::url_base::asset_url("/site.webmanifest")
+            ));
         }
 
         let (plugins_head_tags, import_map_origins, import_map_csp_hash) =
@@ -1126,7 +1141,20 @@ fn build_aether_html_chunks_from_artifacts_impl(
         for h in deferred_swap_hashes {
             push_unique_hash(&mut csp_hashes, h);
         }
-        let mut policy = crate::csp::policy_from_sources(import_map_origins, &csp_hashes, None);
+        let self_origin = if web_head.is_some_and(|h| {
+            aether_common::route_url::UrlStyle::parse(&h.url_style)
+                == aether_common::route_url::UrlStyle::Html
+        }) {
+            site_url.and_then(crate::csp::url_origin)
+        } else {
+            None
+        };
+        let mut policy = crate::csp::policy_from_sources_with_self_origin(
+            import_map_origins,
+            &csp_hashes,
+            None,
+            self_origin.as_deref(),
+        );
         if is_development && policy.ends_with("trusted-types aether") {
             policy.push_str(" goog#html");
         }
@@ -1200,7 +1228,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
     let sandbox_script_url = artifacts
         .route_scripts
         .sandbox_path(&artifacts.route)
-        .map(|p| format!("{}{}", crate::html::route_scripts::ROUTE_SCRIPTS_URL_PREFIX, p));
+        .map(|p| crate::html::route_scripts::route_script_url(&p));
     let route_js_bytes = artifacts.route_scripts.page_js.len()
         + artifacts.route_scripts.sandbox_js.as_ref().map(|s| s.len()).unwrap_or(0);
     // __AE_SYSTEM__ metadata tag (keys in insertion order without allocating a Map)
@@ -1229,6 +1257,18 @@ fn build_aether_html_chunks_from_artifacts_impl(
     }
     system_tag.push_str(",\"prefetch\":");
     system_tag.push_str(&crate::js::quote(prefetch_val));
+    // `sys.base_path` / `sys.url_style` (aether_common::route_url): where the
+    // app's routes and assets live, and how the address bar shows a route.
+    let base_path = aether_common::route::normalize_base_path(&effective_head_cfg.base_path);
+    if !base_path.is_empty() {
+        system_tag.push_str(",\"base_path\":");
+        system_tag.push_str(&crate::js::quote(&base_path));
+    }
+    let url_style = aether_common::route_url::UrlStyle::parse(&effective_head_cfg.url_style);
+    if url_style != aether_common::route_url::UrlStyle::Clean {
+        system_tag.push_str(",\"url_style\":");
+        system_tag.push_str(&crate::js::quote(url_style.as_str()));
+    }
     if effective_head_cfg.locale_url_prefix && effective_head_cfg.supported_locales.len() > 1 {
         // Locale URL prefixes: the runtime keeps `/<tag>/` on navigations and
         // rewrites it on `changeLanguage`.
@@ -1294,7 +1334,10 @@ fn build_aether_html_chunks_from_artifacts_impl(
     // Full pages only; the URL is the bundler's, never route content.
     let host_functions_tag = match effective_head_cfg.host_functions_script.as_deref() {
         Some(url) if is_standalone_page && !url.is_empty() => {
-            format!("<script type=\"module\" src=\"{}\"></script>\n", html_escape_cow(url))
+            format!(
+                "<script type=\"module\" src=\"{}\"></script>\n",
+                html_escape_cow(&crate::url_base::asset_url(url))
+            )
         }
         _ => String::new(),
     };
@@ -1329,7 +1372,7 @@ fn build_aether_html_chunks_from_artifacts_impl(
         Some(url) if is_standalone_page && !url.is_empty() => format!(
             "<script id=\"{}\" type=\"application/json\">{}</script>\n",
             aether_common::constants::ID_BUNDLE_URL,
-            crate::js::quote(url).replace('<', "\\u003c")
+            crate::js::quote(&crate::url_base::asset_url(url)).replace('<', "\\u003c")
         ),
         _ => String::new(),
     };
@@ -1431,6 +1474,37 @@ pub fn build_aether_full_html_from_artifacts_full(
     web_head: Option<&WebHeadConfig>,
     compression_dictionary: bool,
 ) -> String {
+    build_aether_full_html_with_runtime(
+        artifacts,
+        css_content,
+        css_hash,
+        initial_state_json,
+        theme,
+        site_url,
+        framework_styles,
+        framework_scripts,
+        web_head,
+        compression_dictionary,
+        None,
+    )
+}
+
+/// [`build_aether_full_html_from_artifacts_full`] with an explicit runtime
+/// (`(code, hash)`, e.g. Aether Studio's); `None` is the compiled-in one.
+#[allow(clippy::too_many_arguments)]
+pub fn build_aether_full_html_with_runtime(
+    artifacts: &CanonicalLayoutArtifacts,
+    css_content: &str,
+    css_hash: &str,
+    initial_state_json: &str,
+    theme: Option<&str>,
+    site_url: Option<&str>,
+    framework_styles: Option<&crate::css::FrameworkStylesConfig>,
+    framework_scripts: Option<&crate::css::FrameworkScriptsConfig>,
+    web_head: Option<&WebHeadConfig>,
+    compression_dictionary: bool,
+    runtime: Option<(&str, &str)>,
+) -> String {
     let is_standalone = !artifacts.embedded;
     let (chunk1, chunk2_engine, deferred_html_chunks, chunk2_tail) =
         build_aether_html_chunks_from_artifacts_full(
@@ -1443,8 +1517,8 @@ pub fn build_aether_full_html_from_artifacts_full(
             theme,
             None,
             None,
-            None,
-            None,
+            runtime.map(|(js, _)| js),
+            runtime.map(|(_, hash)| hash),
             false,
             site_url,
             None,

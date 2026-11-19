@@ -16,9 +16,9 @@
 r"""Pure-Protobuf Compiler Parity Suite for AetherUX (JSX vs Kotlin Compose).
 
 Compares the canonical `aetherux.protocol.UIScreen` Protobuf output of the JSX
-compiler (`compilers/jsx`) and the Kotlin K2 FIR compiler (`compilers/kt`)
+compiler (`compilers/jsx`) and the Compose compiler (`compilers/compose`)
 across
-all 17 demo routes (`00_overview_hub` through `16_entities`).
+all 18 demo routes (`00_overview_hub` through `17_i18n`).
 
 Allowed Differences (Normalized Before Comparison):
   1. Route ecosystem prefix (`/compose/...` -> `/jsx/...`).
@@ -34,7 +34,11 @@ Allowed Differences (Normalized Before Comparison):
   6. Whitespace in `UIScreen.css_passthrough` normalized.
 
 All other `UIScreen` / `UINode` / `LayoutStyle` / `StateBinding` / `Action`
-fields must match with zero tolerance.
+fields are compared with zero tolerance, node by node in tree order. The Compose
+screens are written as idiomatic Compose rather than node-for-node twins of the
+JSX screens, so these whole-route differences are a diagnostic report (gated
+only with `--strict-routes`); what each route renders and does is gated, with a
+ratchet, by `compilers/compose:verify_compose_parity_test`.
 
 Node parity cases (`NODE_PARITY_CASES`) compare one kind of node between a JSX
 golden and a Kotlin source that are not whole-route twins (the blank
@@ -1369,7 +1373,7 @@ def _probe_daemon(host: str, port: int) -> bool:
 
 
 def _locate_kotlin_compiler_cmd() -> list[str] | None:
-  """Locates the compiled `compilers/kt:kotlin_compiler` (`ktc`) binary."""
+  """Locates the compiled `compilers/compose:kotlin_compiler` (`ktc`) binary."""
   env_bin = os.environ.get("AETHER_KT_COMPILER_BIN") or os.environ.get(
       "AETHER_KT_DAEMON_BIN"
   )
@@ -1387,13 +1391,13 @@ def _locate_kotlin_compiler_cmd() -> list[str] | None:
   bin_candidates = []
   for name in ("kotlin_compiler", "ktc"):
     bin_candidates.extend([
-        os.path.join(argv0_dir, "..", "kt", name),
+        os.path.join(argv0_dir, "..", "compose", name),
         os.path.join(
             f"{argv0}.runfiles",
             ws_name,
             proj_rel,
             "compilers",
-            "kt",
+            "compose",
             name,
         ),
         os.path.join(
@@ -1401,18 +1405,18 @@ def _locate_kotlin_compiler_cmd() -> list[str] | None:
             ws_name,
             proj_rel,
             "compilers",
-            "kt",
+            "compose",
             name,
         ),
         os.path.join(
             out_root,
             proj_rel,
             "compilers",
-            "kt",
+            "compose",
             name,
         ),
-        os.path.join(_PROJECT_ROOT, "bazel-bin", "compilers", "kt", name),
-        os.path.join(_PROJECT_ROOT, "compilers", "kt", name),
+        os.path.join(_PROJECT_ROOT, "bazel-bin", "compilers", "compose", name),
+        os.path.join(_PROJECT_ROOT, "compilers", "compose", name),
     ])
   for cand in bin_candidates:
     if os.path.exists(cand) and os.access(cand, os.X_OK):
@@ -1420,7 +1424,7 @@ def _locate_kotlin_compiler_cmd() -> list[str] | None:
 
   if runfiles_dir and os.path.isdir(runfiles_dir):
     for root, _, files in os.walk(runfiles_dir):
-      if os.path.basename(root) == "kt":
+      if os.path.basename(root) == "compose":
         for name in ("kotlin_compiler", "ktc"):
           if name in files:
             cand = os.path.join(root, name)
@@ -1450,40 +1454,15 @@ def load_jsx_screen(route_stem: str) -> layout_pb2.UIScreen:
   return screen
 
 
-# Routes that have reached 100% parity on the `k2-upb` backend and are pinned
-# against regression in `verify_k2_upb_parity_burndown_test`.
-K2_UPB_PINNED_PASSING_ROUTES: set[str] = {
-    "00_overview_hub",
-    "01_layout_fundamentals",
-    "02_interactive_states",
-    "03_design_tokens_theming",
-    "04_navigation_routing",
-    "05_scroll_repeating_feeds",
-    "06_gestures_animations",
-    "07_vector_canvas",
-    "08_rich_third_party_views",
-    "09_todomvc",
-    "10_device_integrations",
-    "11_inpage_navigation",
-    "12_streaming_ssr",
-    "13_component_gallery",
-    "14_offline",
-    "15_async_resources",
-    "16_entities",
-    "17_i18n",
-}
-
-
 def compile_kt_screen(
     route_stem: str,
     daemon_host: str,
     daemon_port: int,
-    backend: str = "k2-upb",
-    use_upb_shm: bool = False,
+    backend: str = "ktc",
     kt_path: str | None = None,
 ) -> tuple[layout_pb2.UIScreen, float]:
   """Compiles `apps/aetherux/src/compose/<route_stem>.kt` (or `kt_path`) via `kotlin_compiler` and returns (UIScreen, latency_ms)."""
-  del daemon_host, daemon_port, use_upb_shm
+  del daemon_host, daemon_port
   if kt_path is None:
     kt_rel = f"compose/{route_stem}.kt"
     kt_path = os.path.join(_PROJECT_ROOT, "apps", "aetherux", "src", kt_rel)
@@ -1494,7 +1473,9 @@ def compile_kt_screen(
   )
   cmd = _locate_kotlin_compiler_cmd()
   if not cmd:
-    raise RuntimeError("Could not locate `compilers/kt:kotlin_compiler` binary")
+    raise RuntimeError(
+        "Could not locate `compilers/compose:kotlin_compiler` binary"
+    )
   out_pb = os.path.join(
       os.environ.get("TEST_TMPDIR", "/tmp"),
       f"aether_parity_{os.getpid()}_{os.path.basename(route_stem)}.pb",
@@ -1719,20 +1700,12 @@ def main() -> int:
       help="Optional file path to write full JSON parity report",
   )
   parser.add_argument(
-      "--backend",
-      choices=["default", "k2-upb", "both"],
-      default="k2-upb",
-      help=(
-          "KotlinDaemon compiler backend mode (k2-upb is now the unified"
-          " default)"
-      ),
-  )
-  parser.add_argument(
-      "--k2-upb-burndown",
+      "--strict-routes",
       action="store_true",
       help=(
-          "Verify K2 FIR + UPB Arena zero-copy /dev/shm output and enforce zero"
-          " regressions on K2_UPB_PINNED_PASSING_ROUTES"
+          "Also fail on whole-route structural differences. Off by default:"
+          " route parity is gated on what each route renders and does by"
+          " `compilers/compose:verify_compose_parity_test`."
       ),
   )
   args = parser.parse_args()
@@ -1755,7 +1728,7 @@ def main() -> int:
         if not args.route or args.route in stem
     ]
 
-    primary_backend = "k2-upb" if args.backend == "k2-upb" else "default"
+    primary_backend = "ktc"
     print(
         "🚀 Evaluating Pure-Protobuf (`aetherux.protocol.UIScreen`) Parity"
         f" (backend={primary_backend}) across {len(selected_routes)} JSX &"
@@ -1874,136 +1847,6 @@ def main() -> int:
         ),
     }
 
-    k2_upb_regression = False
-    if args.backend == "both" or args.k2_upb_burndown:
-      print("\n" + "=" * 72)
-      print(
-          "🔬 Evaluating K2 FIR + Native UPB Arena (`/dev/shm` zero-copy IPC)"
-          f" Parity across {len(selected_routes)} routes..."
-      )
-      print("=" * 72)
-      upb_passed = 0
-      upb_failed = 0
-      upb_categories: dict[str, int] = {}
-      upb_vs_default_categories: dict[str, int] = {}
-      upb_report: dict[str, Any] = {}
-
-      for stem, label in selected_routes:
-        jsx_norm = jsx_norm_by_route[stem]
-        def_norm = default_norm_by_route.get(stem)
-        try:
-          upb_raw, upb_ms = compile_kt_screen(
-              stem,
-              daemon_host,
-              daemon_port,
-              backend="k2-upb",
-              use_upb_shm=True,
-          )
-        except RuntimeError as err:
-          err_msg = str(err)
-          if "HTTP 422" in err_msg and "AE2003" in err_msg:
-            upb_failed += 1
-            upb_categories["AE2003_UNSUPPORTED_I18N"] = (
-                upb_categories.get("AE2003_UNSUPPORTED_I18N", 0) + 1
-            )
-            upb_vs_default_categories["AE2003_UNSUPPORTED_I18N"] = (
-                upb_vs_default_categories.get("AE2003_UNSUPPORTED_I18N", 0) + 1
-            )
-            print(
-                f"⚠️  [{stem}] {label} — HTTP 422 AE2003 (pending Step K.3 i18n"
-                " arena lowering)"
-            )
-            if stem in K2_UPB_PINNED_PASSING_ROUTES:
-              print(
-                  f"❌ REGRESSION: Pinned k2-upb route {stem} failed with"
-                  " AE2003!"
-              )
-              k2_upb_regression = True
-            upb_report[stem] = {
-                "status": "AE2003_UNSUPPORTED_I18N",
-                "diff_count": 1,
-            }
-            continue
-          raise
-
-        upb_norm = normalize_ui_screen(upb_raw)
-        upb_diffs, _ = _evaluate_route_diffs(stem, jsx_norm, upb_norm)
-        vs_def_diffs = (
-            diff_ui_screens(def_norm, upb_norm) if def_norm is not None else []
-        )
-        for d in vs_def_diffs:
-          c = d["category"]
-          upb_vs_default_categories[c] = upb_vs_default_categories.get(c, 0) + 1
-
-        if not upb_diffs:
-          upb_passed += 1
-          print(
-              f"✅ [{stem}] {label} — k2-upb 100% PROTO PARITY"
-              f" ({upb_ms:.2f} ms)"
-          )
-          upb_report[stem] = {
-              "status": "PASS",
-              "k2_upb_compile_ms": round(upb_ms, 2),
-              "diff_count": 0,
-              "vs_default_diff_count": len(vs_def_diffs),
-          }
-        else:
-          upb_failed += 1
-          per_route_cats: dict[str, int] = {}
-          for d in upb_diffs:
-            c = d["category"]
-            upb_categories[c] = upb_categories.get(c, 0) + 1
-            per_route_cats[c] = per_route_cats.get(c, 0) + 1
-          cat_summary = ", ".join(
-              f"{k}:{v}"
-              for k, v in sorted(per_route_cats.items(), key=lambda kv: -kv[1])[
-                  :4
-              ]
-          )
-          print(
-              f"🔧 [{stem}] {label} — {len(upb_diffs)} diff(s) vs JSX,"
-              f" {len(vs_def_diffs)} vs default [{cat_summary}]"
-              f" ({upb_ms:.2f} ms)"
-          )
-          if stem in K2_UPB_PINNED_PASSING_ROUTES:
-            print(
-                f"❌ REGRESSION: Pinned k2-upb route {stem} has"
-                f" {len(upb_diffs)} diff(s)!"
-            )
-            k2_upb_regression = True
-          upb_report[stem] = {
-              "status": "BURNDOWN",
-              "k2_upb_compile_ms": round(upb_ms, 2),
-              "diff_count": len(upb_diffs),
-              "vs_default_diff_count": len(vs_def_diffs),
-              "categories": per_route_cats,
-          }
-
-      full_report["k2_upb_burndown"] = {
-          "passed_routes": upb_passed,
-          "remaining_routes": upb_failed,
-          "pinned_passing_routes": sorted(K2_UPB_PINNED_PASSING_ROUTES),
-          "vs_jsx_category_counts": dict(
-              sorted(upb_categories.items(), key=lambda kv: -kv[1])
-          ),
-          "vs_default_category_counts": dict(
-              sorted(upb_vs_default_categories.items(), key=lambda kv: -kv[1])
-          ),
-          "routes": upb_report,
-      }
-      print("-" * 72)
-      print(
-          f"📈 K2-UPB BURN-DOWN SUMMARY: {upb_passed}/{len(selected_routes)}"
-          f" routes at 100% parity ({len(K2_UPB_PINNED_PASSING_ROUTES)}"
-          f" pinned), {upb_failed} remaining."
-      )
-      if upb_categories:
-        print("   Remaining K2-UPB Discrepancy Categories (vs JSX):")
-        for cat, cnt in sorted(upb_categories.items(), key=lambda kv: -kv[1]):
-          print(f"     - {cat:38s}: {cnt}")
-      if not args.k2_upb_burndown and upb_failed > 0:
-        k2_upb_regression = True
-
     if args.json_report:
       with open(args.json_report, "w", encoding="utf-8") as f:
         json.dump(full_report, f, indent=2)
@@ -2029,13 +1872,16 @@ def main() -> int:
         print(f"     - {cat:38s}: {cnt}")
     print("=" * 72)
 
+    if failed_routes and not args.strict_routes:
+      print(
+          "   Route structure differences are reported, not gated (pass"
+          " --strict-routes to gate them); rendered and behavioral parity is"
+          " gated by compilers/compose:verify_compose_parity_test."
+      )
     return (
         0
-        if (
-            failed_routes == 0
-            and node_parity_failed == 0
-            and not k2_upb_regression
-        )
+        if node_parity_failed == 0
+        and (failed_routes == 0 or not args.strict_routes)
         else 1
     )
 

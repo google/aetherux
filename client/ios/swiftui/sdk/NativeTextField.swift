@@ -102,7 +102,7 @@ struct NativeTextFieldProps {
 
   var isPassword: Bool { inputKind == .password }
 
-  init(node: UpbNode, stateKey: String = "", viewportState: UiViewportState? = nil) {
+  init(node: UpbNode, stateKey: String = "", viewportState: AetherHostState? = nil) {
     let vp: Int64 = {
       if let viewportState {
         let ptr = viewportState.getRawPointerOrZero()
@@ -363,7 +363,7 @@ struct NativeTextField: View {
     navigationListener: NavigationListener? = nil,
     layoutCache: LayoutCache? = nil,
     namespace: String = "default",
-    viewportState: UiViewportState? = nil,
+    viewportState: AetherHostState? = nil,
     isFocusedBinding: Binding<Bool> = .constant(false)
   ) {
     self.node = node

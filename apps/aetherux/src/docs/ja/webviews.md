@@ -53,27 +53,47 @@ layout: "default"
 
 ## インライン HTML とリモート URL
 
-分離された HTML マークアップをレンダリングするには `srcDoc`（Compose では `sourceHTML`）を使用し、外部 URL を埋め込むには `src` を使用します。
+分離された HTML マークアップをレンダリングするには `srcDoc`（Compose では `AndroidView` 内の
+`WebView.loadDataWithBaseURL`）を使用し、外部 URL を埋め込むには
+`src`（`WebView.loadUrl`）を使用します。
 
 \=== "Compose"
 
 ```kotlin
-HTML(
-  sourceHTML =
-    "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+AndroidView(
+  factory = { context ->
+    WebView(context).apply {
+      contentDescription = "Status widget"
+      loadDataWithBaseURL(
+        null,
+        "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+        "text/html",
+        "UTF-8",
+        null,
+      )
+    }
+  },
   modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)),
 )
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var page = WebPage()
+-->
+
 ```swift
-Html(
-  srcDoc: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
-  title: "Status widget"
-)
-.frame(maxWidth: .infinity, height: 120)
-.cornerRadius(8)
+// import WebKit; @State private var page = WebPage()
+WebView(page)
+  .accessibilityLabel("Status widget")
+  .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
+  .clipShape(RoundedRectangle(cornerRadius: 8))
+  .onAppear {
+    page.load(
+      html: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>"
+    )
+  }
 ```
 
 === "JSX"
@@ -114,11 +134,15 @@ Aether の `iframe` ランタイム プラグインは、ホスト画面と埋�
 1. **ホスト → ゲスト（`params`）**: `<HTML>` または `<iframe>` に `params` をバインドすると、ランタイムはゲストフレームの読み込みが完了する（または `{ type: "aether:ready" }` が送信される）まで更新をバッファリングし、その後シリアライズされた JSON が変更されるたびにフレームの `window` に `{ type: "aether:params", params }` を送信します。
 2. **ゲスト → ホスト（`onMessage`）**: ゲストフレーム内のコードが `window.parent.postMessage({ type: "aether:message", data: payload }, "*")` を呼び出すと、Aether は所有元の `<HTML>` / `<iframe>` 要素の `onMessage` アクションを `$event.data` と `$event.origin` を伴ってディスパッチします。
 
+<!-- snippet: expr
+const [selectedPoint, setSelectedPoint] = useState("");
+-->
+
 ```jsx
 <iframe
   title="Interactive chart"
   src="/widgets/chart.html"
-  params={{ theme: sys.theme, series: state.metrics }}
+  params={{ theme: Aether.sys.theme, series: state.metrics }}
   onMessage={(e) => setSelectedPoint(e.data)}
   style={{ width: "100%", height: 240, borderRadius: 12 }}
 />

@@ -165,7 +165,7 @@ pub fn scripted_agent_reply(envelope: &ActionEnvelope) -> Result<String, String>
     match envelope.event_name.as_str() {
         "book_restaurant" => {
             let restaurant_name = str_field("restaurantName", "Xi'an Famous Foods");
-            let image_url = str_field("imageUrl", "https://picsum.photos/seed/xian/400/300");
+            let image_url = str_field("imageUrl", "/assets/xian.png");
             let address = str_field("address", "81 St Marks Pl, New York, NY 10003");
             Ok(serde_json::json!([
                 {
@@ -262,7 +262,7 @@ pub fn scripted_agent_reply(envelope: &ActionEnvelope) -> Result<String, String>
                             "address": address,
                             "imageUrl": image_url,
                             "partySize": "2",
-                            "reservationTime": "2026-11-14T19:30",
+                            "reservationTime": "2026-11-14",
                             "dietary": ""
                         }
                     }
@@ -272,9 +272,9 @@ pub fn scripted_agent_reply(envelope: &ActionEnvelope) -> Result<String, String>
         }
         "submit_booking" => {
             let restaurant_name = str_field("restaurantName", "Xi'an Famous Foods");
-            let image_url = str_field("imageUrl", "https://picsum.photos/seed/xian/400/300");
+            let image_url = str_field("imageUrl", "/assets/xian.png");
             let party_size = str_field("partySize", "2");
-            let reservation_time = str_field("reservationTime", "2026-11-14T19:30");
+            let reservation_time = str_field("reservationTime", "2026-11-14");
             let dietary = str_field("dietary", "None");
             Ok(serde_json::json!([
                 {
@@ -604,7 +604,7 @@ async fn handle_a2ui_action(
         }
     }
     if !ops.is_empty() {
-        resp_map.insert("state_delta".to_string(), serde_json::Value::Array(ops));
+        resp_map.insert("state_delta".to_string(), serde_json::json!({ "operations": ops }));
     }
     if !update.tree_patches.patches().is_empty() {
         if let Ok(web_patches) =
@@ -801,7 +801,7 @@ mod tests {
                             "__a2ui_event": "book_restaurant",
                             "__a2ui_source": "template-book-button",
                             "restaurantName": "Mott 32",
-                            "imageUrl": "https://picsum.photos/seed/mott32/400/300",
+                            "imageUrl": "/assets/mott32.png",
                             "address": "111 W 57th St, New York, NY 10019"
                         })
                         .to_string(),
@@ -867,7 +867,7 @@ mod tests {
                             "__a2ui_event": "submit_booking",
                             "__a2ui_source": "submit-button",
                             "restaurantName": "Mott 32",
-                            "imageUrl": "https://picsum.photos/seed/mott32/400/300",
+                            "imageUrl": "/assets/mott32.png",
                             "partySize": "4",
                             "reservationTime": "2026-11-14T19:30",
                             "dietary": "No peanuts"
@@ -975,7 +975,7 @@ mod tests {
                             "__a2ui_event": "book_restaurant",
                             "__a2ui_source": "template-book-button",
                             "restaurantName": "Han Dynasty",
-                            "imageUrl": "https://picsum.photos/seed/handynasty/400/300",
+                            "imageUrl": "/assets/handynasty.png",
                             "address": "90 3rd Ave, New York, NY 10003"
                         })
                         .to_string(),

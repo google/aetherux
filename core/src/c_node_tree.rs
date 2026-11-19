@@ -24,7 +24,7 @@
 //! minted from has been replaced.
 
 use crate::upb_node_tree::{AetherPackedTextSpan, UpbNodeTree, INVALID_NODE_HANDLE};
-use crate::UIViewportState;
+use crate::AetherHostState;
 
 /// Runs `f` against the viewport's current render tree, pinned alive.
 ///
@@ -39,7 +39,7 @@ pub(super) unsafe fn with_tree<R>(
     if viewport_ptr == 0 {
         return None;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let tree_guard = viewport.render_tree.load();
     let tree = tree_guard.as_ref()?;
     Some(f(tree))
@@ -54,7 +54,7 @@ std::thread_local! {
 /// returns the pointer, or 0 for a null pointer.
 ///
 /// `viewport_ptr` must be the address handed out by
-/// `UIViewportState::get_raw_pointer` for an object that lives inside an
+/// `AetherHostState::get_raw_pointer` for an object that lives inside an
 /// `Arc`, which every UniFFI-owned viewport does. Swift wraps the pointer in
 /// `UpbTreeRef`, whose `deinit` calls `c_upb_viewport_release`, so a raw
 /// pointer in circulation always keeps its viewport alive.
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn c_upb_viewport_retain(viewport_ptr: i64) -> i64 {
     if viewport_ptr == 0 {
         return 0;
     }
-    std::sync::Arc::increment_strong_count(viewport_ptr as *const UIViewportState);
+    std::sync::Arc::increment_strong_count(viewport_ptr as *const AetherHostState);
     viewport_ptr
 }
 
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn c_upb_viewport_release(viewport_ptr: i64) {
     if viewport_ptr == 0 {
         return;
     }
-    std::sync::Arc::decrement_strong_count(viewport_ptr as *const UIViewportState);
+    std::sync::Arc::decrement_strong_count(viewport_ptr as *const AetherHostState);
 }
 
 #[no_mangle]
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn c_upb_tree_compact(viewport_ptr: i64) -> u8 {
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let compacted =
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| viewport.compact_tree()))
             .unwrap_or(false);
@@ -219,7 +219,7 @@ pub unsafe extern "C" fn c_upb_tree_interaction_states(viewport_ptr: i64, handle
 /// when the handle is stale or `out_ids` is null.
 ///
 /// # Safety
-/// `viewport_ptr` must be null or a live `UIViewportState`, and `out_ids` null or valid for
+/// `viewport_ptr` must be null or a live `AetherHostState`, and `out_ids` null or valid for
 /// three `u32` writes.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_tree_style_ref(
@@ -240,13 +240,13 @@ pub unsafe extern "C" fn c_upb_tree_style_ref(
     }
 }
 
-/// `UIViewportState::take_dirty_phases`: writes the `STYLE_PHASE_*` bits (layout 1, text 2,
+/// `AetherHostState::take_dirty_phases`: writes the `STYLE_PHASE_*` bits (layout 1, text 2,
 /// paint 4; unknown handles 7) of each of the `len` handles at `handles` to `out_phases` and
 /// forgets them. Returns the number written, 0 for a null pointer (the caller then treats every
 /// handle as all-phase).
 ///
 /// # Safety
-/// `viewport_ptr` must be null or a live `UIViewportState`; `handles` and `out_phases` null or
+/// `viewport_ptr` must be null or a live `AetherHostState`; `handles` and `out_phases` null or
 /// valid for `len` reads / writes.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_viewport_take_dirty_phases(
@@ -258,7 +258,7 @@ pub unsafe extern "C" fn c_upb_viewport_take_dirty_phases(
     if viewport_ptr == 0 || handles.is_null() || out_phases.is_null() || len == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let phases = viewport.take_dirty_phases(std::slice::from_raw_parts(handles, len));
     std::ptr::copy_nonoverlapping(phases.as_ptr(), out_phases, phases.len());
     phases.len()
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn c_upb_viewport_has_state_derivation(viewport_ptr: i64) 
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     u8::from(viewport.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed))
 }
 
@@ -663,7 +663,7 @@ pub unsafe extern "C" fn c_upb_viewport_apply_changed_key(
     let Ok(key_str) = std::str::from_utf8(key_bytes) else {
         return -1;
     };
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     // A panic must not unwind across `extern "C"` (that aborts); decline so the host falls back.
     let Some(handles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         viewport.apply_changed_key_fast(key_str)
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn c_upb_viewport_take_changed_handles(
 }
 
 /// Sets how many items a repeater under a lazy vertical scroll mounts at first
-/// ([`UIViewportState::set_repeater_window`]); 0, or a negative value, mounts
+/// ([`AetherHostState::set_repeater_window`]); 0, or a negative value, mounts
 /// every item. Read when a repeater mounts, so call it before applying a
 /// layout or a tree patch.
 #[no_mangle]
@@ -703,12 +703,12 @@ pub unsafe extern "C" fn c_upb_viewport_set_repeater_window(viewport_ptr: i64, w
     if viewport_ptr == 0 {
         return;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     viewport.set_repeater_window(usize::try_from(window).unwrap_or(0));
 }
 
 /// How many items of the repeater at `node_handle` its window leaves
-/// unmounted ([`UIViewportState::repeater_pending`]); 0 for any other node or
+/// unmounted ([`AetherHostState::repeater_pending`]); 0 for any other node or
 /// a null viewport.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_viewport_repeater_pending(
@@ -718,7 +718,7 @@ pub unsafe extern "C" fn c_upb_viewport_repeater_pending(
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     i64::try_from(viewport.repeater_pending(node_handle)).unwrap_or(i64::MAX)
 }
 
@@ -729,7 +729,7 @@ pub unsafe extern "C" fn c_upb_viewport_repeater_pending(
 /// returns 0 for a null viewport.
 ///
 /// # Safety
-/// `viewport_ptr` must be null or a live `UIViewportState`, and `out_buf`
+/// `viewport_ptr` must be null or a live `AetherHostState`, and `out_buf`
 /// must be null or hold `buf_cap` writable `i64`s.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
@@ -766,7 +766,7 @@ pub unsafe extern "C" fn c_upb_tree_plan_lazy_scroll(
 
 /// Widens the window of the repeater at `node_handle` by `more` items (a
 /// negative `more`: every remaining item) and mounts them
-/// ([`UIViewportState::materialize_repeater`]). Mounted instances keep their
+/// ([`AetherHostState::materialize_repeater`]). Mounted instances keep their
 /// handles.
 ///
 /// Same buffer contract as [`c_upb_viewport_apply_changed_key`]: writes up to
@@ -786,7 +786,7 @@ pub unsafe extern "C" fn c_upb_viewport_materialize_repeater(
     if viewport_ptr == 0 {
         return -1;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let handles =
         viewport.materialize_repeater(node_handle, usize::try_from(more).unwrap_or(usize::MAX));
     let len = handles.len();
@@ -808,7 +808,7 @@ pub unsafe extern "C" fn c_upb_viewport_materialize_repeater(
 /// id is already mounted or names no repeater row, -1 for a null viewport.
 ///
 /// # Safety
-/// `viewport_ptr` must be a live `UIViewportState`, `target_ptr` must point to `target_len`
+/// `viewport_ptr` must be a live `AetherHostState`, `target_ptr` must point to `target_len`
 /// readable bytes, and `out_buf` must be null or hold `buf_cap` writable `i64`s.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_viewport_reveal_id(
@@ -826,7 +826,7 @@ pub unsafe extern "C" fn c_upb_viewport_reveal_id(
     if target_ptr.is_null() || target_len == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let bytes = std::slice::from_raw_parts(target_ptr, target_len);
     let Ok(target) = std::str::from_utf8(bytes) else {
         return 0;
@@ -859,7 +859,7 @@ pub unsafe extern "C" fn c_upb_svg_animation_info(
     out_target_fps: *mut i32,
 ) {
     let (anim, fps) = if viewport_ptr != 0 {
-        let viewport = &*(viewport_ptr as *const UIViewportState);
+        let viewport = &*(viewport_ptr as *const AetherHostState);
         viewport.svg_animation_info(handle)
     } else {
         (false, 0)
@@ -893,8 +893,12 @@ pub unsafe extern "C" fn c_upb_eval_svg_display_list(
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
-    let bytes = viewport.eval_svg_display_list(
+    let viewport = &*(viewport_ptr as *const AetherHostState);
+    // Bit 0: pointer_down; bit 1: untrusted route (`0` = trusted, preserving ABI for existing
+    // callers).
+    let down = (pointer_down & 1) != 0;
+    let is_trusted = (pointer_down & 2) == 0;
+    let bytes = viewport.eval_svg_display_list_with_trust(
         handle,
         target_width,
         target_height,
@@ -902,7 +906,8 @@ pub unsafe extern "C" fn c_upb_eval_svg_display_list(
         dt_sec,
         pointer_x,
         pointer_y,
-        pointer_down != 0,
+        down,
+        is_trusted,
     );
     let len = bytes.len();
     if !out_buf.is_null() && buf_cap >= len && len > 0 {
@@ -925,7 +930,7 @@ pub unsafe extern "C" fn c_upb_canvas_2d_info(
     out_target_fps: *mut i32,
 ) {
     let (w, h, anim, fps) = if viewport_ptr != 0 {
-        let viewport = &*(viewport_ptr as *const UIViewportState);
+        let viewport = &*(viewport_ptr as *const AetherHostState);
         viewport.canvas_2d_info(handle)
     } else {
         (300.0, 150.0, false, 0)
@@ -965,7 +970,7 @@ pub unsafe extern "C" fn c_upb_eval_canvas_display_list(
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let bytes = viewport.eval_canvas_display_list(
         handle,
         width,
@@ -1086,7 +1091,7 @@ unsafe fn write_changed_handles(handles: Vec<i64>, out_buf: *mut i64, buf_cap: u
 }
 
 /// [`c_upb_viewport_apply_changed_key`] for several keys at once, reconciled in one pass
-/// ([`UIViewportState::apply_changed_keys_fast`], Android's `nativeApplyChangedKeys`): the
+/// ([`AetherHostState::apply_changed_keys_fast`], Android's `nativeApplyChangedKeys`): the
 /// keys arrive as one UTF-8 buffer, separated by NUL bytes (empty segments are skipped). Same
 /// buffer and error contract as the single-key call for any number of keys: `-1` only when the
 /// call was not handled (null viewport or keys, invalid UTF-8, no key, no state store attached,
@@ -1094,7 +1099,7 @@ unsafe fn write_changed_handles(handles: Vec<i64>, out_buf: *mut i64, buf_cap: u
 /// handles rather than `-1`, so the host never runs the reconcile a second time.
 ///
 /// # Safety
-/// `viewport_ptr` must be null or a live `UIViewportState`, `keys_ptr` must point to `keys_len`
+/// `viewport_ptr` must be null or a live `AetherHostState`, `keys_ptr` must point to `keys_len`
 /// readable bytes, and `out_buf` must be null or hold `buf_cap` writable `i64`s.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_viewport_apply_changed_keys(
@@ -1117,7 +1122,7 @@ pub unsafe extern "C" fn c_upb_viewport_apply_changed_keys(
     if keys.is_empty() {
         return -1;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     // A panic must not unwind across `extern "C"` (that aborts); decline so the host falls back.
     let Some(handles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         viewport.apply_changed_keys_fast(keys)
@@ -1130,11 +1135,11 @@ pub unsafe extern "C" fn c_upb_viewport_apply_changed_keys(
 }
 
 /// Applies serialized `TreePatches` (or a `LayoutResponse` envelope carrying `tree_patches`) to
-/// `viewport_ptr` (`UIViewportState::apply_tree_patches`) and writes the changed node handles to
+/// `viewport_ptr` (`AetherHostState::apply_tree_patches`) and writes the changed node handles to
 /// `out_buf` (see `write_changed_handles`). Returns `-1` on error or invalid arguments.
 ///
 /// # Safety
-/// `viewport_ptr` must be null or a live `UIViewportState`, `patches_ptr` must point to
+/// `viewport_ptr` must be null or a live `AetherHostState`, `patches_ptr` must point to
 /// `patches_len` readable bytes, and `out_buf` must be null or hold `buf_cap` writable `i64`s.
 #[no_mangle]
 pub unsafe extern "C" fn c_upb_viewport_apply_tree_patches(
@@ -1149,7 +1154,7 @@ pub unsafe extern "C" fn c_upb_viewport_apply_tree_patches(
         return -1;
     }
     let bytes = std::slice::from_raw_parts(patches_ptr, patches_len);
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let Some(handles) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         crate::upb_parser::apply_tree_patches(bytes, viewport).map(|d| d.changed_handles).ok()
     }))
@@ -1235,7 +1240,7 @@ pub extern "C" fn c_upb_color_scheme_is_dark() -> u8 {
 }
 
 /// `1` while process-wide high contrast is on ([`crate::token_resolver::high_contrast_is_on`],
-/// `UIViewportState::apply_contrast`), else `0`.
+/// `AetherHostState::apply_contrast`), else `0`.
 #[no_mangle]
 pub extern "C" fn c_upb_high_contrast_is_on() -> u8 {
     u8::from(crate::token_resolver::high_contrast_is_on())

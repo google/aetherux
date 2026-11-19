@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "client_version": "v1",
   "app_kind": "app",
+  "app_icon": "src/icon.svg",
   "site_url": "",
   "compiler": {
     "profile": "parity"
@@ -48,6 +49,11 @@
   },
   "styles_dir": "_aether/styles",
   "bundles_dir": "_aether/bundles",
+  "icons": {
+    "custom": {
+      "entries": {}
+    }
+  },
   "sandbox": {
     "trusted_routes": [
       "index.tsx",
@@ -75,28 +81,28 @@
       "hooks": true,
       "spa": true,
       "route_cache": true,
-      "forms": "lazy",
+      "forms": true,
       "storage": true,
       "state": true,
       "range_patching": true,
-      "range_stream": "lazy",
-      "lazy_views": "lazy",
+      "range_stream": true,
+      "lazy_views": true,
       "gestures": "lazy",
-      "device": "lazy",
+      "device": true,
       "overlays": "lazy",
-      "images": "lazy",
+      "images": true,
       "offline": "lazy",
       "component_cache": true,
-      "actions": "lazy",
+      "actions": true,
       "rpc": true,
-      "entities": "lazy",
+      "entities": true,
       "reactive_graph": false,
       "concurrent_scheduler": false,
       "virtual_list": "lazy",
       "subtree": false,
       "experiments": false,
       "resize": false,
-      "sse": "lazy",
+      "sse": false,
       "media": "lazy",
       "iframe": "lazy",
       "canvas2d": "lazy",

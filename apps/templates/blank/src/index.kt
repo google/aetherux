@@ -12,8 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.aetherux.AetherTheme
+import com.google.aetherux.NativeView
+import com.google.aetherux.Screen
+import com.google.aetherux.minHeight
 import components.GreetingCard
 
 @Screen(title = "Welcome to {{APP_NAME}}! 🚀")
@@ -24,8 +40,7 @@ fun IndexScreen() {
 
   Column(
     verticalArrangement = Arrangement.spacedBy(24.dp),
-    modifier =
-      Modifier.background(AetherTheme.colors.surface).minHeight("100vh").padding(32.dp),
+    modifier = Modifier.background(AetherTheme.colors.surface).minHeight("100vh").padding(32.dp),
   ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Text(

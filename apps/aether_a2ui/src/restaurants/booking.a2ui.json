@@ -49,7 +49,7 @@
       "dataModel": {
         "restaurantName": "Xi'an Famous Foods",
         "address": "81 St Marks Pl, New York, NY 10003",
-        "imageUrl": "https://picsum.photos/seed/xian/400/300",
+        "imageUrl": "/assets/xian.png",
         "partySize": "2",
         "reservationTime": "",
         "dietary": ""

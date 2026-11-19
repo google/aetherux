@@ -32,6 +32,7 @@ export default function AetherUXHomeScreen() {
   const [errorMessage, setErrorMessage] = useState('');
   const [showCameraFallback, setShowCameraFallback] = useState(false);
   const [recentApps, setRecentApps] = useStorage<RecentApp[]>([]);
+  const [tutorialLanguage, setTutorialLanguage] = useStorage('jsx');
 
   // Record a newly opened URL into the persistent recentApps storage
   const recordRecentApp = (url: string) => {
@@ -182,37 +183,33 @@ export default function AetherUXHomeScreen() {
                   frameworks.
                 </p>
               </VStack>
-              <HStack
+              <SegmentedControl
+                className="tutorial-lang-segment"
+                aria-label="Tutorial authoring language"
+                value={tutorialLanguage}
+                options={[
+                  {label: 'JSX', value: 'jsx'},
+                  {label: 'Compose', value: 'compose'},
+                  {label: 'SwiftUI', value: 'swiftui'},
+                  {label: 'Flutter', value: 'flutter'},
+                ]}
+                onChange={(e: {target: {value: string}}) =>
+                  setTutorialLanguage(e.target.value)
+                }
+              />
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() =>
+                  router.push(
+                    `/${tutorialLanguage ? tutorialLanguage : 'jsx'}/00_overview_hub`,
+                  )
+                }
                 style={{
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  marginTop: 4,
+                  alignSelf: 'flex-start',
                 }}>
-                <Button
-                  variant="primary"
-                  size="md"
-                  onClick={() => router.push('/compose/00_overview_hub')}>
-                  Compose ➔
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => router.push('/swiftui/00_overview_hub')}>
-                  SwiftUI
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => router.push('/jsx/00_overview_hub')}>
-                  JSX
-                </Button>
-                <Button
-                  variant="secondary"
-                  size="md"
-                  onClick={() => router.push('/flutter/00_overview_hub')}>
-                  Flutter
-                </Button>
-              </HStack>
+                Start tutorial ➔
+              </Button>
             </VStack>
 
             {/* 2. Documentation & Guides Link */}

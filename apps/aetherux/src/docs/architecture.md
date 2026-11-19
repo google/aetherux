@@ -22,18 +22,18 @@ and Flutter clients render natively.
 
 ## Authoring dialects
 
-*   **Compose (`--dialect=compose`, default)**: Compiled directly in-process by
-    `compilers/kt` (`aether_compose_compiler`) in sub-millisecond pure Rust with
-    zero JVM daemon dependency.
+*   **Compose (`--dialect=compose`)**: Compiled directly in-process by
+    `compilers/compose` (`aether_compose_compiler`) in Rust with zero JVM daemon
+    dependency.
 *   **SwiftUI (`--dialect=swiftui`)**: Compiled directly in-process by
-    `compilers/swift` (`aether_swift_compiler`) in sub-millisecond pure Rust
-    with zero Xcode or `swiftc` toolchain dependency.
+    `compilers/swiftui` (`aether_swift_compiler`) in Rust with zero Xcode or
+    `swiftc` toolchain dependency.
 *   **JSX (`--dialect=jsx`)**: Compiled directly in-process by the Rust
-    OXC-based compiler (`compilers/jsx`) with sub-millisecond latency.
+    OXC-based compiler (`compilers/jsx`).
 *   **Flutter (`--dialect=flutter`)**: Compiled directly in-process by
-    `compilers/dart` (`aether_dart_compiler`) for `StatelessWidget` and
+    `compilers/flutter` (`aether_flutter_compiler`) for `StatelessWidget` and
     `StatefulWidget` screens with zero Dart VM overhead.
-*   **Markdown (`.md`) & A2UI (`.a2ui`)**: Built-in Rust compilers
+*   **Markdown (`.md`) and A2UI (`.a2ui`)**: Built-in Rust compilers
     (`compilers/md` and `compilers/a2ui`) for documentation portals and live
     agent UI streaming.
 
@@ -65,10 +65,10 @@ flowchart TD
     end
 
     subgraph Runtimes["4. Native Client Runtimes"]
-        AND["Android App (Jetpack Compose + UiViewportCanvas)"]
-        IOS["iOS App (SwiftUI + UiViewportCanvas)"]
+        AND["Android App (Jetpack Compose + AetherHost)"]
+        IOS["iOS App (SwiftUI + AetherHost)"]
         WEB["Web Browser (SSR HTML + JS Runtime)"]
-        FLT["Flutter App (Flutter Widgets + UiViewportCanvas)"]
+        FLT["Flutter App (Flutter Widgets + AetherHost)"]
     end
 
     subgraph Persistence["5. Local Storage and Caching"]

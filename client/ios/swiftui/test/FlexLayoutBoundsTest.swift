@@ -86,8 +86,13 @@ final class FlexLayoutBoundsTest: XCTestCase {
   /// The runfile of each test font `src` (relative to the workspace root), looked up once.
   nonisolated(unsafe) private static var fontFiles: [String: URL] = [:]
 
+  /// The font mode last loaded: loading a golden route (`TestLinker.goldenRoute`) loads the route
+  /// goldens' own tokens, which carry no font faces, so the mode is loaded again after each route.
+  nonisolated(unsafe) private var activeFontMode: FontMode = .native
+
   /// Loads `mode`'s tokens; their bundled faces resolve to the hermetic test font runfiles.
   nonisolated private func useFonts(_ mode: FontMode) {
+    activeFontMode = mode
     Fonts.shared.fontFileResolver = { src in
       if let cached = FlexLayoutBoundsTest.fontFiles[src] { return cached }
       let url = GoldenRoutes.runfileURL(suffix: src)
@@ -159,14 +164,19 @@ final class FlexLayoutBoundsTest: XCTestCase {
   // against the web reference's system font had made most text-sized nodes differ by font
   // metrics alone. Raised again from 200 / 265 / 126 / 394 / 204 / 349 / 357 when wrapped text
   // took the full offered width (as CSS does) and form fields their `.ae-input` / `.ae-select` box.
-  private static let standardStructY2Floor = 221
-  private static let standardStructH2Floor = 278
+  // Lowered from 221 / 278 / 217 / 429 / 270 / 363 / 405 by native control deferral,
+  // measured once the corpus loop kept the test fonts (each route's token load
+  // had reset them to SF Pro): an unstyled field is now iOS's rounded-border field (34pt against
+  // web's 44px `input` box) and an unstyled button iOS's own (36pt against 40px), so everything
+  // below one moves. Android measures the same containers (mobile_layout_bounds_allowlist.json).
+  private static let standardStructY2Floor = 197
+  private static let standardStructH2Floor = 252
   private static let standardLeafCapturedFloor = 448
-  private static let standardLeafWithin2Floor = 217
-  private static let standardLeafX2Floor = 429
-  private static let standardLeafY2Floor = 270
-  private static let standardLeafW2Floor = 363
-  private static let standardLeafH2Floor = 405
+  private static let standardLeafWithin2Floor = 190
+  private static let standardLeafX2Floor = 421
+  private static let standardLeafY2Floor = 245
+  private static let standardLeafW2Floor = 350
+  private static let standardLeafH2Floor = 390
   private static let fastStructCapturedFloor = 273
   private static let fastLeafCapturedFloor = 360
   private static let fastZooFlatNodesFloor = 918
@@ -206,7 +216,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     state: [String: String] = [:]
   ) throws -> (bounds: [String: LayoutRect], flatNodes: Int) {
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let tracker = NodeInvalidationTracker()
     defer { withExtendedLifetime(viewport) {} }
     LayoutBoundsRegistry.clear()
@@ -214,7 +224,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     defer { LayoutBoundsProbe.clear() }
 
     try applySerializedLayout(bytes: screenData, viewportState: viewport, stateStore: stateStore)
-    // What `UiViewportCanvas.writeViewportMetrics` writes on a geometry change; this harness
+    // What `AetherHost.writeViewportMetrics` writes on a geometry change; this harness
     // renders `RenderSwiftUINode` directly.
     stateStore.setState(key: "sys.viewportWidth", value: "360")
     stateStore.setState(key: "sys.viewportHeight", value: "640")
@@ -305,10 +315,11 @@ final class FlexLayoutBoundsTest: XCTestCase {
     // Measured against the corpus regenerated with every node's id kept and no desktop
     // scrollbar gutter (flex_layout_conformance_test.rs); the routes now carry 16 fewer
     // structural containers than when these floors were first set.
-    // Raised when sized buttons took their `ae-button-<size>` height natively.
+    // Raised when sized buttons took their `ae-button-<size>` height natively; width / X lowered
+    // by one (to Android's 344 / 357) with native control deferral.
     XCTAssertGreaterThanOrEqual(r.structCaptured, 362)
-    XCTAssertGreaterThanOrEqual(r.structWidth, 345)
-    XCTAssertGreaterThanOrEqual(r.structX, 358)
+    XCTAssertGreaterThanOrEqual(r.structWidth, 344)
+    XCTAssertGreaterThanOrEqual(r.structX, 357)
     // Container Y / height and leaf X / Y / width / height (within 2pt of web), measured when
     // these floors were added; a regression in vertical layout or text metrics lowers them.
     XCTAssertGreaterThanOrEqual(r.structY2, Self.standardStructY2Floor)
@@ -776,6 +787,9 @@ final class FlexLayoutBoundsTest: XCTestCase {
 
     for r in corpus.golden_routes {
       let (_, routeData) = try GoldenRoutes.load(suffix: r.suffix)
+      // The route's tokens replaced the active font mode's; without this every golden route after
+      // the first drew in the system font instead of the shared test fonts.
+      useFonts(activeFontMode)
       let measured = try measureScreenBounds(
         screenData: routeData, window: window, hostingController: hostingController)
       let iosBounds = measured.bounds
@@ -1041,7 +1055,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
   }
 
   /// End-to-end UIKit hit-test and interaction parity test for the Markdown doc shell
-  /// (`07_doc_shell_navigation.pb`) mounted inside `UiViewportCanvas`:
+  /// (`07_doc_shell_navigation.pb`) mounted inside `AetherHost`:
   /// 1. Static stroke-rounded SVGs inside header buttons (`Copy`, `Theme`, `Search`) and drawer
   ///    accordion chevrons (`ae_sb_m_chv_0`) report `svgNodeUsesPointer == false` and pass UIKit
   ///    `window.hitTest` straight through to the enclosing interactive responder instead of a
@@ -1065,7 +1079,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     }
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(bytes: screenData, viewportState: viewport, stateStore: stateStore)
     let vp = viewport.getRawPointerOrZero()
@@ -1088,7 +1102,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     let window = UIWindow(frame: Self.viewportBounds)
     let hosting = UIHostingController(
       rootView: AnyView(
-        UiViewportCanvas(
+        AetherHost(
           viewportState: viewport,
           stateStore: stateStore,
           trust: .hostOwned

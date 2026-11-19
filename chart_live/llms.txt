@@ -1,0 +1,36 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Mermaid-Live
+
+> Renders Mermaid diagrams natively (no browser engine, no JavaScript, no network): a Rust compiler lays the diagram out into a 2D scene drawn as SVG on the web, on Compose and SwiftUI canvases on Android and iOS, and as Aether's display list in Aether apps. Mermaid-compatible; not affiliated with the Mermaid project.
+
+## Golden rules for LLMs and coding agents
+
+- Start with a supported header: `flowchart TD|LR` (or `graph`), `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `pie`, `xychart-beta`. Other types (gantt, mindmap, timeline, ...) are not drawn (`ML301`).
+- Limits (over any: nothing drawn, `ML2xx`): 64 KiB source, 2,000 statements, 500 nodes, 1,000 edges, 64 nesting levels.
+- Give nodes short stable ids and put display text in labels (`api{{API gateway}}`): taps report the id you wrote.
+- `click <id> <callback> "tooltip"` names a host callback; `click ... href` is dropped (`ML302`).
+- Close every `subgraph` / `loop` / `alt` / `opt` / `par` / `critical` / `break` / `rect` with `end`, every `state X {`, `class X {` and ER entity `{` with `}` (`ML105`); balance `[ ( { "` (`ML104`).
+- Prefer `TD` for wide diagrams (`ML401` above 4,096 units wide).
+- Streaming: write top-down, one statement per line; every prefix draws.
+- Fix from diagnostics (`code`, `line`, `column`, `suggestedFix`) and render again until clean.
+
+## Documentation
+
+- [README](README.md): families, crates, quickstarts, limits, hit index, diagnostics, outputs.
+- [Authoring skill](skills/mermaid-live-authoring/SKILL.md): writing and repairing diagrams.
+- [AGENTS.md](AGENTS.md): invariants for contributors and coding agents.
+- [C API](crates/mermaid-ffi/include/mermaid_live.h): `mermaid_live_render`, outputs SVG / CL2D / AE2D / report JSON.
+- [CL2D format](crates/chart-scene/src/cl2d.rs): the canvas scene format.

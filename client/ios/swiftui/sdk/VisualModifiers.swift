@@ -30,6 +30,32 @@ import aether_client_core_shared
 
 let zeroCornerShape = AnyShape(RoundedRectangle(cornerRadius: 0.0))
 
+/// Percentage corner radii (top-left, top-right, bottom-right, bottom-left), each a fraction of
+/// the box's shorter side added to the corner's length once the box is laid out. Compose's
+/// `CornerSize(percent)` resolves the same way, so `border-radius: 50%` on a square is a circle.
+struct CornerFractions: Equatable {
+  var tl: CGFloat = 0
+  var tr: CGFloat = 0
+  var br: CGFloat = 0
+  var bl: CGFloat = 0
+
+  static let zero = CornerFractions()
+
+  var isZero: Bool { tl <= 0 && tr <= 0 && br <= 0 && bl <= 0 }
+
+  /// The corner lengths `tl`...`bl` plus these fractions of a `width` x `height` box.
+  func resolve(
+    tl dtl: CGFloat, tr dtr: CGFloat, br dbr: CGFloat, bl dbl: CGFloat, width: CGFloat,
+    height: CGFloat
+  ) -> (tl: CGFloat, tr: CGFloat, br: CGFloat, bl: CGFloat) {
+    let side = max(0, min(width, height))
+    return (
+      dtl + max(0, tl) * side, dtr + max(0, tr) * side, dbr + max(0, br) * side,
+      dbl + max(0, bl) * side
+    )
+  }
+}
+
 /// Paints a `NodeBackground` behind the content.
 struct NodeBackgroundModifier: ViewModifier {
   let background: NodeBackground
@@ -39,7 +65,9 @@ struct NodeBackgroundModifier: ViewModifier {
   func body(content: Content) -> some View {
     content.background {
       if isEnabled {
+        // Corners, gradient angles and image positions are physical: not mirrored again in RTL.
         NodeBackgroundView(background: background, shape: shape)
+          .environment(\.layoutDirection, .leftToRight)
       }
     }
   }
@@ -135,7 +163,7 @@ struct NodeClipShapeModifier: ViewModifier {
   @ViewBuilder
   func body(content: Content) -> some View {
     if let shape = shape {
-      content.clipShape(shape)
+      content.clipShape(PhysicalShape(shape))
     } else {
       content
     }
@@ -158,22 +186,54 @@ struct NodeOutlineModifier: ViewModifier {
 /// CSS circular-arc rounded rectangle shape (with optional inward `insetBy` that also reduces
 /// positive corner radii by `insetBy`, matching CSS `border` / `outline` inner/outer radii and
 /// `FlatSceneReplayer.makeRoundedRectPath`).
+///
+/// `fractions` are percentage corners, resolved against the node's box: `rect` itself, or `rect`
+/// inset by `grow` when the shape is drawn outset from the box (an outline), in which case a
+/// percentage corner grows by `grow` as the caller grows the length corners.
+/// A shape whose geometry is already physical (logical corners resolved against the node's
+/// direction): SwiftUI must not mirror it again in a right-to-left layout.
+internal struct PhysicalShape: Shape {
+  let base: AnyShape
+  init<S: Shape>(_ base: S) { self.base = AnyShape(base) }
+  func path(in rect: CGRect) -> Path { base.path(in: rect) }
+  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
+  var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
+}
+
 internal struct RoundedRectShape: Shape {
   let tl: CGFloat
   let tr: CGFloat
   let br: CGFloat
   let bl: CGFloat
   var insetBy: CGFloat = 0
+  var fractions: CornerFractions = .zero
+  var grow: CGFloat = 0
+
+  /// The corners are physical (logical `start` / `end` corners were already resolved against the
+  /// node's direction), so the shape must not be mirrored again in a right-to-left layout, which
+  /// SwiftUI does to a `Shape` by default from iOS 17 / macOS 14.
+  @available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, *)
+  var layoutDirectionBehavior: LayoutDirectionBehavior { .fixed }
 
   func path(in rect: CGRect) -> Path {
     let r = insetBy != 0 ? rect.insetBy(dx: insetBy, dy: insetBy) : rect
     guard r.width > 0 && r.height > 0 else { return Path() }
+    var c = (tl: tl, tr: tr, br: br, bl: bl)
+    if !fractions.isZero {
+      let box = grow != 0 ? rect.insetBy(dx: grow, dy: grow) : rect
+      let side = max(0, min(box.width, box.height))
+      let pct = { (len: CGFloat, f: CGFloat) -> CGFloat in f > 0 ? len + f * side + grow : len }
+      c = (
+        pct(tl, fractions.tl), pct(tr, fractions.tr), pct(br, fractions.br),
+        pct(bl, fractions.bl)
+      )
+    }
     let adj = { (rad: CGFloat) -> CGFloat in
       rad <= 0 ? 0 : max(0, rad - insetBy)
     }
     return Path(
       FlatSceneReplayer.makeRoundedRectPath(
-        rect: r, tl: adj(tl), tr: adj(tr), br: adj(br), bl: adj(bl)))
+        rect: r, tl: adj(c.tl), tr: adj(c.tr), br: adj(c.br), bl: adj(c.bl)))
   }
 }
 
@@ -190,12 +250,14 @@ struct TransformModifier: ViewModifier {
   var anchor: UnitPoint = .center
   var anchorOffset: CGSize = .zero
   var canElideIdentityTransform: Bool = false
+  /// A percentage `translate`, as fractions of the view's own width and height.
+  var translationFraction: CGSize = .zero
 
   @ViewBuilder
   func body(content: Content) -> some View {
     if PerfFlags.mergedModifiers && canElideIdentityTransform
       && scaleX == 1.0 && scaleY == 1.0 && rotationDeg == 0.0
-      && translationX == 0.0 && translationY == 0.0
+      && translationX == 0.0 && translationY == 0.0 && translationFraction == .zero
       && skewXDeg == 0.0 && skewYDeg == 0.0
     {
       if opacity < 1.0 {
@@ -209,7 +271,8 @@ struct TransformModifier: ViewModifier {
       content.applyAetherTransform(
         opacity: opacity, scaleX: scaleX, scaleY: scaleY, rotationDeg: rotationDeg,
         translationX: translationX, translationY: translationY, skewXDeg: skewXDeg,
-        skewYDeg: skewYDeg, anchor: anchor, anchorOffset: anchorOffset)
+        skewYDeg: skewYDeg, anchor: anchor, anchorOffset: anchorOffset,
+        translationFraction: translationFraction)
     }
   }
 }
@@ -416,6 +479,7 @@ struct NodeOutlineView: View {
       outline.shape
         .stroke(outline.color, style: outline.strokeStyle)
         .padding(-outline.expand)
+        .environment(\.layoutDirection, .leftToRight)
     }
   }
 }
@@ -440,8 +504,18 @@ enum PaintFacetCache {
     var topEnd: CGFloat?
     var bottomStart: CGFloat?
     var bottomEnd: CGFloat?
+    /// Percentage corners (`border-radius: 50%`), as fractions of the box's shorter side; a
+    /// corner is a length (above) or a fraction, never both.
+    var topLeftFraction: CGFloat?
+    var topRightFraction: CGFloat?
+    var bottomLeftFraction: CGFloat?
+    var bottomRightFraction: CGFloat?
+    var topStartFraction: CGFloat?
+    var topEndFraction: CGFloat?
+    var bottomStartFraction: CGFloat?
+    var bottomEndFraction: CGFloat?
 
-    init(node: UpbNode, vp: Int64, viewportState: UiViewportState) {
+    init(node: UpbNode, vp: Int64, viewportState: AetherHostState) {
       uniform = node.cornerRadiusCgFloat(vp: vp, viewportState: viewportState)
       topLeft = node.borderTopLeftRadiusCgFloat(vp: vp, viewportState: viewportState)
       topRight = node.borderTopRightRadiusCgFloat(vp: vp, viewportState: viewportState)
@@ -451,6 +525,14 @@ enum PaintFacetCache {
       topEnd = node.borderTopEndRadiusCgFloat(vp: vp, viewportState: viewportState)
       bottomStart = node.borderBottomStartRadiusCgFloat(vp: vp, viewportState: viewportState)
       bottomEnd = node.borderBottomEndRadiusCgFloat(vp: vp, viewportState: viewportState)
+      topLeftFraction = node.borderTopLeftRadiusFraction(vp: vp)
+      topRightFraction = node.borderTopRightRadiusFraction(vp: vp)
+      bottomLeftFraction = node.borderBottomLeftRadiusFraction(vp: vp)
+      bottomRightFraction = node.borderBottomRightRadiusFraction(vp: vp)
+      topStartFraction = node.borderTopStartRadiusFraction(vp: vp)
+      topEndFraction = node.borderTopEndRadiusFraction(vp: vp)
+      bottomStartFraction = node.borderBottomStartRadiusFraction(vp: vp)
+      bottomEndFraction = node.borderBottomEndRadiusFraction(vp: vp)
     }
   }
 
@@ -491,7 +573,7 @@ enum PaintFacetCache {
   /// `node`'s base paint values, from the cache or built from the node on a miss; nil when the
   /// node's style has no paint facet id (its overrides replace it, no style, a stale handle).
   static func entry(
-    node: UpbNode, vp: Int64, flags: UInt64, viewportState: UiViewportState
+    node: UpbNode, vp: Int64, flags: UInt64, viewportState: AetherHostState
   ) -> Entry? {
     guard vp != 0, let paintId = node.styleRef(vp: vp)?.paint, paintId > 0,
       paintId != STYLE_FACET_OWN
@@ -561,7 +643,7 @@ enum BorderFacetCache {
   /// `node`'s border values, from the cache or built from the node on a miss; nil when the node
   /// has no border or no shared facet ids (its overrides replace one, no style, a stale handle).
   static func entry(
-    node: UpbNode, vp: Int64, flags: UInt64, viewportState: UiViewportState
+    node: UpbNode, vp: Int64, flags: UInt64, viewportState: AetherHostState
   ) -> Entry? {
     let borderFlags = flags & flagMask
     guard vp != 0, borderFlags != 0, let ids = node.styleRef(vp: vp), ids.layout > 0,
@@ -661,7 +743,8 @@ extension View {
     skewXDeg: CGFloat = 0.0,
     skewYDeg: CGFloat = 0.0,
     anchor: UnitPoint = .center,
-    anchorOffset: CGSize = .zero
+    anchorOffset: CGSize = .zero,
+    translationFraction: CGSize = .zero
   ) -> some View {
     // SwiftUI anchors are fractions of the box. An absolute `transform-origin`
     // component is folded in as T(d)·M·T(-d): shift the content by -d so the
@@ -673,6 +756,7 @@ extension View {
           scaleX: scaleX, scaleY: scaleY, rotationDeg: rotationDeg, skewXDeg: skewXDeg,
           skewYDeg: skewYDeg, anchor: anchor
         )
+        .modifier(FractionalOffsetEffect(fraction: translationFraction))
         .offset(x: translationX, y: translationY)
       if opacity < 1.0 {
         transformed.compositingGroup().opacity(opacity)
@@ -687,6 +771,7 @@ extension View {
           scaleX: scaleX, scaleY: scaleY, rotationDeg: rotationDeg, skewXDeg: skewXDeg,
           skewYDeg: skewYDeg, anchor: anchor
         )
+        .modifier(FractionalOffsetEffect(fraction: translationFraction))
         .offset(x: anchorOffset.width + translationX, y: anchorOffset.height + translationY)
       if opacity < 1.0 {
         transformed.compositingGroup().opacity(opacity)
@@ -716,6 +801,23 @@ extension View {
         .scaleEffect(x: scaleX, y: scaleY, anchor: anchor)
         .rotationEffect(.degrees(Double(rotationDeg)), anchor: anchor)
     }
+  }
+}
+
+/// A percentage CSS `translate` (`translate(-50%, -50%)`): moves the view by fractions of its own
+/// size. A `GeometryEffect`, like `.offset`, so the view's hit area moves with what is drawn.
+struct FractionalOffsetEffect: GeometryEffect {
+  var fraction: CGSize
+
+  var animatableData: AnimatablePair<CGFloat, CGFloat> {
+    get { AnimatablePair(fraction.width, fraction.height) }
+    set { fraction = CGSize(width: newValue.first, height: newValue.second) }
+  }
+
+  func effectValue(size: CGSize) -> ProjectionTransform {
+    ProjectionTransform(
+      CGAffineTransform(
+        translationX: fraction.width * size.width, y: fraction.height * size.height))
   }
 }
 
@@ -761,6 +863,7 @@ struct TypedBorderModifier: ViewModifier {
           info.color, style: cssStrokeStyle(width: info.width, styleCode: info.styleCode)
         )
         .allowsHitTesting(false)
+        .environment(\.layoutDirection, .leftToRight)
       }
     }
   }
@@ -813,6 +916,8 @@ struct TypedBorderSidesModifier: ViewModifier {
             }
           }
         }
+        // The edges are physical (start / end resolved above), so they are not mirrored again.
+        .environment(\.layoutDirection, .leftToRight)
         .allowsHitTesting(false)
       }
     }
@@ -826,6 +931,7 @@ struct TypedBorderSidesModifier: ViewModifier {
     var tr: CGFloat = 0
     var br: CGFloat = 0
     var bl: CGFloat = 0
+    var fractions: CornerFractions = .zero
     var reach: CGFloat = 0
 
     override init(frame: CGRect) {
@@ -845,7 +951,7 @@ struct TypedBorderSidesModifier: ViewModifier {
       guard let cgContext = UIGraphicsGetCurrentContext() else { return }
       drawAetherBoxShadows(
         cgContext: cgContext, bounds: bounds, shadows: shadows,
-        tl: tl, tr: tr, br: br, bl: bl, reach: reach)
+        tl: tl, tr: tr, br: br, bl: bl, fractions: fractions, reach: reach)
     }
   }
 
@@ -855,6 +961,7 @@ struct TypedBorderSidesModifier: ViewModifier {
     let tr: CGFloat
     let br: CGFloat
     let bl: CGFloat
+    let fractions: CornerFractions
     let reach: CGFloat
 
     func makeUIView(context: Context) -> ShadowCanvasView {
@@ -874,6 +981,7 @@ struct TypedBorderSidesModifier: ViewModifier {
       view.tr = tr
       view.br = br
       view.bl = bl
+      view.fractions = fractions
       view.reach = reach
     }
   }
@@ -884,6 +992,7 @@ struct TypedBorderSidesModifier: ViewModifier {
     var tr: CGFloat = 0
     var br: CGFloat = 0
     var bl: CGFloat = 0
+    var fractions: CornerFractions = .zero
     var reach: CGFloat = 0
 
     override var isFlipped: Bool { true }
@@ -892,7 +1001,7 @@ struct TypedBorderSidesModifier: ViewModifier {
       guard let cgContext = NSGraphicsContext.current?.cgContext else { return }
       drawAetherBoxShadows(
         cgContext: cgContext, bounds: bounds, shadows: shadows,
-        tl: tl, tr: tr, br: br, bl: bl, reach: reach)
+        tl: tl, tr: tr, br: br, bl: bl, fractions: fractions, reach: reach)
     }
   }
 
@@ -902,6 +1011,7 @@ struct TypedBorderSidesModifier: ViewModifier {
     let tr: CGFloat
     let br: CGFloat
     let bl: CGFloat
+    let fractions: CornerFractions
     let reach: CGFloat
 
     func makeNSView(context: Context) -> ShadowCanvasView {
@@ -921,6 +1031,7 @@ struct TypedBorderSidesModifier: ViewModifier {
       view.tr = tr
       view.br = br
       view.bl = bl
+      view.fractions = fractions
       view.reach = reach
     }
   }
@@ -934,11 +1045,14 @@ private func drawAetherBoxShadows(
   tr: CGFloat,
   br: CGFloat,
   bl: CGFloat,
+  fractions: CornerFractions,
   reach: CGFloat
 ) {
   let bw = max(0, bounds.width - reach * 2)
   let bh = max(0, bounds.height - reach * 2)
   guard bw > 0 && bh > 0 else { return }
+  // Percentage corners resolve against the border box, before the spread (CSS).
+  let corners = fractions.resolve(tl: tl, tr: tr, br: br, bl: bl, width: bw, height: bh)
   let bb = CGRect(x: reach, y: reach, width: bw, height: bh)
   for shadow in shadows {
     let argb = Int32(bitPattern: argbFromSwiftUIColor(shadow.color))
@@ -950,10 +1064,10 @@ private func drawAetherBoxShadows(
     let shapeRect = CGRect(
       x: bb.minX - spread, y: bb.minY - spread, width: sw, height: sh)
     let maxR = min(sw, sh) * 0.5
-    let rtl = min(max(0, tl), maxR)
-    let rtr = min(max(0, tr), maxR)
-    let rbr = min(max(0, br), maxR)
-    let rbl = min(max(0, bl), maxR)
+    let rtl = min(max(0, corners.tl), maxR)
+    let rtr = min(max(0, corners.tr), maxR)
+    let rbr = min(max(0, corners.br), maxR)
+    let rbl = min(max(0, corners.bl), maxR)
     FlatSceneReplayer.drawBoxShadow(
       cgContext: cgContext,
       shape: shapeRect,
@@ -980,13 +1094,16 @@ struct InsetShadowsModifier: ViewModifier {
   var tr: CGFloat = 0
   var br: CGFloat = 0
   var bl: CGFloat = 0
+  var fractions: CornerFractions = .zero
 
   func body(content: Content) -> some View {
     content.background {
       if !shadows.isEmpty {
         Canvas { context, size in
           let box = CGRect(origin: .zero, size: size)
-          context.clip(to: aetherRoundedRectPath(box, tl: tl, tr: tr, br: br, bl: bl))
+          let c = fractions.resolve(
+            tl: tl, tr: tr, br: br, bl: bl, width: size.width, height: size.height)
+          context.clip(to: aetherRoundedRectPath(box, tl: c.tl, tr: c.tr, br: c.br, bl: c.bl))
           for s in shadows {
             var layer = context
             let reach =
@@ -999,8 +1116,8 @@ struct InsetShadowsModifier: ViewModifier {
             if hole.width > 0, hole.height > 0 {
               frame.addPath(
                 aetherRoundedRectPath(
-                  hole, tl: max(0, tl - s.spreadRadius), tr: max(0, tr - s.spreadRadius),
-                  br: max(0, br - s.spreadRadius), bl: max(0, bl - s.spreadRadius)))
+                  hole, tl: max(0, c.tl - s.spreadRadius), tr: max(0, c.tr - s.spreadRadius),
+                  br: max(0, c.br - s.spreadRadius), bl: max(0, c.bl - s.spreadRadius)))
             }
             if s.blurRadius > 0 {
               layer.addFilter(.blur(radius: s.blurRadius / 2))
@@ -1052,6 +1169,7 @@ struct ShadowsModifier: ViewModifier {
   var tr: CGFloat = 0
   var br: CGFloat = 0
   var bl: CGFloat = 0
+  var fractions: CornerFractions = .zero
   var keepMountedWhenEmpty: Bool = false
 
   /// How far past the box any of the shadows can paint.
@@ -1074,10 +1192,13 @@ struct ShadowsModifier: ViewModifier {
           tr: tr,
           br: br,
           bl: bl,
+          fractions: fractions,
           reach: reach
         )
         .padding(-reach)
         .allowsHitTesting(false)
+        // The shadow shapes are physical: not mirrored again in RTL.
+        .environment(\.layoutDirection, .leftToRight)
       }
     }
   }

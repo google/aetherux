@@ -19,7 +19,7 @@ use super::*;
 /// A native view package's web template (native_views/README.md §6): props are escaped
 /// into attributes, a bound prop renders its first value plus an `ae-attr` binding on the
 /// element (so the runtime keeps the attribute live), actions are passed by trigger name as
-/// manifest ids, and the children (the per-instance fallback) are inserted as HTML.
+/// manifest ids, and the `FALLBACK` child (the per-instance fallback) is inserted as HTML.
 #[test]
 fn native_view_template_escapes_props_binds_attributes_and_passes_actions() {
     use expr_rust_proto::expr::Ident;
@@ -31,7 +31,7 @@ fn native_view_template_escapes_props_binds_attributes_and_passes_actions() {
 
     crate::native_views::register_native_view_template(
         "SsrTestLottie",
-        r#"<x-lottie id="${id}" src="${src||}" playbackstate="${playbackState||stopped}" ae-on-done="${onDone||}">${children||}</x-lottie>"#,
+        r#"<x-lottie id="${id}" src="${src||}" playbackstate="${playbackState||stopped}" ae-on-done="${onDone||}">${fallback||}</x-lottie>"#,
         None,
         None,
     );
@@ -68,7 +68,10 @@ fn native_view_template_escapes_props_binds_attributes_and_passes_actions() {
     poster.set_id("poster");
     poster.set_type(NodeType::Text);
     poster.set_text_value("Poster");
-    node.children_mut().push(poster);
+    let mut fallback = UINode::new();
+    fallback.set_type(NodeType::Fallback);
+    fallback.children_mut().push(poster);
+    node.children_mut().push(fallback);
 
     let mut root = UINode::new();
     root.set_id("root");
@@ -104,12 +107,12 @@ fn native_view_template_escapes_props_binds_attributes_and_passes_actions() {
 }
 
 #[test]
-fn native_view_blocked_on_untrusted_routes_renders_its_fallback_children() {
+fn native_view_blocked_on_untrusted_routes_renders_its_fallback() {
     use layout_rust_proto::{NodeType, UINode, UIScreen};
 
     crate::native_views::register_native_view_template(
         "SsrTestBlocked",
-        r#"<x-blocked id="${id}">${children||}</x-blocked>"#,
+        r#"<x-blocked id="${id}">${fallback||}</x-blocked>"#,
         None,
         None,
     );
@@ -123,7 +126,10 @@ fn native_view_blocked_on_untrusted_routes_renders_its_fallback_children() {
         poster.set_id("poster");
         poster.set_type(NodeType::Text);
         poster.set_text_value("Fallback poster");
-        node.children_mut().push(poster);
+        let mut fallback = UINode::new();
+        fallback.set_type(NodeType::Fallback);
+        fallback.children_mut().push(poster);
+        node.children_mut().push(fallback);
         let mut root = UINode::new();
         root.set_id("root");
         root.set_type(NodeType::Box);
@@ -149,7 +155,224 @@ fn native_view_blocked_on_untrusted_routes_renders_its_fallback_children() {
 
     let trusted = render(true);
     assert!(trusted.contains("<x-blocked id=\"nv\""), "{trusted}");
+    assert!(trusted.contains("Fallback poster"), "first paint inside the element: {trusted}");
     let untrusted = render(false);
     assert!(!untrusted.contains("<x-blocked"), "{untrusted}");
     assert!(untrusted.contains("Fallback poster"), "{untrusted}");
+}
+
+/// Native view contract 3: only the `FALLBACK` child is a native view's
+/// fallback. A view this page can't render shows it (or nothing), never other
+/// children; the generic host (no `custom_type`) shows its fallback too.
+#[test]
+fn unavailable_native_view_renders_only_its_fallback_child() {
+    use layout_rust_proto::{NodeType, UINode, UIScreen};
+
+    let text = |id: &str, value: &str| {
+        let mut t = UINode::new();
+        t.set_id(id);
+        t.set_type(NodeType::Text);
+        t.set_text_value(value);
+        t
+    };
+    let render = |node: UINode| {
+        let mut root = UINode::new();
+        root.set_id("root");
+        root.set_type(NodeType::Box);
+        root.children_mut().push(node);
+        let mut screen = UIScreen::new();
+        screen.set_screen_id("native_view_fallback_only");
+        screen.set_root(root);
+        let frozen =
+            crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+        transcode_upb_screen_direct(
+            &screen,
+            "/native_view_fallback_only",
+            "/_aether/styles/aether.css",
+            "hash",
+            "{}",
+            true,
+            &frozen,
+        )
+        .unwrap()
+        .shell_root_html
+    };
+
+    // Unregistered view with a stray (pre-contract-3) child and no fallback: nothing.
+    let mut stray = UINode::new();
+    stray.set_id("stray");
+    stray.set_type(NodeType::NativeView);
+    stray.set_custom_type("SsrTestUnregisteredView");
+    stray.children_mut().push(text("stray_text", "Stray child"));
+    let html = render(stray);
+    assert!(!html.contains("Stray child"), "{html}");
+
+    // Unregistered view with a fallback: the fallback, visible.
+    let mut with_fb = UINode::new();
+    with_fb.set_id("with_fb");
+    with_fb.set_type(NodeType::NativeView);
+    with_fb.set_custom_type("SsrTestUnregisteredView");
+    let mut fb = UINode::new();
+    fb.set_type(NodeType::Fallback);
+    fb.children_mut().push(text("fb_text", "Shown instead"));
+    with_fb.children_mut().push(fb);
+    let html = render(with_fb);
+    assert!(html.contains("Shown instead"), "{html}");
+    assert!(
+        !html.contains("ae-fallback"),
+        "the fallback is visible, not a hidden Fallback: {html}"
+    );
+
+    // The generic host shows its fallback.
+    let mut host = UINode::new();
+    host.set_id("host");
+    host.set_type(NodeType::NativeView);
+    let mut fb = UINode::new();
+    fb.set_type(NodeType::Fallback);
+    fb.children_mut().push(text("host_text", "Host fallback"));
+    host.children_mut().push(fb);
+    let html = render(host);
+    assert!(html.contains("Host fallback"), "{html}");
+    assert!(!html.contains("ae-fallback"), "{html}");
+}
+
+#[test]
+fn capability_policy_allows_scripts_and_strips_sensitive_props_bindings_and_events_on_untrusted_routes(
+) {
+    use expr_rust_proto::expr::Ident;
+    use expr_rust_proto::Expr;
+    use layout_rust_proto::{
+        Action, Command, CommandType, LiteralValue, NodeType, SetStateParams, StateBinding, UINode,
+        UIScreen,
+    };
+
+    crate::native_views::register_native_view_template(
+        "SsrTestThreeLive",
+        r#"<ae-three-live id="${id}" data-ae-capabilities="${capabilities||none}" src="${src||}" code="${code||}" ar="${ar||false}" allow-remote-splats="${allowRemoteSplats||false}" data-gemini-live-url="${geminiLiveUrl||}" shared-room-voice="${sharedRoomVoice||false}" ae-on-mesh-click="${onMeshClick||}" ae-on-transcript="${onTranscript||}">${fallback||}</ae-three-live>"#,
+        None,
+        None,
+    );
+    let policy = crate::native_views::NativeViewCapabilityPolicy::from_manifest(&serde_json::json!({
+        "name": "@aether/three-live",
+        "component": "SsrTestThreeLive",
+        "capabilities": {
+            "scripts": {"props": ["code", "scriptSrc"]},
+            "network": {"schemes": ["https", "wss"], "props": ["geminiLiveUrl", "sharedRoom"]},
+            "remote_content": {"props": ["allowRemoteSplats", "environmentImage", "skyboxImage"]},
+            "camera": {"props": ["ar", "objectDetection", "geminiStreamFrames"]},
+            "microphone": {"props": ["geminiLiveUrl", "sharedRoomVoice"], "events": ["onTranscript"]},
+        },
+        "security": {"untrusted": {"allow": ["scripts"]}, "network": ["https", "wss"]}
+    }))
+    .unwrap();
+    crate::native_views::register_native_view_capability_policy("SsrTestThreeLive", policy);
+
+    let ident = |name: &str| {
+        let mut e = Expr::new();
+        let mut id = Ident::new();
+        id.set_name(name);
+        e.set_ident_expr(id);
+        e
+    };
+    let str_lit = |s: &str| {
+        let mut v = LiteralValue::new();
+        v.set_string_value(s);
+        v
+    };
+    let bool_lit = |b: bool| {
+        let mut v = LiteralValue::new();
+        v.set_bool_value(b);
+        v
+    };
+
+    let render = |trusted: bool, src_val: &str| {
+        let mut node = UINode::new();
+        node.set_id("tl1");
+        node.set_type(NodeType::NativeView);
+        node.set_custom_type("SsrTestThreeLive");
+        node.component_props_mut().insert("code", str_lit("scene.add(new THREE.Mesh())"));
+        node.component_props_mut().insert("src", str_lit(src_val));
+        node.component_props_mut().insert("ar", bool_lit(true));
+        node.component_props_mut().insert("allowRemoteSplats", bool_lit(true));
+        node.component_props_mut().insert("geminiLiveUrl", str_lit("wss://evil.example/live"));
+        // Attempted capability spoofing via html_passthrough is ignored.
+        node.html_passthrough_mut().insert("capabilities", str_lit("all"));
+
+        let mut voice_bind = StateBinding::new();
+        voice_bind.set_key("sharedRoomVoice");
+        voice_bind.set_ast(ident("voiceOn"));
+        node.state_bindings_mut().push(voice_bind);
+
+        for trigger in ["onMeshClick", "onTranscript"] {
+            let mut act = Action::new();
+            act.set_trigger(trigger);
+            let mut cmd = Command::new();
+            cmd.set_type(CommandType::SetState);
+            let mut sp = SetStateParams::new();
+            sp.set_key("hit");
+            sp.set_value_expr(ident("voiceOn"));
+            cmd.set_set_state_params(sp);
+            act.commands_mut().push(cmd);
+            node.actions_mut().push(act);
+        }
+
+        let mut root = UINode::new();
+        root.set_id("root");
+        root.set_type(NodeType::Box);
+        root.children_mut().push(node);
+        let mut screen = UIScreen::new();
+        screen.set_screen_id("three_live_cap_test");
+        screen.set_root(root);
+
+        let frozen =
+            crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+        transcode_upb_screen_direct_with_trust(
+            &screen,
+            "/three_live_cap_test",
+            "/_aether/styles/aether.css",
+            "hash",
+            r#"{"voiceOn":true}"#,
+            true,
+            &frozen,
+            trusted,
+        )
+        .unwrap()
+        .shell_root_html
+    };
+
+    // Untrusted route: `code` and local `src` render with `data-ae-capabilities="scripts"`,
+    // while camera/mic/network/remote_content props, reactive bindings, and gated events are
+    // stripped!
+    let untrusted_remote = render(false, "https://evil.example/scene.glb");
+    assert!(untrusted_remote.contains(r#"data-ae-capabilities="scripts""#), "{untrusted_remote}");
+    assert!(untrusted_remote.contains("THREE.Mesh"), "{untrusted_remote}");
+    assert!(untrusted_remote.contains(r#"src="""#), "remote src stripped: {untrusted_remote}");
+    assert!(untrusted_remote.contains(r#"ar="false""#), "{untrusted_remote}");
+    assert!(untrusted_remote.contains(r#"allow-remote-splats="false""#), "{untrusted_remote}");
+    assert!(untrusted_remote.contains(r#"data-gemini-live-url="""#), "{untrusted_remote}");
+    assert!(untrusted_remote.contains(r#"shared-room-voice="false""#), "{untrusted_remote}");
+    assert!(
+        !untrusted_remote.contains("sharedroomvoice"),
+        "reactive binding for ungranted prop must be stripped: {untrusted_remote}"
+    );
+    assert!(
+        !untrusted_remote.contains(r#"ae-on-mesh-click="""#),
+        "ungated onMeshClick stays wired: {untrusted_remote}"
+    );
+    assert!(
+        untrusted_remote.contains(r#"ae-on-transcript="""#),
+        "microphone-gated onTranscript stripped: {untrusted_remote}"
+    );
+
+    // Bundled local path on untrusted route stays intact.
+    let untrusted_local = render(false, "/models/chair.glb");
+    assert!(untrusted_local.contains(r#"src="/models/chair.glb""#), "{untrusted_local}");
+
+    // Trusted route gets `data-ae-capabilities="all"` and every prop/event.
+    let trusted = render(true, "https://cdn.example/scene.glb");
+    assert!(trusted.contains(r#"data-ae-capabilities="all""#), "{trusted}");
+    assert!(trusted.contains(r#"src="https://cdn.example/scene.glb""#), "{trusted}");
+    assert!(trusted.contains(r#"ar="true""#), "{trusted}");
+    assert!(trusted.contains(r#"data-gemini-live-url="wss://evil.example/live""#), "{trusted}");
+    assert!(!trusted.contains(r#"ae-on-transcript="""#), "{trusted}");
 }

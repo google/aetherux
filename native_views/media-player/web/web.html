@@ -16,6 +16,7 @@
 <script type="module" src="/native_views/MediaPlayer/web/media_player_view.mjs"></script>
 <aether-media-player
   id="${id}"
+  data-ae-capabilities="${capabilities||all}"
   src="${src||}"
   manifesttype="${manifestType||auto}"
   poster="${poster||}"
@@ -61,5 +62,5 @@
   ae-on-previous-track="${onPreviousTrack||}"
   ae-on-error="${onError||}"
   style="display: block; width: 100%; height: 100%;">
-  ${children||}
+  ${fallback||}
 </aether-media-player>

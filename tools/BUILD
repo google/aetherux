@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary", "py_test", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
@@ -107,6 +109,7 @@ py_test(
         "agent_tools_codegen.py",
         "build_app.py",
         "build_common.py",
+        "icon_generator.py",
         "native_view_packages.py",
         "scaffolder.py",
         # The real harness templates, so open-link staging is checked against what ships.
@@ -132,6 +135,7 @@ py_test(
         "agent_tools_codegen.py",
         "build_app.py",
         "build_common.py",
+        "icon_generator.py",
         "native_view_packages.py",
     ],
     main = "testing/mcp_app_bundle_test.py",
@@ -153,8 +157,12 @@ py_test(
     data = [
         "agent_tools_codegen.py",
         "scaffolder.py",
+        "//apps/aetherux/src/styles:theme.css",
+        "//apps/aetherux/src/styles:theme.web.css",
         "//apps/templates/blank:template_sources",
         "//client/web/runtime:canonical_types",
+        "//core:styles/aether-theme.css",
+        "//core:styles/aether-theme.web.css",
         "//skills:skills_files",
     ],
     main = "testing/template_hygiene_test.py",
@@ -241,17 +249,18 @@ py_test(
         "//client/ios/swiftui:oss_sources",
         "//client/ios/swiftui:sdk/UpbTree.swift",
         "//client/ios/swiftui:sdk/UpbTreeControls.swift",
+        "//client/web/runtime:BUILD",
         "//client/web/runtime:canonical_types",
-        "//client/web/runtime:gen_aether_entry.py",
-        "//client/web/runtime:plugin_order.txt",
+        "//client/web/runtime:plugins.json",
         "//client/web/runtime:runtime_sources",
         "//client/web/runtime:src/aether.ts",
         "//client/web/runtime:src/color_scheme.js",
         "//client/web/runtime:src/plugins/range_patching.ts",
         "//client/web/runtime:src/plugins/state.ts",
         "//client/web/runtime:test/sink_ledger.json",
+        "//client/web/runtime/plan:plan_sources",
         "//client/web/ssr:ssr_sources",
-        "//compilers/kt:BUILD",
+        "//compilers/compose:BUILD",
         "//conformance:testdata/agent_tools_corpus.json",
         "//conformance:testdata/html_passthrough_allowlist.json",
         "//core:BUILD",
@@ -465,8 +474,10 @@ rust_binary(
         "src/bundler_cli.rs",
         "src/bundler_compile.rs",
         "src/bundler_config.rs",
+        "src/bundler_icons.rs",
         "src/bundler_output.rs",
         "src/bundler_routes.rs",
+        "src/bundler_runtime.rs",
         "src/bundler_tests.rs",
         "src/bundler_tokens.rs",
     ],
@@ -485,16 +496,18 @@ rust_binary(
     deps = [
         ":aether_render_lib",
         "//client/web/runtime:aether_web_assets",
+        "//client/web/runtime/plan:aether_runtime_plan",
         "//client/web/ssr:aether_web_ssr",
         "//common:aether_common",
+        "//common/material_icons:aether_material_icons",
         "//compilers/a2ui:aether_a2ui_compiler",
-        "//compilers/dart:aether_dart_compiler",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
         "//compilers/i18n_catalog:aether_i18n_catalog",
         "//compilers/jsx:aether_compiler",
-        "//compilers/kt:aether_compose_compiler",
         "//compilers/md:aether_md_compiler",
         "//compilers/styles:aether_styles",
-        "//compilers/swift:aether_swift_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
         "//protocol:aether_literal_json",
         "//protocol:layout_rust_proto",
         "@protobuf//rust:protobuf",
@@ -544,6 +557,8 @@ exports_files(
         "testing/testdata/route_trust_vectors.json",
         # Shared by common/src/attributed.rs and the web runtime's attributed_spec.
         "testing/testdata/attributed_run_vectors.json",
+        # Shared by common/src/route_url.rs and the web runtime's route_url_spec.
+        "testing/testdata/route_url_vectors.json",
     ],
     visibility = ["//visibility:public"],
 )
@@ -631,13 +646,14 @@ rust_library(
     name = "aether_fit",
     srcs = [
         "fit/src/lib.rs",
+        "fit/src/native.rs",
         "fit/src/params.rs",
         "fit/src/pixel.rs",
     ],
     crate_root = "fit/src/lib.rs",
     edition = "2021",
     deps = [
-        "//compilers/kt:aether_compose_compiler",
+        "//compilers/compose:aether_compose_compiler",
         "@crate_index//:image",
         "@crate_index//:oxc_allocator",
         "@crate_index//:oxc_ast",
@@ -661,11 +677,14 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_fit",
+        ":aether_fix",
         ":aether_render_lib",
-        "//compilers/dart:aether_dart_compiler",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
-        "//compilers/swift:aether_swift_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
         "@crate_index//:image",
+        "@crate_index//:serde_json",
     ],
 )
 
@@ -674,14 +693,46 @@ rust_test(
     crate = ":aether_fit_cli",
 )
 
+# `aether fix` multi-dialect library, shared by `aether_fix_cli` and `aether_render` (`mcp`).
+rust_library(
+    name = "aether_fix",
+    srcs = [
+        "fix/src/dialects.rs",
+        "fix/src/lib.rs",
+        "fix/src/standalone.rs",
+    ],
+    crate_root = "fix/src/lib.rs",
+    edition = "2021",
+    deps = [
+        "//common:aether_common",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
+        "@crate_index//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "aether_fix_test",
+    crate = ":aether_fix",
+)
+
 # `aether fix`: applies the machine-applicable edits the compiler's findings
 # carry (`aether_compiler::fix`) and recompiles.
 rust_binary(
     name = "aether_fix_cli",
-    srcs = ["fix/src/main.rs"],
+    srcs = [
+        "fix/src/main.rs",
+    ],
+    crate_root = "fix/src/main.rs",
     edition = "2021",
     deps = [
+        ":aether_fix",
+        "//common:aether_common",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
         "@crate_index//:serde_json",
     ],
 )
@@ -722,6 +773,7 @@ rust_library(
     srcs = [
         "src/render_audit.rs",
         "src/render_golden.rs",
+        "src/render_icons.rs",
         "src/render_lib.rs",
         "src/render_primitives.rs",
         "src/render_scene.rs",
@@ -729,6 +781,7 @@ rust_library(
     ],
     compile_data = [
         "//core:src/shared_bundle.js",
+        "//core:styles/tokens.json",
     ],
     crate_root = "src/render_lib.rs",
     data = ["//core:hermetic_test_fonts"],
@@ -737,6 +790,7 @@ rust_library(
         ":aether_mock_inspect",
         "//client/core/ios:aether_client_core_shared",
         "//common:aether_common",
+        "//common/material_icons:aether_material_icons",
         "//compilers/styles:aether_styles",
         "//core/layout_solver:aether_layout_solver",
         "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
@@ -769,17 +823,19 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_fit",
+        ":aether_fix",
         ":aether_mock_inspect",
         ":aether_render_lib",
         "//client/web/ssr:aether_web_ssr",
         "//common:aether_common",
+        "//common/material_icons:aether_material_icons",
         "//compilers/a2ui:aether_a2ui_compiler",
-        "//compilers/dart:aether_dart_compiler",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
         "//compilers/i18n_catalog:aether_i18n_catalog",
         "//compilers/jsx:aether_compiler",
-        "//compilers/kt:aether_compose_compiler",
         "//compilers/md:aether_md_compiler",
-        "//compilers/swift:aether_swift_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
         "//protocol:layout_rust_proto",
         "@protobuf//rust:protobuf",
         "@crate_index//:base64",
@@ -788,6 +844,12 @@ rust_binary(
         "@crate_index//:serde_json",
         "@crate_index//:tiny_skia",
     ],
+)
+
+rust_test(
+    name = "aether_render_lib_test",
+    crate = ":aether_render_lib",
+    data = ["//core:hermetic_test_fonts"],
 )
 
 rust_test(

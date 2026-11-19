@@ -227,7 +227,7 @@ public final class KeyedEntityListSync<T: Equatable>: @unchecked Sendable {
   }
 
   /// Applies the delta for `items` to `store`; returns whether anything changed (the caller then
-  /// notifies the viewport of `setId`, e.g. via `UiViewportState.applyChangedKeysFast`).
+  /// notifies the viewport of `setId`, e.g. via `AetherHostState.applyChangedKeysFast`).
   @discardableResult
   public func sync(store: StateStore, items: [T]) -> Bool {
     guard let bytes = diffInternal(items, recordStats: false) else { return false }

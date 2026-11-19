@@ -19,8 +19,8 @@ use std::sync::Arc;
 
 /// A viewport with a state store and `rows` text nodes under `root`; row `i` is bound to
 /// `keys[i % keys.len()]`.
-fn viewport_with_bound_rows(rows: usize, keys: &[&str]) -> (Arc<UIViewportState>, Arc<StateStore>) {
-    let viewport = Arc::new(UIViewportState::new());
+fn viewport_with_bound_rows(rows: usize, keys: &[&str]) -> (Arc<AetherHostState>, Arc<StateStore>) {
+    let viewport = Arc::new(AetherHostState::new());
     let state_store = Arc::new(StateStore::new());
     viewport.set_state_store(state_store.clone());
     viewport.apply_patch_instruction(
@@ -46,7 +46,7 @@ fn viewport_with_bound_rows(rows: usize, keys: &[&str]) -> (Arc<UIViewportState>
     (viewport, state_store)
 }
 
-fn row_handles(viewport: &UIViewportState, rows: usize) -> Vec<i64> {
+fn row_handles(viewport: &AetherHostState, rows: usize) -> Vec<i64> {
     let guard = viewport.render_tree.load();
     let tree = guard.as_ref().expect("render tree present");
     let mut handles: Vec<i64> = (0..rows).map(|i| tree.find_by_id(&format!("row_{i}"))).collect();
@@ -54,7 +54,7 @@ fn row_handles(viewport: &UIViewportState, rows: usize) -> Vec<i64> {
     handles
 }
 
-fn vp_ptr(viewport: &Arc<UIViewportState>) -> i64 {
+fn vp_ptr(viewport: &Arc<AetherHostState>) -> i64 {
     Arc::as_ptr(viewport) as i64
 }
 
@@ -294,7 +294,7 @@ fn apply_changed_keys_declines_bad_input() {
     assert_eq!(single(invalid[2..].as_ptr(), 2, &mut buf), -1, "invalid UTF-8");
 
     // Without a state store neither entry point handles the call.
-    let bare = Arc::new(UIViewportState::new());
+    let bare = Arc::new(AetherHostState::new());
     assert_eq!(
         unsafe {
             c_upb_viewport_apply_changed_keys(vp_ptr(&bare), key.as_ptr(), 1, buf.as_mut_ptr(), 4)

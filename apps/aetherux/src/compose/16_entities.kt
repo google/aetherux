@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -34,7 +44,7 @@ fun EntitiesScreen() {
   // The last save's outcome: "idle", "pending", "saved" or "failed".
   var saveState by remember { mutableStateOf("idle") }
   var saveMessage by remember { mutableStateOf("Change the price or the stock status, then save.") }
-  val (product, updateProduct) = rememberEntity("product", selectedProductId ?: "item_1")
+  val (product, updateProduct) = rememberEntity("product", selectedProductId.ifEmpty { "item_1" })
   // Declared so the catalog loads when this screen is opened directly. Lesson 15 declares the
   // same set with the same options: a resource id names one cache entry for the whole app
   // (AE1089 otherwise).
@@ -47,18 +57,18 @@ fun EntitiesScreen() {
     )
 
   val activeTitle =
-    product.title
+    product["title"] as String?
       ?: (if (selectedProductId == "item_2") "Wireless Noise-Canceling Earbuds"
       else if (selectedProductId == "item_3") "Mechanical Ergonomic Keyboard"
       else "Coffee Maker Pro")
   val activePrice =
-    product.price
+    product["price"] as String?
       ?: (if (selectedProductId == "item_2") "$129.99"
       else if (selectedProductId == "item_3") "$159.00" else "$79.99")
-  val activeStatus = product.status ?: "In Stock"
-  // An empty draft is falsy, so it falls back to the saved value.
-  val shownPrice = draftPrice ?: activePrice
-  val shownStatus = draftStatus ?: activeStatus
+  val activeStatus = product["status"] as String? ?: "In Stock"
+  // An empty draft means "unchanged", so the saved value shows.
+  val shownPrice = draftPrice.ifEmpty { activePrice }
+  val shownStatus = draftStatus.ifEmpty { activeStatus }
   val hasDraft = draftPrice != "" || draftStatus != ""
 
   Column(modifier = Modifier.tutorialScreenContainer()) {
@@ -113,10 +123,15 @@ fun EntitiesScreen() {
                 saveState = "idle"
                 saveMessage = "Change the price or the stock status, then save."
               },
-              variant =
-                if ((selectedProductId ?: "item_1") == id) ComponentVariant.Primary
-                else ComponentVariant.Outline,
-              size = ComponentSize.Small,
+              colors =
+                if (selectedProductId.ifEmpty { "item_1" } == id) ButtonDefaults.buttonColors()
+                else ButtonDefaults.outlinedButtonColors(),
+              border =
+                if (selectedProductId.ifEmpty { "item_1" } == id) null
+                else ButtonDefaults.outlinedButtonBorder(enabled = true),
+              modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text(
                 text =
@@ -169,24 +184,25 @@ fun EntitiesScreen() {
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.flexWrap("wrap"),
           ) {
-            Button(
+            OutlinedButton(
               onClick = {
                 val cur =
                   parseNumber(
                     shownPrice,
                     mapOf("style" to "currency", "currency" to "USD", "locale" to "en-US"),
-                  ) ?: 50
+                  ) ?: 50.0
                 // The catalog feed stores prices as en-US USD strings ("$79.99"), and this
                 // handler parses them back, so the value written to the entity must use that
                 // same wire format rather than the device locale.
                 draftPrice =
                   formatNumber(
-                    Math.max(10, cur - 10),
+                    maxOf(10.0, cur - 10),
                     mapOf("style" to "currency", "currency" to "USD", "locale" to "en-US"),
                   )
               },
-              variant = ComponentVariant.Outline,
-              size = ComponentSize.Small,
+              modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text("− $10")
             }
@@ -198,21 +214,22 @@ fun EntitiesScreen() {
               color = AetherTheme.colors.text,
               modifier = Modifier.minWidth(72.dp),
             )
-            Button(
+            OutlinedButton(
               onClick = {
                 val cur =
                   parseNumber(
                     shownPrice,
                     mapOf("style" to "currency", "currency" to "USD", "locale" to "en-US"),
-                  ) ?: 50
+                  ) ?: 50.0
                 draftPrice =
                   formatNumber(
                     cur + 10,
                     mapOf("style" to "currency", "currency" to "USD", "locale" to "en-US"),
                   )
               },
-              variant = ComponentVariant.Outline,
-              size = ComponentSize.Small,
+              modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text("+ $10")
             }
@@ -227,11 +244,17 @@ fun EntitiesScreen() {
             fontWeight = FontWeight.SemiBold,
             color = AetherTheme.colors.text,
           )
-          SegmentedControl(
-            value = shownStatus,
-            options = listOf("In Stock", "Low Stock"),
-            onChange = { draftStatus = it },
-          )
+          SingleChoiceSegmentedButtonRow {
+            listOf("In Stock", "Low Stock").forEachIndexed { index, status ->
+              SegmentedButton(
+                selected = shownStatus == status,
+                onClick = { draftStatus = status },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+              ) {
+                Text(status)
+              }
+            }
+          }
         }
 
         // Server failure simulation
@@ -240,10 +263,7 @@ fun EntitiesScreen() {
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.fillMaxWidth(),
         ) {
-          Column(
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.weight(1f),
-          ) {
+          Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
             Text(
               text = "Simulate server error (404)",
               fontSize = 14.sp,
@@ -258,7 +278,7 @@ fun EntitiesScreen() {
           }
           Switch(
             checked = simulateError,
-            stateKey = "simulateError",
+            onCheckedChange = { simulateError = it },
             modifier = Modifier.a11yLabel("Simulate server error"),
           )
         }
@@ -268,16 +288,14 @@ fun EntitiesScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
           modifier = Modifier.fillMaxWidth().flexWrap("wrap"),
         ) {
-          Button(
+          TextButton(
             onClick = {
               draftPrice = ""
               draftStatus = ""
               saveState = "idle"
               saveMessage = "Changes discarded."
             },
-            variant = ComponentVariant.Ghost,
-            size = ComponentSize.Medium,
-            disabled = !hasDraft,
+            enabled = hasDraft,
           ) {
             Text("Discard")
           }
@@ -286,15 +304,14 @@ fun EntitiesScreen() {
           Button(
             onClick = {
               updateProduct(
-                "price" to shownPrice,
-                "status" to shownStatus,
+                mapOf("price" to shownPrice, "status" to shownStatus),
                 rollbackId = "lesson16_save",
               )
               draftPrice = ""
               draftStatus = ""
               saveState = "pending"
               saveMessage = "Saving… Lesson 15 already shows the new values."
-              dispatchAction(
+              serverAction(
                 url =
                   if (simulateError) "/api/products/mutate_nonexistent_endpoint_404"
                   else "/resources/mutation_ack.json",
@@ -310,9 +327,7 @@ fun EntitiesScreen() {
                 },
               )
             },
-            variant = ComponentVariant.Primary,
-            size = ComponentSize.Medium,
-            disabled = !hasDraft,
+            enabled = hasDraft,
           ) {
             Text("Save changes")
           }
@@ -320,11 +335,11 @@ fun EntitiesScreen() {
 
         // Save result
         Box(
+          contentAlignment = Alignment.CenterStart,
           modifier =
             Modifier.padding(vertical = 10.dp, horizontal = 14.dp)
               .minHeight(38.dp)
               .display("flex")
-              .alignItems("center")
               .background(
                 if (saveState == "saved") Color("var(--color-success-subtle, #ecfdf5)")
                 else if (saveState == "failed") Color("var(--color-error-subtle, #fef2f2)")
@@ -338,7 +353,7 @@ fun EntitiesScreen() {
                 else Color("var(--color-border, #e2e8f0)"),
                 RoundedCornerShape(8.dp),
               )
-              .a11yLive("polite")
+              .a11yLive("polite"),
         ) {
           Text(
             text = saveMessage,
@@ -374,10 +389,10 @@ fun EntitiesScreen() {
           fontSize = 14.sp,
         )
         Row {
-          Button(
-            onClick = { navigate("15_async_resources", prefetch = "hover", transition = "slide-right") },
-            variant = ComponentVariant.Outline,
-            size = ComponentSize.Medium,
+          OutlinedButton(
+            onClick = {
+              navigate("15_async_resources", prefetch = "hover", transition = "slide-right")
+            }
           ) {
             Text("Open Lesson 15 →")
           }

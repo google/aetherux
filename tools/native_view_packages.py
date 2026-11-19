@@ -36,7 +36,11 @@ MANIFEST_NAME = "aether_native_view.json"
 LOCKFILE_NAME = "aether.lock.json"
 CLIENT_VERSIONS_NAME = "client_versions.json"
 # The native view runtime contract this SDK implements (README.md §6).
-SDK_CONTRACT = 2
+SDK_CONTRACT = 3
+
+# Props every native view takes from Aether itself, which a manifest can't
+# declare: the per-instance fallback (README.md §6.3).
+RESERVED_PROP_NAMES = frozenset({"fallback"})
 PLATFORMS = ("android", "ios", "web")
 ALL_PLATFORMS = (
     "android",
@@ -49,6 +53,10 @@ FIRST_PARTY_SCOPE = "@aether/"
 RESERVED_SCOPES = ("@aether/", "@aetherux/")
 LOCAL_PREFIX = "local/"
 DEFAULT_CLIENT_VERSION = "v1"
+CLIENT_COMPILER_MODES = ("auto", "enabled", "disabled")
+CLIENT_COMPILER_AUTO_PACKAGES = frozenset(
+    ["@aether/mermaid-live", "@aether/d3-live"]
+)
 
 _NAME_RE = re.compile(
     r"^(@[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*|local/[A-Za-z0-9_][A-Za-z0-9_.-]*)$"
@@ -83,14 +91,34 @@ _TOP_LEVEL_KEYS = frozenset([
     "flutter",
     "web",
     "binaries",
-    "security"
+    "capabilities",
+    "security",
+    "script_modules",
+    "build"
 ])
+_CAPABILITY_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+_CAPABILITY_KEYS = frozenset(["props", "events", "schemes", "doc"])
+_SECURITY_KEYS = frozenset(["untrusted_routes", "untrusted", "network"])
+_SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*$")
+# Capabilities whose untrusted grant beyond the package default requires an
+# explicit origin allowlist (`"origins": ["https://...", ...]`).
+ORIGIN_REQUIRED_CAPABILITIES = frozenset(["camera", "microphone", "network"])
+# Platforms whose clients run `script_modules` in the core's Boa. The web runs
+# package JavaScript in the browser and never stages them.
+SCRIPT_MODULE_PLATFORMS = ("android", "ios", "macos", "flutter")
+_SCRIPT_MODULE_KEYS = frozenset(
+    ["name", "sources", "limits", "kernel_extensions", "platforms"]
+)
+_MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9@/._:-]{1,128}$")
+SCRIPT_MODULES_INDEX = "aether_script_modules.json"
+SCRIPT_MODULES_DIR = "aether_script_modules"
 _PLATFORM_KEYS = {
     "android": frozenset([
         "sources",
         "register",
         "bazel_deps",
         "maven",
+        "maven_repositories",
         "jni_libs",
         "permissions"
     ]),
@@ -115,13 +143,42 @@ _IGNORED_DIRS = frozenset(
 def expand_env_path(value: str) -> str | None:
   """`${NAME}` -> the environment variable's value ("" when unset); None for other values.
 
-  Lets a manifest point at a build output that only the build knows (a Bazel
-  genrule passing `THREE_LIVE_WEB_BUNDLE`, say) without hardcoding a path.
+  Lets a manifest point at a path only the developer's environment knows (a
+  local checkout of a package's engine, say) without hardcoding it.
   """
   m = re.fullmatch(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value.strip())
   if not m:
     return None
   return os.environ.get(m.group(1), "")
+
+
+def vendor_overrides() -> dict[str, dict[str, str]]:
+  """Build-provided `web.vendor` files: package name -> staged path -> file.
+
+  Read from the JSON file `$AETHER_NATIVE_VIEW_VENDOR` names (written by
+  `aether_app_dist` from the packages' Bazel `web_vendor` targets, or passed to
+  `build_app.py --native-view-vendor`). These come before a manifest's
+  candidate paths, so a build supplies a package's third-party files without
+  the manifest naming where they live.
+
+  Returns:
+    The map, or {} when the variable is unset or the file is unreadable.
+  """
+  path = os.environ.get("AETHER_NATIVE_VIEW_VENDOR", "")
+  if not path or not os.path.isfile(path):
+    return {}
+  try:
+    with open(path, encoding="utf-8") as f:
+      data = json.load(f)
+  except (OSError, ValueError):
+    return {}
+  if not isinstance(data, dict):
+    return {}
+  return {
+      pkg: {k: v for k, v in files.items() if isinstance(v, str)}
+      for pkg, files in data.items()
+      if isinstance(files, dict)
+  }
 
 
 class PackageError(Exception):
@@ -158,10 +215,48 @@ class Package:
   manifest: dict[str, Any]
   source: dict[str, Any]
   implicit: bool = False
+  untrusted_allow: tuple[str, ...] = ()
+  untrusted_origins: tuple[str, ...] = ()
+  untrusted_blocked: bool = True
+  has_policy_override: bool = False
+  client_compiler: str = "enabled"
 
   @property
   def major(self) -> int:
     return parse_semver(self.version)[0]
+
+  def declared_capabilities(self) -> tuple[str, ...]:
+    caps = self.manifest.get("capabilities")
+    if not isinstance(caps, dict):
+      return ()
+    return tuple(sorted(caps.keys()))
+
+  def network_schemes(self) -> tuple[str, ...]:
+    caps = self.manifest.get("capabilities") or {}
+    net_cap = caps.get("network") if isinstance(caps, dict) else None
+    if isinstance(net_cap, dict) and isinstance(net_cap.get("schemes"), list):
+      schemes = [str(s).lower() for s in net_cap["schemes"] if s]
+      if schemes:
+        return tuple(dict.fromkeys(schemes))
+    sec = self.manifest.get("security") or {}
+    if isinstance(sec, dict) and isinstance(sec.get("network"), list):
+      schemes = [str(s).lower() for s in sec["network"] if s]
+      if schemes:
+        return tuple(dict.fromkeys(schemes))
+    return ("https",)
+
+  def has_capability_policy(self) -> bool:
+    return bool(self.declared_capabilities()) or self.has_policy_override
+
+  def policy_metadata(self) -> dict[str, Any]:
+    caps = self.manifest.get("capabilities")
+    return {
+        "capabilities": caps if isinstance(caps, dict) else {},
+        "untrusted_allow": list(self.untrusted_allow),
+        "untrusted_origins": list(self.untrusted_origins),
+        "network_schemes": list(self.network_schemes()),
+        "untrusted_blocked": self.untrusted_blocked
+    }
 
   def platform_block(self, platform: str) -> dict[str, Any]:
     block = self.manifest.get(platform)
@@ -213,9 +308,10 @@ class Package:
     block = self.manifest.get("web") or {}
     found: list[tuple[str, str]] = []
     missing: list[str] = []
+    built = vendor_overrides().get(self.name, {})
     for staged, candidates in sorted((block.get("vendor") or {}).items()):
-      hit = None
-      for cand in candidates:
+      hit = built.get(staged) if os.path.isfile(built.get(staged, "")) else None
+      for cand in [] if hit else candidates:
         env_path = expand_env_path(cand)
         if env_path is not None:
           if env_path and os.path.isfile(env_path):
@@ -238,6 +334,78 @@ class Package:
       else:
         missing.append(staged)
     return found, missing
+
+  def _find_file(self, candidates: list[str], search_roots: list[str]) -> str:
+    """Finds the first existing candidate file path.
+
+    Checks `$AETHER_NATIVE_VIEW_VENDOR` overrides, `${VAR}` paths,
+    package-relative paths, and paths under each search root in order.
+
+    Returns:
+      The resolved file path, or '' when no candidate exists.
+    """
+    built = vendor_overrides().get(self.name, {})
+    for cand in candidates:
+      override = built.get(cand) or built.get(os.path.basename(cand))
+      if override and os.path.isfile(override):
+        return override
+      env_path = expand_env_path(cand)
+      if env_path is not None:
+        if env_path and os.path.isfile(env_path):
+          return env_path
+        continue
+      for root in [self.root, *search_roots]:
+        path = os.path.join(root, cand)
+        if os.path.isfile(path):
+          return path
+    return ""
+
+  def script_modules(
+      self, platform: str, search_roots: list[str] | None = None
+  ) -> list[dict[str, Any]]:
+    """Resolves the package's `script_modules` for `platform`.
+
+    Each result is `{"name", "sources": [abs paths], "limits": dict | None,
+    "kernel_extensions": [...]}`. Raises PackageError for a missing source or
+    an unreadable limits file.
+    """
+    roots = search_roots or []
+    out: list[dict[str, Any]] = []
+    for m in self.manifest.get("script_modules") or []:
+      if platform not in m.get("platforms", SCRIPT_MODULE_PLATFORMS):
+        continue
+      name = script_module_name(self.manifest, m)
+      sources = []
+      for spec in m["sources"]:
+        candidates = [spec] if isinstance(spec, str) else spec
+        hit = self._find_file(candidates, roots)
+        if not hit:
+          raise PackageError(
+              f"{self.name}: script module '{name}' source not found:"
+              f" {candidates}"
+          )
+        sources.append(hit)
+      limits = m.get("limits")
+      if isinstance(limits, str):
+        path = self._find_file([limits], roots)
+        if not path:
+          raise PackageError(
+              f"{self.name}: script module '{name}' limits not found: {limits}"
+          )
+        try:
+          with open(path, "r", encoding="utf-8") as f:
+            limits = json.load(f)
+        except (OSError, ValueError) as e:
+          raise PackageError(f"{path}: {e}") from e
+        if not isinstance(limits, dict):
+          raise PackageError(f"{path}: limits must be a JSON object")
+      out.append({
+          "name": name,
+          "sources": sources,
+          "limits": limits,
+          "kernel_extensions": list(m.get("kernel_extensions", []))
+      })
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -344,7 +512,7 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
   contract = manifest.get("contract")
   if not isinstance(contract, str):
     errors.append(
-        f"{where}: 'contract' must be a version range string, e.g. \"^2\""
+        f"{where}: 'contract' must be a version range string, e.g. \"^3\""
     )
   else:
     try:
@@ -375,6 +543,12 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
     errors.append(f"{where}: 'props' must be an object")
   else:
     for prop, spec in props.items():
+      if prop in RESERVED_PROP_NAMES:
+        errors.append(
+            f"{where}: props.{prop} is reserved: every native view takes"
+            f" '{prop}' (the per-instance fallback, README.md §6.3)"
+        )
+        continue
       errors.extend(_validate_prop(spec, f"{where}: props.{prop}", types))
 
   events = manifest.get("events", {})
@@ -456,18 +630,261 @@ def validate_manifest(manifest: Any, where: str = "manifest") -> list[str]:
             f"{where}: binaries[{i}] needs 'path' and a lowercase hex 'sha256'"
         )
 
+  errors.extend(_validate_script_modules(manifest, where))
+  errors.extend(_validate_build(manifest.get("build"), where))
+  errors.extend(_validate_capabilities_and_security(manifest, where))
+
+  return errors
+
+
+def _validate_capabilities_and_security(
+    manifest: dict[str, Any], where: str
+) -> list[str]:
+  """Validates `capabilities` and `security` blocks in a package manifest."""
+  errors: list[str] = []
+  props = (
+      manifest.get("props") if isinstance(manifest.get("props"), dict) else {}
+  )
+  events = (
+      manifest.get("events") if isinstance(manifest.get("events"), dict) else {}
+  )
+
+  capabilities = manifest.get("capabilities")
+  declared_caps: set[str] = set()
+  if capabilities is not None:
+    if not isinstance(capabilities, dict):
+      errors.append(f"{where}: 'capabilities' must be an object")
+    else:
+      for cap_name, spec in capabilities.items():
+        if not isinstance(cap_name, str) or not _CAPABILITY_NAME_RE.match(
+            cap_name
+        ):
+          errors.append(
+              f"{where}: capability name {cap_name!r} must match"
+              " ^[a-z][a-z0-9_]*$"
+          )
+          continue
+        declared_caps.add(cap_name)
+        at = f"{where}: capabilities.{cap_name}"
+        if not isinstance(spec, dict):
+          errors.append(f"{at} must be an object")
+          continue
+        for k in spec:
+          if k not in _CAPABILITY_KEYS:
+            errors.append(f"{at}: unknown field '{k}'")
+        if "doc" in spec and not isinstance(spec["doc"], str):
+          errors.append(f"{at}.doc: must be a string")
+        if "props" in spec:
+          cprops = spec["props"]
+          if not isinstance(cprops, list) or not all(
+              isinstance(p, str) and p for p in cprops
+          ):
+            errors.append(f"{at}.props: must be a list of prop names")
+          else:
+            for p in cprops:
+              if p not in props:
+                errors.append(
+                    f"{at}.props: '{p}' is not declared in manifest 'props'"
+                )
+        if "events" in spec:
+          cevents = spec["events"]
+          if not isinstance(cevents, list) or not all(
+              isinstance(e, str) and e for e in cevents
+          ):
+            errors.append(f"{at}.events: must be a list of event names")
+          else:
+            for e in cevents:
+              if e not in events:
+                errors.append(
+                    f"{at}.events: '{e}' is not declared in manifest 'events'"
+                )
+        if "schemes" in spec:
+          cschemes = spec["schemes"]
+          if not isinstance(cschemes, list) or not all(
+              isinstance(s, str) and bool(_SCHEME_RE.match(s)) for s in cschemes
+          ):
+            errors.append(
+                f"{at}.schemes: must be lowercase scheme names without ':'"
+            )
+
   security = manifest.get("security", {})
   if not isinstance(security, dict):
     errors.append(f"{where}: 'security' must be an object")
-  elif security.get("untrusted_routes", "blocked") not in (
+    return errors
+  for k in security:
+    if k not in _SECURITY_KEYS:
+      errors.append(f"{where}: unknown field 'security.{k}'")
+  if "untrusted_routes" in security and security["untrusted_routes"] not in (
       "allowed",
       "blocked",
   ):
     errors.append(
         f"{where}: 'security.untrusted_routes' must be allowed or blocked"
     )
-
+  if "network" in security:
+    net = security["network"]
+    if not isinstance(net, list) or not all(
+        isinstance(s, str) and bool(_SCHEME_RE.match(s)) for s in net
+    ):
+      errors.append(
+          f"{where}: 'security.network' must be lowercase scheme names"
+          " without ':'"
+      )
+  if "untrusted" in security:
+    untrusted = security["untrusted"]
+    if not isinstance(untrusted, dict):
+      errors.append(f"{where}: 'security.untrusted' must be an object")
+    else:
+      for k in untrusted:
+        if k != "allow":
+          errors.append(f"{where}: unknown field 'security.untrusted.{k}'")
+      allow = untrusted.get("allow")
+      if not isinstance(allow, list) or not all(
+          isinstance(c, str) and c for c in allow
+      ):
+        errors.append(
+            f"{where}: 'security.untrusted.allow' must be a list of"
+            " capability names"
+        )
+      else:
+        for c in allow:
+          if c not in declared_caps:
+            errors.append(
+                f"{where}: 'security.untrusted.allow' lists undeclared"
+                f" capability '{c}'"
+            )
   return errors
+
+
+def default_untrusted_policy(
+    manifest: dict[str, Any],
+) -> tuple[tuple[str, ...], bool]:
+  """Returns `(untrusted_allow, untrusted_blocked)` from a validated manifest."""
+  caps_obj = manifest.get("capabilities")
+  caps = caps_obj if isinstance(caps_obj, dict) else {}
+  declared = tuple(sorted(caps.keys()))
+  security = (
+      manifest.get("security")
+      if isinstance(manifest.get("security"), dict)
+      else {}
+  )
+  untrusted = security.get("untrusted")
+  if isinstance(untrusted, dict) and isinstance(untrusted.get("allow"), list):
+    allow = tuple(sorted(set(str(c) for c in untrusted["allow"])))
+    blocked = security.get("untrusted_routes") == "blocked"
+    if (
+        not blocked
+        and declared == ("network",)
+        and not (caps.get("network") or {}).get("props")
+        and "network" not in allow
+    ):
+      blocked = True
+    return allow, blocked
+  if security.get("untrusted_routes", "blocked") == "allowed":
+    return declared, False
+  return (), True
+
+
+def _is_source_spec(value: Any) -> bool:
+  """A script module source: a path, or a non-empty list of candidate paths."""
+  if isinstance(value, str):
+    return bool(value)
+  return (
+      isinstance(value, list)
+      and bool(value)
+      and all(isinstance(c, str) and c for c in value)
+  )
+
+
+def _validate_script_modules(manifest: dict[str, Any], where: str) -> list[str]:
+  if "script_modules" not in manifest:
+    return []
+  modules = manifest["script_modules"]
+  if not isinstance(modules, list):
+    return [f"{where}: 'script_modules' must be a list"]
+  errors: list[str] = []
+  names: set[str] = set()
+  for i, m in enumerate(modules):
+    at = f"{where}: script_modules[{i}]"
+    if not isinstance(m, dict):
+      errors.append(f"{at} must be an object")
+      continue
+    for key in m:
+      if key not in _SCRIPT_MODULE_KEYS:
+        errors.append(f"{at}: unknown field '{key}'")
+    name = script_module_name(manifest, m)
+    if not _MODULE_NAME_RE.match(name):
+      errors.append(f"{at}: 'name' must be 1-128 of [A-Za-z0-9@/._:-]")
+    elif name in names:
+      errors.append(f"{at}: duplicate module name '{name}'")
+    names.add(name)
+    sources = m.get("sources")
+    if (
+        not isinstance(sources, list)
+        or not sources
+        or not all(_is_source_spec(src) for src in sources)
+    ):
+      errors.append(
+          f"{at}: 'sources' must be a non-empty list of paths (or lists of"
+          " candidate paths)"
+      )
+    limits = m.get("limits")
+    if limits is not None and not isinstance(limits, (str, dict)):
+      errors.append(f"{at}: 'limits' must be a path or an object")
+    exts = m.get("kernel_extensions", [])
+    if not isinstance(exts, list) or not all(
+        isinstance(e, str) and _MODULE_NAME_RE.match(e) for e in exts
+    ):
+      errors.append(f"{at}: 'kernel_extensions' must be a list of names")
+    platforms = m.get("platforms", list(SCRIPT_MODULE_PLATFORMS))
+    if (
+        not isinstance(platforms, list)
+        or not platforms
+        or not all(p in SCRIPT_MODULE_PLATFORMS for p in platforms)
+    ):
+      errors.append(
+          f"{at}: 'platforms' must be a non-empty subset of"
+          f" {list(SCRIPT_MODULE_PLATFORMS)}"
+      )
+  return errors
+
+
+def _validate_build(build: Any, where: str) -> list[str]:
+  if build is None:
+    return []
+  if not isinstance(build, dict):
+    return [f"{where}: 'build' must be an object"]
+  errors = [
+      f"{where}: unknown field 'build.{k}'"
+      for k in build
+      if k not in ("command", "outputs", "inputs")
+  ]
+  for key, required in (
+      ("command", True),
+      ("outputs", True),
+      ("inputs", False),
+  ):
+    value = build.get(key)
+    if value is None and not required:
+      continue
+    if (
+        not isinstance(value, list)
+        or not value
+        or not all(isinstance(v, str) and v for v in value)
+    ):
+      errors.append(
+          f"{where}: 'build.{key}' must be a non-empty list of strings"
+      )
+  for out in build.get("outputs") or []:
+    if isinstance(out, str) and (os.path.isabs(out) or ".." in out.split("/")):
+      errors.append(f"{where}: 'build.outputs' must stay inside the package")
+  return errors
+
+
+def script_module_name(manifest: dict[str, Any], module: dict[str, Any]) -> str:
+  """A module's name: its own `name`, or the package's name."""
+  name = module.get("name")
+  return name if isinstance(name, str) else str(manifest.get("name", ""))
 
 
 def _validate_prop(spec: Any, where: str, types: dict[str, Any]) -> list[str]:
@@ -631,6 +1048,7 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
         "invalid native view manifest:\n  " + "\n  ".join(errors)
     )
 
+  default_allow, default_blocked = default_untrusted_policy(manifest)
   pkg = Package(
       name=manifest["name"],
       version=manifest["version"],
@@ -639,6 +1057,10 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
       manifest=manifest,
       source=source,
       implicit=implicit,
+      untrusted_allow=default_allow,
+      untrusted_origins=(),
+      untrusted_blocked=default_blocked,
+      has_policy_override=False,
   )
   if not satisfies(SDK_CONTRACT, manifest["contract"]):
     raise PackageError(
@@ -654,6 +1076,15 @@ def load_package(root: str, source: dict[str, Any]) -> Package:
   entry = pkg.web_entry()
   if entry and not os.path.isfile(entry):
     raise PackageError(f"{pkg.name}: web entry not found: {entry}")
+  if entry and entry.endswith((".html", ".htm")):
+    with open(entry, encoding="utf-8", errors="replace") as f:
+      if "${children" in f.read():
+        raise PackageError(
+            f"{pkg.name}: {os.path.relpath(entry, root)} uses ${{children}}."
+            " Native views take no children (contract"
+            f" {SDK_CONTRACT}); write ${{fallback||}} for the per-instance"
+            " fallback."
+        )
   _verify_binaries(pkg)
   return pkg
 
@@ -715,6 +1146,294 @@ def resolve_app_packages(
   return sorted(packages, key=lambda p: p.name)
 
 
+def _normalize_untrusted_origin(raw: Any, where: str) -> str:
+  """Validates and normalizes a concrete `scheme://host[:port]` origin."""
+  if not isinstance(raw, str):
+    raise PackageError(f"{where}: origin entries must be strings, got {raw!r}")
+  trimmed = raw.strip()
+  if "://" not in trimmed or "*" in trimmed:
+    raise PackageError(
+        f"{where}: origin {raw!r} must be a concrete 'https://host' or"
+        " 'wss://host' origin (wildcards are not allowed)"
+    )
+  scheme, rest = trimmed.split("://", 1)
+  scheme = scheme.lower()
+  if scheme not in ("https", "wss", "http", "ws"):
+    raise PackageError(
+        f"{where}: origin {raw!r} has unsupported scheme '{scheme}'"
+    )
+  if any(ch in rest for ch in ("/", "?", "#", "@")) or not rest:
+    raise PackageError(
+        f"{where}: origin {raw!r} must include only scheme and host[:port]"
+    )
+  if rest.startswith("["):
+    end = rest.find("]")
+    if end < 0:
+      raise PackageError(f"{where}: malformed IPv6 host in origin {raw!r}")
+    host = rest[: end + 1].lower()
+    tail = rest[end + 1 :]
+    port_str = tail[1:] if tail.startswith(":") else ""
+    if tail and not tail.startswith(":"):
+      raise PackageError(f"{where}: malformed port in origin {raw!r}")
+  elif ":" in rest:
+    host_raw, port_str = rest.rsplit(":", 1)
+    host = host_raw.lower()
+  else:
+    host = rest.lower()
+    port_str = ""
+  if not host:
+    raise PackageError(f"{where}: empty host in origin {raw!r}")
+  if port_str:
+    if not port_str.isdigit() or not (1 <= int(port_str) <= 65535):
+      raise PackageError(f"{where}: invalid port in origin {raw!r}")
+    port = int(port_str)
+    default_port = (scheme in ("https", "wss") and port == 443) or (
+        scheme in ("http", "ws") and port == 80
+    )
+    if not default_port:
+      return f"{scheme}://{host}:{port}"
+  return f"{scheme}://{host}"
+
+
+def _apply_app_untrusted_override(
+    pkg: Package, key: str, entry: Any
+) -> Package:
+  """Applies an app-level `untrusted` capability policy from `native_views[key]`."""
+  if not isinstance(entry, dict) or "untrusted" not in entry:
+    return pkg
+  where = f"native_views['{key}'].untrusted"
+  override = entry["untrusted"]
+  declared = set(pkg.declared_capabilities())
+  default_allow_set = set(pkg.untrusted_allow)
+
+  if override == "blocked":
+    return dataclasses.replace(
+        pkg,
+        untrusted_allow=(),
+        untrusted_origins=(),
+        untrusted_blocked=True,
+        has_policy_override=True,
+    )
+  if override == "allowed":
+    widened = (declared - default_allow_set) & ORIGIN_REQUIRED_CAPABILITIES
+    if widened:
+      names = ", ".join(sorted(widened))
+      raise PackageError(
+          f"{where}: widening {names} on untrusted routes requires an object"
+          ' with non-empty "origins" (e.g. {"allow": [...], "origins":'
+          ' ["https://example.com"]})'
+      )
+    return dataclasses.replace(
+        pkg,
+        untrusted_allow=tuple(sorted(declared)),
+        untrusted_origins=(),
+        untrusted_blocked=False,
+        has_policy_override=True,
+    )
+  if not isinstance(override, dict):
+    raise PackageError(
+        f'{where} must be {{"allow": [...], "origins"?: [...]}} or "blocked"'
+    )
+  for field in override:
+    if field not in ("allow", "origins"):
+      raise PackageError(f"{where}: unknown field '{field}'")
+  allow_raw = override.get("allow")
+  if not isinstance(allow_raw, list) or not all(
+      isinstance(c, str) and c for c in allow_raw
+  ):
+    raise PackageError(f"{where}.allow must be a list of capability names")
+  for cap in allow_raw:
+    if cap not in declared:
+      raise PackageError(
+          f"{where}.allow lists capability '{cap}', which {pkg.name} does not"
+          f" declare (declared: {sorted(declared)})"
+      )
+  allow_tuple = tuple(sorted(set(allow_raw)))
+  origins_raw = override.get("origins")
+  origins_list: list[str] = []
+  if origins_raw is not None:
+    if not isinstance(origins_raw, list):
+      raise PackageError(f"{where}.origins must be a list of origins")
+    for item in origins_raw:
+      norm = _normalize_untrusted_origin(item, f"{where}.origins")
+      if norm not in origins_list:
+        origins_list.append(norm)
+
+  widened_sensitive = (
+      set(allow_tuple) - default_allow_set
+  ) & ORIGIN_REQUIRED_CAPABILITIES
+  if widened_sensitive and not origins_list:
+    names = ", ".join(sorted(widened_sensitive))
+    raise PackageError(
+        f"{where}: widening {names} beyond {pkg.name}'s default"
+        f" ({sorted(default_allow_set)}) on untrusted routes requires a"
+        ' non-empty "origins" allowlist'
+    )
+
+  caps_obj = pkg.manifest.get("capabilities") or {}
+  blocked = (
+      pkg.declared_capabilities() == ("network",)
+      and not (caps_obj.get("network") or {}).get("props")
+      and "network" not in allow_tuple
+  )
+  return dataclasses.replace(
+      pkg,
+      untrusted_allow=allow_tuple,
+      untrusted_origins=tuple(origins_list),
+      untrusted_blocked=blocked,
+      has_policy_override=True,
+  )
+
+
+def _apply_client_compiler_override(
+    pkg: Package, key: str, entry: Any
+) -> Package:
+  """Applies `client_compiler` ("auto" | "enabled" | "disabled") to `pkg`."""
+  default_mode = (
+      "auto" if pkg.name in CLIENT_COMPILER_AUTO_PACKAGES else "enabled"
+  )
+  if isinstance(entry, dict) and "client_compiler" in entry:
+    raw = entry["client_compiler"]
+    if not isinstance(raw, str) or raw not in CLIENT_COMPILER_MODES:
+      raise PackageError(
+          f"native_views['{key}'].client_compiler must be one of"
+          f" {', '.join(repr(m) for m in CLIENT_COMPILER_MODES)}"
+          f" (got {raw!r})"
+      )
+    mode = raw
+  else:
+    mode = default_mode
+  if pkg.client_compiler == mode:
+    return pkg
+  return dataclasses.replace(pkg, client_compiler=mode)
+
+
+def _encode_varint(n: int) -> bytes:
+  out = bytearray()
+  while n >= 0x80:
+    out.append((n & 0x7F) | 0x80)
+    n >>= 7
+  out.append(n)
+  return bytes(out)
+
+
+def _custom_type_wire_needle(component: str) -> bytes:
+  """Protobuf wire bytes for `UINode.custom_type = <component>` (field 134)."""
+  comp_bytes = component.encode("utf-8")
+  return (
+      _encode_varint((134 << 3) | 2)
+      + _encode_varint(len(comp_bytes))
+      + comp_bytes
+  )
+
+
+def _is_screen_or_bundle_pb(filename: str) -> bool:
+  if not filename.endswith(".pb"):
+    return False
+  if filename in ("tokens.pb", "style_table.pb"):
+    return False
+  if filename.startswith(("tokens.", "styles.", "style_rules.")):
+    return False
+  return True
+
+
+def _collect_screen_pb_files(
+    dist_dirs: list[str] | tuple[str, ...],
+) -> list[str]:
+  """Collects compiled screen and bundle `.pb` files under `dist_dirs`."""
+  pb_files: list[str] = []
+  seen: set[str] = set()
+  for d in dist_dirs:
+    if not d or not os.path.isdir(d):
+      continue
+    for root, dirnames, filenames in os.walk(d):
+      dirnames[:] = sorted(
+          dn for dn in dirnames if dn not in ("native_views", "node_modules")
+      )
+      for fn in sorted(filenames):
+        if _is_screen_or_bundle_pb(fn):
+          full = os.path.abspath(os.path.join(root, fn))
+          if full not in seen:
+            seen.add(full)
+            pb_files.append(full)
+  return pb_files
+
+
+def filter_client_compiler_packages(
+    packages: list[Package],
+    dist_dirs: list[str] | tuple[str, ...] | str | None = None,
+) -> list[Package]:
+  """Filters `packages` according to each package's `client_compiler` setting.
+
+  - `"enabled"`: always stages the package's client runtime/compiler.
+  - `"auto"`: omits the package when compiled `.pb` screens exist in `dist_dirs`
+    and none emit `UINode.custom_type == pkg.component` (zero client bytes).
+  - `"disabled"`: never stages the package, and raises `PackageError` if any
+    compiled `.pb` screen emits `UINode.custom_type == pkg.component`.
+
+  Args:
+    packages: Resolved native view packages declared by the app.
+    dist_dirs: Output directories holding compiled `.pb` screen payloads.
+
+  Returns:
+    The subset of `packages` whose client-side compiler/runtime should be
+    staged.
+
+  Raises:
+    PackageError: If a package has `client_compiler == "disabled"` while a
+      compiled `.pb` screen requires its Tier-3 `NativeView`.
+  """
+  if not packages:
+    return []
+  if all(p.client_compiler == "enabled" for p in packages):
+    return list(packages)
+  if isinstance(dist_dirs, str):
+    dirs: list[str] = [dist_dirs]
+  elif dist_dirs is None:
+    dirs = []
+  else:
+    dirs = list(dist_dirs)
+
+  pb_files = _collect_screen_pb_files(dirs)
+  pb_payloads: list[tuple[str, bytes]] = []
+  for p in pb_files:
+    try:
+      with open(p, "rb") as f:
+        pb_payloads.append((p, f.read()))
+    except OSError:
+      continue
+
+  has_compiled_pbs = bool(pb_payloads)
+  kept: list[Package] = []
+  for pkg in packages:
+    mode = pkg.client_compiler
+    if mode == "enabled":
+      kept.append(pkg)
+      continue
+    needle = _custom_type_wire_needle(pkg.component)
+    hit_path = next((p for p, data in pb_payloads if needle in data), None)
+    if mode == "disabled":
+      if hit_path is not None:
+        raise PackageError(
+            f"native_views['{pkg.name}']: client_compiler is 'disabled', but"
+            f" compiled payload '{os.path.basename(hit_path)}' requires"
+            f" <{pkg.component}>'s Tier-3 client compiler"
+        )
+      continue
+    # mode == "auto"
+    if not has_compiled_pbs or hit_path is not None:
+      kept.append(pkg)
+  return kept
+
+
+def _check_entry_keys(
+    key: str, value: dict[str, Any], allowed: set[str]
+) -> None:
+  for field in value:
+    if field not in allowed:
+      raise PackageError(f"native_views['{key}']: unknown field '{field}'")
+
+
 def _resolve_entry(
     app_dir: str, first_party_root: str, key: str, value: Any
 ) -> Package:
@@ -723,20 +1442,66 @@ def _resolve_entry(
       or key.startswith("../")
       or (isinstance(value, dict) and "path" in value)
   ):
+    if isinstance(value, dict):
+      _check_entry_keys(
+          key,
+          value,
+          {"path", "untrusted", "allow_build", "client_compiler"},
+      )
+    elif value is not None:
+      raise PackageError(
+          f"native_views['{key}'] path entry must be an object (e.g. {{}})"
+      )
     rel = value["path"] if isinstance(value, dict) and "path" in value else key
     pkg = load_package(os.path.join(app_dir, rel), {"path": rel})
     if not key.startswith(".") and pkg.name != key:
       raise PackageError(
           f"native_views['{key}'] points at a package named '{pkg.name}'"
       )
-    return pkg
+    pkg = _apply_app_untrusted_override(pkg, key, value)
+    return _apply_client_compiler_override(pkg, key, value)
 
   if isinstance(value, dict) and "git" in value:
-    return _check_named(key, _resolve_git(app_dir, key, value))
+    _check_entry_keys(
+        key,
+        value,
+        {
+            "git",
+            "tag",
+            "rev",
+            "branch",
+            "subdir",
+            "untrusted",
+            "allow_build",
+            "client_compiler"
+        },
+    )
+    pkg = _check_named(key, _resolve_git(app_dir, key, value))
+    pkg = _apply_app_untrusted_override(pkg, key, value)
+    return _apply_client_compiler_override(pkg, key, value)
   if isinstance(value, dict) and "npm" in value:
-    return _check_named(key, _resolve_npm(app_dir, key, value))
+    _check_entry_keys(
+        key, value, {"npm", "untrusted", "allow_build", "client_compiler"}
+    )
+    pkg = _check_named(key, _resolve_npm(app_dir, key, value))
+    pkg = _apply_app_untrusted_override(pkg, key, value)
+    return _apply_client_compiler_override(pkg, key, value)
 
-  if not isinstance(value, str):
+  version_spec: str
+  if isinstance(value, dict) and "version" in value:
+    _check_entry_keys(
+        key,
+        value,
+        {"version", "untrusted", "allow_build", "client_compiler"},
+    )
+    if not isinstance(value["version"], str):
+      raise PackageError(
+          f"native_views['{key}'].version must be a version range string"
+      )
+    version_spec = value["version"]
+  elif isinstance(value, str):
+    version_spec = value
+  else:
     raise PackageError(
         f"native_views['{key}'] must be a version range, a path, or a git / npm"
         " source"
@@ -749,17 +1514,18 @@ def _resolve_entry(
   folder = os.path.join(first_party_root, key[len(FIRST_PARTY_SCOPE) :])
   if not os.path.isfile(os.path.join(folder, MANIFEST_NAME)):
     raise PackageError(f"unknown first-party native view package '{key}'")
-  pkg = load_package(folder, {"first_party": value})
+  pkg = load_package(folder, {"first_party": version_spec})
   if pkg.name != key:
     raise PackageError(
         f"{folder}: manifest name '{pkg.name}' doesn't match '{key}'"
     )
-  if not satisfies(pkg.version, value):
+  if not satisfies(pkg.version, version_spec):
     raise PackageError(
-        f"native_views['{key}'] wants '{value}', but the available version is"
-        f" {pkg.version}"
+        f"native_views['{key}'] wants '{version_spec}', but the available"
+        f" version is {pkg.version}"
     )
-  return pkg
+  pkg = _apply_app_untrusted_override(pkg, key, value)
+  return _apply_client_compiler_override(pkg, key, value)
 
 
 def _check_named(key: str, pkg: Package) -> Package:
@@ -946,21 +1712,25 @@ def package_content_hash(pkg: Package) -> str:
   return h.hexdigest()
 
 
+def _package_lock_entry(p: Package) -> dict[str, Any]:
+  entry: dict[str, Any] = {
+      "version": p.version,
+      "component": p.component,
+      "source": p.source,
+      "platforms": p.platforms(),
+      "implicit": p.implicit,
+      "integrity": "sha256-" + package_content_hash(p)
+  }
+  if p.has_capability_policy():
+    entry["policy"] = p.policy_metadata()
+  return entry
+
+
 def lock_data(packages: list[Package]) -> dict[str, Any]:
   return {
       "lockfile_version": 1,
       "contract": SDK_CONTRACT,
-      "packages": {
-          p.name: {
-              "version": p.version,
-              "component": p.component,
-              "source": p.source,
-              "platforms": p.platforms(),
-              "implicit": p.implicit,
-              "integrity": "sha256-" + package_content_hash(p)
-          }
-          for p in packages
-      }
+      "packages": {p.name: _package_lock_entry(p) for p in packages}
   }
 
 
@@ -1136,6 +1906,20 @@ _GENERATED_HEADER = (
 )
 
 
+def _kotlin_string_set(items: tuple[str, ...] | list[str]) -> str:
+  if not items:
+    return "emptySet()"
+  inner = ", ".join(json.dumps(str(s)) for s in items)
+  return f"setOf({inner})"
+
+
+def _swift_string_set(items: tuple[str, ...] | list[str]) -> str:
+  if not items:
+    return "[]"
+  inner = ", ".join(json.dumps(str(s)) for s in items)
+  return f"Set([{inner}])"
+
+
 def kotlin_registry(
     packages: list[Package],
     package_name: str = "com.google.aetherux.app.native",
@@ -1153,6 +1937,23 @@ def kotlin_registry(
     else:
       fn = symbol
     calls.append(f"    {fn}() // {p.name}@{p.version}")
+    if p.has_capability_policy():
+      imports.add("import com.google.aetherux.render.NativeViewPolicy")
+      imports.add("import com.google.aetherux.render.NativeViews")
+      origins_expr = (
+          _kotlin_string_set(p.untrusted_origins)
+          if p.untrusted_origins
+          else "null"
+      )
+      calls.append(
+          f"    NativeViews.configurePolicy({json.dumps(p.component)},"
+          " NativeViewPolicy(declaredCapabilities ="
+          f" {_kotlin_string_set(p.declared_capabilities())}, untrustedAllow ="
+          f" {_kotlin_string_set(p.untrusted_allow)}, untrustedBlocked ="
+          f" {str(p.untrusted_blocked).lower()}, networkSchemes ="
+          f" {_kotlin_string_set(p.network_schemes())}, untrustedOrigins ="
+          f" {origins_expr}))"
+      )
   body = "\n".join(calls) or "    // No native view packages for this build."
   import_block = ("\n" + "\n".join(sorted(imports)) + "\n") if imports else ""
   return (
@@ -1163,14 +1964,32 @@ def kotlin_registry(
 
 
 def swift_registry(packages: list[Package], platform: str = "ios") -> str:
-  calls = [
-      f"    {p.register_symbol(platform)}() // {p.name}@{p.version}"
-      for p in packages
-      if p.implements(platform)
-  ]
+  calls: list[str] = []
+  needs_sdk_import = False
+  for p in packages:
+    if not p.implements(platform):
+      continue
+    calls.append(f"    {p.register_symbol(platform)}() // {p.name}@{p.version}")
+    if p.has_capability_policy():
+      needs_sdk_import = True
+      origins_expr = (
+          _swift_string_set(p.untrusted_origins)
+          if p.untrusted_origins
+          else "nil"
+      )
+      calls.append(
+          f"    NativeViews.configurePolicy({json.dumps(p.component)},"
+          " NativeViewPolicy(declaredCapabilities:"
+          f" {_swift_string_set(p.declared_capabilities())}, untrustedAllow:"
+          f" {_swift_string_set(p.untrusted_allow)}, untrustedBlocked:"
+          f" {str(p.untrusted_blocked).lower()}, networkSchemes:"
+          f" {_swift_string_set(p.network_schemes())}, untrustedOrigins:"
+          f" {origins_expr}))"
+      )
   body = "\n".join(calls) or "    // No native view packages for this build."
+  sdk_import = "import AetherUXSdk\n" if needs_sdk_import else ""
   return (
-      f"{_GENERATED_HEADER}\nimport Foundation\n\npublic struct"
+      f"{_GENERATED_HEADER}\n{sdk_import}import Foundation\n\npublic struct"
       " NativeViewsRegistry {\n  public static func registerAll()"
       f" {{\n{body}\n  }}\n}}\n"
   )
@@ -1220,6 +2039,57 @@ def gradle_dependencies(packages: list[Package]) -> str:
   return "\n".join(lines) + "\n"
 
 
+def gradle_repositories(packages: list[Package]) -> str:
+  """`native_views.repositories`: extra Maven repositories the app's Android packages need.
+
+  Read by the harness's `settings.gradle.kts` into
+  `dependencyResolutionManagement`, so an app without such a package resolves
+  from Google and Maven Central only.
+
+  Args:
+    packages: The app's resolved packages.
+
+  Returns:
+    One URL per line (`android.maven_repositories`, e.g. JitPack), deduplicated.
+  """
+  urls: list[str] = []
+  for p in packages:
+    if not p.implements("android"):
+      continue
+    for url in p.manifest["android"].get("maven_repositories", []):
+      if url not in urls:
+        urls.append(url)
+  return "".join(f"{u}\n" for u in urls)
+
+
+def spm_source(dep: dict[str, Any]) -> tuple[str, str] | None:
+  """Where an `spm` dependency comes from.
+
+  Args:
+    dep: A manifest `spm` entry. `local_path_env` names an environment variable
+      that, when set, points at a local checkout to use instead of `url`
+      (developing the package's engine); `path` may itself be `${VAR}`.
+
+  Returns:
+    `("path", dir)`, `("url", url)`, or None for a `${VAR}` path while unset.
+  """
+  local = (
+      os.environ.get(dep.get("local_path_env", ""), "")
+      if dep.get("local_path_env")
+      else ""
+  )
+  if local:
+    return ("path", local)
+  if "path" in dep:
+    raw = dep["path"]
+    env_path = expand_env_path(raw)
+    resolved = env_path if env_path is not None else raw
+    return ("path", resolved) if resolved else None
+  if "url" in dep:
+    return ("url", dep["url"])
+  return None
+
+
 def swift_package_manifest(
     packages: list[Package],
     platform: str = "ios",
@@ -1239,12 +2109,11 @@ def swift_package_manifest(
     if not p.implements(platform):
       continue
     for dep in p.platform_block(platform).get("spm", []):
-      if "path" in dep:
-        raw_path = dep["path"]
-        env_path = expand_env_path(raw_path)
-        resolved_path = env_path if env_path is not None else raw_path
-        if not resolved_path:
-          continue
+      source = spm_source(dep)
+      if source is None:
+        continue
+      if source[0] == "path":
+        resolved_path = source[1]
         identity = (
             os.path.basename(resolved_path.rstrip("/"))
             or dep.get("product")
@@ -1333,10 +2202,8 @@ let package = Package(
 
 
 def blocks_untrusted_routes(pkg: Package) -> bool:
-  """`security.untrusted_routes` (default `blocked`, README §2)."""
-  return (pkg.manifest.get("security") or {}).get(
-      "untrusted_routes", "blocked"
-  ) != "allowed"
+  """Whether `pkg` blocks untrusted routes wholesale (renders fallback)."""
+  return pkg.untrusted_blocked
 
 
 def stamp_data(
@@ -1345,10 +2212,11 @@ def stamp_data(
   """The `native_views.json` a client build embeds (diagnostics + client version).
 
   `untrusted_blocked` lists the components whose package blocks untrusted
-  routes; web SSR renders their fallback there, as Android and iOS do.
+  routes; `policies` carries capability definitions and untrusted grants for
+  capability-governed packages.
   """
   linked = [p for p in packages if p.implements(platform)]
-  return {
+  out: dict[str, Any] = {
       "client_version": client_version,
       "contract": SDK_CONTRACT,
       "packages": {p.name: p.version for p in linked},
@@ -1356,6 +2224,14 @@ def stamp_data(
           p.component for p in linked if blocks_untrusted_routes(p)
       )
   }
+  policies = {
+      p.component: p.policy_metadata()
+      for p in linked
+      if p.has_capability_policy()
+  }
+  if policies:
+    out["policies"] = policies
+  return out
 
 
 # ---------------------------------------------------------------------------
@@ -1410,21 +2286,118 @@ def _ts_type(spec: dict[str, Any], comp: str, types: dict[str, Any]) -> str:
   return _TS_SCALARS.get(str(ptype), "unknown")
 
 
-def typescript_declarations(
-    packages: list[Package], *, include_header: bool = True
-) -> str:
-  """`aether_native_views.d.ts`: typed JSX components for the app's packages.
+def _package_ts_body_lines(
+    p: Package, indent: str = "", *, include_default_export: bool = True
+) -> list[str]:
+  """Builds TypeScript interface and component declarations for one package."""
+  types = p.manifest.get("types") or {}
+  comp = p.component
+  if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", comp):
+    return []
+  lines: list[str] = []
+  inner = indent + "  "
+  for tname, fields in sorted(types.items()):
+    full_tname = _ts_type_name(comp, tname)
+    lines.append(f"{indent}export interface {full_tname} {{")
+    for fname, fspec in sorted(fields.items()):
+      f_opt = "" if bool(fspec.get("required")) else "?"
+      lines.append(
+          _ts_doc(fspec.get("doc", ""), inner)
+          + f"{inner}{json.dumps(fname)}{f_opt}:"
+          f" {_ts_type(fspec, comp, types)};"
+      )
+    lines.append(f"{indent}}}")
+  lines.append(f"{indent}export interface {comp}Props {{")
+  for pname, spec in sorted((p.manifest.get("props") or {}).items()):
+    doc = spec.get("doc", "")
+    if spec.get("platforms"):
+      doc = (doc + f" ({', '.join(spec['platforms'])} only)").strip()
+    opt = "" if bool(spec.get("required")) else "?"
+    lines.append(
+        _ts_doc(doc, inner)
+        + f"{inner}{json.dumps(pname)}{opt}: {_ts_type(spec, comp, types)};"
+    )
+  for ename, fields in sorted((p.manifest.get("events") or {}).items()):
+    payload = "; ".join(
+        f"{json.dumps(k)}: {_TS_EVENT_FIELDS.get(v, 'unknown')}"
+        for k, v in sorted(fields.items())
+    )
+    lines.append(
+        f"{inner}{json.dumps(ename)}?: (event: {{{payload}}}) => void;"
+    )
+  manifest_props = p.manifest.get("props") or {}
+  lines.append(f"{inner}id?: string;")
+  if "width" not in manifest_props:
+    lines.append(f"{inner}width?: number | string;")
+  if "height" not in manifest_props:
+    lines.append(f"{inner}height?: number | string;")
+  lines.append(f"{inner}style?: Record<string, unknown>;")
+  lines.append(f"{inner}className?: string;")
+  lines.append(
+      f"{inner}/** Rendered while loading, on error, or where the view isn't"
+      " available. */"
+  )
+  lines.append(f"{inner}fallback?: unknown;")
+  lines.append(
+      f"{inner}/** Native views take no children; pass `fallback` instead. */"
+  )
+  lines.append(f"{inner}children?: never;")
+  if "props" not in p.manifest:
+    lines.append(f"{inner}[prop: string]: unknown;")
+  lines.append(f"{indent}}}")
+  comp_doc = (
+      f"{p.name}@{p.version}. {p.manifest.get('description', '')}".strip()
+  )
+  if not blocks_untrusted_routes(p):
+    comp_doc = f"{comp_doc} (allowed on untrusted routes)".strip()
+  lines.append(
+      _ts_doc(comp_doc, indent)
+      + f"{indent}export function {comp}(props: {comp}Props): JSX.Element;"
+  )
+  if include_default_export:
+    lines.append(f"{indent}export default {comp};")
+  return lines
 
-  Each package's component is declared in the `aetherux` and `aether` modules
-  and in `JSX.IntrinsicElements`, so both explicit imports
-  (`import { Lottie } from 'aetherux'`) and zero-import Permissive Mode JSX
-  (`<Lottie />`) type-check against the manifest (native_views/README.md §2).
-  Reactive props also accept a bound value; events take a handler receiving
-  the declared `$event` fields.
+
+def local_package_index_dts(
+    pkg: Package, *, include_header: bool = True
+) -> str:
+  """`<pkg.root>/index.d.ts` for a local `src/native_views/<View>/` package."""
+  out: list[str] = []
+  if include_header:
+    out.extend([
+        _GENERATED_HEADER,
+        (
+            f"// Typed JSX for local native view package {pkg.name}"
+            " (native_views/README.md)."
+        ),
+        ""
+    ])
+  out.extend(_package_ts_body_lines(pkg, indent=""))
+  return "\n".join(line for line in out if line is not None) + "\n"
+
+
+def typescript_declarations(
+    packages: list[Package],
+    *,
+    include_header: bool = True,
+    include_local_namespace: bool = False,
+) -> str:
+  """`aether_native_views.d.ts`: typed JSX modules for configured packages.
+
+  Each packaged native view (`@aether/lottie`, `@aether/maps`, `@scope/pkg`) is
+  declared under its own module specifier (`import { Lottie } from
+  '@aether/lottie'`),
+  never on `'aetherux'` or `'aether'`. Local folders under `src/native_views/`
+  are imported by relative/project path and typed via `<folder>/index.d.ts`
+  (`local_package_index_dts`).
 
   Args:
     packages: Resolved native view packages to generate declarations for.
     include_header: Whether to prepend the auto-generated file header.
+    include_local_namespace: When True (used for single-file
+      `dist/aether_app.d.ts`), also emits `declare namespace LocalNativeViews`
+      with local prop contracts without creating ambient module aliases.
 
   Returns:
     The generated TypeScript declaration contents.
@@ -1439,81 +2412,44 @@ def typescript_declarations(
         ),
         ""
     ])
-  out.append("declare module 'aetherux' {")
-  exported_symbols: list[str] = []
-  intrinsic_components: list[str] = []
+  first_block = True
   for p in packages:
-    types = p.manifest.get("types") or {}
     comp = p.component
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", comp):
       continue
-    intrinsic_components.append(comp)
-    for tname, fields in sorted(types.items()):
-      full_tname = _ts_type_name(comp, tname)
-      exported_symbols.append(full_tname)
-      out.append(f"  export interface {full_tname} {{")
-      for fname, fspec in sorted(fields.items()):
-        f_opt = "" if bool(fspec.get("required")) else "?"
-        out.append(
-            _ts_doc(fspec.get("doc", ""), "    ")
-            + f"    {json.dumps(fname)}{f_opt}: {_ts_type(fspec, comp, types)};"
-        )
-      out.append("  }")
-    exported_symbols.extend([f"{comp}Props", comp])
-    out.append(f"  export interface {comp}Props {{")
-    for pname, spec in sorted((p.manifest.get("props") or {}).items()):
-      doc = spec.get("doc", "")
-      if spec.get("platforms"):
-        doc = (doc + f" ({', '.join(spec['platforms'])} only)").strip()
-      opt = "" if bool(spec.get("required")) else "?"
+    if p.name.startswith("local/"):
+      rel_path = str((p.source or {}).get("path") or f"src/native_views/{comp}")
+      rel_clean = rel_path.replace("\\", "/").lstrip("./")
+      if not first_block:
+        out.append("")
+      first_block = False
       out.append(
-          _ts_doc(doc, "    ")
-          + f"    {json.dumps(pname)}{opt}: {_ts_type(spec, comp, types)};"
+          f"// Local native view {p.name}@{p.version}: import {{{comp}}} from"
+          f" '../native_views/{comp}' (declared in {rel_clean}/index.d.ts)."
       )
-    for ename, fields in sorted((p.manifest.get("events") or {}).items()):
-      payload = "; ".join(
-          f"{json.dumps(k)}: {_TS_EVENT_FIELDS.get(v, 'unknown')}"
-          for k, v in sorted(fields.items())
-      )
-      out.append(f"    {json.dumps(ename)}?: (event: {{{payload}}}) => void;")
-    out.append("    id?: string;")
-    out.append("    style?: Record<string, unknown>;")
-    out.append("    className?: string;")
-    out.append(
-        "    /** Rendered while loading, on error, or where the view isn't"
-        " available. */"
-    )
-    out.append("    children?: unknown;")
-    out.append("  }")
-    comp_doc = (
-        f"{p.name}@{p.version}. {p.manifest.get('description', '')}".strip()
-    )
-    if not blocks_untrusted_routes(p):
-      comp_doc = f"{comp_doc} (allowed on untrusted routes)".strip()
-    out.append(
-        _ts_doc(comp_doc, "  ")
-        + f"  export function {comp}(props: {comp}Props): JSX.Element;"
-    )
-  out.append("}")
-  if exported_symbols:
-    out.append("")
-    out.append("declare module 'aether' {")
-    out.append(f"  export {{{', '.join(exported_symbols)}}} from 'aetherux';")
-    out.append("}")
-  if intrinsic_components:
-    out.append("")
-    out.append("declare global {")
-    out.append("  namespace JSX {")
-    out.append("    interface IntrinsicElements {")
-    for comp in intrinsic_components:
-      out.append(f"      {comp}: import('aetherux').{comp}Props;")
-    out.append("    }")
-    out.append("  }")
+      if include_local_namespace:
+        local_lines = _package_ts_body_lines(
+            p, indent="  ", include_default_export=False
+        )
+        if local_lines:
+          out.append("declare namespace LocalNativeViews {")
+          out.extend(local_lines)
+          out.append("}")
+      continue
+    body_lines = _package_ts_body_lines(p, indent="  ")
+    if not body_lines:
+      continue
+    if not first_block:
+      out.append("")
+    first_block = False
+    out.append(f"declare module {json.dumps(p.name)} {{")
+    out.extend(body_lines)
     out.append("}")
   return "\n".join(line for line in out if line is not None) + "\n"
 
 
 def write_declarations(app_dir: str, packages: list[Package]) -> str:
+  """Writes `aether_native_views.d.ts` and local `<View>/index.d.ts` files."""
   path = os.path.join(app_dir, DECLARATIONS_NAME)
   text = typescript_declarations(packages)
   existing = None
@@ -1523,6 +2459,21 @@ def write_declarations(app_dir: str, packages: list[Package]) -> str:
   if existing != text:
     with open(path, "w", encoding="utf-8") as f:
       f.write(text)
+  for p in packages:
+    if not p.name.startswith("local/") or not os.path.isdir(p.root):
+      continue
+    index_dts_path = os.path.join(p.root, "index.d.ts")
+    local_existing = None
+    if os.path.exists(index_dts_path):
+      with open(index_dts_path, "r", encoding="utf-8") as f:
+        local_existing = f.read()
+      if not local_existing.startswith(_GENERATED_HEADER):
+        # Preserve hand-authored `index.d.ts` files.
+        continue
+    local_text = local_package_index_dts(p)
+    if local_existing != local_text and os.access(p.root, os.W_OK):
+      with open(index_dts_path, "w", encoding="utf-8") as f:
+        f.write(local_text)
   return path
 
 
@@ -2017,7 +2968,9 @@ def app_typescript_declarations(packages: list[Package]) -> str:
         "// --- Application Native Views (aether_native_views.d.ts) ---"
     )
     sections.append(
-        typescript_declarations(packages, include_header=False).rstrip()
+        typescript_declarations(
+            packages, include_header=False, include_local_namespace=True
+        ).rstrip()
     )
   return "\n".join(sections) + "\n"
 
@@ -2074,12 +3027,12 @@ def _kt_type(spec: dict[str, Any], comp: str, types: dict[str, Any]) -> str:
 
 
 def kotlin_declarations(
-    packages: list[Package], package_name: str = "com.google.aetherux.dsl"
+    packages: list[Package], package_name: str = "com.google.aetherux"
 ) -> str:
   """Generates `aether_native_views.kt` typed Kotlin DSL wrappers for packages.
 
   Each package's component is emitted as a `@Composable @AetherNativeView`
-  function in `com.google.aetherux.dsl` so Kotlin routes can call `Lottie(...)`,
+  function in `com.google.aetherux` so Kotlin routes can call `Lottie(...)`,
   `NativeMapView(...)`, etc. with IDE autocomplete and compile-time prop
   checking (native_views/README.md §2). The K2 FIR lowerer recognizes
   `@AetherNativeView` (and manifest-backed components) and lowers the call
@@ -2333,6 +3286,130 @@ def remove_stale_a2ui_catalog(dist_dir: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _build_allowed(pkg: Package, config: dict[str, Any]) -> bool:
+  """First-party and path packages build; git and npm ones need the app to opt
+
+  in with `"allow_build": true` on their `native_views` entry, since the command
+  comes from someone else's repository.
+  """
+  if "git" not in pkg.source and "npm" not in pkg.source:
+    return True
+  entry = (config.get("native_views") or {}).get(pkg.name)
+  return isinstance(entry, dict) and entry.get("allow_build") is True
+
+
+def _build_stale(pkg: Package, build: dict[str, Any]) -> bool:
+  outputs = [os.path.join(pkg.root, o) for o in build["outputs"]]
+  if not all(os.path.isfile(o) for o in outputs):
+    return True
+  inputs = _expand_globs(pkg.root, build.get("inputs") or [])
+  if not inputs:
+    return False
+  newest_input = max(os.path.getmtime(i) for i in inputs)
+  return any(os.path.getmtime(o) < newest_input for o in outputs)
+
+
+def run_package_builds(
+    packages: list[Package],
+    config: dict[str, Any],
+    run: Any = subprocess.run,
+    log: Any = print,
+) -> list[str]:
+  """Runs each package's `build` command whose outputs are missing or older
+
+  than its `inputs`. The command runs in the package root without a shell.
+  Returns the names of the packages built; raises PackageError when a build
+  isn't allowed, fails, or doesn't produce its outputs.
+  """
+  built = []
+  for pkg in packages:
+    build = pkg.manifest.get("build")
+    if not build or not _build_stale(pkg, build):
+      continue
+    if not _build_allowed(pkg, config):
+      raise PackageError(
+          f"{pkg.name} needs a build step ({' '.join(build['command'])}) to"
+          " produce its outputs. Third-party builds run only when the app opts"
+          f' in: set "allow_build": true on native_views["{pkg.name}"].'
+      )
+    log(f"  🔨 Building {pkg.name}: {' '.join(build['command'])}")
+    try:
+      result = run(build["command"], cwd=pkg.root, check=False)
+    except OSError as e:
+      raise PackageError(f"{pkg.name}: build failed to start: {e}") from e
+    if getattr(result, "returncode", 1) != 0:
+      raise PackageError(
+          f"{pkg.name}: build exited with {getattr(result, 'returncode', '?')}"
+      )
+    missing = [
+        o
+        for o in build["outputs"]
+        if not os.path.isfile(os.path.join(pkg.root, o))
+    ]
+    if missing:
+      raise PackageError(f"{pkg.name}: build did not produce {missing}")
+    built.append(pkg.name)
+  return built
+
+
+def stage_script_modules(
+    packages: list[Package],
+    platform: str,
+    dest_dir: str,
+    search_roots: list[str] | None = None,
+) -> str | None:
+  """Stages the packages' script modules for `platform` under
+
+  `<dest_dir>/aether_script_modules/` and writes the index the client SDKs
+  register them from (`<dest_dir>/aether_script_modules.json`).
+
+  Returns the index path, or None (after removing stale output) when no package
+  has a module for `platform`.
+  """
+  root = os.path.join(dest_dir, SCRIPT_MODULES_DIR)
+  index_path = os.path.join(dest_dir, SCRIPT_MODULES_INDEX)
+  if os.path.isdir(root):
+    shutil.rmtree(root)
+  modules = []
+  for pkg in packages:
+    for i, m in enumerate(pkg.script_modules(platform, search_roots)):
+      owner = next(
+          (x["package"] for x in modules if x["name"] == m["name"]), None
+      )
+      if owner is not None:
+        raise PackageError(
+            f"script module '{m['name']}' is declared by both {owner} and"
+            f" {pkg.name}"
+        )
+      rel_dir = (
+          f"{re.sub(r'[^A-Za-z0-9_]+', '_', m['name'].lstrip('@')).strip('_')}_{i}"
+      )
+      staged = []
+      for j, src in enumerate(m["sources"]):
+        rel = f"{SCRIPT_MODULES_DIR}/{rel_dir}/{j}_{os.path.basename(src)}"
+        dest = os.path.join(dest_dir, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copyfile(src, dest)
+        os.chmod(dest, 0o644)
+        staged.append(rel)
+      modules.append({
+          "package": pkg.name,
+          "name": m["name"],
+          "sources": staged,
+          "limits": m["limits"],
+          "kernel_extensions": m["kernel_extensions"]
+      })
+  if not modules:
+    if os.path.exists(index_path):
+      os.remove(index_path)
+    return None
+  os.makedirs(dest_dir, exist_ok=True)
+  with open(index_path, "w", encoding="utf-8") as f:
+    json.dump({"version": 1, "modules": modules}, f, indent=2, sort_keys=True)
+    f.write("\n")
+  return index_path
+
+
 def stage_web(
     packages: list[Package],
     dist_native_views: str,
@@ -2347,7 +3424,15 @@ def stage_web(
   stamp and `dist/a2ui/catalog.json`. Shared by `bin/aether build`
   (build_app.py) and the hermetic Bazel bundle (`aether_app_dist`).
   """
+  dist_dir = os.path.dirname(os.path.abspath(dist_native_views))
+  staged_packages = filter_client_compiler_packages(packages, [dist_dir])
+  staged_components = {pkg.component for pkg in staged_packages}
   for pkg in packages:
+    if pkg.component not in staged_components:
+      stale_dir = os.path.join(dist_native_views, pkg.component)
+      if os.path.isdir(stale_dir):
+        shutil.rmtree(stale_dir, ignore_errors=True)
+  for pkg in staged_packages:
     entry = pkg.web_entry()
     if not entry:
       continue
@@ -2371,9 +3456,8 @@ def stage_web(
         os.chmod(fdest, 0o644)
       shutil.copyfile(fsrc, fdest)
       os.chmod(fdest, 0o644)
-  dist_dir = os.path.dirname(os.path.abspath(dist_native_views))
   write_app_declarations(dist_dir, packages)
-  if packages:
+  if staged_packages:
     os.makedirs(dist_native_views, exist_ok=True)
     with open(
         os.path.join(dist_native_views, "native_views.json"),
@@ -2381,12 +3465,19 @@ def stage_web(
         encoding="utf-8",
     ) as f:
       json.dump(
-          stamp_data(packages, "web", client_version),
+          stamp_data(staged_packages, "web", client_version),
           f,
           indent=2,
           sort_keys=True,
       )
       f.write("\n")
+  else:
+    stamp_path = os.path.join(dist_native_views, "native_views.json")
+    if os.path.isfile(stamp_path):
+      os.remove(stamp_path)
+    if os.path.isdir(dist_native_views) and not os.listdir(dist_native_views):
+      os.rmdir(dist_native_views)
+  if packages:
     write_a2ui_catalog(dist_dir, packages)
   else:
     remove_stale_a2ui_catalog(dist_dir)
@@ -2448,7 +3539,46 @@ def main(argv: list[str] | None = None) -> int:
       "--platform", required=True, choices=["android", "ios", "macos"]
   )
   host_functions.add_argument("--out", required=True, help="File to write")
+  decls = sub.add_parser(
+      "declarations",
+      help=(
+          "Write aether_native_views.d.ts for an app and/or all first-party"
+          " packages"
+      ),
+  )
+  decls.add_argument("--out", required=True, help="File to write")
+  decls.add_argument("--app", default=None, help="Optional app directory")
+  decls.add_argument(
+      "--first-party", default=None, help="First-party packages directory"
+  )
+  decls.add_argument(
+      "--all-first-party",
+      action="store_true",
+      help="Include every first-party @aether/* package",
+  )
   args = parser.parse_args(argv)
+  if args.cmd == "declarations":
+    fp_root = args.first_party or default_first_party_root()
+    by_name: dict[str, Package] = {}
+    if args.app:
+      app_dir = os.path.abspath(args.app)
+      cfg_path = os.path.join(app_dir, "aether_app_config.json")
+      cfg: dict[str, Any] = {}
+      if os.path.exists(cfg_path):
+        with open(cfg_path, "r", encoding="utf-8") as f:
+          cfg = json.load(f)
+      for pkg in resolve_app_packages(app_dir, cfg, fp_root):
+        by_name[pkg.name] = pkg
+    if args.all_first_party and os.path.isdir(fp_root):
+      for entry in sorted(os.listdir(fp_root)):
+        cand = os.path.join(fp_root, entry)
+        if os.path.isfile(os.path.join(cand, MANIFEST_NAME)):
+          pkg = load_package(cand, {"first_party": "*"})
+          by_name.setdefault(pkg.name, pkg)
+    pkgs = sorted(by_name.values(), key=lambda p: p.name)
+    with open(args.out, "w", encoding="utf-8") as f:
+      f.write(typescript_declarations(pkgs))
+    return 0
   if args.cmd in ("empty-registry", "empty-host-functions"):
     if args.cmd == "empty-registry":
       source = (

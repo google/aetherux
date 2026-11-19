@@ -34,7 +34,7 @@ final class RenderFastPathTest: XCTestCase {
   /// The insets the renderer resolved before `edgeKinds`: every edge probed through the
   /// `has_dp` / `has_token_key` / `has_percentage` accessors.
   private func probedInsets(
-    _ node: UpbNode, vp: Int64, viewportState: UiViewportState, parentSize: CGFloat?,
+    _ node: UpbNode, vp: Int64, viewportState: AetherHostState, parentSize: CGFloat?,
     isMargin: Bool, layoutDirection: LayoutDirection
   ) -> EdgeInsets {
     let s = viewportState
@@ -140,7 +140,7 @@ final class RenderFastPathTest: XCTestCase {
   /// probing each edge, in both layout directions and with and without a containing block for
   /// percentages, and the packed word reports every arm the tree sets.
   func testEdgeKindInsetsMatchPerEdgeProbes() throws {
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = insetSampleRoot()
     try applySerializedLayout(
@@ -388,9 +388,9 @@ final class RenderFastPathTest: XCTestCase {
   }
 
   private func pcApply(_ root: Aetherux_Protocol_UINode, stateStore: StateStore = StateStore())
-    throws -> (UiViewportState, Int64)
+    throws -> (AetherHostState, Int64)
   {
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
     try applySerializedLayout(

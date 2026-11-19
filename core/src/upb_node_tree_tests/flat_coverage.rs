@@ -746,7 +746,7 @@ pub(crate) fn mounted_route(
     linked.load_table_file(&table);
     let path = runfile(&native).unwrap_or_else(|| panic!("{native} not in runfiles"));
     let bytes = std::fs::read(path).expect("read route golden");
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     let store = Arc::new(crate::StateStore::new());
     if let Some(json) = mock_json {
         let delta = crate::entity_arena::json_response_state_delta(json).expect("mock JSON");
@@ -914,7 +914,7 @@ fn native_view_reactive_component_props_and_c_abi_accessors_work() {
     state_store.set_state("idx".to_string(), "3".to_string());
     state_store.set_state("auto".to_string(), "true".to_string());
 
-    let viewport = crate::UIViewportState::new();
+    let viewport = crate::AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -943,7 +943,7 @@ fn native_view_reactive_component_props_and_c_abi_accessors_work() {
     assert_eq!(auto_lit.bool_value(), true);
 
     // 2. Verify C ABI enumeration (count + key) and JSON serialization of struct_value/list_value.
-    let vp_ptr = &viewport as *const crate::UIViewportState as i64;
+    let vp_ptr = &viewport as *const crate::AetherHostState as i64;
     unsafe {
         let root_handle = crate::c_node_tree::c_upb_tree_root(vp_ptr);
         assert_ne!(root_handle, INVALID_NODE_HANDLE);

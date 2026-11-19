@@ -14,7 +14,7 @@
 
 /// End-to-end interaction tests over the real compiled aetherux lessons.
 ///
-/// Each test mounts a lesson's compiled route in an `UiViewportCanvas` and
+/// Each test mounts a lesson's compiled route in an `AetherHost` and
 /// drives it the way a user would -- taps, typing, drags -- through Flutter's
 /// hit testing, gesture arena and text input, then asserts what the screen
 /// shows. A lesson transport serves `apps/aetherux/src/resources/*` for
@@ -423,7 +423,7 @@ final class _LessonHarness {
               color: const Color(0xFFF8FAFC),
               child: SizedBox.fromSize(
                 size: size,
-                child: UiViewportCanvas(
+                child: AetherHost(
                   controller: h.controller,
                   platformOverride: platform,
                 ),

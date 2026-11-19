@@ -210,7 +210,7 @@ struct RouterBootstrapView: View {
   }
 
   /// Internal rather than private so a test can drive the bootstrap without hosting the view,
-  /// as `UiViewportCanvas.drainRouterCommands()` is.
+  /// as `AetherHost.drainRouterCommands()` is.
   internal func registerRoutesAndBootstrap() {
     let vp = context.vp
     let initialRoute = routerInitialRoute(of: node, vp: vp)
@@ -246,7 +246,7 @@ struct RouterBootstrapView: View {
       router.registerRoute(path: cleanPath, layoutBytes: envelopeBytes)
       router.registerRoute(path: "/\(cleanPath)", layoutBytes: envelopeBytes)
       // A screen the canvas later shows from this template runs at most as trusted as the screen
-      // that declared it (`UiViewportCanvas.drainRouterCommands`).
+      // that declared it (`AetherHost.drainRouterCommands`).
       let declaredTrusted = context.resolvedTrust.isTrusted
       for spelling in [cleanPath, "/\(cleanPath)"] {
         RouteTrustRegistry.shared.registerTemplate(
@@ -658,23 +658,23 @@ internal final class OpenDialogStack: @unchecked Sendable {
   }
 }
 
-/// Tracks which `UiViewportState` is actively hosted by a `UiViewportCanvas` for a `StateStore`
-/// so `<Dialog>` and `<Drawer>` nodes are rendered at the root of `UiViewportCanvas` (above scroll
+/// Tracks which `AetherHostState` is actively hosted by a `AetherHost` for a `StateStore`
+/// so `<Dialog>` and `<Drawer>` nodes are rendered at the root of `AetherHost` (above scroll
 /// views and cards, matching Android's window-level `Dialog` and `Popup`) while leaving a 0x0
 /// placeholder inside the inline layout tree. Standalone `RenderSwiftUINode` unit tests that do not
-/// mount `UiViewportCanvas` fall back to inline rendering.
+/// mount `AetherHost` fall back to inline rendering.
 public final class ViewportOverlayRegistry: @unchecked Sendable {
   public static let shared = ViewportOverlayRegistry()
   private let lock = NSLock()
-  private let entries = NSMapTable<StateStore, UiViewportState>.weakToWeakObjects()
+  private let entries = NSMapTable<StateStore, AetherHostState>.weakToWeakObjects()
 
-  public func register(_ viewportState: UiViewportState, for stateStore: StateStore) {
+  public func register(_ viewportState: AetherHostState, for stateStore: StateStore) {
     lock.lock()
     entries.setObject(viewportState, forKey: stateStore)
     lock.unlock()
   }
 
-  public func unregister(_ viewportState: UiViewportState, for stateStore: StateStore) {
+  public func unregister(_ viewportState: AetherHostState, for stateStore: StateStore) {
     lock.lock()
     if entries.object(forKey: stateStore) === viewportState {
       entries.removeObject(forKey: stateStore)
@@ -682,7 +682,7 @@ public final class ViewportOverlayRegistry: @unchecked Sendable {
     lock.unlock()
   }
 
-  public func isHosted(viewportState: UiViewportState, stateStore: StateStore) -> Bool {
+  public func isHosted(viewportState: AetherHostState, stateStore: StateStore) -> Bool {
     lock.lock()
     defer { lock.unlock() }
     return entries.object(forKey: stateStore) === viewportState
@@ -727,7 +727,7 @@ internal func collectViewportOverlayItems(
 }
 
 internal struct ViewportOverlayHost: View {
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let rootNodeId: String?
   let stateStore: StateStore
   let navigationListener: NavigationListener?
@@ -872,7 +872,7 @@ internal struct DialogView: View {
         ?? node.componentProp("visible", vp: vp)
     }
     let stateKey = visibility.stateKey
-    let isOpen = !UiViewportState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
+    let isOpen = !AetherHostState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
     let modalOverride = context.stateStore.observedState(key: "dialog.\(nodeId).modal")
     let isModal: Bool = {
       if modalOverride == "true" { return true }
@@ -1209,7 +1209,7 @@ internal struct DrawerView: View {
   private func drawerContent(vp: Int64) -> some View {
     let visibility = resolveVisibilityBinding(node: node, context: context, vp: vp) { nil }
     let stateKey = visibility.stateKey
-    let isOpen = !UiViewportState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
+    let isOpen = !AetherHostState.isInHiddenSubtree(node, vp: vp) && visibility.isOpen
     let direction =
       node.drawerDirectionStr(vp: vp)?
       .trimmingCharacters(in: .whitespacesAndNewlines)

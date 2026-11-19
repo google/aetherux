@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import AVKit
 import SwiftUI
+import WebKit
 
 @Screen(
   title: "Lesson 8: Media, graphics and embedded content",
@@ -21,6 +21,8 @@ import SwiftUI
     "Embed images, video, audio, sandboxed HTML/iframes, maps, and canvas across Web, Android, and iOS in Aether."
 )
 struct RichThirdPartyViewsScreen: View {
+  @State private var htmlPage = WebPage()
+
   var body: some View {
     VStack(spacing: 0) {
       TutorialHeader(
@@ -57,11 +59,18 @@ struct RichThirdPartyViewsScreen: View {
             .lineSpacing(AetherTheme.leading.relaxed)
 
             AsyncImage(
-              url:
-                "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop",
-              alt: "Abstract colorful gradient"
-            )
-            .scaledToFill()
+              url: URL(
+                string:
+                  "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop"
+              )
+            ) { image in
+              image
+                .resizable()
+                .scaledToFill()
+            } placeholder: {
+              Color.clear
+            }
+            .accessibilityLabel("Abstract colorful gradient")
             .frame(maxWidth: .infinity, minHeight: 140, maxHeight: 140)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay(
@@ -82,8 +91,8 @@ struct RichThirdPartyViewsScreen: View {
             .lineSpacing(AetherTheme.leading.relaxed)
 
             VStack {
-              VideoPlayer(
-                player: AVPlayer(url: URL(string: "https://vjs.zencdn.net/v/oceans.mp4")!),
+              Video(
+                url: "https://vjs.zencdn.net/v/oceans.mp4",
                 poster: "https://vjs.zencdn.net/v/oceans.png",
                 controls: true,
                 playsInline: true
@@ -126,11 +135,14 @@ struct RichThirdPartyViewsScreen: View {
             .lineSpacing(AetherTheme.leading.relaxed)
 
             VStack {
-              WebView(
-                html:
-                  "<div style='padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;'><h3>Hello from Sandboxed iframe!</h3><p style='color:#94a3b8;font-size:11px;'>This is a sandboxed web view loading plain HTML strings.</p></div>"
-              )
-              .frame(maxWidth: .infinity, maxHeight: .infinity)
+              WebView(htmlPage)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear {
+                  htmlPage.load(
+                    html:
+                      "<div style='padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;'><h3>Hello from Sandboxed iframe!</h3><p style='color:#94a3b8;font-size:11px;'>This is a sandboxed web view loading plain HTML strings.</p></div>"
+                  )
+                }
             }
             .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -161,11 +173,11 @@ struct RichThirdPartyViewsScreen: View {
                 VStack {
                   Text("Platform-native map isn't supported in this client version.")
                     .font(.caption.bold())
-                    .foregroundStyle(Color(hex: 0x991B1B))
+                    .foregroundStyle(Color(red: 153 / 255, green: 27 / 255, blue: 27 / 255))
                 }
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                .background(Color(hex: 0xFCA5A5))
+                .background(Color(red: 252 / 255, green: 165 / 255, blue: 165 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
               }
             )

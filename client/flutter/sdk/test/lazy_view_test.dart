@@ -225,7 +225,7 @@ void main() {
         );
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pumpAndSettle();
 
@@ -283,7 +283,7 @@ void main() {
         }, routePath: '/jsx/05_scroll_repeating_feeds');
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pumpAndSettle();
 
@@ -344,7 +344,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -450,7 +450,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pumpAndSettle();
 
@@ -508,7 +508,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -569,7 +569,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: controller)),
+        _wrapViewport(AetherHost(controller: controller)),
       );
       await tester.pumpAndSettle();
       expect(find.text('First Panel', findRichText: true), findsOneWidget);
@@ -633,7 +633,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
 
@@ -684,7 +684,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pump();
         expect(controller.isPendingSuspense('susp_unmount'), isTrue);
@@ -789,7 +789,7 @@ void main() {
       });
 
       await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: controller)),
+        _wrapViewport(AetherHost(controller: controller)),
       );
       await tester.pumpAndSettle();
 
@@ -878,7 +878,7 @@ void main() {
         expect(controller.isPendingSuspense('sd_sus'), isTrue);
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         // The very first frame.
         expect(find.text('Waiting', findRichText: true), findsOneWidget);
@@ -922,7 +922,7 @@ void main() {
       );
       expect(controller.isPendingSuspense('un_sus'), isTrue);
       await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: controller)),
+        _wrapViewport(AetherHost(controller: controller)),
       );
       await tester.pumpAndSettle();
       expect(controller.isPendingSuspense('un_sus'), isFalse);
@@ -1044,7 +1044,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pumpAndSettle();
         expect(requested, contains('/near_eager.pb'));
@@ -1112,7 +1112,7 @@ void main() {
         });
 
         await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: controller)),
+          _wrapViewport(AetherHost(controller: controller)),
         );
         await tester.pumpAndSettle();
         expect(controller.isPendingSuspense('far_sus'), isTrue);
@@ -1168,7 +1168,7 @@ void main() {
       // 700px down, below a 300px-tall viewport's 600px margin.
       await tester.pumpWidget(
         _wrapViewport(
-          UiViewportCanvas(controller: controller),
+          AetherHost(controller: controller),
           size: const Size(360, 300),
         ),
       );
@@ -1178,7 +1178,7 @@ void main() {
       // Taller, the same box is within a viewport: nothing moved but the size.
       await tester.pumpWidget(
         _wrapViewport(
-          UiViewportCanvas(controller: controller),
+          AetherHost(controller: controller),
           size: const Size(360, 400),
         ),
       );

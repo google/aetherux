@@ -785,7 +785,7 @@ final class NotificationsTest: XCTestCase {
     throws
   {
     let store = StateStore()
-    let vs = UiViewportState()
+    let vs = AetherHostState()
     RouteTrustRegistry.shared.register(.hostOwned, for: store)
     ViewportRegistry.shared.register(vs, for: store)
     defer {

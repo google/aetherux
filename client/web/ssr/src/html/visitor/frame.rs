@@ -556,6 +556,92 @@ impl<'a> SinglePassVisitor<'a> {
                         )));
                     }
                 }
+            } else if kind == Kind::Icon
+                && (matches!(
+                    aether_style_kv::effective_binding_field(b),
+                    Some(
+                        layout_rust_proto::BindingField::FormFieldName
+                            | layout_rust_proto::BindingField::Value
+                    )
+                ) || key == "name")
+            {
+                if crate::expr::is_proto_ast_reactive(&b.ast()) && emit_attr_comments {
+                    let css_weight = resolved_base.text_style().font_weight() as i32;
+                    let snapped = if css_weight > 0 {
+                        aether_common::icons_config::snap_icon_weight(css_weight)
+                    } else {
+                        0
+                    };
+                    let explicit_fill = match node.icon_fill() {
+                        layout_rust_proto::IconFill::Outline => "outline",
+                        layout_rust_proto::IconFill::Filled => "filled",
+                        _ => "",
+                    };
+                    let node_rtl = if node.mirror_in_rtl() { "1" } else { "" };
+                    let mut cands = Vec::new();
+                    collect_icon_expr_literals(&b.ast(), self.state_val, &mut cands);
+                    let bundle_opt = self.frozen_registry.icons.as_deref();
+                    let mut pre_map = serde_json::Map::new();
+                    for cand in &cands {
+                        let res = resolve_web_icon(cand, node.icon_fill(), css_weight, bundle_opt);
+                        let fill_attr = if !explicit_fill.is_empty() {
+                            explicit_fill
+                        } else if res.implies_outline {
+                            "outline"
+                        } else {
+                            ""
+                        };
+                        let rtl_flag =
+                            if node.mirror_in_rtl() || res.mirror_rtl { "1" } else { "" };
+                        let sym_id = match res.symbol {
+                            Some((id, xml, _)) => {
+                                if let Some(sym_map) = self.icon_symbols.as_deref_mut() {
+                                    sym_map.entry(id.clone()).or_insert(xml);
+                                }
+                                id
+                            }
+                            None => String::new(),
+                        };
+                        let desc = format!(
+                            "{sym_id}\t{}\t{fill_attr}\t{rtl_flag}\t{snapped}",
+                            res.data_icon
+                        );
+                        pre_map.insert(cand.clone(), serde_json::Value::String(desc));
+                    }
+                    let expr_str = format!(
+                        "__icon_name:{explicit_fill}:{snapped}:{node_rtl}:{}",
+                        crate::expr::proto_ast_to_expr_string(&b.ast())
+                    );
+                    let hash_key = crate::expr::compute_expression_hash(&expr_str);
+                    if !hash_key.is_empty() && !self.manifest_entries.contains_key(&hash_key) {
+                        let inner_js = crate::expr::proto_ast_to_js_body(&b.ast());
+                        if !inner_js.is_empty() {
+                            let fallback_tail =
+                                format!("\\t{explicit_fill}\\t{node_rtl}\\t{snapped}");
+                            let body = if pre_map.is_empty() {
+                                format!(
+                                    "((__v)=>{{const __s=String(__v??\"\").trim();return \"\\t\"+__s+\"{fallback_tail}\";}})({inner_js})"
+                                )
+                            } else {
+                                let map_js = serde_json::to_string(&pre_map)
+                                    .unwrap_or_else(|_| "{}".to_string());
+                                format!(
+                                    "((__v)=>{{const __s=String(__v??\"\").trim();const __m={map_js};return Object.prototype.hasOwnProperty.call(__m,__s)?__m[__s]:(\"\\t\"+__s+\"{fallback_tail}\");}})({inner_js})"
+                                )
+                            };
+                            self.manifest_entries.insert(hash_key.clone(), body);
+                            self.add_key_equality_hint(&hash_key, &b.ast());
+                        }
+                    }
+                    for bind_key in crate::expr::find_all_proto_input_binding_keys(&b.ast()) {
+                        let clean_key =
+                            bind_key.trim_start_matches("state.").trim_start_matches("props.");
+                        dynamic_style_comments.push(html_comment(&format!(
+                            "{}{}:{}:data-icon:{}",
+                            ATTR_ATTR_PREFIX, node_id, clean_key, hash_key
+                        )));
+                    }
+                }
             } else if key == "disabled" {
                 if crate::expr::is_proto_ast_reactive(&b.ast()) && emit_attr_comments {
                     let expr_str = crate::expr::proto_ast_to_expr_string(&b.ast());

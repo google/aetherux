@@ -2,7 +2,7 @@
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/maps",
   "version": "1.0.0",
-  "contract": "^2",
+  "contract": "^3",
   "component": "NativeMapView",
   "description": "A platform map (Google Maps on Android, MapKit on iOS, an embedded map on web) with a marker.",
   "props": {
@@ -25,5 +25,12 @@
     "entry": "web/web.html",
     "csp": {"frame-src": ["https://maps.google.com"]}
   },
-  "security": {"untrusted_routes": "allowed", "network": ["https"]}
+  "capabilities": {
+    "network": {"schemes": ["https"], "props": []}
+  },
+  "security": {
+    "untrusted_routes": "allowed",
+    "untrusted": {"allow": ["network"]},
+    "network": ["https"]
+  }
 }

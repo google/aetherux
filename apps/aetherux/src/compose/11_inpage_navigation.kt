@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -35,7 +45,7 @@ fun InpageNavigationScreen() {
         Modifier.padding(12.dp)
           .background(AetherTheme.colors.surface)
           .borderBottom(1.dp, AetherTheme.colors.border)
-          .zIndex(10)
+          .zIndex(10f)
     ) {
       Row(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -49,40 +59,34 @@ fun InpageNavigationScreen() {
           fontWeight = FontWeight.Bold,
         )
 
-        Link(
-          text = "Introduction",
-          href = "#intro",
+        Text(
+          text =
+            buildAnnotatedString {
+              withLink(LinkAnnotation.Url("#intro")) { append("Introduction") }
+            },
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium,
-          modifier =
-            Modifier.tutorialNavPill().cursor("pointer").clickable {
-              navigate("#intro")
-            },
+          modifier = Modifier.tutorialNavPill().cursor("pointer"),
         )
 
-        Link(
-          text = "Features",
-          href = "#features",
+        Text(
+          text =
+            buildAnnotatedString {
+              withLink(LinkAnnotation.Url("#features")) { append("Features") }
+            },
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium,
-          modifier =
-            Modifier.tutorialNavPill().cursor("pointer").clickable {
-              navigate("#features")
-            },
+          modifier = Modifier.tutorialNavPill().cursor("pointer"),
         )
 
-        Link(
-          text = "FAQ",
-          href = "#faq",
+        Text(
+          text = buildAnnotatedString { withLink(LinkAnnotation.Url("#faq")) { append("FAQ") } },
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium,
-          modifier =
-            Modifier.tutorialNavPill().cursor("pointer").clickable {
-              navigate("#faq")
-            },
+          modifier = Modifier.tutorialNavPill().cursor("pointer"),
         )
       }
     }
@@ -168,17 +172,15 @@ fun InpageNavigationScreen() {
           modifier = Modifier.lineHeight("var(--leading-normal)").whiteSpace("pre-line"),
         )
 
-        Link(
-          text = "Scroll to top",
-          href = "#intro",
+        Text(
+          text =
+            buildAnnotatedString {
+              withLink(LinkAnnotation.Url("#intro")) { append("Scroll to top") }
+            },
           color = AetherTheme.colors.primary,
           fontSize = 12.sp,
           fontWeight = FontWeight.Bold,
-          modifier =
-            Modifier.marginTop(16.dp)
-              .alignSelf("flex-start")
-              .cursor("pointer")
-              .clickable { navigate("#intro") },
+          modifier = Modifier.marginTop(16.dp).alignSelf("flex-start").cursor("pointer"),
         )
       }
     }

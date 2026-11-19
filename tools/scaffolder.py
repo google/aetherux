@@ -239,9 +239,14 @@ def scaffold_app(
   # only drift from the canonical files (see tools/testing/template_hygiene_test.py).
   # tsconfig.json's "include" lists both declaration files, so both must be
   # installed or the app silently loses its ambient globals.
+  tools_dir = os.path.dirname(os.path.abspath(__file__))
   canonical_runtime_dir = os.path.join(
       project_root, "client", "web", "runtime"
   )
+  if not os.path.isdir(canonical_runtime_dir):
+    distro_runtime_dir = os.path.abspath(os.path.join(tools_dir, "..", "runtime"))
+    if os.path.isdir(distro_runtime_dir):
+      canonical_runtime_dir = distro_runtime_dir
   for canonical_name in ("aether.d.ts", "ambient.d.ts", "tsconfig.json"):
     canonical_path = os.path.join(canonical_runtime_dir, canonical_name)
     if not os.path.exists(canonical_path):
@@ -255,17 +260,20 @@ def scaffold_app(
   # 3. Copy canonical design tokens and token mappings
   dest_styles_dir = os.path.join(abs_target, "src", "styles")
   os.makedirs(dest_styles_dir, exist_ok=True)
-  canonical_tokens = os.path.join(
-      project_root, "core", "styles", "tokens.json"
-  )
+  canonical_styles_dir = os.path.join(project_root, "core", "styles")
+  if not os.path.isdir(canonical_styles_dir):
+    distro_styles_dir = os.path.abspath(
+        os.path.join(tools_dir, "..", "assets", "styles")
+    )
+    if os.path.isdir(distro_styles_dir):
+      canonical_styles_dir = distro_styles_dir
+  canonical_tokens = os.path.join(canonical_styles_dir, "tokens.json")
   if os.path.exists(canonical_tokens):
     _copy_writable(
         canonical_tokens, os.path.join(dest_styles_dir, "tokens.json")
     )
 
-  canonical_tokens_map = os.path.join(
-      project_root, "core", "styles", "tokens.map.json"
-  )
+  canonical_tokens_map = os.path.join(canonical_styles_dir, "tokens.map.json")
   if os.path.exists(canonical_tokens_map):
     _copy_writable(
         canonical_tokens_map, os.path.join(dest_styles_dir, "tokens.map.json")
@@ -296,35 +304,39 @@ def scaffold_app(
 
   # 4b. Stage dialect-matched AI agent skills into <abs_target>/.agents/skills/
   skills_root = os.path.join(project_root, "skills")
+  if not os.path.isdir(skills_root):
+    distro_skills_root = os.path.abspath(os.path.join(tools_dir, "..", "skills"))
+    if os.path.isdir(distro_skills_root):
+      skills_root = distro_skills_root
   if os.path.isdir(skills_root):
     if dialect_clean == "compose":
       selected_skills = [
-          "aether_kt_genui",
-          "aether_kt_design_to_code",
-          "aether_kt_migrate",
+          "aether_compose_genui",
+          "aether_compose_design_to_code",
+          "aether_compose_migrate",
           "aether_a2ui",
       ]
     elif dialect_clean == "swiftui":
       selected_skills = [
-          "aether_swift_genui",
-          "aether_swift_design_to_code",
-          "aether_swift_migrate",
+          "aether_swiftui_genui",
+          "aether_swiftui_design_to_code",
+          "aether_swiftui_migrate",
           "aether_a2ui",
       ]
     elif dialect_clean == "flutter":
       selected_skills = [
-          "aether_dart_genui",
-          "aether_dart_design_to_code",
-          "aether_dart_migrate",
+          "aether_flutter_genui",
+          "aether_flutter_design_to_code",
+          "aether_flutter_migrate",
           "aether_a2ui",
       ]
     else:
       selected_skills = [
           "aether_jsx_genui",
           "aether_jsx_design_to_code",
-          "aether_kt_migrate",
-          "aether_swift_migrate",
-          "aether_dart_migrate",
+          "aether_compose_migrate",
+          "aether_swiftui_migrate",
+          "aether_flutter_migrate",
           "aether_a2ui",
       ]
     for skill_name in selected_skills:
@@ -447,6 +459,7 @@ def resolve_native_view_packages(
   """
   try:
     packages = native_view_packages.resolve_app_packages(abs_app_dir, config)
+    native_view_packages.run_package_builds(packages, config)
     meta_dir = (
         abs_app_dir
         if os.path.exists(os.path.join(abs_app_dir, "aether.d.ts"))
@@ -468,6 +481,22 @@ def resolve_native_view_packages(
 def _package_dir_name(pkg) -> str:
   """A filesystem-safe directory name for a package (`@aether/lottie` -> `aether_lottie`)."""
   return re.sub(r"[^A-Za-z0-9_]+", "_", pkg.name.lstrip("@")).strip("_")
+
+
+def _stage_script_modules(
+    packages: list, platform: str, dest_dir: str, abs_app_dir: str
+) -> None:
+  """Stages the packages' `script_modules` and their index for `platform`."""
+  roots = [build_common.find_workspace_root(abs_app_dir), abs_app_dir]
+  try:
+    index = native_view_packages.stage_script_modules(
+        packages, platform, dest_dir, roots
+    )
+  except native_view_packages.PackageError as e:
+    print(f"❌ [Native Views] {e}")
+    sys.exit(1)
+  if index:
+    print(f"  ✓ Staged package script modules ({platform})")
 
 
 def _write_stamp(path: str, packages: list, platform: str, config: dict):
@@ -561,6 +590,12 @@ def stage_native_views_and_registry(
       "android",
       config,
   )
+  _stage_script_modules(
+      packages,
+      "android",
+      os.path.join(dest_android, "app", "src", "main", "assets"),
+      abs_app_dir,
+  )
   # The packages' Maven dependencies, applied by the harness's build.gradle.kts, so an app
   # without a package carries none of its libraries.
   with open(
@@ -569,6 +604,14 @@ def stage_native_views_and_registry(
       encoding="utf-8",
   ) as f:
     f.write(native_view_packages.gradle_dependencies(packages))
+  # Extra Maven repositories those dependencies need (JitPack, say), read by
+  # the harness's settings.gradle.kts.
+  with open(
+      os.path.join(dest_android, "app", "native_views.repositories"),
+      "w",
+      encoding="utf-8",
+  ) as f:
+    f.write(native_view_packages.gradle_repositories(packages))
 
 
 # Where each platform's `src/host_functions/` file lands in its staged harness, and the default
@@ -828,6 +871,32 @@ def stage_mobile_assets(abs_app_dir: str, dest_android: str, dist_dir: str = "")
       seed_dir = os.path.join(assets_dir, "aether")
       os.makedirs(seed_dir, exist_ok=True)
       _copy_writable(android_seed, os.path.join(seed_dir, "seed.pb"))
+
+    icons_pb = os.path.join(dist_dir, "_aether", "bundles", "aether_icons.pb")
+    if os.path.exists(icons_pb):
+      _copy_writable(icons_pb, os.path.join(assets_dir, "aether_icons.pb"))
+
+    dist_android_res = os.path.join(dist_dir, "android", "res")
+    if os.path.isdir(dist_android_res):
+      dest_res = os.path.join(dest_android, "app", "src", "main", "res")
+      for root, _, files in os.walk(dist_android_res):
+        rel_res = os.path.relpath(root, dist_android_res)
+        target_res_dir = (
+            os.path.join(dest_res, rel_res) if rel_res != "." else dest_res
+        )
+        os.makedirs(target_res_dir, exist_ok=True)
+        for fname in files:
+          _copy_writable(
+              os.path.join(root, fname), os.path.join(target_res_dir, fname)
+          )
+    dist_playstore = os.path.join(dist_dir, "android", "playstore-icon.png")
+    if os.path.isfile(dist_playstore):
+      _copy_writable(
+          dist_playstore,
+          os.path.join(
+              dest_android, "app", "src", "main", "playstore-icon.png"
+          ),
+      )
 
   # Scripting uses the Boa engine, which is compiled into the core Rust
   # crate behind the `boa_scripting` cargo feature. There is no separate
@@ -1366,16 +1435,11 @@ def stage_ios_xcodeproj(
     if not pkg.implements("ios"):
       continue
     for dep in pkg.platform_block("ios").get("spm", []):
-      if "path" in dep:
-        raw_path = dep["path"]
-        env_path = native_view_packages.expand_env_path(raw_path)
-        resolved = env_path if env_path is not None else raw_path
-        if not resolved and raw_path == "${THREE_LIVE_IOS_DIR}":
-          vendored_tl = os.path.join(dest_ios, "Vendor", "ThreeLiveCompiler")
-          if os.path.isdir(vendored_tl):
-            resolved = "Vendor/ThreeLiveCompiler"
-        if not resolved:
-          continue
+      source = native_view_packages.spm_source(dep)
+      if source is None:
+        continue
+      if source[0] == "path":
+        resolved = source[1]
         product = (
             dep.get("product")
             or os.path.basename(resolved.rstrip("/"))
@@ -1393,8 +1457,8 @@ def stage_ios_xcodeproj(
           pkg_ref_ids.append(
               f'{ref_id} /* XCLocalSwiftPackageReference "{resolved}" */'
           )
-      elif "url" in dep:
-        url = dep["url"]
+      else:
+        url = source[1]
         product = dep.get("product") or url.rstrip("/").rsplit("/", 1)[
             -1
         ].removesuffix(".git")
@@ -1421,8 +1485,6 @@ def stage_ios_xcodeproj(
           pkg_ref_ids.append(
               f'{ref_id} /* XCRemoteSwiftPackageReference "{product}" */'
           )
-      else:
-        continue
       prod_dep_id = _pbx_id(f"spm_prod:{product}")
       fw_bid = _pbx_id(f"buildfile:AetherApp:spm:{product}")
       pkg_prod_entries.append(
@@ -2026,67 +2088,6 @@ def stage_ios_xcodeproj(
   return pbxproj_path
 
 
-def _stage_vendored_three_live_ios(dest_dir: str, packages: list[Any]) -> str:
-  """Stages vendored ThreeLiveCompiler Swift sources into `dest_dir/Vendor/ThreeLiveCompiler` if available."""
-  for pkg in packages:
-    if pkg.name != "@aether/three-live":
-      continue
-    candidates = [
-        os.path.join(pkg.root, "vendor/mobile/ios/Sources"),
-        os.path.abspath(
-            os.path.join(pkg.root, "../../../three_live/mobile/ios/Sources")
-        ),
-    ]
-    src_sources = next(
-        (
-            c
-            for c in candidates
-            if os.path.isdir(os.path.join(c, "ThreeLiveCompiler"))
-        ),
-        "",
-    )
-    if not src_sources:
-      return ""
-    vendor_pkg_dir = os.path.join(dest_dir, "Vendor", "ThreeLiveCompiler")
-    dest_sources = os.path.join(vendor_pkg_dir, "Sources")
-    if os.path.exists(vendor_pkg_dir):
-      shutil.rmtree(vendor_pkg_dir)
-    os.makedirs(dest_sources, exist_ok=True)
-    for target_sub in ("ThreeLiveCompiler", "ThreeLiveCompilerC"):
-      sub_src = os.path.join(src_sources, target_sub)
-      if os.path.isdir(sub_src):
-        shutil.copytree(sub_src, os.path.join(dest_sources, target_sub))
-    pkg_swift = """// swift-tools-version: 5.9
-import PackageDescription
-
-let package = Package(
-    name: "ThreeLiveCompiler",
-    platforms: [.iOS(.v16), .macOS(.v13)],
-    products: [
-        .library(name: "ThreeLiveCompiler", targets: ["ThreeLiveCompiler"])
-    ],
-    targets: [
-        .target(
-            name: "ThreeLiveCompilerC",
-            path: "Sources/ThreeLiveCompilerC",
-            publicHeadersPath: "include"
-        ),
-        .target(
-            name: "ThreeLiveCompiler",
-            dependencies: ["ThreeLiveCompilerC"],
-            path: "Sources/ThreeLiveCompiler"
-        )
-    ]
-)
-"""
-    with open(
-        os.path.join(vendor_pkg_dir, "Package.swift"), "w", encoding="utf-8"
-    ) as wf:
-      wf.write(pkg_swift)
-    return "Vendor/ThreeLiveCompiler"
-  return ""
-
-
 def stage_ios_native_views_and_registry(
     abs_app_dir: str, dest_ios: str, packages: list, config: dict
 ):
@@ -2106,8 +2107,6 @@ def stage_ios_native_views_and_registry(
       shutil.copyfile(src, os.path.join(pkg_dir, os.path.basename(src)))
     print(f"  ✓ Bundled native view {pkg.name}@{pkg.version} ({pkg.component})")
 
-  vendored_tl_rel = _stage_vendored_three_live_ios(dest_ios, packages)
-
   with open(
       os.path.join(ios_native_pkg_dir, "NativeViewsRegistry.swift"),
       "w",
@@ -2120,6 +2119,9 @@ def stage_ios_native_views_and_registry(
       "ios",
       config,
   )
+  _stage_script_modules(
+      packages, "ios", os.path.join(dest_ios, "Resources"), abs_app_dir
+  )
   # The packages' SPM dependencies, so an app without a package links none of its libraries.
   scripting = os.environ.get("AETHER_SCRIPTING") or config.get(
       "scripting", True
@@ -2129,21 +2131,14 @@ def stage_ios_native_views_and_registry(
       if build_common.scripting_setting_enabled(scripting)
       else "aether_client_core_shared_lean"
   )
-  prev_tl_env = os.environ.get("THREE_LIVE_IOS_DIR")
-  if not prev_tl_env and vendored_tl_rel:
-    os.environ["THREE_LIVE_IOS_DIR"] = vendored_tl_rel
-  try:
-    with open(
-        os.path.join(dest_ios, "Package.swift"), "w", encoding="utf-8"
-    ) as f:
-      f.write(
-          native_view_packages.swift_package_manifest(
-              packages, platform="ios", core_lib_name=core_lib_name
-          )
-      )
-  finally:
-    if not prev_tl_env and vendored_tl_rel:
-      os.environ.pop("THREE_LIVE_IOS_DIR", None)
+  with open(
+      os.path.join(dest_ios, "Package.swift"), "w", encoding="utf-8"
+  ) as f:
+    f.write(
+        native_view_packages.swift_package_manifest(
+            packages, platform="ios", core_lib_name=core_lib_name
+        )
+    )
 
 
 def stage_macos_native_views_and_registry(
@@ -3317,6 +3312,23 @@ def stage_ios_mobile_assets(abs_app_dir: str, dest_ios: str, dist_dir: str = "")
       os.makedirs(aether_seed_dir, exist_ok=True)
       _copy_writable(ios_seed, os.path.join(aether_seed_dir, "seed.pb"))
 
+    icons_pb = os.path.join(dist_dir, "_aether", "bundles", "aether_icons.pb")
+    if os.path.exists(icons_pb):
+      _copy_writable(icons_pb, os.path.join(resources_dir, "AetherIcons.pb"))
+
+    dist_appicon = os.path.join(
+        dist_dir, "ios", "Assets.xcassets", "AppIcon.appiconset"
+    )
+    if os.path.isdir(dist_appicon):
+      dest_appicon = os.path.join(
+          dest_ios, "Assets.xcassets", "AppIcon.appiconset"
+      )
+      os.makedirs(dest_appicon, exist_ok=True)
+      for fname in os.listdir(dist_appicon):
+        src_icon_f = os.path.join(dist_appicon, fname)
+        if os.path.isfile(src_icon_f):
+          _copy_writable(src_icon_f, os.path.join(dest_appicon, fname))
+
   # Scripting uses the Boa engine, which is compiled into the core Rust
   # crate behind the `boa_scripting` cargo feature. There is no separate
   # engine asset to stage: lean builds simply omit the feature.
@@ -3439,6 +3451,10 @@ def stage_macos_mobile_assets(
       os.makedirs(aether_seed_dir, exist_ok=True)
       shutil.copyfile(seed_src, os.path.join(aether_seed_dir, "seed.pb"))
 
+    icons_pb = os.path.join(dist_dir, "_aether", "bundles", "aether_icons.pb")
+    if os.path.exists(icons_pb):
+      shutil.copyfile(icons_pb, os.path.join(resources_dir, "AetherIcons.pb"))
+
 
 def prebuild_app(app_target: str, clean: bool = False) -> bool:
   """Generates and hydrates native mobile harnesses (android and ios) for an existing app."""
@@ -3485,6 +3501,17 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
 
   packages = resolve_native_view_packages(abs_app_dir, config, out_app_dir)
   if packages is None:
+    return False
+  try:
+    staged_packages = native_view_packages.filter_client_compiler_packages(
+        packages,
+        [
+            resolve_mobile_dist_dir(abs_app_dir, out_app_dir),
+            os.path.join(abs_app_dir, "dist"),
+        ],
+    )
+  except native_view_packages.PackageError as e:
+    print(f"❌ [Prebuild Error] {e}")
     return False
 
   try:
@@ -3568,7 +3595,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
 
       # Stage native view packages (resolved above)
       stage_native_views_and_registry(
-          abs_app_dir, dest_android, packages, config
+          abs_app_dir, dest_android, staged_packages, config
       )
 
       # Stage app host functions (src/host_functions/android.kt) or default
@@ -3648,7 +3675,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
 
       # Stage native view packages (resolved above)
       stage_ios_native_views_and_registry(
-          abs_app_dir, dest_ios, packages, config
+          abs_app_dir, dest_ios, staged_packages, config
       )
 
       # Stage app host functions (src/host_functions/ios.swift) or default
@@ -3682,12 +3709,17 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
       stage_ios_app_intents(
           dest_ios, resolve_mobile_dist_dir(abs_app_dir, out_app_dir)
       )
-      generate_mobile_icons(abs_app_dir)
+      generate_mobile_icons(
+          abs_app_dir,
+          app_name=app_name,
+          out_app_dir=out_app_dir,
+          active_platforms=active_platforms,
+      )
       stage_ios_xcodeproj(
           dest_ios,
           config,
           app_name,
-          packages=packages,
+          packages=staged_packages,
           scripting_enabled=ios_scripting_enabled,
       )
 
@@ -3721,7 +3753,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
       stage_ios_open_links(dest_macos, config)
       stage_macos_network_config(abs_app_dir, project_root, dest_macos, config)
       stage_macos_native_views_and_registry(
-          abs_app_dir, dest_macos, packages, config
+          abs_app_dir, dest_macos, staged_packages, config
       )
       stage_host_functions(abs_app_dir, dest_macos, "macos")
       scripting = os.environ.get("AETHER_SCRIPTING") or config.get(
@@ -3758,7 +3790,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
     stage_flutter.stage_flutter_app(
         abs_app_dir,
         dest_flutter,
-        packages,
+        staged_packages,
         config,
         project_root=project_root,
         out_root=out_root,
@@ -3768,9 +3800,16 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
         clean=clean,
     )
 
-  # 5. Mobile Icons (Android & iOS)
-  if {"android", "ios"} & active_platforms:
-    generate_mobile_icons(abs_app_dir)
+  # 5. Mobile Icons (Android when iOS did not already run icon generation above)
+  if "android" in active_platforms and not (
+      "ios" in active_platforms and os.path.exists(dest_ios)
+  ):
+    generate_mobile_icons(
+        abs_app_dir,
+        app_name=app_name,
+        out_app_dir=out_app_dir,
+        active_platforms=active_platforms,
+    )
 
   print(
       "\n🎉 [Prebuild Complete] Harnesses ready in"
@@ -3779,19 +3818,37 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
   return True
 
 
-def generate_mobile_icons(abs_app_dir: str, app_name: str = "Aether App") -> bool:
-  src_dir = os.path.join(abs_app_dir, "src")
-  icon_svg = os.path.join(src_dir, "icon.svg")
-  if not os.path.exists(icon_svg):
-    return False
-
+def generate_mobile_icons(
+    abs_app_dir: str,
+    app_name: str = "Aether App",
+    out_app_dir: str | None = None,
+    active_platforms: set[str] | None = None,
+) -> bool:
+  """Generates multiplatform launcher and web favicon assets for `abs_app_dir`."""
   try:
     project_root = find_project_root()
     tools_dir = os.path.join(project_root, "tools")
     if tools_dir not in sys.path:
       sys.path.insert(0, tools_dir)
     import icon_generator  # pyrefly: ignore[missing-import]  # pylint: disable=g-import-not-at-top
-    icon_generator.generate_all_icons(abs_app_dir, app_name)
+
+    if not icon_generator._resolve_app_icon_svg(abs_app_dir):  # pylint: disable=protected-access
+      return False
+    if not out_app_dir:
+      out_root = os.environ.get(
+          "AETHER_OUT_ROOT", os.path.join(project_root, "bazel-bin")
+      )
+      rel_app_dir = os.path.relpath(abs_app_dir, project_root)
+      if rel_app_dir.startswith(".."):
+        rel_app_dir = os.path.join("apps", os.path.basename(abs_app_dir))
+      out_app_dir = os.path.join(out_root, rel_app_dir)
+    dist_dir_name = os.path.join(out_app_dir, "dist")
+    icon_generator.generate_all_icons(
+        abs_app_dir,
+        app_name,
+        dist_dir_name=dist_dir_name,
+        active_platforms=active_platforms,
+    )
     return True
   except Exception as e:
     print(f"⚠️ [Scaffolder Warning] Failed generating icons: {e}")
@@ -3963,17 +4020,18 @@ def main():
   )
   parser.add_argument(
       "--three-live-android-dir",
-      help="Explicit path to ThreeLive Android source directory",
-      default=None,
-  )
-  parser.add_argument(
-      "--three-live-jni-dir",
-      help="Explicit path to ThreeLive Android JNI libraries directory",
+      help=(
+          "A local ThreeLive engine checkout's mobile/ directory, used instead"
+          " of the published artifacts"
+      ),
       default=None,
   )
   parser.add_argument(
       "--three-live-ios-dir",
-      help="Explicit path to ThreeLive iOS Swift package directory",
+      help=(
+          "A local ThreeLive engine checkout (its Package.swift), used instead"
+          " of the published package"
+      ),
       default=None,
   )
 
@@ -3982,10 +4040,9 @@ def main():
     os.environ["AETHER_MODE"] = args.mode
   if args.three_live_android_dir:
     os.environ["THREE_LIVE_ANDROID_DIR"] = os.path.abspath(args.three_live_android_dir)
-  if args.three_live_jni_dir:
-    os.environ["THREE_LIVE_JNI_DIR"] = os.path.abspath(args.three_live_jni_dir)
   if args.three_live_ios_dir:
     os.environ["THREE_LIVE_IOS_DIR"] = os.path.abspath(args.three_live_ios_dir)
+
   target = args.app or args.target_dir
 
   if args.prebuild:

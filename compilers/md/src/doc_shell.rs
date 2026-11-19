@@ -20,7 +20,7 @@
 use std::sync::LazyLock;
 
 use layout_rust_proto::{
-    Action, Command, CommandType, ComponentSize, ComponentVariant, DimensionValue, LiteralValue,
+    Action, Command, CommandType, ComponentVariant, DimensionValue, LiteralValue,
     NavigateParams, NodeType, SemanticTag, SetStateParams, SvgElementType, SvgStrokeLinecap,
     SvgStrokeLinejoin, ToggleStateParams, UINode, UINodeMut,
 };
@@ -29,9 +29,8 @@ use serde_json::Value;
 
 use aether_common::constants::{
     CLASS_BADGE, CLASS_BADGE_SECONDARY, CLASS_BADGE_XS, CLASS_BUTTON, CLASS_BUTTON_DANGER,
-    CLASS_BUTTON_GHOST, CLASS_BUTTON_LG, CLASS_BUTTON_MD, CLASS_BUTTON_OUTLINE,
-    CLASS_BUTTON_PRIMARY, CLASS_BUTTON_SECONDARY, CLASS_BUTTON_SM, CLASS_BUTTON_XL,
-    CLASS_BUTTON_XS, CLASS_COL, CLASS_DOC_MAIN, CLASS_DOC_NAV_CARD, CLASS_FORM_LABEL, CLASS_ROW,
+    CLASS_BUTTON_GHOST, CLASS_BUTTON_OUTLINE, CLASS_BUTTON_PRIMARY, CLASS_BUTTON_SECONDARY,
+    CLASS_COL, CLASS_DOC_MAIN, CLASS_DOC_NAV_CARD, CLASS_FORM_LABEL, CLASS_ROW,
     CLASS_SCREEN, CLASS_STACK, CLASS_TEXT, ID_ROOT, PROP_ITEMS, TRIGGER_TAP,
 };
 
@@ -394,8 +393,8 @@ pub(crate) fn push_tap_clipboard_write(node: &mut UINodeMut<'_>, text: &str) {
     params.set_text(text);
 }
 
-/// Initializes a Studio-style copy icon button (`ComponentVariant::Ghost`, `ComponentSize::Xs`,
-/// `.ae-doc-copy-btn`) in-place on `btn`'s arena.
+/// Initializes a Studio-style copy icon button (`ComponentVariant::Ghost`, `.ae-doc-copy-btn`)
+/// in-place on `btn`'s arena.
 ///
 /// Initializes `btn` in-place as a 26x26 subtle icon button that copies `code` to the clipboard
 /// and flashes a green checkmark for 3 seconds using reactive state key `copied_key`.
@@ -437,7 +436,6 @@ fn init_clipboard_icon_button(
 ) {
     init_node(btn, id, NodeType::Button, &["ae-doc-copy-btn"]);
     btn.set_variant(ComponentVariant::Ghost);
-    btn.set_size(ComponentSize::Xs);
     btn.set_a11y_label("Copy code");
     btn.set_node_title("Copy to clipboard");
 
@@ -1018,6 +1016,19 @@ pub(crate) fn tap_action(commands: Vec<Command>) -> Action {
     action
 }
 
+/// The button class of `variant` (`.ae-button-ghost`). The shell's links carry no size class:
+/// their size is the shell's look (`aether-docs-theme.css`), not the app theme's size scale.
+fn variant_class(variant: ComponentVariant) -> &'static str {
+    match variant {
+        ComponentVariant::Primary => CLASS_BUTTON_PRIMARY,
+        ComponentVariant::Secondary => CLASS_BUTTON_SECONDARY,
+        ComponentVariant::Outline => CLASS_BUTTON_OUTLINE,
+        ComponentVariant::Ghost => CLASS_BUTTON_GHOST,
+        ComponentVariant::Destructive => CLASS_BUTTON_DANGER,
+        _ => CLASS_BUTTON_PRIMARY,
+    }
+}
+
 /// Initializes an action link node in-place whose tap is a typed navigation.
 pub(crate) fn init_nav_link_node(
     node: &mut UINodeMut<'_>,
@@ -1026,27 +1037,10 @@ pub(crate) fn init_nav_link_node(
     target_route: &str,
     is_button: bool,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) {
     if is_button {
-        let v_cls = match variant {
-            ComponentVariant::Primary => CLASS_BUTTON_PRIMARY,
-            ComponentVariant::Secondary => CLASS_BUTTON_SECONDARY,
-            ComponentVariant::Outline => CLASS_BUTTON_OUTLINE,
-            ComponentVariant::Ghost => CLASS_BUTTON_GHOST,
-            ComponentVariant::Destructive => CLASS_BUTTON_DANGER,
-            _ => CLASS_BUTTON_PRIMARY,
-        };
-        let s_cls = match size {
-            ComponentSize::Xs => CLASS_BUTTON_XS,
-            ComponentSize::Sm => CLASS_BUTTON_SM,
-            ComponentSize::Lg => CLASS_BUTTON_LG,
-            ComponentSize::Xl => CLASS_BUTTON_XL,
-            _ => CLASS_BUTTON_SM,
-        };
-        init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[CLASS_BUTTON, v_cls, s_cls]);
+        init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[CLASS_BUTTON, variant_class(variant)]);
         node.set_variant(variant);
-        node.set_size(size);
     } else {
         init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[]);
     }
@@ -1062,10 +1056,9 @@ pub fn create_nav_link_node(
     target_route: &str,
     is_button: bool,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) -> UINode {
     let mut node = UINode::new();
-    init_nav_link_node(&mut node.as_mut(), id, text, target_route, is_button, variant, size);
+    init_nav_link_node(&mut node.as_mut(), id, text, target_route, is_button, variant);
     node
 }
 
@@ -1078,27 +1071,10 @@ pub(crate) fn init_mobile_drawer_link_node(
     target_route: &str,
     is_button: bool,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) {
     if is_button {
-        let v_cls = match variant {
-            ComponentVariant::Primary => CLASS_BUTTON_PRIMARY,
-            ComponentVariant::Secondary => CLASS_BUTTON_SECONDARY,
-            ComponentVariant::Outline => CLASS_BUTTON_OUTLINE,
-            ComponentVariant::Ghost => CLASS_BUTTON_GHOST,
-            ComponentVariant::Destructive => CLASS_BUTTON_DANGER,
-            _ => CLASS_BUTTON_PRIMARY,
-        };
-        let s_cls = match size {
-            ComponentSize::Xs => CLASS_BUTTON_XS,
-            ComponentSize::Sm => CLASS_BUTTON_SM,
-            ComponentSize::Lg => CLASS_BUTTON_LG,
-            ComponentSize::Xl => CLASS_BUTTON_XL,
-            _ => CLASS_BUTTON_MD,
-        };
-        init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[CLASS_BUTTON, v_cls, s_cls]);
+        init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[CLASS_BUTTON, variant_class(variant)]);
         node.set_variant(variant);
-        node.set_size(size);
     } else {
         init_semantic_node(node, id, NodeType::Text, SemanticTag::A, &[]);
     }
@@ -1127,18 +1103,9 @@ pub fn create_mobile_drawer_link_node(
     target_route: &str,
     is_button: bool,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) -> UINode {
     let mut node = UINode::new();
-    init_mobile_drawer_link_node(
-        &mut node.as_mut(),
-        id,
-        text,
-        target_route,
-        is_button,
-        variant,
-        size,
-    );
+    init_mobile_drawer_link_node(&mut node.as_mut(), id, text, target_route, is_button, variant);
     node
 }
 
@@ -1194,11 +1161,9 @@ pub(crate) fn init_button_base(
     id: &str,
     text: &str,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) {
     init_node(node, id, NodeType::Button, &[]);
     node.set_variant(variant);
-    node.set_size(size);
     node.set_text_value(text);
 }
 
@@ -1208,11 +1173,9 @@ pub fn create_command_button(
     text: &str,
     commands: Vec<Command>,
     variant: ComponentVariant,
-    size: ComponentSize,
 ) -> UINode {
     let mut node = create_node(id, NodeType::Button, &[]);
     node.set_variant(variant);
-    node.set_size(size);
     node.set_text_value(text);
     node.actions_mut().push(tap_action(commands));
     node

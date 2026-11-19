@@ -18,7 +18,7 @@ Input: the human-readable dump of a JIT profile recorded on ART, as produced by
 `pm dump-profiles --dump-classes-and-methods <pkg>` (BaselineProfileAbDriver's
 `generated_profile_raw.txt`). Lines look like
 
-  HSPLcom/google/aetherux/render/UiViewportCanvasKt;->RenderComposeNode(...)V
+  HSPLcom/google/aetherux/render/AetherHostKt;->RenderComposeNode(...)V
   Lcom/google/aetherux/render/StateStore;
 
 Output: the rules for classes the SDK ships (see SDK_PREFIXES), deduplicated

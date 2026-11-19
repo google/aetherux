@@ -16,11 +16,67 @@ title: "Web runtime"
 layout: "default"
 ---
 
-You can deploy Aether as a standalone web application with server-side rendering (SSR) and static site generation (SSG), or embed Aether screens inside existing React, Vue, or standard HTML pages.
+Aether compiles screens to zero-VDOM semantic HTML, scoped CSS, and surgical DOM
+range patches—never shipping a multi-megabyte Wasm canvas to the browser. You
+can embed Aether screens inside existing React, Vue, or standard HTML
+applications, publish individual screens as self-contained MCP Apps (`ui://`),
+or deploy a standalone web application with server-side rendering (SSR) and
+static site generation (SSG).
 
-## Standalone web applications
+## Embed in React applications
 
-In standalone mode, Aether serves compiled HTML pages paired with the client runtime (`aether.js`):
+To mount an Aether screen or live [A2UI](a2ui) surface inside an existing React
+application, install the web host adapter:
+
+```bash
+npm install @aetherux/react
+```
+
+Render the `<AetherHost>` component with the target route and initial data props:
+
+<!-- snippet: host -->
+
+```tsx
+import { AetherHost } from "@aetherux/react";
+
+export function CheckoutWidget({
+  cartId,
+  user,
+}: {
+  cartId: string;
+  user: Record<string, unknown>;
+}) {
+  return (
+    <AetherHost
+      route="/checkout-flow"
+      serverUrl="https://sdui.example.com"
+      data={{ cartId, user }}
+      onComplete={(result) => console.log("Order complete:", result)}
+    />
+  );
+}
+```
+
+## Embed as a custom element
+
+You can also embed any Aether screen in standard HTML, Vue, Angular, or
+server-rendered templates using the `<aether-host>` custom element:
+
+```html
+<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
+
+<aether-host
+  route="/pricing-cards"
+  server-url="https://sdui.example.com"
+  data='{"tier": "enterprise"}'>
+</aether-host>
+```
+
+## Deploy greenfield standalone web applications
+
+For greenfield web applications, Aether serves compiled semantic HTML pages
+paired with the modular client runtime (`aether.js`, about 7.5 KB gzipped for
+the core):
 
 ```html
 <!DOCTYPE html>
@@ -36,52 +92,17 @@ In standalone mode, Aether serves compiled HTML pages paired with the client run
 </html>
 ```
 
-## Embed in React applications
+### Pre-render static HTML for SEO
 
-To mount an Aether screen inside an existing React application, install the web host adapter:
+When you run `bin/aether build --mode production`, Aether pre-renders static
+HTML files for every route into `dist/`, so search engine crawlers and link
+unfurlers receive complete, accessible, semantic HTML without executing
+client-side JavaScript.
 
-```bash
-npm install @aetherux/react
-```
+## Configure asset delivery and inlining
 
-Render the `<AetherHost>` component with the target route and initial data props:
-
-```jsx
-import { AetherHost } from "@aetherux/react";
-
-export function CheckoutWidget({ cartId, user }) {
-  return (
-    <AetherHost
-      route="/checkout-flow"
-      serverUrl="https://sdui.example.com"
-      data={{ cartId, user }}
-      onComplete={(result) => console.log("Order complete:", result)}
-    />
-  );
-}
-```
-
-## Embed as a custom element
-
-You can also embed any Aether screen in standard HTML or third-party frameworks using the `<aether-screen>` custom element:
-
-```html
-<script type="module" src="https://cdn.example.com/_aether/scripts/aether.js"></script>
-
-<aether-screen
-  route="/pricing-cards"
-  server-url="https://sdui.example.com"
-  data='{"tier": "enterprise"}'>
-</aether-screen>
-```
-
-## Static pre-rendering and SEO
-
-When you run `bin/aether build --mode production`, Aether pre-renders static HTML files for every route into `dist/`, so search engine crawlers receive complete, semantic HTML without executing client-side JavaScript.
-
-## Asset delivery and inlining strategies
-
-You can control how framework stylesheets and runtime scripts are delivered during SSR and SSG in `aether_app_config.json`:
+Control how framework stylesheets and runtime scripts are delivered during SSR
+and SSG in `aether_app_config.json`:
 
 ```json
 {
@@ -99,33 +120,40 @@ You can control how framework stylesheets and runtime scripts are delivered duri
 }
 ```
 
-### Inlining strategies
+### Choose an inlining strategy
 
-Both `framework_styles.inline` and `framework_scripts.inline` support three delivery modes:
+Both `framework_styles.inline` and `framework_scripts.inline` support three
+delivery modes, summarized in the following table:
 
-| Strategy | Cold visit (first view) | Warm visit (subsequent views) | Best for |
-| :--- | :--- | :--- | :--- |
-| **`"cold"`** *(default)* | Inlined into initial HTML with preload links to warm the HTTP cache | Linked as external assets (`<link>` and `<script src>`) | Standard web applications balancing fast first paint with browser caching |
-| **`"always"`** | Inlined directly into HTML | Inlined directly into HTML | Self-contained, single-file HTML pages (offline docs, previews, or embedded webviews) |
-| **`"never"`** | Linked as external assets (`<link>` and `<script src>`) | Linked as external assets (`<link>` and `<script src>`) | CDN deployments where HTML payloads should remain minimal |
+| Strategy       | Cold visit (first | Warm visit         | Recommended use    |
+:                : view)             : (subsequent views) : case               :
+| :------------- | :---------------- | :----------------- | :----------------- |
+| **`"cold"`**   | Inlined into      | Linked as external | Web applications   |
+: *(default)*    : initial HTML with : assets (`<link>`   : balancing          :
+:                : preload links to  : and `<script       : immediate first    :
+:                : warm the HTTP     : src>`)             : paint with browser :
+:                : cache             :                    : caching            :
+| **`"always"`** | Inlined directly  | Inlined directly   | Self-contained     |
+:                : into HTML         : into HTML          : single-file HTML   :
+:                :                   :                    : pages (offline     :
+:                :                   :                    : docs, previews, or :
+:                :                   :                    : embedded webviews) :
+| **`"never"`**  | Linked as         | Linked as external | CDN deployments    |
+:                : external assets   : assets (`<link>`   : where HTML         :
+:                : (`<link>` and     : and `<script       : payloads must stay :
+:                : `<script src>`)   : src>`)             : minimal            :
 
-#### `"cold"` (default)
+*   **`"cold"` (default)**: Inlines `<style>` in `<head>` and `aether.js` in
+    `<script type="module">` on cold start while emitting
+    `<link rel="preload" as="style">` and `<link rel="modulepreload">` for the
+    content-hashed files so subsequent navigations reuse the browser cache.
+*   **`"always"`**: Embeds the framework runtime and stylesheets directly into
+    the HTML document on every request with zero external framework asset
+    fetches.
+*   **`"never"`**: Always references content-hashed external assets under
+    `/_aether/styles/` and `/_aether/scripts/`.
 
-* **CSS delivery**: Inlines the stylesheet into `<style>` in `<head>` for immediate first paint, and emits `<link rel="preload" as="style">` for `/_aether/styles/aether.<hash>.css` so the browser caches the external file in the background.
-* **JavaScript delivery**: Inlines `aether.js` into an inline `<script type="module">` ahead of the route script (`/_aether/scripts/routes/<route>.<hash>.js`), and emits `<link rel="modulepreload">` for `/_aether/scripts/aether.<hash>.js` to warm the HTTP cache.
-* **Warm navigation**: On subsequent visits, Aether switches to external `<link rel="stylesheet">` and `<script type="module" src="/_aether/scripts/aether.<hash>.js">` tags so the browser reuses its cached assets.
-
-#### `"always"`
-
-* Embeds the framework runtime and stylesheets directly into the HTML document on every request.
-* Requires no external framework CSS or JavaScript requests.
-
-#### `"never"`
-
-* Never embeds framework stylesheets or runtime scripts inline.
-* Always references content-hashed assets under `/_aether/styles/` and `/_aether/scripts/`.
-
-### Stylesheet layer configuration
+### Configure stylesheet layers
 
 The `framework_styles` object lets you selectively enable or disable built-in CSS layers:
 
@@ -161,7 +189,7 @@ The `framework_styles` object lets you selectively enable or disable built-in CS
   description: Emits Markdown documentation typography, tables, alerts, and syntax highlighting styles (`"auto"` includes them only when Markdown routes exist; also accepts `true` or `false`).
 ```
 
-### Companion scripts
+### Coordinate companion scripts
 
 Classic `<script src>` companion scripts declared through `script_urls` execute during HTML parsing before module scripts run. If a companion script needs to run after Aether finishes hydrating the page, listen for the `aether:init-complete` event:
 
@@ -172,24 +200,94 @@ window.addEventListener("aether:init-complete", (e) => {
 }, { once: true });
 ```
 
-## Web-only styles with `.web.css`
+## Add web-only styles with `.web.css`
 
-Aether apps inherit cross-platform styles compiled from `tokens.json` and global CSS files. When your web target requires browser-specific CSS rules that don't apply to mobile runtimes (such as complex CSS Grid templates, `@media` print rules, or `::before` and `::after` pseudo-elements), place those rules in a companion `.web.css` file.
+Aether apps inherit cross-platform styles compiled from `tokens.json` and global
+CSS files. When your web target requires browser-specific CSS rules that don't
+apply to native runtimes (such as complex CSS Grid templates, `@media` print
+rules, or `::before` and `::after` pseudo-elements), place those rules in a
+companion `.web.css` file.
 
-For any stylesheet declared in `aether_app_config.json` (for example, `styles/theme.css`), Aether automatically bundles the matching `styles/theme.web.css` file when building for the web:
+For any stylesheet declared in `aether_app_config.json` (for example,
+`styles/theme.css`), Aether bundles the matching `styles/theme.web.css` file
+automatically when building for the web:
 
 ```text
 src/
 └── styles/
-    ├── theme.css        # Cross-platform styles (Android, iOS, Web, Windows, Flutter)
+    ├── theme.css        # Cross-platform styles (Android, iOS, Web, and Flutter)
     └── theme.web.css    # Web-only styles
 ```
 
 Rules in `.web.css` files are included in web builds and ignored during native client compilation.
 
-## Custom web plugins
+## Trim the modular web runtime
 
-You can extend the web runtime with custom telemetry, logging, request headers, or state middleware by registering plugins.
+Every app builds a tailored web runtime from the `web.plugins` map in its
+`aether_app_config.json`. An app with no `web.plugins` ships only the core
+runtime (about 7.5 KB gzipped); each plugin you enable adds only what your
+routes use:
+
+```json
+{
+  "web": {
+    "plugins": {
+      "spa": true,
+      "range_patching": true,
+      "state": true,
+      "canvas2d": "lazy"
+    }
+  }
+}
+```
+
+The following table lists the supported values for each plugin entry:
+
+| Value                          | Meaning                                     |
+| :----------------------------- | :------------------------------------------ |
+| `true`                         | Uses the plugin's default mode: bundled in  |
+:                                : the main runtime, or emitted as a lazy      :
+:                                : chunk for plugins that load lazily          :
+:                                : (`canvas2d`, `media`, and others).          :
+| `"bundle"`                     | Bundles the plugin into the main runtime    |
+:                                : (for plugins that support both modes, such  :
+:                                : as `i18n` and `sandbox`).                   :
+| `"lazy"`, `"eager"`, `"idle"`  | Emits a lazy chunk preloaded by routes that |
+:                                : use it, preloaded on every page, or loaded  :
+:                                : on demand without preloading.               :
+| `false`                        | Excludes the plugin.                        |
+| `{"load": ..., "preload": ..., | Full configuration object with custom       |
+: "imports"\: {...}}`            : import-map entries.                         :
+
+The build enables required dependencies automatically and logs why:
+
+*   Transitive plugin requirements (for example, `actions` enables
+    `range_stream`).
+*   `sandbox` whenever the app has a route outside `sandbox.trusted_routes` (it
+    stays enabled unless `"trusted_routes": ["*"]`).
+*   `grpc` for endpoints with `"web": "grpc"`, and `notifications` when
+    `notifications` is enabled.
+*   `sse` in development builds for Aether Studio's live updates, even when
+    `web.plugins` sets it to `false`. Production builds include `sse` only when
+    configured explicitly.
+
+Mounted Markdown (`markdown_mounts`) doesn't require a dedicated plugin—it
+compiles to standard screens, and the build checks the plugins used by its
+documentation shell (`state`, `forms`, `range_patching`, `overlays`) per route.
+Any misconfiguration fails the build upfront with a complete report of unknown
+plugin names, invalid load modes, or routes referencing disabled features.
+
+Production builds (`bin/aether build --mode production`, or a Bazel `-c opt`
+build) minify scripts, strip `console.*` and `debugger` statements, and emit
+gzipped companions under `dist/_aether/scripts/` (`aether.<hash>.js`,
+`plugins/<name>.<hash>.js`, and `runtime.json`). Aether Studio serves its own
+independent runtime from `/_aether/studio`, and you can ship a read-only Studio
+for static hosts by setting `"studio": {"static": true}`.
+
+## Write custom web plugins
+
+Extend the web runtime with custom telemetry, logging, request headers, or state
+middleware by registering custom plugins.
 
 ### Configure custom plugins
 
@@ -211,22 +309,17 @@ List your plugin TypeScript or JavaScript files under `web.custom_plugins` in `a
 ```
 
 The bundler compiles each entry in `web.custom_plugins` into a standalone ES
-module (`/_aether/scripts/plugins/<name>.js` and content-hashed
-`/_aether/scripts/plugins/<name>.<hash>.js`) and automatically registers
+module (`/_aether/scripts/plugins/<name>.<hash>.js`) and registers
 `"aether/plugins/<name>"` in the page's `<script type="importmap">` and
-`<link rel="modulepreload">` tags (`load: "lazy", preload: "eager"` by default,
-without needing to duplicate `<name>` under `web.plugins`). Built-in plugin
-names in `plugin_order.txt` are reserved and cannot be used as custom plugin
-filenames.
+`<link rel="modulepreload">` tags automatically. Built-in plugin names in
+`client/web/runtime/plugins.json` are reserved.
 
 ### Author a custom plugin
 
-Call `registerPlugin()` (or assign `window.AetherPlugins.<name>`) to register a
-plugin object that receives a `PluginContext` on initialization. Because
-`<link rel="modulepreload">` scripts are imported asynchronously during runtime
-boot, attach DOM observers inside `init(ctx)` to `ctx.root` (or
-`document.body ?? document.documentElement`) rather than assuming
-`document.body` is already populated at top-level module evaluation time:
+Call `registerPlugin()` to register a plugin object that receives a
+`PluginContext` on initialization. Attach DOM observers inside `init(ctx)` to
+`ctx.root` rather than assuming `document.body` is populated at module
+evaluation time:
 
 ```typescript
 import { registerPlugin, type PluginContext } from "/_aether/scripts/aether.js";
@@ -285,11 +378,11 @@ The following table describes the properties and methods available on `PluginCon
 
 ## Publish a screen as an MCP App
 
-An Aether screen can be an
-[MCP App](https://github.com/modelcontextprotocol/ext-apps) (SEP-1865): a
-`ui://` resource of type `text/html;profile=mcp-app` that an agent host renders
-in a sandboxed frame next to a tool call. Export the resource's metadata from
-the screen:
+Any Aether screen can publish as an
+[MCP App](https://github.com/modelcontextprotocol/ext-apps) (SEP-1865)—a `ui://`
+resource of type `text/html;profile=mcp-app` that an agent host renders in a
+sandboxed frame alongside a tool call. Export the resource metadata from your
+screen:
 
 ```tsx
 export const mcpApp = {
@@ -303,18 +396,16 @@ export const mcpApp = {
 
 ### Build output
 
-For every route compiled with an `mcpApp` export, `tools/build_app.py` writes:
+For every route compiled with an `mcpApp` export, `tools/build_app.py` writes
+two artifacts:
 
-*   **`dist/_aether/mcp_apps/<route>.mcp_app.html`**: one self-contained
-    document. The route's server-rendered markup, with every stylesheet and
-    script inlined (the runtime, the route script, the lazy plugins the page
-    preloads, and the `mcp_app_guest` bridge). It sets
-    `window.__AE_MCP_APP__ = true` before any module runs, and adds the hashes
-    of the scripts it inlined plus `mcpApp.csp.resourceDomains` and
-    `mcpApp.csp.baseUriDomains` to the page's `<meta>` Content Security Policy.
-    Fetch-only links (icons, preloads, the import map) are removed.
-*   **`dist/_aether/mcp_apps/manifest.json`**: one entry per resource, for the
-    MCP server that publishes them:
+*   **`dist/_aether/mcp_apps/<route>.mcp_app.html`**: One self-contained HTML
+    document containing the route's server-rendered markup with every
+    stylesheet, runtime script, preloaded plugin, and the `mcp_app_guest` bridge
+    inlined, plus a strict `<meta>` Content Security Policy with script hashes
+    and `mcpApp.csp` origins.
+*   **`dist/_aether/mcp_apps/manifest.json`**: A manifest listing each `ui://`
+    resource and `tool_meta` block for the MCP server that publishes them:
 
 ```json
 [
@@ -343,98 +434,75 @@ For every route compiled with an `mcpApp` export, `tools/build_app.py` writes:
 ]
 ```
 
-`path` is relative to the manifest. Return the file's text from `resources/read`
-with `_meta` as the resource's `_meta`, and put `tool_meta` in the `_meta` of
-each tool that renders the resource. `prefersBorder` and `domain` appear only
-when the screen sets them.
+Return the HTML file's contents from `resources/read` with `_meta` attached, and
+include `tool_meta` in the `_meta` of each tool that renders the resource. Keep
+handlers declarative (or list the route in `sandbox.trusted_routes`) and use
+absolute asset URLs listed in `csp.resourceDomains` so the bundle runs cleanly
+inside the host's sandbox.
 
-The bundles are made from the compiled routes. If you run the build steps by
-hand, run `python3 tools/build_app.py --app apps/<app> --mcp-apps-only` after
-the routes compile.
+### Communicate with the agent host
 
-The build reports a route it can't make self-contained (a referenced file is
-missing from `dist/`) and skips it. It also warns about two cases:
+The `mcp_app_guest` plugin activates only inside an MCP App frame
+(`window.__AE_MCP_APP__ === true` or `?aether_mcp_app=1`), completes the
+`ui/initialize` handshake (`2026-01-26`), applies host theme variables, and
+synchronizes host notifications into reserved `mcp.*` state keys:
 
-*   **Sandboxed handlers.** An untrusted route's script handlers need the Aether
-    server's sandbox runner, so they don't run in a bundle. List the route in
-    `sandbox.trusted_routes` or keep its handlers declarative.
-*   **Root-relative URLs** (`/images/seat.png`). They don't resolve inside the
-    host's sandbox. Use absolute URLs and list their origins in
-    `csp.resourceDomains`.
+State key         | Set by
+:---------------- | :-----------------------------------------------------------
+`mcp.input`       | `tool-input-partial` and `tool-input` (the tool's arguments)
+`mcp.isStreaming` | `true` while partial tool arguments stream in
+`mcp.result`      | `tool-result` (the `CallToolResult` payload)
+`mcp.cancelled`   | `tool-cancelled`
+`mcp.hostContext` | `ui/initialize` and `host-context-changed`
 
-### The guest runtime
-
-The `mcp_app_guest` plugin bridges the screen to its host. It's active when
-`window.__AE_MCP_APP__` is `true` (inside a frame or a native host webview with
-`window.__AE_MCP_NATIVE_HOST__ === true`), or when a framed page is loaded with
-`?aether_mcp_app=1`. It's never active in a plain top-level browser page.
-
-1.  **Handshake.** The plugin sends `ui/initialize` with protocol version
-    `2026-01-26`. It then applies the host context: the theme (`sys.theme`),
-    `styles.variables` as CSS custom properties on `:root` (for example
-    `var(--color-text-primary)`), and `styles.css.fonts`. Finally it sends
-    `ui/notifications/initialized`.
-2.  **State.** Host notifications update the reserved `mcp.*` state keys:
-
-    | State key         | Set by                                         |
-    | :---------------- | :--------------------------------------------- |
-    | `mcp.input`       | `tool-input-partial`, `tool-input` (the tool's |
-    :                   : arguments)                                     :
-    | `mcp.isStreaming` | `true` while partial input streams in          |
-    | `mcp.result`      | `tool-result` (the `CallToolResult`)           |
-    | `mcp.cancelled`   | `tool-cancelled`                               |
-    | `mcp.hostContext` | `ui/initialize` and `host-context-changed`     |
-
-3.  **Calls to the host.** `Aether.mcpApp` returns promises that settle with the
-    host's reply:
+Call back into the agent host with `Aether.mcpApp` (or declaratively with
+`Aether.host('callTool', { name, arguments })`):
 
 ```typescript
-await Aether.mcpApp.callTool("get_seats", { flightId: "UA123" }); // tools/call
-await Aether.mcpApp.sendMessage("Book seat 12A");                  // ui/message
+await Aether.mcpApp.callTool("get_seats", { flightId: "UA123" });
+await Aether.mcpApp.sendMessage("Book seat 12A");
 await Aether.mcpApp.updateModelContext({ structuredContent: { seat: "12A" } });
-await Aether.mcpApp.requestDisplayMode("fullscreen");              // resolves {mode}
-await Aether.mcpApp.openLink("https://flights.example/help");      // http(s), mailto, tel
+await Aether.mcpApp.requestDisplayMode("fullscreen");
+await Aether.mcpApp.openLink("https://flights.example/help");
 Aether.mcpApp.onTeardown(async () => { /* save drafts */ });
 ```
 
-Declarative handlers can call the host function
-`Aether.host('callTool', { name, arguments })` instead. The plugin registers it
-unless the app registered its own `callTool`. 4. **Size.** A `ResizeObserver`
-sends `ui/notifications/size-changed` whenever the document's size changes, so
-the host can fit the frame to the content. 5. **Teardown.** When the host sends
-`ui/resource-teardown`, the plugin runs the `onTeardown` callbacks (waiting up
-to 3 seconds) and fires an `aether:mcp-app-teardown` event on `window`. Then it
-replies and stops.
+The guest bridge verifies `window.parent` origin strictly (never posting to
+`"*"`), clones incoming payloads into plain JSON to block prototype pollution,
+reports size changes via `ResizeObserver`, and runs `onTeardown` callbacks on
+`ui/resource-teardown`.
 
-**Message security.** The guest only exchanges messages with `window.parent`. It
-sends them to the parent's own origin (`location.ancestorOrigins[0]`, or else
-the referrer's origin), never to `"*"`. It accepts a message only when
-`event.source` is the parent and `event.origin` matches that origin. Values from
-the host are copied into plain JSON before they reach the state store: prototype
-keys, functions, and deep nesting are dropped. If the parent's origin can't be
-determined (an opaque-origin host, or a stripped referrer in a browser without
-`ancestorOrigins`), the bridge stays off and logs a warning.
+## Isolate untrusted JavaScript
 
-## Security and JavaScript sandboxing
+Aether isolates untrusted scripts across Android, iOS, Web, and Flutter by
+default:
 
-Aether isolates untrusted scripts across Android, iOS, Web, Windows, and Flutter by default:
-
-* **Native clients (Android, iOS, Windows, and Flutter)**: Dynamic scripts on untrusted routes execute inside isolated Boa engine instances with bounded memory and recursion limits, without access to host filesystem or OS APIs.
+*   **Native clients (Android, iOS, and Flutter)**: Dynamic scripts on untrusted
+    routes execute inside isolated Boa engine instances with bounded memory and
+    recursion limits, without access to host filesystem or OS APIs.
 * **Web**: Untrusted scripts run inside an isolated `null`-origin `<iframe>` (`sandbox="allow-scripts"`), preventing direct DOM access, cookie reads, or storage access on the host origin.
-* **Declarative CEL expressions**: Standard reactive bindings, arithmetic expressions, and conditional formatting compile to CEL ASTs that evaluate directly without loading the script sandbox.
+*   **Declarative CEL expressions**: Reactive bindings, arithmetic expressions,
+    and conditional formatting compile to CEL ASTs that evaluate directly
+    without loading the script sandbox.
 
 ### Sandbox capability shims
 
-Scripts running inside the sandbox communicate with the host runtime over structured `postMessage` RPCs with the following restrictions:
+Scripts running inside the sandbox communicate with the host runtime over
+structured `postMessage` RPCs under four boundaries:
 
-* **Reactive state**: State mutations are validated and merged as JSON deltas into the host state store.
+*   **Reactive state**: State mutations are validated and merged as JSON deltas
+    into `sandbox.*` keys.
 * **Storage and session**: Sandboxed scripts receive ephemeral, in-memory storage proxies and can't read `window.localStorage` or host cookies.
-* **Navigation**: Sandboxed scripts can trigger relative in-app navigation (`Aether.navigate("/route")`), while external redirects and `javascript:` URLs are blocked.
+*   **Navigation**: Sandboxed scripts can trigger relative in-app navigation
+    (`Aether.navigate("/route")`), while arbitrary external redirects and
+    `javascript:` URLs are blocked.
 * **Device APIs**: Non-sensitive actions such as haptics and clipboard writes are rate-limited and length-capped, while sensitive actions such as camera capture and clipboard reads are blocked on untrusted routes.
 
 ### Configure trusted routes
 
-Declare your application's trusted routes under `sandbox.trusted_routes` in `aether_app_config.json` (Markdown `.md` routes never emit user scripts and are trusted automatically):
+Declare your application's trusted first-party routes under
+`sandbox.trusted_routes` in `aether_app_config.json` (Markdown `.md` routes
+never emit user scripts and are trusted automatically):
 
 ```json
 {
@@ -447,7 +515,7 @@ Declare your application's trusted routes under `sandbox.trusted_routes` in `aet
 }
 ```
 
-## Runtime error reporting and logs
+## Inspect runtime errors and logs
 
 During development, the web runtime captures client-side errors and forwards them to the development server automatically:
 

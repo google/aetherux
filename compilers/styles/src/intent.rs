@@ -105,19 +105,15 @@ impl StyleIntent {
 
     /// Adds the classes the web renderer derives from typed fields, so the native cascade matches
     /// the rules a browser applies: a sized control's size class (`ae-button-sm` for a button
-    /// with `size: SM`, [`crate::builtin`]). Without it the `button` tag rule's `height: 40px`
-    /// wins on Android and iOS, while on web `.ae-button-sm` (a class, so more specific) makes
-    /// the button 32px. A size bound to state adds no static class: its `class=` bindings
+    /// with `size: SM`, [`crate::builtin`]). Without it a sized button would be the platform's
+    /// default size on Android and iOS, while on web `.ae-button-sm` makes it 32px. A size bound
+    /// to state adds no static class: its `class=` bindings
     /// ([`crate::builtin::add_size_class_bindings`]) select the class at runtime. The variant
-    /// classes are left out: their colours are the native builders' own. A form control also gets
-    /// the base class web always gives it (`ae-input`, [`crate::builtin::base_class`]), whose rules
-    /// size its box.
+    /// classes are left out: their colours are the native builders' own. So is the base class web
+    /// always gives a form control (`<input class="ae-input">`): an unsized field on Android and
+    /// iOS is the platform's own (Material 3's 56dp outlined field, SwiftUI's rounded border), and
+    /// only an explicit `size` (or an authored class) gives it Aether's box.
     pub fn with_builtin_classes(mut self, node: UINodeView<'_>) -> Self {
-        if let Some(base) = crate::builtin::base_class(node) {
-            if !self.static_classes.iter().any(|c| c == base) {
-                self.static_classes.push(base.to_string());
-            }
-        }
         if crate::builtin::has_size_binding(node) {
             return self;
         }
@@ -355,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn a_form_control_gets_the_base_class_web_gives_it() {
+    fn a_form_control_gets_only_its_size_class_not_web_base_class() {
         use layout_rust_proto::UINode;
         use protobuf::AsView as _;
 
@@ -369,27 +365,20 @@ mod tests {
             StyleIntent::from_ui_node(n.as_view()).with_builtin_classes(n.as_view()).static_classes
         };
         let unsized_ = layout_rust_proto::ComponentSize::Unspecified;
-        assert_eq!(classes(NodeType::Input, unsized_, &[]), ["ae-input"]);
-        assert_eq!(classes(NodeType::DatePicker, unsized_, &[]), ["ae-input"]);
-        assert_eq!(classes(NodeType::Picker, unsized_, &[]), ["ae-select"]);
-        // The size class follows the base class, as in web's `class="ae-input ae-input-sm"`.
+        // An unsized field is the platform's own: no `ae-input` / `ae-select` on native.
+        assert!(classes(NodeType::Input, unsized_, &[]).is_empty());
+        assert!(classes(NodeType::DatePicker, unsized_, &[]).is_empty());
+        assert!(classes(NodeType::Picker, unsized_, &[]).is_empty());
+        // An explicit size gives Aether's box.
         assert_eq!(
             classes(NodeType::Input, layout_rust_proto::ComponentSize::Sm, &["field"]),
-            ["field", "ae-input", "ae-input-sm"]
+            ["field", "ae-input-sm"]
         );
-        // An authored base class is not repeated.
+        assert_eq!(
+            classes(NodeType::Picker, layout_rust_proto::ComponentSize::Lg, &[]),
+            ["ae-select-lg"]
+        );
+        // An authored base class is kept.
         assert_eq!(classes(NodeType::Input, unsized_, &["ae-input"]), ["ae-input"]);
-        assert!(classes(NodeType::Button, unsized_, &[]).is_empty());
-        // A textarea is a 44px field unless `rows` sizes it.
-        let mut textarea = UINode::new();
-        textarea.set_type(NodeType::Input);
-        textarea.set_input_multiline(true);
-        let textarea_intent =
-            StyleIntent::from_ui_node(textarea.as_view()).with_builtin_classes(textarea.as_view());
-        assert_eq!(textarea_intent.static_classes, ["ae-input"]);
-        textarea.set_visible_line_count(4);
-        let rows_intent =
-            StyleIntent::from_ui_node(textarea.as_view()).with_builtin_classes(textarea.as_view());
-        assert!(rows_intent.static_classes.is_empty());
     }
 }

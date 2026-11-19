@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.google/mermaid-live",
+  "title": "Mermaid-Live diagram renderer",
+  "description": "Validate, render (PNG, SVG, ASCII), repair and share Mermaid diagrams natively, with structured diagnostics and node hit targets.",
+  "repository": {
+    "url": "https://github.com/google/chart-live",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "registryBaseUrl": "https://ghcr.io",
+      "identifier": "google/mermaid-live",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

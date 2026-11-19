@@ -36,6 +36,8 @@ use std::process::Command;
 const CORE_TOKENS_JSON: &str = include_str!("../core/styles/tokens.json");
 const APP_TOKENS_JSON: &str = include_str!("../apps/aetherux/src/styles/tokens.json");
 const APP_THEME_CSS: &str = include_str!("../apps/aetherux/src/styles/global.css");
+const APP_THEME_LAYER_CSS: &str = include_str!("../apps/aetherux/src/styles/theme.css");
+const APP_THEME_WEB_CSS: &str = include_str!("../apps/aetherux/src/styles/theme.web.css");
 
 const GOLDEN_ROUTE_SUFFIXES: &[&str] = &[
     "compilers/jsx/testdata/golden/aetherux/jsx/00_overview_hub.pb",
@@ -207,7 +209,8 @@ fn tokens_css() -> String {
     css
 }
 
-/// The app's rules as the bundle carries them: the `StyleSheet` (components + app layers) and
+/// The app's rules as the bundle carries them: the `StyleSheet` (components, theme and app
+/// layers) and
 /// the app layer's CSS with and without its class rules.
 struct AppStyles {
     sheet: StyleSheet,
@@ -230,6 +233,14 @@ fn app_styles() -> AppStyles {
         "components.css",
         &mut sink,
     );
+    let (theme_layer, _, _) = aether_web_ssr::css::parse_css_to_layer_with_sink(
+        Layer::Theme,
+        "theme",
+        APP_THEME_LAYER_CSS,
+        CompilerProfile::Permissive,
+        "theme.css",
+        &mut sink,
+    );
     let (app_layer, app_css, _) = aether_web_ssr::css::parse_css_to_layer_with_sink(
         Layer::App,
         "app",
@@ -240,6 +251,7 @@ fn app_styles() -> AppStyles {
     );
     let mut sheet = StyleSheet::new();
     sheet.layers_mut().push(comp_layer);
+    sheet.layers_mut().push(theme_layer);
     sheet.layers_mut().push(app_layer);
     AppStyles {
         sheet,
@@ -274,16 +286,22 @@ fn render(
 @layer tokens {{ {tokens} }}
 @layer components {{ {base}
 {comp}
-{docs}
 {web_base}
 {web_comp}
+{docs}
 {web_docs} }}
+@layer theme {{ {theme}
+{theme_web}
+{docs_theme}
+{web_docs_theme} }}
 @layer app {{ {app_css} }}
 </style><style>{inlined}</style>
 <style>html, body {{ margin: 0; width: 360px; }}
 *, *::before, *::after {{ animation: none !important; transition: none !important; }}</style></head>
 <body><div id="ae-root">{body}</div></body></html>"#,
         order = aether_web_ssr::atomic::LAYER_ORDER,
+        theme = APP_THEME_LAYER_CSS,
+        theme_web = APP_THEME_WEB_CSS,
         reset = aether_web_ssr::get_core_reset_css(),
         tokens = tokens_css(),
         base = aether_web_ssr::get_aether_base_css(),
@@ -292,6 +310,8 @@ fn render(
         web_base = aether_web_ssr::get_aether_base_web_css(),
         web_comp = aether_web_ssr::get_aether_components_web_css(),
         web_docs = aether_web_ssr::get_aether_docs_web_css(),
+        docs_theme = aether_web_ssr::get_aether_docs_theme_css(),
+        web_docs_theme = aether_web_ssr::get_aether_docs_theme_web_css(),
         inlined = artifacts.inlined_css,
     )
 }

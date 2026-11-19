@@ -551,7 +551,7 @@ internal class LazyScrollTarget(
  * Whether [node]'s height is bounded by its own style (a fixed or max height), so it can host a
  * `LazyColumn` even inside an unbounded vertical scroll.
  */
-internal fun hasBoundedHeight(node: UpbNode, vp: Long, viewportState: UiViewportState?): Boolean {
+internal fun hasBoundedHeight(node: UpbNode, vp: Long, viewportState: AetherHostState?): Boolean {
   if ((node.renderFlags(vp) and RENDER_FLAG_HAS_SIZE_CONSTRAINTS) == 0L) return false
   return node.heightDp(vp, viewportState) != null || node.maxHeightDp(vp, viewportState) != null
 }
@@ -580,7 +580,7 @@ private fun parentStretchesChild(
   }
 }
 
-private fun hasHostOverride(type: String, viewportState: UiViewportState?): Boolean {
+private fun hasHostOverride(type: String, viewportState: AetherHostState?): Boolean {
   if (ComponentRegistry.hasCustomOverride(type)) return true
   val overrides = viewportState?._runtimeScope?._componentOverrides ?: return false
   if (overrides.isEmpty()) return false
@@ -591,7 +591,7 @@ private fun columnChildHasExplicitWidth(
   child: UpbNode,
   childFlags: Long,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ): Boolean {
   if (PerfFlags.precomputedTreeAndAbi && (childFlags and RENDER_FLAG_HAS_EXPLICIT_WIDTH) == 0L) {
     return false
@@ -653,8 +653,8 @@ private fun packedInsets(packed: LongArray, first: Int): TypedEdgeInsets? {
 internal fun planLazyScrollItems(
   vp: Long,
   scrollView: UpbNode,
-  viewportState: UiViewportState,
-  paddingViewportState: UiViewportState?,
+  viewportState: AetherHostState,
+  paddingViewportState: AetherHostState?,
   isVirtualized: Boolean = false,
   observeComposeVersions: Boolean = true,
 ): LazyScrollPlan? {
@@ -830,7 +830,7 @@ internal fun lazyScrollItemModifier(
   plan: LazyScrollPlan,
   index: Int,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ): Modifier {
   val containerHandle = plan.containerHandles[index]
   if (containerHandle == plan.scrollViewHandle) return Modifier
@@ -879,7 +879,7 @@ private val NO_PENDING_REPEATERS = LongArray(0)
 internal fun pendingRepeaters(
   scrollView: UpbNode,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   observeComposeVersions: Boolean = true,
 ): LongArray {
   // An outgoing screen's snapshot tree is not the live one the core windows.
@@ -912,7 +912,7 @@ internal fun pendingRepeaters(
  * legacy virtualized list), which shows every item.
  */
 @Composable
-internal fun MaterializeAllRepeaters(pending: LongArray, viewportState: UiViewportState) {
+internal fun MaterializeAllRepeaters(pending: LongArray, viewportState: AetherHostState) {
   if (pending.isEmpty()) return
   LaunchedEffect(viewportState, pending.contentHashCode()) {
     withContext(Dispatchers.Default) {
@@ -932,7 +932,7 @@ internal fun LoadWindowedRepeaters(
   listState: LazyListState,
   plan: LazyScrollPlan,
   pending: LongArray,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   overscanRows: Int = 0,
 ) {
   LoadWindowedRepeaters(
@@ -954,7 +954,7 @@ internal fun LoadWindowedRepeaters(
   listState: FlatListState,
   plan: LazyScrollPlan,
   pending: LongArray,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   overscanRows: Int = 0,
 ) {
   LoadWindowedRepeaters(
@@ -980,7 +980,7 @@ private fun LoadWindowedRepeaters(
   position: () -> Pair<Int, Int>,
   plan: LazyScrollPlan,
   pending: LongArray,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   overscanRows: Int = 0,
 ) {
   if (pending.isEmpty()) return
@@ -1018,7 +1018,7 @@ private const val REVEAL_MAX_FRAMES = 10
 /**
  * Scrolls to [targetId] when it names a windowed-repeater row the window has not mounted yet, or a
  * node inside one (`#anchor`, `SCROLL_INTO_VIEW`): the core mounts up to that row plus a chunk
- * ([UiViewportState.revealIdFromBackground]), and once the lazy ScrollView has re-planned with the
+ * ([AetherHostState.revealIdFromBackground]), and once the lazy ScrollView has re-planned with the
  * new rows, it scrolls there as for any lazy target ([ScrollRegistry.scrollLazyToId]).
  *
  * Returns false, and does nothing, when [targetId] is mounted (or no window applies), so the caller
@@ -1026,7 +1026,7 @@ private const val REVEAL_MAX_FRAMES = 10
  */
 internal fun scrollToUnmountedRow(
   scope: CoroutineScope,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   viewportId: String,
   targetId: String,
   animated: Boolean,

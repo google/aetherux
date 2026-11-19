@@ -16,71 +16,78 @@ title: "CLI and Makefile"
 layout: "default"
 ---
 
-Aether provides two ways to run build and development workflows: `Makefile` targets for common tasks and the `bin/aether` CLI for granular flag control and CI automation.
+Aether provides two ways to run build, verification, and development workflows:
+`Makefile` targets for common tasks and the `bin/aether` CLI for granular flag
+control, agent verification loops, and CI automation. In addition,
+`bin/aether inspect` measures any exported UI mock PNG from pixels alone, even
+outside an Aether workspace.
 
 ## Command reference
 
 The following table lists the primary `Makefile` shortcuts and their corresponding `bin/aether` commands:
 
-| Task             | Makefile       | `bin/aether` command          | Description                                      |
-:                  : shortcut       :                               :                                                  :
-| :--------------- | :------------- | :---------------------------- | :----------------------------------------------- |
-| **Interactive    | `make` or      | `bin/aether --help`           | Displays the command catalog grouped by          |
-: help**           : `make help`    :                               : category.                                        :
-| **Diagnostics**  | `make doctor`  | `bin/aether doctor            | Validates system compilers, runtimes, and mobile |
-:                  :                : [--quiet|--fix]`              : SDKs, and prints OS-specific install commands.   :
-| **Local setup**  | `make setup`   | `bin/aether setup`            | Runs `doctor`, installs local dependencies (`npm |
-:                  :                :                               : install`), and configures `./gradlew`.           :
-| **Compile and    | `make build`   | `bin/aether build [--platform | Compiles Compose, SwiftUI, JSX, Flutter, and     |
-: bundle**         :                : <p>] [--app <d>] [--profile   : Markdown routes into native UI and web bundles.  :
-:                  :                : <p>] [--scripting <s>]`       :                                                  :
-| **Development    | `make dev`     | `bin/aether dev               | Starts the local development server on           |
-: server**         :                : [start|stop|restart|status]`  : `http\://localhost\:8080` with hot reload and    :
-:                  :                :                               : Aether Studio.                                   :
-| **Production     | `make server`  | `bin/aether server            | Runs the production HTTP and SSE streaming       |
-: server**         :                : [start|stop|restart|status]`  : server without development watchers.             :
-| **Runtime logs** |                | `bin/aether logs [-e] [-f]    | Streams and queries client runtime logs and 404  |
-:                  :                : [--format=terminal|json|ai]`  : resource errors across Android, iOS, Web,        :
-:                  :                :                               : Windows, and Flutter.                            :
-| **Android        | `make          | `bin/aether run android`      | Builds and launches the Android Compose app on a |
-: launch**         : run-android`   :                               : connected device or emulator.                    :
-| **iOS launch**   | `make run-ios` | `bin/aether run ios`          | Builds and launches the iOS SwiftUI app in the   |
-:                  :                :                               : iOS Simulator.                                   :
-| **Device sync**  | `make sync`    | `bin/aether sync`             | Synchronizes code and assets between your        |
-:                  :                :                               : development machine and a device or simulator.   :
-| **Android        | `make          | `bin/aether build             | Compiles layouts and assembles the Android debug |
-: package**        : build-android` : --platform=android`           : APK (`\:app\:assembleDebug`).                    :
-| **iOS package**  | `make          | `bin/aether build             | Compiles layouts and assembles the iOS SwiftUI   |
-:                  : build-ios`     : --platform=ios`               : package with SwiftPM.                            :
-| **Flutter        |                | `bin/aether build             | Compiles layouts and stages the Flutter package  |
-: package**        :                : --platform=flutter`           : (`flutter/pubspec.yaml`).                        :
-| **Test suite**   | `make test`    | `bin/aether test              | Runs Web client tests, Rust unit tests, and      |
-:                  :                : [web|rust|all]`               : layout parity tests.                             :
-| **Code quality** | `make lint` or | `bin/aether lint` or          | Runs ESLint, Clippy, Prettier, and `cargo fmt`   |
-:                  : `make format`  : `bin/aether format`           : across the workspace.                            :
-| **Translations** |                | `bin/aether i18n              | Extracts message keys into catalogs, validates   |
-:                  :                : [extract|lint|gen-res]`       : locales, and generates a typed Kotlin `Res`      :
-:                  :                :                               : object. See                                      :
-:                  :                :                               : [Internationalization](i18n#command-line-tools). :
-| **Mock           |                | `bin/aether inspect           | Measures an exported UI mock                     |
-: inspection**     :                : <mock.png> [--scale auto|<n>] : (Figma/Sketch/Penpot PNG) and reports its layout :
-:                  :                : [--emit md,json,overlay]`     : tree, colors, typography, assets, and state      :
-:                  :                :                               : changes. See [Mock                               :
-:                  :                :                               : inspection](#mock-inspection).                   :
-| **Fix compiler   |                | `bin/aether fix --input       | Applies the edits the compiler's findings        |
-: findings**       :                : <f.tsx> [--dry-run] [--json]` : prescribe and recompiles. See [Fixing and        :
-:                  :                :                               : fitting](#fixing-and-fitting).                   :
-| **Fit to a       |                | `bin/aether fit --input       | Tunes numeric style values until the render      |
-: mock**           :                : <f.kt|swift|tsx|dart>         : matches the mock. See [Fixing and                :
-:                  :                : --golden <mock.png>`          : fitting](#fixing-and-fitting).                   :
-| **Scaffold app** |                | `bin/aether init              | Scaffolds a new project from the standard        |
-:                  :                : <project-name> [--dialect=com : template (`compose` by default, or `swiftui` /   :
-:                  :                : pose|swiftui|jsx|flutter]`    : `jsx` / `flutter`).                              :
-| **Migrate        |                | `bin/aether migrate <src>     | Migrates existing Compose, SwiftUI, React, or    |
-: screens**        :                : --from=compose|swiftui|react| : Flutter screens into Aether routes.              :
-:                  :                : flutter`                      :                                                  :
-| **Clean          | `make clean`   | `bin/aether clean [--app      | Removes `dist/`, build caches, and temporary     |
-: artifacts**      :                : <dir>]`                       : files.                                           :
+| Task             | Makefile       | `bin/aether` command                     | Description                                      |
+:                  : shortcut       :                                          :                                                  :
+| :--------------- | :------------- | :--------------------------------------- | :----------------------------------------------- |
+| **Interactive    | `make` or      | `bin/aether --help`                      | Displays the command catalog grouped by          |
+: help**           : `make help`    :                                          : category.                                        :
+| **Diagnostics**  | `make doctor`  | `bin/aether doctor [--quiet\|--fix]`     | Validates system compilers, runtimes, and mobile |
+:                  :                :                                          : SDKs, and prints OS-specific install commands.   :
+| **Local setup**  | `make setup`   | `bin/aether setup`                       | Runs `doctor`, installs local dependencies (`npm |
+:                  :                :                                          : install`), and configures `./gradlew`.           :
+| **MCP server**   |                | `bin/aether mcp`                         | Starts the stdio Model Context Protocol server   |
+:                  :                :                                          : exposing 11 UI verification and build tools. See :
+:                  :                :                                          : [MCP server and standalone CLI](mcp).            :
+| **Mock           |                | `bin/aether inspect <mock.png> [--scale  | Measures an exported UI mock (Figma, Sketch, or  |
+: inspection**     :                : auto|<n>] [--emit md,json,overlay]`      : Penpot PNG) and reports its layout tree, colors, :
+:                  :                :                                          : typography, assets, and state changes. See       :
+:                  :                :                                          : [Inspect UI mocks](#inspect-ui-mocks).           :
+| **Fix compiler   |                | `bin/aether fix --input                  | Applies deterministic compiler-prescribed edits  |
+: findings**       :                : <f.kt|swift|tsx|dart> [--dry-run]        : across Compose, SwiftUI, JSX, and Flutter        :
+:                  :                : [--json]`                                : sources and recompiles. See [Fix compiler        :
+:                  :                :                                          : findings](#fix-compiler-findings).               :
+| **Fit to a       |                | `bin/aether fit --input                  | Tunes numeric style literals via coordinate      |
+: mock**           :                : <f.kt|swift|tsx|dart> --golden           : descent until the rendered screen matches the    :
+:                  :                : <mock.png>`                              : target mock or passes layout audits. See [Fit    :
+:                  :                :                                          : numeric styles to a                              :
+:                  :                :                                          : mock](#fit-numeric-styles-to-a-mock).            :
+| **Compile and    | `make build`   | `bin/aether build [--platform <p>]       | Compiles Compose, SwiftUI, JSX, Flutter, and     |
+: bundle**         :                : [--app <d>] [--profile <p>] [--scripting : Markdown routes into native UI and web bundles.  :
+:                  :                : <s>]`                                    :                                                  :
+| **Development    | `make dev`     | `bin/aether dev                          | Starts the local development server on           |
+: server**         :                : [start|stop|restart|status]`             : `http\://localhost\:8080` with hot reload and    :
+:                  :                :                                          : Aether Studio.                                   :
+| **Production     | `make server`  | `bin/aether server                       | Runs the production HTTP and SSE streaming       |
+: server**         :                : [start|stop|restart|status]`             : server without development watchers.             :
+| **Runtime logs** |                | `bin/aether logs [-e] [-f]               | Streams and queries client runtime logs and 404  |
+:                  :                : [--format=terminal|json|ai]`             : resource errors across Android, iOS, Web, and    :
+:                  :                :                                          : Flutter.                                         :
+| **Android        | `make          | `bin/aether run android`                 | Builds and launches the Android Compose app on a |
+: launch**         : run-android`   :                                          : connected device or emulator.                    :
+| **iOS launch**   | `make run-ios` | `bin/aether run ios`                     | Builds and launches the iOS SwiftUI app in the   |
+:                  :                :                                          : iOS Simulator.                                   :
+| **Device sync**  | `make sync`    | `bin/aether sync`                        | Synchronizes code and assets between your        |
+:                  :                :                                          : development machine and a device or simulator.   :
+| **Android        | `make          | `bin/aether build --platform=android`    | Compiles layouts and assembles the Android debug |
+: package**        : build-android` :                                          : APK (`\:app\:assembleDebug`).                    :
+| **iOS package**  | `make          | `bin/aether build --platform=ios`        | Compiles layouts and assembles the iOS SwiftUI   |
+:                  : build-ios`     :                                          : package with SwiftPM.                            :
+| **Flutter        |                | `bin/aether build --platform=flutter`    | Compiles layouts and stages the Flutter package  |
+: package**        :                :                                          : (`flutter/pubspec.yaml`).                        :
+| **Test suite**   | `make test`    | `bin/aether test [web\|rust\|all]`       | Runs Web client tests, Rust unit tests, and      |
+:                  :                :                                          : layout parity tests.                             :
+| **Code quality** | `make lint` or | `bin/aether lint` or `bin/aether format` | Runs ESLint, Clippy, Prettier, and `cargo fmt`   |
+:                  : `make format`  :                                          : across the workspace.                            :
+| **Translations** |                | `bin/aether i18n                         | Extracts message keys into catalogs, validates   |
+:                  :                : [extract|lint|gen-res]`                  : locales, and generates a typed Kotlin `Res`      :
+:                  :                :                                          : object. See                                      :
+:                  :                :                                          : [Internationalization](i18n#command-line-tools). :
+| **Scaffold app** |                | `bin/aether init <project-name>          | Scaffolds a project from the starter template in |
+:                  :                : [--dialect=compose|swiftui|jsx|flutter]` : Compose, SwiftUI, JSX, or Flutter.               :
+| **Migrate        |                | `bin/aether migrate <src>                | Migrates existing Compose, SwiftUI, React, or    |
+: screens**        :                : --from=compose|swiftui|react|flutter`    : Flutter screens into Aether routes.              :
+| **Clean          | `make clean`   | `bin/aether clean [--app <dir>]`         | Removes `dist/`, build caches, and temporary     |
+: artifacts**      :                :                                          : files.                                           :
 
 ## Build flags
 
@@ -95,6 +102,9 @@ bin/aether build --profile strict
 
 # Build a lean app with client-side scripting disabled
 bin/aether build --scripting disabled
+
+# Build for a static host that serves the app from a folder (see Production and CDN)
+bin/aether build --mode production --base-path=/apps/demo --url-style=html
 
 # Compile and assemble an Android APK
 bin/aether build --platform android
@@ -117,9 +127,218 @@ bin/aether run android
 bin/aether run ios
 ```
 
-## Runtime logging (`bin/aether logs`)
+## Start the MCP server (`bin/aether mcp`)
 
-Aether captures client-side console errors, 404 resource failures, and native crashes across Android, iOS, Web, Windows, and Flutter, and forwards them to the development server. Use `bin/aether logs` to inspect runtime logs from your terminal:
+`bin/aether mcp` starts Aether's `stdio` Model Context Protocol server so coding
+agents can compile, render, audit, auto-fix, and pixel-diff Aether routes and
+[A2UI](a2ui) surfaces without Xcode, Gradle, Android Studio, or a browser.
+
+```bash
+# Start Aether's stdio MCP server directly
+bin/aether mcp
+
+# Register Aether's MCP server in Gemini CLI
+gemini mcp add aether /path/to/aether_ux/bin/aether mcp
+```
+
+For setup configs, the complete tool reference, and verification workflows, see
+[MCP server and CLI verification](mcp).
+
+## Inspect UI mocks
+
+`bin/aether inspect` measures an exported UI mock (such as a Figma, Sketch, or
+Penpot PNG export, or a screenshot) from pixels alone and reports what matters
+for implementing it: the layout tree (stacks, padding, gaps, alignment, and
+repeated items), surface fills, gradients, corner radii, borders, shadows, text
+sizes, weights, line heights, colors, asset placements, design-token matches,
+and changes between interaction states or responsive frames. It doesn't read
+Figma documents; export frames and assets first.
+
+```bash
+# Markdown calibration on stdout plus annotated overlays in ./home@3x.inspect/
+# (scale auto-detected from @2x/@3x suffixes, PNG DPI, or device widths)
+bin/aether inspect exports/home@3x.png
+
+# Explicit scale, assets, states, responsive variants, and design tokens
+bin/aether inspect home.png --scale 2 --asset exports/icons/ \
+  --state pressed=home_pressed.png --frame tablet=home_tablet.png \
+  --tokens src/styles/tokens.json
+
+# Also write the full MockIR JSON
+bin/aether inspect home.png --emit md,json,overlay --out-dir home.inspect
+```
+
+By default, `bin/aether inspect` emits the Markdown calibration and the
+annotated overlays together. Pairing structured measurements with ID-labeled
+visual overlays gives coding agents exact geometry while clarifying which
+element each measurement belongs to.
+
+The following table describes each output format:
+
+| Output               | Description                                          |
+| :------------------- | :--------------------------------------------------- |
+| **`md`** *(default)* | Token-budgeted Markdown (`--budget <tokens>`): frame |
+:                      : dimensions, layout tree with IDs, palette roles,     :
+:                      : type styles, assets, states, responsive notes, and   :
+:                      : ambiguities to resolve explicitly.                   :
+| **`json`**           | The full `MockIR` document (`aether.mock_ir.v1`,     |
+:                      : schema at                                            :
+:                      : `tools/mock_inspect/schema/mock_ir.v1.schema.json`). :
+| **`overlay`**        | `<frame>.annotated.png` (ID-labeled boxes),          |
+:                      : `<frame>.annotated.layout.png` (shaded padding and   :
+:                      : gaps), `ids.json`, zoomed icon crops, and            :
+:                      : `<state>.annotated.png` per state. Magenta marks are :
+:                      : annotations rather than part of the design. Emitted  :
+:                      : by default alongside `md`.                           :
+
+## Fix compiler findings
+
+`bin/aether fix` applies deterministic, semantics-preserving edits prescribed by
+compiler diagnostics and recompiles round by round. It supports all four
+authoring dialects—Compose (`.kt`), SwiftUI (`.swift`), JSX (`.tsx` and `.jsx`),
+and Flutter (`.dart`)—and keeps a round only when recompiling produces strictly
+fewer findings without introducing errors.
+
+The following table summarizes the findings `bin/aether fix` repairs
+automatically:
+
+| Finding      | Dialects               | What `fix` writes              |
+| :----------- | :--------------------- | :----------------------------- |
+| **`AE1001`** | JSX                    | Escapes JSX text that the      |
+:              :                        : parser can't read as markup\:  :
+:              :                        : `x < 5` becomes `x {"<"} 5`,   :
+:              :                        : `a -> b` becomes `a -{">"} b`, :
+:              :                        : and TeX math such as           :
+:              :                        : `$\frac{a}{b}$` becomes        :
+:              :                        : `{"$\\frac{a}{b}$"}`.          :
+| **`AE1101`** | JSX                    | Escapes TeX math that parses   |
+:              :                        : as JSX braces (`$x^{2}$`) so   :
+:              :                        : it renders as literal math     :
+:              :                        : text instead of `x2`.          :
+| **`AE1047`** | JSX                    | Adds a missing import when     |
+:              :                        : exactly one imported module    :
+:              :                        : exports the component, or      :
+:              :                        : removes built-in primitives    :
+:              :                        : (`Chip`, `Icon`) from module   :
+:              :                        : imports that don't export      :
+:              :                        : them.                          :
+| **`AE1066`** | JSX                    | Removes redundant              |
+:              :                        : `size="default"`-style         :
+:              :                        : attributes so the primitive    :
+:              :                        : uses its default value         :
+:              :                        : cleanly.                       :
+| **`AE1093`** | Compose, SwiftUI, JSX, | Replaces platform-only icon    |
+:              : Flutter                : frame or fill variants (such   :
+:              :                        : as `arrow.up.circle.fill` or   :
+:              :                        : `Icons.Filled.DeleteOutlined`) :
+:              :                        : with their cross-platform      :
+:              :                        : catalog equivalents            :
+:              :                        : (`arrow.up`,                   :
+:              :                        : `Icons.Filled.Delete`).        :
+| **`AE2002`** | Compose                | Removes unused platform        |
+:              :                        : imports (such as `import       :
+:              :                        : android.graphics.Paint`) that  :
+:              :                        : aren't referenced in the       :
+:              :                        : component body.                :
+
+```bash
+# Repair findings in place across any dialect (keeps <file>.bak)
+bin/aether fix --input src/HomeScreen.kt
+bin/aether fix --input src/HomeScreen.swift
+bin/aether fix --input src/HomeScreen.tsx
+bin/aether fix --input lib/home_screen.dart
+
+# Preview edits without modifying the file, or emit JSON for coding agents
+bin/aether fix --input src/HomeScreen.tsx --dry-run
+bin/aether fix --input src/HomeScreen.tsx --json
+```
+
+`bin/aether fix` exits with `0` when the file compiles cleanly afterward and `2`
+when findings that require human or agent judgment remain.
+
+## Fit numeric styles to a mock
+
+`bin/aether fit` tunes literal numeric style values in a `.kt`, `.swift`,
+`.tsx`, or `.dart` component—font sizes, line heights, padding, spacing,
+dimensions, and corner radii—using coordinate descent against the headless Skia
+renderer until the rendered output matches one or more target mock PNGs. It
+never alters component structure, text, colors, or business logic. Run
+`bin/aether fix` first so the component compiles cleanly, then run
+`bin/aether fit`:
+
+```bash
+# Tune numeric literals in a component against a single exported mock (keeps <file>.bak)
+bin/aether fit --input src/HomeScreen.kt --golden exports/home@3x.png
+
+# Fit across multiple interaction states and use calibration hints from aether inspect
+bin/aether fit --input src/HomeScreen.tsx \
+  --golden exports/home.png \
+  --golden exports/home_expanded.png \
+  --calibration home.inspect/CALIBRATION.md \
+  --target 92
+
+# Score layout audit violations (overflow, clipping, overlap, tap targets) without a mock
+bin/aether fit --input lib/home_screen.dart --audit --viewport 390x844
+
+# Re-fit automatically whenever you save the file
+bin/aether fit --input src/HomeScreen.swift --golden exports/home.png --watch
+```
+
+Both `bin/aether fix` and `bin/aether fit` are also exposed to coding agents
+through `bin/aether mcp` as the `aether_fix` and `aether_fit` tools.
+
+## Check stock platform code (`--standalone`)
+
+Aether's fast compile, render, and fit loop also works on screens and components
+for ordinary apps that do not use the Aether runtime. Pass `--standalone` to
+`bin/aether render`, `bin/aether fix`, and `bin/aether fit` (or
+`standalone: true` to the MCP tools) to check a `.kt`, `.swift`, `.dart`, or
+`.tsx` file as stock Jetpack Compose, SwiftUI, Flutter, or React:
+
+*   Each Aether-only construct, such as `@Screen`, an Aether import,
+    `Color(hex:)`, or `<VStack>` and `useState` without an import, is reported
+    as `AE2119` with the stock idiom to use instead, and the command fails.
+*   Findings that only apply to Aether apps are hidden: icons outside Aether's
+    cross-platform catalog (`AE1093`) and flat-canvas render tiers
+    (`AE6001`–`AE6003`). An unbundled native icon renders as a placeholder of
+    the same size.
+*   `AE2002` reads as a construct the fast preview does not model, not as
+    invalid code.
+*   `bin/aether fit` keeps font sizes on whole points and defaults to a 90%
+    target, because Aether's text metrics only approximate SF Pro and Roboto.
+
+```bash
+# Check a stock SwiftUI view: Aether-only constructs, layout, and accessibility
+bin/aether render --input Sources/App/CardView.swift --audit-only --platform auto --standalone
+
+# Fit a stock Compose screen to a mock without overfitting typography
+bin/aether fit --input app/src/main/java/com/example/Home.kt --golden home.png --standalone
+```
+
+Finish with the platform's own compiler (`swiftc` or Xcode, Gradle,
+`flutter analyze`, or `tsc`): the fast preview covers most layout and
+accessibility problems, not every API.
+
+To fit against the platform's real renderer, pass `--render-cmd` with a command
+that renders `{source_file}` to `{out_png}` at `{width_px}` by `{height_px}`.
+`bin/aether fit` first gets close with Aether's renderer, then polishes
+typography and control metrics with the native renderer within
+`--native-max-renders` (default 25). `--native-only` skips the first pass, which
+also works for files that Aether cannot compile. Reference adapters for
+Playwright, SwiftUI `ImageRenderer`, Paparazzi, and `flutter test` are in
+`tools/fit/harnesses/`:
+
+```bash
+bin/aether fit --input src/Card.tsx --golden mocks/card@2x.png --density 2 --standalone \
+  --render-cmd 'node tools/fit/harnesses/web_playwright.mjs {source_file} {out_png} {width_px} {height_px} {density}'
+```
+
+## Stream runtime logs (`bin/aether logs`)
+
+Aether captures client-side console errors, 404 resource failures, and native
+crashes across Android, iOS, Web, and Flutter (plus optional desktop harnesses),
+and forwards them to the development server. Use `bin/aether logs` to inspect
+runtime logs from your terminal:
 
 ```bash
 # View recent client and server logs
@@ -154,93 +373,7 @@ The `--format` flag supports three output modes:
 * **`json`**: Structured JSON array for scripts and CI pipelines.
 * **`ai`**: A structured prompt that groups error bursts, filters out stale errors from previous reloads, and includes source line references for AI debugging.
 
-## Mock inspection
-
-`bin/aether inspect` measures an exported UI mock (a Figma, Sketch, or Penpot
-PNG export, or a screenshot) from pixels alone and reports what matters for
-implementing it: the layout tree (stacks, padding, gaps, alignment, repeated
-items), surface fills, gradients, corner radii, borders, and shadows, text
-sizes, weights, line heights, and colors, asset placements, design-token
-matches, and changes between interaction states or responsive frames. It never
-reads Figma documents; export frames and assets first.
-
-```bash
-# Markdown calibration on stdout plus annotated overlays in ./home@3x.inspect/
-# (scale auto-detected from `@2x` suffixes, PNG DPI, or device widths)
-bin/aether inspect exports/home@3x.png
-
-# Explicit scale, assets, states, responsive variants, and design tokens
-bin/aether inspect home.png --scale 2 --asset exports/icons/ \
-  --state pressed=home_pressed.png --frame tablet=home_tablet.png \
-  --tokens src/styles/tokens.json
-
-# Also write the full MockIR JSON
-bin/aether inspect home.png --emit md,json,overlay --out-dir home.inspect
-```
-
-By default `aether inspect` emits the Markdown calibration and the annotated
-overlays together. In agent evaluations this pairing gave the most accurate
-first attempts at the lowest token cost: the text supplies exact measurements,
-and the overlays resolve which element each measurement belongs to.
-
-| Output           | Description                                          |
-| :--------------- | :--------------------------------------------------- |
-| `md` *(default)* | Budgeted Markdown (`--budget <tokens>`): frame,      |
-:                  : layout tree with IDs, palette roles, type styles,    :
-:                  : assets, states, responsive notes, and ambiguities to :
-:                  : decide explicitly.                                   :
-| `json`           | The full `MockIR` document (schema                   |
-:                  : `aether.mock_ir.v1`, published at                    :
-:                  : `tools/mock_inspect/schema/mock_ir.v1.schema.json`). :
-| `overlay`        | `<frame>.annotated.png` (ID-labelled boxes),         |
-:                  : `<frame>.annotated.layout.png` (padding and gaps     :
-:                  : shaded), `ids.json`, zoomed icon crops, and          :
-:                  : `<state>.annotated.png` per state. Magenta marks are :
-:                  : annotations, not part of the design.                 :
-:                  : Emitted by default together with `md`.               :
-
-## Fixing and fitting
-
-Two commands change a component for you, and neither needs another authoring
-turn.
-
-`bin/aether fix` applies the edits the compiler's own findings carry, then
-recompiles, round by round. A finding carries an edit only when applying it
-cannot change what you meant, and a round that would make the compile worse is
-not kept:
-
-| Finding  | What `fix` writes                                                 |
-| :------- | :---------------------------------------------------------------- |
-| `AE1001` | JSX text the parser cannot read, kept as text: `x < 5` becomes `x |
-:          : {"<"} 5`, `a -> b` becomes `a -{">"} b`, and TeX math such as     :
-:          : `$\frac{a}{b}$` becomes `{"$\\frac{a}{b}$"}`.                     :
-| `AE1101` | TeX math that parses but renders wrong (`$x^{2}$` renders `x2`),  |
-:          : kept as text the same way.                                        :
-| `AE1047` | The missing import of a component the file uses, when exactly one |
-:          : imported module exports it; or a built-in (`Chip`, `Icon`)        :
-:          : removed from an import of a module that does not export it.       :
-| `AE1066` | `size="default"` and the like left out: without the attribute the |
-:          : primitive uses its default.                                       :
-
-```bash
-bin/aether fix --input src/Home.tsx            # writes the result; keeps src/Home.tsx.bak
-bin/aether fix --input src/Home.tsx --dry-run  # reports without writing
-bin/aether fix --input src/Home.tsx --json     # machine-readable report for agents
-```
-
-It exits `0` when the file compiles afterwards and `2` when findings that need a
-person remain. `fix` edits `.tsx` and `.jsx` sources; Compose, SwiftUI, and
-Flutter sources are not supported yet.
-
-`bin/aether fit` tunes the numeric style values of a `.kt`, `.swift`, `.tsx`, or
-`.dart` component (font sizes, line heights, spacing, sizes, and corner radii)
-until its render matches one or more mock PNGs. It never changes structure,
-text, colors, or logic. Run `fix` first so the component compiles, then `fit`.
-
-The MCP server (`bin/aether mcp`) offers both as the `aether_fix` and
-`aether_fit` tools.
-
-## Application configuration
+## Configure your application
 
 Configure your application in `aether_app_config.json` at the project root:
 
@@ -267,18 +400,20 @@ Configure your application in `aether_app_config.json` at the project root:
   },
   "i18n": {
     "default_locale": "en",
-    "supported_locales": ["en", "es", "ar"]
+    "supported_locales": ["en", "es", "ar", "ja"]
   }
 }
 ```
 
-The optional `i18n` block declares your app's locales and catalog directory. See [Internationalization](i18n#configuration) for details on every field.
+The optional `i18n` block declares your app's locales and catalog directory; see
+[Internationalization](i18n#configuration) for every field. Keep your server
+host, port, and TLS settings in the `server` block so the CLI maps them to
+client bundles automatically during the build.
 
-Keep your server host, port, and TLS settings in the `server` block of `aether_app_config.json`. The CLI automatically maps these settings to client bundles during the build.
+## Configure compiler profiles and scripting
 
-## Compiler profiles and scripting
-
-Configure compiler diagnostic thresholds, client-side scripting, and web asset delivery in `aether_app_config.json`:
+Configure compiler diagnostic thresholds, ambient component libraries,
+client-side scripting, and web asset delivery in `aether_app_config.json`:
 
 ```json
 {
@@ -306,7 +441,7 @@ The following table describes these compiler and delivery settings:
 - name: compiler.component_libraries
   type: 'string[]'
   default: '[]'
-  description: Modules whose exported components every route may use as tags without importing them, written from the source root (`./components/ui`, `@/components/ui`). A file's own declarations and imports win; a name two libraries export needs an import. Compilers, `bin/aether fix`, and the MCP tools read this unless given their own list (`--component-library`, `componentLibraries`).
+  description: Modules whose exported components every route may use as tags without importing them, written from the source root (`./components/ui`, `@/components/ui`). A file's own declarations and imports take precedence; a name exported by two libraries requires an explicit import. Compilers, `bin/aether fix`, and the MCP tools read this setting unless given an explicit list (`--component-library`, `componentLibraries`).
 
 - name: scripting
   type: '"enabled" | "disabled"'
@@ -324,7 +459,9 @@ The following table describes these compiler and delivery settings:
   description: Controls SSR JavaScript runtime delivery: inlined on cold start with background `modulepreload`, always inlined in HTML, or always linked externally.
 ```
 
-For details on compiler profiles and lean mobile targets, see [Language compatibility](compatibility#compiler-profiles-and-lean-apps). For web asset inlining strategies, see [Web integration](web).
+For details on compiler profiles and lean mobile targets, see
+[Language compatibility](compatibility#compiler-profiles-and-lean-apps). For web
+asset inlining strategies, see [Web runtime](web).
 
 ## Environment variables
 

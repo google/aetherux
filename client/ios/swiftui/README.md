@@ -16,11 +16,10 @@ map before they edit it. For the product as a whole, see the project README
 
 *   **Language and toolchain:** Swift 6 with strict concurrency
     (`swift.enable_v6`). The minimum deployment target is iOS 16.
-*   **Entry point:** [`UiViewportCanvas`](sdk/UiViewportCanvas.swift), a SwiftUI
-    `View`.
+*   **Entry point:** [`AetherHost`](sdk/AetherHost.swift), a SwiftUI `View`.
 *   **Layout owner:** the Rust core in `core/`, exposed to Swift two ways:
     *   UniFFI (`aether_client_core_shared`) for coarse-grained calls such as
-        `applySerializedLayout`, `UiViewportState` and `StateStore`.
+        `applySerializedLayout`, `AetherHostState` and `StateStore`.
     *   Direct `@_silgen_name` C calls for per-node reads on the hot path.
 *   **No protobuf runtime:** `aether_client_ios_sdk_lib` links neither
     SwiftProtobuf nor the generated `AetherProtocol` module. Messages the SDK
@@ -47,8 +46,7 @@ map before they edit it. For the product as a whole, see the project README
 | [`testdata/`](testdata/)         | Golden routes and raster fingerprints     |
 :                                  : used by the parity tests.                 :
 | `../harness/` (`harness/`)       | A small SwiftUI app that loads bundled or |
-:                                  : dev-server layouts into a                 :
-:                                  : `UiViewportCanvas`.                       :
+:                                  : dev-server layouts into a `AetherHost`.   :
 | `../../core/ios/src/`            | Swift bindings to the Rust core (UniFFI   |
 : (`core/ios/src/`)                : module `aether_client_core_shared`).      :
 
@@ -58,7 +56,7 @@ Roughly in order of how central they are:
 
 | File                                                           | Responsibility                    |
 | :------------------------------------------------------------- | :-------------------------------- |
-| [`UiViewportCanvas.swift`](sdk/UiViewportCanvas.swift),        | The public canvas view and        |
+| [`AetherHost.swift`](sdk/AetherHost.swift),                    | The public canvas view and        |
 : [`NodeInvalidation.swift`](sdk/NodeInvalidation.swift),        : per-node rendering pipeline.      :
 : [`NodeRenderer.swift`](sdk/NodeRenderer.swift),                : Handles layout apply, navigation  :
 : [`NodeStyleModifiers.swift`](sdk/NodeStyleModifiers.swift),    : frames (`snapshotRenderTree`),    :
@@ -219,7 +217,7 @@ flowchart TD
   server["Server or bundle: LayoutResponse .pb"] --> apply["applySerializedLayout (UniFFI, off main thread)"]
   apply --> core["Rust core: UPB arena + UpbNodeTree (64-bit render_flags, 128-bit typo_lo/hi) + StateStore"]
   core -->|"C ABI (@_silgen_name), handle + vp"| node["UpbNode (Int64 generation-tagged handle)"]
-  node --> canvas["UiViewportCanvas"]
+  node --> canvas["AetherHost"]
   canvas --> render["RenderSwiftUINode (Equatable, concrete struct boundary)"]
   render -->|"RENDER_FLAG_IS_PLAIN_STATIC_TEXT"| fastText["Text(verbatim:).font(.body)"]
   render -->|"RENDER_FLAG_FLATTENABLE"| flatBox["Fused Box -> Stack (single VStack/HStack)"]
@@ -285,8 +283,7 @@ flowchart TD
 
 ### Render path
 
-`UiViewportCanvas.body` renders the root through `RenderSwiftUINode`. For each
-node:
+`AetherHost.body` renders the root through `RenderSwiftUINode`. For each node:
 
 1.  **Single-read `render_flags` probe.** `node.renderFlags(vp: vp)` returns a
     precomputed 64-bit bitmask encoding the node's `ClientNodeType` (`bits
@@ -455,22 +452,21 @@ evaluating a render-path change (see [Build and test](#build-and-test)).
     observe keys through `ObservableStateStore` (`observedState(key:)` records
     reads into `StateDependencyRecorder`).
 *   **Copy-on-write tree patching (`applyChangedKeysFast`).** When state
-    changes, `StateChangeDrain` batches committed keys and `UiViewportCanvas`
-    calls `viewportState.applyChangedKeysFast(_:)` (a direct C ABI call for a
-    single key, else UniFFI `applyChangedKeysHandles(keys:)`). Only key names
-    cross the boundary (values stay in the native store, so structured lists and
-    objects are never serialized to JSON just to round-trip). The core
-    re-evaluates only the CEL bindings and repeaters subscribed to those keys in
-    its inverted dependency index, derives a copy-on-write `UpbNodeTree`
-    revision (`revision + 1`, **same `generation`**) via
-    `UpbNodeTree::with_edits` (taking an $O(\Delta N)$ append fast path when
-    items are appended to an `<Each>` repeater), and returns the changed node
-    handles (`TreeDelta::changed_handles`, the same contract Android's JNI
-    bridge returns). In the same turn the canvas passes their ids plus the
-    written keys to `NodeInvalidationTracker.invalidate(stateKeys:nodeIds:)`, so
-    only affected nodes bump `localGeneration`, synchronously and each at most
-    once; a changed node with no mounted subscriber falls back to a canvas
-    redraw.
+    changes, `StateChangeDrain` batches committed keys and `AetherHost` calls
+    `viewportState.applyChangedKeysFast(_:)` (a direct C ABI call for a single
+    key, else UniFFI `applyChangedKeysHandles(keys:)`). Only key names cross the
+    boundary (values stay in the native store, so structured lists and objects
+    are never serialized to JSON just to round-trip). The core re-evaluates only
+    the CEL bindings and repeaters subscribed to those keys in its inverted
+    dependency index, derives a copy-on-write `UpbNodeTree` revision
+    (`revision + 1`, **same `generation`**) via `UpbNodeTree::with_edits`
+    (taking an $O(\Delta N)$ append fast path when items are appended to an
+    `<Each>` repeater), and returns the changed node handles
+    (`TreeDelta::changed_handles`, the same contract Android's JNI bridge
+    returns). In the same turn the canvas passes their ids plus the written keys
+    to `NodeInvalidationTracker.invalidate(stateKeys:nodeIds:)`, so only
+    affected nodes bump `localGeneration`, synchronously and each at most once;
+    a changed node with no mounted subscriber falls back to a canvas redraw.
 *   **Typed state on the wire.** Structured state (`list_value`, `struct_value`)
     is carried as protobuf `LiteralValue`s across `initial_state`,
     `LayoutResponse.state_delta`, server-action responses and resource fetches,
@@ -488,8 +484,8 @@ evaluating a render-path change (see [Build and test](#build-and-test)).
 ### Actions and networking
 
 *   **Dispatch.** An interaction deserializes its `Action` and dispatches it in
-    `UiViewportCanvas`. Actions include set state, toggle class, navigate,
-    server action, fetch resource, dialog, serialize form, and timers (via
+    `AetherHost`. Actions include set state, toggle class, navigate, server
+    action, fetch resource, dialog, serialize form, and timers (via
     `ActionScheduler`). When an `Action` carries both lowered `commands` and a
     legacy `script` fallback, the client executes `commands`, ignores `script`,
     and logs a one-time dual-encoding warning.
@@ -625,7 +621,7 @@ one, change both, and add a test on each side.
     media prewarm. Results are published back on the main actor.
 *   Node reads through the C ABI are synchronous and cheap. They are lifetime-
     safe because `RenderSwiftUINode` retains a strong reference to the owning
-    `UiViewportState` across `body` evaluation, and layout swaps publish a new
+    `AetherHostState` across `body` evaluation, and layout swaps publish a new
     `Arc<UpbNodeTree>` generation atomically (or snapshot it via
     `snapshotRenderTree()`) rather than mutating or freeing a live arena in
     place.
@@ -635,12 +631,12 @@ one, change both, and add a test on each side.
 ### Hosting the canvas
 
 ```swift
-let viewportState = UiViewportState()
+let viewportState = AetherHostState()
 let stateStore = StateStore()
 try applySerializedLayout(bytes: layoutBytes, viewportState: viewportState,
                           stateStore: stateStore)
 
-UiViewportCanvas(
+AetherHost(
   viewportState: viewportState,
   stateStore: stateStore,
   trust: .hostOwned,  // or .untrusted(route: path, allowedRpc: [...])
@@ -709,9 +705,9 @@ Test suites in [`test/`](test/):
 
 | Suite                               | Covers                                 |
 | :---------------------------------- | :------------------------------------- |
-| `UiViewportCanvasTest`              | Broad behaviour of components,         |
+| `AetherHostTest`                    | Broad behaviour of components,         |
 :                                     : actions, forms and navigation          :
-:                                     : (`UiViewportCanvas*Test.swift`).       :
+:                                     : (`AetherHost*Test.swift`).             :
 | `LazyScrollTest`                    | `planLazyScroll` predicate, repeater   |
 :                                     : splicing, fallback/anchor ids, sticky  :
 :                                     : unwrapping and rendered scroll list.   :
@@ -747,7 +743,7 @@ The Compose SDK lives at
 
 iOS                               | Android
 :-------------------------------- | :-----------------------------------------
-`UiViewportCanvas.swift`          | `UiViewportCanvas.kt`
+`AetherHost.swift`                | `AetherHost.kt`
 `ActionDispatcher.swift`          | `ActionDispatcher.kt`
 `ComponentRegistry.swift`         | `ComponentRegistry.kt`
 `LayoutComponents.swift`          | `LayoutComponents.kt`
@@ -810,12 +806,12 @@ When a fix lands on one side, make the matching change on the other.
 *   **Where to look first:**
     *   rendering bugs: `NodeRenderer` (plus `RenderSwiftUINode`,
         `InvalidatableSwiftUINode`, `InteractiveSwiftUINode`) in
-        `UiViewportCanvas.swift`, then the builder in `ComponentRegistry.swift`;
+        `AetherHost.swift`, then the builder in `ComponentRegistry.swift`;
     *   wrong values: the `UpbNode` helper in `UpbTree.swift`, then
         `core/src/c_node_tree.rs`;
     *   stale UI after a state change: `NodeDependencyScope` and
         `NodeInvalidationTracker`.
-*   **Edit hygiene.** The files are large (`UiViewportCanvas.swift` and
+*   **Edit hygiene.** The files are large (`AetherHost.swift` and
     `ComponentRegistry.swift` are each over 4,000 lines). Search for the symbol
     and read the surrounding region before editing, rather than relying on line
     numbers.

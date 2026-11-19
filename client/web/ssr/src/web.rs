@@ -24,10 +24,6 @@ use repository_bundle_rust_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-fn default_load_mode() -> String {
-    "bundle".to_string()
-}
-
 /// Normalizes an OS token (`"ios"`, `"macos"`, `"android"`, `"windows"`, `"chromeos"`, `"linux"`,
 /// or aliases like `"mac"`, `"win"`, `"cros"`, `"ipados"`) to its canonical lowercase name.
 pub fn normalize_os(raw: &str) -> Option<&'static str> {
@@ -83,32 +79,10 @@ pub fn detect_os_from_headers(
     None
 }
 
-fn default_preload_mode() -> String {
-    "auto".to_string()
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PluginDetails {
-    #[serde(default = "default_load_mode")]
-    pub load: String, // "bundle" | "lazy"
-    #[serde(default = "default_preload_mode")]
-    pub preload: String, // "auto" | "eager" | "never"
-    #[serde(default)]
-    pub imports: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    pub hash: Option<String>,
-}
-
-impl Default for PluginDetails {
-    fn default() -> Self {
-        Self {
-            load: default_load_mode(),
-            preload: default_preload_mode(),
-            imports: std::collections::BTreeMap::new(),
-            hash: None,
-        }
-    }
-}
+/// How pages load one plugin (`WebHeadConfig::plugins`): resolved from the app's
+/// `web.plugins` by `aether_runtime_plan::resolve`, which the runtime builder,
+/// the server and `aether_bundler` share, so the bundle and the head agree.
+pub use aether_runtime_plan::PluginDetails;
 
 #[derive(Default, Clone, Debug)]
 pub struct WebHeadImportMapCache(
@@ -207,6 +181,20 @@ pub struct WebHeadConfig {
     /// href="/site.webmanifest">`), for an app with `offline.pwa`.
     #[serde(skip)]
     pub web_app_manifest: bool,
+    /// The app's `base_path` (`sys.base_path`), which full pages carry in
+    /// `__AE_SYSTEM__` so the runtime puts route and asset URLs under it. Set
+    /// by the server and the bundler from the app's config.
+    #[serde(skip)]
+    pub base_path: String,
+    /// `sys.url_style`: `"html"` when the address bar shows `<route>.html` (a
+    /// plain static host), else clean (`""` / `"clean"`). Set like `base_path`.
+    #[serde(skip)]
+    pub url_style: String,
+    /// The URL the runtime and its lazy chunks are served under (the
+    /// directory `aether_runtime_builder` wrote): `/_aether/scripts` for an
+    /// app, `/_aether/studio/scripts` for Aether Studio. Empty means the app's.
+    #[serde(skip)]
+    pub scripts_base: String,
     #[serde(skip)]
     pub import_map_cache: WebHeadImportMapCache,
 }
@@ -234,12 +222,32 @@ impl Default for WebHeadConfig {
             bundle_url: None,
             offline_config_json: None,
             web_app_manifest: false,
+            base_path: String::new(),
+            url_style: String::new(),
+            scripts_base: String::new(),
             import_map_cache: WebHeadImportMapCache::default(),
         }
     }
 }
 
+/// The URL an app's runtime and lazy chunks are served under.
+pub const APP_SCRIPTS_BASE: &str = "/_aether/scripts";
+
 impl WebHeadConfig {
+    /// `<scripts_base>/<rel>`: a runtime file's URL path.
+    pub fn script_path(&self, rel: &str) -> String {
+        let base = if self.scripts_base.is_empty() { APP_SCRIPTS_BASE } else { &self.scripts_base };
+        format!("{}/{rel}", base.trim_end_matches('/'))
+    }
+
+    /// A lazy plugin chunk's URL path (`plugins/<name>.<hash>.js`).
+    pub fn plugin_chunk_path(&self, name: &str, details: &PluginDetails) -> String {
+        match &details.hash {
+            Some(h) if !h.is_empty() => self.script_path(&format!("plugins/{name}.{h}.js")),
+            _ => self.script_path(&format!("plugins/{name}.js")),
+        }
+    }
+
     #[inline]
     pub fn import_map_and_origins(&self) -> &(String, Vec<String>, Option<String>) {
         self.import_map_cache.0.get_or_init(|| {
@@ -253,13 +261,11 @@ impl WebHeadConfig {
                     import_map.insert(specifier.clone(), url.clone());
                 }
                 if details.load == "lazy" {
-                    let chunk_path = match &details.hash {
-                        Some(h) if !h.is_empty() => {
-                            format!("/_aether/scripts/plugins/{}.{}.js", name, h)
-                        }
-                        _ => format!("/_aether/scripts/plugins/{}.js", name),
-                    };
-                    import_map.insert(format!("aether/plugins/{}", name), chunk_path);
+                    let chunk_path = self.plugin_chunk_path(name, details);
+                    import_map.insert(
+                        format!("aether/plugins/{}", name),
+                        crate::url_base::asset_url(&chunk_path).into_owned(),
+                    );
                 }
             }
             if import_map.is_empty() {
@@ -299,8 +305,11 @@ impl WebHeadConfig {
     }
 }
 
-// Inlined self-contained aether.js micro-runtime
+/// The preview runtime (`client/web/runtime:compile_preview_runtime`): what a
+/// page renders with when its caller passes no runtime -- previews, tools and
+/// tests. App pages always pass the app's own runtime.
 const AETHERUX_JS_RUNTIME: &str = include_str!(env!("AETHER_JS_PATH"));
+
 
 /// Which of the icons a page head can link the app serves.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -334,20 +343,25 @@ impl IconAssets {
     /// The `<link>` tags for these icons, one indented line each.
     pub fn link_tags(self) -> String {
         let mut out = String::new();
+        let href = |path: &str| crate::escape_html(&crate::url_base::asset_url(path));
         if self.svg {
-            out.push_str("  <link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">\n");
+            out.push_str("  <link rel=\"icon\" href=\"");
+            out.push_str(&href("/favicon.svg"));
+            out.push_str("\" type=\"image/svg+xml\">\n");
         }
         if self.ico {
             // The legacy ICO is the fallback only beside an SVG.
             let rel = if self.svg { "alternate icon" } else { "icon" };
             out.push_str("  <link rel=\"");
             out.push_str(rel);
-            out.push_str("\" href=\"/favicon.ico\">\n");
+            out.push_str("\" href=\"");
+            out.push_str(&href("/favicon.ico"));
+            out.push_str("\">\n");
         }
         if self.apple_touch {
-            out.push_str(
-                "  <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png\">\n",
-            );
+            out.push_str("  <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"");
+            out.push_str(&href("/apple-touch-icon.png"));
+            out.push_str("\">\n");
         }
         out
     }
@@ -428,9 +442,9 @@ pub fn format_styles_url(styles_hash: &str) -> String {
     if clean.is_empty() {
         "".to_string()
     } else if clean.starts_with('/') {
-        clean.to_string()
+        crate::url_base::asset_url(clean).into_owned()
     } else {
-        format!("/_aether/styles/aether.{}.css", clean)
+        crate::url_base::asset_url(&format!("/_aether/styles/aether.{}.css", clean)).into_owned()
     }
 }
 

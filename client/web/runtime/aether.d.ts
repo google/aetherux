@@ -120,6 +120,20 @@ declare module 'aether' {
     readonly body: string;
   }
 
+  /** Input/change event passed to `<Input>`, `<Switch>`, `<Checkbox>`, `<Slider>`, and HTML form controls. */
+  export interface AetherInputEvent {
+    readonly target: {
+      readonly value: string;
+      readonly checked: boolean;
+      [key: string]: any;
+    };
+    readonly value: string;
+    readonly checked: boolean;
+    preventDefault(): void;
+    stopPropagation(): void;
+    [key: string]: any;
+  }
+
   // --- Layout & Primitive Component Props ---
   export interface BoxProps
     extends TrackingProps,
@@ -131,6 +145,12 @@ declare module 'aether' {
     onClick?: any;
     onTap?: any;
     onPress?: any;
+    onLongPress?: (e?: any) => void;
+    onDrag?: (dx: number, dy: number, e?: any) => void;
+    onDragStart?: (e?: any) => void;
+    onDragEnd?: (e?: any) => void;
+    onDragOver?: (e: {preventDefault(): void; [key: string]: any}) => void;
+    onDrop?: (e?: any) => void;
     /** Foreground push notification handler (`notifications.foreground: "action"`). */
     onNotification?: (e: NotificationEvent) => void;
     children?: any;
@@ -214,8 +234,8 @@ declare module 'aether' {
     text?: string;
     value?: string;
     color?: string;
-    size?: number;
-    fontSize?: number;
+    size?: number | string;
+    fontSize?: number | string;
     weight?: 'normal' | 'medium' | 'semibold' | 'bold';
     fontWeight?: 'normal' | 'medium' | 'semibold' | 'bold' | string;
     alignment?: 'left' | 'center' | 'right' | 'justify' | 'start' | 'end';
@@ -255,9 +275,9 @@ declare module 'aether' {
   }
 
   export interface ImageProps extends TrackingProps {
-    src?: string;
-    url?: string;
-    alt?: string;
+    src?: string | null;
+    url?: string | null;
+    alt?: string | null;
     width?: number | string;
     height?: number | string;
     contentMode?: 'cover' | 'contain' | 'fill' | 'none' | 'scale-down';
@@ -296,6 +316,7 @@ declare module 'aether' {
     style?: any;
     className?: string;
     children?: any;
+    [attr: string]: any;
   }
 
   export interface ChipProps {
@@ -314,6 +335,7 @@ declare module 'aether' {
     style?: any;
     className?: string;
     children?: any;
+    [attr: string]: any;
   }
 
   export interface InputProps {
@@ -327,25 +349,91 @@ declare module 'aether' {
     spellCheck?: boolean;
     autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters' | string;
     autoComplete?: string;
-    onChange?: any;
-    onInput?: any;
+    onChange?: (e: AetherInputEvent) => void;
+    onInput?: (e: AetherInputEvent) => void;
     stateKey?: string;
     style?: any;
     className?: string;
     [key: string]: any;
   }
 
+  export interface ToggleProps extends TrackingProps {
+    checked?: boolean;
+    defaultChecked?: boolean;
+    disabled?: boolean;
+    onChange?: (e: AetherInputEvent) => void;
+    style?: any;
+    className?: string;
+    children?: any;
+    [attr: string]: any;
+  }
+
+  export interface SliderProps extends TrackingProps {
+    value?: number;
+    defaultValue?: number;
+    min?: number;
+    max?: number;
+    step?: number;
+    disabled?: boolean;
+    onChange?: (e: AetherInputEvent) => void;
+    style?: any;
+    className?: string;
+    [attr: string]: any;
+  }
+
+  export interface PickerProps extends TrackingProps {
+    value?: any;
+    defaultValue?: any;
+    options?: any[];
+    disabled?: boolean;
+    onChange?: (value: any) => void;
+    style?: any;
+    className?: string;
+    children?: any;
+    [attr: string]: any;
+  }
+
+  export interface ProgressProps extends TrackingProps {
+    value?: number;
+    min?: number;
+    max?: number;
+    size?: ComponentSize | number | string;
+    color?: string;
+    style?: any;
+    className?: string;
+    [attr: string]: any;
+  }
+
+  export interface GaugeProps extends TrackingProps {
+    value?: number;
+    min?: number;
+    max?: number;
+    low?: number;
+    high?: number;
+    optimum?: number;
+    style?: any;
+    className?: string;
+    [attr: string]: any;
+  }
+
+  export interface CanvasProps extends BoxProps {
+    width?: number | string;
+    height?: number | string;
+    onDraw?: (ctx: any, frame: any, state?: any) => void;
+  }
+
   export interface DialogProps {
     open?: boolean;
     visibleKey?: string;
     modal?: boolean;
-    backdropBlur?: boolean;
+    backdropBlur?: number | boolean;
     dismissible?: boolean;
     size?: ComponentSize;
     onClose?: any;
     style?: any;
     className?: string;
     children?: any;
+    [attr: string]: any;
   }
 
   export interface ScreenProps {
@@ -361,13 +449,35 @@ declare module 'aether' {
     style?: any;
     className?: string;
     children?: any;
+    [attr: string]: any;
+  }
+
+  /** Route-level `export const metadata = {...}` contract. */
+  export interface ScreenMetadata {
+    title?: string;
+    description?: string;
+    lang?: string;
+    dir?: 'ltr' | 'rtl' | 'auto';
+    ogImage?: string;
+    transition?: string;
+    revalidate?: number;
+    revalidateSeconds?: number;
+    offline?: 'none' | 'lazy' | 'eager';
+    offlineMode?: 'none' | 'lazy' | 'eager';
+    preloadImages?: readonly string[];
+    channels?: string | readonly string[];
+    channel?: string | readonly string[];
+    embedded?: boolean;
+    standalone?: boolean;
+    theme?: string;
+    defaultTheme?: string;
   }
 
   export interface LinkProps {
     href?: string;
     to?: string;
     id?: string;
-    prefetch?: 'eager' | 'hover' | 'none';
+    prefetch?: 'eager' | 'hover' | 'viewport' | 'none';
     replace?: boolean;
     transition?: 'slide-left' | 'slide-right' | 'fade' | 'zoom' | 'none';
     style?: any;
@@ -385,6 +495,22 @@ declare module 'aether' {
   export interface DividerProps extends BoxProps {
     orientation?: 'horizontal' | 'vertical';
     vertical?: boolean;
+  }
+
+  export interface IconProps
+    extends TrackingProps,
+      VisibilityProps,
+      TransitionProps {
+    id?: string;
+    name: string;
+    size?: number | string;
+    tint?: string;
+    color?: string;
+    fill?: 'filled' | 'outline' | boolean | number;
+    filled?: boolean;
+    style?: any;
+    className?: string;
+    [attr: string]: any;
   }
 
   export interface MediaTimeEvent {
@@ -496,24 +622,29 @@ declare module 'aether' {
   export const Stack: (props: StackProps) => any;
   export const HStack: (props: StackProps) => any;
   export const VStack: (props: StackProps) => any;
+  export const ZStack: (props: BoxProps) => any;
   export const Text: (props: TextProps) => any;
+  export const Icon: (props: IconProps) => any;
   export const Image: (props: ImageProps) => any;
   export const Button: (props: ButtonProps) => any;
   export const Badge: (props: BadgeProps) => any;
   export const Chip: (props: ChipProps) => any;
   export const Input: (props: InputProps) => any;
-  export const Checkbox: (props: any) => any;
-  export const Switch: (props: any) => any;
-  export const Slider: (props: any) => any;
-  export const Picker: (props: any) => any;
-  export const SegmentedControl: (props: any) => any;
+  export const Checkbox: (props: ToggleProps) => any;
+  export const Switch: (props: ToggleProps) => any;
+  export const Slider: (props: SliderProps) => any;
+  export const Picker: (props: PickerProps) => any;
+  export const SegmentedControl: (props: PickerProps) => any;
   export const DatePicker: (props: any) => any;
-  export const Progress: (props: any) => any;
+  export const Progress: (props: ProgressProps) => any;
+  export const ProgressBar: (props: ProgressProps) => any;
+  export const ActivityIndicator: (props: ProgressProps) => any;
+  export const Gauge: (props: GaugeProps) => any;
   export const Video: (props: VideoProps) => any;
   export const Audio: (props: AudioProps) => any;
   export const Html: (props: any) => any;
   export const HTML: (props: any) => any;
-  export const Canvas: (props: any) => any;
+  export const Canvas: (props: CanvasProps) => any;
   export const three: (props: {children?: any}) => any;
   export const NativeView: (props: any) => any;
   export const Screen: (props: ScreenProps) => any;
@@ -544,8 +675,15 @@ declare module 'aether' {
   export const Spacer: (props: any) => any;
   export const Divider: (props: DividerProps) => any;
   export const Card: (props: BoxProps) => any;
-  export const RadioButton: (props: any) => any;
-  export const Radio: (props: any) => any;
+  export const AppBar: (props: StackProps) => any;
+  export const DialogActions: (props: StackProps) => any;
+  export const StatusBar: (props: Record<string, any>) => any;
+  export const Slot: (props: Record<string, any>) => any;
+  export const Scroll: (props: ScrollViewProps) => any;
+  export const Each: (props: Record<string, any>) => any;
+  export const Subtree: (props: Record<string, any>) => any;
+  export const RadioButton: (props: ToggleProps) => any;
+  export const Radio: (props: ToggleProps) => any;
   export const ScrollView: (props: ScrollViewProps) => any;
 
   // --- UI Node & Controller Interfaces ---
@@ -617,6 +755,16 @@ declare module 'aether' {
    * To control playback, use {@link useVideo} or {@link useAudio}.
    */
   export function useMedia(query: string): boolean;
+  export function useMediaQuery(query: string): boolean;
+  export function useExperiment<T = boolean>(flag: string, defaultValue?: T): T;
+  export function useCameraPermissions(): [
+    {granted: boolean; status: string} | null,
+    () => Promise<{granted: boolean; status: string}>,
+  ];
+  export function useWindowDimensions(): {
+    readonly width: number;
+    readonly height: number;
+  };
   /** Playback control for a `<Video>` node, by id or ref. */
   export function useVideo(nodeId: string): MediaController;
   /** Playback control for an `<Audio>` node, by id or ref. */
@@ -635,11 +783,7 @@ declare module 'aether' {
     initializerArg: I,
     initializer?: (arg: I) => any,
   ): [any, (action: any) => void];
-  export function useRouter(): {
-    push(route: string): void;
-    replace(route: string): void;
-    back(): void;
-  };
+  export function useRouter(): RouterInstance;
   /**
    * @deprecated Consider using ambient useRouter() instead (AE1039).
    */
@@ -665,14 +809,14 @@ declare module 'aether' {
     urlOrOptions?: string | Record<string, any>,
     options?: Record<string, any>,
   ): [T, {loading: boolean; error: any; refetch: () => void; mutate: any}];
-  export type EntityUpdaterFn<T = Record<string, any>> = (
-    fields: Partial<T>,
+  export type EntityUpdaterFn<T = any> = (
+    fields:
+      | Partial<T>
+      | ((prev: (T & {readonly version: number}) | null) => Partial<T>),
     options?: {rollbackId?: string},
   ) => void;
   export type EntityRemoverFn = (options?: {rollbackId?: string}) => void;
-  export function useEntity<
-    T extends Record<string, any> = Record<string, any>,
-  >(
+  export function useEntity<T = any>(
     entityType: string,
     id: string,
   ): [
@@ -754,15 +898,105 @@ declare module 'aether' {
   }
 
   /** Reactive auth state and actions returned by `useAuth()` (`STATE_SEMANTICS.md` §22). */
-  export interface AuthContextValue extends AuthAPI {
-    readonly status: 'signed_in' | 'signed_out' | 'unknown';
-    readonly account: AuthAccount | null;
+  export type AuthContextValue = AuthAPI & {
     readonly accounts: ReadonlyArray<AuthAccount>;
-  }
+  } & (
+      | {
+          readonly status: 'signed_in';
+          readonly account: AuthAccount;
+        }
+      | {
+          readonly status: 'signed_out' | 'unknown';
+          readonly account: AuthAccount | null;
+        }
+    );
 
   /** Reads `sys.auth.{status, account, accounts}` and exposes `signIn`, `signOut`, `switchAccount`, `refresh`. */
   export function useAuth(): AuthContextValue;
   export const auth: AuthAPI;
+
+  /** Credential attached to authenticated requests (`client/web/runtime/src/auth.ts`). */
+  export interface Credential {
+    readonly headers: Readonly<Record<string, string>>;
+    readonly expiresAt?: number;
+  }
+
+  /** Request context passed to a `CredentialProvider`. */
+  export interface CredentialRequest {
+    origin: string;
+    kind: 'cookie' | 'bearer' | 'session';
+  }
+
+  /** Snapshot published into `sys.auth.*` by a `CredentialProvider`. */
+  export interface AuthSnapshot {
+    status: 'unknown' | 'signed_out' | 'signed_in';
+    account: AuthAccount | null;
+    accounts: AuthAccount[];
+  }
+
+  /** Pluggable credential source registered on web via `registerCredentialProvider`. */
+  export interface CredentialProvider {
+    credentialFor(
+      request: CredentialRequest,
+    ): Credential | null | undefined | Promise<Credential | null | undefined>;
+    refresh?(
+      request: CredentialRequest,
+      rejected: Credential,
+    ): Credential | null | undefined | Promise<Credential | null | undefined>;
+    signIn?(options?: {
+      loginHint?: string;
+    }): AuthAccount | null | void | Promise<AuthAccount | null | void>;
+    signOut?(): void | Promise<void>;
+    switchAccount?(
+      accountId: string,
+    ): AuthAccount | null | void | Promise<AuthAccount | null | void>;
+    currentAccount?(): AuthAccount | null;
+    accounts?(): AuthAccount[];
+    observe?(listener: (snapshot: AuthSnapshot) => void): (() => void) | void;
+  }
+
+  /** Configuration for the built-in web `OidcCredentialProvider`. */
+  export interface OidcProviderConfig {
+    issuer: string;
+    clientId: string;
+    scopes?: string[];
+    redirectUri?: string;
+    initialAccount?: AuthAccount | null;
+    initialAccounts?: AuthAccount[];
+    getAccessToken?: () =>
+      | {token: string; expiresAt?: number}
+      | null
+      | Promise<{token: string; expiresAt?: number} | null>;
+    refreshAccessToken?: (
+      rejected: Credential,
+    ) =>
+      | {token: string; expiresAt?: number}
+      | null
+      | Promise<{token: string; expiresAt?: number} | null>;
+    onSignIn?: (options?: {loginHint?: string}) => Promise<AuthAccount | null>;
+  }
+
+  /** Built-in OIDC + PKCE (`S256`) credential provider (`STATE_SEMANTICS.md` §22). */
+  export class OidcCredentialProvider implements CredentialProvider {
+    readonly issuer: string;
+    readonly clientId: string;
+    readonly scopes: string[];
+    readonly redirectUri: string;
+    constructor(config: OidcProviderConfig);
+    credentialFor(request: CredentialRequest): Promise<Credential | null>;
+    refresh(
+      request: CredentialRequest,
+      rejected: Credential,
+    ): Promise<Credential | null>;
+    signIn(options?: {loginHint?: string}): Promise<void>;
+    signOut(): Promise<void>;
+    switchAccount(accountId: string): Promise<void>;
+    currentAccount(): AuthAccount | null;
+    accounts(): AuthAccount[];
+    updateAccount(account: AuthAccount | null): void;
+    observe(listener: (snapshot: AuthSnapshot) => void): () => void;
+    static pkceCodeChallengeS256(verifier: string): Promise<string>;
+  }
 
   /** Push notification permission status (`sys.notifications.permission`). */
   export type NotificationPermission =
@@ -813,16 +1047,27 @@ declare module 'aether' {
     properties?: Record<string, ToolParamSchema>;
   }
 
+  /** Infers the TypeScript argument type from a `ToolParamSchema` literal. */
+  export type ToolArgValue<S> = S extends {readonly type: 'string'}
+    ? string
+    : S extends {readonly type: 'number' | 'integer'}
+      ? number
+      : S extends {readonly type: 'boolean'}
+        ? boolean
+        : S extends {readonly type: 'string[]'}
+          ? string[]
+          : any;
+
   /** Options of `useTool(name, options)`; every option is a literal except `available`, `result` and `execute`. */
   export interface UseToolOptions<
-    Args extends Record<string, unknown> = Record<string, unknown>,
+    Args extends Record<string, any> = Record<string, any>,
   > {
     /** What the tool does and when to use it; aim for at most 500 characters (AE1098). */
     description: string;
     /** Human-readable title (WebMCP `title`, App Intent title). */
     title?: string;
     /** Parameter schemas. With `form`, undeclared named controls of the form are added. */
-    parameters?: {[K in keyof Args]?: ToolParamSchema};
+    parameters?: {[K in keyof NoInfer<Args>]?: ToolParamSchema};
     /** The `id` of a `<form>` on this screen the tool fills (and, without `execute`, submits). */
     form?: string;
     /** With `form`: an agent may submit without a user action. Refused on untrusted routes for consequential tools (AE1099). */
@@ -850,8 +1095,17 @@ declare module 'aether' {
    * App Intents on iOS, with the same name, description and parameters. Call
    * it as a statement in the screen's body.
    */
+  export function useTool<const Params extends Record<string, ToolParamSchema>>(
+    name: string,
+    options: Omit<
+      UseToolOptions<{[K in keyof Params]: ToolArgValue<Params[K]>}>,
+      'parameters'
+    > & {
+      parameters: Params;
+    },
+  ): void;
   export function useTool<
-    Args extends Record<string, unknown> = Record<string, unknown>,
+    Args extends Record<string, any> = Record<string, any>,
   >(name: string, options: UseToolOptions<Args>): void;
 
   /** Props of `<McpApp>`; handlers receive the request's JSON-RPC params. */
@@ -1058,6 +1312,7 @@ declare module 'aether' {
     allowEditing?: boolean;
     targetStateKey?: string;
     targetBinding?: string;
+    errorStateKey?: string;
     video?: any;
     timeoutMs?: number;
     title?: string;
@@ -1147,6 +1402,33 @@ declare module 'aether' {
     onPress?: () => void;
   }
 
+  /** Options for `Aether.dialog.confirm` and `Aether.dialog.alert`. */
+  export interface DialogConfirmOptions {
+    title?: string;
+    message?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    onConfirm?: () => void;
+    onCancel?: () => void;
+    onDismiss?: () => void;
+    targetStateKey?: string;
+    targetBinding?: string;
+    modal?: boolean;
+  }
+
+  /** Options for `Aether.serverAction` (`COMMAND_TYPE_SERVER_ACTION`). */
+  export interface ServerActionOptions {
+    targetStateKey?: string;
+    targetBinding?: string;
+    errorStateKey?: string;
+    encType?: string;
+    rollbackOnError?: boolean;
+    rollbackId?: string;
+    optimisticState?: any;
+    onSuccess?: () => void;
+    onError?: (err: {message?: string; [key: string]: any}) => void;
+  }
+
   export interface DialogAPI {
     /**
      * React Native's shape. Two buttons are a confirm (`[0]` confirms, `[1]`
@@ -1166,8 +1448,14 @@ declare module 'aether' {
       confirmLabel?: string;
       cancelLabel?: string;
     }): Promise<boolean | null>;
-    alert?(title: string, message: string): Promise<void>;
-    confirm?(title: string, message: string): Promise<boolean>;
+    /** Compiler-lowered native alert command (`COMMAND_TYPE_DIALOG`). */
+    alert(
+      titleOrMessage: string,
+      messageOrOptions?: string | DialogConfirmOptions,
+      options?: DialogConfirmOptions | DialogButton[],
+    ): Promise<void>;
+    /** Compiler-lowered native confirm command (`COMMAND_TYPE_DIALOG`). */
+    confirm(message: string, options?: DialogConfirmOptions): Promise<boolean>;
   }
 
   export interface OverlaysAPI {
@@ -1207,18 +1495,24 @@ declare module 'aether' {
     readonly deviceLocale?: string;
   }
 
+  export interface RouterOptions {
+    replace?: boolean;
+    transition?: string;
+    prefetch?: 'eager' | 'hover' | 'viewport' | 'none';
+    [option: string]: unknown;
+  }
+
   export interface RouterInstance {
-    push(
-      route: string,
-      options?: {replace?: boolean; transition?: string},
-    ): void;
-    replace(route: string, options?: {transition?: string}): void;
+    push(route: string, options?: RouterOptions): void;
+    replace(route: string, options?: RouterOptions): void;
     back(): void;
+    pop?(): void;
     forward?(): void;
+    reload(): void;
   }
   export type NavigateFunction = (
     target: string | number,
-    options?: {replace?: boolean; transition?: string},
+    options?: RouterOptions,
   ) => void;
 
   export interface AetherI18n {
@@ -1519,10 +1813,34 @@ declare module 'aether' {
     sys: RuntimeSysInfo;
     router: RouterInstance | NativeRouterInstance;
     /**
-     * Web only; mobile routes through `Aether.router`.
-     * Synchronous -- it does not return a promise.
+     * Compiler-lowered route navigation (`COMMAND_TYPE_NAVIGATE`); also mounted
+     * directly on `window.Aether` on web. Synchronous -- does not return a promise.
      */
-    navigate?: NavigateFunction;
+    navigate: NavigateFunction;
+
+    // --- Compiler-lowered action combinators & server actions ----------
+    /** Debounces an event handler by `ms` milliseconds (`actions.rs`). */
+    debounce<F extends (...args: any[]) => any>(ms: number, fn: F): F;
+    /** Throttles an event handler to at most once every `ms` milliseconds (`actions.rs`). */
+    throttle<F extends (...args: any[]) => any>(ms: number, fn: F): F;
+    /** Runs `fn` after `ms` milliseconds (`COMMAND_TYPE_DELAYED`). */
+    delayed(ms: number, fn: () => void): void;
+    /** Groups state mutations into one transactional update (`COMMAND_TYPE_BATCH`). */
+    batch(fn: () => void): void;
+    /** Dispatches a server action (`COMMAND_TYPE_SERVER_ACTION`). */
+    serverAction(
+      url: string,
+      params?: Record<string, any>,
+      options?: ServerActionOptions,
+    ): Promise<any>;
+    /** Dispatches a server action with optional state/range reducers (`COMMAND_TYPE_SERVER_ACTION`). */
+    dispatchAction(
+      url: string,
+      params?: Record<string, any>,
+      applyStateUpdate?: unknown,
+      applyRangePatch?: unknown,
+      options?: ServerActionOptions,
+    ): Promise<any>;
 
     // --- Device ---------------------------------------------------------
     haptics: HapticsAPI;
@@ -1543,6 +1861,8 @@ declare module 'aether' {
     openUrl?(url: string): void;
     /** Mobile only. Re-requests the current screen from the host. */
     refresh?(): void;
+    /** Revalidates the active route data on web. */
+    revalidate?(): void;
     /**
      * Calls the host function registered under `id` (host_functions.md).
      * Lowered handlers run it as `INVOKE_HOST_FUNCTION` on every platform;
@@ -1557,9 +1877,9 @@ declare module 'aether' {
     /**
      * SEP-1865 MCP App guest bridge (`STATE_SEMANTICS.md` §26).
      * Always present in the native Boa runtime (`isActive === false` outside an
-     * MCP App embed); loaded on web only on MCP App producer pages.
+     * MCP App embed) and on MCP App producer pages on web.
      */
-    mcpApp?: McpAppGuestAPI;
+    mcpApp: McpAppGuestAPI;
 
     // --- DOM-ish actions -------------------------------------------------
     // Web installs bare `focus`/`blur`/`scrollTo` on `window`, where they
@@ -1658,7 +1978,42 @@ declare module 'aether' {
       Playback: new () => AetherPlayback;
       parsePlaybackState(value: unknown): AetherPlaybackState;
     };
+    /** Web only. Registers the app's credential provider (`null` removes it). */
+    registerCredentialProvider?(provider: CredentialProvider | null): void;
+    /** Web only. Built-in OIDC + PKCE (`S256`) credential provider class. */
+    OidcCredentialProvider?: typeof OidcCredentialProvider;
   }
+
+  /**
+   * The `window.Aether` runtime surface in a browser context, where web-only
+   * credential-provider registration APIs are always installed.
+   */
+  export interface AetherWebGlobal extends AetherGlobal {
+    registerCredentialProvider(provider: CredentialProvider | null): void;
+    OidcCredentialProvider: typeof OidcCredentialProvider;
+  }
+
+  /** Context passed to custom web plugins on `init(ctx)`. */
+  export interface PluginContext {
+    root: HTMLElement;
+    state: Record<string, any>;
+    evalExpr: (expr: any, ctx?: Record<string, any>) => any;
+    executeAction: (action: any) => void;
+    fetch: (url: string, init?: RequestInit) => Promise<Response>;
+    updateTextNode: (node: Node, val: unknown) => void;
+    [key: string]: any;
+  }
+
+  /** Contract for custom web runtime plugins registered via `registerPlugin`. */
+  export interface AetherPlugin {
+    name?: string;
+    init?: (ctx: PluginContext) => void;
+    getHeaders?: (url: string) => Record<string, string>;
+    [key: string]: any;
+  }
+
+  /** Registers a custom web plugin on `window.AetherPlugins` and initializes it. */
+  export function registerPlugin(name: string, plugin: AetherPlugin): void;
 
   export type AetherPlaybackState = 'playing' | 'paused' | 'stopped';
 
@@ -1774,6 +2129,28 @@ declare module 'aether' {
   };
   export const navigate: NavigateFunction;
   export const router: RouterInstance;
+  export function debounce<F extends (...args: any[]) => any>(
+    ms: number,
+    fn: F,
+  ): F;
+  export function throttle<F extends (...args: any[]) => any>(
+    ms: number,
+    fn: F,
+  ): F;
+  export function delayed(ms: number, fn: () => void): void;
+  export function batch(fn: () => void): void;
+  export function serverAction(
+    url: string,
+    params?: Record<string, any>,
+    options?: ServerActionOptions,
+  ): Promise<any>;
+  export function dispatchAction(
+    url: string,
+    params?: Record<string, any>,
+    applyStateUpdate?: unknown,
+    applyRangePatch?: unknown,
+    options?: ServerActionOptions,
+  ): Promise<any>;
 
   export const errors: Record<string, string | undefined>;
   export const touched: Record<string, boolean | undefined>;
@@ -1797,6 +2174,9 @@ declare module 'aether' {
     SegmentedControl: typeof SegmentedControl;
     DatePicker: typeof DatePicker;
     Progress: typeof Progress;
+    ProgressBar: typeof ProgressBar;
+    ActivityIndicator: typeof ActivityIndicator;
+    Gauge: typeof Gauge;
     Video: typeof Video;
     Audio: typeof Audio;
     Html: typeof Html;
@@ -1903,51 +2283,428 @@ declare module 'aetherux' {
 }
 
 /**
- * Compatibility declaration for migrated React / LLM code importing from
- * `'react-i18next'`. In idiomatic Aether TSX, `useTranslation`, `<Trans />`,
- * and `i18n` are ambient globals from `ambient.d.ts` (see AE1032).
+ * Native React 19 module declarations so Aether TSX files using standard
+ * `import React, { useState, useMemo, Suspense } from 'react'` imports
+ * type-check cleanly without external `node_modules` and remain portable to
+ * stock React applications.
+ */
+declare module 'react' {
+  import {
+    createContext,
+    ErrorBoundary,
+    Suspense,
+    useActionState,
+    useCallback,
+    useContext,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useOptimistic,
+    useReducer,
+    useRef,
+    useState,
+  } from 'aether';
+
+  export {
+    ErrorBoundary,
+    Suspense,
+    createContext,
+    useActionState,
+    useCallback,
+    useContext,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useMemo,
+    useOptimistic,
+    useReducer,
+    useRef,
+    useState,
+  };
+
+  export type ReactNode = unknown;
+  export interface ReactElement<P = Record<string, unknown>> {
+    readonly type: string | ((props: P) => ReactNode);
+    readonly props: P;
+    readonly key: string | number | null;
+  }
+  export type CSSProperties = Record<string, string | number | undefined>;
+  export type PropsWithChildren<P = unknown> = P & {
+    readonly children?: ReactNode;
+  };
+  export type FC<P = Record<string, unknown>> = (
+    props: PropsWithChildren<P>,
+  ) => ReactNode;
+  export type FunctionComponent<P = Record<string, unknown>> = FC<P>;
+  export type Dispatch<A> = (value: A) => void;
+  export type SetStateAction<S> = S | ((prevState: S) => S);
+  export interface RefObject<T> {
+    readonly current: T | null;
+  }
+  export interface MutableRefObject<T> {
+    current: T;
+  }
+  export interface SyntheticEvent<T = Element> {
+    readonly target: T;
+    readonly currentTarget: T;
+    preventDefault(): void;
+    stopPropagation(): void;
+  }
+  export interface ChangeEvent<T = HTMLInputElement> extends SyntheticEvent<T> {
+    readonly value?: string;
+    readonly checked?: boolean;
+  }
+  export type FormEvent<T = HTMLFormElement> = SyntheticEvent<T>;
+  export interface MouseEvent<T = Element> extends SyntheticEvent<T> {
+    readonly clientX: number;
+    readonly clientY: number;
+  }
+  export interface KeyboardEvent<T = Element> extends SyntheticEvent<T> {
+    readonly key: string;
+    readonly code: string;
+  }
+  export type FocusEvent<T = Element> = SyntheticEvent<T>;
+  export type ComponentProps<T> = T extends (props: infer P) => unknown
+    ? P
+    : Record<string, unknown>;
+
+  export function Fragment(props: {
+    readonly key?: string | number;
+    readonly children?: ReactNode;
+  }): ReactElement;
+  export function memo<T extends (...args: never[]) => unknown>(
+    component: T,
+  ): T;
+  export function forwardRef<T, P = Record<string, any>>(
+    render: (props: P, ref: RefObject<T>) => ReactNode,
+  ): FC<P & {readonly ref?: RefObject<T>}>;
+
+  const React: {
+    readonly Fragment: typeof Fragment;
+    readonly Suspense: typeof Suspense;
+    readonly createContext: typeof createContext;
+    readonly forwardRef: typeof forwardRef;
+    readonly memo: typeof memo;
+    readonly useActionState: typeof useActionState;
+    readonly useCallback: typeof useCallback;
+    readonly useContext: typeof useContext;
+    readonly useEffect: typeof useEffect;
+    readonly useId: typeof useId;
+    readonly useLayoutEffect: typeof useLayoutEffect;
+    readonly useMemo: typeof useMemo;
+    readonly useOptimistic: typeof useOptimistic;
+    readonly useReducer: typeof useReducer;
+    readonly useRef: typeof useRef;
+    readonly useState: typeof useState;
+  };
+  export default React;
+}
+
+declare module 'react/jsx-runtime' {
+  import {Fragment, type ReactElement} from 'react';
+  export {Fragment};
+  export function jsx(
+    type: unknown,
+    props: Record<string, unknown>,
+    key?: string | number,
+  ): ReactElement;
+  export const jsxs: typeof jsx;
+}
+
+declare module 'react/jsx-dev-runtime' {
+  import {Fragment, type ReactElement} from 'react';
+  export {Fragment};
+  export function jsxDEV(
+    type: unknown,
+    props: Record<string, unknown>,
+    key?: string | number,
+  ): ReactElement;
+}
+
+declare module 'react-error-boundary' {
+  export {ErrorBoundary} from 'aether';
+}
+
+declare module 'react-router' {
+  import {Link, Route, Router, useNavigate, type LinkProps} from 'aether';
+  export {Link, Route, Router, useNavigate, type LinkProps};
+  export const NavLink: (props: LinkProps) => unknown;
+}
+
+declare module 'react-router-dom' {
+  export {
+    Link,
+    NavLink,
+    Route,
+    Router,
+    useNavigate,
+    type LinkProps,
+  } from 'react-router';
+}
+
+declare module 'clsx' {
+  export interface ClassDictionary {
+    readonly [id: string]: unknown;
+  }
+  export type ClassValue =
+    | string
+    | number
+    | boolean
+    | ClassDictionary
+    | ReadonlyArray<ClassValue | null | undefined>;
+  export function clsx(
+    ...inputs: ReadonlyArray<ClassValue | null | undefined>
+  ): string;
+  export default clsx;
+}
+
+declare module 'clsx/lite' {
+  export {clsx, default, type ClassValue} from 'clsx';
+}
+
+declare module 'classnames' {
+  export {clsx as default, type ClassValue} from 'clsx';
+}
+
+declare module 'lucide-react' {
+  import type {ReactElement} from 'react';
+  namespace icons {
+    export interface LucideProps {
+      readonly size?: number | string;
+      readonly color?: string;
+      readonly strokeWidth?: number | string;
+      readonly className?: string;
+      readonly style?: Record<string, unknown>;
+      readonly 'aria-label'?: string;
+      readonly 'aria-hidden'?: boolean | 'true' | 'false';
+    }
+    export type LucideIcon = (props: LucideProps) => ReactElement;
+  }
+  const icons: Record<string, icons.LucideIcon>;
+  export = icons;
+}
+
+declare module 'lucide-react-native' {
+  import icons = require('lucide-react');
+  export = icons;
+}
+
+/**
+ * Compatibility declaration for React code importing from `'react-i18next'`.
+ * In Aether TSX, `useTranslation`, `<Trans />`, and `i18n` are also available
+ * as ambient globals from `ambient.d.ts` (see AE1032).
  */
 declare module 'react-i18next' {
   export {AetherI18n, Trans, TransProps, i18n, useTranslation} from 'aether';
 }
 
-declare function navigate(delta: number): any;
-declare function navigate(
-  route: string,
-  options?: {
-    prefetch?: 'eager' | 'hover' | 'none';
-    replace?: boolean;
-    transition?: 'slide-left' | 'slide-right' | 'fade' | 'zoom' | 'none';
-  },
-): any;
-declare const sys: {
-  readonly platform:
-    | 'Android'
-    | 'iOS'
-    | 'Web'
-    | 'Desktop'
-    | 'Windows'
-    | 'macOS';
-  readonly theme: 'light' | 'dark';
-  readonly colorScheme: 'light' | 'dark';
-  readonly viewportWidth: number;
-  readonly viewportHeight: number;
-  readonly fontScale: number;
-  readonly locale?: string;
-  readonly dir?: 'ltr' | 'rtl' | string;
-  readonly deviceLocale?: string;
-};
+declare module 'i18next' {
+  import {i18n} from 'aether';
+  export default i18n;
+}
 
-export type ComponentVariant =
+declare module 'Aether' {
+  export * from 'aether';
+  const Aether: typeof import('aether').default;
+  export default Aether;
+}
+
+declare module '@aetherux/client' {
+  export * from 'aether';
+  const Aether: typeof import('aether').default;
+  export default Aether;
+}
+
+/** Props for `<AetherHost>` when embedding Aether screens in a React host app. */
+declare module '@aetherux/react' {
+  import type {CSSProperties, FC} from 'react';
+  export interface AetherHostProps {
+    readonly route: string;
+    readonly serverUrl?: string;
+    readonly data?: Record<string, unknown>;
+    readonly onComplete?: (result: unknown) => void;
+    readonly onError?: (error: Error) => void;
+    readonly id?: string;
+    readonly className?: string;
+    readonly style?: CSSProperties;
+  }
+  export const AetherHost: FC<AetherHostProps>;
+}
+
+/** React bridge hooks for custom React native-view components (`react_bridge.ts`). */
+declare module '@aetherux/react-bridge' {
+  export const AetherContext: unknown;
+  export function useAetherState<T = any>(
+    key: string,
+    defaultValue?: T,
+  ): [T, (val: T | ((prev: T) => T)) => void];
+  export function useAetherAction(): (
+    actionName: string,
+    payload?: unknown,
+  ) => void;
+  export function registerReactRootWrapper(
+    wrapperFn: (children: unknown) => unknown,
+  ): void;
+}
+
+declare module 'react-dom' {
+  export function createPortal(children: unknown, container: Element): unknown;
+}
+
+declare module 'react-dom/client' {
+  export interface Root {
+    render(children: unknown): void;
+    unmount(): void;
+  }
+  export function createRoot(container: Element | DocumentFragment): Root;
+}
+
+/** React Native compatibility declarations lowered by `compilers/jsx`. */
+declare module 'react-native' {
+  import type {BoxProps, DialogButton, TextProps} from 'aether';
+  export const View: (props: BoxProps) => any;
+  export const ScrollView: (props: BoxProps & {horizontal?: boolean}) => any;
+  export const Text: (props: TextProps) => any;
+  export const Image: (props: Record<string, any>) => any;
+  export const TextInput: (props: Record<string, any>) => any;
+  export const TouchableOpacity: (props: BoxProps) => any;
+  export const TouchableHighlight: (props: BoxProps) => any;
+  export const Pressable: (props: BoxProps) => any;
+  export const Switch: (props: Record<string, any>) => any;
+  export const ActivityIndicator: (props: Record<string, any>) => any;
+  export const FlatList: <T = any>(props: {
+    data: readonly T[];
+    renderItem: (info: {item: T; index: number}) => any;
+    keyExtractor?: (item: T, index: number) => string;
+    [attr: string]: any;
+  }) => any;
+  export const Modal: (props: Record<string, any>) => any;
+  export const StyleSheet: {
+    create<T extends Record<string, Record<string, any>>>(styles: T): T;
+    flatten(style?: any): Record<string, any>;
+  };
+  export const Alert: {
+    alert(title: string, message?: string, buttons?: DialogButton[]): void;
+  };
+  export const Share: {
+    share(content: {
+      title?: string;
+      message?: string;
+      url?: string;
+    }): Promise<void>;
+  };
+  export const Platform: {
+    readonly OS: 'ios' | 'android' | 'web' | 'macos' | 'windows' | string;
+    select<T>(specifics: Record<string, T>): T | undefined;
+  };
+  export function useColorScheme(): 'light' | 'dark' | string;
+  export function useWindowDimensions(): {
+    readonly width: number;
+    readonly height: number;
+  };
+}
+
+declare module 'react-native-safe-area-context' {
+  import type {BoxProps} from 'aether';
+  export const SafeAreaView: (props: BoxProps) => any;
+  export const SafeAreaProvider: (props: BoxProps) => any;
+}
+
+declare module 'react-native-svg' {
+  export const Svg: (props: Record<string, any>) => any;
+  export const Path: (props: Record<string, any>) => any;
+  export const Circle: (props: Record<string, any>) => any;
+  export const Rect: (props: Record<string, any>) => any;
+  export const Line: (props: Record<string, any>) => any;
+  export const G: (props: Record<string, any>) => any;
+  export const Defs: (props: Record<string, any>) => any;
+  export const LinearGradient: (props: Record<string, any>) => any;
+  export const RadialGradient: (props: Record<string, any>) => any;
+  export const Stop: (props: Record<string, any>) => any;
+  export default Svg;
+}
+
+declare module 'expo-camera' {
+  export interface BarcodeScanningResult {
+    readonly type?: string;
+    readonly data: string;
+  }
+  export interface CameraViewProps {
+    facing?: 'front' | 'back';
+    onBarcodeScanned?: (result: BarcodeScanningResult) => void;
+    style?: Record<string, any>;
+    className?: string;
+    children?: any;
+    [attr: string]: any;
+  }
+  export const CameraView: (props: CameraViewProps) => any;
+  export function useCameraPermissions(): [
+    {granted: boolean; status: string} | null,
+    () => Promise<{granted: boolean; status: string}>,
+  ];
+}
+
+declare module 'expo-clipboard' {
+  export function setStringAsync(text: string): Promise<boolean>;
+  export function getStringAsync(): Promise<string>;
+}
+
+declare module 'expo-haptics' {
+  export const ImpactFeedbackStyle: {
+    readonly Light: 'light';
+    readonly Medium: 'medium';
+    readonly Heavy: 'heavy';
+  };
+  export const NotificationFeedbackType: {
+    readonly Success: 'success';
+    readonly Warning: 'warning';
+    readonly Error: 'error';
+  };
+  export function impactAsync(style?: string): Promise<void>;
+  export function notificationAsync(type?: string): Promise<void>;
+  export function selectionAsync(): Promise<void>;
+}
+
+declare module 'expo-sharing' {
+  export function shareAsync(
+    url: string,
+    options?: {dialogTitle?: string; mimeType?: string},
+  ): Promise<void>;
+}
+
+declare module '@stylexjs/stylex' {
+  export function create<T extends Record<string, Record<string, any>>>(
+    styles: T,
+  ): T;
+  export function props(...styles: any[]): {
+    className?: string;
+    style?: Record<string, any>;
+  };
+}
+
+declare module 'stylex' {
+  export * from '@stylexjs/stylex';
+}
+
+type ComponentVariant =
   | 'primary'
   | 'secondary'
   | 'outline'
   | 'ghost'
   | 'destructive';
 
-export type ComponentSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+type ComponentSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 declare namespace JSX {
+  type Element = any;
+  interface ElementClass {}
+  interface ElementAttributesProperty {
+    __aetherJsxProps: {};
+  }
+  interface ElementChildrenAttribute {
+    children: {};
+  }
   interface IntrinsicElements {
     // Core Layout & Box Model
     Box: any;
@@ -2136,13 +2893,15 @@ declare namespace JSX {
     };
 
     // Standard Design System Primitives
+    ZStack: any;
+    Icon: import('aether').IconProps;
     Text: {
       /** Direct text content. Note: passing children (<Text>content</Text>) is the idiomatic standard (AE1012). */
       text?: string;
       value?: string;
       color?: string;
-      size?: number;
-      fontSize?: number;
+      size?: number | string;
+      fontSize?: number | string;
       weight?: 'normal' | 'medium' | 'semibold' | 'bold';
       fontWeight?: 'normal' | 'medium' | 'semibold' | 'bold' | string;
       alignment?: 'left' | 'center' | 'right' | 'justify' | 'start' | 'end';
@@ -2154,9 +2913,9 @@ declare namespace JSX {
       children?: any;
     };
     Image: {
-      src?: string;
-      url?: string;
-      alt?: string;
+      src?: string | null;
+      url?: string | null;
+      alt?: string | null;
       width?: number | string;
       height?: number | string;
       contentMode?: 'cover' | 'contain' | 'fill' | 'none' | 'scale-down';
@@ -2173,8 +2932,8 @@ declare namespace JSX {
       children?: any;
     };
     img: {
-      src?: string;
-      alt?: string;
+      src?: string | null;
+      alt?: string | null;
       width?: number | string;
       height?: number | string;
       loading?: 'lazy' | 'eager';
@@ -2186,6 +2945,23 @@ declare namespace JSX {
       className?: string;
       [attr: string]: any;
     };
+    div: import('aether').BoxProps;
+    input: {
+      onChange?: (e: import('aether').AetherInputEvent) => void;
+      onInput?: (e: import('aether').AetherInputEvent) => void;
+      [attr: string]: any;
+    };
+    select: {
+      onChange?: (e: import('aether').AetherInputEvent) => void;
+      onInput?: (e: import('aether').AetherInputEvent) => void;
+      [attr: string]: any;
+    };
+    textarea: {
+      onChange?: (e: import('aether').AetherInputEvent) => void;
+      onInput?: (e: import('aether').AetherInputEvent) => void;
+      [attr: string]: any;
+    };
+    canvas: import('aether').CanvasProps;
     Button: {
       variant?: ComponentVariant;
       size?: ComponentSize;
@@ -2230,28 +3006,42 @@ declare namespace JSX {
       spellCheck?: boolean;
       autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters' | string;
       autoComplete?: string;
-      onChange?: any;
-      onInput?: any;
+      onChange?: (e: import('aether').AetherInputEvent) => void;
+      onInput?: (e: import('aether').AetherInputEvent) => void;
       stateKey?: string;
       style?: any;
       className?: string;
     };
-    Checkbox: any;
-    Radio: any;
-    RadioButton: any;
-    Switch: any;
-    Slider: any;
-    Picker: any;
-    SegmentedControl: any;
+    Checkbox: import('aether').ToggleProps;
+    Radio: import('aether').ToggleProps;
+    RadioButton: import('aether').ToggleProps;
+    Switch: import('aether').ToggleProps;
+    Slider: import('aether').SliderProps;
+    Picker: import('aether').PickerProps;
+    SegmentedControl: import('aether').PickerProps;
     DatePicker: any;
-    Progress: any;
+    Progress: import('aether').ProgressProps;
+    ProgressBar: import('aether').ProgressProps;
+    ActivityIndicator: import('aether').ProgressProps;
+    Gauge: import('aether').GaugeProps;
     Video: any;
 
     // Rich & Native Viewports
     HTML: any;
     Html: any;
-    iframe: any;
-    Canvas: any;
+    iframe: {
+      src?: string;
+      srcDoc?: string;
+      params?: Record<string, any>;
+      sandbox?: string;
+      allow?: string;
+      title?: string;
+      onMessage?: (e: {data: any; origin?: string; [key: string]: any}) => void;
+      style?: any;
+      className?: string;
+      [attr: string]: any;
+    };
+    Canvas: import('aether').CanvasProps;
     three: {children?: any};
     NativeView: any;
 
@@ -2274,7 +3064,7 @@ declare namespace JSX {
       href?: string;
       to?: string;
       id?: string;
-      prefetch?: 'eager' | 'hover' | 'none';
+      prefetch?: 'eager' | 'hover' | 'viewport' | 'none';
       replace?: boolean;
       transition?: 'slide-left' | 'slide-right' | 'fade' | 'zoom' | 'none';
       style?: any;
@@ -2285,7 +3075,7 @@ declare namespace JSX {
     Dialog: {
       visibleKey?: string;
       modal?: boolean;
-      backdropBlur?: boolean;
+      backdropBlur?: number | boolean;
       dismissible?: boolean;
       size?: ComponentSize;
       onClose?: any;
@@ -2318,34 +3108,20 @@ declare namespace JSX {
       ordinal?: boolean;
     };
 
+    'aether-host': {
+      readonly route?: string;
+      readonly 'server-url'?: string;
+      readonly data?: string;
+      readonly id?: string;
+      readonly className?: string;
+    };
+
     // Dynamic & Custom Components
     [elemName: string]: any;
   }
-
-  /** Context passed to custom web plugins on `init(ctx)`. */
-  export interface PluginContext {
-    root: Element;
-    state: Record<string, any>;
-    evalExpr: (expr: any, ctx?: Record<string, any>) => any;
-    executeAction: (action: any) => void;
-    fetch: (url: string, init?: RequestInit) => Promise<Response>;
-    updateTextNode: (node: Node, val: unknown) => void;
-    [key: string]: any;
-  }
-
-  /** Contract for custom web runtime plugins registered via `registerPlugin`. */
-  export interface AetherPlugin {
-    name?: string;
-    init?: (ctx: PluginContext) => void;
-    getHeaders?: (url: string) => Record<string, string>;
-    [key: string]: any;
-  }
-
-  /** Registers a custom web plugin on `window.AetherPlugins` and initializes it. */
-  export function registerPlugin(name: string, plugin: AetherPlugin): void;
 }
 
-declare module '/_aether/scripts/aether.js' {
+declare module '*/_aether/scripts/aether.js' {
   export {AetherPlugin, PluginContext, registerPlugin} from 'aether';
 }
 

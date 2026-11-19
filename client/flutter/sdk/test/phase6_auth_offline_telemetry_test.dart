@@ -673,7 +673,7 @@ void main() {
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: UiViewportCanvas(controller: controller),
+            child: AetherHost(controller: controller),
           ),
         );
         await tester.pump();
@@ -800,7 +800,7 @@ void main() {
         await tester.pumpWidget(
           Directionality(
             textDirection: TextDirection.ltr,
-            child: UiViewportCanvas(controller: controller),
+            child: AetherHost(controller: controller),
           ),
         );
         await tester.pump();

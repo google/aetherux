@@ -165,9 +165,34 @@ def find_server_binary(project_root: str, mode: str = "debug") -> str | None:
   return None
 
 
+def find_bundler_binary(project_root: str) -> str | None:
+  """Finds aether_bundler: $AETHER_BUNDLER_BIN, beside bin/aether, or the build output tree."""
+  env_bin = os.environ.get("AETHER_BUNDLER_BIN")
+  if env_bin and _is_runnable_host_binary(env_bin):
+    return env_bin
+  out_root = os.environ.get(
+      "AETHER_OUT_ROOT", os.path.join(project_root, "bazel-bin")
+  )
+  candidates = []
+  if sys.platform == "darwin":
+    candidates.append(
+        os.path.join(out_root, "tools", "aether_bundler.darwin_arm64")
+    )
+  home = os.environ.get("AETHER_HOME", project_root)
+  candidates.extend([
+      os.path.join(home, "bin", "aether_bundler"),
+      os.path.join(out_root, "tools", "aether_bundler"),
+      os.path.join(project_root, "tools", "aether_bundler"),
+  ])
+  for c in candidates:
+    if _is_runnable_host_binary(c):
+      return c
+  return shutil.which("aether_bundler")
+
+
 def find_kt_compiler_binary(project_root: str) -> str | None:
   candidates = [
-      os.path.join(project_root, "compilers", "kt", "kotlin_compiler"),
+      os.path.join(project_root, "compilers", "compose", "kotlin_compiler"),
   ]
   for c in candidates:
     if os.path.exists(c):
@@ -328,10 +353,74 @@ class DevRunner:
             cwd=self.project_root,
             check=False,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
         )
       except Exception:
         pass
+
+  def _runtime_manifest(self) -> str:
+    return os.path.join(
+        self._get_dist_dir(), "_aether", "scripts", "runtime.json"
+    )
+
+  def _runtime_is_current(self) -> bool:
+    """Whether dist has a development runtime newer than the app config."""
+    manifest = self._runtime_manifest()
+    try:
+      with open(manifest, "r", encoding="utf-8") as f:
+        mode = json.load(f).get("mode")
+      built_at = os.path.getmtime(manifest)
+    except (OSError, ValueError):
+      return False
+    config_at = os.path.getmtime(self.config_path) if self.config_path else 0
+    return mode == "development" and built_at >= config_at
+
+  def build_runtime(self, force: bool = False) -> bool:
+    """Builds the app's development web runtime into dist.
+
+    Runs `aether_bundler --runtime-only`. Every app ships its own runtime,
+    built from its aether_app_config.json; the server refuses to serve an app
+    without one. Development builds carry the Aether Studio integration (sse).
+
+    Args:
+      force: Rebuild even when dist already has a current development runtime.
+
+    Returns:
+      Whether dist has the app's development runtime.
+    """
+    if not force and self._runtime_is_current():
+      return True
+    bundler = find_bundler_binary(self.project_root)
+    if not bundler:
+      print(
+          "❌ [Dev Server] Could not find 'aether_bundler' to build the app's"
+          " web runtime."
+      )
+      print("   Build it first (bin/aether setup), or set $AETHER_BUNDLER_BIN.")
+      return False
+    src_rel = self.app_config.get("src", "src").removeprefix("./") or "src"
+    src = os.path.join(self.app_root, src_rel)
+    cmd = [
+        bundler, "--runtime-only", "--src", src, "--dist", self._get_dist_dir()
+    ]
+    env = dict(os.environ, AETHER_MODE="development")
+    env.pop("AETHER_PROD", None)
+    env.pop("AETHER_RELEASE", None)
+    proc = subprocess.run(
+        cmd,
+        cwd=self.project_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+      print("❌ [Dev Server] Could not build the app's web runtime:")
+      print((proc.stderr or proc.stdout).rstrip())
+      return False
+    for line in proc.stdout.splitlines():
+      if "Web runtime" in line or line.startswith("   + "):
+        print(line)
+    return True
 
   def start_server(self) -> bool:
     server_bin = find_server_binary(self.project_root, mode="debug")
@@ -588,6 +677,9 @@ class DevRunner:
 
   def run(self) -> int:
     self.compile_scripts()
+    if not self.build_runtime():
+      return 1
+    config_mtime = os.path.getmtime(self.config_path) if self.config_path else 0
 
     if not self.start_server():
       return 1
@@ -626,6 +718,19 @@ class DevRunner:
         return 1
 
       self.poll_connected_clients()
+
+      # A changed aether_app_config.json may change the app's plugins: rebuild
+      # its runtime (the server picks up runtime.json) and reload the clients.
+      if self.config_path and os.path.exists(self.config_path):
+        mtime = os.path.getmtime(self.config_path)
+        if mtime != config_mtime:
+          config_mtime = mtime
+          print(
+              "🔧 aether_app_config.json changed: rebuilding the app's web"
+              " runtime..."
+          )
+          if self.build_runtime(force=True):
+            self.trigger_reload()
 
       key = get_keystroke(timeout=0.2)
       if not key:

@@ -173,16 +173,13 @@ object RouteResolver {
       } else {
         RuntimeEnv.resolveRoute(path, appBase) ?: return null
       }
+    // `url` is the route's explicit `.pb` page ([RuntimeEnv.resolveRoute]): a static host serves
+    // the file and the server renders the route, so one request answers either.
     return try {
-      when (val first = fetchOnce(url, path, appBase, layoutCache)) {
-        is FetchAttempt.Resolved -> first.route
-        is FetchAttempt.Failed -> null
-        is FetchAttempt.NeedsStaticPbFallback -> {
-          for (candidateUrl in staticPbFallbackUrls(url)) {
-            val retry = fetchOnce(candidateUrl, path, appBase, layoutCache)
-            if (retry is FetchAttempt.Resolved) return retry.route
-          }
-          null
+      fetchOnce(url, path, appBase, layoutCache)?.also { resolved ->
+        // A page from a static host names where the app's other routes and assets are.
+        if (resolved.source == ResolvedRoute.Source.SERVER && !isAbsoluteUrl(path)) {
+          RuntimeEnv.adoptBasePathFrom(resolved.layoutBytes)
         }
       }
     } catch (e: java.io.IOException) {
@@ -191,20 +188,12 @@ object RouteResolver {
     }
   }
 
-  private sealed interface FetchAttempt {
-    class Resolved(val route: ResolvedRoute) : FetchAttempt
-
-    object NeedsStaticPbFallback : FetchAttempt
-
-    object Failed : FetchAttempt
-  }
-
   private fun fetchOnce(
     requestUrl: String,
     path: String,
     appBase: String?,
     layoutCache: LayoutCache?,
-  ): FetchAttempt {
+  ): ResolvedRoute? {
     // The user's credentials when the URL is the app's own (or an auth origin), with one
     // refresh and retry on a 401 (STATE_SEMANTICS.md §22).
     val conn =
@@ -234,19 +223,16 @@ object RouteResolver {
       val status = conn.responseCode
       val trustHeader = conn.getHeaderField(HEADER_TRUST)?.trim()
       if (status != 200) {
-        if (status == 404 && trustHeader == null && !urlPathnameEndsWithPb(requestUrl)) {
-          return FetchAttempt.NeedsStaticPbFallback
-        }
         Log.w("Layout request returned HTTP $status")
         if (status == 401) {
           // `errors.401`, the login route, `errors.default`, then `/error`.
           for (candidate in Auth.unauthenticatedRouteCandidates()) {
             resolveLocal(candidate, layoutCache)?.let {
-              return FetchAttempt.Resolved(it)
+              return it
             }
           }
         }
-        return FetchAttempt.Failed
+        return null
       }
       // Keeps the layout under its LFH, or splices a held one into a response that carries
       // only the route's state.
@@ -258,22 +244,16 @@ object RouteResolver {
         // The shell of a streamed layout (STATE_SEMANTICS.md §27 rule 6).
         bytes =
           readLayoutStreamShell(conn.inputStream, onClose = { conn.disconnect() }, complete)
-            ?: return FetchAttempt.Failed
+            ?: return null
         streamed = true
       } else {
         val raw = conn.inputStream.use { it.readBytes() }
-        if (raw.isEmpty()) return FetchAttempt.Failed
-        if (
-          !urlPathnameEndsWithPb(requestUrl) &&
-            isStaticHtmlResponse(conn.contentType, trustHeader, raw)
-        ) {
-          return FetchAttempt.NeedsStaticPbFallback
-        }
+        if (raw.isEmpty()) return null
         bytes =
           complete(raw)
             ?: run {
               Log.w("Layout response omitted a layout this client does not hold")
-              return FetchAttempt.Failed
+              return null
             }
       }
       // The final URL, after any redirect, is the origin that answered.
@@ -289,78 +269,18 @@ object RouteResolver {
       val serverToken = conn.getHeaderField(HEADER_TOKEN)?.trim()?.takeIf { it.isNotEmpty() }
       val allowedRpc =
         if (fromAppServer) resolveLocal(path, layoutCache)?.allowedRpc.orEmpty() else emptyList()
-      return FetchAttempt.Resolved(
-        ResolvedRoute(
-          path,
-          path,
-          bytes,
-          trusted,
-          allowedRpc,
-          ResolvedRoute.Source.SERVER,
-          serverToken,
-        )
+      return ResolvedRoute(
+        path,
+        path,
+        bytes,
+        trusted,
+        allowedRpc,
+        ResolvedRoute.Source.SERVER,
+        serverToken,
       )
     } finally {
       if (!streamed) conn.disconnect()
     }
-  }
-
-  private fun urlPathnameEndsWithPb(url: String): Boolean {
-    val beforeQuery = url.substringBefore('#').substringBefore('?')
-    return beforeQuery.lowercase().endsWith(".pb")
-  }
-
-  private fun isStaticHtmlResponse(
-    contentType: String?,
-    trustHeader: String?,
-    raw: ByteArray,
-  ): Boolean {
-    if (contentType?.lowercase()?.startsWith("text/html") == true) return true
-    if (trustHeader != null) return false
-    var i = 0
-    if (
-      raw.size >= 3 && raw[0] == 0xEF.toByte() && raw[1] == 0xBB.toByte() && raw[2] == 0xBF.toByte()
-    ) {
-      i = 3
-    }
-    while (i < raw.size && (raw[i].toInt() and 0xFF) <= 0x20) i++
-    if (i + 5 > raw.size || raw[i] != '<'.code.toByte()) return false
-    val prefix = String(raw, i, minOf(15, raw.size - i), Charsets.US_ASCII).lowercase()
-    return prefix.startsWith("<!doctype") || prefix.startsWith("<html")
-  }
-
-  internal fun staticPbFallbackUrls(url: String): List<String> {
-    if (urlPathnameEndsWithPb(url)) return emptyList()
-    val hashIdx = url.indexOf('#')
-    val beforeHash = if (hashIdx >= 0) url.substring(0, hashIdx) else url
-    val hash = if (hashIdx >= 0) url.substring(hashIdx) else ""
-    val queryIdx = beforeHash.indexOf('?')
-    val beforeQuery = if (queryIdx >= 0) beforeHash.substring(0, queryIdx) else beforeHash
-    val query = if (queryIdx >= 0) beforeHash.substring(queryIdx) else ""
-    val schemeEnd = beforeQuery.indexOf("://")
-    val pathStart =
-      if (schemeEnd >= 0) {
-        val slash = beforeQuery.indexOf('/', schemeEnd + 3)
-        if (slash >= 0) slash else beforeQuery.length
-      } else {
-        0
-      }
-    val authority = beforeQuery.substring(0, pathStart)
-    val pathPart = beforeQuery.substring(pathStart)
-    val candidatePaths =
-      when {
-        pathPart.isEmpty() || pathPart == "/" -> listOf("/index.pb")
-        pathPart.endsWith("/") -> {
-          val trimmed = pathPart.trimEnd('/')
-          buildList {
-            add("${pathPart}index.pb")
-            if (trimmed.isNotEmpty()) add("$trimmed.pb")
-          }
-        }
-        pathPart.endsWith("/index") -> listOf("$pathPart.pb")
-        else -> listOf("$pathPart.pb", "$pathPart/index.pb")
-      }
-    return candidatePaths.map { "$authority$it$query$hash" }
   }
 
   /**
@@ -453,7 +373,7 @@ object RouteResolver {
  */
 fun applyResolvedRoute(
   route: ResolvedRoute,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache? = null,
 ) {
@@ -465,7 +385,7 @@ fun applyResolvedRoute(
   viewportState.allowedRpc = emptyList()
   stateStore.resetRouteState()
   viewportState.restoreRouteTrust(
-    UiViewportState.RouteTrust(route.isTrusted, route.allowedRpc, route.path)
+    AetherHostState.RouteTrust(route.isTrusted, route.allowedRpc, route.path)
   )
   try {
     applySerializedLayout(route.layoutBytes, viewportState, stateStore, layoutCache)

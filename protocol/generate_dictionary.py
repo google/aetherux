@@ -42,6 +42,7 @@ def is_hash_or_app_specific(line: str) -> bool:
             "aether-base.web.css",
             "aether-components.web.css",
             "aether-docs.web.css",
+            "aether-docs-theme.web.css",
             "aether-camera.css",
             "aether-lightbox.css",
             "aether.js",

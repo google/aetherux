@@ -864,7 +864,7 @@ impl CatalogBundle {
     /// from the default locale catalog for IDE completion and compile-time verification (M5.6b).
     pub fn generate_kotlin_res_kt(&self, package_name: &str) -> String {
         let pkg = if package_name.trim().is_empty() {
-            "com.google.aetherux.dsl"
+            "com.google.aetherux"
         } else {
             package_name.trim()
         };
@@ -1956,7 +1956,7 @@ mod tests {
         assert!(!header_json.contains('\n'));
         assert!(header_json.contains("\"inbox.title\""));
 
-        let res_kt = bundle.generate_kotlin_res_kt("com.google.aetherux.dsl");
+        let res_kt = bundle.generate_kotlin_res_kt("com.google.aetherux");
         assert!(res_kt.contains("object Res {"));
         assert!(res_kt.contains("const val inbox_title: String = \"inbox.title\""));
         assert!(res_kt.contains("const val welcome_user: String = \"welcome_user\""));

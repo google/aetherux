@@ -17,7 +17,7 @@ import SwiftUI
 import aether_client_core_shared
 
 public func resolveTokenKeyToCgFloat(
-  _ tokenKey: String, viewportState: UiViewportState? = nil
+  _ tokenKey: String, viewportState: AetherHostState? = nil
 ) -> CGFloat? {
   guard !tokenKey.isEmpty else { return nil }
   let cleanToken = tokenKey.hasPrefix("--") ? String(tokenKey.dropFirst(2)) : tokenKey
@@ -63,7 +63,7 @@ extension UpbNode {
   // Swift/SwiftUI types (CGFloat, Color, Double, Int, Bool, Font.Weight) with
   // zero intermediate string allocation or parsing.
 
-  public func widthCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func widthCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleWidthDp(vp: vp) { return CGFloat(layoutStyleWidthDp(vp: vp)) }
     if hasLayoutStyleWidthTokenKey(vp: vp) {
@@ -91,7 +91,7 @@ extension UpbNode {
     return nil
   }
 
-  public func heightCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func heightCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleHeightDp(vp: vp) { return CGFloat(layoutStyleHeightDp(vp: vp)) }
     if hasLayoutStyleHeightTokenKey(vp: vp) {
@@ -116,7 +116,7 @@ extension UpbNode {
     return nil
   }
 
-  public func minWidthCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func minWidthCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMinWidthDp(vp: vp) { return CGFloat(layoutStyleMinWidthDp(vp: vp)) }
     if hasLayoutStyleMinWidthTokenKey(vp: vp) {
@@ -132,7 +132,7 @@ extension UpbNode {
     return nil
   }
 
-  public func maxWidthCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func maxWidthCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMaxWidthDp(vp: vp) { return CGFloat(layoutStyleMaxWidthDp(vp: vp)) }
     if hasLayoutStyleMaxWidthTokenKey(vp: vp) {
@@ -148,7 +148,7 @@ extension UpbNode {
     return nil
   }
 
-  public func minHeightCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func minHeightCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMinHeightDp(vp: vp) { return CGFloat(layoutStyleMinHeightDp(vp: vp)) }
     if hasLayoutStyleMinHeightTokenKey(vp: vp) {
@@ -164,7 +164,7 @@ extension UpbNode {
     return nil
   }
 
-  public func maxHeightCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func maxHeightCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMaxHeightDp(vp: vp) { return CGFloat(layoutStyleMaxHeightDp(vp: vp)) }
     if hasLayoutStyleMaxHeightTokenKey(vp: vp) {
@@ -206,7 +206,7 @@ extension UpbNode {
     return zIndexVal(vp: vp) ?? 0
   }
 
-  public func accentColorVal(vp: Int64, viewportState: UiViewportState? = nil) -> Color? {
+  public func accentColorVal(vp: Int64, viewportState: AetherHostState? = nil) -> Color? {
     guard isValid else { return nil }
     if hasLayoutStyleAccentColorArgb(vp: vp) {
       return Color(argb: UInt32(bitPattern: layoutStyleAccentColorArgb(vp: vp)))
@@ -221,7 +221,7 @@ extension UpbNode {
     return nil
   }
 
-  public func imageTintVal(vp: Int64, viewportState: UiViewportState? = nil) -> Color? {
+  public func imageTintVal(vp: Int64, viewportState: AetherHostState? = nil) -> Color? {
     guard isValid else { return nil }
     if hasLayoutStyleImageTintArgb(vp: vp) {
       return Color(argb: UInt32(bitPattern: layoutStyleImageTintArgb(vp: vp)))
@@ -244,7 +244,7 @@ extension UpbNode {
     public let clipToView: Bool?
   }
 
-  public func touchFeedbackVal(vp: Int64, viewportState: UiViewportState? = nil)
+  public func touchFeedbackVal(vp: Int64, viewportState: AetherHostState? = nil)
     -> TypedTouchFeedbackInfo?
   {
     guard isValid else { return nil }
@@ -301,7 +301,7 @@ extension UpbNode {
     dp: () -> Float,
     hasToken: Bool,
     token: () -> String,
-    viewportState: UiViewportState?
+    viewportState: AetherHostState?
   ) -> CGFloat? {
     if hasDp { return max(0, CGFloat(dp())) }
     if hasToken {
@@ -312,7 +312,7 @@ extension UpbNode {
 
   public func hitSlopInsets(
     vp: Int64,
-    viewportState: UiViewportState? = nil,
+    viewportState: AetherHostState? = nil,
     layoutDirection: LayoutDirection = .leftToRight
   ) -> EdgeInsets? {
     guard isValid else { return nil }
@@ -412,7 +412,7 @@ extension UpbNode {
   }
 
   public func paddingLeftCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingLeftDp(vp: vp) { return CGFloat(layoutStylePaddingLeftDp(vp: vp)) }
@@ -428,7 +428,7 @@ extension UpbNode {
   }
 
   public func paddingTopCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingTopDp(vp: vp) { return CGFloat(layoutStylePaddingTopDp(vp: vp)) }
@@ -444,7 +444,7 @@ extension UpbNode {
   }
 
   public func paddingRightCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingRightDp(vp: vp) { return CGFloat(layoutStylePaddingRightDp(vp: vp)) }
@@ -460,7 +460,7 @@ extension UpbNode {
   }
 
   public func paddingBottomCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingBottomDp(vp: vp) { return CGFloat(layoutStylePaddingBottomDp(vp: vp)) }
@@ -476,7 +476,7 @@ extension UpbNode {
   }
 
   public func paddingStartCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingStartDp(vp: vp) { return CGFloat(layoutStylePaddingStartDp(vp: vp)) }
@@ -492,7 +492,7 @@ extension UpbNode {
   }
 
   public func paddingEndCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStylePaddingEndDp(vp: vp) { return CGFloat(layoutStylePaddingEndDp(vp: vp)) }
@@ -532,7 +532,7 @@ extension UpbNode {
   }
 
   public func marginLeftCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginLeftDp(vp: vp) { return CGFloat(layoutStyleMarginLeftDp(vp: vp)) }
@@ -548,7 +548,7 @@ extension UpbNode {
   }
 
   public func marginTopCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginTopDp(vp: vp) { return CGFloat(layoutStyleMarginTopDp(vp: vp)) }
@@ -564,7 +564,7 @@ extension UpbNode {
   }
 
   public func marginRightCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginRightDp(vp: vp) { return CGFloat(layoutStyleMarginRightDp(vp: vp)) }
@@ -580,7 +580,7 @@ extension UpbNode {
   }
 
   public func marginBottomCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginBottomDp(vp: vp) { return CGFloat(layoutStyleMarginBottomDp(vp: vp)) }
@@ -596,7 +596,7 @@ extension UpbNode {
   }
 
   public func marginStartCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginStartDp(vp: vp) { return CGFloat(layoutStyleMarginStartDp(vp: vp)) }
@@ -612,7 +612,7 @@ extension UpbNode {
   }
 
   public func marginEndCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleMarginEndDp(vp: vp) { return CGFloat(layoutStyleMarginEndDp(vp: vp)) }
@@ -628,7 +628,7 @@ extension UpbNode {
   }
 
   public func gapCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleGapDp(vp: vp) { return CGFloat(layoutStyleGapDp(vp: vp)) }
@@ -649,7 +649,7 @@ extension UpbNode {
   }
 
   public func rowGapCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleRowGapDp(vp: vp) { return CGFloat(layoutStyleRowGapDp(vp: vp)) }
@@ -671,7 +671,7 @@ extension UpbNode {
   }
 
   public func columnGapCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, parentSize: CGFloat? = nil
+    vp: Int64, viewportState: AetherHostState? = nil, parentSize: CGFloat? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleColumnGapDp(vp: vp) { return CGFloat(layoutStyleColumnGapDp(vp: vp)) }
@@ -692,7 +692,7 @@ extension UpbNode {
     return nil
   }
 
-  public func flexBasisCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func flexBasisCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleFlexBasisDp(vp: vp) {
       return max(0.0, CGFloat(layoutStyleFlexBasisDp(vp: vp)))
@@ -940,7 +940,7 @@ extension UpbNode {
   // `LayoutStyle.position` / `LayoutStyle.inset` / `LayoutStyle.overflow*` /
   // `LayoutStyle.transition_duration_ms` fields and deliberately stops writing `custom_styles`,
   // so reading the strings silently returned nil. Semantics mirror Android
-  // (`UiViewportCanvas.kt:1572-1617`) exactly.
+  // (`AetherHost.kt:1572-1617`) exactly.
 
   /// Typed `LayoutStyle.position` (`PositionType`); 0 (`UNSPECIFIED`) when unset.
   public func positionVal(vp: Int64) -> Int32 {
@@ -954,7 +954,7 @@ extension UpbNode {
     return p == 2 || p == 3
   }
 
-  public func insetTopCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetTopCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetTopDp(vp: vp) { return CGFloat(layoutStyleInsetTopDp(vp: vp)) }
     if hasLayoutStyleInsetTopTokenKey(vp: vp) {
@@ -964,7 +964,7 @@ extension UpbNode {
     return nil
   }
 
-  public func insetLeftCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetLeftCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetLeftDp(vp: vp) { return CGFloat(layoutStyleInsetLeftDp(vp: vp)) }
     if hasLayoutStyleInsetLeftTokenKey(vp: vp) {
@@ -974,7 +974,7 @@ extension UpbNode {
     return nil
   }
 
-  public func insetBottomCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetBottomCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetBottomDp(vp: vp) { return CGFloat(layoutStyleInsetBottomDp(vp: vp)) }
     if hasLayoutStyleInsetBottomTokenKey(vp: vp) {
@@ -984,7 +984,7 @@ extension UpbNode {
     return nil
   }
 
-  public func insetRightCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetRightCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetRightDp(vp: vp) { return CGFloat(layoutStyleInsetRightDp(vp: vp)) }
     if hasLayoutStyleInsetRightTokenKey(vp: vp) {
@@ -994,7 +994,7 @@ extension UpbNode {
     return nil
   }
 
-  public func insetStartCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetStartCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetStartDp(vp: vp) { return CGFloat(layoutStyleInsetStartDp(vp: vp)) }
     if hasLayoutStyleInsetStartTokenKey(vp: vp) {
@@ -1004,7 +1004,7 @@ extension UpbNode {
     return nil
   }
 
-  public func insetEndCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func insetEndCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleInsetEndDp(vp: vp) { return CGFloat(layoutStyleInsetEndDp(vp: vp)) }
     if hasLayoutStyleInsetEndTokenKey(vp: vp) {
@@ -1016,7 +1016,7 @@ extension UpbNode {
 
   /// Physical left inset (`start` in LTR, `end` in RTL, falling back to physical `left`).
   public func effectiveInsetLeftCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, layoutDirection: LayoutDirection
+    vp: Int64, viewportState: AetherHostState? = nil, layoutDirection: LayoutDirection
   ) -> CGFloat? {
     let logical =
       layoutDirection == .rightToLeft
@@ -1027,7 +1027,7 @@ extension UpbNode {
 
   /// Physical right inset (`end` in LTR, `start` in RTL, falling back to physical `right`).
   public func effectiveInsetRightCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, layoutDirection: LayoutDirection
+    vp: Int64, viewportState: AetherHostState? = nil, layoutDirection: LayoutDirection
   ) -> CGFloat? {
     let logical =
       layoutDirection == .rightToLeft
@@ -1038,7 +1038,7 @@ extension UpbNode {
 
   /// Inline-start (leading) inset (`start`, falling back to physical `left` in LTR or `right` in RTL).
   public func effectiveInsetLeadingCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, layoutDirection: LayoutDirection
+    vp: Int64, viewportState: AetherHostState? = nil, layoutDirection: LayoutDirection
   ) -> CGFloat? {
     let physical =
       layoutDirection == .rightToLeft
@@ -1049,7 +1049,7 @@ extension UpbNode {
 
   /// Inline-end (trailing) inset (`end`, falling back to physical `right` in LTR or `left` in RTL).
   public func effectiveInsetTrailingCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, layoutDirection: LayoutDirection
+    vp: Int64, viewportState: AetherHostState? = nil, layoutDirection: LayoutDirection
   ) -> CGFloat? {
     let physical =
       layoutDirection == .rightToLeft

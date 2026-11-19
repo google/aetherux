@@ -49,14 +49,14 @@ Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) })
 
 ```swift
 Button("Tap for feedback") {
-  haptic("medium")
+  haptic(.medium)
 }
 ```
 
 === "JSX"
 
 ```jsx
-<Button onClick={() => haptic("medium")}>
+<Button onClick={() => Aether.haptics("medium")}>
   Tap for feedback
 </Button>
 ```
@@ -65,7 +65,7 @@ Button("Tap for feedback") {
 
 ```dart
 ElevatedButton(
-  onPressed: () => haptic('medium'),
+  onPressed: () => HapticFeedback.mediumImpact(),
   child: const Text('Tap for feedback'),
 )
 ```
@@ -87,7 +87,7 @@ Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Text("Copy code")
   }
 
-  Button(onClick = { Aether.clipboard.readText(targetStateKey = "pastedInput") }) {
+  Button(onClick = { Aether.clipboard.readText(onResult = { text -> pastedInput = text }) }) {
     Text("Paste text")
   }
 }
@@ -95,51 +95,65 @@ Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var pastedInput = ""
+-->
+
 ```swift
 HStack(spacing: 8) {
   Button("Copy code") {
-    clipboard.writeText("PromoCode2026")
+    Aether.copyToClipboard("PromoCode2026")
   }
 
   Button("Paste text") {
-    pastedInput = clipboard.readText()
+    Aether.clipboard.readText { text in
+      pastedInput = text
+    }
   }
 }
 ```
 
 === "JSX"
 
+<!-- snippet: expr
+const [pastedInput, setPastedInput] = useState("");
+-->
+
 ```jsx
-<Row style={{ gap: 8 }}>
-  <Button onClick={() => clipboard.writeText("PromoCode2026")}>
+<HStack style={{ gap: 8 }}>
+  <Button onClick={() => Aether.clipboard.writeText("PromoCode2026")}>
     Copy code
   </Button>
 
   <Button
     onClick={async () => {
-      const text = await clipboard.readText();
+      const text = await Aether.clipboard.readText();
       setPastedInput(text);
     }}
   >
     Paste text
   </Button>
-</Row>
+</HStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+String pastedInput = '';
+-->
 
 ```dart
 Row(
   spacing: 8,
   children: [
     ElevatedButton(
-      onPressed: () => clipboard.writeText('PromoCode2026'),
+      onPressed: () => Clipboard.setData(const ClipboardData(text: 'PromoCode2026')),
       child: const Text('Copy code'),
     ),
     ElevatedButton(
       onPressed: () async {
-        final text = await clipboard.readText();
-        setState(() => pastedInput = text);
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        setState(() => pastedInput = data?.text ?? '');
       },
       child: const Text('Paste text'),
     ),
@@ -155,10 +169,12 @@ Row(
 
 ```kotlin
 Button(
-  onClick = share(
-    title = "Check out this product",
-    url = "https://example.com/item/42"
-  )
+  onClick = {
+    share(
+      title = "Check out this product",
+      url = "https://example.com/item/42",
+    )
+  }
 ) {
   Text("Share product")
 }
@@ -167,12 +183,11 @@ Button(
 \=== "SwiftUI"
 
 ```swift
-Button("Share product") {
-  share([
-    "title": "Check out this product",
-    "url": "https://example.com/item/42",
-  ])
-}
+ShareLink(
+  "Share product",
+  item: URL(string: "https://example.com/item/42")!,
+  subject: Text("Check out this product")
+)
 ```
 
 === "JSX"
@@ -180,7 +195,7 @@ Button("Share product") {
 ```jsx
 <Button
   onClick={() =>
-    share({
+    Aether.share({
       title: "Check out this product",
       url: "https://example.com/item/42",
     })
@@ -194,10 +209,10 @@ Button("Share product") {
 
 ```dart
 ElevatedButton(
-  onPressed: () => share({
-    'title': 'Check out this product',
-    'url': 'https://example.com/item/42',
-  }),
+  onPressed: () => Share.share(
+    'https://example.com/item/42',
+    subject: 'Check out this product',
+  ),
   child: const Text('Share product'),
 )
 ```
@@ -208,21 +223,29 @@ ElevatedButton(
 
 \=== "Compose"
 
+<!-- snippet: expr
+var scannedCode by remember { mutableStateOf("") }
+var scanError by remember { mutableStateOf("") }
+var selectedPhotoUri by remember { mutableStateOf("") }
+-->
+
 ```kotlin
 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
   Button(
-    onClick = camera.scanQr(
-      targetStateKey = "scannedCode",
-      errorStateKey = "scanError"
-    )
+    onClick = {
+      Aether.camera.scanQrCode(
+        onSuccess = { code -> scannedCode = code },
+        onError = { error -> scanError = error.message },
+      )
+    }
   ) {
     Text("Scan QR code")
   }
 
   Button(
-    onClick = camera.pickImage(
-      targetStateKey = "selectedPhotoUri"
-    )
+    onClick = {
+      Aether.camera.pickImage(onSuccess = { uri -> selectedPhotoUri = uri })
+    }
   ) {
     Text("Choose photo")
   }
@@ -234,14 +257,14 @@ Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 ```swift
 HStack(spacing: 8) {
   Button("Scan QR code") {
-    camera.scanQr([
+    Aether.camera.scanQr([
       "targetStateKey": "scannedCode",
       "errorStateKey": "scanError",
     ])
   }
 
   Button("Choose photo") {
-    camera.pickImage([
+    Aether.camera.pickImage([
       "targetStateKey": "selectedPhotoUri",
     ])
   }
@@ -251,10 +274,10 @@ HStack(spacing: 8) {
 === "JSX"
 
 ```jsx
-<Row style={{ gap: 8 }}>
+<HStack style={{ gap: 8 }}>
   <Button
     onClick={() =>
-      camera.scanQr({
+      Aether.camera.scanQrCode({
         targetStateKey: "scannedCode",
         errorStateKey: "scanError",
       })
@@ -265,14 +288,14 @@ HStack(spacing: 8) {
 
   <Button
     onClick={() =>
-      camera.pickImage({
+      Aether.camera.pickImage({
         targetStateKey: "selectedPhotoUri",
       })
     }
   >
     Choose photo
   </Button>
-</Row>
+</HStack>
 ```
 
 \=== "Flutter"
@@ -282,14 +305,14 @@ Row(
   spacing: 8,
   children: [
     ElevatedButton(
-      onPressed: () => camera.scanQr({
+      onPressed: () => Aether.camera.scanQr({
         'targetStateKey': 'scannedCode',
         'errorStateKey': 'scanError',
       }),
       child: const Text('Scan QR code'),
     ),
     ElevatedButton(
-      onPressed: () => camera.pickImage({
+      onPressed: () => Aether.camera.pickImage({
         'targetStateKey': 'selectedPhotoUri',
       }),
       child: const Text('Choose photo'),
@@ -303,6 +326,10 @@ Row(
 カスタムのボタンラベルとコールバックを使用して、OS 標準のアラート ダイアログや確認ダイアログを表示します。
 
 \=== "Compose"
+
+<!-- snippet: expr
+var items by remember { mutableStateOf(listOf("Draft", "Archive")) }
+-->
 
 ```kotlin
 Button(
@@ -322,26 +349,35 @@ Button(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showConfirm = false
+@State private var items = ["Draft", "Archive"]
+-->
+
 ```swift
 Button("Delete item") {
-  Aether.confirm(
-    "Are you sure you want to remove this item?",
-    [
-      "title": "Confirm deletion",
-      "confirmLabel": "Delete",
-      "cancelLabel": "Cancel",
-    ]
-  )
-  items = []
+  showConfirm = true
+}
+.confirmationDialog("Confirm deletion", isPresented: $showConfirm) {
+  Button("Delete", role: .destructive) {
+    items = []
+  }
+  Button("Cancel", role: .cancel) {}
+} message: {
+  Text("Are you sure you want to remove this item?")
 }
 ```
 
 === "JSX"
 
+<!-- snippet: expr
+const [items, setItems] = useState(["Draft", "Archive"]);
+-->
+
 ```jsx
 <Button
   onClick={() =>
-    Aether.confirm("Are you sure you want to remove this item?", {
+    Aether.dialog.confirm("Are you sure you want to remove this item?", {
       title: "Confirm deletion",
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
@@ -354,6 +390,10 @@ Button("Delete item") {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+List<String> items = ['Draft', 'Archive'];
+-->
 
 ```dart
 ElevatedButton(
@@ -400,7 +440,7 @@ Text(
 \=== "SwiftUI"
 
 ```swift
-Link("Visit website", destination: "https://example.com")
+Link("Visit website", destination: URL(string: "https://example.com")!)
 ```
 
 \=== "JSX"

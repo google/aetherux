@@ -338,7 +338,7 @@ fn the_screen_wrapper_falls_back_to_its_constraints_without_a_viewport() {
 
 #[test]
 fn env_reads_the_document_direction_from_sys_dir() {
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     assert_eq!(LayoutEnv::from_viewport(&vp).root_direction, TextDirection::Ltr);
     let store = std::sync::Arc::new(crate::StateStore::new());
     *vp.state_store.lock().unwrap() = Some(store.clone());
@@ -354,8 +354,20 @@ fn env_reads_the_document_direction_from_sys_dir() {
     store.set_state("sys.suspense_pending".to_string(), "s1 \t s2".to_string());
     let env = LayoutEnv::from_viewport(&vp);
     assert_eq!(env.pending_suspense, ["s1", "s2"]);
-    // A change in pending suspense invalidates a cached solve.
+    // A change in pending suspense or platform invalidates a cached solve.
     assert!(!env.same_sys(&LayoutEnv { pending_suspense: vec![], ..env.clone() }));
+    store.set_state("sys.platform".to_string(), "android".to_string());
+    let android_env = LayoutEnv::from_viewport(&vp);
+    assert_eq!(android_env.platform, LayoutPlatform::Android);
+    assert!(!env.same_sys(&android_env));
+    store.set_state("sys.platform".to_string(), "flutter".to_string());
+    assert_eq!(LayoutEnv::from_viewport(&vp).platform, LayoutPlatform::Android);
+    store.set_state("sys.platform".to_string(), "ios".to_string());
+    let ios_env = LayoutEnv::from_viewport(&vp);
+    assert_eq!(ios_env.platform, LayoutPlatform::Ios);
+    assert!(!android_env.same_sys(&ios_env));
+    store.set_state("sys.platform".to_string(), "web".to_string());
+    assert_eq!(LayoutEnv::from_viewport(&vp).platform, LayoutPlatform::Web);
 }
 
 #[test]

@@ -196,13 +196,13 @@ Column(
 ) {
   Text(
     "Adaptive theme card",
-    color = AetherTheme.colors.onSurface,
+    color = MaterialTheme.colorScheme.onSurface,
     fontWeight = FontWeight.Bold,
     fontSize = 16.sp,
   )
   Text(
     "Styling updates automatically when switching light, dark, and high-contrast modes.",
-    color = AetherTheme.colors.onSurfaceVariant,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
     fontSize = 14.sp,
   )
 }
@@ -228,7 +228,7 @@ VStack(alignment: .leading, spacing: 4) {
 === "JSX"
 
 ```jsx
-<Column
+<VStack
   style={{
     backgroundColor: "var(--color-surface)",
     padding: "var(--space-4)",
@@ -254,7 +254,7 @@ VStack(alignment: .leading, spacing: 4) {
   >
     Styling updates automatically when switching light, dark, and high-contrast modes.
   </Text>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
@@ -308,3 +308,70 @@ Container(
 | **مراجع رموز التصميم** | `var(--color-primary)`، `var(--space-4)` | تتحلل ديناميكيًا إلى رموز التصميم النشطة عبر الأوضاع الفاتحة والداكنة وعالية التباين. |
 
 للاطّلاع على تفاصيل حول قيود محددات CSS على الأجهزة الجوالة وملفات تعريف المترجم، راجِع [التوافق مع React وCompose](compatibility).
+
+## تطبيق سمة على تطبيقك باستخدام `theme.css`
+
+تمنحك أوراق أنماط Aether البنية ورموز التصميم: التخطيط والطبقات المتراكبة
+وإمكانية الوصول وأدوار الرموز التي تلوّن كل صيغة من صيغ المكونات. أمّا مظهر
+عناصر التحكم فيأتي من سمة تطبيقك، `src/styles/theme.css`:
+
+| الملف                    | الطبقة   | المحتوى                                |
+| :----------------------- | :------- | :------------------------------------- |
+| `src/styles/tokens.json` | `tokens` | رموز التصميم الخاصة بك (الألوان        |
+:                          :          : والتباعد ونصف الأقطار والخطوط)         :
+| `src/styles/theme.css`   | `theme`  | مظهر مكوناتك: أحجام الأزرار ومربعات    |
+: (+ `theme.web.css`)      :          : الحقول وأشكال الشارات والرقائق والنصوص :
+| `src/styles/global.css`  | `app`    | الفئات والشاشات الخاصة بتطبيقك         |
+: (+ `global.web.css`)     :          :                                        :
+
+يعثر المُجمِّع على `theme.css` اصطلاحيًا بجوار `global.css`، ويترجمه إلى طبقة
+`theme` على Android وiOS وFlutter والويب (`@layer components, theme, app`).
+تتجاوز قاعدة السمة بنية إطار العمل، وتتجاوز أي قاعدة في `global.css` السمة بصرف
+النظر عن خصوصيتها. ينسخ الأمر `bin/aether init` سمة Aether الافتراضية
+(`core/styles/aether-theme.css`) إلى التطبيقات الجديدة، ويمكنك تعديلها أو
+استبدالها أو حذفها. ومن دون `theme.css` تحتفظ عناصر التحكم بمظهر منصتها
+(Material 3 على Android وSwiftUI على iOS ومظهر المتصفح على الويب).
+
+يتبع إطار موقع التوثيق المكتوب بـ markdown التقسيم نفسه: بنيته (الأشرطة والأعمدة
+الجانبية والتمرير ونقاط التوقف) في `components`، ومظهره في `theme` بعد قواعد
+سمتك، فلا تغيّر أحجام الأزرار والحقول في سمتك أحجام عناصر التحكم الخاصة بالإطار.
+غيّر نمط الإطار من `global.css`.
+
+### تغيير نمط الصيغ عبر الرموز
+
+صيغة المكوّن دور رمزي وليست مظهرًا: يقرأ `.ae-button-primary` الرموز
+`--button-primary-bg` و`--button-primary-fg` و`--button-primary-border`، التي
+ترجع إلى الألوان الدلالية (`--color-primary` و`--color-on-primary`). وترجع
+الأزرار التدميرية إلى `--color-error` و`--color-on-error`، وتقرأ الشارات
+`--badge-<variant>-*` وتقرأ الرقائق `--chip-<variant>-*`. ترسم Android وiOS
+وFlutter الصيغ نفسها من الرموز الدلالية نفسها، لذا يمكنك تغيير هوية العلامة
+التجارية على كل المنصات بتعديلها في `tokens.json`:
+
+```json
+{
+  "color": {
+    "primary": { "$type": "color", "$value": "#7C3AED", "modes": { "dark": "#A78BFA" } },
+    "error": { "$type": "color", "$value": "#E11D48", "modes": { "dark": "#FB7185" } }
+  }
+}
+```
+
+لمنح صيغة واحدة لونها الخاص من دون تغيير اللوحة الدلالية، عرِّف رموز دورها في
+`tokens.json`. تقرؤها كل المنصات: الويب عبر سلسلة القيم الاحتياطية
+`var(--button-secondary-bg, ...)`، وAndroid وiOS وFlutter عند رسم الصيغة.
+
+```json
+{
+  "button": {
+    "secondary": {
+      "bg": { "$type": "color", "$value": "#EDE9FE", "modes": { "dark": "#2E1065" } },
+      "fg": { "$type": "color", "$value": "#5B21B6", "modes": { "dark": "#DDD6FE" } }
+    }
+  }
+}
+```
+
+لا تلوّن فئة صيغة في `theme.css` أو `global.css`
+(`.ae-button-secondary { background-color: ... }`): فالويب وحده يقرأ تلك
+القاعدة.
+ينبّه المترجم إلى ذلك (`AE5009`) ويذكر رمز الدور الذي ينبغي تعريفه بدلًا منها.

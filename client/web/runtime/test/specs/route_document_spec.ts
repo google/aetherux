@@ -17,9 +17,13 @@
 // lazy view -- goes through `routeDocumentToPayload`, so what it extracts
 // from a page is the whole contract between the server's HTML and the SPA.
 
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import {
   resolveBasePathTarget,
   resolveRelativeRoute,
+  type AetherLayoutPayload,
 } from '../../src/plugins/common';
 import {
   ensureTemplateManifest,
@@ -32,9 +36,12 @@ import {
 import {
   ATTR_ROUTE_SCRIPT,
   ROUTE_SCRIPTS_URL_PREFIX,
-  fetchRouteDocumentWithStaticFallback,
+  adoptLandingDerive,
+  fetchRouteDocument,
+  isRouteScriptExecuted,
   isRouteScriptUrl,
   parseInertFragment,
+  preloadRouteScript,
   readRouteDocument,
   routeDocumentToPayload,
   routeDocumentUrl,
@@ -163,58 +170,21 @@ describe('route page URLs', () => {
     expect(routeScriptFromLink(fakeResponse({}))).toBeUndefined();
   });
 
-  it('retries .html and /index.html when a plain static host returns 404 without X-Aether-Trust', async () => {
+  it('fetches a route document in one request at its explicit URL', async () => {
     const calls: string[] = [];
-    const makeRes = (status: number, headers: Record<string, string> = {}) =>
+    const makeRes = (status: number) =>
       ({
         ok: status >= 200 && status < 300,
         status,
-        headers: {get: (k: string) => headers[k.toLowerCase()] ?? null},
+        headers: {get: () => null},
       }) as unknown as Response;
-
-    const r1 = await fetchRouteDocumentWithStaticFallback(
-      async (url: string) => {
-        calls.push(url);
-        return url === '/jsx/01_layout_fundamentals.html?format=spa'
-          ? makeRes(200)
-          : makeRes(404);
-      },
-      '/jsx/01_layout_fundamentals?format=spa',
-    );
-    expect(r1.status).toBe(200);
-    expect(calls).toEqual([
-      '/jsx/01_layout_fundamentals?format=spa',
-      '/jsx/01_layout_fundamentals.html?format=spa',
-    ]);
-
-    calls.length = 0;
-    const r2 = await fetchRouteDocumentWithStaticFallback(
-      async (url: string) => {
-        calls.push(url);
-        return url === '/docs/index.html?format=spa'
-          ? makeRes(200)
-          : makeRes(404);
-      },
-      '/docs?format=spa',
-    );
-    expect(r2.status).toBe(200);
-    expect(calls).toEqual([
-      '/docs?format=spa',
-      '/docs.html?format=spa',
-      '/docs/index.html?format=spa',
-    ]);
-
-    // A live `aether_server` 404 carries `x-aether-trust` or `x-aether-error` and does not retry.
-    calls.length = 0;
-    const r3 = await fetchRouteDocumentWithStaticFallback(
-      async (url: string) => {
-        calls.push(url);
-        return makeRes(404, {'x-aether-trust': '0', 'x-aether-error': '1'});
-      },
-      '/missing?format=spa',
-    );
-    expect(r3.status).toBe(404);
-    expect(calls).toEqual(['/missing?format=spa']);
+    const r1 = await fetchRouteDocument(async (url: string) => {
+      calls.push(url);
+      return makeRes(404);
+    }, '/site/missing.html?format=spa');
+    expect(r1.status).toBe(404);
+    // No `.html` / `/index.html` retries: the URL already names the file.
+    expect(calls).toEqual(['/site/missing.html?format=spa']);
   });
 });
 
@@ -986,6 +956,38 @@ describe('per-route derived state', () => {
     }
   });
 
+  it('counts the route scripts in flight until the route is active', async () => {
+    // A lazy plugin chunk hydrates the page before the route script runs;
+    // `routeScriptsInFlight` tells it a missing helper is still loading.
+    const g = globalThis as {window?: unknown};
+    const savedWin = g.window;
+    const seen: number[] = [];
+    const win: any = {
+      Aether: {
+        helpers: {},
+        _runDerive: () => seen.push(win.Aether.routeScriptsInFlight),
+      },
+      __ae_executed_route_scripts: new Set([A]),
+      __ae_route_derives: new Map<string, unknown>([[A, undefined]]),
+    };
+    try {
+      g.window = win;
+      await runRouteScripts({route_script_url: A} as any);
+      expect(seen).toEqual([1]);
+      expect(win.Aether.routeScriptsInFlight).toBe(0);
+      // A failing derive still settles the count.
+      win.Aether._runDerive = () => {
+        throw new Error('derive failed');
+      };
+      await expectAsync(
+        runRouteScripts({route_script_url: A} as any),
+      ).toBeRejected();
+      expect(win.Aether.routeScriptsInFlight).toBe(0);
+    } finally {
+      g.window = savedWin;
+    }
+  });
+
   it("registers the active route's entity bindings again on every visit", async () => {
     // A route script publishes `__ae_entity_bindings` once per document, and
     // every navigation clears the previous route's (spa.ts). A revisited
@@ -1031,6 +1033,217 @@ describe('per-route derived state', () => {
       expect(win.__ae_entity_bindings).toEqual([bindingA]);
     } finally {
       g.window = savedWin;
+    }
+  });
+});
+
+describe('per-route helper isolation and modulepreload', () => {
+  it('preloads route modules without executing them and isolates Aether.helpers across /studio -> /ingest -> /studio', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ae_route_helpers_'));
+    const routesDir = path.join(tmpRoot, '_aether', 'scripts', 'routes');
+    fs.mkdirSync(routesDir, {recursive: true});
+
+    const studioUrl = `${tmpRoot}${ROUTE_SCRIPTS_URL_PREFIX}studio.1111.js`;
+    const ingestUrl = `${tmpRoot}${ROUTE_SCRIPTS_URL_PREFIX}ingest.2222.js`;
+
+    // Landing script ran inline; if `runRouteScripts` ever re-imported it by URL,
+    // this counter would increment.
+    fs.writeFileSync(
+      studioUrl,
+      [
+        '(function(g) {',
+        '  g.__studioUrlImportCount = (g.__studioUrlImportCount || 0) + 1;',
+        '})(globalThis);',
+      ].join('\n'),
+    );
+    // Navigated route script: ES modules evaluate at most once per URL.
+    fs.writeFileSync(
+      ingestUrl,
+      [
+        '(function(g) {',
+        '  const w = g.window || g;',
+        '  w.__ingestEvalCount = (w.__ingestEvalCount || 0) + 1;',
+        '  const h = w.Aether.helpers;',
+        '  h.__ae_canvas_draw_1 = function ingestCanvas() { return "ingest-canvas"; };',
+        '  h.drawBlueprint = function ingestBlueprint() { return "ingest-bp"; };',
+        '  h.__ae_mount_1 = function ingestMount() { return "ingest-mount"; };',
+        '  h.__ae_derive = function ingestDerive() { w.__activeDeriveTag = "ingest"; };',
+        '})(globalThis);',
+      ].join('\n'),
+    );
+
+    interface FakeLink {
+      rel: string;
+      href: string;
+      getAttribute(attr: string): string | null;
+    }
+
+    const headLinks: FakeLink[] = [];
+    const fakeDoc = {
+      head: {
+        querySelectorAll(selector: string): FakeLink[] {
+          return selector === 'link[rel="modulepreload"]'
+            ? headLinks.filter((l) => l.rel === 'modulepreload')
+            : [];
+        },
+        appendChild(link: FakeLink): FakeLink {
+          headLinks.push(link);
+          return link;
+        },
+      },
+      createElement(tag: string): FakeLink {
+        const link: FakeLink = {
+          rel: '',
+          href: '',
+          getAttribute(attr: string) {
+            if (attr === 'href') return link.href;
+            if (attr === 'rel') return link.rel;
+            return null;
+          },
+        };
+        expect(tag).toBe('link');
+        return link;
+      },
+      querySelector(selector: string) {
+        if (selector === `script[${ATTR_ROUTE_SCRIPT}]`) {
+          return {
+            getAttribute(attr: string) {
+              return attr === ATTR_ROUTE_SCRIPT ? studioUrl : null;
+            },
+          };
+        }
+        return null;
+      },
+    } as unknown as Document;
+
+    const g = globalThis as {
+      window?: unknown;
+      document?: unknown;
+      __studioUrlImportCount?: number;
+    };
+    const savedWin = g.window;
+    const savedDoc = g.document;
+    const hostHelper = () => 'host';
+    const studioCanvas = () => 'studio-canvas';
+    const studioBlueprint = () => 'studio-bp';
+    const studioMount = () => 'studio-mount';
+
+    interface TestHelperMap {
+      hostHelper?: () => string;
+      __ae_canvas_draw_1?: () => string;
+      drawBlueprint?: () => string;
+      __ae_mount_1?: () => string;
+      __ae_derive?: () => void;
+    }
+
+    interface TestRouteWindow {
+      origin: string;
+      location: {origin: string; pathname: string};
+      document: Document;
+      __ingestEvalCount?: number;
+      __activeDeriveTag?: string;
+      Aether: {
+        sys: {basePath: string};
+        helpers: TestHelperMap;
+        _runDerive: () => void;
+      };
+    }
+
+    const studioDerive = () => {
+      win.__activeDeriveTag = 'studio';
+    };
+
+    const win: TestRouteWindow = {
+      origin: 'https://example.test',
+      location: {
+        origin: 'https://example.test',
+        pathname: `${tmpRoot}/studio`,
+      },
+      document: fakeDoc,
+      Aether: {
+        sys: {basePath: tmpRoot},
+        helpers: {
+          hostHelper,
+          __ae_canvas_draw_1: studioCanvas,
+          drawBlueprint: studioBlueprint,
+          __ae_mount_1: studioMount,
+          __ae_derive: studioDerive,
+        },
+        _runDerive: () => {
+          win.Aether.helpers.__ae_derive?.();
+        },
+      },
+    };
+
+    const payloadFor = (url: string): AetherLayoutPayload => ({
+      route: '/test',
+      html_content: '',
+      route_script_url: url,
+    });
+
+    try {
+      g.window = win;
+      g.document = fakeDoc;
+
+      // 1. Header-time Link: rel=modulepreload arrives for `/ingest?format=spa`:
+      // appends one <link rel="modulepreload">, does NOT evaluate ingestUrl,
+      // and leaves studio's helpers untouched before `adoptLandingDerive`.
+      preloadRouteScript(ingestUrl);
+      preloadRouteScript(ingestUrl);
+      expect(headLinks.length).toBe(1);
+      expect(headLinks[0].getAttribute('href')).toBe(ingestUrl);
+      expect(isRouteScriptExecuted(ingestUrl)).toBe(false);
+      expect(win.__ingestEvalCount).toBeUndefined();
+      expect(win.Aether.helpers.__ae_derive).toBe(studioDerive);
+
+      // Opaque origins skip modulepreload injection cleanly.
+      win.origin = 'null';
+      preloadRouteScript(`${tmpRoot}${ROUTE_SCRIPTS_URL_PREFIX}other.3333.js`);
+      expect(headLinks.length).toBe(1);
+      win.origin = 'https://example.test';
+
+      // 2. Navigate `/studio -> /ingest`: adopts landing studio helpers, imports
+      // ingestUrl once, and activates ingest's __ae_derive & helpers without
+      // deleting __ae_derive into undefined.
+      adoptLandingDerive(win);
+      expect(isRouteScriptExecuted(studioUrl)).toBe(true);
+
+      await runRouteScripts(payloadFor(ingestUrl));
+      expect(isRouteScriptExecuted(ingestUrl)).toBe(true);
+      expect(win.__ingestEvalCount).toBe(1);
+      expect(win.__activeDeriveTag).toBe('ingest');
+      expect(typeof win.Aether.helpers.__ae_derive).toBe('function');
+      expect(win.Aether.helpers.__ae_canvas_draw_1?.()).toBe('ingest-canvas');
+      expect(win.Aether.helpers.drawBlueprint?.()).toBe('ingest-bp');
+      expect(win.Aether.helpers.__ae_mount_1?.()).toBe('ingest-mount');
+      expect(win.Aether.helpers.hostHelper).toBe(hostHelper);
+
+      // 3. Navigate `/ingest -> /studio`: restores studio's derive, canvas draw,
+      // mount, and same-named helper without re-importing studioUrl.
+      preloadRouteScript(studioUrl);
+      await runRouteScripts(payloadFor(studioUrl));
+      expect(g.__studioUrlImportCount).toBeUndefined();
+      expect(win.__activeDeriveTag).toBe('studio');
+      expect(win.Aether.helpers.__ae_derive).toBe(studioDerive);
+      expect(win.Aether.helpers.__ae_canvas_draw_1).toBe(studioCanvas);
+      expect(win.Aether.helpers.drawBlueprint).toBe(studioBlueprint);
+      expect(win.Aether.helpers.__ae_mount_1).toBe(studioMount);
+      expect(win.Aether.helpers.hostHelper).toBe(hostHelper);
+
+      // 4. Navigate `/studio -> /ingest` again: ES module does not re-evaluate,
+      // yet ingest's derive and helpers are restored from the per-route snapshot.
+      await runRouteScripts(payloadFor(ingestUrl));
+      expect(win.__ingestEvalCount).toBe(1);
+      expect(win.__activeDeriveTag).toBe('ingest');
+      expect(win.Aether.helpers.__ae_canvas_draw_1?.()).toBe('ingest-canvas');
+      expect(win.Aether.helpers.drawBlueprint?.()).toBe('ingest-bp');
+      expect(win.Aether.helpers.__ae_mount_1?.()).toBe('ingest-mount');
+      expect(win.Aether.helpers.hostHelper).toBe(hostHelper);
+    } finally {
+      g.window = savedWin;
+      g.document = savedDoc;
+      delete g.__studioUrlImportCount;
+      fs.rmSync(tmpRoot, {recursive: true, force: true});
     }
   });
 });

@@ -51,7 +51,7 @@ extension RenderInvalidationTests {
     visible.type = .text
     visible.stateBindings = [binding("value", ident("title"))]
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "title", value: "a")
     var screen = Aetherux_Protocol_UIScreen()
@@ -108,7 +108,7 @@ extension RenderInvalidationTests {
     label.id = "it_txt"
     label.type = .text
     label.stateBindings = [binding("value", ident("title"))]
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "title", value: "a")
     var screen = Aetherux_Protocol_UIScreen()
@@ -208,7 +208,7 @@ extension RenderInvalidationTests {
     label.stateBindings = [binding("value", ident("title"))]
     var panel = box("ih_panel", children: [label])
     panel.stateBindings = [binding("conditional_render", ident("show"))]
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "title", value: "a")
     var screen = Aetherux_Protocol_UIScreen()
@@ -350,7 +350,7 @@ extension RenderInvalidationTests {
     response.visualTree = TestLinker.link(screen)
     response.initialEntities = try delta(initialIds, entities: true)
     let tracker = NodeInvalidationTracker()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     try applySerializedLayout(
       bytes: try response.serializedData(), viewportState: viewport, stateStore: stateStore)
@@ -531,7 +531,7 @@ extension RenderInvalidationTests {
     response.visualTree = TestLinker.link(screen)
     response.initialEntities = try initial.serializedData()
     let tracker = NodeInvalidationTracker()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     try applySerializedLayout(
       bytes: try response.serializedData(), viewportState: viewport, stateStore: stateStore)
@@ -608,7 +608,7 @@ extension RenderInvalidationTests {
     camera.type = .cameraView
     camera.children = [hint]
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "facing", value: "back")
     var screen = Aetherux_Protocol_UIScreen()
@@ -668,7 +668,7 @@ extension RenderInvalidationTests {
     }
     XCTAssertTrue(TokenResolver.shared.loadBundle(try bundle.serializedData()))
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     _ = viewportState.applyColorScheme(dark: false)
     defer {
       _ = viewportState.applyColorScheme(dark: false)
@@ -843,7 +843,7 @@ extension RenderInvalidationTests {
     let suspenseSlot = box("suspense_slot", children: [skeleton])
     let feedList = box("feed_list", children: [row1, row2, suspenseSlot])
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = feedList

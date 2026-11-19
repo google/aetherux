@@ -1585,7 +1585,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_GHOST
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
               }
               children {
@@ -1888,7 +1887,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_PRIMARY
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
               }
               layout_style {
@@ -2284,7 +2282,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_OUTLINE
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
               }
               layout_style {

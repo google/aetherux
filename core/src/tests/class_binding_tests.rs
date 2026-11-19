@@ -97,7 +97,7 @@ fn test_toggle_class_and_dynamic_classname_remerge() {
     let screen_bytes = screen.serialize().unwrap();
 
     let state_store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
 
     crate::upb_parser::apply_serialized_layout(&screen_bytes, &viewport, state_store.clone(), None)
@@ -198,7 +198,7 @@ fn test_a_class_expression_adds_classes_and_remerges_on_a_write() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("theme".to_string(), "dark".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -294,7 +294,7 @@ fn test_an_enumerated_style_override_selects_switch_cases() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("theme".to_string(), "dark".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -358,7 +358,7 @@ fn test_a_media_rule_selects_its_switch_case() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("sys.viewportWidth".to_string(), "1000".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -408,7 +408,7 @@ fn test_picture_sources_follow_their_media_query() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("sys.viewportWidth".to_string(), "1000".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -448,7 +448,7 @@ fn test_a_class_override_can_remove_a_class_the_expression_produced() {
     screen.set_root(root);
 
     let state_store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -505,7 +505,7 @@ fn test_class_binding_toggles_one_class() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("on".to_string(), "true".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -514,7 +514,7 @@ fn test_class_binding_toggles_one_class() {
         None,
     )
     .unwrap();
-    let classes = |viewport: &UIViewportState| -> Vec<String> {
+    let classes = |viewport: &AetherHostState| -> Vec<String> {
         viewport
             .get_node_proto("cb")
             .unwrap()
@@ -580,7 +580,7 @@ fn test_bound_button_size_selects_the_size_class_height() {
 
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("sz".to_string(), "sm".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -589,7 +589,7 @@ fn test_bound_button_size_selects_the_size_class_height() {
         None,
     )
     .unwrap();
-    let height = |viewport: &UIViewportState| {
+    let height = |viewport: &AetherHostState| {
         viewport.get_node_proto("sized").unwrap().layout_style().height().dp()
     };
     assert_eq!(height(&viewport), 32.0);

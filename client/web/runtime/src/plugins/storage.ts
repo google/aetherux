@@ -16,6 +16,162 @@ import {isForbiddenStateKey} from '../constants';
 // client/web/runtime/src/plugins/storage.ts
 // Platform-agnostic storage adapter for Aether resources & state via Reactive Proxies
 
+function isOpaqueOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return (
+      window.origin === 'null' ||
+      Boolean(window.location && window.location.origin === 'null')
+    );
+  } catch {
+    return true;
+  }
+}
+
+const WINDOW_NAME_PREFIX = '__ae_storage__:';
+let fallbackLocalStore: Storage | undefined;
+let fallbackSessionStore: Storage | undefined;
+
+function createWindowNameStorage(bucket: 'local' | 'session'): Storage {
+  const mem = new Map<string, string>();
+  const loadFromWindowName = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.name || '';
+      if (!raw.startsWith(WINDOW_NAME_PREFIX)) return;
+      const parsed = JSON.parse(raw.slice(WINDOW_NAME_PREFIX.length));
+      const obj = parsed?.[bucket];
+      if (obj && typeof obj === 'object') {
+        for (const [k, v] of Object.entries(obj)) {
+          if (typeof v === 'string') mem.set(k, v);
+        }
+      }
+    } catch {}
+  };
+  const flushToWindowName = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      let root: Record<string, Record<string, string>> = {
+        local: {},
+        session: {},
+      };
+      const raw = window.name || '';
+      if (raw.startsWith(WINDOW_NAME_PREFIX)) {
+        try {
+          const parsed = JSON.parse(raw.slice(WINDOW_NAME_PREFIX.length));
+          if (parsed && typeof parsed === 'object') root = parsed;
+        } catch {}
+      }
+      const nextBucket: Record<string, string> = {};
+      mem.forEach((v, k) => {
+        nextBucket[k] = v;
+      });
+      root[bucket] = nextBucket;
+      window.name = WINDOW_NAME_PREFIX + JSON.stringify(root);
+    } catch {}
+  };
+  loadFromWindowName();
+
+  const target: Storage = {
+    get length(): number {
+      return mem.size;
+    },
+    clear(): void {
+      mem.clear();
+      flushToWindowName();
+    },
+    getItem(key: string): string | null {
+      const k = String(key);
+      return mem.has(k) ? (mem.get(k) ?? null) : null;
+    },
+    key(index: number): string | null {
+      return Array.from(mem.keys())[index] ?? null;
+    },
+    removeItem(key: string): void {
+      mem.delete(String(key));
+      flushToWindowName();
+    },
+    setItem(key: string, value: string): void {
+      mem.set(String(key), String(value));
+      flushToWindowName();
+    },
+  };
+
+  return new Proxy(target, {
+    get(t, prop: string | symbol) {
+      const rec = t as unknown as Record<PropertyKey, unknown>;
+      if (typeof prop === 'symbol') return rec[prop];
+      if (prop in t) {
+        const val = rec[prop];
+        return typeof val === 'function'
+          ? (val as (...args: unknown[]) => unknown).bind(t)
+          : val;
+      }
+      return mem.get(String(prop));
+    },
+    ownKeys() {
+      return Array.from(mem.keys());
+    },
+    getOwnPropertyDescriptor(_, prop) {
+      if (typeof prop === 'string' && mem.has(prop)) {
+        return {
+          enumerable: true,
+          configurable: true,
+          value: mem.get(prop),
+        };
+      }
+      return undefined;
+    },
+  });
+}
+
+function getFallbackStorage(bucket: 'local' | 'session'): Storage {
+  if (bucket === 'local') {
+    if (!fallbackLocalStore) {
+      fallbackLocalStore = createWindowNameStorage('local');
+    }
+    return fallbackLocalStore;
+  }
+  if (!fallbackSessionStore) {
+    fallbackSessionStore = createWindowNameStorage('session');
+  }
+  return fallbackSessionStore;
+}
+
+/**
+ * Returns `window.localStorage` when accessible, or a `window.name`-backed
+ * fallback storage adapter on opaque origins or when storage access throws.
+ */
+export function safeLocalStorage(): Storage | undefined {
+  if (typeof window === 'undefined') return undefined;
+  if (isOpaqueOrigin()) return getFallbackStorage('local');
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      return localStorage;
+    }
+  } catch {
+    return getFallbackStorage('local');
+  }
+  return undefined;
+}
+
+/**
+ * Returns `window.sessionStorage` when accessible, or a `window.name`-backed
+ * fallback storage adapter on opaque origins or when storage access throws.
+ */
+export function safeSessionStorage(): Storage | undefined {
+  if (typeof window === 'undefined') return undefined;
+  if (isOpaqueOrigin()) return getFallbackStorage('session');
+  try {
+    if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+      return sessionStorage;
+    }
+  } catch {
+    return getFallbackStorage('session');
+  }
+  return undefined;
+}
+
 export function createStorageProxy(
   backend: Storage | null,
   prefix: string,
@@ -155,20 +311,14 @@ function extractStorageDeltas(
 export function applySessionState(
   root: Element | Document = document,
 ): Record<string, any> {
-  return extractStorageDeltas(
-    typeof sessionStorage !== 'undefined' ? sessionStorage : undefined,
-    'session.',
-  );
+  return extractStorageDeltas(safeSessionStorage(), 'session.');
 }
 
 export function getStorageDelta(
   root: Element | Document = document,
 ): Record<string, any> {
   const sessionDeltas = applySessionState(root);
-  const storageDeltas = extractStorageDeltas(
-    typeof localStorage !== 'undefined' ? localStorage : undefined,
-    'storage.',
-  );
+  const storageDeltas = extractStorageDeltas(safeLocalStorage(), 'storage.');
   return {...storageDeltas, ...sessionDeltas};
 }
 
@@ -196,7 +346,7 @@ export function clearStorage(): void {
         .forEach((k) => st.removeItem(k));
     } catch (_) {}
   };
-  clear(typeof localStorage !== 'undefined' ? localStorage : undefined);
+  clear(safeLocalStorage());
   const win = typeof window !== 'undefined' ? (window as any) : null;
   if (win?.Aether?.state) {
     for (const k of Object.keys(win.Aether.state)) {
@@ -216,7 +366,7 @@ export function clearSession(): void {
         .forEach((k) => st.removeItem(k));
     } catch (_) {}
   };
-  clear(typeof sessionStorage !== 'undefined' ? sessionStorage : undefined);
+  clear(safeSessionStorage());
   const win = typeof window !== 'undefined' ? (window as any) : null;
   if (win?.Aether?.state) {
     for (const k of Object.keys(win.Aether.state)) {
@@ -231,14 +381,12 @@ export function initStorage(): void {
   if (typeof window !== 'undefined') {
     const win = window as any;
     win.Aether = win.Aether ?? {};
-    win.Aether.storage = createStorageProxy(
-      typeof localStorage !== 'undefined' ? localStorage : null,
-      'storage.',
-    );
-    win.Aether.session = createStorageProxy(
-      typeof sessionStorage !== 'undefined' ? sessionStorage : null,
-      'session.',
-    );
+    const localBackend = safeLocalStorage() ?? null;
+    const sessionBackend = safeSessionStorage() ?? null;
+    win.Aether._localStorage = localBackend;
+    win.Aether._sessionStorage = sessionBackend;
+    win.Aether.storage = createStorageProxy(localBackend, 'storage.');
+    win.Aether.session = createStorageProxy(sessionBackend, 'session.');
     // `storage.*` / `session.*` keys read and write these stores first.
     const storeFor = (key: string): Record<string, any> | undefined =>
       key.startsWith('session.')
@@ -281,6 +429,53 @@ export function initStorage(): void {
     if (typeof document !== 'undefined' && document.body) {
       applyStorageState(document);
     }
+    // On opaque origins (`window.origin === "null"`), `window.name` storage is
+    // isolated per browsing context, so a static Studio parent frame cannot
+    // clear this iframe's persisted keys directly. Accept an explicit
+    // `storageResetEpoch` increment strictly from `window.parent` when opaque.
+    if (
+      isOpaqueOrigin() &&
+      win.parent &&
+      win.parent !== win &&
+      !win.__aeOpaqueResetBound &&
+      typeof win.addEventListener === 'function'
+    ) {
+      win.__aeOpaqueResetBound = true;
+      let lastResetEpoch: number | null = null;
+      win.addEventListener('message', (event: MessageEvent) => {
+        if (!isOpaqueOrigin() || win.__AE_HOST_BRIDGE_ACTIVE__) return;
+        if (!win.parent || win.parent === win || event.source !== win.parent) {
+          return;
+        }
+        const data = event.data as
+          | {type?: unknown; params?: Record<string, unknown>}
+          | null
+          | undefined;
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          data.type !== 'aether:params' ||
+          !data.params ||
+          typeof data.params !== 'object'
+        ) {
+          return;
+        }
+        const rawEpoch = data.params['storageResetEpoch'];
+        if (typeof rawEpoch !== 'number' || !Number.isFinite(rawEpoch)) return;
+        if (lastResetEpoch === null) {
+          lastResetEpoch = rawEpoch;
+          return;
+        }
+        if (rawEpoch > lastResetEpoch) {
+          lastResetEpoch = rawEpoch;
+          clearStorage();
+          clearSession();
+          try {
+            win.location?.reload?.();
+          } catch (_) {}
+        }
+      });
+    }
   }
 }
 
@@ -295,9 +490,10 @@ const RES_STORAGE_PREFIX = 'aether_res:';
 function createLocalStorageAdapter(): ResourceStorageAdapter {
   return {
     async getItem(key: string): Promise<any> {
-      if (typeof localStorage === 'undefined') return undefined;
+      const st = safeLocalStorage();
+      if (!st) return undefined;
       try {
-        const raw = localStorage.getItem(`${RES_STORAGE_PREFIX}${key}`);
+        const raw = st.getItem(`${RES_STORAGE_PREFIX}${key}`);
         if (raw === null || raw === undefined) return undefined;
         return JSON.parse(raw);
       } catch {
@@ -305,18 +501,17 @@ function createLocalStorageAdapter(): ResourceStorageAdapter {
       }
     },
     async setItem(key: string, val: any): Promise<void> {
-      if (typeof localStorage === 'undefined') return;
+      const st = safeLocalStorage();
+      if (!st) return;
       try {
-        localStorage.setItem(
-          `${RES_STORAGE_PREFIX}${key}`,
-          JSON.stringify(val),
-        );
+        st.setItem(`${RES_STORAGE_PREFIX}${key}`, JSON.stringify(val));
       } catch {}
     },
     async removeItem(key: string): Promise<void> {
-      if (typeof localStorage === 'undefined') return;
+      const st = safeLocalStorage();
+      if (!st) return;
       try {
-        localStorage.removeItem(`${RES_STORAGE_PREFIX}${key}`);
+        st.removeItem(`${RES_STORAGE_PREFIX}${key}`);
       } catch {}
     },
   };
@@ -327,7 +522,13 @@ function createIndexedDbAdapter(): ResourceStorageAdapter {
   const dbName = 'aether_ux';
   const storeName = 'resources';
   const openDb = (): Promise<IDBDatabase | null> => {
-    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) {
+        return Promise.resolve(null);
+      }
+    } catch {
+      return Promise.resolve(null);
+    }
     return new Promise((resolve) => {
       try {
         const req = indexedDB.open(dbName, 1);

@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -30,7 +40,9 @@ fun DesignTokensThemingScreen() {
     TutorialHeader(prevPath = "02_interactive_states", nextPath = "04_navigation_routing")
 
     var a11yLog by remember {
-      mutableStateOf("Select any component to inspect its multiplatform screen reader announcement.")
+      mutableStateOf(
+        "Select any component to inspect its multiplatform screen reader announcement."
+      )
     }
 
     Column(
@@ -99,58 +111,68 @@ fun DesignTokensThemingScreen() {
                   a11yLog =
                     "Screen reader speech: \"Primary action button, button. Provides supplementary guidance to assistive technologies.\""
                 },
-                variant = ComponentVariant.Primary,
-                size = ComponentSize.Small,
-                a11yLabel = "Primary action button",
-                a11yHint = "Provides supplementary guidance to assistive technologies",
-                modifier = Modifier.title("Provides supplementary guidance to assistive technologies"),
+                modifier =
+                  Modifier.semantics { contentDescription = "Primary action button" }
+                    .a11yHint("Provides supplementary guidance to assistive technologies")
+                    .title("Provides supplementary guidance to assistive technologies")
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Primary")
               }
-              Button(
+              FilledTonalButton(
                 onClick = {
                   a11yLog =
                     "Screen reader speech: \"Secondary action button, button. Opens additional options.\""
                 },
-                variant = ComponentVariant.Secondary,
-                size = ComponentSize.Small,
-                a11yLabel = "Secondary action button",
-                a11yHint = "Opens additional options",
-                modifier = Modifier.title("Opens additional options"),
+                modifier =
+                  Modifier.semantics { contentDescription = "Secondary action button" }
+                    .a11yHint("Opens additional options")
+                    .title("Opens additional options")
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Secondary")
               }
-              Button(
+              OutlinedButton(
                 onClick = {
                   a11yLog =
                     "Screen reader speech: \"Outline action button, button. Toggles secondary view.\""
                 },
-                variant = ComponentVariant.Outline,
-                size = ComponentSize.Small,
-                a11yLabel = "Outline action button",
-                a11yHint = "Toggles secondary view",
-                modifier = Modifier.title("Toggles secondary view"),
+                modifier =
+                  Modifier.semantics { contentDescription = "Outline action button" }
+                    .a11yHint("Toggles secondary view")
+                    .title("Toggles secondary view")
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Outline")
               }
-              Button(
+              TextButton(
                 onClick = { a11yLog = "Screen reader speech: \"Ghost action button, button.\"" },
-                variant = ComponentVariant.Ghost,
-                size = ComponentSize.Small,
-                a11yLabel = "Ghost action button",
+                modifier =
+                  Modifier.semantics { contentDescription = "Ghost action button" }
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Ghost")
               }
-              Button(
+              DestructiveButton(
                 onClick = {
                   a11yLog =
                     "Screen reader speech: \"Destructive action button, button. Warning: this action is irreversible.\""
                 },
-                variant = ComponentVariant.Destructive,
-                size = ComponentSize.Small,
-                a11yLabel = "Destructive action button",
-                a11yHint = "Warning: this action is irreversible",
-                modifier = Modifier.title("Warning: this action is irreversible"),
+                modifier =
+                  Modifier.semantics { contentDescription = "Destructive action button" }
+                    .a11yHint("Warning: this action is irreversible")
+                    .title("Warning: this action is irreversible")
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Destructive")
               }
@@ -180,7 +202,7 @@ fun DesignTokensThemingScreen() {
 
             // Decorative element
             Box(
-              contentAlignment = Alignment.CenterHorizontally,
+              contentAlignment = Alignment.CenterStart,
               modifier =
                 Modifier.padding(10.dp)
                   .background(AetherTheme.colors.surface, RoundedCornerShape(8.dp))
@@ -207,18 +229,18 @@ fun DesignTokensThemingScreen() {
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               modifier = Modifier.flexWrap("wrap"),
             ) {
-              Badge(variant = ComponentVariant.Primary, size = ComponentSize.Medium) {
-                Text("Primary")
-              }
-              Badge(variant = ComponentVariant.Secondary, size = ComponentSize.Medium) {
+              Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("Primary") }
+              Badge(containerColor = MaterialTheme.colorScheme.secondaryContainer) {
                 Text("Secondary")
               }
-              Badge(variant = ComponentVariant.Outline, size = ComponentSize.Medium) {
+              Badge(
+                containerColor = Color.Transparent,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+              ) {
                 Text("Outline")
               }
-              Badge(variant = ComponentVariant.Destructive, size = ComponentSize.Medium) {
-                Text("Destructive")
-              }
+              Badge(containerColor = MaterialTheme.colorScheme.error) { Text("Destructive") }
             }
           }
         }
@@ -248,7 +270,7 @@ fun DesignTokensThemingScreen() {
             modifier = Modifier.padding(top = 4.dp).flexWrap("wrap"),
           ) {
             Box(
-              contentAlignment = Alignment.CenterHorizontally,
+              contentAlignment = Alignment.CenterStart,
               modifier =
                 Modifier.weight(1.0f)
                   .padding(16.dp)
@@ -259,7 +281,7 @@ fun DesignTokensThemingScreen() {
               Text(text = "Level 0", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(
-              contentAlignment = Alignment.CenterHorizontally,
+              contentAlignment = Alignment.CenterStart,
               modifier =
                 Modifier.weight(1.0f)
                   .padding(16.dp)
@@ -269,7 +291,7 @@ fun DesignTokensThemingScreen() {
               Text(text = "Level 1", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(
-              contentAlignment = Alignment.CenterHorizontally,
+              contentAlignment = Alignment.CenterStart,
               modifier =
                 Modifier.weight(1.0f)
                   .padding(16.dp)
@@ -279,7 +301,7 @@ fun DesignTokensThemingScreen() {
               Text(text = "Level 2", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
             Box(
-              contentAlignment = Alignment.CenterHorizontally,
+              contentAlignment = Alignment.CenterStart,
               modifier =
                 Modifier.weight(1.0f)
                   .padding(16.dp)

@@ -97,9 +97,11 @@ struct InteractiveStatesScreen: View {
               .accessibilityHeading(.h3)
 
             TextField("Type your name", text: $username)
+              .textFieldStyle(.roundedBorder)
 
             VStack(alignment: .leading, spacing: 4) {
               TextField("Enter five-digit ZIP code", text: $zipcode)
+                .textFieldStyle(.roundedBorder)
                 .help("Enter a five-digit ZIP code")
 
               if zipInvalid {
@@ -110,6 +112,7 @@ struct InteractiveStatesScreen: View {
             }
 
             TextField("Type your bio", text: $bio, axis: .vertical)
+              .textFieldStyle(.roundedBorder)
 
             HStack(spacing: 6) {
               Text("Hello,")
@@ -140,7 +143,7 @@ struct InteractiveStatesScreen: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(colorScheme == .dark ? Color(hex: 0x0F172A) : Color(hex: 0xF8FAFC))
+            .background(colorScheme == .dark ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255) : Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 8))
           }
         }

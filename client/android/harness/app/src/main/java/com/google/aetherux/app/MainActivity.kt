@@ -62,6 +62,8 @@ import com.google.aetherux.adapter.DeviceHardware
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.app.host.AppHostFunctions
 import com.google.aetherux.app.native.NativeViewsRegistry
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.AppPolicy
 import com.google.aetherux.render.Auth
 import com.google.aetherux.render.AuthPolicy
@@ -78,8 +80,6 @@ import com.google.aetherux.render.RouteResolver
 import com.google.aetherux.render.RuntimeEnv
 import com.google.aetherux.render.SseClient
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applyResolvedRoute
 import java.util.concurrent.Executors
 import org.json.JSONObject
@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
   private val layoutExecutor = Executors.newSingleThreadExecutor()
   private var sseClient: SseClient? = null
 
-  private lateinit var viewportState: UiViewportState
+  private lateinit var viewportState: AetherHostState
   private lateinit var stateStore: StateStore
   private lateinit var layoutCache: LayoutCache
 
@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
   internal val currentSession: OriginSession?
     get() = activeSession.value
 
-  internal val hostViewportState: UiViewportState
+  internal val hostViewportState: AetherHostState
     get() = viewportState
 
   internal val hostStateStore: StateStore
@@ -258,7 +258,7 @@ class MainActivity : ComponentActivity() {
     originChoices = OriginChoices(this)
 
     // 1. Initialize SDUI Runtime State & Cache
-    viewportState = UiViewportState()
+    viewportState = AetherHostState()
     stateStore = StateStore()
     viewportState.setStateStore(stateStore)
     layoutCache =
@@ -351,7 +351,7 @@ class MainActivity : ComponentActivity() {
                 LoadingView()
               }
               else -> {
-                UiViewportCanvas(
+                AetherHost(
                   viewportState = viewportState,
                   stateStore = stateStore,
                   layoutCache = layoutCache,
@@ -374,7 +374,7 @@ class MainActivity : ComponentActivity() {
                         }
                       if (localPrefixed != null) {
                         applyResolvedRoute(localPrefixed, viewportState, stateStore, layoutCache)
-                        return@UiViewportCanvas
+                        return@AetherHost
                       }
                     }
                     fetchLayoutPayload(path)
@@ -638,7 +638,7 @@ class MainActivity : ComponentActivity() {
           TextButton(onClick = { closeSession() }) { Text("Close", color = Color.White) }
         }
         if (session.ready.value) {
-          UiViewportCanvas(
+          AetherHost(
             viewportState = session.viewportState,
             stateStore = session.stateStore,
             activePath = session.activePath.value,

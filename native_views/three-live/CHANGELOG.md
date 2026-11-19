@@ -1,5 +1,20 @@
 # Changelog — `@aether/three-live`
 
+## Unreleased
+
+*   Native view contract 3: `"contract": "^3"`. The per-instance fallback is the
+    `fallback={…}` prop (the web template's `${fallback}`); the view takes no
+    children.
+*   Web: a view whose XR props are bound to state boots as `<xr-live>` even
+    when every bound prop starts at its "off" value (`sectionPlane="none"`,
+    `explode={0}`, ...), so later updates reach the spatial plugins instead of
+    a `<three-live>` without them. An XR value that still reaches a
+    `<three-live>` logs a warning.
+*   Web: reactive props whose reactive name is their attribute name
+    (`explode`, `locomotion`, `objectives`, `attempts`, `bloom`, `outline`)
+    no longer re-trigger their own update, and boolean ones (`objectives`) are
+    no longer dropped when set.
+
 ## 1.2.2
 
 *   Aligned `@aether/three-live` package version and Android Maven dependencies

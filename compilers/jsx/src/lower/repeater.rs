@@ -68,8 +68,20 @@ pub(super) fn is_empty_string_literal<'e>(expr: &'e Expression<'e>) -> bool {
     matches!(expr.without_parentheses(), Expression::StringLiteral(s) if s.value.is_empty())
 }
 
+/// `xs` when `expr` is a copy of it, `[...xs]`: the same items in the same order.
+pub(super) fn single_spread_copy<'e>(expr: &'e Expression<'e>) -> Option<&'e Expression<'e>> {
+    let Expression::ArrayExpression(arr) = expr.without_parentheses() else { return None };
+    match arr.elements.as_slice() {
+        [ArrayExpressionElement::SpreadElement(spread)] => Some(&spread.argument),
+        _ => None,
+    }
+}
+
 pub(super) fn resolve_collection_root_oxc_expr<'e>(expr: &'e Expression<'e>) -> String {
     let unwrapped = expr.without_parentheses();
+    if let Some(inner) = single_spread_copy(unwrapped) {
+        return resolve_collection_root_oxc_expr(inner);
+    }
     match unwrapped {
         Expression::Identifier(ident) => ident.name.to_string(),
         Expression::StaticMemberExpression(mem) => {
@@ -156,6 +168,9 @@ impl<'a> Lowerer<'a> {
     /// `view`: a name followed out of a prop is read on at the call site.
     fn resolve_collection_root_expr_in(&self, expr: &'a Expression<'a>, view: View) -> String {
         let unwrapped = expr.without_parentheses();
+        if let Some(inner) = single_spread_copy(unwrapped) {
+            return self.resolve_collection_root_expr_in(inner, view);
+        }
         match unwrapped {
             Expression::Identifier(ident) => {
                 if let Some(Bound { value: BoundValue::Expression(bound_expr), view }) =
@@ -246,6 +261,49 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// Whether the method chain of `expr` (through `.filter` / `.slice` / `.map`, parentheses,
+    /// `[...xs]` copies and the local names it is built from) reorders or extends its collection:
+    /// `.sort`, `.toSorted`, `.reverse`, `.toReversed`, `.concat`.
+    fn chain_reorders_collection(
+        &self,
+        expr: &'a Expression<'a>,
+        view: View,
+        depth: usize,
+    ) -> bool {
+        if depth > 16 {
+            return false;
+        }
+        let unwrapped = expr.without_parentheses();
+        if let Some(inner) = single_spread_copy(unwrapped) {
+            return self.chain_reorders_collection(inner, view, depth + 1);
+        }
+        if let Expression::Identifier(ident) = unwrapped {
+            return match self.bound_in(ident.name.as_str(), view) {
+                Some(Bound { value: BoundValue::Expression(bound), view: bound_view }) => {
+                    self.chain_reorders_collection(bound, bound_view, depth + 1)
+                }
+                _ => false,
+            };
+        }
+        let call_opt = match unwrapped {
+            Expression::CallExpression(call) => Some(&**call),
+            Expression::ChainExpression(chain) => match &chain.expression {
+                ChainElement::CallExpression(call) => Some(&**call),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(call) = call_opt else { return false };
+        let Some(mem) = call.callee.as_member_expression() else { return false };
+        match mem.static_property_name().unwrap_or("") {
+            "sort" | "toSorted" | "reverse" | "toReversed" | "concat" => true,
+            "filter" | "slice" | "map" => {
+                self.chain_reorders_collection(mem.object(), view, depth + 1)
+            }
+            _ => false,
+        }
+    }
+
     fn strip_repeater_filter_chain(mut expr: &'a Expression<'a>) -> &'a Expression<'a> {
         loop {
             let unwrapped = expr.without_parentheses();
@@ -326,9 +384,43 @@ impl<'a> Lowerer<'a> {
                 if self.try_unroll_static_array_map(parent, array_expr, call)? {
                     return Ok(());
                 }
-                self.refuse_static_map_left_to_repeater(array_expr, call);
-                let mut array_path = self.resolve_collection_root_expr(array_expr);
-                if self.collection_path_needs_cel_derivation(array_expr, &array_path) {
+                // `items.slice().sort(cmp).map(...)`, `[...items].reverse().map(...)`,
+                // `a.concat(b).map(...)`: a repeater binds a collection by its root, which would
+                // render `items` unsorted (or without `b`). A constant list the compiler could not
+                // unroll (`CONST.filter((x) => x.stops === stopsState)`) is in no state for a
+                // repeater to read. Either collection is computed as a whole -- in CEL when it can
+                // be, else in the script module -- and its filters with it. A constant list needs
+                // an inline callback for that: the repeater's template is the callback's markup
+                // (`ITEMS.map(Row)` stays refused rather than rendering nothing).
+                let inline_callback =
+                    call.arguments.first().and_then(|a| a.as_expression()).is_some_and(|a| {
+                        matches!(
+                            a.without_parentheses(),
+                            Expression::ArrowFunctionExpression(_)
+                                | Expression::FunctionExpression(_)
+                        )
+                    });
+                let static_root =
+                    inline_callback && self.static_map_source_root(array_expr).is_some();
+                let whole_key = if static_root
+                    || self.chain_reorders_collection(array_expr, self.scope.view, 0)
+                {
+                    self.try_materialize_repeater_cel_collection(array_expr).or_else(|| {
+                        self.derive_state_expression(None, array_expr, self.scope.view, true)
+                    })
+                } else {
+                    None
+                };
+                if whole_key.is_none() {
+                    self.refuse_static_map_left_to_repeater(array_expr, call);
+                }
+                let mut array_path = match &whole_key {
+                    Some(key) => key.clone(),
+                    None => self.resolve_collection_root_expr(array_expr),
+                };
+                if whole_key.is_none()
+                    && self.collection_path_needs_cel_derivation(array_expr, &array_path)
+                {
                     let base_coll = Self::strip_repeater_filter_chain(array_expr);
                     if let Some(derived_key) =
                         self.try_materialize_repeater_cel_collection(base_coll)
@@ -386,12 +478,11 @@ impl<'a> Lowerer<'a> {
                     }
                 }
 
-                let filter = self.resolve_repeater_filter(
-                    array_expr,
-                    call.span.start,
-                    &iter_var,
-                    &index_var,
-                );
+                let filter = if whole_key.is_some() {
+                    None
+                } else {
+                    self.resolve_repeater_filter(array_expr, call.span.start, &iter_var, &index_var)
+                };
                 if matches!(filter, Some(RepeaterFilterSpec::Predicate { used_index: true, .. }))
                     && index_var.is_empty()
                 {

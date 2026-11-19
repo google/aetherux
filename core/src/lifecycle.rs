@@ -25,11 +25,11 @@
 //! real pass API.
 //!
 //! The actions themselves stay with the platforms, whose `ActionDispatcher` runs typed commands
-//! and whose script thread runs Boa: [`UIViewportState::lifecycle_pass`] returns the transitions
+//! and whose script thread runs Boa: [`AetherHostState::lifecycle_pass`] returns the transitions
 //! one pass made and the actions each runs, in order, in the cursor format of
 //! `cursor_codec.rs`. A client runs them synchronously, reruns derivation, and calls the pass
 //! again until it returns nothing (at most [`MAX_PASSES`] times), all before it renders the
-//! transaction's result. [`UIViewportState::lifecycle_leave`] is the screen leaving: the live
+//! transaction's result. [`AetherHostState::lifecycle_leave`] is the screen leaving: the live
 //! scopes' teardowns (the script actions of `on_unmount`), deepest first.
 //!
 //! A scope's reactive effects (`LifecycleScope.watchers`, `useEffect(fn, [deps])`) ride on the
@@ -53,7 +53,7 @@
 
 use crate::ast_evaluator::AstEvaluator;
 use crate::cursor_codec::{write_action, write_i32, write_str};
-use crate::{layout_proto, LockRecover, ProtoExpr, StateStore, UIViewportState};
+use crate::{layout_proto, AetherHostState, LockRecover, ProtoExpr, StateStore};
 use protobuf::AsView as _;
 use std::sync::Arc;
 
@@ -423,7 +423,7 @@ fn write_count(buf: &mut Vec<u8>, n: usize) {
 }
 
 /// One step of a lifecycle pass with its actions, for in-process hosts (see
-/// [`UIViewportState::lifecycle_pass_actions`]).
+/// [`AetherHostState::lifecycle_pass_actions`]).
 #[derive(Clone)]
 pub struct LifecycleStepActions {
     /// The scope id, or `<scope id>#<watcher id>` for a watcher's step.
@@ -433,7 +433,7 @@ pub struct LifecycleStepActions {
     pub actions: Vec<layout_proto::Action>,
 }
 
-impl UIViewportState {
+impl AetherHostState {
     /// Installs the scope table of the screen this viewport now shows, none of it mounted.
     pub(crate) fn install_lifecycle_scopes(&self, specs: Arc<Vec<LifecycleScopeSpec>>) {
         self.lifecycle.lock_recover().install(specs);
@@ -461,7 +461,7 @@ impl UIViewportState {
     ),
     uniffi::export
 )]
-impl UIViewportState {
+impl AetherHostState {
     /// Whether the screen this viewport shows has lifecycle scopes; a client skips the passes of
     /// a screen without any.
     pub fn lifecycle_has_scopes(&self) -> bool {
@@ -725,7 +725,7 @@ mod tests {
         remember_length(spec.watchers[0].cleanup.as_ref().expect("has a cleanup"));
 
         let bytes = screen_bytes("lifecycle_watchers", &[panel]);
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
             .expect("screen applies");
@@ -798,7 +798,7 @@ mod tests {
                 .map(|(id, depth, g)| scope(id, *depth, *g, vec![], vec![]))
                 .collect();
             let bytes = screen_bytes(&format!("lifecycle_vector_{n}"), &scopes);
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
                 .expect("vector screen applies");
@@ -847,7 +847,7 @@ mod tests {
                 ),
             ],
         );
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
             .expect("screen applies");
@@ -902,7 +902,7 @@ mod tests {
             "lifecycle_archetype_cache",
             &[scope("screen", 0, VectorGuard::Always, vec![script("mount()")], vec![])],
         );
-        let vp1 = UIViewportState::new();
+        let vp1 = AetherHostState::new();
         let store1 = Arc::new(StateStore::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &vp1, store1.clone(), None)
             .expect("first apply");
@@ -917,7 +917,7 @@ mod tests {
         assert_eq!(decode(&vp1.lifecycle_pass(store1)).len(), 1);
 
         // A fresh viewport from the cached archetype.
-        let vp2 = UIViewportState::new();
+        let vp2 = AetherHostState::new();
         let store2 = Arc::new(StateStore::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &vp2, store2.clone(), None)
             .expect("second apply");
@@ -941,7 +941,7 @@ mod tests {
             "lifecycle_stripped",
             &[scope("screen", 0, VectorGuard::Always, vec![], vec![])],
         );
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store, None).expect("apply");
         let tree = viewport.render_tree.load_full().expect("tree");

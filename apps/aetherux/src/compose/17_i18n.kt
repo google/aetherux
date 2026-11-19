@@ -16,7 +16,22 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import android.icu.text.ListFormatter
+import android.icu.text.RelativeDateTimeFormatter
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.res.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -29,8 +44,10 @@ fun InternationalizationScreen() {
   var count by remember { mutableIntStateOf(1) }
   var place by remember { mutableIntStateOf(1) }
   var gender by remember { mutableStateOf("other") }
-  val displayName by remember { mutableStateOf("") }
+  var displayName by remember { mutableStateOf("") }
   val sys = LocalAetherSys.current
+  val decrementLabel = stringResource("i18n_demo.plural.decrement")
+  val incrementLabel = stringResource("i18n_demo.plural.increment")
 
   Column(modifier = Modifier.tutorialScreenContainer()) {
     TutorialHeader(
@@ -53,10 +70,7 @@ fun InternationalizationScreen() {
           text = stringResource("i18n_demo.title"),
           modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
         )
-        Paragraph(
-          text = stringResource("i18n_demo.intro"),
-          modifier = Modifier.tutorialBodyMedium(),
-        )
+        Text(text = stringResource("i18n_demo.intro"), modifier = Modifier.tutorialBodyMedium())
       }
 
       // 1. Language switcher
@@ -72,42 +86,43 @@ fun InternationalizationScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
-            onClick = { setLocale("en") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            modifier = Modifier.lang("en"),
+          FilledTonalButton(
+            onClick = { Aether.setLocale("en") },
+            modifier = Modifier.lang("en").height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("English")
           }
-          Button(
-            onClick = { setLocale("es") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            modifier = Modifier.lang("es"),
+          FilledTonalButton(
+            onClick = { Aether.setLocale("es") },
+            modifier = Modifier.lang("es").height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Español")
           }
-          Button(
-            onClick = { setLocale("ar") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            modifier = Modifier.lang("ar"),
+          FilledTonalButton(
+            onClick = { Aether.setLocale("ar") },
+            modifier = Modifier.lang("ar").height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("العربية")
           }
-          Button(
-            onClick = { setLocale("ja") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            modifier = Modifier.lang("ja"),
+          FilledTonalButton(
+            onClick = { Aether.setLocale("ja") },
+            modifier = Modifier.lang("ja").height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("日本語")
           }
-          Button(
-            onClick = { setLocale("") },
-            variant = ComponentVariant.Ghost,
-            size = ComponentSize.Small,
+          TextButton(
+            onClick = { Aether.setLocale("") },
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(stringResource("i18n_demo.language.deviceDefault"))
           }
@@ -137,7 +152,7 @@ fun InternationalizationScreen() {
           text = stringResource("i18n_demo.plural.heading"),
           modifier = Modifier.a11yHeadingLevel(3),
         )
-        Paragraph(
+        Text(
           text = stringResource("i18n_demo.plural.body"),
           modifier = Modifier.tutorialBodySmall(),
         )
@@ -146,11 +161,13 @@ fun InternationalizationScreen() {
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { count = if (count > 0) count - 1 else 0 },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            a11yLabel = stringResource("i18n_demo.plural.decrement"),
+            modifier =
+              Modifier.semantics { contentDescription = decrementLabel }
+                .height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("−")
           }
@@ -159,18 +176,21 @@ fun InternationalizationScreen() {
             modifier =
               Modifier.id("i18n-plural-value").tutorialBodyMedium().paragraph().minWidth(220.dp),
           )
-          Button(
+          FilledTonalButton(
             onClick = { count = if (count < 12) count + 1 else 12 },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
-            a11yLabel = stringResource("i18n_demo.plural.increment"),
+            modifier =
+              Modifier.semantics { contentDescription = incrementLabel }
+                .height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("+")
           }
-          Button(
+          TextButton(
             onClick = { count = 100 },
-            variant = ComponentVariant.Ghost,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(stringResource("i18n_demo.plural.hundred"))
           }
@@ -190,10 +210,11 @@ fun InternationalizationScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { place = if (place >= 24) 1 else place + 1 },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("+1")
           }
@@ -210,24 +231,27 @@ fun InternationalizationScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { gender = "male" },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(stringResource("i18n_demo.context.male"))
           }
-          Button(
+          FilledTonalButton(
             onClick = { gender = "female" },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(stringResource("i18n_demo.context.female"))
           }
-          Button(
+          FilledTonalButton(
             onClick = { gender = "other" },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(stringResource("i18n_demo.context.other"))
           }
@@ -247,7 +271,7 @@ fun InternationalizationScreen() {
           text = stringResource("i18n_demo.format.heading"),
           modifier = Modifier.a11yHeadingLevel(3),
         )
-        Paragraph(
+        Text(
           text = stringResource("i18n_demo.format.body", "tag" to sys.deviceLocale),
           modifier = Modifier.tutorialBodySmall(),
         )
@@ -342,23 +366,20 @@ fun InternationalizationScreen() {
               modifier = Modifier.tutorialBodySmall().paragraph(),
             )
           }
-          Paragraph(
+          Text(
             text = stringResource("i18n_demo.format.due", "days" to 3),
             modifier = Modifier.tutorialBodySmall(),
           )
-          Paragraph(
+          Text(
             text =
-              stringResource(
-                "i18n_demo.format.basket",
-                "items" to "[\"tea\",\"milk\",\"bread\"]",
-              ),
+              stringResource("i18n_demo.format.basket", "items" to "[\"tea\",\"milk\",\"bread\"]"),
             modifier = Modifier.tutorialBodySmall(),
           )
-          Paragraph(
+          Text(
             text = stringResource("i18n_demo.format.nested"),
             modifier = Modifier.tutorialBodySmall(),
           )
-          Paragraph(
+          Text(
             text =
               annotatedStringResource(
                 "i18n_demo.format.rich",
@@ -379,21 +400,18 @@ fun InternationalizationScreen() {
           text = stringResource("i18n_demo.rtl.heading"),
           modifier = Modifier.a11yHeadingLevel(3),
         )
-        Paragraph(
-          text = stringResource("i18n_demo.rtl.body"),
-          modifier = Modifier.tutorialBodySmall(),
-        )
+        Text(text = stringResource("i18n_demo.rtl.body"), modifier = Modifier.tutorialBodySmall())
         Row(
           horizontalArrangement = Arrangement.spacedBy(12.dp),
           verticalAlignment = Alignment.CenterVertically,
           modifier =
             Modifier.className("ps-4")
-              .paddingStart(16.dp)
+              .padding(start = 16.dp)
               .borderStart(4.dp, AetherTheme.colors.primary),
         ) {
-          Image(
-            src = "/images/aetherux_icon_black.svg",
-            alt = stringResource("i18n_demo.rtl.logoAlt"),
+          AsyncImage(
+            model = "/images/aetherux_icon_black.svg",
+            contentDescription = stringResource("i18n_demo.rtl.logoAlt"),
             modifier = Modifier.size(24.dp).flexShrink(0f),
           )
           Text(
@@ -407,7 +425,7 @@ fun InternationalizationScreen() {
                 .className("ms-2 rtl:-scale-x-100")
                 .marginStart(8.dp)
                 .a11yHidden(true)
-                .mirrorInRtl(true),
+                .autoMirror(true),
           )
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -415,7 +433,7 @@ fun InternationalizationScreen() {
             text = stringResource("i18n_demo.rtl.mixedLabel"),
             modifier = Modifier.tutorialBodySmall().paragraph(),
           )
-          Paragraph(
+          Text(
             text = stringResource("i18n_demo.rtl.mixedSample"),
             modifier =
               Modifier.id("i18n-rtl-mixed")
@@ -437,15 +455,14 @@ fun InternationalizationScreen() {
           text = stringResource("i18n_demo.form.heading"),
           modifier = Modifier.a11yHeadingLevel(3),
         )
-        Paragraph(
-          text = stringResource("i18n_demo.form.body"),
-          modifier = Modifier.tutorialBodySmall(),
-        )
+        Text(text = stringResource("i18n_demo.form.body"), modifier = Modifier.tutorialBodySmall())
         Form {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Label(forId = "i18n-display-name", modifier = Modifier.tutorialBodySmall()) {
-              Text(stringResource("i18n_demo.form.nameLabel"))
-            }
+            Text(
+              text = stringResource("i18n_demo.form.nameLabel"),
+              fontWeight = FontWeight.Medium,
+              modifier = Modifier.tutorialBodySmall(),
+            )
             Row(
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -455,15 +472,12 @@ fun InternationalizationScreen() {
                 onValueChange = { displayName = it },
                 placeholder = { Text(stringResource("i18n_demo.form.namePlaceholder")) },
                 singleLine = true,
-                required = true,
-                minLength = 2,
-                modifier = Modifier.id("i18n-display-name").weight(1.0f),
+                modifier =
+                  Modifier.id("i18n-display-name")
+                    .weight(1.0f)
+                    .formField(required = true, minLength = 2),
               )
-              Button(
-                type = "submit",
-                variant = ComponentVariant.Primary,
-                size = ComponentSize.Medium,
-              ) {
+              Button(onClick = {}, modifier = Modifier.formSubmit()) {
                 Text(stringResource("i18n_demo.form.submit"))
               }
             }

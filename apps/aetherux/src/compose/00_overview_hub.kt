@@ -16,7 +16,19 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -45,10 +57,10 @@ fun OverviewHubScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Image(
-            url =
+          AsyncImage(
+            model =
               if (isDark) "/images/aetherux_logo_white.svg" else "/images/aetherux_logo_black.svg",
-            alt = "AetherUX",
+            contentDescription = "AetherUX",
             modifier = Modifier.width(132.dp).height(22.dp).flexShrink(0f),
           )
         }
@@ -65,10 +77,7 @@ fun OverviewHubScreen() {
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.tutorialCardSurface(),
       ) {
-        Text(
-          text = "Aether Tutorial",
-          modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
-        )
+        Text(text = "Aether Tutorial", modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1))
         Text(
           text =
             "This interactive workspace provides a progressive tutorial suite. Select any card below to load the source code into your editor and preview the layout in the simulators.",
@@ -89,7 +98,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(99, 102, 241, 0.14)")
+              .background(Color(99, 102, 241).copy(alpha = 0.14f))
               .clickable { navigate("01_layout_fundamentals", prefetch = "eager") },
         ) {
           Text(text = "1. Layout and primitives", modifier = Modifier.a11yHeadingLevel(3))
@@ -106,7 +115,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(59, 130, 246, 0.14)")
+              .background(Color(59, 130, 246).copy(alpha = 0.14f))
               .clickable { navigate("02_interactive_states") },
         ) {
           Text(text = "2. State and user inputs", modifier = Modifier.a11yHeadingLevel(3))
@@ -122,7 +131,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(6, 182, 212, 0.14)")
+              .background(Color(6, 182, 212).copy(alpha = 0.14f))
               .clickable { navigate("03_design_tokens_theming") },
         ) {
           Text(text = "3. Design tokens and theming", modifier = Modifier.a11yHeadingLevel(3))
@@ -139,7 +148,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(16, 185, 129, 0.14)")
+              .background(Color(16, 185, 129).copy(alpha = 0.14f))
               .clickable { navigate("04_navigation_routing") },
         ) {
           Text(text = "4. Multi-screen navigation", modifier = Modifier.a11yHeadingLevel(3))
@@ -155,7 +164,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(245, 158, 11, 0.14)")
+              .background(Color(245, 158, 11).copy(alpha = 0.14f))
               .clickable { navigate("05_scroll_repeating_feeds") },
         ) {
           Text(text = "5. Repeated feeds and lists", modifier = Modifier.a11yHeadingLevel(3))
@@ -171,7 +180,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(249, 115, 22, 0.14)")
+              .background(Color(249, 115, 22).copy(alpha = 0.14f))
               .clickable { navigate("06_gestures_animations") },
         ) {
           Text(text = "6. Gestures and animations", modifier = Modifier.a11yHeadingLevel(3))
@@ -187,13 +196,12 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(244, 63, 94, 0.14)")
+              .background(Color(244, 63, 94).copy(alpha = 0.14f))
               .clickable { navigate("07_vector_canvas") },
         ) {
           Text(text = "7. 2D and 3D graphics", modifier = Modifier.a11yHeadingLevel(3))
           Text(
-            text =
-              "Draw lines, cubic curves, rectangles, and custom fills with graphics commands.",
+            text = "Draw lines, cubic curves, rectangles, and custom fills with graphics commands.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
           )
@@ -204,16 +212,12 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(168, 85, 247, 0.14)")
+              .background(Color(168, 85, 247).copy(alpha = 0.14f))
               .clickable { navigate("08_rich_third_party_views") },
         ) {
+          Text(text = "8. Web sandboxes and native views", modifier = Modifier.a11yHeadingLevel(3))
           Text(
-            text = "8. Web sandboxes and native views",
-            modifier = Modifier.a11yHeadingLevel(3),
-          )
-          Text(
-            text =
-              "Embed Google Maps, video player viewports, and custom sandboxed HTML blocks.",
+            text = "Embed Google Maps, video player viewports, and custom sandboxed HTML blocks.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
           )
@@ -224,13 +228,10 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(99, 102, 241, 0.14)")
+              .background(Color(99, 102, 241).copy(alpha = 0.14f))
               .clickable { navigate("09_todomvc") },
         ) {
-          Text(
-            text = "9. Complete application: TodoMVC",
-            modifier = Modifier.a11yHeadingLevel(3),
-          )
+          Text(text = "9. Complete application: TodoMVC", modifier = Modifier.a11yHeadingLevel(3))
           Text(
             text =
               "Explore a stateful task list tracking additions, completions, filtering, and removals.",
@@ -244,7 +245,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(59, 130, 246, 0.14)")
+              .background(Color(59, 130, 246).copy(alpha = 0.14f))
               .clickable { navigate("10_device_integrations") },
         ) {
           Text(
@@ -264,7 +265,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(6, 182, 212, 0.14)")
+              .background(Color(6, 182, 212).copy(alpha = 0.14f))
               .clickable { navigate("11_inpage_navigation") },
         ) {
           Text(
@@ -284,7 +285,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(16, 185, 129, 0.14)")
+              .background(Color(16, 185, 129).copy(alpha = 0.14f))
               .clickable { navigate("12_streaming_ssr") },
         ) {
           Text(
@@ -304,13 +305,10 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(245, 158, 11, 0.14)")
+              .background(Color(245, 158, 11).copy(alpha = 0.14f))
               .clickable { navigate("13_component_gallery") },
         ) {
-          Text(
-            text = "13. Standard components gallery",
-            modifier = Modifier.a11yHeadingLevel(3),
-          )
+          Text(text = "13. Standard components gallery", modifier = Modifier.a11yHeadingLevel(3))
           Text(
             text =
               "Explore Aether's suite of multiplatform standard components: Switch, Checkbox, RadioGroup, Picker, SegmentedControl, Slider, Pickers, Dialog, and Drawer.",
@@ -324,7 +322,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(249, 115, 22, 0.14)")
+              .background(Color(249, 115, 22).copy(alpha = 0.14f))
               .clickable { navigate("14_offline") },
         ) {
           Text(
@@ -344,7 +342,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(244, 63, 94, 0.14)")
+              .background(Color(244, 63, 94).copy(alpha = 0.14f))
               .clickable { navigate("15_async_resources") },
         ) {
           Text(
@@ -364,7 +362,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(168, 85, 247, 0.14)")
+              .background(Color(168, 85, 247).copy(alpha = 0.14f))
               .clickable { navigate("16_entities") },
         ) {
           Text(
@@ -384,7 +382,7 @@ fun OverviewHubScreen() {
           verticalArrangement = Arrangement.spacedBy(6.dp),
           modifier =
             Modifier.tutorialCardInteractive()
-              .background("rgba(99, 102, 241, 0.14)")
+              .background(Color(99, 102, 241).copy(alpha = 0.14f))
               .clickable { navigate("17_i18n") },
         ) {
           Text(text = "17. Internationalization", modifier = Modifier.a11yHeadingLevel(3))

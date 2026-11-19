@@ -176,7 +176,7 @@
   "structural": {
     "animation": "Animation subtree. Travels to clients as a typed message inside proto_bytes.",
     "cite_url": "Blockquote citation. Emitted by SSR straight from the typed field.",
-    "class_expr": "The part of a className that depends on state, as one CEL expression. core/src/upb_parser.rs registers it as a reactive binding and UIViewportState::remerge_node_classes adds its evaluated names to class_selectors, so Android and iOS see it as ordinary selectors; SSR paints and seeds it for the web runtime. Never delivered as an attribute -- it is a delta over the class list, not a value on the node.",
+    "class_expr": "The part of a className that depends on state, as one CEL expression. core/src/upb_parser.rs registers it as a reactive binding and AetherHostState::remerge_node_classes adds its evaluated names to class_selectors, so Android and iOS see it as ordinary selectors; SSR paints and seeds it for the web runtime. Never delivered as an attribute -- it is a delta over the class list, not a value on the node.",
     "class_selectors": "Rendered as the element class list by SSR and mapped to modifiers by the mobile clients; it is a first-class list, not a string attribute.",
     "dialog_backdrop_blur": "Dialog wiring. See dialog_visible_key.",
     "dialog_dismissible": "Dialog wiring. See dialog_visible_key.",

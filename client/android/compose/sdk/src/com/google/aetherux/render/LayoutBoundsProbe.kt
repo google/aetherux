@@ -81,7 +81,7 @@ object LayoutBoundsProbe {
 
   /**
    * The border box, in window pixels, of every node drawn by an on-screen flat canvas host of the
-   * viewport [viewportHandle] (`UiViewportState.getRawHandleOrZero`; hosts pooled from an earlier
+   * viewport [viewportHandle] (`AetherHostState.getRawHandleOrZero`; hosts pooled from an earlier
    * screen are skipped). Call on the UI thread: it rebuilds each host's scene (a cache hit for an
    * unchanged tree), and FastText's shaping caches are thread-local.
    */

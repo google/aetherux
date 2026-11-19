@@ -21,12 +21,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.HostFunction
 import com.google.aetherux.render.HostFunctionRegistry
 import com.google.aetherux.render.OnceRegistry
 import com.google.aetherux.render.OpenDialogStack
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.childCount
 import com.google.aetherux.render.findProtoAction
@@ -109,7 +109,7 @@ class ClientConformanceTest {
     assertWithMessage("[$caseId] unknown corpus fields").that(unknown).isEmpty()
 
     val pbBytes = Base64.getDecoder().decode(testCase.getString("screen_pb_base64"))
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     OpenDialogStack.clear()
     OnceRegistry.clear()

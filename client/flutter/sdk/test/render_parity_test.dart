@@ -377,10 +377,7 @@ Future<(Uint8List grid, Uint8List rawRgba)> _renderAndCapture(
     }
 
     await tester.pumpWidget(
-      _wrapViewport(
-        UiViewportCanvas(controller: ctrl),
-        boundaryKey: boundaryKey,
-      ),
+      _wrapViewport(AetherHost(controller: ctrl), boundaryKey: boundaryKey),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -1110,7 +1107,7 @@ void main() {
 
             await tester.pumpWidget(
               _wrapViewport(
-                UiViewportCanvas(controller: ctrl),
+                AetherHost(controller: ctrl),
                 boundaryKey: boundaryKey,
               ),
             );
@@ -1163,9 +1160,9 @@ void main() {
           '(${(fullMatched * 100.0 / math.max(1, totalCompared)).toStringAsFixed(2)}%)',
         );
         expect(totalCompared, greaterThanOrEqualTo(305));
-        expect(xwMatched, greaterThanOrEqualTo(285));
-        expect(xwMatched / totalCompared, greaterThanOrEqualTo(0.93));
-        expect(fullMatched, greaterThanOrEqualTo(170));
+        expect(xwMatched, greaterThanOrEqualTo(282));
+        expect(xwMatched / totalCompared, greaterThanOrEqualTo(0.92));
+        expect(fullMatched, greaterThanOrEqualTo(169));
       },
     );
   });

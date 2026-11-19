@@ -16,6 +16,10 @@
 
 use super::*;
 
+/// The glyph standalone mode draws for a native icon Aether does not bundle: a 14-unit disc
+/// centered in the 24-unit icon box.
+const UNKNOWN_ICON_PLACEHOLDER_PATH: &str = "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14z";
+
 pub(super) struct SceneReplayer<'a> {
     pub(super) session: &'a RenderSession,
     pub(super) scene: &'a FlatSceneSnapshot,
@@ -108,6 +112,46 @@ impl SceneReplayer<'_> {
                     let placeholder_argb = p[10] as u32;
                     let url = self.scene.strings.get(url_idx).map(|s| &**s).unwrap_or("");
                     self.draw_image_slot(r, radii, url, scale_type, placeholder_argb);
+                }
+                OP_DRAW_ICON_SLOT if p.len() >= 9 => {
+                    let r = self.offset_rect(rect4(&p[..4]));
+                    let name_idx = p[4] as usize;
+                    let tint_argb = p[5] as u32;
+                    let flags = p[6];
+                    let raw_name = self.scene.strings.get(name_idx).map(|s| &**s).unwrap_or("");
+                    let rect_xywh = [r[0], r[1], (r[2] - r[0]).max(0.0), (r[3] - r[1]).max(0.0)];
+                    if let Some(d) = super::render_icons::resolve_icon_svg_path(
+                        raw_name,
+                        self.session.options.icon_set,
+                    ) {
+                        let mirror_rtl = (flags & ICON_FLAG_MIRROR_IN_RTL) != 0
+                            && (flags & ICON_FLAG_RTL) != 0
+                            && self.session.options.icon_set
+                                == aether_common::icons::IconSet::Material;
+                        self.draw_svg_path_ex(
+                            rect_xywh,
+                            [0.0, 0.0, 24.0, 24.0],
+                            &d,
+                            tint_argb,
+                            0,
+                            0.0,
+                            mirror_rtl,
+                        );
+                    } else if self.session.options.placeholder_unknown_icons
+                        && !raw_name.trim().is_empty()
+                    {
+                        // A native icon Aether does not bundle: a filled disc of about an
+                        // icon's ink coverage keeps layout and pixel similarity stable.
+                        self.draw_svg_path_ex(
+                            rect_xywh,
+                            [0.0, 0.0, 24.0, 24.0],
+                            UNKNOWN_ICON_PLACEHOLDER_PATH,
+                            tint_argb,
+                            0,
+                            0.0,
+                            false,
+                        );
+                    }
                 }
                 OP_PUSH_CLIP_RRECT if p.len() >= 8 => {
                     let r = self.offset_rect(rect4(&p[..4]));
@@ -472,6 +516,19 @@ impl SceneReplayer<'_> {
         stroke_argb: u32,
         stroke_width: f32,
     ) {
+        self.draw_svg_path_ex(rect, view_box, d, fill_argb, stroke_argb, stroke_width, false);
+    }
+
+    fn draw_svg_path_ex(
+        &mut self,
+        rect: [f32; 4],
+        view_box: [f32; 4],
+        d: &str,
+        fill_argb: u32,
+        stroke_argb: u32,
+        stroke_width: f32,
+        mirror_x: bool,
+    ) {
         let [x, y, w, h] = rect;
         if w <= 0.0 || h <= 0.0 {
             return;
@@ -479,9 +536,11 @@ impl SceneReplayer<'_> {
         let [vb_x, vb_y, vb_w, vb_h] = view_box;
         let sx = if vb_w > 0.0 { w / vb_w } else { 1.0 };
         let sy = if vb_h > 0.0 { h / vb_h } else { 1.0 };
-        let Some(path) =
-            parse_svg_path_transformed(d, |px, py| (x + (px - vb_x) * sx, y + (py - vb_y) * sy))
-        else {
+        let Some(path) = parse_svg_path_transformed(d, |px, py| {
+            let dx = (px - vb_x) * sx;
+            let mapped_x = if mirror_x { x + w - dx } else { x + dx };
+            (mapped_x, y + (py - vb_y) * sy)
+        }) else {
             return;
         };
         let alpha = self.current_alpha();
@@ -573,14 +632,164 @@ impl SceneReplayer<'_> {
         let _ = self.clip_stack.pop();
     }
 
-    /// Paints Material 3 visual representations for mounted hybrid form controls
-    /// (`Checkbox`, `RadioButton`, `Switch`, `Slider`, `Input`).
+    fn measure_control_text(&self, text: &str, size_px: f32) -> f32 {
+        if text.is_empty() || size_px <= 0.0 {
+            return 0.0;
+        }
+        fast_text::with_loaded_font(0, |entry| {
+            let face = entry.face.as_ref()?;
+            let ttf = face.as_ref();
+            let scale = size_px / (entry.upem.max(1) as f32);
+            let mut w = 0.0f32;
+            for ch in text.chars() {
+                if let Some(gid) = ttf.glyph_index(ch) {
+                    let adv = ttf.glyph_hor_advance(gid).unwrap_or(entry.upem / 2);
+                    w += (adv as f32) * scale;
+                } else {
+                    w += size_px * 0.55;
+                }
+            }
+            Some(w)
+        })
+        .flatten()
+        .unwrap_or_else(|| (text.chars().count() as f32) * size_px * 0.56)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_control_text(
+        &mut self,
+        text: &str,
+        x: f32,
+        center_y: f32,
+        max_w: f32,
+        size_px: f32,
+        fg_argb: u32,
+        center_horiz: bool,
+    ) {
+        if text.is_empty() || size_px <= 0.0 || max_w <= 2.0 {
+            return;
+        }
+        let fg_color = argb_to_color(fg_argb, self.current_alpha());
+        if fg_color.alpha() <= 0.0 {
+            return;
+        }
+        let mut paint = Paint::default();
+        paint.set_color(fg_color);
+        paint.anti_alias = true;
+
+        let measured_w = self.measure_control_text(text, size_px);
+        let start_x =
+            if center_horiz && measured_w < max_w { x + (max_w - measured_w) * 0.5 } else { x };
+        let baseline_y = center_y + size_px * 0.35;
+        let max_x = x + max_w;
+        let mut pb = PathBuilder::new();
+        let outlined = fast_text::with_loaded_font(0, |entry| {
+            let face = entry.face.as_ref()?;
+            let ttf = face.as_ref();
+            let scale = size_px / (entry.upem.max(1) as f32);
+            let mut pen_x = start_x;
+            for ch in text.chars() {
+                let Some(gid) = ttf.glyph_index(ch) else {
+                    pen_x += size_px * 0.5;
+                    continue;
+                };
+                let adv = (ttf.glyph_hor_advance(gid).unwrap_or(entry.upem / 2) as f32) * scale;
+                if pen_x + adv * 0.5 > max_x {
+                    break;
+                }
+                let mut builder =
+                    SkiaGlyphOutliner { pb: &mut pb, gx: pen_x, gy: baseline_y, scale };
+                let _ = face.outline_glyph(gid, &mut builder);
+                pen_x += adv;
+            }
+            Some(())
+        });
+        if outlined.flatten().is_some() {
+            if let Some(path) = pb.finish() {
+                let mask = self.current_mask().cloned();
+                self.pixmap.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    mask.as_ref(),
+                );
+            }
+        }
+    }
+
+    fn stroke_arc(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        start_deg: f32,
+        sweep_deg: f32,
+        stroke_w: f32,
+        argb: u32,
+    ) {
+        if r <= 0.0 || stroke_w <= 0.0 || sweep_deg.abs() < 1.0 {
+            return;
+        }
+        let color = argb_to_color(argb, self.current_alpha());
+        if color.alpha() <= 0.0 {
+            return;
+        }
+        let steps = ((sweep_deg.abs() / 6.0).ceil() as usize).clamp(6, 60);
+        let mut pb = PathBuilder::new();
+        for i in 0..=steps {
+            let deg = start_deg + sweep_deg * (i as f32 / steps as f32);
+            let rad = deg.to_radians();
+            let px = cx + r * rad.cos();
+            let py = cy + r * rad.sin();
+            if i == 0 {
+                pb.move_to(px, py);
+            } else {
+                pb.line_to(px, py);
+            }
+        }
+        let Some(path) = pb.finish() else {
+            return;
+        };
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        let stroke = Stroke { width: stroke_w, line_cap: LineCap::Round, ..Stroke::default() };
+        let mask = self.current_mask().cloned();
+        self.pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), mask.as_ref());
+    }
+
+    /// Paints platform-specific (`Android` Material 3, `Ios` Cupertino, `Web` Mobile Web)
+    /// visual representations for mounted hybrid form controls and circular activity spinners.
+    #[allow(clippy::too_many_lines)]
     pub(super) fn paint_hybrid_mounts(&mut self, tree: &UpbNodeTree) {
         let d = self.session.options.density.max(0.1);
-        let primary = if self.session.options.dark { 0xFFD0_BCFF } else { 0xFF67_50A4 };
-        let on_primary = if self.session.options.dark { 0xFF38_1E72 } else { 0xFFFF_FFFF };
-        let outline = if self.session.options.dark { 0xFF93_8F99 } else { 0xFF79_747E };
-        let track_inactive = if self.session.options.dark { 0xFF49_454F } else { 0xFFE7_E0EC };
+        let fs = self.session.options.font_scale.max(0.5);
+        let dark = self.session.options.dark;
+        let platform = self.session.options.platform;
+
+        let m3_primary = if dark { 0xFFD0_BCFF } else { 0xFF67_50A4 };
+        let m3_on_primary = if dark { 0xFF38_1E72 } else { 0xFFFF_FFFF };
+        let m3_sec_container = if dark { 0xFF4A_4458 } else { 0xFFE8_DEF8 };
+        let m3_on_sec_container = if dark { 0xFFE8_DEF8 } else { 0xFF1D_192B };
+        let m3_outline = if dark { 0xFF93_8F99 } else { 0xFF79_747E };
+        let m3_track_inactive = if dark { 0xFF49_454F } else { 0xFFE7_E0EC };
+
+        let ios_blue = if dark { 0xFF0A_84FF } else { 0xFF00_7AFF };
+        let ios_green = if dark { 0xFF30_D158 } else { 0xFF34_C759 };
+        let ios_fill_inactive = if dark { 0xFF39_393D } else { 0xFFE9_E9EB };
+        let ios_tray_bg = if dark { 0xFF2C_2C2E } else { 0xFFEE_EEEF };
+        let ios_card_bg = if dark { 0xFF63_6366 } else { 0xFFFF_FFFF };
+        let ios_border = if dark { 0xFF48_484A } else { 0xFFC6_C6C8 };
+
+        let web_accent = if dark { 0xFF38_BDF8 } else { 0xFF02_84C7 };
+        let web_border = if dark { 0xFF47_5569 } else { 0xFFCBD5E1 };
+        let web_tray_bg = if dark { 0xFF1E_293B } else { 0xFFF1_F5F9 };
+        let web_card_bg = if dark { 0xFF0F_172A } else { 0xFFFF_FFFF };
+
+        let text_fg = if dark { 0xFFF8_FAFC } else { 0xFF0F_172A };
+        let text_muted = if dark { 0xFF94_A3B8 } else { 0xFF64_748B };
+        let font_px = 13.5 * d * fs;
 
         for m in &self.scene.hybrid_mounts {
             let Some(node) = tree.node(m.node_handle) else {
@@ -590,70 +799,179 @@ impl SceneReplayer<'_> {
             if w <= 0.0 || h <= 0.0 {
                 continue;
             }
+            let label = node.label().to_str().unwrap_or("").trim();
             match node.r#type() {
                 NodeType::Checkbox => {
                     let checked = is_node_checked(node, &self.session.store);
-                    let box_sz = (18.0 * d).min(w).min(h);
-                    let bx = x + (w - box_sz) * 0.5;
+                    let box_sz = match platform {
+                        RenderPlatform::Android => 18.0 * d,
+                        RenderPlatform::Ios => 20.0 * d,
+                        RenderPlatform::Web => 16.0 * d,
+                    }
+                    .min(w)
+                    .min(h);
+                    let bx = if label.is_empty() { x + (w - box_sz) * 0.5 } else { x + 2.0 * d };
                     let by = y + (h - box_sz) * 0.5;
                     let box_rect = [bx, by, bx + box_sz, by + box_sz];
-                    let rad = [2.0 * d; 4];
+                    let rad = match platform {
+                        RenderPlatform::Android => [2.0 * d; 4],
+                        RenderPlatform::Ios => [5.0 * d; 4],
+                        RenderPlatform::Web => [3.5 * d; 4],
+                    };
+                    let (active_fill, check_fg, border_col, stroke_w) = match platform {
+                        RenderPlatform::Android => (m3_primary, m3_on_primary, m3_outline, 2.0 * d),
+                        RenderPlatform::Ios => (ios_blue, 0xFFFF_FFFF, ios_border, 1.5 * d),
+                        RenderPlatform::Web => (web_accent, 0xFFFF_FFFF, web_border, 1.5 * d),
+                    };
                     if checked {
-                        self.fill_rrect(box_rect, rad, primary);
+                        self.fill_rrect(box_rect, rad, active_fill);
                         self.draw_svg_path(
                             [bx, by, box_sz, box_sz],
                             [0.0, 0.0, 24.0, 24.0],
                             "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
-                            on_primary,
+                            check_fg,
                             0,
                             0.0,
                         );
                     } else {
-                        self.stroke_rrect(box_rect, rad, 2.0 * d, outline, 0);
+                        if platform == RenderPlatform::Web && !dark {
+                            self.fill_rrect(box_rect, rad, 0xFFFF_FFFF);
+                        }
+                        self.stroke_rrect(box_rect, rad, stroke_w, border_col, 0);
+                    }
+                    if !label.is_empty() {
+                        let tx = bx + box_sz + 8.0 * d;
+                        self.draw_control_text(
+                            label,
+                            tx,
+                            y + h * 0.5,
+                            (x + w - tx).max(0.0),
+                            font_px,
+                            text_fg,
+                            false,
+                        );
                     }
                 }
                 NodeType::RadioButton => {
                     let checked = is_node_checked(node, &self.session.store);
                     let r_outer = (10.0 * d).min(w * 0.5).min(h * 0.5);
-                    let cx = x + w * 0.5;
+                    let cx = if label.is_empty() { x + w * 0.5 } else { x + 2.0 * d + r_outer };
                     let cy = y + h * 0.5;
                     let outer_rect = [cx - r_outer, cy - r_outer, cx + r_outer, cy + r_outer];
-                    let c = if checked { primary } else { outline };
+                    let active_col = match platform {
+                        RenderPlatform::Android => m3_primary,
+                        RenderPlatform::Ios => ios_blue,
+                        RenderPlatform::Web => web_accent,
+                    };
+                    let inactive_col = match platform {
+                        RenderPlatform::Android => m3_outline,
+                        RenderPlatform::Ios => ios_border,
+                        RenderPlatform::Web => web_border,
+                    };
+                    let c = if checked { active_col } else { inactive_col };
                     self.stroke_rrect(outer_rect, [r_outer; 4], 2.0 * d, c, 0);
                     if checked {
                         let r_inner = r_outer * 0.5;
                         let inner_rect = [cx - r_inner, cy - r_inner, cx + r_inner, cy + r_inner];
-                        self.fill_rrect(inner_rect, [r_inner; 4], primary);
+                        self.fill_rrect(inner_rect, [r_inner; 4], active_col);
+                    }
+                    if !label.is_empty() {
+                        let tx = cx + r_outer + 8.0 * d;
+                        self.draw_control_text(
+                            label,
+                            tx,
+                            cy,
+                            (x + w - tx).max(0.0),
+                            font_px,
+                            text_fg,
+                            false,
+                        );
                     }
                 }
                 NodeType::Switch => {
                     let checked = is_node_checked(node, &self.session.store);
-                    let tw = (52.0 * d).min(w);
-                    let th = (32.0 * d).min(h);
-                    let tx = x + (w - tw) * 0.5;
+                    let (tw, th) = match platform {
+                        RenderPlatform::Android => ((52.0 * d).min(w), (32.0 * d).min(h)),
+                        RenderPlatform::Ios => ((51.0 * d).min(w), (31.0 * d).min(h)),
+                        RenderPlatform::Web => ((44.0 * d).min(w), (24.0 * d).min(h)),
+                    };
+                    let tx = if label.is_empty() { x + (w - tw) * 0.5 } else { x };
                     let ty = y + (h - th) * 0.5;
                     let track_rect = [tx, ty, tx + tw, ty + th];
                     let pill = [th * 0.5; 4];
-                    if checked {
-                        self.fill_rrect(track_rect, pill, primary);
-                        let r_thumb = (12.0 * d).min(th * 0.4);
-                        let cx = tx + tw - th * 0.5;
-                        let cy = ty + th * 0.5;
-                        self.fill_rrect(
-                            [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb],
-                            [r_thumb; 4],
-                            on_primary,
-                        );
-                    } else {
-                        self.fill_rrect(track_rect, pill, track_inactive);
-                        self.stroke_rrect(track_rect, pill, 2.0 * d, outline, 0);
-                        let r_thumb = (8.0 * d).min(th * 0.3);
-                        let cx = tx + th * 0.5;
-                        let cy = ty + th * 0.5;
-                        self.fill_rrect(
-                            [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb],
-                            [r_thumb; 4],
-                            outline,
+                    match platform {
+                        RenderPlatform::Android => {
+                            if checked {
+                                self.fill_rrect(track_rect, pill, m3_primary);
+                                let r_thumb = (12.0 * d).min(th * 0.4);
+                                let cx = tx + tw - th * 0.5;
+                                let cy = ty + th * 0.5;
+                                self.fill_rrect(
+                                    [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb],
+                                    [r_thumb; 4],
+                                    m3_on_primary,
+                                );
+                            } else {
+                                self.fill_rrect(track_rect, pill, m3_track_inactive);
+                                self.stroke_rrect(track_rect, pill, 2.0 * d, m3_outline, 0);
+                                let r_thumb = (8.0 * d).min(th * 0.3);
+                                let cx = tx + th * 0.5;
+                                let cy = ty + th * 0.5;
+                                self.fill_rrect(
+                                    [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb],
+                                    [r_thumb; 4],
+                                    m3_outline,
+                                );
+                            }
+                        }
+                        RenderPlatform::Ios => {
+                            let track_col = if checked { ios_green } else { ios_fill_inactive };
+                            self.fill_rrect(track_rect, pill, track_col);
+                            let r_thumb = (13.5 * d).min(th * 0.5 - 2.0 * d);
+                            let cx = if checked {
+                                tx + tw - 2.0 * d - r_thumb
+                            } else {
+                                tx + 2.0 * d + r_thumb
+                            };
+                            let cy = ty + th * 0.5;
+                            let thumb_rect =
+                                [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb];
+                            self.draw_box_shadow(
+                                thumb_rect,
+                                [r_thumb; 4],
+                                0.0,
+                                1.5 * d,
+                                3.0 * d,
+                                0.0,
+                                0x3300_0000,
+                            );
+                            self.fill_rrect(thumb_rect, [r_thumb; 4], 0xFFFF_FFFF);
+                        }
+                        RenderPlatform::Web => {
+                            let track_col = if checked { web_accent } else { web_border };
+                            self.fill_rrect(track_rect, pill, track_col);
+                            let r_thumb = (9.5 * d).min(th * 0.5 - 2.5 * d);
+                            let cx = if checked {
+                                tx + tw - 2.5 * d - r_thumb
+                            } else {
+                                tx + 2.5 * d + r_thumb
+                            };
+                            let cy = ty + th * 0.5;
+                            let thumb_rect =
+                                [cx - r_thumb, cy - r_thumb, cx + r_thumb, cy + r_thumb];
+                            self.fill_rrect(thumb_rect, [r_thumb; 4], 0xFFFF_FFFF);
+                        }
+                    }
+                    if !label.is_empty() {
+                        let lx = tx + tw + 8.0 * d;
+                        self.draw_control_text(
+                            label,
+                            lx,
+                            y + h * 0.5,
+                            (x + w - lx).max(0.0),
+                            font_px,
+                            text_fg,
+                            false,
                         );
                     }
                 }
@@ -661,8 +979,13 @@ impl SceneReplayer<'_> {
                     let (min, max, _) = slider_range(node);
                     let val = slider_value(node, &self.session.store);
                     let frac = ((val - min) / (max - min)).clamp(0.0, 1.0) as f32;
-                    let track_h = 4.0 * d;
-                    let thumb_r = 10.0 * d;
+                    let (track_h, thumb_r, active_col, inactive_col) = match platform {
+                        RenderPlatform::Android => {
+                            (4.0 * d, 10.0 * d, m3_primary, m3_track_inactive)
+                        }
+                        RenderPlatform::Ios => (4.0 * d, 13.0 * d, ios_blue, ios_fill_inactive),
+                        RenderPlatform::Web => (6.0 * d, 9.0 * d, web_accent, web_border),
+                    };
                     let pad = thumb_r;
                     let x0 = x + pad;
                     let x1 = (x + w - pad).max(x0 + 1.0);
@@ -671,26 +994,1024 @@ impl SceneReplayer<'_> {
                     self.fill_rrect(
                         [x0, cy - track_h * 0.5, x1, cy + track_h * 0.5],
                         [track_h * 0.5; 4],
-                        track_inactive,
+                        inactive_col,
                     );
                     if thumb_x > x0 {
                         self.fill_rrect(
                             [x0, cy - track_h * 0.5, thumb_x, cy + track_h * 0.5],
                             [track_h * 0.5; 4],
-                            primary,
+                            active_col,
                         );
                     }
-                    self.fill_rrect(
-                        [thumb_x - thumb_r, cy - thumb_r, thumb_x + thumb_r, cy + thumb_r],
-                        [thumb_r; 4],
-                        primary,
-                    );
+                    let thumb_rect =
+                        [thumb_x - thumb_r, cy - thumb_r, thumb_x + thumb_r, cy + thumb_r];
+                    match platform {
+                        RenderPlatform::Android => {
+                            self.fill_rrect(thumb_rect, [thumb_r; 4], active_col);
+                        }
+                        RenderPlatform::Ios => {
+                            self.draw_box_shadow(
+                                thumb_rect,
+                                [thumb_r; 4],
+                                0.0,
+                                2.0 * d,
+                                4.0 * d,
+                                0.0,
+                                0x3800_0000,
+                            );
+                            self.fill_rrect(thumb_rect, [thumb_r; 4], 0xFFFF_FFFF);
+                            self.stroke_rrect(thumb_rect, [thumb_r; 4], 0.5 * d, 0x1A00_0000, 0);
+                        }
+                        RenderPlatform::Web => {
+                            self.fill_rrect(thumb_rect, [thumb_r; 4], 0xFFFF_FFFF);
+                            self.stroke_rrect(thumb_rect, [thumb_r; 4], 2.0 * d, active_col, 0);
+                        }
+                    }
+                }
+                NodeType::SegmentedControl => {
+                    let options = segmented_or_picker_options(node, tree, m.node_handle);
+                    let selected_val = node_string_value(node, &self.session.store);
+                    let count = options.len().max(1);
+                    let seg_w = w / (count as f32);
+                    let active_idx = options
+                        .iter()
+                        .position(|(v, l)| {
+                            !selected_val.is_empty()
+                                && (v.eq_ignore_ascii_case(&selected_val)
+                                    || l.eq_ignore_ascii_case(&selected_val))
+                        })
+                        .unwrap_or(0);
+                    match platform {
+                        RenderPlatform::Android => {
+                            let pill = [h * 0.5; 4];
+                            let ax0 = x + (active_idx as f32) * seg_w;
+                            let ax1 = ax0 + seg_w;
+                            let active_radii = [
+                                if active_idx == 0 { h * 0.5 } else { 0.0 },
+                                if active_idx + 1 == count { h * 0.5 } else { 0.0 },
+                                if active_idx + 1 == count { h * 0.5 } else { 0.0 },
+                                if active_idx == 0 { h * 0.5 } else { 0.0 },
+                            ];
+                            self.fill_rrect([ax0, y, ax1, y + h], active_radii, m3_sec_container);
+                            self.stroke_rrect([x, y, x + w, y + h], pill, 1.0 * d, m3_outline, 0);
+                            for idx in 1..count {
+                                let dx = x + (idx as f32) * seg_w;
+                                self.fill_rrect(
+                                    [dx - 0.5 * d, y, dx + 0.5 * d, y + h],
+                                    [0.0; 4],
+                                    m3_outline,
+                                );
+                            }
+                            for (idx, (_, lbl)) in options.iter().enumerate() {
+                                let sx = x + (idx as f32) * seg_w;
+                                let is_sel = idx == active_idx;
+                                let fg = if is_sel { m3_on_sec_container } else { text_fg };
+                                if is_sel {
+                                    let icon_sz = (15.0 * d).min(h * 0.45);
+                                    let text_w = self.measure_control_text(lbl, font_px * 0.92);
+                                    let total_w = icon_sz + 4.0 * d + text_w;
+                                    let start_x = sx + ((seg_w - total_w) * 0.5).max(6.0 * d);
+                                    let iy = y + (h - icon_sz) * 0.5;
+                                    self.draw_svg_path(
+                                        [start_x, iy, icon_sz, icon_sz],
+                                        [0.0, 0.0, 24.0, 24.0],
+                                        "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",
+                                        fg,
+                                        0,
+                                        0.0,
+                                    );
+                                    self.draw_control_text(
+                                        lbl,
+                                        start_x + icon_sz + 4.0 * d,
+                                        y + h * 0.5,
+                                        (sx + seg_w - (start_x + icon_sz + 4.0 * d) - 4.0 * d)
+                                            .max(0.0),
+                                        font_px * 0.92,
+                                        fg,
+                                        false,
+                                    );
+                                } else {
+                                    self.draw_control_text(
+                                        lbl,
+                                        sx + 4.0 * d,
+                                        y + h * 0.5,
+                                        (seg_w - 8.0 * d).max(0.0),
+                                        font_px * 0.92,
+                                        fg,
+                                        true,
+                                    );
+                                }
+                            }
+                        }
+                        RenderPlatform::Ios => {
+                            let tray_rad = [8.0 * d; 4];
+                            self.fill_rrect([x, y, x + w, y + h], tray_rad, ios_tray_bg);
+                            for idx in 1..count {
+                                if idx != active_idx && idx != active_idx + 1 {
+                                    let dx = x + (idx as f32) * seg_w;
+                                    self.fill_rrect(
+                                        [dx - 0.5 * d, y + 7.0 * d, dx + 0.5 * d, y + h - 7.0 * d],
+                                        [0.0; 4],
+                                        ios_border,
+                                    );
+                                }
+                            }
+                            let inset = 2.0 * d;
+                            let ax0 = x + (active_idx as f32) * seg_w + inset;
+                            let ax1 = x + ((active_idx + 1) as f32) * seg_w - inset;
+                            let card_rect = [ax0, y + inset, ax1, y + h - inset];
+                            let card_rad = [6.5 * d; 4];
+                            self.draw_box_shadow(
+                                card_rect,
+                                card_rad,
+                                0.0,
+                                1.0 * d,
+                                2.5 * d,
+                                0.0,
+                                0x2600_0000,
+                            );
+                            self.fill_rrect(card_rect, card_rad, ios_card_bg);
+                            for (idx, (_, lbl)) in options.iter().enumerate() {
+                                let sx = x + (idx as f32) * seg_w;
+                                self.draw_control_text(
+                                    lbl,
+                                    sx + 4.0 * d,
+                                    y + h * 0.5,
+                                    (seg_w - 8.0 * d).max(0.0),
+                                    font_px * 0.92,
+                                    text_fg,
+                                    true,
+                                );
+                            }
+                        }
+                        RenderPlatform::Web => {
+                            let tray_rad = [6.0 * d; 4];
+                            self.fill_rrect([x, y, x + w, y + h], tray_rad, web_tray_bg);
+                            self.stroke_rrect(
+                                [x, y, x + w, y + h],
+                                tray_rad,
+                                1.0 * d,
+                                web_border,
+                                0,
+                            );
+                            let inset = 3.0 * d;
+                            let ax0 = x + (active_idx as f32) * seg_w + inset;
+                            let ax1 = x + ((active_idx + 1) as f32) * seg_w - inset;
+                            let card_rect = [ax0, y + inset, ax1, y + h - inset];
+                            let card_rad = [4.5 * d; 4];
+                            self.fill_rrect(card_rect, card_rad, web_card_bg);
+                            self.stroke_rrect(card_rect, card_rad, 1.0 * d, web_border, 0);
+                            for (idx, (_, lbl)) in options.iter().enumerate() {
+                                let sx = x + (idx as f32) * seg_w;
+                                let fg = if idx == active_idx { web_accent } else { text_muted };
+                                self.draw_control_text(
+                                    lbl,
+                                    sx + 4.0 * d,
+                                    y + h * 0.5,
+                                    (seg_w - 8.0 * d).max(0.0),
+                                    font_px * 0.92,
+                                    fg,
+                                    true,
+                                );
+                            }
+                        }
+                    }
                 }
                 NodeType::Input | NodeType::Picker | NodeType::DatePicker => {
-                    self.stroke_rrect([x, y, x + w, y + h], [4.0 * d; 4], 1.0 * d, outline, 0);
+                    let is_picker = node.r#type() == NodeType::Picker;
+                    let is_date = node.r#type() == NodeType::DatePicker;
+                    let raw_val = node_string_value(node, &self.session.store);
+                    let placeholder = node.input_placeholder().to_str().unwrap_or("").trim();
+                    let options = if is_picker {
+                        segmented_or_picker_options(node, tree, m.node_handle)
+                    } else {
+                        Vec::new()
+                    };
+                    let display_str = if !raw_val.is_empty() {
+                        if let Some((_, l)) = options.iter().find(|(v, l)| {
+                            v.eq_ignore_ascii_case(&raw_val) || l.eq_ignore_ascii_case(&raw_val)
+                        }) {
+                            l.as_str()
+                        } else {
+                            raw_val.as_str()
+                        }
+                    } else if let Some((_, first_lbl)) = options.first() {
+                        first_lbl.as_str()
+                    } else if !placeholder.is_empty() {
+                        placeholder
+                    } else if is_date {
+                        "YYYY-MM-DD"
+                    } else {
+                        ""
+                    };
+                    let is_placeholder = raw_val.is_empty() && options.is_empty();
+                    match platform {
+                        RenderPlatform::Android => {
+                            let rad = [4.0 * d; 4];
+                            self.stroke_rrect([x, y, x + w, y + h], rad, 1.0 * d, m3_outline, 0);
+                            let fg = if is_placeholder { text_muted } else { text_fg };
+                            let icon_pad = if is_picker || is_date { 28.0 * d } else { 12.0 * d };
+                            self.draw_control_text(
+                                display_str,
+                                x + 12.0 * d,
+                                y + h * 0.5,
+                                (w - 12.0 * d - icon_pad).max(0.0),
+                                font_px,
+                                fg,
+                                false,
+                            );
+                            if is_picker {
+                                let isz = (20.0 * d).min(h * 0.6);
+                                self.draw_svg_path(
+                                    [x + w - isz - 8.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M7 10l5 5 5-5z",
+                                    m3_outline,
+                                    0,
+                                    0.0,
+                                );
+                            } else if is_date {
+                                let isz = (18.0 * d).min(h * 0.55);
+                                self.draw_svg_path(
+                                    [x + w - isz - 10.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z",
+                                    m3_outline,
+                                    0,
+                                    0.0,
+                                );
+                            }
+                        }
+                        RenderPlatform::Ios => {
+                            let rad = [8.0 * d; 4];
+                            self.fill_rrect([x, y, x + w, y + h], rad, ios_tray_bg);
+                            let fg = if is_picker || is_date {
+                                ios_blue
+                            } else if is_placeholder {
+                                text_muted
+                            } else {
+                                text_fg
+                            };
+                            let icon_pad = if is_picker || is_date { 26.0 * d } else { 12.0 * d };
+                            self.draw_control_text(
+                                display_str,
+                                x + 12.0 * d,
+                                y + h * 0.5,
+                                (w - 12.0 * d - icon_pad).max(0.0),
+                                font_px,
+                                fg,
+                                false,
+                            );
+                            if is_picker {
+                                let isz = (16.0 * d).min(h * 0.5);
+                                self.draw_svg_path(
+                                    [x + w - isz - 8.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M12 5.83L15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83zm0 12.34L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15 12 18.17z",
+                                    ios_blue,
+                                    0,
+                                    0.0,
+                                );
+                            } else if is_date {
+                                let isz = (16.0 * d).min(h * 0.5);
+                                self.draw_svg_path(
+                                    [x + w - isz - 10.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z",
+                                    ios_blue,
+                                    0,
+                                    0.0,
+                                );
+                            }
+                        }
+                        RenderPlatform::Web => {
+                            let rad = [6.0 * d; 4];
+                            self.fill_rrect([x, y, x + w, y + h], rad, web_card_bg);
+                            self.stroke_rrect([x, y, x + w, y + h], rad, 1.0 * d, web_border, 0);
+                            let fg = if is_placeholder { text_muted } else { text_fg };
+                            let icon_pad = if is_picker || is_date { 28.0 * d } else { 12.0 * d };
+                            self.draw_control_text(
+                                display_str,
+                                x + 12.0 * d,
+                                y + h * 0.5,
+                                (w - 12.0 * d - icon_pad).max(0.0),
+                                font_px,
+                                fg,
+                                false,
+                            );
+                            if is_picker {
+                                let isz = (18.0 * d).min(h * 0.55);
+                                self.draw_svg_path(
+                                    [x + w - isz - 8.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z",
+                                    text_muted,
+                                    0,
+                                    0.0,
+                                );
+                            } else if is_date {
+                                let isz = (17.0 * d).min(h * 0.52);
+                                self.draw_svg_path(
+                                    [x + w - isz - 10.0 * d, y + (h - isz) * 0.5, isz, isz],
+                                    [0.0, 0.0, 24.0, 24.0],
+                                    "M19 4h-1V2h-2v2H8V2H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11z",
+                                    text_muted,
+                                    0,
+                                    0.0,
+                                );
+                            }
+                        }
+                    }
+                }
+                NodeType::Canvas => {
+                    let logical_w = (w / d).max(1.0) as f64;
+                    let logical_h = (h / d).max(1.0) as f64;
+                    let ae2d = self.session.viewport.eval_canvas_display_list(
+                        m.node_handle,
+                        logical_w,
+                        logical_h,
+                        d as f64,
+                        0.0,
+                        1.0 / 60.0,
+                        -1.0,
+                        -1.0,
+                        false,
+                        true,
+                    );
+                    if !ae2d.is_empty() {
+                        self.replay_ae2d_display_list(&ae2d, x, y, w, h, d);
+                    }
                 }
                 _ => {}
             }
+        }
+
+        // Paint `<svg>` (`svg_element` via AE2D) and circular progress spinners
+        // (`<ActivityIndicator>`) recorded in paint_meta.
+        let Some(pm_arc) = self.scene.paint_meta.clone() else {
+            return;
+        };
+        for pm in &pm_arc.nodes {
+            let Some(node) = tree.node(pm.handle) else {
+                continue;
+            };
+            if node.r#type() == NodeType::Svg && node.has_svg_element() {
+                let [l, t, r, b] = pm.border_box;
+                let w = r - l;
+                let h = b - t;
+                if w > 1.0 && h > 1.0 {
+                    let logical_w = (w / d).max(1.0);
+                    let logical_h = (h / d).max(1.0);
+                    let ae2d = self.session.viewport.eval_svg_display_list(
+                        pm.handle,
+                        logical_w,
+                        logical_h,
+                        0.0,
+                        1.0 / 60.0,
+                        -1.0,
+                        -1.0,
+                        false,
+                    );
+                    if !ae2d.is_empty() {
+                        self.replay_ae2d_display_list(&ae2d, l, t, w, h, d);
+                    }
+                }
+                continue;
+            }
+            if node.r#type() != NodeType::Progress
+                || node.progress_style() != layout_rust_proto::ProgressStyle::Circular
+            {
+                continue;
+            }
+            let [l, t, r, b] = pm.border_box;
+            let w = r - l;
+            let h = b - t;
+            if w <= 2.0 || h <= 2.0 {
+                continue;
+            }
+            let cx = l + w * 0.5;
+            let cy = t + h * 0.5;
+            let radius = (w.min(h) * 0.5 - 2.0 * d).max(3.0 * d);
+            match platform {
+                RenderPlatform::Android => {
+                    self.stroke_arc(cx, cy, radius, -90.0, 270.0, 2.5 * d, m3_primary);
+                }
+                RenderPlatform::Ios => {
+                    let inner_r = radius * 0.48;
+                    let outer_r = radius * 0.95;
+                    let tick_w = (1.8 * d).max(1.2);
+                    let base_rgb = if dark { 0x00EB_EBF5 } else { 0x003C_3C43 };
+                    let alphas: [u32; 8] = [0xF0, 0xD0, 0xB0, 0x90, 0x78, 0x60, 0x48, 0x35];
+                    for (i, &alpha) in alphas.iter().enumerate() {
+                        let angle = (-90.0 + (i as f32) * 45.0).to_radians();
+                        let x0 = cx + inner_r * angle.cos();
+                        let y0 = cy + inner_r * angle.sin();
+                        let x1 = cx + outer_r * angle.cos();
+                        let y1 = cy + outer_r * angle.sin();
+                        let mut pb = PathBuilder::new();
+                        pb.move_to(x0, y0);
+                        pb.line_to(x1, y1);
+                        if let Some(path) = pb.finish() {
+                            let color =
+                                argb_to_color((alpha << 24) | base_rgb, self.current_alpha());
+                            let mut paint = Paint::default();
+                            paint.set_color(color);
+                            paint.anti_alias = true;
+                            let stroke = Stroke {
+                                width: tick_w,
+                                line_cap: LineCap::Round,
+                                ..Stroke::default()
+                            };
+                            let mask = self.current_mask().cloned();
+                            self.pixmap.stroke_path(
+                                &path,
+                                &paint,
+                                &stroke,
+                                Transform::identity(),
+                                mask.as_ref(),
+                            );
+                        }
+                    }
+                }
+                RenderPlatform::Web => {
+                    self.stroke_arc(cx, cy, radius, 0.0, 360.0, 2.2 * d, web_border);
+                    self.stroke_arc(cx, cy, radius, -90.0, 110.0, 2.2 * d, web_accent);
+                }
+            }
+        }
+    }
+
+    /// Replays a plain `AE2D` list or each list of an `AE2S` scene.
+    fn replay_ae2d_display_list(&mut self, bytes: &[u8], x: f32, y: f32, w: f32, h: f32, d: f32) {
+        for list in aether_client_core_shared::canvas2d::split_ae2d_scene(bytes) {
+            self.replay_ae2d_list(list, x, y, w, h, d);
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn replay_ae2d_list(&mut self, bytes: &[u8], x: f32, y: f32, w: f32, h: f32, d: f32) {
+        if bytes.len() < 12 || &bytes[0..4] != b"AE2D" {
+            return;
+        }
+        #[derive(Clone)]
+        enum Ae2dShader {
+            None,
+            Linear { x0: f32, y0: f32, x1: f32, y1: f32, stops: Vec<(f32, u32)> },
+            Radial { x1: f32, y1: f32, r1: f32, stops: Vec<(f32, u32)> },
+        }
+        #[derive(Clone)]
+        struct Ae2dState {
+            ctm: [f32; 6],
+            global_alpha: f32,
+            fill_color: u32,
+            fill_shader: Ae2dShader,
+            stroke_color: u32,
+            line_width: f32,
+            line_cap: LineCap,
+            line_join: LineJoin,
+            miter_limit: f32,
+            dash: Option<(Vec<f32>, f32)>,
+            clip_depth: usize,
+        }
+        let mat_mul = |m: [f32; 6], n: [f32; 6]| -> [f32; 6] {
+            [
+                m[0] * n[0] + m[2] * n[1],
+                m[1] * n[0] + m[3] * n[1],
+                m[0] * n[2] + m[2] * n[3],
+                m[1] * n[2] + m[3] * n[3],
+                m[0] * n[4] + m[2] * n[5] + m[4],
+                m[1] * n[4] + m[3] * n[5] + m[5],
+            ]
+        };
+        let map_pt = |m: &[f32; 6], px: f32, py: f32| -> (f32, f32) {
+            (m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5])
+        };
+
+        let base_clip_depth = self.clip_stack.len();
+        self.push_clip([x, y, x + w, y + h], [0.0; 4]);
+
+        let mut st = Ae2dState {
+            ctm: [d, 0.0, 0.0, d, x, y],
+            global_alpha: 1.0,
+            fill_color: 0xFF00_0000,
+            fill_shader: Ae2dShader::None,
+            stroke_color: 0xFF00_0000,
+            line_width: 1.0,
+            line_cap: LineCap::Butt,
+            line_join: LineJoin::Miter,
+            miter_limit: 10.0,
+            dash: None,
+            clip_depth: self.clip_stack.len(),
+        };
+        let mut stack: Vec<Ae2dState> = Vec::new();
+        #[derive(Clone, Copy)]
+        enum PathCmd {
+            MoveTo(f32, f32),
+            LineTo(f32, f32),
+            QuadTo(f32, f32, f32, f32),
+            CubicTo(f32, f32, f32, f32, f32, f32),
+            Close,
+        }
+        let mut path_cmds: Vec<PathCmd> = Vec::new();
+        let build_path = |cmds: &[PathCmd]| -> Option<tiny_skia::Path> {
+            let mut pb = PathBuilder::new();
+            for &cmd in cmds {
+                match cmd {
+                    PathCmd::MoveTo(px, py) => pb.move_to(px, py),
+                    PathCmd::LineTo(px, py) => pb.line_to(px, py),
+                    PathCmd::QuadTo(x1, y1, x2, y2) => pb.quad_to(x1, y1, x2, y2),
+                    PathCmd::CubicTo(x1, y1, x2, y2, x3, y3) => {
+                        pb.cubic_to(x1, y1, x2, y2, x3, y3);
+                    }
+                    PathCmd::Close => pb.close(),
+                }
+            }
+            pb.finish()
+        };
+
+        let mut pos = 12usize;
+        let read_u8 = |pos: &mut usize| -> Option<u8> {
+            let v = *bytes.get(*pos)?;
+            *pos += 1;
+            Some(v)
+        };
+        let read_u16 = |pos: &mut usize| -> Option<u16> {
+            let b: [u8; 2] = bytes.get(*pos..*pos + 2)?.try_into().ok()?;
+            *pos += 2;
+            Some(u16::from_le_bytes(b))
+        };
+        let read_u32 = |pos: &mut usize| -> Option<u32> {
+            let b: [u8; 4] = bytes.get(*pos..*pos + 4)?.try_into().ok()?;
+            *pos += 4;
+            Some(u32::from_le_bytes(b))
+        };
+        let read_f32 = |pos: &mut usize| -> Option<f32> {
+            let b: [u8; 4] = bytes.get(*pos..*pos + 4)?.try_into().ok()?;
+            *pos += 4;
+            Some(f32::from_le_bytes(b))
+        };
+
+        let make_fill_paint = |st: &Ae2dState, base_alpha: f32| -> Option<Paint<'static>> {
+            let alpha = (base_alpha * st.global_alpha).clamp(0.0, 1.0);
+            match &st.fill_shader {
+                Ae2dShader::Linear { x0, y0, x1, y1, stops } if stops.len() >= 2 => {
+                    let (sx0, sy0) = map_pt(&st.ctm, *x0, *y0);
+                    let (sx1, sy1) = map_pt(&st.ctm, *x1, *y1);
+                    let skia_stops: Vec<GradientStop> = stops
+                        .iter()
+                        .map(|&(off, c)| {
+                            GradientStop::new(off.clamp(0.0, 1.0), argb_to_color(c, alpha))
+                        })
+                        .collect();
+                    if let Some(shader) = LinearGradient::new(
+                        Point::from_xy(sx0, sy0),
+                        Point::from_xy(sx1, sy1),
+                        skia_stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) {
+                        return Some(Paint { shader, anti_alias: true, ..Paint::default() });
+                    }
+                }
+                Ae2dShader::Radial { x1, y1, r1, stops } if stops.len() >= 2 && *r1 > 0.0 => {
+                    let (cx, cy) = map_pt(&st.ctm, *x1, *y1);
+                    let scale = (st.ctm[0].hypot(st.ctm[1]) + st.ctm[2].hypot(st.ctm[3])) * 0.5;
+                    let skia_stops: Vec<GradientStop> = stops
+                        .iter()
+                        .map(|&(off, c)| {
+                            GradientStop::new(off.clamp(0.0, 1.0), argb_to_color(c, alpha))
+                        })
+                        .collect();
+                    let center = Point::from_xy(cx, cy);
+                    if let Some(shader) = RadialGradient::new(
+                        center,
+                        0.0,
+                        center,
+                        (*r1 * scale).max(1.0),
+                        skia_stops,
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    ) {
+                        return Some(Paint { shader, anti_alias: true, ..Paint::default() });
+                    }
+                }
+                _ => {}
+            }
+            let c = argb_to_color(st.fill_color, alpha);
+            if c.alpha() <= 0.0 {
+                return None;
+            }
+            let mut p = Paint::default();
+            p.set_color(c);
+            p.anti_alias = true;
+            Some(p)
+        };
+
+        while let Some(op) = read_u8(&mut pos) {
+            match op {
+                0x01 => {
+                    if stack.len() < 64 {
+                        stack.push(st.clone());
+                    }
+                }
+                0x02 => {
+                    if let Some(prev) = stack.pop() {
+                        while self.clip_stack.len() > prev.clip_depth {
+                            let _ = self.clip_stack.pop();
+                        }
+                        st = prev;
+                    }
+                }
+                0x03 => {
+                    let (Some(a), Some(b), Some(c), Some(dm), Some(e), Some(f)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    st.ctm = mat_mul(st.ctm, [a, b, c, dm, e, f]);
+                }
+                0x04 => {
+                    let (Some(tx), Some(ty)) = (read_f32(&mut pos), read_f32(&mut pos)) else {
+                        break;
+                    };
+                    st.ctm = mat_mul(st.ctm, [1.0, 0.0, 0.0, 1.0, tx, ty]);
+                }
+                0x05 => {
+                    let Some(rad) = read_f32(&mut pos) else { break };
+                    let (s, c) = rad.sin_cos();
+                    st.ctm = mat_mul(st.ctm, [c, s, -s, c, 0.0, 0.0]);
+                }
+                0x06 => {
+                    let (Some(sx), Some(sy)) = (read_f32(&mut pos), read_f32(&mut pos)) else {
+                        break;
+                    };
+                    st.ctm = mat_mul(st.ctm, [sx, 0.0, 0.0, sy, 0.0, 0.0]);
+                }
+                0x07 => {
+                    let Some(a) = read_f32(&mut pos) else { break };
+                    st.global_alpha = a.clamp(0.0, 1.0);
+                }
+                0x08 => {
+                    if read_u8(&mut pos).is_none() {
+                        break;
+                    }
+                }
+                0x10 => {
+                    let Some(c) = read_u32(&mut pos) else { break };
+                    st.fill_color = c;
+                    st.fill_shader = Ae2dShader::None;
+                }
+                0x11 => {
+                    let Some(c) = read_u32(&mut pos) else { break };
+                    st.stroke_color = c;
+                }
+                0x12 => {
+                    let (Some(x0), Some(y0), Some(x1), Some(y1), Some(count)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_u8(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let mut stops = Vec::with_capacity(count as usize);
+                    for _ in 0..count {
+                        let (Some(off), Some(col)) = (read_f32(&mut pos), read_u32(&mut pos))
+                        else {
+                            break;
+                        };
+                        stops.push((off, col));
+                    }
+                    if stops.len() >= 2 && (x0 != x1 || y0 != y1) {
+                        st.fill_shader = Ae2dShader::Linear { x0, y0, x1, y1, stops };
+                    } else if let Some(&(_, col)) = stops.first() {
+                        st.fill_color = col;
+                        st.fill_shader = Ae2dShader::None;
+                    }
+                }
+                0x13 => {
+                    let (
+                        Some(_x0),
+                        Some(_y0),
+                        Some(_r0),
+                        Some(x1),
+                        Some(y1),
+                        Some(r1),
+                        Some(count),
+                    ) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_u8(&mut pos),
+                    )
+                    else {
+                        break;
+                    };
+                    let mut stops = Vec::with_capacity(count as usize);
+                    for _ in 0..count {
+                        let (Some(off), Some(col)) = (read_f32(&mut pos), read_u32(&mut pos))
+                        else {
+                            break;
+                        };
+                        stops.push((off, col));
+                    }
+                    if stops.len() >= 2 && r1 > 0.0 {
+                        st.fill_shader = Ae2dShader::Radial { x1, y1, r1, stops };
+                    } else if let Some(&(_, col)) = stops.first() {
+                        st.fill_color = col;
+                        st.fill_shader = Ae2dShader::None;
+                    }
+                }
+                0x14 => {
+                    let (Some(lw), Some(cap), Some(join), Some(miter)) = (
+                        read_f32(&mut pos),
+                        read_u8(&mut pos),
+                        read_u8(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    st.line_width = lw.max(0.0);
+                    st.line_cap = match cap {
+                        1 => LineCap::Round,
+                        2 => LineCap::Square,
+                        _ => LineCap::Butt,
+                    };
+                    st.line_join = match join {
+                        1 => LineJoin::Round,
+                        2 => LineJoin::Bevel,
+                        _ => LineJoin::Miter,
+                    };
+                    st.miter_limit = miter.max(0.0);
+                }
+                0x15 => {
+                    let (Some(phase), Some(count)) = (read_f32(&mut pos), read_u8(&mut pos)) else {
+                        break;
+                    };
+                    let mut intervals = Vec::with_capacity(count as usize);
+                    for _ in 0..count {
+                        let Some(v) = read_f32(&mut pos) else { break };
+                        intervals.push(v.max(0.0));
+                    }
+                    if intervals.is_empty() {
+                        st.dash = None;
+                    } else {
+                        if intervals.len() % 2 == 1 {
+                            let clone = intervals.clone();
+                            intervals.extend_from_slice(&clone);
+                        }
+                        st.dash = Some((intervals, phase));
+                    }
+                }
+                0x16 => {
+                    if pos + 16 > bytes.len() {
+                        break;
+                    }
+                    pos += 16;
+                }
+                0x20 => {
+                    path_cmds.clear();
+                }
+                0x21 => {
+                    let (Some(px), Some(py)) = (read_f32(&mut pos), read_f32(&mut pos)) else {
+                        break;
+                    };
+                    let (mx, my) = map_pt(&st.ctm, px, py);
+                    path_cmds.push(PathCmd::MoveTo(mx, my));
+                }
+                0x22 => {
+                    let (Some(px), Some(py)) = (read_f32(&mut pos), read_f32(&mut pos)) else {
+                        break;
+                    };
+                    let (mx, my) = map_pt(&st.ctm, px, py);
+                    path_cmds.push(PathCmd::LineTo(mx, my));
+                }
+                0x23 => {
+                    let (Some(x1), Some(y1), Some(x2), Some(y2)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let (mx1, my1) = map_pt(&st.ctm, x1, y1);
+                    let (mx2, my2) = map_pt(&st.ctm, x2, y2);
+                    path_cmds.push(PathCmd::QuadTo(mx1, my1, mx2, my2));
+                }
+                0x24 => {
+                    let (Some(x1), Some(y1), Some(x2), Some(y2), Some(x3), Some(y3)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let (mx1, my1) = map_pt(&st.ctm, x1, y1);
+                    let (mx2, my2) = map_pt(&st.ctm, x2, y2);
+                    let (mx3, my3) = map_pt(&st.ctm, x3, y3);
+                    path_cmds.push(PathCmd::CubicTo(mx1, my1, mx2, my2, mx3, my3));
+                }
+                0x25 => {
+                    let (Some(cx), Some(cy), Some(r), Some(start_a), Some(end_a), Some(ccw)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_u8(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    if r > 0.0 {
+                        let mut sweep = end_a - start_a;
+                        if ccw == 0 && sweep < 0.0 {
+                            sweep += std::f32::consts::TAU;
+                        } else if ccw != 0 && sweep > 0.0 {
+                            sweep -= std::f32::consts::TAU;
+                        }
+                        let steps = 24usize;
+                        for step in 0..=steps {
+                            let a = start_a + sweep * (step as f32 / steps as f32);
+                            let (s, c) = a.sin_cos();
+                            let (mx, my) = map_pt(&st.ctm, cx + r * c, cy + r * s);
+                            if step == 0 && path_cmds.is_empty() {
+                                path_cmds.push(PathCmd::MoveTo(mx, my));
+                            } else {
+                                path_cmds.push(PathCmd::LineTo(mx, my));
+                            }
+                        }
+                    }
+                }
+                0x26 => {
+                    path_cmds.push(PathCmd::Close);
+                }
+                0x27 => {
+                    let Some(evenodd) = read_u8(&mut pos) else { break };
+                    if let (Some(path), Some(paint)) =
+                        (build_path(&path_cmds), make_fill_paint(&st, self.current_alpha()))
+                    {
+                        let rule = if evenodd != 0 { FillRule::EvenOdd } else { FillRule::Winding };
+                        let mask = self.current_mask().cloned();
+                        self.pixmap.fill_path(
+                            &path,
+                            &paint,
+                            rule,
+                            Transform::identity(),
+                            mask.as_ref(),
+                        );
+                    }
+                }
+                0x28 => {
+                    let alpha = (self.current_alpha() * st.global_alpha).clamp(0.0, 1.0);
+                    let c = argb_to_color(st.stroke_color, alpha);
+                    let scale = (st.ctm[0].hypot(st.ctm[1]) + st.ctm[2].hypot(st.ctm[3])) * 0.5;
+                    let sw = st.line_width * scale;
+                    if c.alpha() > 0.0 && sw > 0.0 {
+                        if let Some(path) = build_path(&path_cmds) {
+                            let mut paint = Paint::default();
+                            paint.set_color(c);
+                            paint.anti_alias = true;
+                            let mut stroke = Stroke {
+                                width: sw,
+                                line_cap: st.line_cap,
+                                line_join: st.line_join,
+                                miter_limit: st.miter_limit,
+                                ..Stroke::default()
+                            };
+                            if let Some((ref intervals, phase)) = st.dash {
+                                let scaled: Vec<f32> =
+                                    intervals.iter().map(|v| (v * scale).max(0.5)).collect();
+                                stroke.dash = StrokeDash::new(scaled, phase * scale);
+                            }
+                            let mask = self.current_mask().cloned();
+                            self.pixmap.stroke_path(
+                                &path,
+                                &paint,
+                                &stroke,
+                                Transform::identity(),
+                                mask.as_ref(),
+                            );
+                        }
+                    }
+                }
+                0x29 => {
+                    let Some(_evenodd) = read_u8(&mut pos) else { break };
+                }
+                0x30 => {
+                    if pos + 16 > bytes.len() {
+                        break;
+                    }
+                    pos += 16;
+                }
+                0x31 => {
+                    let (Some(rx), Some(ry), Some(rw), Some(rh)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let (x0, y0) = map_pt(&st.ctm, rx, ry);
+                    let (x1, y1) = map_pt(&st.ctm, rx + rw, ry + rh);
+                    if let (Some(path), Some(paint)) = (
+                        build_rrect_path(
+                            [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
+                            [0.0; 4],
+                        ),
+                        make_fill_paint(&st, self.current_alpha()),
+                    ) {
+                        let mask = self.current_mask().cloned();
+                        self.pixmap.fill_path(
+                            &path,
+                            &paint,
+                            FillRule::Winding,
+                            Transform::identity(),
+                            mask.as_ref(),
+                        );
+                    }
+                }
+                0x32 => {
+                    let (Some(rx), Some(ry), Some(rw), Some(rh)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let (x0, y0) = map_pt(&st.ctm, rx, ry);
+                    let (x1, y1) = map_pt(&st.ctm, rx + rw, ry + rh);
+                    let scale = (st.ctm[0].hypot(st.ctm[1]) + st.ctm[2].hypot(st.ctm[3])) * 0.5;
+                    self.stroke_rrect(
+                        [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
+                        [0.0; 4],
+                        st.line_width * scale,
+                        st.stroke_color,
+                        0,
+                    );
+                }
+                0x33 => {
+                    let (Some(rx), Some(ry), Some(rw), Some(rh), Some(rad_x), Some(_rad_y)) = (
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                        read_f32(&mut pos),
+                    ) else {
+                        break;
+                    };
+                    let (x0, y0) = map_pt(&st.ctm, rx, ry);
+                    let (x1, y1) = map_pt(&st.ctm, rx + rw, ry + rh);
+                    let scale = (st.ctm[0].hypot(st.ctm[1]) + st.ctm[2].hypot(st.ctm[3])) * 0.5;
+                    if let (Some(path), Some(paint)) = (
+                        build_rrect_path(
+                            [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)],
+                            [rad_x * scale; 4],
+                        ),
+                        make_fill_paint(&st, self.current_alpha()),
+                    ) {
+                        let mask = self.current_mask().cloned();
+                        self.pixmap.fill_path(
+                            &path,
+                            &paint,
+                            FillRule::Winding,
+                            Transform::identity(),
+                            mask.as_ref(),
+                        );
+                    }
+                }
+                0x34 => {
+                    if pos + 15 > bytes.len() {
+                        break;
+                    }
+                    pos += 15;
+                    let Some(byte_len) = read_u16(&mut pos) else { break };
+                    if pos + (byte_len as usize) > bytes.len() {
+                        break;
+                    }
+                    pos += byte_len as usize;
+                }
+                _ => break,
+            }
+        }
+
+        while self.clip_stack.len() > base_clip_depth {
+            let _ = self.clip_stack.pop();
         }
     }
 }

@@ -79,7 +79,10 @@ En Android, `bin/aether build --platform=android` compila y prepara la bibliotec
 
 Cuando deshabilitas el uso de scripts, el compilador analiza todos los controladores de eventos y gestos:
 
-* **Acciones declarativas**: los controladores que se reducen a comandos AST declarativos (como `SetState`, `ToggleState`, `Navigate`, `Back`, `OpenUrl` o `Parallel`) siguen ejecutándose de forma nativa en Android, iOS y la Web.
+*   **Acciones declarativas**: los controladores que se reducen a comandos AST
+    declarativos (como `SetState`, `ToggleState`, `Navigate`, `Back`, `OpenUrl`
+    o `Parallel`) siguen ejecutándose de forma nativa en Android, iOS, Web y
+    Flutter.
 * **Acciones no declarativas**: los controladores que contienen clausuras imperativas de JavaScript que no pueden reducirse a comandos AST declarativos se podan del mapa `node.actions` compilado. La poda evita que los detectores táctiles móviles, los reconocedores de gestos y las animaciones de ondas se adjunten a nodos no funcionales.
 
 Cuando el compilador poda una acción, emite el diagnóstico `AE2101` (`Severity: Error`).
@@ -92,10 +95,15 @@ Cuando el compilador omite un módulo de scripts, emite el diagnóstico `AE2102`
 
 ### Reducción del tamaño del cliente
 
-Deshabilitar los scripts en toda tu aplicación reduce el tamaño del binario del cliente de dos maneras:
+Deshabilitar los scripts en toda tu aplicación reduce el tamaño del binario del
+cliente:
 
-1. **Exclusión en tiempo de compilación**: la ejecución de scripts se deshabilita durante la compilación, lo que produce una compilación ligera sin sobrecarga del motor de scripts.
-2. **Destinos nativos ligeros**: los arneses móviles se vinculan con la biblioteca principal ligera en Android e iOS, lo que ahorra varios megabytes en el tamaño del paquete.
+*   **Exclusión en tiempo de compilación**: la ejecución de scripts se
+    deshabilita durante la compilación, lo que produce una compilación ligera
+    sin sobrecarga del motor de scripts.
+*   **Destinos nativos ligeros**: los arneses móviles se vinculan con la
+    biblioteca principal ligera en Android e iOS, lo que ahorra varios megabytes
+    en el tamaño del paquete.
 
 ## Diagnósticos del compilador para aplicaciones ligeras
 
@@ -550,11 +558,12 @@ Para cualquier hoja de estilo declarada en `aether_app_config.json` (como `style
 ```text
 src/
 └── styles/
-    ├── theme.css        # Multi-platform styles (Web, Android, iOS)
+    ├── theme.css        # Multi-platform styles (Android, iOS, Web, Flutter)
     └── theme.web.css    # Web-only rules (CSS Grid, ::after, print styles)
 ```
 
-Las reglas en los archivos `.web.css` se empaquetan para los clientes web y se ignoran durante la compilación móvil.
+Las reglas en los archivos `.web.css` se empaquetan para los clientes web y se
+ignoran durante la compilación de clientes nativos.
 
 ## Inspección de estilos descartados con `styles.dropped.css`
 
@@ -563,7 +572,7 @@ Cuando el compilador de CSS encuentra selectores que no se pueden reducir a árb
 ```css
 /* Aether CSS Transcoder: Dropped Selectors Report
  * The selectors below were found in shared *.css files but cannot be
- * mapped to native mobile layout engines (SwiftUI / Jetpack Compose).
+ * mapped to native client layout engines (Jetpack Compose, SwiftUI, and Flutter).
  * - To make these styles cross-platform, use flat utility classes.
  * - For web-only styles, move them to a companion *.web.css file.
  */
@@ -585,14 +594,14 @@ Cuando el compilador de CSS encuentra selectores que no se pueden reducir a árb
 
 ## Comparación lado a lado
 
-En el siguiente ejemplo se compara una tarjeta de producto escrita con primitivas de Aether frente a marcado HTML estándar. Ambos se compilan en el mismo árbol de diseño multiplataforma:
+En el siguiente ejemplo se compara una tarjeta de producto escrita con
+primitivas ambientales de diseño de Aether frente a marcado HTML estándar. Ambos
+se compilan en el mismo árbol de diseño multiplataforma:
 
-=== "Primitivas de Aether"
+\=== "Primitivas ambientales de diseño"
 
-```jsx
-import { Box, Stack, Text, Image, Button, useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (
@@ -624,10 +633,8 @@ export function ProductCard({ item }) {
 
 === "Marcado HTML estándar"
 
-```jsx
-import { useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (

@@ -865,7 +865,7 @@ mod flat_scene_thread_tests {
     /// stops at the close, and the viewport is freed once it has.
     #[test]
     fn prefetch_survives_edits_and_a_concurrent_close() {
-        let vp = Arc::new(crate::UIViewportState::new());
+        let vp = Arc::new(crate::AetherHostState::new());
         vp.render_tree.store(Some(Arc::new(fc::heterogeneous_feed(ITEMS))));
         let weak = Arc::downgrade(&vp);
         let handle = crate::jni_bridge::insert_viewport_for_test(vp);
@@ -912,7 +912,7 @@ mod flat_scene_thread_tests {
         let tree = crate::jni_bridge::with_viewport(handle, |vp| vp.render_tree.load_full())
             .flatten()
             .unwrap();
-        let fresh_vp = Arc::new(crate::UIViewportState::new());
+        let fresh_vp = Arc::new(crate::AetherHostState::new());
         fresh_vp.render_tree.store(Some(tree));
         let fresh = crate::jni_bridge::insert_viewport_for_test(fresh_vp);
         for &item in &items {

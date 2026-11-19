@@ -130,7 +130,7 @@ class NativeViewStagingTest(unittest.TestCase):
           json.load(f),
           {
               "client_version": "v4",
-              "contract": 2,
+              "contract": 3,
               "packages": {"local/MapView": "1.0.0"},
               "untrusted_blocked": [],
           },
@@ -712,6 +712,18 @@ class NativeViewStagingTest(unittest.TestCase):
     self.assertIn("export const Aether: AetherGlobal;", app_dts)
     self.assertIn("export interface MapViewProps {", app_dts)
     self.assertIn("export interface CardProps {", app_dts)
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                self.app, "src", "native_views", "MapView", "index.d.ts"
+            )
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(self.app, "src", "native_views", "Card", "index.d.ts")
+        )
+    )
 
   def test_web_vendor_files_are_staged(self):
     pkg = os.path.join(self.app, "src", "native_views", "Player")
@@ -720,7 +732,7 @@ class NativeViewStagingTest(unittest.TestCase):
         json.dumps({
             "name": "local/Player",
             "version": "1.0.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "Player",
             "web": {
                 "entry": "web/web.html",
@@ -1339,6 +1351,88 @@ class NativeViewStagingTest(unittest.TestCase):
           os.environ.pop(k, None)
         else:
           os.environ[k] = v
+
+  def test_blank_scaffold_defaults_app_icon_with_empty_custom_entries(self):
+    out_root = os.path.join(self.tmp, "out_blank_icon")
+    os.environ["AETHER_OUT_ROOT"] = out_root
+    self.addCleanup(os.environ.pop, "AETHER_OUT_ROOT", None)
+
+    starter_app = os.path.join(self.tmp, "starter_app")
+    ok, _ = self.quietly(
+        lambda: scaffolder.scaffold_app(
+            starter_app,
+            custom_name="StarterApp",
+            force=False,
+            template="blank",
+            dialect="compose",
+        )
+    )
+    self.assertTrue(ok)
+    cfg = json.loads(
+        self._read(os.path.join(starter_app, "aether_app_config.json"))
+    )
+    self.assertEqual(cfg.get("app_icon"), "src/icon.svg")
+    self.assertEqual(
+        cfg.get("icons", {}).get("custom", {}).get("entries"),
+        {},
+    )
+    icon_svg_path = os.path.join(starter_app, "src", "icon.svg")
+    self.assertTrue(os.path.isfile(icon_svg_path))
+    self.assertIn('viewBox="0 0 32 32"', self._read(icon_svg_path))
+    self.assertFalse(os.path.exists(os.path.join(starter_app, "src", "icons")))
+    self.assertFalse(os.path.exists(os.path.join(starter_app, "dist")))
+    staged_dist = os.path.join(out_root, "apps", "starter_app", "dist")
+    self.assertTrue(os.path.isfile(os.path.join(staged_dist, "favicon.svg")))
+    self.assertTrue(os.path.isfile(os.path.join(staged_dist, "icon.svg")))
+    self.assertTrue(os.path.isfile(os.path.join(staged_dist, "favicon.ico")))
+    self.assertTrue(os.path.isfile(os.path.join(staged_dist, "icon-192.png")))
+    self.assertTrue(os.path.isfile(os.path.join(staged_dist, "icon-512.png")))
+
+    # Android launcher resources generated even without ImageMagick installed
+    android_res = os.path.join(
+        out_root, "apps", "starter_app", "android", "app", "src", "main", "res"
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(android_res, "mipmap-anydpi-v26", "ic_launcher.xml")
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(android_res, "drawable", "ic_launcher_background.xml")
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(android_res, "mipmap-xxxhdpi", "ic_launcher.png")
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                android_res, "mipmap-xxxhdpi", "ic_launcher_foreground.png"
+            )
+        )
+    )
+
+    # iOS AppIcon.appiconset generated with opaque RGB24 PNGs + pbxproj link
+    ios_root = os.path.join(out_root, "apps", "starter_app", "ios")
+    appicon_dir = os.path.join(
+        ios_root, "Assets.xcassets", "AppIcon.appiconset"
+    )
+    self.assertTrue(os.path.isfile(os.path.join(appicon_dir, "Contents.json")))
+    icon_1024 = os.path.join(appicon_dir, "icon-1024.png")
+    self.assertTrue(os.path.isfile(icon_1024))
+    with open(icon_1024, "rb") as f:
+      png_hdr = f.read(32)
+    self.assertEqual(png_hdr[:8], b"\x89PNG\r\n\x1a\n")
+    # Byte 25 in standard PNG IHDR is color_type: 2 == RGB24 (no alpha channel).
+    self.assertEqual(png_hdr[25], 2)
+    pbxproj = self._read(
+        os.path.join(ios_root, "AetherApp.xcodeproj", "project.pbxproj")
+    )
+    self.assertIn("Assets.xcassets", pbxproj)
+    self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;", pbxproj)
 
 
 if __name__ == "__main__":

@@ -190,7 +190,7 @@ fn pending(store: &StateStore) -> String {
 
 #[test]
 fn a_streamed_layout_is_pending_until_each_frame_delivers_its_content() {
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     store.set_state(SUSPENSE_LOADERS_KEY.to_string(), "lazy_view".to_string());
     store.set_state(SUSPENSE_SEED_OWNER_KEY.to_string(), "3".to_string());
@@ -236,7 +236,7 @@ fn a_streamed_layout_is_pending_until_each_frame_delivers_its_content() {
 
 #[test]
 fn a_shell_whose_stream_stopped_stays_on_its_fallbacks() {
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     store.set_state(SUSPENSE_SEED_OWNER_KEY.to_string(), "9".to_string());
     // A shell of its own (another id set), so no other test's assembly completes it.
@@ -260,7 +260,7 @@ fn a_shell_whose_stream_stopped_stays_on_its_fallbacks() {
 
 #[test]
 fn a_layout_that_is_not_streamed_marks_nothing() {
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     let mut screen = UIScreen::new();
     screen.set_root(with_children(

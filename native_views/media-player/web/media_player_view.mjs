@@ -390,10 +390,12 @@ class AetherMediaPlayerElement extends HTMLElement {
       }
     }
     if (want('remoteplayback')) {
-      if (boolAttr(this.getAttribute('remoteplayback'), false)) {
+      if (boolAttr(this.getAttribute('remoteplayback'), false) && this._hasNetworkCapability()) {
         v.setAttribute('data-remote-playback', '');
+        v.disableRemotePlayback = false;
       } else {
         v.removeAttribute('data-remote-playback');
+        v.disableRemotePlayback = true;
       }
     }
     if (only === undefined) {
@@ -441,11 +443,87 @@ class AetherMediaPlayerElement extends HTMLElement {
     }
   }
 
+  _hasNetworkCapability() {
+    const aether = window.Aether;
+    const trusted =
+      typeof aether?.isCurrentRouteTrusted === 'function' ? aether.isCurrentRouteTrusted() : false;
+    const spec = this.getAttribute('data-ae-capabilities') ?? (trusted ? 'all' : 'network:https');
+    let network = false;
+    for (const raw of spec.trim().split(/\s+/)) {
+      if (!raw) continue;
+      const neg = raw.length > 1 && raw.startsWith('-');
+      const tok = neg ? raw.slice(1) : raw;
+      const name = tok.split('@')[0].split(':')[0].toLowerCase().replace(/-/g, '_');
+      if (name === 'none' && !neg) network = false;
+      else if (name === 'all' || name === '*' || name === 'network') network = !neg;
+    }
+    return network;
+  }
+
+  _isNetworkUrlAllowed(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    if (
+      (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+      trimmed.startsWith('data:') ||
+      trimmed.startsWith('blob:')
+    ) {
+      return true;
+    }
+    const aether = window.Aether;
+    const trusted =
+      typeof aether?.isCurrentRouteTrusted === 'function' ? aether.isCurrentRouteTrusted() : false;
+    const spec = this.getAttribute('data-ae-capabilities') ?? (trusted ? 'all' : 'network:https');
+    let network = false;
+    let schemes = new Set(['https']);
+    let origins = null;
+    for (const raw of spec.trim().split(/\s+/)) {
+      if (!raw) continue;
+      const neg = raw.length > 1 && raw.startsWith('-');
+      const tok = neg ? raw.slice(1) : raw;
+      const [head, originPart] = tok.split('@');
+      const [nameRaw, schemePart] = head.toLowerCase().split(':');
+      const name = nameRaw.replace(/-/g, '_');
+      if (name === 'none' && !neg) {
+        network = false;
+      } else if (name === 'all' || name === '*') {
+        network = !neg;
+        schemes = new Set(['https', 'http']);
+        origins = null;
+      } else if (name === 'network') {
+        network = !neg;
+        if (!neg && schemePart) {
+          schemes = new Set(schemePart.split(',').map((s) => s.trim()).filter(Boolean));
+        }
+        if (!neg && originPart) {
+          origins = new Set(originPart.split(',').map((o) => o.trim()).filter(Boolean));
+        }
+      }
+    }
+    if (!network) return false;
+    try {
+      const parsed = new URL(trimmed, window.location?.href || 'https://aether.invalid/');
+      const scheme = parsed.protocol.replace(/:$/, '').toLowerCase();
+      if (!schemes.has(scheme)) return false;
+      if (origins && origins.size > 0 && !origins.has(parsed.origin.toLowerCase())) return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async _loadSource() {
     const v = this._video;
     if (!v) return;
     const src = (this.getAttribute('src') || '').trim();
     if (!src || src === this._loadedSrc) return;
+    if (!this._isNetworkUrlAllowed(src)) {
+      this._dispatchEvent('ae-on-error', {
+        code: 'CAPABILITY_DENIED',
+        message: 'network capability denied for media URL',
+      });
+      return;
+    }
     this._loadedSrc = src;
 
     const shakaNs = window.shaka;
@@ -474,7 +552,7 @@ class AetherMediaPlayerElement extends HTMLElement {
         }
         const drmUrl = (this.getAttribute('drmlicenseurl') || '').trim();
         const drmScheme = (this.getAttribute('drmscheme') || 'none').toLowerCase();
-        if (drmUrl && drmScheme === 'widevine') {
+        if (drmUrl && drmScheme === 'widevine' && this._isNetworkUrlAllowed(drmUrl)) {
           this._shaka.configure({
             drm: {servers: {'com.widevine.alpha': drmUrl}},
           });
@@ -517,7 +595,7 @@ class AetherMediaPlayerElement extends HTMLElement {
     v.querySelectorAll('track').forEach((t) => t.remove());
     const selectedLang = this.getAttribute('selectedsubtitlelang');
     for (const sub of parsed) {
-      if (!sub || !sub.src) continue;
+      if (!sub || !sub.src || !this._isNetworkUrlAllowed(sub.src)) continue;
       // Shaka renders text from its own track list and ignores <track> children.
       if (this._shaka?.addTextTrackAsync) {
         this._shaka

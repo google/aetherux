@@ -14,9 +14,12 @@
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:aether_flutter_devtools/aether_flutter_devtools.dart';
 import 'package:aether_flutter/aether_flutter.dart';
+import 'package:aether_flutter/src/widgets/catalog_icon_data.dart';
+import 'package:flutter/material.dart' show Icon, Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -442,7 +445,7 @@ void main() {
             textDirection: TextDirection.ltr,
             child: MediaQuery(
               data: const MediaQueryData(size: Size(400, 600)),
-              child: UiViewportCanvas(controller: ctrl),
+              child: AetherHost(controller: ctrl),
             ),
           ),
         );
@@ -537,7 +540,7 @@ void main() {
             textDirection: TextDirection.ltr,
             child: MediaQuery(
               data: const MediaQueryData(size: Size(400, 600)),
-              child: UiViewportCanvas(controller: ctrl),
+              child: AetherHost(controller: ctrl),
             ),
           ),
         );
@@ -740,7 +743,7 @@ void main() {
             textDirection: TextDirection.ltr,
             child: MediaQuery(
               data: const MediaQueryData(size: Size(400, 600)),
-              child: UiViewportCanvas(controller: ctrl),
+              child: AetherHost(controller: ctrl),
             ),
           ),
         );
@@ -752,5 +755,491 @@ void main() {
         expect(find.text('SegA', findRichText: true), findsOneWidget);
       },
     );
+    test('every catalog icon maps to its Flutter Material constant', () {
+      expect(catalogIconData('videocam'), Icons.videocam);
+      expect(catalogIconData('favorite'), Icons.favorite);
+      // Outline aliases draw their outline constant; icons without one draw the filled glyph.
+      expect(catalogIconData('favorite', outline: true), Icons.favorite_border);
+      expect(catalogIconData('videocam', outline: true), Icons.videocam);
+      expect(catalogIconData('not_an_icon'), isNull);
+    });
+
+    testWidgets(
+      'a catalog icon draws its glyph; an unknown name draws its text',
+      (tester) async {
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        final layoutBytes = FlutterDevtools.buildLayoutResponse(
+          <String, Object?>{
+            'screen_id': 'catalog_icons',
+            'root': <String, Object?>{
+              'type': 'NODE_TYPE_STACK',
+              'id': 'root',
+              'children': <Object?>[
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'cam',
+                  'text_value': 'videocam',
+                },
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'sf_heart',
+                  'text_value': 'heart',
+                },
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'outline_alias',
+                  'text_value': 'favorite_border',
+                },
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'unknown',
+                  'text_value': 'not_an_icon',
+                },
+              ],
+            },
+          },
+        );
+        ctrl
+          ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+          ..loadLayoutBytes(layoutBytes);
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 600)),
+              child: AetherHost(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(find.byIcon(Icons.videocam), findsOneWidget);
+        // An SF Symbol name draws its catalog entry's Material glyph; an outline alias its outline.
+        expect(find.byIcon(Icons.favorite), findsOneWidget);
+        expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+        expect(find.text('videocam', findRichText: true), findsNothing);
+        expect(find.text('not_an_icon', findRichText: true), findsOneWidget);
+        expect(find.byType(Icon), findsNWidgets(3));
+      },
+    );
+
+    testWidgets(
+      'IconBundle renders material:<name> and custom multi-color SVGs via CustomPaint',
+      (tester) async {
+        Uint8List pbVarint(int v) {
+          final out = <int>[];
+          var n = v;
+          while (n >= 0x80) {
+            out.add((n & 0x7F) | 0x80);
+            n = n >>> 7;
+          }
+          out.add(n);
+          return Uint8List.fromList(out);
+        }
+
+        Uint8List pbLen(int field, List<int> body) => Uint8List.fromList(<int>[
+          ...pbVarint((field << 3) | 2),
+          ...pbVarint(body.length),
+          ...body,
+        ]);
+
+        Uint8List pbStr(int field, String s) => pbLen(field, s.codeUnits);
+
+        Uint8List pbPath({
+          required String d,
+          bool evenOdd = false,
+          int argb = 0,
+        }) {
+          final b = <int>[...pbStr(1, d)];
+          if (evenOdd) {
+            b.addAll(<int>[...pbVarint(2 << 3), 1]);
+          }
+          if (argb != 0) {
+            b.addAll(<int>[...pbVarint(3 << 3), ...pbVarint(argb)]);
+          }
+          return Uint8List.fromList(b);
+        }
+
+        Uint8List pbGlyph({
+          required String name,
+          String viewBox = '',
+          required String d,
+          bool evenOdd = false,
+          int argb = 0,
+        }) {
+          final g = <int>[...pbStr(1, name)];
+          if (viewBox.isNotEmpty) {
+            g.addAll(pbStr(4, viewBox));
+          }
+          g.addAll(pbLen(5, pbPath(d: d, evenOdd: evenOdd, argb: argb)));
+          return Uint8List.fromList(g);
+        }
+
+        final bundleBytes = Uint8List.fromList(<int>[
+          ...pbStr(1, 'fltb1234'),
+          ...pbLen(
+            2,
+            pbGlyph(name: 'material:rocket_launch', d: 'M2 2L22 12L2 22Z'),
+          ),
+          ...pbLen(
+            2,
+            pbGlyph(
+              name: 'brand_mark',
+              viewBox: '0 0 32 32',
+              d: 'M0 0H16V16H0Z',
+              evenOdd: true,
+              argb: 0xFF4285F4,
+            ),
+          ),
+        ]);
+
+        final ctrl = RuntimeController();
+        addTearDown(() {
+          ctrl.clearIconBundle();
+          ctrl.dispose();
+        });
+        expect(ctrl.loadIconBundleBytes(bundleBytes), isTrue);
+
+        final layoutBytes = FlutterDevtools.buildLayoutResponse(
+          <String, Object?>{
+            'screen_id': 'bundle_icons',
+            'root': <String, Object?>{
+              'type': 'NODE_TYPE_STACK',
+              'id': 'root',
+              'children': <Object?>[
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'rocket',
+                  'text_value': 'material:rocket_launch',
+                },
+                <String, Object?>{
+                  'type': 'NODE_TYPE_ICON',
+                  'id': 'brand',
+                  'text_value': 'app:brand_mark',
+                },
+              ],
+            },
+          },
+        );
+        ctrl
+          ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+          ..loadLayoutBytes(layoutBytes);
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: MediaQuery(
+              data: const MediaQueryData(size: Size(400, 600)),
+              child: AetherHost(controller: ctrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(
+          find.text('material:rocket_launch', findRichText: true),
+          findsNothing,
+        );
+        expect(find.text('app:brand_mark', findRichText: true), findsNothing);
+        expect(find.byType(CustomPaint), findsAtLeastNWidgets(2));
+      },
+    );
+
+    testWidgets('a direction-aware catalog icon mirrors once in RTL', (
+      tester,
+    ) async {
+      final ctrl = RuntimeController();
+      addTearDown(ctrl.dispose);
+      final layoutBytes = FlutterDevtools.buildLayoutResponse(<String, Object?>{
+        'screen_id': 'rtl_icons',
+        'root': <String, Object?>{
+          'type': 'NODE_TYPE_STACK',
+          'id': 'root',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'NODE_TYPE_ICON',
+              'id': 'back',
+              'text_value': 'arrow_back',
+            },
+          ],
+        },
+      });
+      ctrl
+        ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+        ..loadLayoutBytes(layoutBytes);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.rtl,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 600)),
+            child: AetherHost(controller: ctrl),
+          ),
+        ),
+      );
+      await tester.pump();
+      final icon = find.byIcon(Icons.arrow_back);
+      expect(icon, findsOneWidget);
+      // `Icons.arrow_back` would flip itself in RTL: the icon is laid out LTR and the catalog's
+      // `mirror_rtl` flips it, once.
+      expect(Directionality.of(tester.element(icon)), TextDirection.ltr);
+      final flips = find
+          .ancestor(of: icon, matching: find.byType(Transform))
+          .evaluate()
+          .where((e) => (e.widget as Transform).transform.storage[0] == -1);
+      expect(flips.length, 1);
+    });
+
+    testWidgets(
+      r'SVG hit_regions dispatch $event on region tap, suppress blank taps, and expose button semantics',
+      (tester) async {
+        final semanticsHandle = tester.ensureSemantics();
+        final ctrl = RuntimeController();
+        addTearDown(ctrl.dispose);
+        try {
+          Map<String, Object?> selectEventField(String field) =>
+              <String, Object?>{
+                'select': <String, Object?>{
+                  'operand': <String, Object?>{'ident': r'$event'},
+                  'field': field,
+                },
+              };
+
+          final layoutBytes = FlutterDevtools.buildLayoutResponse(
+            <String, Object?>{
+              'screen_id': 'svg_hit_regions',
+              'root': <String, Object?>{
+                'type': 'NODE_TYPE_STACK',
+                'id': 'root',
+                'children': <Object?>[
+                  <String, Object?>{
+                    'type': 'NODE_TYPE_SVG',
+                    'id': 'diagram',
+                    'a11y_label': 'Flowchart diagram',
+                    'style': <String, Object?>{'width': 200.0, 'height': 100.0},
+                    'svg_element': <String, Object?>{
+                      'type': 'SVG',
+                      'view_box': '0 0 200 100',
+                      'hit_regions': <Object?>[
+                        <String, Object?>{
+                          'id': 'sg1',
+                          'kind': 'subgraph',
+                          'label': 'Cluster',
+                          'x': 0.0,
+                          'y': 0.0,
+                          'width': 120.0,
+                          'height': 100.0,
+                        },
+                        <String, Object?>{
+                          'id': 'A',
+                          'kind': 'node',
+                          'label': 'Start Node',
+                          'x': 20.0,
+                          'y': 10.0,
+                          'width': 60.0,
+                          'height': 40.0,
+                          'callback': 'cbStart',
+                          'tooltip': 'Run start',
+                        },
+                      ],
+                    },
+                    'actions': <Object?>[
+                      <String, Object?>{
+                        'trigger': 'onTap',
+                        'commands': <Object?>[
+                          <String, Object?>{
+                            'kind': 'set_state',
+                            'key': 'hit_id',
+                            'value_expr': selectEventField('id'),
+                          },
+                          <String, Object?>{
+                            'kind': 'set_state',
+                            'key': 'hit_kind',
+                            'value_expr': selectEventField('kind'),
+                          },
+                          <String, Object?>{
+                            'kind': 'set_state',
+                            'key': 'hit_label',
+                            'value_expr': selectEventField('label'),
+                          },
+                          <String, Object?>{
+                            'kind': 'set_state',
+                            'key': 'hit_cb',
+                            'value_expr': selectEventField('callback'),
+                          },
+                          <String, Object?>{
+                            'kind': 'set_state',
+                            'key': 'hit_tip',
+                            'value_expr': selectEventField('tooltip'),
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          );
+          ctrl
+            ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+            ..loadLayoutBytes(layoutBytes);
+
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: MediaQuery(
+                data: const MediaQueryData(size: Size(400, 600)),
+                child: AetherHost(controller: ctrl),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+
+          // 1. Overlapping subgraph + node resolves node (`A`).
+          await tester.tapAt(const Offset(40, 25));
+          await tester.pump();
+          expect(ctrl.stateStore.getString('hit_id'), equals('A'));
+          expect(ctrl.stateStore.getString('hit_kind'), equals('node'));
+          expect(ctrl.stateStore.getString('hit_label'), equals('Start Node'));
+          expect(ctrl.stateStore.getString('hit_cb'), equals('cbStart'));
+          expect(ctrl.stateStore.getString('hit_tip'), equals('Run start'));
+
+          // 2. Tap inside subgraph only (`x = 100, y = 80`) resolves subgraph (`sg1`).
+          await tester.tapAt(const Offset(100, 80));
+          await tester.pump();
+          expect(ctrl.stateStore.getString('hit_id'), equals('sg1'));
+          expect(ctrl.stateStore.getString('hit_kind'), equals('subgraph'));
+
+          // 3. Tap outside all hit regions (`x = 170, y = 50`) suppresses `onTap`.
+          ctrl.stateStore.setString('hit_id', 'none');
+          await tester.tapAt(const Offset(170, 50));
+          await tester.pump();
+          expect(ctrl.stateStore.getString('hit_id'), equals('none'));
+
+          // 4. Accessibility semantics exposes per-region buttons whose tap action dispatches `$event`.
+          expect(find.semantics.byLabel('Start Node'), findsOneWidget);
+          tester.semantics.tap(find.semantics.byLabel('Start Node'));
+          await tester.pump();
+          expect(ctrl.stateStore.getString('hit_id'), equals('A'));
+
+          // 5. RTL parent directionality keeps physical SVG viewBox coordinates un-mirrored.
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: TextDirection.rtl,
+              child: MediaQuery(
+                data: const MediaQueryData(size: Size(400, 600)),
+                child: AetherHost(controller: ctrl),
+              ),
+            ),
+          );
+          await tester.pump();
+          final nodeSem = find.semantics
+              .byLabel('Start Node')
+              .evaluate()
+              .single;
+          expect(nodeSem.rect, equals(const Rect.fromLTWH(0, 0, 60, 40)));
+          expect(nodeSem.transform?.getTranslation().x, equals(20.0));
+          expect(nodeSem.transform?.getTranslation().y, equals(10.0));
+          ctrl.stateStore.setString('hit_id', 'none');
+          final svgTopLeft = tester.getTopLeft(
+            find.byType(GestureDetector).first,
+          );
+          await tester.tapAt(svgTopLeft + const Offset(40, 25));
+          await tester.pump();
+          expect(ctrl.stateStore.getString('hit_id'), equals('A'));
+        } finally {
+          semanticsHandle.dispose();
+        }
+      },
+    );
+
+    testWidgets('SVG hit_regions follow polygon and polyline outlines', (
+      tester,
+    ) async {
+      final ctrl = RuntimeController();
+      addTearDown(ctrl.dispose);
+      final layoutBytes = FlutterDevtools.buildLayoutResponse(<String, Object?>{
+        'screen_id': 'svg_hit_outlines',
+        'root': <String, Object?>{
+          'type': 'NODE_TYPE_STACK',
+          'id': 'root',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'NODE_TYPE_SVG',
+              'id': 'diagram',
+              'style': <String, Object?>{'width': 100.0, 'height': 100.0},
+              'svg_element': <String, Object?>{
+                'type': 'SVG',
+                'view_box': '0 0 100 100',
+                'hit_regions': <Object?>[
+                  <String, Object?>{
+                    'id': 'diamond',
+                    'kind': 'node',
+                    'x': 0.0,
+                    'y': 0.0,
+                    'width': 40.0,
+                    'height': 40.0,
+                    'polygon': <double>[20, 0, 40, 20, 20, 40, 0, 20],
+                  },
+                  <String, Object?>{
+                    'id': 'edge',
+                    'kind': 'message',
+                    'x': 48.0,
+                    'y': 48.0,
+                    'width': 44.0,
+                    'height': 44.0,
+                    'polygon': <double>[50, 50, 90, 50, 90, 90],
+                    'stroke_slop': 2.0,
+                  },
+                ],
+              },
+              'actions': <Object?>[
+                <String, Object?>{
+                  'trigger': 'onTap',
+                  'commands': <Object?>[
+                    <String, Object?>{
+                      'kind': 'set_state',
+                      'key': 'hit_id',
+                      'value_expr': <String, Object?>{
+                        'select': <String, Object?>{
+                          'operand': <String, Object?>{'ident': r'$event'},
+                          'field': 'id',
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
+      ctrl
+        ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+        ..loadLayoutBytes(layoutBytes);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: MediaQuery(
+            data: const MediaQueryData(size: Size(400, 600)),
+            child: AetherHost(controller: ctrl),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      Future<String?> tapAt(double x, double y) async {
+        ctrl.stateStore.setString('hit_id', 'none');
+        await tester.tapAt(Offset(x, y));
+        await tester.pump();
+        return ctrl.stateStore.getString('hit_id');
+      }
+
+      expect(await tapAt(20, 20), equals('diamond'));
+      expect(await tapAt(2, 2), equals('none'), reason: 'box corner outside');
+      expect(await tapAt(70, 51), equals('edge'));
+      expect(await tapAt(60, 80), equals('none'), reason: 'far from the line');
+    });
   });
 }

@@ -333,6 +333,70 @@ class UiParityTest(unittest.TestCase):
         {"behavior.binding.mismatch": 1},
     )
 
+  def test_concentric_shadow_layers_do_not_swap_under_one_px_shift(self):
+    jsx = {
+        "texts": [{
+            "text": "Level 3",
+            "rect": [303.0, 973.0, 339.8, 985.0],
+            "size": 12.0,
+            "fg": "#000",
+            "font": "sans",
+            "decoration": 0,
+            "lines": 1,
+        }],
+        "boxes": [
+            {
+                "kind": "shadow",
+                "rect": [288.0, 959.0, 354.0, 1004.0],
+                "radii": [8.0, 8.0, 8.0, 8.0],
+                "shadow": [0.0, 10.0, 15.0, -3.0],
+                "argb": "#1A000000",
+                "alpha": 1.0,
+            },
+            {
+                "kind": "shadow",
+                "rect": [287.0, 958.0, 355.0, 1005.0],
+                "radii": [8.0, 8.0, 8.0, 8.0],
+                "shadow": [0.0, 4.0, 6.0, -2.0],
+                "argb": "#0D000000",
+                "alpha": 1.0,
+            },
+        ],
+    }
+    other = {
+        "texts": [{
+            "text": "Level 3",
+            "rect": [303.0, 976.0, 339.8, 988.0],
+            "size": 12.0,
+            "fg": "#000",
+            "font": "sans",
+            "decoration": 0,
+            "lines": 1,
+        }],
+        "boxes": [
+            {
+                "kind": "shadow",
+                "rect": [289.0, 961.0, 354.0, 1006.0],
+                "radii": [8.0, 8.0, 8.0, 8.0],
+                "shadow": [0.0, 10.0, 15.0, -3.0],
+                "argb": "#1A000000",
+                "alpha": 1.0,
+            },
+            {
+                "kind": "shadow",
+                "rect": [288.0, 960.0, 355.0, 1007.0],
+                "radii": [8.0, 8.0, 8.0, 8.0],
+                "shadow": [0.0, 4.0, 6.0, -2.0],
+                "argb": "#0D000000",
+                "alpha": 1.0,
+            },
+        ],
+    }
+    self.assertEqual(
+        ui_parity.summarize(ui_parity.diff_rendered(jsx, other)),
+        {"render.text.y": 1},
+    )
+
 
 if __name__ == "__main__":
   unittest.main()

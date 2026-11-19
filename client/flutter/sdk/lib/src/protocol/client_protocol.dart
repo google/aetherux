@@ -1709,11 +1709,76 @@ final class ClientScriptExecutionResponse {
   final List<ClientPluginCall> pluginCalls;
 }
 
+/// Interactive region from `SvgElement.hit_regions` (`STATE_SEMANTICS.md` §16.1):
+/// bounds, plus an optional exact outline.
+final class ClientSvgHitRegion {
+  const ClientSvgHitRegion({
+    required this.id,
+    required this.kind,
+    required this.label,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.callback,
+    required this.tooltip,
+    this.polygon = const <double>[],
+    this.strokeSlop = 0,
+  });
+
+  factory ClientSvgHitRegion.read(UpbBinaryCursor c) {
+    final id = c.readString();
+    final kind = c.readString();
+    final label = c.readString();
+    final x = c.readFloat32();
+    final y = c.readFloat32();
+    final width = c.readFloat32();
+    final height = c.readFloat32();
+    final callback = c.readString();
+    final tooltip = c.readString();
+    final strokeSlop = c.readFloat32();
+    final count = c.readInt32();
+    final polygon = count <= 0
+        ? const <double>[]
+        : List<double>.generate(count, (_) => c.readFloat32(), growable: false);
+    return ClientSvgHitRegion(
+      id: id,
+      kind: kind,
+      label: label,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      callback: callback,
+      tooltip: tooltip,
+      polygon: polygon,
+      strokeSlop: strokeSlop,
+    );
+  }
+
+  final String id;
+  final String kind;
+  final String label;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final String callback;
+  final String tooltip;
+
+  /// Optional exact outline `[x0, y0, x1, y1, ...]` inside the bounds.
+  final List<double> polygon;
+
+  /// When positive, [polygon] is an open polyline hit within this distance.
+  final double strokeSlop;
+}
+
 /// Static SVG element decoded from `proto_cursor::write_static_svg_element`.
 final class ClientSvgElement {
   const ClientSvgElement({
     required this.elementType,
     required this.viewBox,
+    this.preserveAspectRatio = '',
     required this.animate,
     required this.needsAe2dAttributes,
     this.x,
@@ -1734,12 +1799,14 @@ final class ClientSvgElement {
     this.fill,
     this.stroke,
     this.strokeWidth,
+    this.hitRegions = const <ClientSvgHitRegion>[],
     required this.children,
   });
 
   factory ClientSvgElement.read(UpbBinaryCursor c) {
     final elementType = c.readInt32();
     final viewBox = c.readString();
+    final preserveAspectRatio = c.readString();
     final animate = c.readBool();
     final needsAe2d = c.readBool();
     final x = ClientExpr.readNullable(c);
@@ -1760,6 +1827,14 @@ final class ClientSvgElement {
     final fill = ClientExpr.readNullable(c);
     final stroke = ClientExpr.readNullable(c);
     final strokeWidth = ClientExpr.readNullable(c);
+    final hitRegionCount = c.readInt32();
+    final hitRegions = hitRegionCount <= 0
+        ? const <ClientSvgHitRegion>[]
+        : List<ClientSvgHitRegion>.generate(
+            hitRegionCount,
+            (_) => ClientSvgHitRegion.read(c),
+            growable: false,
+          );
     final childCount = c.readInt32();
     final children = childCount <= 0
         ? const <ClientSvgElement>[]
@@ -1771,6 +1846,7 @@ final class ClientSvgElement {
     return ClientSvgElement(
       elementType: elementType,
       viewBox: viewBox,
+      preserveAspectRatio: preserveAspectRatio,
       animate: animate,
       needsAe2dAttributes: needsAe2d,
       x: x,
@@ -1791,12 +1867,14 @@ final class ClientSvgElement {
       fill: fill,
       stroke: stroke,
       strokeWidth: strokeWidth,
+      hitRegions: hitRegions,
       children: children,
     );
   }
 
   final int elementType;
   final String viewBox;
+  final String preserveAspectRatio;
   final bool animate;
   final bool needsAe2dAttributes;
   final ClientExpr? x;
@@ -1817,6 +1895,7 @@ final class ClientSvgElement {
   final ClientExpr? fill;
   final ClientExpr? stroke;
   final ClientExpr? strokeWidth;
+  final List<ClientSvgHitRegion> hitRegions;
   final List<ClientSvgElement> children;
 }
 

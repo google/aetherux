@@ -43,7 +43,7 @@ filegroup(
     name = "compile_web_targets",
     srcs = [
         "//apps/aetherux:compile_ts_es_v3",
-        "//client/web/runtime:compile_aether_ts",
+        "//client/web/runtime:compile_preview_runtime",
         "//server/studio:compile_studio_ts",
         "//server/studio:compile_studio_vendor",
     ],

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {NativeMapView} from '../native_views/NativeMapView';
+import {NativeMapView} from '@aether/maps';
 import TutorialHeader from './TutorialHeader';
 export const metadata = {
   title: 'Lesson 8: Media, graphics and embedded content',

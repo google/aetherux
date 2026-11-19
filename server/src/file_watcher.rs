@@ -417,6 +417,7 @@ pub fn spawn_file_watcher(
     let dist_styles_dir = dist_path.join("_aether/styles");
     let dist_scripts_dir = dist_path.join("_aether/scripts");
     let dist_bundles_dir = dist_path.join("_aether/bundles");
+    let dist_icons_dir = dist_path.join("_aether/icons");
     let comp_mode = if mode == "development" {
         aether_web_ssr::CompilationMode::Development
     } else {
@@ -426,7 +427,7 @@ pub fn spawn_file_watcher(
         let (tx, rx) = std::sync::mpsc::channel();
         if let Ok(mut watcher) = notify::recommended_watcher(tx) {
             let _ = watcher.watch(&src_dir, RecursiveMode::Recursive);
-            for d in [&dist_styles_dir, &dist_scripts_dir, &dist_bundles_dir] {
+            for d in [&dist_styles_dir, &dist_scripts_dir, &dist_bundles_dir, &dist_icons_dir] {
                 if !d.exists() {
                     let _ = std::fs::create_dir_all(d);
                 }
@@ -514,7 +515,12 @@ pub fn spawn_file_watcher(
                                     fc.remove(p);
                                 }
                                 let fname = p.file_name().unwrap_or_default().to_string_lossy();
-                                if fname.starts_with("aether.") && fname.ends_with(".js") {
+                                let is_runtime = (fname.starts_with("aether.")
+                                    && fname.ends_with(".js"))
+                                    || fname == aether_runtime_plan::build::RUNTIME_MANIFEST;
+                                if is_runtime {
+                                    // A rebuilt runtime: its code and its head (chunk hashes).
+                                    crate::jit::web::reload_web_head_config_cache();
                                     if let Ok(mut guard) = runtime_cache.write() {
                                         if guard.is_some() {
                                             *guard = None;
@@ -604,6 +610,42 @@ pub fn spawn_file_watcher(
                                         "reload": true,
                                         "path": rel_p.to_string_lossy().replace('\\', "/"),
                                         "reason": "bundle_updated",
+                                        "timestamp": now_ms as i64,
+                                    });
+                                    let _ = tx_chan.send(payload.to_string());
+                                }
+                            } else if s.contains("_aether/icons") || s.contains("_aether\\icons") {
+                                is_dist_aether_event = true;
+                                if p.is_file() {
+                                    async_recompress_asset_on_disk(p.clone());
+                                    crate::static_cache::reload_static_file(
+                                        p,
+                                        comp_mode == aether_web_ssr::CompilationMode::Development,
+                                    );
+                                } else {
+                                    crate::static_cache::invalidate_static_file(p);
+                                }
+                                if let Ok(mut fc) = file_cache.write() {
+                                    fc.remove(p);
+                                }
+                                let fname = p.file_name().unwrap_or_default().to_string_lossy();
+                                if fname.ends_with(".pb") {
+                                    reload_atomic_registry(
+                                        &project_root,
+                                        &dist_dir,
+                                        &src_dir_rel,
+                                        &atomic_registry,
+                                        comp_mode,
+                                    );
+                                }
+                                crate::jit::clear_screen_cache();
+                                if let Some(ref tx_chan) = hot_reload_tx {
+                                    let rel_p = p.strip_prefix(&dist_path).unwrap_or(p);
+                                    let payload = serde_json::json!({
+                                        "event": "layout_update",
+                                        "reload": true,
+                                        "path": rel_p.to_string_lossy().replace('\\', "/"),
+                                        "reason": "icons_updated",
                                         "timestamp": now_ms as i64,
                                     });
                                     let _ = tx_chan.send(payload.to_string());

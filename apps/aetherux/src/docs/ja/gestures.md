@@ -36,6 +36,10 @@ Aether は、Android、iOS、ウェブでネイティブに実行される宣言
 
 \=== "Compose"
 
+<!-- snippet: expr
+var showContextMenu by remember { mutableStateOf(false) }
+-->
+
 ```kotlin
 Box(
   modifier = Modifier
@@ -52,6 +56,10 @@ Box(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showContextMenu = false
+-->
+
 ```swift
 VStack(alignment: .leading) {
   Text("Tap to open or long-press for options")
@@ -59,7 +67,7 @@ VStack(alignment: .leading) {
 .padding(16)
 .cornerRadius(12)
 .onTapGesture {
-  Aether.navigate("/details")
+  Aether.router.push("/details")
 }
 .onLongPressGesture {
   showContextMenu = true
@@ -68,10 +76,14 @@ VStack(alignment: .leading) {
 
 \=== "JSX"
 
+<!-- snippet: expr
+const [showContextMenu, setShowContextMenu] = useState(false);
+-->
+
 ```jsx
 <Box
   style={{ padding: 16, borderRadius: 12 }}
-  onClick={() => navigate("/details")}
+  onClick={() => Aether.navigate("/details")}
   onLongPress={() => setShowContextMenu(true)}
 >
   <Text>Tap to open or long-press for options</Text>
@@ -79,6 +91,10 @@ VStack(alignment: .leading) {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+bool showContextMenu = false;
+-->
 
 ```dart
 GestureDetector(
@@ -94,9 +110,18 @@ GestureDetector(
 
 ## ドラッグ＆ドロップ
 
-任意の要素をドラッグ可能にし、ドロップ ターゲットを定義してアイテムの並び替えやコンテナ間でのカードの移動を行えます。ドラッグ元の要素には `draggable` と `dragData` を使用し、ドロップ先のコンテナには `onDrop` と `dropHoverClass` を使用します。
+任意の要素をドラッグ可能にし、ドロップ ターゲットを定義してアイテムの並び替えやコンテナ間でのカードの移動を行えます。ドラッグ元の要素を `draggable`
+にし、ドラッグ中の対象を `onDragStart` で記録します。ドロップ先のコンテナでは `onDragOver` でドロップを受け入れ、`onDrop`
+で処理します。Flutter では標準の `Draggable` ウィジェットと `DragTarget` ウィジェットを使用します。
 
 \=== "Compose"
+
+<!-- snippet: expr
+val taskId = "task-42"
+val taskTitle = "Write the release notes"
+var draggedTaskId by remember { mutableStateOf("") }
+var droppedTaskId by remember { mutableStateOf("") }
+-->
 
 ```kotlin
 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -104,17 +129,18 @@ Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
     modifier = Modifier
       .padding(12.dp)
       .clip(RoundedCornerShape(8.dp))
-      .draggable(data = task.id)
+      .draggable(true)
+      .onDragStart { draggedTaskId = taskId }
   ) {
-    Text(task.title)
+    Text(taskTitle)
   }
 
   Box(
     modifier = Modifier
       .padding(24.dp)
       .clip(RoundedCornerShape(12.dp))
-      .dropHoverClass("drop-target-active")
-      .onDrop { dragData -> droppedTaskId = dragData }
+      .onDragOver { preventDefault() }
+      .onDrop { droppedTaskId = draggedTaskId }
   ) {
     Text("Drop task here")
   }
@@ -122,6 +148,12 @@ Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+let taskId = "task-42"
+let taskTitle = "Write the release notes"
+@State private var droppedTaskId = ""
+-->
 
 ```swift
 HStack(spacing: 16) {
@@ -144,27 +176,45 @@ HStack(spacing: 16) {
 
 \=== "JSX"
 
+<!-- snippet: expr
+const taskId = "task-42";
+const taskTitle = "Write the release notes";
+const [draggedTaskId, setDraggedTaskId] = useState("");
+const [droppedTaskId, setDroppedTaskId] = useState("");
+-->
+
 ```jsx
-<Row style={{ gap: 16 }}>
+<HStack style={{ gap: 16 }}>
   <Box
     draggable
-    dragData={task.id}
+    onDragStart={() => setDraggedTaskId(taskId)}
     style={{ padding: 12, borderRadius: 8 }}
   >
-    <Text>{task.title}</Text>
+    <Text>{taskTitle}</Text>
   </Box>
 
   <Box
-    dropHoverClass="drop-target-active"
-    onDrop={(e) => setDroppedTaskId(e.dragData)}
+    onDragOver={(e) => e.preventDefault()}
+    onDrop={() => setDroppedTaskId(draggedTaskId)}
     style={{ padding: 24, borderRadius: 12 }}
   >
     <Text>Drop task here</Text>
   </Box>
-</Row>
+</HStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+class TaskItem {
+  const TaskItem(this.id, this.title);
+  final String id;
+  final String title;
+}
+---
+final TaskItem task = const TaskItem('task-42', 'Write the release notes');
+String droppedTaskId = '';
+-->
 
 ```dart
 Row(
@@ -202,21 +252,33 @@ Row(
 
 \=== "Compose"
 
+<!-- snippet: expr
+var searchQuery by remember { mutableStateOf("") }
+-->
+
 ```kotlin
 OutlinedTextField(
   value = searchQuery,
-  onValueChange = debounce({ searchQuery = it }, 300),
+  onValueChange = debounce({ query: String -> searchQuery = query }, 300),
   placeholder = { Text("Search...") },
 )
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var searchQuery = ""
+-->
+
 ```swift
 TextField("Search...", text: $searchQuery)
 ```
 
 \=== "JSX"
+
+<!-- snippet: expr
+const [searchQuery, setSearchQuery] = useState("");
+-->
 
 ```jsx
 <Input
@@ -226,6 +288,10 @@ TextField("Search...", text: $searchQuery)
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+String searchQuery = '';
+-->
 
 ```dart
 // package:easy_debounce/easy_debounce.dart
@@ -245,6 +311,10 @@ TextField(
 
 \=== "Compose"
 
+<!-- snippet: expr
+var tapCount by remember { mutableIntStateOf(0) }
+-->
+
 ```kotlin
 Button(
   onClick = throttle({ tapCount += 1 }, 1000)
@@ -254,6 +324,10 @@ Button(
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+@State private var tapCount = 0
+-->
 
 ```swift
 Button("Throttled tap") {
@@ -265,6 +339,10 @@ Button("Throttled tap") {
 
 \=== "JSX"
 
+<!-- snippet: expr
+const [tapCount, setTapCount] = useState(0);
+-->
+
 ```jsx
 <Button onClick={Aether.throttle(1000, () => setTapCount(tapCount + 1))}>
   Throttled tap
@@ -272,6 +350,11 @@ Button("Throttled tap") {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+import 'package:easy_debounce/easy_throttle.dart';
+int tapCount = 0;
+-->
 
 ```dart
 // package:easy_debounce/easy_throttle.dart
@@ -292,6 +375,10 @@ JSX の `Aether.delayed`、Compose の `delayed`、または Dart の `Future.de
 
 \=== "Compose"
 
+<!-- snippet: expr
+var status by remember { mutableStateOf("idle") }
+-->
+
 ```kotlin
 Button(
   onClick = {
@@ -305,6 +392,10 @@ Button(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var status = "idle"
+-->
+
 ```swift
 Button("Save changes") {
   status = "saving"
@@ -315,6 +406,10 @@ Button("Save changes") {
 ```
 
 === "JSX"
+
+<!-- snippet: expr
+const [status, setStatus] = useState("idle");
+-->
 
 ```jsx
 <Button
@@ -328,6 +423,10 @@ Button("Save changes") {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+String status = 'idle';
+-->
 
 ```dart
 ElevatedButton(

@@ -15,7 +15,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../widgets/action_dispatcher.dart';
-import '../widgets/ui_viewport_canvas.dart';
+import '../widgets/runtime_controller.dart';
 import 'observable_state_store.dart';
 
 final class _BoundKeyValueNotifier<T> extends ValueNotifier<T> {
@@ -51,7 +51,7 @@ final class _BoundKeyValueNotifier<T> extends ValueNotifier<T> {
 }
 
 /// Ergonomic two-way state and host-function bridge for brownfield Flutter
-/// applications embedding an `UiViewportCanvas` or `AppScreen`.
+/// applications embedding an `AetherHost` or `AppScreen`.
 ///
 /// Allows standard Flutter widgets (`ValueListenableBuilder`, `AnimatedBuilder`,
 /// Riverpod/Bloc/Provider adapters) to observe and mutate keys in

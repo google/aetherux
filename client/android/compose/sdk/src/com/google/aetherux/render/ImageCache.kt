@@ -140,9 +140,9 @@ internal data class ImageFetchOptions(
   val crossOriginMode: Int = 0,
   /** `ReferrerPolicy`: the `Referer` the request sends ([ReferrerPolicies]). */
   val referrerPolicy: Int = REFERRER_POLICY_UNSPECIFIED,
-  /** The route the image is shown on (`UiViewportState.currentRoute`); empty for none. */
+  /** The route the image is shown on (`AetherHostState.currentRoute`); empty for none. */
   val route: String = "",
-  /** The app's server (`UiViewportState.serverBaseUrl`); empty for the configured default. */
+  /** The app's server (`AetherHostState.serverBaseUrl`); empty for the configured default. */
   val serverBaseUrl: String = "",
   /** Whether that route is trusted, which credentials require ([Auth.kindFor]). */
   val trusted: Boolean = false,

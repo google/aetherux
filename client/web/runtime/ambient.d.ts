@@ -24,53 +24,75 @@
 // This file names the canonical one so there is a single source of truth
 // about where the types are actually written down.
 import type {
+  AudioProps as AetherAudioProps,
+  DividerProps as AetherDividerProps,
   AetherGlobal,
-  AudioProps,
+  McpAppExport as AetherMcpAppExport,
+  McpAppProps as AetherMcpAppProps,
+  MediaPipEvent as AetherMediaPipEvent,
+  MediaRemotePlaybackEvent as AetherMediaRemotePlaybackEvent,
+  MediaSessionMetadata as AetherMediaSessionMetadata,
+  MediaTimeEvent as AetherMediaTimeEvent,
+  NotificationEvent as AetherNotificationEvent,
+  NotificationsAPI as AetherNotificationsAPI,
+  NotificationsContextValue as AetherNotificationsContextValue,
+  NumberFormatOptions as AetherNumberFormatOptions,
+  ScreenMetadata as AetherScreenMetadata,
+  ToolArgValue as AetherToolArgValue,
+  ToolParamSchema as AetherToolParamSchema,
+  TrackingProps as AetherTrackingProps,
+  TransProps as AetherTransProps,
+  UseToolOptions as AetherUseToolOptions,
+  VideoProps as AetherVideoProps,
+  AetherWebGlobal,
+  AuthContextValue,
+  BadgeProps,
+  BoxProps,
+  ButtonProps,
+  CanvasProps,
+  ChipProps,
+  Context,
   DialogController,
-  DividerProps,
-  McpAppExport,
-  McpAppProps,
+  DialogProps,
+  GaugeProps,
+  IconProps,
+  ImageProps,
+  InputProps,
+  LinkProps,
   MediaController,
-  MediaPipEvent,
-  MediaRemotePlaybackEvent,
-  MediaSessionMetadata,
-  MediaTimeEvent,
   NavigateFunction,
-  NotificationEvent,
-  NotificationPermission,
-  NotificationsAPI,
-  NotificationsContextValue,
-  NumberFormatOptions,
+  PickerProps,
+  ProgressProps,
   RouterInstance,
-  ToolParamSchema,
-  TrackingProps,
-  TransProps,
+  ScreenProps,
+  ScrollViewProps,
+  SliderProps,
+  StackProps,
+  TextProps,
+  ToggleProps,
   UINodeHandle,
-  UseToolOptions,
-  VideoProps,
 } from 'aether';
 
 declare global {
-  export type {
-    AudioProps,
-    DividerProps,
-    McpAppExport,
-    McpAppProps,
-    MediaPipEvent,
-    MediaRemotePlaybackEvent,
-    MediaSessionMetadata,
-    MediaTimeEvent,
-    NotificationEvent,
-    NotificationPermission,
-    NotificationsAPI,
-    NotificationsContextValue,
-    NumberFormatOptions,
-    ToolParamSchema,
-    TrackingProps,
-    TransProps,
-    UseToolOptions,
-    VideoProps,
-  };
+  type AudioProps = AetherAudioProps;
+  type DividerProps = AetherDividerProps;
+  type McpAppExport = AetherMcpAppExport;
+  type McpAppProps = AetherMcpAppProps;
+  type MediaPipEvent = AetherMediaPipEvent;
+  type MediaRemotePlaybackEvent = AetherMediaRemotePlaybackEvent;
+  type MediaSessionMetadata = AetherMediaSessionMetadata;
+  type MediaTimeEvent = AetherMediaTimeEvent;
+  type NotificationEvent = AetherNotificationEvent;
+  type NotificationsAPI = AetherNotificationsAPI;
+  type NotificationsContextValue = AetherNotificationsContextValue;
+  type NumberFormatOptions = AetherNumberFormatOptions;
+  type ScreenMetadata = AetherScreenMetadata;
+  type ToolParamSchema = AetherToolParamSchema;
+  type TrackingProps = AetherTrackingProps;
+  type TransProps = AetherTransProps;
+  type UseToolOptions<Args extends Record<string, any> = Record<string, any>> =
+    AetherUseToolOptions<Args>;
+  type VideoProps = AetherVideoProps;
 
   /**
    * The Aether runtime, available without an import.
@@ -105,7 +127,7 @@ declare global {
    * `Aether.state` is the same store reached through the namespace, and is
    * the unambiguous spelling to use from script code and helper functions.
    */
-  export const state: Record<string, any>;
+  export const state: any;
 
   // --- Legacy bare globals: removed ------------------------------------
   //
@@ -232,6 +254,12 @@ declare global {
    * {@link useVideo} / {@link useAudio}.
    */
   export function useMedia(query: string): boolean;
+  export function useMediaQuery(query: string): boolean;
+  export function useExperiment<T = boolean>(flag: string, defaultValue?: T): T;
+  export function useCameraPermissions(): [
+    {granted: boolean; status: string} | null,
+    () => Promise<{granted: boolean; status: string}>,
+  ];
   export function useVideo(nodeId: string): MediaController;
   export function useAudio(nodeId: string): MediaController;
   export function useDialog(nodeId: string): DialogController;
@@ -291,25 +319,46 @@ declare global {
     initialState: State,
   ): [State, (payload: Payload) => void, boolean];
   export function useTheme(defaultTheme?: any): any;
-  export function useAuth(): import('aether').AuthContextValue;
+  export function useColorScheme(): 'light' | 'dark' | string;
+  export function useWindowDimensions(): {
+    readonly width: number;
+    readonly height: number;
+  };
+  export function createContext<T>(defaultValue: T): Context<T>;
+  export function useContext<T>(context: Context<T>): T;
+  export function useAuth(): AuthContextValue;
   export function useNotifications(): NotificationsContextValue;
   /** Offers a tool to agents (WebMCP, AppFunctions, App Intents); call as a statement. */
+  export function useTool<const Params extends Record<string, ToolParamSchema>>(
+    name: string,
+    options: Omit<
+      UseToolOptions<{
+        [K in keyof Params]: AetherToolArgValue<Params[K]>;
+      }>,
+      'parameters'
+    > & {
+      parameters: Params;
+    },
+  ): void;
   export function useTool<
-    Args extends Record<string, unknown> = Record<string, unknown>,
+    Args extends Record<string, any> = Record<string, any>,
   >(name: string, options: UseToolOptions<Args>): void;
   export function useQuery<T = any>(
     id: string,
     urlOrOptions?: string | Record<string, any>,
     options?: Record<string, any>,
   ): [T, {loading: boolean; error: any; refetch: () => void; mutate: any}];
-  export function useEntity<
-    T extends Record<string, any> = Record<string, any>,
-  >(
+  export function useEntity<T = any>(
     entityType: string,
     id: string,
   ): [
     (T & {readonly version: number}) | null,
-    (fields: Partial<T>, options?: {rollbackId?: string}) => void,
+    (
+      fields:
+        | Partial<T>
+        | ((prev: (T & {readonly version: number}) | null) => Partial<T>),
+      options?: {rollbackId?: string},
+    ) => void,
     (options?: {rollbackId?: string}) => void,
   ];
   export function useEntitySet(
@@ -358,6 +407,85 @@ declare global {
    */
   export function Trans(props: TransProps): unknown;
 
+  // --- Zero-Import Ambient UI Components ---
+  export function Box(props: BoxProps): JSX.Element;
+  export function Stack(props: StackProps): JSX.Element;
+  export function HStack(props: StackProps): JSX.Element;
+  export function VStack(props: StackProps): JSX.Element;
+  export function ZStack(props: BoxProps): JSX.Element;
+  export function Icon(props: IconProps): JSX.Element;
+  export function Button(props: ButtonProps): JSX.Element;
+  export function Badge(props: BadgeProps): JSX.Element;
+  export function Chip(props: ChipProps): JSX.Element;
+  export function Input(props: InputProps): JSX.Element;
+  export function Checkbox(props: ToggleProps): JSX.Element;
+  export function Radio(props: ToggleProps): JSX.Element;
+  export function RadioButton(props: ToggleProps): JSX.Element;
+  export function Switch(props: ToggleProps): JSX.Element;
+  export function Slider(props: SliderProps): JSX.Element;
+  export function Picker(props: PickerProps): JSX.Element;
+  export function SegmentedControl(props: PickerProps): JSX.Element;
+  export function DatePicker(props: Record<string, any>): JSX.Element;
+  export function Progress(props: ProgressProps): JSX.Element;
+  export function ProgressBar(props: ProgressProps): JSX.Element;
+  export function ActivityIndicator(props: ProgressProps): JSX.Element;
+  export function Gauge(props: GaugeProps): JSX.Element;
+  export function Video(props: VideoProps): JSX.Element;
+  export function Html(props: Record<string, any>): JSX.Element;
+  export function HTML(props: Record<string, any>): JSX.Element;
+  export function Canvas(props: CanvasProps): JSX.Element;
+  export function three(props: {children?: any}): JSX.Element;
+  export function NativeView(props: Record<string, any>): JSX.Element;
+  export function Route(props: Record<string, any>): JSX.Element;
+  export function Router(props: Record<string, any>): JSX.Element;
+  export function Link(props: LinkProps): JSX.Element;
+  export function Dialog(props: DialogProps): JSX.Element;
+  export function Drawer(props: Record<string, any>): JSX.Element;
+  export function BottomSheet(props: Record<string, any>): JSX.Element;
+  export function Tabs(props: Record<string, any>): JSX.Element;
+  export function TabList(props: Record<string, any>): JSX.Element;
+  export function Tab(props: Record<string, any>): JSX.Element;
+  export function TabPanel(props: Record<string, any>): JSX.Element;
+  export function LazyView(props: Record<string, any>): JSX.Element;
+  export function McpApp(props: McpAppProps): JSX.Element;
+  export function Suspense(props: Record<string, any>): JSX.Element;
+  export function ErrorBoundary(props: {
+    fallback: any | ((error: Error, reset: () => void) => any);
+    children?: any;
+  }): JSX.Element;
+  export function Spacer(props: Record<string, any>): JSX.Element;
+  export function Divider(props: DividerProps): JSX.Element;
+  export function Card(props: BoxProps): JSX.Element;
+  export function AppBar(props: StackProps): JSX.Element;
+  export function DialogActions(props: StackProps): JSX.Element;
+  export function StatusBar(props: Record<string, any>): JSX.Element;
+  export function Slot(props: Record<string, any>): JSX.Element;
+  export function Scroll(props: ScrollViewProps): JSX.Element;
+  export function Each(props: Record<string, any>): JSX.Element;
+  export function Subtree(props: Record<string, any>): JSX.Element;
+  export function ScrollView(props: ScrollViewProps): JSX.Element;
+
+  // `Screen`, `Text`, `Audio`, and `Image` already exist as `declare var`
+  // constructors in `lib.dom.d.ts`, so JSX prop checking attaches via
+  // `JSX.ElementAttributesProperty` (`__aetherJsxProps`) without conflicting
+  // with `new Image()` or `new Audio()` in DOM code.
+  interface Screen {
+    __aetherJsxProps?: ScreenProps;
+  }
+  interface Text {
+    __aetherJsxProps?: TextProps;
+  }
+  interface HTMLAudioElement {
+    __aetherJsxProps?: AudioProps;
+  }
+  interface HTMLImageElement {
+    __aetherJsxProps?: ImageProps;
+  }
+
+  interface Window {
+    readonly Aether: AetherWebGlobal;
+  }
+
   // --- Storage Globals (Auto-salvaged to Aether state/storage) ---
   interface Storage {
     getItem(key: string): string | null;
@@ -368,54 +496,7 @@ declare global {
     key(index: number): string | null;
   }
   /** @deprecated Web localStorage is auto-salvaged to native storage. Prefer ambient useStorage() (AE1034). */
-  export const localStorage: Storage;
+  var localStorage: Storage;
   /** @deprecated Web sessionStorage is auto-salvaged to native session. Prefer ambient useSession() (AE1034). */
-  export const sessionStorage: Storage;
-
-  // --- Implicit Web Standard Extended Globals ---
-  interface Navigator {
-    readonly clipboard: {
-      writeText(text: string): Promise<void>;
-      readText?(): Promise<string>;
-    };
-    vibrate(pattern: number | number[]): boolean;
-    share?(data: {title?: string; text?: string; url?: string}): Promise<void>;
-    readonly mediaDevices?: {
-      getUserMedia(constraints?: any): Promise<any>;
-    };
-  }
-}
-
-// --- Ambient Image Asset Modules ---
-declare module '*.png' {
-  const src: string;
-  export default src;
-}
-declare module '*.jpg' {
-  const src: string;
-  export default src;
-}
-declare module '*.jpeg' {
-  const src: string;
-  export default src;
-}
-declare module '*.webp' {
-  const src: string;
-  export default src;
-}
-declare module '*.svg' {
-  const src: string;
-  export default src;
-}
-declare module '*.gif' {
-  const src: string;
-  export default src;
-}
-declare module '*.avif' {
-  const src: string;
-  export default src;
-}
-declare module '*.ico' {
-  const src: string;
-  export default src;
+  var sessionStorage: Storage;
 }

@@ -24,7 +24,7 @@ import aether_client_core_shared
   import AppKit
 #endif
 
-/// Per-`UiViewportState` runtime state for flat-canvas screen sinks and node-change listeners.
+/// Per-`AetherHostState` runtime state for flat-canvas screen sinks and node-change listeners.
 private final class FlatViewportRuntimeBox {
   let lock = NSLock()
   var flatScreenUpdateSink: (([Int64]) -> Void)?
@@ -38,7 +38,7 @@ private final class FlatViewportRuntimeBox {
 
 nonisolated(unsafe) private var flatViewportRuntimeAssociationKey: UInt8 = 0
 
-extension UiViewportState {
+extension AetherHostState {
   private var flatRuntimeBox: FlatViewportRuntimeBox {
     if let existing =
       objc_getAssociatedObject(self, &flatViewportRuntimeAssociationKey) as? FlatViewportRuntimeBox
@@ -90,7 +90,7 @@ extension UiViewportState {
     }
   }
 
-  /// Mirrors Android's `UiViewportState.deferNativeInit` for cold-boot background initialization.
+  /// Mirrors Android's `AetherHostState.deferNativeInit` for cold-boot background initialization.
   public var deferNativeInit: Bool {
     get {
       let box = flatRuntimeBox
@@ -277,11 +277,11 @@ extension UiViewportState {
   }
 }
 
-/// Result of `FlatScreenView.prebuildLayout(...)` holding the pre-reconciled `UiViewportState` and
+/// Result of `FlatScreenView.prebuildLayout(...)` holding the pre-reconciled `AetherHostState` and
 /// pre-built `FlatScene` (plus any pre-built `FlatScrollView` mounts) for zero-wait attachment on
 /// the main thread.
 public final class PrebuiltScreenLayout: @unchecked Sendable {
-  public let viewportState: UiViewportState
+  public let viewportState: AetherHostState
   internal let flatScene: FlatScene?
   internal let params: FlatSceneParams?
   internal let rootScrollMount: Bool
@@ -290,7 +290,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
   internal var consumed: Bool = false
 
   internal init(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     flatScene: FlatScene?,
     params: FlatSceneParams?,
     route: String,
@@ -318,7 +318,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
   /// Top-level `UIView` host for an Aether screen that renders flat-eligible screens directly through
   /// a single `FlatHostView` (`c_upb_build_flat_scene` / `c_upb_build_and_diff_flat_scene`),
   /// mounting bounded-height vertical `SCROLL_VIEW` leaves as native `FlatScrollView` subviews and
-  /// falling back to `UiViewportCanvas` only when the screen root declines flat rendering.
+  /// falling back to `AetherHost` only when the screen root declines flat rendering.
   ///
   /// Mirrors Android's `FlatScreenView.kt`.
   @MainActor
@@ -368,7 +368,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       return route ?? ""
     }
 
-    public private(set) var viewportState: UiViewportState
+    public private(set) var viewportState: AetherHostState
     public let stateStore: StateStore
     public let layoutCache: LayoutCache
     public weak var navigationListener: NavigationListener?
@@ -419,7 +419,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
 
     private final class ScreenBackgroundPrepareState: @unchecked Sendable {
       let lock = NSLock()
-      weak var viewportState: UiViewportState? = nil
+      weak var viewportState: AetherHostState? = nil
       weak var stateStore: StateStore? = nil
       var canDrainDirectly: Bool = false
       var params: FlatSceneParams? = nil
@@ -435,13 +435,13 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     )
 
     private var flatHost: FlatHostView?
-    private var fallbackController: UIHostingController<UiViewportCanvas>?
+    private var fallbackController: UIHostingController<AetherHost>?
     private var hybridPool: FlatHybridViewPool?
     private var drainCancellable: AnyCancellable?
     private var patchTriggerCancellable: AnyCancellable?
 
     /// `true` when the current screen is rendered by `FlatHostView` or a direct `rootMount`
-    /// (`FlatScrollView`) rather than the `UiViewportCanvas` fallback.
+    /// (`FlatScrollView`) rather than the `AetherHost` fallback.
     public private(set) var showingFlat: Bool = false
 
     /// Fallback reason bitmask (`FLAT_REASON_*` | `SCENE_FALLBACK_*`) from the latest `tryBindFlat`,
@@ -462,14 +462,14 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     /// Currently bound `FlatScene` when `showingFlat` is `true`.
     internal var flatScene: FlatScene? { flatHost?.scene ?? retainedScene }
 
-    /// Underlying `UIHostingController<UiViewportCanvas>` when the screen fell back to SwiftUI.
-    internal var hostingFallbackController: UIHostingController<UiViewportCanvas>? {
+    /// Underlying `UIHostingController<AetherHost>` when the screen fell back to SwiftUI.
+    internal var hostingFallbackController: UIHostingController<AetherHost>? {
       fallbackController
     }
 
     public init(
       frame: CGRect = .zero,
-      viewportState: UiViewportState = UiViewportState(),
+      viewportState: AetherHostState = AetherHostState(),
       stateStore: StateStore = StateStore(),
       layoutCache: LayoutCache = LayoutCache(),
       trust: RouteTrust = .hostOwned,
@@ -488,7 +488,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       self.nativeAssetScope = nativeAssetScope
       super.init(frame: frame)
       MemoryPressure.installIfNeeded()
-      // The same per-session inputs `UiViewportCanvas` takes, so a session drawn on the flat path is
+      // The same per-session inputs `AetherHost` takes, so a session drawn on the flat path is
       // isolated exactly as on the canvas path.
       viewportState.setNativeAssetScope(scope: nativeAssetScope)
       RouterRegistry.shared.register(router, for: stateStore)
@@ -619,11 +619,11 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     }
 
     /// Executes `mutation` (e.g. `KeyedEntityListSync.diff` + `StateStore.applyStateDelta` +
-    /// `UiViewportState.applyChangedKeysFast`) and pre-solves any affected `FlatScene` and mounted
+    /// `AetherHostState.applyChangedKeysFast`) and pre-solves any affected `FlatScene` and mounted
     /// `FlatScrollView` updates off the main thread, returning the deduplicated list of changed node
     /// handles to pass to `applyPreparedStateUpdate(_:)` on the main thread.
     nonisolated public func prepareStateUpdateOnBackground(
-      _ mutation: (UiViewportState, StateStore) -> [Int64]
+      _ mutation: (AetherHostState, StateStore) -> [Int64]
     ) -> [Int64] {
       bgPrepareState.lock.lock()
       let vs = bgPrepareState.viewportState
@@ -653,7 +653,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     }
 
     /// Queues a composite state mutation (such as `StateStore.applyStateDelta` or
-    /// `KeyedEntityListSync.sync` followed by `UiViewportState.applyChangedKeysFast`) to run on the
+    /// `KeyedEntityListSync.sync` followed by `AetherHostState.applyChangedKeysFast`) to run on the
     /// background state-update queue immediately before pre-solving the updated `FlatScene` and any
     /// mounted `FlatScrollView` updates, leaving only the $O(1)$ apply step on the main thread.
     ///
@@ -661,7 +661,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     /// rendering through the flat path, `mutation` runs synchronously on the main thread.
     public func submitStateUpdate(
       expectLargeBuild: Bool = false,
-      mutation: @escaping @Sendable (UiViewportState, StateStore) -> [Int64],
+      mutation: @escaping @Sendable (AetherHostState, StateStore) -> [Int64],
       completion: (@MainActor () -> Void)? = nil
     ) {
       let _ = expectLargeBuild
@@ -984,7 +984,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
     nonisolated internal static func planHasPendingRepeaters(
       _ plan: LazyScrollPlan,
       vp: Int64,
-      viewportState: UiViewportState
+      viewportState: AetherHostState
     ) -> Bool {
       guard repeaterWindowingActive(vp: vp, viewportState: viewportState) else { return false }
       let precomputed = PerfFlags.precomputedTreeAndAbi
@@ -1032,7 +1032,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       mountHandle: Int64,
       mountWidthPx: Int32,
       vp: Int64,
-      viewportState: UiViewportState,
+      viewportState: AetherHostState,
       stateStore: StateStore,
       layoutCache: LayoutCache,
       density: Float,
@@ -1169,7 +1169,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       )
     }
 
-    /// Static cold-boot helper that creates and populates a `UiViewportState` and builds its initial
+    /// Static cold-boot helper that creates and populates a `AetherHostState` and builds its initial
     /// `FlatScene` (and any `FlatScrollView` mounts) off the main thread when eligible.
     nonisolated public static func prebuildLayout(
       payload: Data,
@@ -1212,7 +1212,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       stateStore.commitBatch()
       _ = stateStore.pollStateChanges()
 
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       // Before the parse, which is where a layout's styles and tokens are ingested.
       viewport.setNativeAssetScope(scope: nativeAssetScope)
       viewport.syncRepeaterWindow()
@@ -2070,7 +2070,7 @@ public final class PrebuiltScreenLayout: @unchecked Sendable {
       let controller =
         fallbackController
         ?? {
-          let canvas = UiViewportCanvas(
+          let canvas = AetherHost(
             viewportState: viewportState,
             stateStore: stateStore,
             trust: trust,

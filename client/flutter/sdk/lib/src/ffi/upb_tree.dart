@@ -576,7 +576,7 @@ final class UpbTextSpan {
 }
 
 /// High-level helper wrapping UPB render-tree navigation on a live
-/// `UIViewportState` pointer.
+/// `AetherHostState` pointer.
 final class UpbTree {
   const UpbTree(this.viewportPtr);
 

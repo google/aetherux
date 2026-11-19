@@ -14,29 +14,39 @@
 
 # AetherUX — Compact LLM Reference (llms.txt)
 
-> AetherUX is an AI-first multi-platform UI framework that compiles declarative Compose (`.kt`, default authoring dialect), SwiftUI (`.swift`), JSX (`.tsx`), Flutter (`.dart`), Markdown (`.md`), and A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) in pure sub-millisecond Rust into compact cross-platform UI bundles rendered natively on Android (Jetpack Compose), iOS (SwiftUI), Web (HTML + lightweight JS runtime), and Flutter (Dart + Rust FFI, opt-in). Follow the target project's authoring dialect (`.kt`, `.swift`, `.tsx`, `.dart`, or `.a2ui`), defaulting to **Compose (`.kt`)** when starting a new project without an explicit dialect.
+> AetherUX is an AI-First Native UI framework with a compiler, headless verification engine, and cross-platform rendering runtime that compiles declarative Compose (`.kt`), SwiftUI (`.swift`), zero-import JSX (`.tsx`), Flutter (`.dart`), Markdown (`.md`), and A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) fast into compact UI layout bundles rendered natively on Android (Jetpack Compose), iOS (SwiftUI), Web (HTML + Direct-DOM JS runtime), and Flutter (Dart + Rust FFI). Follow the target project's authoring dialect (`.kt`, `.swift`, `.tsx`, `.dart`, or `.a2ui`). You can embed Aether surfaces inside existing apps (`AetherHost` and `<aether-host>`) or build greenfield multiplatform apps.
 
-## 1. Authoring Modes for LLMs
+## 1. Dialect Import Rules & Authoring Modes
 
-1. **Prompt-to-UI (Zero-CSS Semantic Compose / SwiftUI / JSX / Flutter)**:
-   - When generating UI from a functional prompt without a pixel mockup, **do not emit inline `style={{...}}` or `className="..."`**.
-   - Use Aether's built-in semantic tags and primitives (`<VStack>`, `<HStack>`, `<Box>`, `<section>`, `<fieldset>`/`<legend>`, `<h1>`–`<h6>`, `<p>`, `<small>`, `<Text>`, `<label>`, `<Button variant="primary"|"secondary"|"outline"|"ghost"|"destructive">`, `<Input>`, `<Picker>`/`<select>`, `<SegmentedControl>`, `<Chip>`, `<Badge>`, `<DatePicker>`, `<Switch>`, `<Checkbox>`, `<Slider>`, `<Dialog>`/`<Modal>`, `<Drawer>`, `<Divider />`, `<Icon />`).
-   - Do **not** use A2UI-only component names (`<Card>`, `<ChoicePicker>`, `<DateTimeInput>`, `<Tabs>`) or `<Text variant="...">` in JSX—those belong to `.a2ui` files (`skills/aether_a2ui/SKILL.md`), not `.tsx`.
-   - All components, hooks (`useState`, `useSession`, `useStorage`, `useMemo`, `useCallback`, `useRouter`, `useTheme`, `useQuery`, `useEntity`, `useEntitySet`, `useTranslation`, `useAuth`, `useNotifications`, `useTool`), and formatters (`formatNumber`, `formatDateTime`, `formatRelativeTime`, `formatList`) are ambient globals (`ambient.d.ts`). No imports are required.
-2. **Design-to-Code (Mock / Screenshot to UI)**:
-   - Run `bin/aether inspect <mock.png>` first. By default it emits a budgeted Markdown layout & color calibration table on stdout and writes annotated visual overlays (`<frame>.annotated.png`, `<frame>.annotated.layout.png`) to `./<mock>.inspect/` (pass `--emit md,json,overlay` when you also want `MockIR` JSON).
-   - Put shared theme tokens in `src/styles/tokens.json` (`var(--color-surface)`, `var(--color-primary)`, `var(--color-text)`, `var(--color-text-muted)`, `var(--color-border)`).
-   - Use flat utility classes in `.css` (never child/descendant/sibling combinators like `.card > h3` or pseudo-elements `::before`/`::after`, which cannot map to mobile widget trees).
-3. **A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`)**:
-   - Declarative [A2UI](https://a2ui.org) payloads (`Card()`, `Column()`, `Row()`, `Text("...", h2)`, `TextField(...)`, `ChoicePicker(...)`, `DateTimeInput(...)`, `Button(...)`) compiled natively by `bin/aether build` into multi-platform UI routes.
+### Idiomatic Imports per Dialect
+- **Compose (`.kt`)**: Use standard `androidx.compose.foundation.layout.*`, `androidx.compose.material3.*`, `androidx.compose.runtime.*`, `androidx.compose.ui.*`, and `androidx.compose.ui.unit.*` imports (`MaterialTheme.colorScheme.*` or `AetherTheme.colors.*`).
+- **SwiftUI (`.swift`)**: Use `import SwiftUI` (and `import Foundation` when needed).
+- **JSX / TSX (`.tsx`)**: **Zero imports by default** (`ambient.d.ts`). Hooks (`useState`, `useMemo`, `useCallback`, `useEffect`, `useRef`, `useWindowDimensions`, `useMedia`, `useRouter`, `useStorage`, `useSession`, `useTranslation`, `useAuth`, `useNotifications`, `useTool`) and primitives (`<VStack>`, `<HStack>`, `<Stack>`, `<Box>`, `<Text>`, `<Button>`, `<Image>`, `<Icon>`, `<Suspense>`, `<ErrorBoundary>`, `<McpApp>`, plus standard HTML tags) are ambient globals—do **not** write `import ... from 'react'` or `'aetherux'` (`AE1032`).
+- **Flutter (`.dart`)**: Use `import 'package:flutter/material.dart';` (only host apps embedding `AetherHost` import `package:aether_flutter/aether_flutter.dart`).
 
-## 2. Semantic Component Quick Reference (JSX)
+### Authoring Modes
+- **Prompt-to-UI (Semantic Compose, SwiftUI, JSX, and Flutter)**:
+  - When generating UI from a functional prompt without a pixel mockup, omit inline CSS (`style={{...}}` or `className="..."`) in JSX and rely on semantic tags and Material 3 / SwiftUI / HTML primitives (`<VStack>`, `<HStack>`, `<Box>`, `<section>`, `<fieldset>`/`<legend>`, `<h1>`–`<h6>`, `<p>`, `<small>`, `<Text>`, `<label>`, `<Button variant="primary"|"secondary"|"outline"|"ghost"|"destructive">`, `<Input>`, `<Picker>`/`<select>`, `<SegmentedControl>`, `<Chip>`, `<Badge>`, `<DatePicker>`, `<Switch>`, `<Checkbox>`, `<Slider>`, `<Dialog>`/`<Modal>`, `<Drawer>`, `<Divider />`, `<Icon />`).
+  - Do **not** use A2UI-only component names (`<ChoicePicker>`, `<DateTimeInput>`) or `<Text variant="...">` in `.tsx`—those belong to `.a2ui` files (`skills/aether_a2ui/SKILL.md`).
+- **Design-to-Code (Mock / Screenshot to UI)**:
+  - Run the closed-loop verification pipeline:
+    1. `bin/aether inspect <mock.png>` (`aether_inspect`) for the Markdown layout/color calibration table and `<frame>.annotated.png` overlay (works on any PNG mock from pixels alone).
+    2. Generate the Aether screen in Compose, SwiftUI, zero-import JSX, or Flutter.
+    3. `bin/aether fix --input <file>` (`aether_fix`) for zero-token AST auto-repair (`AE1001`, `AE1047`, `AE1066`, `AE1093`, `AE2002`, `AE1101`).
+    4. `bin/aether fit --input <file> --golden <mock.png>` (`aether_fit`) for zero-token coordinate-descent fitting of numeric style literals (`fontSize`, `padding`, `gap`, `borderRadius`, `width`, `height`).
+    5. Verify layout (`AE4001`–`AE4008`), SSIM, multi-viewport contact sheets (`aether_render`), and interactions (`aether_sim`).
+  - For a screen in an app that does **not** use the Aether runtime (stock Compose, SwiftUI, Flutter, or React), pass `--standalone` (MCP `standalone: true`) to `render`/`fix`/`fit`: Aether-only constructs (`@Screen`, Aether imports, `Color(hex:)`, `<VStack>`/`useState` without an import) are reported as `AE2119` with the stock idiom, Aether-only findings (`AE1093`, `AE6001`–`AE6003`) are hidden, and `fit` keeps font sizes whole. `aether_fit` with no mock (`audit: true`) fixes overflow/clipping/overlap alone. Finish with the platform's own compiler.
+  - Put shared theme tokens in `src/styles/tokens.json` (`var(--color-surface)`, `var(--color-primary)`, `var(--color-text)`, `var(--color-text-muted)`, `var(--color-border)`). Use flat utility classes in `.css` (no combinators like `.card > h3` or `::before`/`::after`).
+- **A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`)**:
+  - Supports compact **A2UI Express** (`<a2ui surface="main">...</a2ui>` or `~data` + `~view` blocks—51% fewer tokens and 77% fewer lines than JSON, lossless round-trip with A2UI v1.0 JSON) and standard A2UI JSON/JSONL envelopes (`Card`, `Column`, `Row`, `Text`, `TextField`, `ChoicePicker`, `DateTimeInput`, `Button`), streaming incremental UI and state updates in real time.
+
+## 2. Semantic Component Quick Reference (Zero-Import JSX)
 
 - **Layout & Structure**: `<Screen title="...">`, `<VStack>`, `<HStack>`, `<Stack direction="vertical"|"horizontal" gap={12} align="center">`, `<ZStack>`, `<Box>`, `<ScrollView>`, `<AppBar>`, `<section>`, `<article>`, `<form>`, `<fieldset>` + `<legend>`, `<Divider />` (or `<Divider orientation="vertical" />`)
 - **Typography**: `<h1>`–`<h6>`, `<p>`, `<small>`, `<strong>`, `<em>`, `<code>`, `<pre>`, `<blockquote>`, `<Text>...</Text>`
 - **Buttons, Badges & Chips**:
   - `<Button variant="primary"|"secondary"|"outline"|"ghost"|"destructive" size="xs"|"sm"|"md"|"lg"|"xl" disabled={cond} onClick={() => ...}>Label</Button>`
-  - `<Badge variant="primary"|"secondary"|"outline"|"destructive">New</Badge>`
+  - `<Badge variant="primary"|"secondary"|"outline"|"destructive">Status</Badge>`
   - `<Chip variant="primary"|"secondary"|"outline"|"ghost"|"destructive" selected={active} onClick={() => setActive(!active)}>Filter</Chip>`
 - **Inputs & Validation**:
   ```tsx
@@ -44,7 +54,7 @@
     Email
     <Input
       placeholder="you@example.com"
-      type="email" // "text" | "password" | "number" | "email" | "search"
+      type="email"
       value={email}
       onChange={(e) => setEmail(e.target.value)}
       required="Email is required"
@@ -53,66 +63,61 @@
     />
   </label>
   ```
-- **Selection & Date Controls**:
+- **Selection, Toggles, Sliders & Overlays**:
   ```tsx
-  <SegmentedControl
-    options={["Starter", "Pro", "Enterprise"]}
-    selected={plan}
-    onChange={(e) => setPlan(e.target.value)}
-  />
+  <SegmentedControl options={["Starter", "Pro", "Enterprise"]} selected={plan} onChange={(e) => setPlan(e.target.value)} />
   <Picker value={cabin} onChange={(e) => setCabin(e.target.value)}>
     <option value="economy">Economy</option>
     <option value="business">Business</option>
   </Picker>
-  <DatePicker
-    value={date}
-    min="2026-01-01"
-    max="2026-12-31"
-    onChange={(e) => setDate(e.target.value)}
-  />
-  ```
-- **Toggles, Sliders & Overlays**:
-  ```tsx
+  <DatePicker value={date} min="2026-01-01" max="2026-12-31" onChange={(e) => setDate(e.target.value)} />
   <Switch checked={alertsOn} onChange={(e) => setAlertsOn(e.target.checked)} />
   <Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
   <Slider min={0} max={100} value={volume} onChange={(e) => setVolume(Number(e.target.value))} />
   <Dialog open={isOpen} modal dismissible onClose={() => setIsOpen(false)}>
-    <VStack>
-      <h3>Details</h3>
-      <p>Modal content</p>
-    </VStack>
+    <VStack><h3>Details</h3><p>Modal content</p></VStack>
   </Dialog>
   ```
 - **Locale-Aware Formatting**:
   - `formatNumber(price, "currency:USD")`, `formatNumber(rate, "percent")`, `formatNumber(count, "compact")`
   - `formatDateTime(timestamp, "relative")`, `formatDateTime(timestamp, "medium")`
+- **Icons & Custom SVGs (`AE1102` / `AE1103`)**:
+  - `<Icon name="favorite" size={20} />` (150 cross-platform catalog icons: native SF Symbols on iOS, styled Material Symbols on Android/Flutter/Web), `<Icon name="material:rocket_launch" size={20} />` / `Icons.Rounded.RocketLaunch` / `Symbols.rocket_launch` (~2,500+ compile-time Material Symbols; `AE1102` checks names with typo suggestions), and custom SVGs configured under `icons.custom.entries` in `aether_app_config.json` (`<Icon name="brand_mark" />` / `painterResource(R.drawable.brand_mark)` / `SvgPicture.asset(...)` / `Image("brand_mark")`). Bounded ternary/switch/map icon expressions resolve statically; unbounded runtime icon expressions warn (`AE1103`) unless bounded in `icons.material.include`.
 
-## 3. Data, State & Host Wiring
+## 3. Data, State, Host Embedding & Agent Tools
 
 - **Local, Session & Persistent State**:
   - `const [count, setCount] = useState(0);`
-  - `const [draft, setDraft] = useSession("");` (stored under `session.draft`)
-  - `const [saved, setSaved] = useStorage("");` (stored under `storage.saved`)
+  - `const [draft, setDraft] = useSession("");` (`session.draft`)
+  - `const [saved, setSaved] = useStorage("");` (`storage.saved`)
 - **Offline Mock Data & Server Queries**:
-  - Place a sidecar `<route>.mock.json` next to `<route>.tsx` (e.g. `src/jsx/index.mock.json`) to seed initial state or mock query payloads offline.
+  - Place a sidecar `<route>.mock.json` next to `<route>.kt|.swift|.tsx|.dart` to seed offline state or mock query payloads.
   - `const [items, { loading, error, refetch }] = useQuery("flights", "/api/flights");`
   - `const [item, updateItem, removeItem] = useEntity("flight", flightId);`
-- **Navigation & Host Functions**:
-  - Navigate via `Aether.router.push("/next")` (or `const router = useRouter(); router.push("/next")`). Never use bare `router` or `navigate` globals (`AE1050`).
-  - Invoke host capabilities via `Aether.host("submit_booking", { origin, destination })`, registered per platform in `src/host_functions/{web.ts,android.kt,ios.swift}`.
-
+- **Navigation, Embedded Host Surfaces & Host Functions**:
+  - Navigate via `Aether.router.push("/next")` or `const router = useRouter(); router.push("/next")` (never bare `router` or `navigate`, `AE1050`).
+  - Embed Aether surfaces inside existing apps on Android (`AetherHost` + `StateStore`), iOS (`AetherHost` + `StateStore`), Web (`<AetherHost>` / `<aether-host>`), and Flutter (`AetherHost` + `StateBridge`).
+  - Invoke host capabilities via `Aether.host("submit_booking", { origin, destination })`, registered per platform in `src/host_functions/{android.kt,ios.swift,web.ts}` or via `HostFunctionRegistry`.
 - **Agent Tools & MCP Apps**:
-  - `useTool("apply_coupon", { description: "...", parameters: { code: { type: "string", required: true } }, execute: (args) => { setCoupon(args.code); return "applied"; } });` (or `result: (args) => ...`) offers an action and optional return string (≤1,500 chars) to agents across Web (WebMCP), Android (`AgentTools` + opt-in AppFunctions), iOS (`Intents` + App Intents), Flutter (`AgentToolBridge`), and Windows (`AgentToolBridge`). Tools in mounted `<LazyView>` sub-screens merge alongside the root screen (root wins on duplicate wire names, then mount order).
-  - `form: "<form id>"` exposes a `<form>` instead (filling and reading both `useState`-bound and unbound named controls; waits for user submit unless `autoSubmit: true`). On untrusted routes, `consequential: true` requires a linked `<form>` without `autoSubmit` (`AE1099`). Keep names ≤30 chars and descriptions ≤500 (`AE1098`).
-  - `<McpApp uri="ui://server/resource" input={{...}} onToolCall={(e) => ...} />` embeds an MCP App (`export const mcpApp = { uri: "ui://..." }` publishes a screen as one; value-returning `onToolCall` replies to the guest). Wrap `<McpApp>` in `<Suspense>` / `<ErrorBoundary>` for loading and error UI. An embed of one of your own `mcpApp` screens (or a `format: "aether"` answer) renders natively on Android/iOS/Flutter/Windows in an isolated guest: it reads `mcp.input` / `mcp.result` / `mcp.hostContext` / `mcp.active`, calls the host only via `Aether.mcpApp.callTool` / `sendMessage` / `updateModelContext` / `openLink` / `onTeardown`, is limited to `csp.connectDomains` unless trusted, and never navigates the host or exposes its `useTool` tools.
+  - `useTool("apply_coupon", { description: "...", parameters: { code: { type: "string", required: true } }, execute: (args) => { setCoupon(args.code); return "applied"; } });` exposes screen actions across Android (`AgentTools` + opt-in AppFunctions), iOS (`Intents` + App Intents), Web (WebMCP), and Flutter (`AgentToolBridge`). `form: "<form id>"` exposes a `<form>` (waits for user submit unless `autoSubmit: true`; on untrusted routes, `consequential: true` requires a linked `<form>` without `autoSubmit`, `AE1099`). Keep names ≤30 chars and descriptions ≤500 (`AE1098`).
+  - `<McpApp uri="ui://server/resource" input={{...}} onToolCall={(e) => ...} />` embeds an MCP App (`export const mcpApp = { uri: "ui://..." }` publishes a screen as one). Wrap `<McpApp>` in `<Suspense>` and `<ErrorBoundary>`.
 
-## 4. CLI, Debugging & MCP Reference
+## 4. Recommended MCP & CLI Workflow
 
-- `bin/aether mcp` — Start built-in Model Context Protocol (MCP) stdio server (`.mcp.json`): exposes `aether_validate`, `aether_render`, `aether_sim`, `aether_inspect`, `aether_fit`, `aether_fix`, `aether_compile`, `aether_i18n`, `aether_logs`, `aether_build`, and `aether_server`
-- `bin/aether init <app_name> --dialect=compose|swiftui|jsx|flutter` — Scaffold a new app with `AGENTS.md` and `.agents/skills/` (defaults to `compose`)
-- `bin/aether dev --app apps/<app_name>` — Start live dev server and Aether Studio (`--qr` prints LAN QR code for Android/iOS companion preview)
-- `bin/aether build --app apps/<app_name> --diagnostic-format json` — Compile multi-platform bundle with structured JSON diagnostics (`AE1xxx`–`AE2xxx` + `suggested_fix`)
-- `bin/aether logs --format=ai` (or `bin/aether logs -e`) — Stream compact, token-efficient runtime errors, 404s, and crashes for AI debugging
-- `bin/aether inspect <mock.png>` — Emit Markdown layout/color calibration table on stdout and annotated PNG overlays in `./<mock>.inspect/`
-- `bin/aether fix --input <f.tsx>` — Apply the compiler's machine-applicable fixes (JSX text the parser cannot read such as `x < 5` or TeX braces, AE1001; TeX math in JSX text, AE1101; missing component imports and built-ins such as `Chip` imported from a module that lacks them, AE1047; `attr="default"`, AE1066), recompile, and report what is left (`--dry-run`, `--json`). `compiler.component_libraries` in `aether_app_config.json` (or `--component-library` / MCP `componentLibraries`) lists modules whose components need no import
-- `bin/aether fit --input <f.kt|swift|tsx|dart> --golden <mock.png>` — Tune numeric style literals (font sizes, spacing, sizes, radii) until the render matches the mocks
+- **Recommended MCP tool call order (`bin/aether mcp`)**:
+  1. `aether_validate` (static syntax & semantic check across Compose, SwiftUI, JSX, Flutter, Markdown, and A2UI)
+  2. `aether_fix` (deterministic 0-token AST auto-repair across `.kt`, `.swift`, `.tsx`, and `.dart`)
+  3. `aether_inspect` (headless render + `AE4001`–`AE4008` layout/visual audit + optional mock calibration & SSIM)
+  4. `aether_fit` (0-token coordinate-descent numeric literal fitting against a target mock PNG)
+  5. `aether_render` (2x2 multi-viewport contact sheet + golden diff overlay)
+  6. `aether_sim` (scripted `click`/`input`/`submit`/`navigate` step filmstrip PNG + state diffs)
+  7. Project & layout tools: `aether_compile`, `aether_i18n`, `aether_logs`, `aether_build`, `aether_server`
+- **Core CLI commands**:
+  - `bin/aether mcp` — Start built-in Model Context Protocol stdio server
+  - `bin/aether inspect <mock.png>` — Emit Markdown layout/color calibration table and annotated overlays (works on any PNG mock)
+  - `bin/aether fix --input <f.kt|swift|tsx|dart>` — Apply deterministic Aether compiler fixes (`--dry-run`, `--json`)
+  - `bin/aether fit --input <f.kt|swift|tsx|dart> --golden <mock.png>` — Fit numeric style literals to a mock PNG
+  - `bin/aether init <app_name> --dialect=compose|swiftui|jsx|flutter` — Scaffold a greenfield app or surface workspace
+  - `bin/aether dev --app apps/<app_name>` — Start live dev server and Aether Studio (`--qr` for phone preview)
+  - `bin/aether build --app apps/<app_name> --diagnostic-format json` — Build bundles with JSON diagnostics
+  - `bin/aether logs --format=ai` — Stream token-efficient runtime errors and crashes for AI debugging

@@ -71,11 +71,12 @@ final class SessionIsolationTest: XCTestCase {
     withHostBase {
       let manager = PrefetchManager()
       let bytes = Data("abs".utf8)
-      manager.store(route: "https://host.example/page", data: bytes)
+      // The route `/page` is the page file `/page.pb`; an absolute URL names its file as is.
+      manager.store(route: "https://host.example/page.pb", data: bytes)
       XCTAssertEqual(manager.prefetched(route: "/page"), bytes, "the same resolved URL")
       RuntimeEnv.shared.baseURL = Self.session
       XCTAssertNil(manager.prefetched(route: "/page"))
-      XCTAssertEqual(manager.prefetched(route: "https://host.example/page"), bytes)
+      XCTAssertEqual(manager.prefetched(route: "https://host.example/page.pb"), bytes)
     }
   }
 

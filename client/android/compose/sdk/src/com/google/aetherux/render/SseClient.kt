@@ -59,7 +59,7 @@ class SseClient(
   private val stateStore: StateStore? = null,
   /**
    * Whether the route currently rendering [stateStore] is trusted, read on the main thread each
-   * time a payload is applied (the host's `UiViewportState.isTrusted`). Fails closed: without an
+   * time a payload is applied (the host's `AetherHostState.isTrusted`). Fails closed: without an
    * answer the stream is an untrusted route's.
    */
   private val isTrusted: () -> Boolean = { false },

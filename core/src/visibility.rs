@@ -63,7 +63,7 @@ pub fn crossing(entered: bool, ratio: f32, t: Thresholds) -> Option<Crossing> {
 }
 
 /// Shared vectors: `(enter, exit, ratios, expected crossings per step)`. `exit < 0` means
-/// unset. The Kotlin (`UiViewportCanvasTest`), Swift and web tests replay this table.
+/// unset. The Kotlin (`AetherHostTest`), Swift and web tests replay this table.
 pub const CROSSING_VECTORS: &[(f32, f32, &[f32], &[Option<Crossing>])] = {
     use Crossing::{Enter as E, Exit as X};
     &[

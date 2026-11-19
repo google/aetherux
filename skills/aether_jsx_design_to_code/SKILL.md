@@ -20,9 +20,11 @@ description: Translates visual mockups and calibration specs into pixel-accurate
 
 -   **Match Calibration Specs & All Target Mocks**: Use exact dimensions,
     bounding boxes, paddings, gaps, radii, hex colors (`#RRGGBB`), and font
-    sizes/weights from `CALIBRATION.md` and `SPEC.md`. Always inspect both
-    `initial.png` and `step_1.png` to copy the exact post-step text strings and
-    values verbatim rather than guessing.
+    sizes/weights from `CALIBRATION.md` and `SPEC.md`. Because `CALIBRATION.md`
+    estimates font size from glyph pixel height (`11.5–13sp` often corresponds
+    to `13.5–15sp` nominal point size), cross-check multi-line paragraph line
+    breaks against `initial.png` and `step_1.png`, and use pre-staged workspace
+    components (`TutorialHeader`, `.tutorial-card`) when listed in the prompt.
 -   **Inline Flexbox Styles & Trees**: Use `<div>`, `<span>`, `<button>`,
     `<svg>` with
     `style={{ display: 'flex', flexDirection: 'column' | 'row', ... }}`.
@@ -40,6 +42,15 @@ description: Translates visual mockups and calibration specs into pixel-accurate
     `boxSizing: 'border-box'` inside padded containers so children do not
     overflow. Do not set a tight fixed `height` on containers holding multi-line
     text or variable-length content (`AE6103`).
+-   **Semantic Controls & Real Assets**: When the mock shows a checkbox,
+    radio, switch, slider, progress bar, dropdown, segmented control, or text
+    field, use `<Checkbox>`, `<Radio>`, `<Switch>`, `<Slider>`, `<progress>`,
+    `<Picker>`, `<SegmentedControl>`, or `<input placeholder="...">` rather
+    than drawing it from `<div>`s, and wrap a checkbox, radio, or switch with
+    its text in one `<label>` so tapping the text toggles it. When image assets
+    are provided, show photos, logos, and illustrations with
+    `<img src="/images/...">` instead of redrawing them with shapes or
+    gradients.
 -   **Interactive Steps**: Ensure interactive controls cover the `(X, Y)`
     coordinates in `steps.txt` and update `useState` so every tap in `steps.txt`
     matches `step_1.png`.

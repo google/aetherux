@@ -388,10 +388,15 @@ pub fn format_style_tag_with_strategy(
     } else {
         format!("/_aether/styles/aether.{}.css", css_hash)
     };
+    // Under the app's base path inside a static build's `url_base` scope.
+    let s_url = crate::url_base::asset_url(&s_url).into_owned();
     let dict_tag = if compression_dict {
-        r#"<link rel="compression-dictionary" href="/_aether/dict/aether_v1.dict">"#
+        format!(
+            r#"<link rel="compression-dictionary" href="{}">"#,
+            crate::url_base::asset_url("/_aether/dict/aether_v1.dict")
+        )
     } else {
-        ""
+        String::new()
     };
 
     match strategy {

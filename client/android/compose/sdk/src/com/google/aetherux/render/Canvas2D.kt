@@ -59,6 +59,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val AE2D_HEADER_BYTES = 12
+// `AE2S` scene framing (`core/src/canvas2d_scene.rs`): "AE2S", u16 version, u16 count.
+private const val AE2S_HEADER_BYTES = 8
+/** `SECURITY_SVG_MAX_SCENE_CHUNKS` in `core/src/constants.rs`. */
+private const val AE2S_MAX_CHUNKS = 64
+/** `SECURITY_CANVAS_MAX_BYTES` in `core/src/constants.rs`. */
+private const val AE2D_MAX_LIST_BYTES = 64 * 1024
 
 private const val OP_SAVE = 0x01
 private const val OP_RESTORE = 0x02
@@ -142,18 +148,46 @@ object Ae2dCanvasPlayer {
     return (argb and 0x00FF_FFFF) or (scaled shl 24)
   }
 
+  /**
+   * Draws a plain `AE2D` list, or each list of an `AE2S` retained scene in order
+   * (`core/src/canvas2d_scene.rs`).
+   */
   fun render(bytes: ByteArray, canvas: android.graphics.Canvas) {
-    if (bytes.size < AE2D_HEADER_BYTES) return
     if (
-      bytes[0] != 0x41.toByte() ||
-        bytes[1] != 0x45.toByte() ||
-        bytes[2] != 0x32.toByte() ||
-        bytes[3] != 0x44.toByte()
+      bytes.size >= AE2S_HEADER_BYTES &&
+        bytes[0] == 0x41.toByte() &&
+        bytes[1] == 0x45.toByte() &&
+        bytes[2] == 0x32.toByte() &&
+        bytes[3] == 0x53.toByte()
+    ) {
+      val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+      val version = header.getShort(4).toInt() and 0xFFFF
+      val count = header.getShort(6).toInt() and 0xFFFF
+      if (version != 1 || count == 0 || count > AE2S_MAX_CHUNKS) return
+      var at = AE2S_HEADER_BYTES
+      repeat(count) {
+        if (at + 4 > bytes.size) return
+        val len = header.getInt(at)
+        at += 4
+        if (len < AE2D_HEADER_BYTES || len > AE2D_MAX_LIST_BYTES || len > bytes.size - at) return
+        renderList(ByteBuffer.wrap(bytes, at, len).slice().order(ByteOrder.LITTLE_ENDIAN), canvas)
+        at += len
+      }
+      return
+    }
+    renderList(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), canvas)
+  }
+
+  private fun renderList(buf: ByteBuffer, canvas: android.graphics.Canvas) {
+    if (buf.remaining() < AE2D_HEADER_BYTES) return
+    if (
+      buf.get(0) != 0x41.toByte() ||
+        buf.get(1) != 0x45.toByte() ||
+        buf.get(2) != 0x32.toByte() ||
+        buf.get(3) != 0x44.toByte()
     ) {
       return
     }
-
-    val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
     buf.position(AE2D_HEADER_BYTES)
 
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -570,6 +604,7 @@ object Ae2dCanvasPlayer {
  */
 internal fun svgElementNeedsAe2d(el: ClientSvgElement, isAnimated: Boolean): Boolean {
   if (isAnimated) return true
+  if (el.hitRegions.isNotEmpty() && el.viewBox.isNotBlank()) return true
 
   fun walk(node: ClientSvgElement): Boolean {
     if (node.needsAe2dAttributes) return true
@@ -968,6 +1003,7 @@ internal fun AnimatedSvgCanvas(
     if (currentTick >= 0L && currentVersion >= 0 && vp != 0L) {
       val logicalW = if (size.width > 0f) (size.width / density) else 100f
       val logicalH = if (size.height > 0f) (size.height / density) else 100f
+      val isTrusted = context?.viewportState?.isTrusted ?: true
       val ae2dBytes =
         node.evalSvgDisplayList(
           vp = vp,
@@ -978,6 +1014,7 @@ internal fun AnimatedSvgCanvas(
           pointerX = pointerX,
           pointerY = pointerY,
           pointerDown = pointerDown,
+          isTrusted = isTrusted,
         )
       if (ae2dBytes != null && ae2dBytes.size >= AE2D_HEADER_BYTES) {
         val native = drawContext.canvas.nativeCanvas
@@ -988,41 +1025,60 @@ internal fun AnimatedSvgCanvas(
         } finally {
           native.restoreToCount(saveCount)
         }
-        val flagsLo = ae2dBytes[6].toInt() and 0xFF
-        val flagsHi = ae2dBytes[7].toInt() and 0xFF
-        val completed = (flagsLo and 0x02) != 0
-        val playing = (flagsLo and 0x04) != 0
-        if ((flagsLo and 0x08) != 0) playback.stopped = true
-        // A finished pass of a looping animation bumps the header's loop counter (bits 4..7);
-        // a finite one raises COMPLETED once (STATE_SEMANTICS.md §16).
-        val loops = (flagsLo shr 4) and 0x0F
-        val loopEnded = playback.loops >= 0 && loops != playback.loops && (flagsLo and 0x08) == 0
-        playback.loops = loops
-        val completedEdge = completed && !playback.fired
-        if (!completed) playback.fired = false
-        if (completedEdge || loopEnded) {
-          if (completed) playback.fired = true
-          if (context != null) {
-            val completeAction =
-              node.findProtoAction(vp, "onAnimationComplete", viewportState = context.viewportState)
-            if (completeAction != null) {
-              val progress = (flagsHi.toDouble() / 200.0).coerceIn(0.0, 1.0)
-              val nodeId = node.id(vp)
-              coroutineScope.launch {
-                handleProtoAction(
-                  action = completeAction,
-                  stateStore = context.stateStore,
+        // In an `AE2S` multi-chunk scene, chunk 0's `AE2D` header starts at byte 12 (8B AE2S
+        // header + 4B chunk0 length).
+        val flagsBase =
+          if (
+            ae2dBytes[0] == 0x41.toByte() &&
+              ae2dBytes[1] == 0x45.toByte() &&
+              ae2dBytes[2] == 0x32.toByte() &&
+              ae2dBytes[3] == 0x53.toByte()
+          ) {
+            12 + 6
+          } else {
+            6
+          }
+        if (flagsBase + 1 < ae2dBytes.size) {
+          val flagsLo = ae2dBytes[flagsBase].toInt() and 0xFF
+          val flagsHi = ae2dBytes[flagsBase + 1].toInt() and 0xFF
+          val completed = (flagsLo and 0x02) != 0
+          val playing = (flagsLo and 0x04) != 0
+          if ((flagsLo and 0x08) != 0) playback.stopped = true
+          // A finished pass of a looping animation bumps the header's loop counter (bits 4..7);
+          // a finite one raises COMPLETED once (STATE_SEMANTICS.md §16).
+          val loops = (flagsLo shr 4) and 0x0F
+          val loopEnded = playback.loops >= 0 && loops != playback.loops && (flagsLo and 0x08) == 0
+          playback.loops = loops
+          val completedEdge = completed && !playback.fired
+          if (!completed) playback.fired = false
+          if (completedEdge || loopEnded) {
+            if (completed) playback.fired = true
+            if (context != null) {
+              val completeAction =
+                node.findProtoAction(
+                  vp,
+                  "onAnimationComplete",
                   viewportState = context.viewportState,
-                  scope = coroutineScope,
-                  navigationListener = context.navigationListener,
-                  layoutCache = context.layoutCache,
-                  namespace = activeNamespace,
-                  context = androidContext,
-                  onStateChanged = onStateChanged,
-                  actionKey = "$nodeId:onAnimationComplete",
-                  userInitiated = false,
-                  event = InteractionEvent.of("progress" to progress, "playing" to playing),
                 )
+              if (completeAction != null) {
+                val progress = (flagsHi.toDouble() / 200.0).coerceIn(0.0, 1.0)
+                val nodeId = node.id(vp)
+                coroutineScope.launch {
+                  handleProtoAction(
+                    action = completeAction,
+                    stateStore = context.stateStore,
+                    viewportState = context.viewportState,
+                    scope = coroutineScope,
+                    navigationListener = context.navigationListener,
+                    layoutCache = context.layoutCache,
+                    namespace = activeNamespace,
+                    context = androidContext,
+                    onStateChanged = onStateChanged,
+                    actionKey = "$nodeId:onAnimationComplete",
+                    userInitiated = false,
+                    event = InteractionEvent.of("progress" to progress, "playing" to playing),
+                  )
+                }
               }
             }
           }

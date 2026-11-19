@@ -22,6 +22,23 @@
 use super::*;
 
 #[test]
+fn test_revalidate_policies_include_always_as_minus_one() {
+    for (src, want) in [
+        ("export const metadata = { title: \"Feed\", revalidate: -1 };", -1),
+        ("export const metadata = { title: \"Feed\", revalidateSeconds: 60 };", 60),
+        ("export const revalidate = -1;", -1),
+        ("export const revalidate = 0;", 0),
+    ] {
+        let tsx = format!(
+            "{src}\nexport default function Feed() {{ return <main><h1>Feed</h1></main>; }}\n"
+        );
+        let pb_bytes = compile_str(&tsx).expect("Compilation failed");
+        let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
+        assert_eq!(screen.revalidate_seconds(), want, "{src}");
+    }
+}
+
+#[test]
 fn test_export_const_metadata_extraction() {
     let tsx = r#"
             export const metadata = {
@@ -2462,7 +2479,7 @@ fn test_media_player_native_view_lowers_media_session_pip_and_remote_playback() 
         }),
     );
     let tsx = r#"
-        import { MediaPlayer } from 'aetherux';
+        import { MediaPlayer } from '@aether/media-player';
         export default function Watch() {
             const [title, setTitle] = useState("Lecture 1");
             return (
@@ -2555,6 +2572,9 @@ fn window_size_idioms_read_the_viewport() {
     let direct = screen.root().children().get(1).unwrap();
     let bound = format!("{:?}", direct.state_bindings().get(0).unwrap().ast());
     assert!(bound.contains("sys.viewportWidth"), "{bound}");
+    let stateful = screen.root().children().get(2).unwrap();
+    let stateful_bound = format!("{:?}", stateful.state_bindings().get(0).unwrap().ast());
+    assert!(stateful_bound.contains("sys.viewportWidth"), "{stateful_bound}");
 }
 
 /// An effect that does more than mirror the window size is not dropped.

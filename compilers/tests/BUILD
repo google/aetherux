@@ -12,12 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load(
-    "@rules_python//python:defs.bzl",
-    "py_binary",
-    "py_test",
-    "py_library",
-)
+load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_test")
 
 package(
     default_applicable_licenses = ["//:license"],
@@ -34,6 +31,8 @@ py_library(
     # The rendered-parity check renders screens with the app stylesheet.
     data = [
         "//apps/aetherux/src/styles:global.css",
+        "//apps/aetherux/src/styles:theme.css",
+        "//apps/aetherux/src/styles:theme.web.css",
         "//tools:aether_render_primitives",
     ],
     deps = [
@@ -54,8 +53,8 @@ py_binary(
     data = [
         "//apps/aetherux:corpus_sources",
         "//apps/aetherux/src/compose:compose_sources",
+        "//compilers/compose:kotlin_compiler",
         "//compilers/jsx:route_goldens",
-        "//compilers/kt:kotlin_compiler",
         "//native_views:manifests",
     ],
     main = "verify_transcoder_parity.py",
@@ -73,31 +72,8 @@ py_test(
         "//apps/aetherux:corpus_sources",
         "//apps/aetherux/src/compose:compose_sources",
         "//apps/templates/blank:template_sources",
+        "//compilers/compose:kotlin_compiler",
         "//compilers/jsx:route_goldens",
-        "//compilers/kt:kotlin_compiler",
-        "//native_views:manifests",
-    ],
-    main = "verify_transcoder_parity.py",
-    deps = [
-        "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
-    ],
-)
-
-py_test(
-    name = "verify_k2_upb_parity_burndown_test",
-    size = "medium",
-    srcs = ["verify_transcoder_parity.py"],
-    args = [
-        "--backend=both",
-        "--k2-upb-burndown",
-    ],
-    data = [
-        "//apps/aetherux:corpus_sources",
-        "//apps/aetherux/src/compose:compose_sources",
-        "//apps/templates/blank:template_sources",
-        "//compilers/jsx:route_goldens",
-        "//compilers/kt:kotlin_compiler",
         "//native_views:manifests",
     ],
     main = "verify_transcoder_parity.py",

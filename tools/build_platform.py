@@ -42,7 +42,6 @@ PURE_CONSOLE_FLAGS: tuple[str, ...] = ()
 def build_platform(
     project_root: str,
     minify: bool = True,
-    drop_console: bool = False,
     is_dev: bool = False,
     src_dir: str | None = None,
     dist_dir: str | None = None,
@@ -61,91 +60,9 @@ def build_platform(
   web_sdk_dir = dist_dir if dist_dir else os.path.join(client_web_dir, "dist")
   os.makedirs(web_sdk_dir, exist_ok=True)
 
-  # 1. Compile standalone core micro-runtime client/web/runtime/dist/aether.js
-  aether_src_ts = os.path.join(src_dir_path, "aether.ts")
-  aether_core_dest = os.path.join(web_sdk_dir, "aether.js")
-  if esbuild_bin and os.path.exists(aether_src_ts):
-    dest_file = aether_core_dest
-    if should_rebuild([aether_src_ts], dest_file):
-      try:
-        if os.path.exists(dest_file):
-          os.chmod(dest_file, 0o644)
-          os.remove(dest_file)
-        cmd = [
-            esbuild_bin,
-            aether_src_ts,
-            "--bundle",
-            "--minify",
-            "--target=es2020",
-            "--legal-comments=none",
-            "--banner:js=// Copyright 2026 Google LLC. Apache-2.0 License.",
-            f"--define:IS_DEV={'true' if is_dev else 'false'}",
-            "--external:react",
-            "--external:react-dom",
-            f"--outfile={dest_file}",
-        ]
-        if drop_console:
-          cmd.extend(["--drop:console", "--drop:debugger"])
-        else:
-          # Debug logging is plain console.debug/log/info; mark it pure so
-          # minified builds drop it (console.warn/error survive).
-          cmd.extend(PURE_CONSOLE_FLAGS)
-        subprocess.run(cmd, check=True)
-        os.chmod(dest_file, 0o644)
-      except Exception as e:  # pylint: disable=broad-exception-caught
-        base_dest = os.path.basename(dest_file)
-        print(f"⚠️  [Platform Builder] Notice compiling {base_dest}: {e}")
-
-  # 2. Compile standalone lazy plugins client/web/runtime/dist/plugins/*.js
-  plugins_src_dir = os.path.join(src_dir_path, "plugins")
-  plugins_dist_dir = os.path.join(web_sdk_dir, "plugins")
-  os.makedirs(plugins_dist_dir, exist_ok=True)
-  lazy_plugins = [
-      "react_bridge",
-      "overlays",
-      "media",
-      "gestures",
-      "virtual_list",
-      "offline",
-      "experiments",
-      "iframe",
-      "notifications",
-  ]
-  if esbuild_bin and os.path.exists(plugins_src_dir):
-    for plugin_name in lazy_plugins:
-      p_src = os.path.join(plugins_src_dir, f"{plugin_name}.ts")
-      if not os.path.exists(p_src):
-        continue
-      p_dest = os.path.join(plugins_dist_dir, f"{plugin_name}.js")
-      if should_rebuild([p_src], p_dest):
-        try:
-          if os.path.exists(p_dest):
-            os.chmod(p_dest, 0o644)
-            os.remove(p_dest)
-          cmd = [
-              esbuild_bin,
-              p_src,
-              "--bundle",
-              "--format=esm",
-              "--preserve-symlinks",
-              "--target=es2020",
-              "--legal-comments=none",
-              "--external:react",
-              "--external:react-dom",
-              "--external:react-dom/client",
-              f"--outfile={p_dest}",
-          ]
-          if minify:
-            cmd.append("--minify")
-          if drop_console:
-            cmd.extend(["--drop:console", "--drop:debugger", "--define:IS_DEV=false"])
-          else:
-            cmd.append("--define:IS_DEV=true")
-          subprocess.run(cmd, check=True)
-          os.chmod(p_dest, 0o644)
-          print(f"✨ [Platform Builder] Lazy plugin '{plugin_name}' generated in dist/plugins.")
-        except Exception as e:
-          print(f"⚠️  [Platform Builder] Notice compiling plugin {plugin_name}: {e}")
+  # Every app's web runtime (and its lazy chunks) is built from the app's own
+  # aether_app_config.json by aether_bundler (aether_runtime_plan); nothing
+  # here builds a shared one.
 
   # 2b. Compile standalone push service worker client/web/runtime/dist/sw.js
   sw_src_ts = os.path.join(src_dir_path, "sw.ts")
@@ -293,6 +210,14 @@ def build_platform(
       "htmlmixed.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/mode/htmlmixed/htmlmixed.min.js",
       "jsx.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/mode/jsx/jsx.min.js",
       "clike.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/mode/clike/clike.min.js",
+      "swift.js": (
+          "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/"
+          "mode/swift/swift.min.js"
+      ),
+      "dart.js": (
+          "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/"
+          "mode/dart/dart.min.js"
+      ),
       "overlay.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/addon/mode/overlay.min.js",
       "markdown.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/mode/markdown/markdown.min.js",
       "gfm.js": "https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.18/mode/gfm/gfm.min.js",
@@ -335,12 +260,10 @@ if __name__ == "__main__":
 
   is_dev = args.dev or os.environ.get("AETHER_ENV") == "development" or os.environ.get("AETHER_MODE") == "dev"
   should_minify = (args.minify or args.prod) and not is_dev
-  drop_console = (args.drop_console or args.prod or not is_dev) and not is_dev
 
   build_platform(
       root,
       minify=should_minify,
-      drop_console=drop_console,
       is_dev=is_dev,
       src_dir=args.src,
       dist_dir=args.dist,

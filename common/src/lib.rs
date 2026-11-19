@@ -29,6 +29,7 @@ pub mod endpoints;
 pub mod http_errors;
 pub mod i18n_message;
 pub mod icons;
+pub mod icons_config;
 pub mod image_metadata;
 pub mod locale_direction;
 pub mod mcp_config;
@@ -38,6 +39,7 @@ pub mod number_format;
 pub mod offline;
 pub mod relative_list_format;
 pub mod route;
+pub mod route_url;
 
 pub use base62::{hash62_32, hash62_64};
 pub use diagnostic::*;
@@ -174,6 +176,8 @@ pub mod native_assets {
     pub const STYLES_HASH_HEADER: &str = "X-Aether-Styles-Hash";
     /// Request header: hash of the `DesignTokens` the native client holds.
     pub const TOKENS_HASH_HEADER: &str = "X-Aether-Tokens-Hash";
+    /// Request header: hash of the `IconBundle` the native client holds.
+    pub const ICONS_HASH_HEADER: &str = "X-Aether-Icons-Hash";
     /// Request header: the native client's platform (`android` or `ios`), which
     /// selects the platform's design tokens.
     pub const PLATFORM_HEADER: &str = "X-Aether-Platform";
@@ -181,6 +185,8 @@ pub mod native_assets {
     /// Where the bundler writes the token files under `dist/` (and so their
     /// URL path on a static host). Also the default styles directory.
     pub const STYLES_DIR: &str = "_aether/styles";
+    /// Where the bundler writes hashed `IconBundle` files under `dist/`.
+    pub const ICONS_DIR: &str = "_aether/icons";
     /// The version label of the most recent build's copy of each file.
     pub const LATEST: &str = "latest";
 
@@ -199,6 +205,18 @@ pub mod native_assets {
     /// `version` is its `token_hash` or [`LATEST`].
     pub fn tokens_file_name(platform: &str, version: &str) -> String {
         format!("tokens.{platform}.{version}.pb")
+    }
+
+    /// `icons.<version>.pb`: the serialized `IconBundle`, where `version` is its
+    /// `bundle_hash` or [`LATEST`].
+    pub fn icons_bundle_file_name(version: &str) -> String {
+        format!("icons.{version}.pb")
+    }
+
+    /// `icons.<version>.json`: immutable web fallback dictionary of SVG symbols
+    /// for SPA route transitions and runtime `icons.material.include` names.
+    pub fn icons_json_file_name(version: &str) -> String {
+        format!("icons.{version}.json")
     }
 }
 

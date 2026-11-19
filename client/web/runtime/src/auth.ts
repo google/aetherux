@@ -410,6 +410,18 @@ function withCredential(
   return out;
 }
 
+function appLocationOrigin(): string {
+  if (typeof location === 'undefined') return '';
+  if (location.origin && location.origin !== 'null') return location.origin;
+  try {
+    if (location.href) {
+      const u = new URL(location.href);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    }
+  } catch (_) {}
+  return '';
+}
+
 /**
  * Resolves (and caches) the credential `url` would carry for `kind` under the
  * active policy, or `null` when none attaches.
@@ -421,7 +433,7 @@ export async function resolveCredentialForUrl(
 ): Promise<Credential | null> {
   const policy = currentPolicy();
   if (!policy || !provider) return null;
-  const appOrigin = typeof location !== 'undefined' ? location.origin : '';
+  const appOrigin = appLocationOrigin();
   const att = attachment(policy, kind, url, appOrigin, 0, trusted);
   if (att === AUTH_NONE) return null;
   let absolute: URL;
@@ -443,7 +455,7 @@ export async function resolveCredentialForUrl(
 export function notificationEndpointAttachmentMode(url: string): number {
   const policy = currentPolicy();
   if (!policy) return AUTH_NONE;
-  const appOrigin = typeof location !== 'undefined' ? location.origin : '';
+  const appOrigin = appLocationOrigin();
   return attachment(policy, 'notifications', url, appOrigin, 0, true);
 }
 
@@ -465,7 +477,7 @@ export async function sendWithCredentials(
       : input instanceof URL
         ? input.href
         : input.url;
-  const appOrigin = typeof location !== 'undefined' ? location.origin : '';
+  const appOrigin = appLocationOrigin();
   if (!policy) return send(input, init);
   const kind = attachment(
     policy,
@@ -545,8 +557,8 @@ function persistNamespaceSnapshot(
   ns: string,
   snap: Record<string, unknown>,
 ): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     if (Object.keys(snap).length === 0) {
       localStorage.removeItem(NS_SNAPSHOT_PREFIX + ns);
     } else {
@@ -558,8 +570,8 @@ function persistNamespaceSnapshot(
 function loadNamespaceSnapshot(
   ns: string,
 ): Record<string, unknown> | undefined {
-  if (typeof localStorage === 'undefined') return undefined;
   try {
+    if (typeof localStorage === 'undefined') return undefined;
     const raw = localStorage.getItem(NS_SNAPSHOT_PREFIX + ns);
     if (raw === null) return undefined;
     const parsed = JSON.parse(raw);
@@ -572,16 +584,16 @@ function loadNamespaceSnapshot(
 }
 
 function persistActiveNamespace(ns: string): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     if (ns === 'default') localStorage.removeItem(NS_ACTIVE_KEY);
     else localStorage.setItem(NS_ACTIVE_KEY, ns);
   } catch (_) {}
 }
 
 function persistedActiveNamespace(): string {
-  if (typeof localStorage === 'undefined') return 'default';
   try {
+    if (typeof localStorage === 'undefined') return 'default';
     return localStorage.getItem(NS_ACTIVE_KEY) || 'default';
   } catch (_) {
     return 'default';
@@ -662,16 +674,16 @@ function resetAccountScopedState(
       delete win.AetherSession[k];
     }
   }
-  if (typeof sessionStorage !== 'undefined') {
-    try {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
       const toRemove: string[] = [];
       for (let i = 0; i < sessionStorage.length; i++) {
         const k = sessionStorage.key(i);
         if (k && isSessionScopedKey(k)) toRemove.push(k);
       }
       for (const k of toRemove) sessionStorage.removeItem(k);
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
 
   // 4. Clear route data cache (`routeCache`).
   win.Aether?.routeCache?.clear?.();
@@ -687,8 +699,8 @@ function resetAccountScopedState(
       delete live[k];
     }
   }
-  if (typeof localStorage !== 'undefined') {
-    try {
+  try {
+    if (typeof localStorage !== 'undefined') {
       const toRemove: string[] = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -707,8 +719,8 @@ function resetAccountScopedState(
         }
       }
       for (const k of toRemove) localStorage.removeItem(k);
-    } catch (_) {}
-  }
+    }
+  } catch (_) {}
   namespaceStorageSnapshots.set(prevNamespace, savedPrev);
   persistNamespaceSnapshot(prevNamespace, savedPrev);
 
@@ -727,15 +739,15 @@ function resetAccountScopedState(
   if (restored) {
     for (const [k, v] of Object.entries(restored)) {
       live[k] = v;
-      if (
-        typeof localStorage !== 'undefined' &&
-        v !== undefined &&
-        v !== null
-      ) {
-        try {
+      try {
+        if (
+          typeof localStorage !== 'undefined' &&
+          v !== undefined &&
+          v !== null
+        ) {
           localStorage.setItem(k, JSON.stringify(v));
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
     }
   }
 }
@@ -759,16 +771,18 @@ export function resetAuthStateForTests(keepPersisted = false): void {
   namespaceStorageSnapshots.clear();
   pendingOutgoingCache = null;
   clearCachedCredentials();
-  if (!keepPersisted && typeof localStorage !== 'undefined') {
+  if (!keepPersisted) {
     try {
-      const toRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k === NS_ACTIVE_KEY || k.startsWith(NS_SNAPSHOT_PREFIX))) {
-          toRemove.push(k);
+      if (typeof localStorage !== 'undefined') {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k === NS_ACTIVE_KEY || k.startsWith(NS_SNAPSHOT_PREFIX))) {
+            toRemove.push(k);
+          }
         }
+        for (const k of toRemove) localStorage.removeItem(k);
       }
-      for (const k of toRemove) localStorage.removeItem(k);
     } catch (_) {}
   }
 }
@@ -815,7 +829,7 @@ function buildAccountChangeEvent(
     ): Credential | null {
       const policy = currentPolicy();
       if (!policy) return null;
-      const appOrigin = typeof location !== 'undefined' ? location.origin : '';
+      const appOrigin = appLocationOrigin();
       const att = attachment(policy, kind, url, appOrigin, 0, true);
       if (att === AUTH_NONE) return null;
       try {

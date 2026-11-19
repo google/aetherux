@@ -265,8 +265,8 @@ final class ForeignOriginTest: XCTestCase {
     let sessionRouter = aether_client_ios_sdk.Router()
     Router.shared.clear()
     Router.shared.push("/host")
-    _ = UiViewportCanvas(
-      viewportState: UiViewportState(), stateStore: store, trust: .hostOwned,
+    _ = AetherHost(
+      viewportState: AetherHostState(), stateStore: store, trust: .hostOwned,
       router: sessionRouter)
     let listener = OriginRecordingListener(takesOrigins: false)
 
@@ -291,7 +291,7 @@ final class ForeignOriginTest: XCTestCase {
     defer { finish() }
     let store = StateStore()
     Router.shared.clear()
-    _ = UiViewportCanvas(viewportState: UiViewportState(), stateStore: store, trust: .hostOwned)
+    _ = AetherHost(viewportState: AetherHostState(), stateStore: store, trust: .hostOwned)
     navigate("/shared", store: store, listener: nil, trust: .hostOwned)
     XCTAssertEqual(Router.shared.history, ["/shared"])
     XCTAssertTrue(RouterRegistry.shared.router(for: StateStore()) === Router.shared)
@@ -305,8 +305,8 @@ final class ForeignOriginTest: XCTestCase {
     Router.shared.clear()
     Router.shared.push("/host/home")
     let refreshed = RefreshRecorder()
-    let canvas = UiViewportCanvas(
-      viewportState: UiViewportState(), stateStore: store, trust: .hostOwned,
+    let canvas = AetherHost(
+      viewportState: AetherHostState(), stateStore: store, trust: .hostOwned,
       onRefreshRequired: { refreshed.paths.append($0) }, router: sessionRouter)
     getOrCreateAotEngine(for: store).refreshViewport()
     canvas.drainRouterCommands()

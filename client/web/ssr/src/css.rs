@@ -119,8 +119,9 @@ pub struct FrameworkStylesConfig {
     pub components: bool,
     #[serde(default)]
     pub inline: StyleInlineStrategy,
-    /// The documentation shell's styles (`aether-docs.css` + `aether-docs.web.css`),
-    /// part of the components layer. `None` means "as the app needs": the bundler
+    /// The documentation shell's styles: its structure (`aether-docs.css` +
+    /// `aether-docs.web.css`) in the components layer, and its look (`aether-docs-theme.css` +
+    /// `aether-docs-theme.web.css`) in the theme layer, after the app's theme. `None` means "as the app needs": the bundler
     /// sets it from whether the app has `markdown_mounts`, and a caller that leaves
     /// it unset keeps them.
     #[serde(default)]
@@ -798,6 +799,26 @@ pub fn merge_declarations(dst: &mut HashMap<String, String>, later: &HashMap<Str
     dst.extend(later.iter().map(|(k, v)| (k.clone(), v.clone())));
 }
 
+/// Normalizes a CSS property name, converting camelCase (e.g. `justifyContent` inside an
+/// inline `<style>` block) to kebab-case (`justify-content`) while leaving custom properties
+/// (`--fooBar`) untouched.
+fn normalize_css_declaration_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with("--") || !trimmed.bytes().any(|b| b.is_ascii_uppercase()) {
+        return trimmed.to_string();
+    }
+    let mut out = String::with_capacity(trimmed.len() + 4);
+    for c in trimmed.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('-');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Robust, parenthesis-aware CSS declaration parser that extracts property-value pairs
 /// while correctly handling nested functions like linear-gradient(...) and var(...).
 pub fn parse_declarations_to_map(body: &str) -> HashMap<String, String> {
@@ -869,7 +890,7 @@ pub fn parse_declarations_to_map(body: &str) -> HashMap<String, String> {
                     in_value = true;
                 }
                 ';' if in_value && paren_depth == 0 => {
-                    let k = name_buf.trim().to_string();
+                    let k = normalize_css_declaration_name(&name_buf);
                     let v = aether_style_kv::strip_css_important(val_buf.trim()).to_string();
                     if !k.is_empty() && !v.is_empty() {
                         insert_declaration(&mut props, k, v);
@@ -891,7 +912,7 @@ pub fn parse_declarations_to_map(body: &str) -> HashMap<String, String> {
     }
 
     if in_value {
-        let k = name_buf.trim().to_string();
+        let k = normalize_css_declaration_name(&name_buf);
         let v = aether_style_kv::strip_css_important(val_buf.trim()).to_string();
         if !k.is_empty() && !v.is_empty() {
             insert_declaration(&mut props, k, v);

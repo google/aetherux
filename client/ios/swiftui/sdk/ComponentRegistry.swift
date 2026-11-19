@@ -147,7 +147,7 @@ struct LazyView: View {
   /// A loaded layout and the `url` it was loaded for.
   private struct Loaded {
     let url: String
-    let viewport: UiViewportState
+    let viewport: AetherHostState
   }
 
   private struct LoadKey: Equatable {
@@ -250,7 +250,7 @@ struct LazyView: View {
     }
   }
 
-  private func attachSubViewport(_ viewport: UiViewportState) {
+  private func attachSubViewport(_ viewport: AetherHostState) {
     let stateStore = context.stateStore
     let navigationListener = context.navigationListener
     let layoutCache = context.layoutCache
@@ -267,7 +267,7 @@ struct LazyView: View {
       })
   }
 
-  private func detachSubViewport(_ viewport: UiViewportState?) {
+  private func detachSubViewport(_ viewport: AetherHostState?) {
     if let viewport {
       Intents.lazyViewLeaves(viewportState: viewport)
     }
@@ -282,7 +282,7 @@ struct LazyView: View {
   }
 
   private func subtreeRoot(
-    _ viewport: UiViewportState, root: UpbNode, revision: UInt64
+    _ viewport: AetherHostState, root: UpbNode, revision: UInt64
   ) -> RenderSwiftUINode {
     RenderSwiftUINode(
       node: root, viewportState: viewport, stateStore: context.stateStore,
@@ -349,7 +349,7 @@ struct LazyView: View {
       try Task.checkCancellation()
       // A viewport frees its arena when its last reference goes, so one this load never
       // publishes (a parse failure, or a cancellation meanwhile) needs no explicit close.
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       viewport.syncRepeaterWindow()
       // Its text inherits from the lazy view, as on the web.
       _ = viewport.inheritTextFrom(parent: context.viewportState, nodeHandle: node.handle)
@@ -449,7 +449,7 @@ public struct SwiftUIComponentContext: @unchecked Sendable {
   public let navigationListener: NavigationListener?
   public let layoutCache: LayoutCache?
   public let activeNamespace: String
-  public let viewportState: UiViewportState
+  public let viewportState: AetherHostState
   /// `viewportState`'s pointer for the typed arena accessors, resolved once by the canvas.
   /// Builders read it from here rather than through `viewportState.getRawPointerOrZero()`.
   public let vp: Int64
@@ -483,7 +483,7 @@ public struct SwiftUIComponentContext: @unchecked Sendable {
     navigationListener: NavigationListener?,
     layoutCache: LayoutCache?,
     activeNamespace: String,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     vp: Int64? = nil,
     parent: UpbNode?,
     parentType: ClientNodeType? = nil,

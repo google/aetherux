@@ -16,10 +16,10 @@ package com.google.aetherux.app
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LayoutCache
 import com.google.aetherux.render.SseClient
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 
 // Developer-host sessions: how an app built with `"app_kind": "dev_host"` and
 // `sandbox.external_routes.trust: "per_origin"` (AetherUX) shows apps from other origins. Each
@@ -36,7 +36,7 @@ class OriginSession(
 ) {
   val stateStore = StateStore().apply { bindPersistentStorage(layoutCache, "origin:$origin") }
   val viewportState =
-    UiViewportState().apply {
+    AetherHostState().apply {
       setStateStore(stateStore)
       serverBaseUrl = origin
       sessionOrigin = origin

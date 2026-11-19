@@ -30,7 +30,7 @@ import {
   ROUTE_DOCUMENT_ACCEPT,
   ROUTE_DOCUMENT_MEDIA_TYPES,
   computeDocumentByteMetrics,
-  fetchRouteDocumentWithStaticFallback,
+  fetchRouteDocument,
   isRouteScriptUrl,
   markRouteScriptExecuted,
   readRouteDocument,
@@ -85,8 +85,16 @@ export function getEffectivePrefetchMode(
 }
 
 function isPrefetchPermitted(): boolean {
-  if (typeof window !== 'undefined' && getEffectivePrefetchMode() === 'none') {
-    return false;
+  if (typeof window !== 'undefined') {
+    if (
+      window.origin === 'null' ||
+      (window.location && window.location.origin === 'null')
+    ) {
+      return false;
+    }
+    if (getEffectivePrefetchMode() === 'none') {
+      return false;
+    }
   }
   return isBackgroundActivityPermitted();
 }
@@ -229,7 +237,7 @@ export function createRouteCachePlugin(
     const docFetchUrl = `${docUrl}?${queryParts.join('&')}`;
     const fetchFn: typeof fetch = (window as any).Aether?.fetch || fetch;
 
-    fetchRouteDocumentWithStaticFallback(fetchFn, docFetchUrl, {
+    fetchRouteDocument(fetchFn, docFetchUrl, {
       headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
       signal: controller?.signal,
       // The user's credentials where the page's policy allows (§22).
@@ -503,7 +511,9 @@ export function createRouteCachePlugin(
         ?.match(/(?:aether[.-]|ae_)([a-zA-Z0-9_]+)\.js/)?.[1] ||
       runtimeEl?.getAttribute('src')?.match(/[?&]v=([^&]+)/)?.[1] ||
       'ae_v1';
-    document.cookie = `aether_cached=${liveHash}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    try {
+      document.cookie = `aether_cached=${liveHash}; Path=/; Max-Age=31536000; SameSite=Lax`;
+    } catch (_) {}
 
     // Seed initial SSR route into Tier 0A In-Memory Cache
     const rootEl =

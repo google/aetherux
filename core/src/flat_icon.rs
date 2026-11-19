@@ -236,6 +236,9 @@ fn content_size_in_mode(
         // platform.
         return Some((point_dp, point_dp));
     }
+    if crate::token_resolver::has_ios_vector_icon_glyph(name) {
+        return Some((point_dp, point_dp));
+    }
     let m = metrics().read().ok()?;
     m.get(&(name_hash(name), weight)).map(|&(w, h)| (w * point_dp, h * point_dp))
 }

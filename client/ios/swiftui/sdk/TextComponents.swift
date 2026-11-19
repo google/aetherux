@@ -133,7 +133,7 @@ internal func renderAetherTextNode(
   node: UpbNode,
   vp: Int64,
   flags: UInt64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutDirection: LayoutDirection = .leftToRight,
   parent: UpbNode? = nil,
@@ -208,7 +208,7 @@ private func renderAetherTextNodeContent(
   node: UpbNode,
   vp: Int64,
   flags: UInt64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutDirection: LayoutDirection,
   parent: UpbNode?,
@@ -262,7 +262,7 @@ private struct LegacySwiftUITextNode: View {
   let vp: Int64
   let flags: UInt64
   let revision: Int64
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let stateStore: StateStore
   let layoutDirection: LayoutDirection
   var parent: UpbNode? = nil
@@ -382,7 +382,7 @@ private func renderFastTextNodeBranch(
   node: UpbNode,
   vp: Int64,
   flags: UInt64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   layoutDirection: LayoutDirection,
   makeContext: (() -> SwiftUIComponentContext)?
 ) -> RenderFastTextNode {
@@ -497,7 +497,7 @@ internal func renderLegacySwiftUITextNode(
   node: UpbNode,
   vp: Int64,
   flags: UInt64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutDirection: LayoutDirection = .leftToRight,
   parent: UpbNode? = nil,
@@ -568,7 +568,7 @@ private struct GreedyTextKit1TextNode: View {
   let vp: Int64
   let flags: UInt64
   let revision: Int64
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let stateStore: StateStore
   let layoutDirection: LayoutDirection
   let colorOverride: Color?
@@ -693,7 +693,7 @@ private func renderSwiftUITextFallbackNode(
   node: UpbNode,
   vp: Int64,
   flags: UInt64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutDirection: LayoutDirection,
   resolvedInteraction: InteractionText?,

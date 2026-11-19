@@ -20,6 +20,59 @@ use super::*;
 pub const AETHER_BASE_CSS_SOURCE: &str = "core/styles/aether-base.css";
 pub const AETHER_COMPONENTS_CSS_SOURCE: &str = "core/styles/aether-components.css";
 pub const AETHER_DOCS_CSS_SOURCE: &str = "core/styles/aether-docs.css";
+pub const AETHER_DOCS_THEME_CSS_SOURCE: &str = "core/styles/aether-docs-theme.css";
+
+/// The file name of an app's theme stylesheet. Its web-only companion is `theme.web.css`.
+pub const THEME_STYLESHEET_NAME: &str = "theme.css";
+
+/// Where a configured app stylesheet path (`styles/global.css`, or an absolute path) is on disk,
+/// if it exists.
+fn resolve_app_stylesheet(
+    rel_path: &str,
+    app_base_dir: Option<&std::path::Path>,
+) -> Option<std::path::PathBuf> {
+    let path_obj = std::path::Path::new(rel_path);
+    if path_obj.is_absolute() {
+        return path_obj.exists().then(|| path_obj.to_path_buf());
+    }
+    let direct = app_base_dir?.join(rel_path.trim_start_matches('/'));
+    direct.exists().then_some(direct)
+}
+
+/// The app's theme stylesheets, by convention: the `theme.css` next to each of its global
+/// stylesheets (`styles/theme.css` beside `styles/global.css`), else `styles/theme.css` under
+/// `app_base_dir`. They compile into the theme layer, between the framework's structural
+/// components and the app's own rules. An app with no `theme.css` has no theme: the framework
+/// ships structure and tokens only.
+pub fn theme_stylesheets_for(
+    custom_stylesheets: &[String],
+    app_base_dir: Option<&std::path::Path>,
+) -> Vec<std::path::PathBuf> {
+    let canonical =
+        |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let globals: Vec<std::path::PathBuf> = custom_stylesheets
+        .iter()
+        .filter_map(|rel| resolve_app_stylesheet(rel, app_base_dir))
+        .collect();
+    let mut dirs: Vec<std::path::PathBuf> =
+        globals.iter().filter_map(|p| p.parent().map(std::path::Path::to_path_buf)).collect();
+    if let Some(src_dir) = app_base_dir {
+        dirs.push(src_dir.join("styles"));
+    }
+    // A stylesheet the app lists as global stays global, whatever its name.
+    let mut seen: HashSet<std::path::PathBuf> = globals.iter().map(|p| canonical(p)).collect();
+    let mut out: Vec<std::path::PathBuf> = Vec::new();
+    for dir in dirs {
+        let cand = dir.join(THEME_STYLESHEET_NAME);
+        if !cand.is_file() {
+            continue;
+        }
+        if seen.insert(canonical(&cand)) {
+            out.push(cand);
+        }
+    }
+    out
+}
 
 pub fn build_global_style_bundle(
     custom_stylesheets: &[String],
@@ -49,7 +102,8 @@ pub fn build_global_style_bundle_with_config(
     let mut all_dropped_rules = Vec::new();
     let mut sink = DiagnosticSink::new();
 
-    // 1. Layer: Components / Base / Docs
+    // 1. Layer: Components / Base / Docs (the documentation shell's structure; its look is in the
+    // theme layer, below)
     //
     // Each framework file is parsed on its own, under its source path and the
     // `Strict` profile, so a finding names the file and line to fix. The
@@ -143,6 +197,88 @@ pub fn build_global_style_bundle_with_config(
         }
     }
 
+    // 2a. Layer: Theme. The app's `theme.css` (`theme_stylesheets_for`), checked under the app's
+    // profile like its other stylesheets. On web its rules stay real CSS in `@layer theme`, with
+    // its `theme.web.css` companion, so the classes they select on stay on the DOM.
+    let mut theme_layer = StyleLayer::new();
+    theme_layer.set_layer(Layer::Theme);
+    theme_layer.set_layer_name("theme".to_string());
+    let mut theme_css = String::new();
+    let mut theme_web_css = String::new();
+    for theme_path in theme_stylesheets_for(custom_stylesheets, app_base_dir) {
+        let Ok(theme_data) = std::fs::read_to_string(&theme_path) else { continue };
+        if let Some(parent) = theme_path.parent() {
+            for sib in ["tokens.json", "tutorial_tokens.json"] {
+                let cand = parent.join(sib);
+                if cand.exists() {
+                    load_tokens_json_into(&cand, &mut app_known_tokens);
+                }
+            }
+        }
+        collect_custom_props_from_css(&theme_data, &mut app_known_tokens);
+        let file_label = theme_path.to_string_lossy().to_string();
+        let (layer_chunk, css_chunk, drops) = parse_css_to_layer_in_media(
+            Layer::Theme,
+            "theme",
+            &theme_data,
+            profile,
+            &file_label,
+            &mut sink,
+            "",
+            &app_known_tokens,
+        );
+        for cls in layer_chunk.classes() {
+            theme_layer.classes_mut().push(cls.clone());
+        }
+        all_dropped_rules.extend(drops);
+        let chunk = if css_chunk.trim().is_empty() {
+            strip_license_comments(&theme_data).to_string()
+        } else {
+            css_chunk
+        };
+        if !chunk.trim().is_empty() {
+            theme_css.push_str(chunk.trim());
+            theme_css.push('\n');
+        }
+        let web_path = theme_path.with_file_name("theme.web.css");
+        if let Ok(web_data) = std::fs::read_to_string(&web_path) {
+            let clean = strip_license_comments(&web_data);
+            if !clean.trim().is_empty() {
+                theme_web_css.push_str(clean.trim());
+                theme_web_css.push('\n');
+            }
+        }
+    }
+
+    // 2b. The documentation shell's look (`aether-docs-theme.css`): framework chrome drawn over the
+    // app's theme, so its rules follow the theme's in the theme layer, and a theme's button, field
+    // or badge rules do not restyle the shell. Its structure is in the components layer.
+    let mut docs_css = String::new();
+    let mut docs_web_css = String::new();
+    if docs_enabled {
+        let (layer, css_chunk, drops) = parse_css_to_layer_in_media(
+            Layer::Theme,
+            "theme",
+            crate::get_aether_docs_theme_css(),
+            CompilerProfile::Strict,
+            AETHER_DOCS_THEME_CSS_SOURCE,
+            &mut framework_sink,
+            "",
+            &framework_known_tokens,
+        );
+        for cls in layer.classes() {
+            theme_layer.classes_mut().push(cls.to_owned());
+        }
+        all_dropped_rules.extend(drops);
+        let chunk = if css_chunk.trim().is_empty() {
+            strip_license_comments(crate::get_aether_docs_theme_css()).to_string()
+        } else {
+            css_chunk
+        };
+        docs_css.push_str(chunk.trim());
+        docs_web_css.push_str(strip_license_comments(crate::get_aether_docs_theme_web_css()).trim());
+    }
+
     let mut app_layer = StyleLayer::new();
     app_layer.set_layer(Layer::App);
     app_layer.set_layer_name("app".to_string());
@@ -234,7 +370,10 @@ pub fn build_global_style_bundle_with_config(
     }
     if docs_enabled {
         hook_classes.extend(crate::atomic::selector_class_names(crate::get_aether_docs_web_css()));
+        hook_classes
+            .extend(crate::atomic::selector_class_names(crate::get_aether_docs_theme_web_css()));
     }
+    hook_classes.extend(crate::atomic::selector_class_names(&theme_web_css));
     for rel_path in custom_stylesheets {
         let web_candidate_rel = if rel_path.ends_with(".web.css") {
             None
@@ -339,6 +478,23 @@ pub fn build_global_style_bundle_with_config(
         }
     }
 
+    // Layer 3b: Theme (the app's `theme.css` and `theme.web.css`, then the documentation shell's)
+    let theme_parts = [
+        ("App Theme", theme_css.trim()),
+        ("App Theme Web Overrides", theme_web_css.trim()),
+        ("Documentation Shell Theme", docs_css.trim()),
+        ("Documentation Shell Theme Web Overrides", docs_web_css.trim()),
+    ];
+    if theme_parts.iter().any(|(_, css)| !css.is_empty()) {
+        global_css.push_str("@layer theme {\n");
+        for (label, css) in theme_parts.iter().filter(|(_, css)| !css.is_empty()) {
+            global_css.push_str(&format!("/* --- Layer 3b: {label} --- */\n"));
+            global_css.push_str(css);
+            global_css.push_str("\n\n");
+        }
+        global_css.push_str("}\n\n");
+    }
+
     if !font_face_css.trim().is_empty() {
         global_css.push_str("/* --- App Fonts (@font-face) --- */\n");
         global_css.push_str(font_face_css.trim());
@@ -374,7 +530,7 @@ pub fn build_global_style_bundle_with_config(
         mobile_proto_sheet.web_hook_classes_mut().push(name.clone());
     }
 
-    for layer in [&comp_layer, &app_layer] {
+    for layer in [&comp_layer, &theme_layer, &app_layer] {
         if !layer.classes().is_empty() {
             mobile_proto_sheet.layers_mut().push((*layer).clone());
             for cls in layer.classes() {
@@ -445,7 +601,14 @@ pub fn generate_global_app_stylesheet_with_tokens(
     app_base_dir: Option<&std::path::Path>,
     tokens_css: Option<&str>,
 ) -> (String, String) {
-    let is_dev = std::env::var("AETHER_MODE").map(|m| m == "development").unwrap_or(true);
+    // The build's mode, read as `aether_bundler` reads it (`AETHER_MODE`,
+    // `AETHER_PROD`, `AETHER_RELEASE`); development unless one says production.
+    let flag = |k: &str| std::env::var(k).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+    let is_dev = !(flag("AETHER_PROD")
+        || flag("AETHER_RELEASE")
+        || std::env::var("AETHER_MODE").is_ok_and(|m| {
+            matches!(m.trim().to_ascii_lowercase().as_str(), "production" | "prod" | "release")
+        }));
     let comp_mode = if is_dev { CompilationMode::Development } else { CompilationMode::Production };
     let mut registry = AtomicStyleRegistry::new(comp_mode);
     if let Some(dir) = app_base_dir {
@@ -584,7 +747,8 @@ pub fn parse_and_transcode_css_with_profile(
         "// Auto-generated by AetherUX CSS Transcoder from theme CSS — DO NOT EDIT".to_string(),
         "package com.google.aetherux.styles".to_string(),
         "".to_string(),
-        "import com.google.aetherux.dsl.Modifier".to_string(),
+        "import androidx.compose.ui.Modifier".to_string(),
+        "import com.google.aetherux.className".to_string(),
         "".to_string(),
     ];
 

@@ -286,7 +286,10 @@ impl<'a, 'd> Emitter<'a, 'd> {
             }
         }
         match comp.get("child").and_then(|c| c.as_str()) {
-            Some(child) => self.emit_child(node, child),
+            Some(child) => {
+                self.emit_child(node, child);
+                demote_button_text_tags(node);
+            }
             None => diag::component_warning(
                 self.sink,
                 Code::InvalidProperty,
@@ -1109,5 +1112,22 @@ fn rule_type(cond: Value<'_>) -> &'static str {
         Some("required") => "required",
         Some("regex") | Some("email") => "pattern",
         _ => "custom",
+    }
+}
+
+/// Replaces `SemanticTag::P` with `SemanticTag::Span` on `Text` descendants of a
+/// `Button` so HTML SSR emits phrasing `<span>` elements inside `<button>` (inheriting
+/// the button variant's `color: var(--color-on-primary)`) rather than block `<p>` tags.
+fn demote_button_text_tags(node: &mut UINodeMut<'_>) {
+    let mut children = node.children_mut();
+    for i in 0..children.len() {
+        if let Some(mut child) = children.get_mut(i) {
+            if child.r#type() == NodeType::Text
+                && child.semantic_tag() == layout_rust_proto::SemanticTag::P
+            {
+                child.set_semantic_tag(layout_rust_proto::SemanticTag::Span);
+            }
+            demote_button_text_tags(&mut child);
+        }
     }
 }

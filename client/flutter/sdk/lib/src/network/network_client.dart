@@ -96,6 +96,35 @@ String applyAetherBasePath(String route, String basePath) {
   return '$base$rooted';
 }
 
+/// The URL path of [route]'s native page under [basePath]: `/site/studio.pb`
+/// for `/studio` under `/site`, `/site/index.pb` for `/`
+/// (`aether_common::route_url`, through the client core). Every client fetches
+/// this explicit file: a static host serves it as is, and `aether_server`
+/// strips the extension and renders the route.
+String aetherRouteUrl(String route, String basePath) {
+  final url = withUtf8Bytes(
+    route,
+    (rp, rl) => withUtf8Bytes(
+      basePath,
+      (bp, bl) => cBridgeReadString(
+        (ob, bc) => core.c_aether_route_url(rp, rl, bp, bl, ob, bc),
+        core.c_aether_read_result_bytes,
+      ),
+    ),
+  );
+  return url.isEmpty ? route : url;
+}
+
+/// The `base_path` (`sys.base_path`) a fetched layout carries, normalized, or
+/// `''` without one.
+String aetherLayoutBasePath(Uint8List layoutBytes) => withNativeBytes(
+  layoutBytes,
+  (lp, ll) => cBridgeReadString(
+    (ob, bc) => core.c_aether_layout_base_path(lp, ll, ob, bc),
+    core.c_aether_read_result_bytes,
+  ),
+);
+
 /// Bounded LRU cache of recent Layout Fingerprint Hashes (`lfh_*`) rendered by
 /// an Aether client, advertised via `X-Aether-LFHs` so the server can skip
 /// re-transmitting `LayoutResponse.visual_tree` bytes the client already holds.
@@ -437,7 +466,7 @@ final class NetworkClient implements TransportDelegate {
     this.onProtocolUpgradeRequired,
     LfhCache? lfhCache,
     HttpClient? httpClient,
-  }) : basePath = normalizeAetherBasePath(basePath),
+  }) : _configuredBasePath = normalizeAetherBasePath(basePath),
        lfhCache = lfhCache ?? LfhCache(),
        _ownsHttpClient = httpClient == null,
        _httpClient = httpClient ?? HttpClient() {
@@ -454,8 +483,12 @@ final class NetworkClient implements TransportDelegate {
   final String clientVersion;
 
   /// Normalized app `base_path` (`''` when mounted at `/`, or `'/_aether'`,
-  /// `'/apps/demo'`, etc.) applied to route requests.
-  final String basePath;
+  /// `'/apps/demo'`, etc.) applied to route requests: the one a fetched layout
+  /// carries (`sys.base_path`, from a static host), else the configured one.
+  String get basePath => _layoutBasePath ?? _configuredBasePath;
+
+  final String _configuredBasePath;
+  String? _layoutBasePath;
 
   /// Explicit BCP 47 locale override (`SET_LOCALE`), taking precedence over
   /// `sys.locale` / `sys.deviceLocale` when building `Accept-Language`.
@@ -624,7 +657,9 @@ final class NetworkClient implements TransportDelegate {
       sse.route = normalized;
     }
 
-    final routedPath = applyAetherBasePath(normalized, basePath);
+    // The route's explicit `.pb` page: a static host serves the file and the
+    // server renders the route, so one request answers either.
+    final routedPath = aetherRouteUrl(normalized, basePath);
     final targetUri = _resolveUri(routedPath);
     final req = await _httpClient.getUrl(targetUri).timeout(defaultTimeout);
     req.headers
@@ -786,6 +821,12 @@ final class NetworkClient implements TransportDelegate {
   }
 
   Future<void> _fetchAndIngestMissingNativeAssets(Uint8List layoutBytes) async {
+    // A page from a static host names where the app's other routes and assets
+    // are (`sys.base_path`); later route requests go under it.
+    final layoutBasePath = aetherLayoutBasePath(layoutBytes);
+    if (layoutBasePath.isNotEmpty) {
+      _layoutBasePath = layoutBasePath;
+    }
     final missing = nativeAssetsToFetch(layoutBytes);
     if (missing.isEmpty) {
       return;

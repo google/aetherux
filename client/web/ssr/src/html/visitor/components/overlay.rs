@@ -222,11 +222,16 @@ impl<'a> SinglePassVisitor<'a> {
         if !icon.is_empty() {
             let semantic_key = icons::semantic_key(&icon);
             fallback_aria_label = semantic_key.to_string();
-            let WebIcon { material: resolved_icon, glyph, .. } = web_icon(semantic_key);
+            let resolved = resolve_web_icon(
+                &icon,
+                layout_rust_proto::IconFill::Unspecified,
+                0,
+                self.frozen_registry.icons.as_deref(),
+            );
+            let data_icon = crate::escape_html(&resolved.data_icon);
+            let inner = resolved.into_inner_html(&mut self.icon_symbols);
             inner_html.push_str(&format!(
-                "<span class=\"ae-icon\" data-icon=\"{}\" aria-hidden=\"true\">{}</span>",
-                crate::escape_html(resolved_icon),
-                crate::escape_html(glyph)
+                "<span class=\"ae-icon\" data-icon=\"{data_icon}\" aria-hidden=\"true\">{inner}</span>"
             ));
         }
         if !label.is_empty() {

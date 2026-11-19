@@ -26,42 +26,43 @@ generative UI workflows** (streaming UI from an LLM at request time).
 AetherUX supports three distinct AI UI generation modes, each with dedicated
 skills, compiler diagnostics, and documentation:
 
-| Workflow       | Goal        | Primary        | Key Tools & Skills                           |
-:                :             : Dialects       :                                              :
-| :------------- | :---------- | :------------- | :------------------------------------------- |
-| **1.           | Generate    | Unstyled       | `skills/aether_jsx_genui/SKILL.md`,          |
-: Prompt-to-UI   : interactive : Aether JSX     : `skills/aether_kt_genui/SKILL.md`,           :
-: (Semantic      : screens     : (`.tsx`),      : `skills/aether_dart_genui/SKILL.md`          :
-: GenUI)**       : from a text : Kotlin Compose :                                              :
-:                : prompt with : DSL (`.kt`),   :                                              :
-:                : minimal     : or Flutter /   :                                              :
-:                : output      : Dart (`.dart`) :                                              :
-:                : tokens and  :                :                                              :
-:                : automatic   :                :                                              :
-:                : theming.    :                :                                              :
-| **2.           | Match a     | Token-styled   | `bin/aether inspect`, `aether_render`,       |
-: Design-to-Code : visual      : Aether JSX     : `aether_fit`,                                :
-: (Mock /        : mockup or   : (`.tsx`),      : `skills/aether_jsx_design_to_code/SKILL.md`, :
-: Screenshot to  : Figma       : Kotlin Compose : `skills/aether_kt_design_to_code/SKILL.md`,  :
-: UI)**          : screenshot  : DSL (`.kt`),   : `skills/aether_dart_design_to_code/SKILL.md` :
-:                : with high   : or Flutter /   :                                              :
-:                : pixel and   : Dart (`.dart`) :                                              :
-:                : structural  :                :                                              :
-:                : fidelity    :                :                                              :
-:                : across Web, :                :                                              :
-:                : Android,    :                :                                              :
-:                : iOS,        :                :                                              :
-:                : Windows,    :                :                                              :
-:                : and         :                :                                              :
-:                : Flutter.    :                :                                              :
-| **3. Live A2UI | Stream      | A2UI Express   | `aether_a2ui_compiler`,                      |
-: / A2UI Express : compact     : (`.a2ui`) or   : `skills/aether_a2ui/SKILL.md`                :
-: Streaming**    : declarative : A2UI v1.0      :                                              :
-:                : UI payloads : JSON/JSONL     :                                              :
-:                : from an LLM : (`.a2ui.json`, :                                              :
-:                : agent over  : `.a2ui.jsonl`) :                                              :
-:                : SSE or      :                :                                              :
-:                : WebSockets. :                :                                              :
+| Workflow       | Goal        | Primary        | Key Tools & Skills                               |
+:                :             : Dialects       :                                                  :
+| :------------- | :---------- | :------------- | :----------------------------------------------- |
+| **1.           | Generate    | Unstyled       | `skills/aether_jsx_genui/SKILL.md`,              |
+: Prompt-to-UI   : interactive : Aether JSX     : `skills/aether_compose_genui/SKILL.md`,          :
+: (Semantic      : screens     : (`.tsx`),      : `skills/aether_flutter_genui/SKILL.md`,          :
+: GenUI)**       : from a text : Kotlin Compose : `skills/aether_swiftui_genui/SKILL.md`           :
+:                : prompt with : DSL (`.kt`),   :                                                  :
+:                : minimal     : or Flutter /   :                                                  :
+:                : output      : Dart (`.dart`) :                                                  :
+:                : tokens and  :                :                                                  :
+:                : automatic   :                :                                                  :
+:                : theming.    :                :                                                  :
+| **2.           | Match a     | Token-styled   | `bin/aether inspect`, `aether_render`,           |
+: Design-to-Code : visual      : Aether JSX     : `aether_fit`,                                    :
+: (Mock /        : mockup or   : (`.tsx`),      : `skills/aether_jsx_design_to_code/SKILL.md`,     :
+: Screenshot to  : Figma       : Kotlin Compose : `skills/aether_compose_design_to_code/SKILL.md`, :
+: UI)**          : screenshot  : DSL (`.kt`),   : `skills/aether_flutter_design_to_code/SKILL.md`, :
+:                : with high   : or Flutter /   : `skills/aether_swiftui_design_to_code/SKILL.md`  :
+:                : with high   : or Flutter /   :                                                  :
+:                : pixel and   : Dart (`.dart`) :                                                  :
+:                : structural  :                :                                                  :
+:                : fidelity    :                :                                                  :
+:                : across Web, :                :                                                  :
+:                : Android,    :                :                                                  :
+:                : iOS,        :                :                                                  :
+:                : Windows,    :                :                                                  :
+:                : and         :                :                                                  :
+:                : Flutter.    :                :                                                  :
+| **3. Live A2UI | Stream      | A2UI Express   | `aether_a2ui_compiler`,                          |
+: / A2UI Express : compact     : (`.a2ui`) or   : `skills/aether_a2ui/SKILL.md`                    :
+: Streaming**    : declarative : A2UI v1.0      :                                                  :
+:                : UI payloads : JSON/JSONL     :                                                  :
+:                : from an LLM : (`.a2ui.json`, :                                                  :
+:                : agent over  : `.a2ui.jsonl`) :                                                  :
+:                : SSE or      :                :                                                  :
+:                : WebSockets. :                :                                                  :
 
 ## 2. Prompt-to-UI: Zero-CSS Semantic Authoring
 
@@ -119,8 +120,8 @@ Every app scaffolded via `bin/aether init <app_name>` includes: -
 project structure, ambient globals (`ambient.d.ts`), semantic components,
 data/host wiring, design tokens, and verification commands. -
 **`.agents/skills/`**: Pre-installed dialect-matched skills (`aether_jsx_genui`
-and `aether_jsx_design_to_code` for TypeScript/JSX apps; `aether_kt_genui` and
-`aether_kt_design_to_code` for Kotlin Compose apps; plus `aether_a2ui`). -
-**`llms.txt`**: A single-file compact reference in
+and `aether_jsx_design_to_code` for TypeScript/JSX apps; `aether_compose_genui`
+and `aether_compose_design_to_code` for Kotlin Compose apps; plus
+`aether_a2ui`). - **`llms.txt`**: A single-file compact reference in
 `apps/aetherux/src/docs/llms.txt` and the repository root for pasting into any
 external LLM context window.

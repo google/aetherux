@@ -1,0 +1,1268 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+@file:Suppress("PackageName")
+
+package com.google.aetherux
+
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
+import com.google.aetherux.adapter.NavigationListener
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.ScrollRegistry
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.findProtoAction
+import com.google.aetherux.render.handleProtoAction
+import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
+import java.io.File
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Proto command coverage: state writes, batches, navigation, dialogs, clipboard, camera, share,
+ * forms, scrolling and the shared transition and scroll vectors.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
+class AetherHostCommandTest : AetherHostTestBase() {
+
+  /**
+   * Proves the typed-action harness reaches the production proto dispatch.
+   *
+   * This is the entry point every new action test should use. It deliberately asserts the terminal
+   * effect (the state the command was supposed to write) rather than any intermediate encoding.
+   */
+  @Test
+  fun testProtoActionHarnessReachesProtoDispatch() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    val root =
+      uiNode(
+        "tap_target",
+        com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON,
+        protoActions =
+          listOf(
+            protoAction(
+              "onTap",
+              cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+                it.setSetStateParams(
+                  com.google.aetherux.protocol.SetStateParams.newBuilder()
+                    .setKey("greeting")
+                    .setValue(lit("hello from proto"))
+                )
+              },
+            )
+          ),
+      )
+    applyTestScreen(viewportState, stateStore, root)
+
+    val vp = viewportState.getRawHandle()
+    val node = com.google.aetherux.render.upbRoot(vp)
+    assertThat(node.isValid).isTrue()
+
+    // The production gate: ComponentRegistry only reaches handleProtoAction when this resolves.
+    val action = node.findProtoAction(vp, "onTap", viewportState = viewportState)
+    assertThat(action).isNotNull()
+    assertThat(action!!.commandsCount).isEqualTo(1)
+
+    handleProtoAction(
+      action = action,
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+      actionKey = "tap_target:onTap",
+    )
+
+    assertThat(stateStore.getState("greeting")).isEqualTo("hello from proto")
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoToggleStateFlipsInBothDirections() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val toggle =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_STATE) {
+        it.setToggleStateParams(
+          com.google.aetherux.protocol.ToggleStateParams.newBuilder().setKey("menu_open")
+        )
+      }
+
+    // Absent reads as false, so the first toggle must turn it on.
+    handleProtoCommand(cmd = toggle, stateStore = stateStore, scope = scope)
+    assertThat(stateStore.getState("menu_open")).isEqualTo("true")
+
+    handleProtoCommand(cmd = toggle, stateStore = stateStore, scope = scope)
+    assertThat(stateStore.getState("menu_open")).isEqualTo("false")
+  }
+
+  @Test
+  fun testProtoBatchAppliesEveryChildWrite() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    var stateChangedCalls = 0
+
+    fun setStateCmd(key: String, value: String) =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) {
+        it.setSetStateParams(
+          com.google.aetherux.protocol.SetStateParams.newBuilder().setKey(key).setValue(lit(value))
+        )
+      }
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_BATCH) {
+          it.setBatchParams(
+            com.google.aetherux.protocol.BatchParams.newBuilder()
+              .addCommands(setStateCmd("first", "1"))
+              .addCommands(setStateCmd("second", "2"))
+              .addCommands(setStateCmd("third", "3"))
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      onStateChanged = { stateChangedCalls++ },
+    )
+
+    assertThat(stateStore.getState("first")).isEqualTo("1")
+    assertThat(stateStore.getState("second")).isEqualTo("2")
+    assertThat(stateStore.getState("third")).isEqualTo("3")
+    // The point of BATCH is one recomposition for N writes, not N recompositions.
+    assertThat(stateChangedCalls).isEqualTo(1)
+  }
+
+  @Test
+  fun testProtoParallelRunsEveryChildCommand() {
+    val stateStore = StateStore()
+    withAwaitedScope { scope ->
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_PARALLEL) {
+            it.setParallelCommandParams(
+              com.google.aetherux.protocol.ParallelCommandParams.newBuilder()
+                .addCommands(
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) { c ->
+                    c.setSetStateParams(
+                      com.google.aetherux.protocol.SetStateParams.newBuilder()
+                        .setKey("par_a")
+                        .setValue(lit("A"))
+                    )
+                  }
+                )
+                .addCommands(
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) { c ->
+                    c.setSetStateParams(
+                      com.google.aetherux.protocol.SetStateParams.newBuilder()
+                        .setKey("par_b")
+                        .setValue(lit("B"))
+                    )
+                  }
+                )
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+      )
+    }
+    assertThat(stateStore.getState("par_a")).isEqualTo("A")
+    assertThat(stateStore.getState("par_b")).isEqualTo("B")
+  }
+
+  @Test
+  fun testProtoDelayedRunsItsNestedCommand() {
+    val stateStore = StateStore()
+    withAwaitedScope { scope ->
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DELAYED) {
+            it.setDelayedCommandParams(
+              com.google.aetherux.protocol.DelayedCommandParams.newBuilder()
+                .setDelayMs(1)
+                .setCommand(
+                  cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) { c ->
+                    c.setSetStateParams(
+                      com.google.aetherux.protocol.SetStateParams.newBuilder()
+                        .setKey("deferred")
+                        .setValue(lit("ran"))
+                    )
+                  }
+                )
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+      )
+      assertThat(stateStore.getState("deferred")).isNull()
+    }
+    assertThat(stateStore.getState("deferred")).isEqualTo("ran")
+  }
+
+  @Test
+  fun testProtoNavigateNotifiesNavigationListener() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    var navigatedTo: String? = null
+    var navigatedReplace: Boolean? = null
+    val listener =
+      object : NavigationListener {
+        override fun onNavigate(url: String, replace: Boolean) {
+          navigatedTo = url
+          navigatedReplace = replace
+        }
+      }
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE) {
+          it.setNavigateParams(
+            com.google.aetherux.protocol.NavigateParams.newBuilder()
+              .setScreenId("/profile")
+              .setReplace(true)
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      navigationListener = listener,
+      currentPath = "/home",
+    )
+
+    assertThat(navigatedTo).isEqualTo("/profile")
+    assertThat(navigatedReplace).isTrue()
+  }
+
+  /**
+   * Regression test: a navigation link inside a modal `NODE_TYPE_DRAWER` (`Popup` subcomposition)
+   * whose `onTap` runs `COMMAND_TYPE_NAVIGATE` followed by `COMMAND_TYPE_SET_STATE(sys.drawer_open,
+   * false)` must complete the asynchronous navigation on the viewport's root coroutine scope rather
+   * than failing with `LeftCompositionCancellationException` when the drawer's `Popup` leaves the
+   * composition.
+   */
+  @Test
+  fun testDrawerLinkTapNavigatesAndClosesDrawerWithoutCancellingScope() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    try {
+      val targetScreenBytes =
+        TestLinker.linked(
+          com.google.aetherux.protocol.UIScreen.newBuilder()
+            .setScreenId("target_screen")
+            .setRoot(
+              uiNode("target_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { root ->
+                root.addChildren(
+                  uiNode("target_text", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) { t ->
+                    t.setTextValue("Arrived at Architecture")
+                  }
+                )
+              }
+            )
+            .build()
+        )
+
+      val homeRoot =
+        uiNode("home_root", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { root ->
+          root.addChildren(
+            uiNode("drawer", com.google.aetherux.protocol.NodeType.NODE_TYPE_DRAWER) { d ->
+              d.setDrawerVisibleKey("sys.drawer_open")
+              d.setDrawerModal(true)
+              d.addChildren(
+                uiNode(
+                  "drawer_link",
+                  com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT,
+                  protoActions =
+                    listOf(
+                      protoAction(
+                        "onTap",
+                        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE) { c ->
+                          c.setNavigateParams(
+                            com.google.aetherux.protocol.NavigateParams.newBuilder()
+                              .setScreenId("/docs/architecture")
+                          )
+                        },
+                        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE) { c ->
+                          c.setSetStateParams(
+                            com.google.aetherux.protocol.SetStateParams.newBuilder()
+                              .setKey("sys.drawer_open")
+                              .setValue(
+                                com.google.aetherux.protocol.LiteralValue.newBuilder()
+                                  .setBoolValue(false)
+                                  .build()
+                              )
+                          )
+                        },
+                      )
+                    ),
+                ) { lnk ->
+                  lnk.setSemanticTag(com.google.aetherux.protocol.SemanticTag.SEMANTIC_TAG_A)
+                  lnk.setTextValue("Core Architecture")
+                  lnk.setUrl("/docs/architecture")
+                }
+              )
+            }
+          )
+        }
+      applyTestScreen(viewportState, stateStore, homeRoot)
+      stateStore.setState("sys.drawer_open", "true")
+
+      val router = viewportState.getOrCreateEngine(stateStore, null).getRouter()
+      router.registerRoute(
+        "/docs/architecture",
+        targetScreenBytes,
+        com.google.aetherux.render.AetherHostState.RouteTrust(
+          true,
+          emptyList(),
+          "/docs/architecture",
+        ),
+      )
+
+      composeTestRule.setContent {
+        AetherHost(viewportState = viewportState, stateStore = stateStore, activePath = "/docs")
+      }
+      composeTestRule.waitForIdle()
+
+      composeTestRule.onNode(hasText("Core Architecture")).performClick()
+      composeTestRule.waitUntil(15_000) {
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        viewportState.currentRoute == "/docs/architecture"
+      }
+      composeTestRule.waitForIdle()
+
+      assertThat(stateStore.getState("sys.drawer_open")).isEqualTo("false")
+      assertThat(viewportState.currentRoute).isEqualTo("/docs/architecture")
+      composeTestRule.onNode(hasText("Arrived at Architecture")).assertExists()
+    } finally {
+      viewportState.close()
+    }
+  }
+
+  @Test
+  fun testProtoNavigateBlocksDangerousSchemesOnUntrustedRoute() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val reached = mutableListOf<String>()
+    val listener =
+      object : NavigationListener {
+        override fun onNavigate(url: String, replace: Boolean) {
+          reached.add(url)
+        }
+      }
+
+    for (hostile in listOf("javascript:alert(1)", "data:text/html,x", "file:///etc/passwd")) {
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_NAVIGATE) {
+            it.setNavigateParams(
+              com.google.aetherux.protocol.NavigateParams.newBuilder().setScreenId(hostile)
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        navigationListener = listener,
+        viewportState = viewportState,
+      )
+    }
+
+    assertThat(reached).isEmpty()
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoServerActionRollsBackOptimisticStateWhenRpcIsNotAllowed() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    stateStore.setState("like_count", "7")
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SERVER_ACTION) {
+          it.setServerActionParams(
+            com.google.aetherux.protocol.ServerActionParams.newBuilder()
+              .setUrl("https://evil.example/like")
+              .setTargetStateKey("like_count")
+              .setOptimisticState(
+                com.google.api.expr.v1alpha1.Expr.newBuilder()
+                  .setConstExpr(
+                    com.google.api.expr.v1alpha1.Constant.newBuilder().setStringValue("8")
+                  )
+              )
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    // The optimistic write is applied and then undone, because the endpoint is
+    // not on the allowlist for an untrusted route.
+    assertThat(stateStore.getState("like_count")).isEqualTo("7")
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoDialogRoutesUntrustedAlertToTheInAppDialogModel() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+          it.setDialogParams(
+            com.google.aetherux.protocol.DialogParams.newBuilder()
+              .setDialogType(com.google.aetherux.protocol.DialogParams.DialogType.CONFIRM)
+              .setTitle("Delete?")
+              .setMessage("This cannot be undone.")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    // An untrusted route must never be able to raise a real system AlertDialog;
+    // it gets the sandboxed in-app model instead.
+    val model = viewportState.untrustedDialog.value
+    assertThat(model).isNotNull()
+    assertThat(model!!.title).isEqualTo("Delete?")
+    assertThat(model.message).isEqualTo("This cannot be undone.")
+    assertThat(model.buttons.map { b -> b.text }).containsExactly("OK", "Cancel").inOrder()
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoDialogTogglesTargetNodeVisibility() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    fun dialog(open: Boolean, type: com.google.aetherux.protocol.DialogParams.DialogType) =
+      cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+        it.setDialogParams(
+          com.google.aetherux.protocol.DialogParams.newBuilder()
+            .setDialogType(type)
+            .setTargetNodeId("settings_dialog")
+            .setOpen(open)
+        )
+      }
+
+    handleProtoCommand(
+      cmd = dialog(true, com.google.aetherux.protocol.DialogParams.DialogType.CUSTOM),
+      stateStore = stateStore,
+      scope = scope,
+    )
+    assertThat(stateStore.getState("dialog.settings_dialog.open")).isEqualTo("true")
+
+    handleProtoCommand(
+      cmd = dialog(false, com.google.aetherux.protocol.DialogParams.DialogType.CUSTOM),
+      stateStore = stateStore,
+      scope = scope,
+    )
+    assertThat(stateStore.getState("dialog.settings_dialog.open")).isEqualTo("false")
+  }
+
+  /**
+   * With `optional DialogType dialog_type = 1;` in `DialogParams` (Move 5 / Q4), a `DialogParams`
+   * that names a target node and leaves `dialog_type` unset infers node-targeted dialog semantics
+   * at runtime (matching iOS).
+   */
+  @Test
+  fun testProtoDialogWithUnsetTypeInfersNodeTargetedWhenTargetNodeIdIsPresent() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_DIALOG) {
+          it.setDialogParams(
+            com.google.aetherux.protocol.DialogParams.newBuilder()
+              .setTargetNodeId("settings_dialog")
+              .setOpen(true)
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+    )
+
+    assertThat(stateStore.getState("dialog.settings_dialog.open")).isEqualTo("true")
+    assertThat(stateStore.getState("modal.settings_dialog.open")).isEqualTo("true")
+  }
+
+  @Test
+  fun testProtoToggleClassWritesTheClassStateKey() {
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    fun toggle(explicit: Boolean?) {
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_TOGGLE_CLASS) {
+            val params =
+              com.google.aetherux.protocol.ToggleClassParams.newBuilder()
+                .setTargetNodeId("card")
+                .setClassName("selected")
+            if (explicit != null) params.setToggle(explicit)
+            it.setToggleClassParams(params)
+          },
+        stateStore = stateStore,
+        scope = scope,
+      )
+    }
+
+    // The `class.<node>.<class>` key is the contract the Rust cascade consumes: the core's
+    // data-update path re-merges the node's classes whenever one of these keys changes.
+    toggle(explicit = true)
+    assertThat(stateStore.getState("class.card.selected")).isEqualTo("true")
+
+    toggle(explicit = false)
+    assertThat(stateStore.getState("class.card.selected")).isEqualTo("false")
+
+    // Without an explicit `toggle` the command flips the current value.
+    toggle(explicit = null)
+    assertThat(stateStore.getState("class.card.selected")).isEqualTo("true")
+    toggle(explicit = null)
+    assertThat(stateStore.getState("class.card.selected")).isEqualTo("false")
+  }
+
+  @Test
+  fun testProtoSetMetadataRetitlesTheActivity() {
+    val context = composeTestRule.activity
+    val stateStore = StateStore()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_METADATA) {
+          it.setSetMetadataParams(
+            com.google.aetherux.protocol.SetMetadataParams.newBuilder().setTitle("Checkout")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+    )
+
+    // `sys.screen_title` has no production reader; the Activity title does.
+    assertThat(context.title.toString()).isEqualTo("Checkout")
+  }
+
+  @Test
+  fun testProtoClipboardWritesReadsAndBlocksReadOnUntrustedRoute() {
+    val context = composeTestRule.activity
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    val clipboard =
+      context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+        as android.content.ClipboardManager
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CLIPBOARD) {
+          it.setClipboardParams(
+            com.google.aetherux.protocol.ClipboardParams.newBuilder()
+              .setAction(com.google.aetherux.protocol.ClipboardParams.Action.WRITE)
+              .setText("proto clipboard payload")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+      .isEqualTo("proto clipboard payload")
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CLIPBOARD) {
+          it.setClipboardParams(
+            com.google.aetherux.protocol.ClipboardParams.newBuilder()
+              .setAction(com.google.aetherux.protocol.ClipboardParams.Action.READ)
+              .setTargetStateKey("pasted")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(stateStore.getState("pasted")).isEqualTo("proto clipboard payload")
+
+    // Reading the clipboard from an untrusted route is refused: the command is skipped (the
+    // commands after it still run, as on iOS and web) and nothing is read.
+    viewportState.isTrusted = false
+    stateStore.setState("pasted", "untouched")
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CLIPBOARD) {
+          it.setClipboardParams(
+            com.google.aetherux.protocol.ClipboardParams.newBuilder()
+              .setAction(com.google.aetherux.protocol.ClipboardParams.Action.READ)
+              .setTargetStateKey("pasted")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(stateStore.getState("pasted")).isEqualTo("untouched")
+
+    // Writing without a user gesture is blocked too (as on iOS and web): a route acting on its own
+    // must not replace what the user copied.
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CLIPBOARD) {
+          it.setClipboardParams(
+            com.google.aetherux.protocol.ClipboardParams.newBuilder()
+              .setAction(com.google.aetherux.protocol.ClipboardParams.Action.WRITE)
+              .setText("untrusted payload")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+      .isEqualTo("proto clipboard payload")
+
+    // So is the share sheet: no chooser is started.
+    org.robolectric.Shadows.shadowOf(context).clearNextStartedActivities()
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+          it.setShareParams(
+            com.google.aetherux.protocol.ShareParams.newBuilder().setText("untrusted share")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(org.robolectric.Shadows.shadowOf(context).nextStartedActivity).isNull()
+
+    // After a user gesture, an untrusted route may write the clipboard; sharing would use the
+    // gesture up, so one tap opens at most one share sheet.
+    viewportState.userActivation.notifyGesture()
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CLIPBOARD) {
+          it.setClipboardParams(
+            com.google.aetherux.protocol.ClipboardParams.newBuilder()
+              .setAction(com.google.aetherux.protocol.ClipboardParams.Action.WRITE)
+              .setText("copied after a tap")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    assertThat(clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+      .isEqualTo("copied after a tap")
+    assertThat(viewportState.userActivation.consume()).isTrue()
+    assertThat(viewportState.userActivation.isActive()).isFalse()
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoCameraDeliversAdapterResultAndPassesOptionsThrough() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    var seenOptions: com.google.aetherux.adapter.CameraOptions? = null
+    com.google.aetherux.adapter.DeviceHardware.cameraAdapter =
+      object : com.google.aetherux.adapter.CameraAdapter {
+        override fun scanQrCode(
+          options: com.google.aetherux.adapter.CameraOptions,
+          onResult: (String?) -> Unit,
+        ) {
+          seenOptions = options
+          onResult("https://aether.dev/scanned")
+        }
+
+        override fun capturePhoto(
+          options: com.google.aetherux.adapter.CameraOptions,
+          onResult: (String?) -> Unit,
+        ) {
+          onResult(null)
+        }
+      }
+
+    try {
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CAMERA) {
+            it.setCameraParams(
+              com.google.aetherux.protocol.CameraParams.newBuilder()
+                .setAction(com.google.aetherux.protocol.CameraParams.Action.SCAN_QR)
+                .setFacing(com.google.aetherux.protocol.CameraParams.Facing.FACING_FRONT)
+                .setQuality(0.5f)
+                .setAllowEditing(false)
+                .setTargetStateKey("scan_result")
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+
+      // The adapter's result is written to target_state_key when scanQrCode completes.
+      assertThat(stateStore.getState("scan_result")).isEqualTo("https://aether.dev/scanned")
+      assertThat(seenOptions).isNotNull()
+      assertThat(seenOptions!!.facing).isEqualTo("front")
+      assertThat(seenOptions.quality).isEqualTo(0.5f)
+      assertThat(seenOptions.allowEditing).isFalse()
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.cameraAdapter = null
+    }
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoCameraIsBlockedOnUntrustedRoute() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+    var adapterCalled = false
+    com.google.aetherux.adapter.DeviceHardware.cameraAdapter =
+      object : com.google.aetherux.adapter.CameraAdapter {
+        override fun scanQrCode(
+          options: com.google.aetherux.adapter.CameraOptions,
+          onResult: (String?) -> Unit,
+        ) {
+          adapterCalled = true
+          onResult("leaked")
+        }
+
+        override fun capturePhoto(
+          options: com.google.aetherux.adapter.CameraOptions,
+          onResult: (String?) -> Unit,
+        ) {
+          adapterCalled = true
+          onResult("leaked")
+        }
+      }
+
+    try {
+      // Refused on an untrusted route: skipped without reaching the adapter.
+      handleProtoCommand(
+        cmd =
+          cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_CAMERA) {
+            it.setCameraParams(
+              com.google.aetherux.protocol.CameraParams.newBuilder()
+                .setAction(com.google.aetherux.protocol.CameraParams.Action.SCAN_QR)
+                .setTargetStateKey("scan_result")
+            )
+          },
+        stateStore = stateStore,
+        scope = scope,
+        viewportState = viewportState,
+      )
+      assertThat(adapterCalled).isFalse()
+      assertThat(stateStore.getState("scan_result")).isNull()
+    } finally {
+      com.google.aetherux.adapter.DeviceHardware.cameraAdapter = null
+    }
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoShareStartsASendChooser() {
+    val context = composeTestRule.activity
+    val stateStore = StateStore()
+    // Share is trusted-only; a default viewport is trusted.
+    val viewportState = trustedViewportState()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SHARE) {
+          it.setShareParams(
+            com.google.aetherux.protocol.ShareParams.newBuilder()
+              .setTitle("Aether")
+              .setText("Look at this")
+              .setUrl("https://aether.dev")
+              .setDialogTitle("Send to")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      context = context,
+      viewportState = viewportState,
+    )
+    viewportState.close()
+
+    val started = org.robolectric.Shadows.shadowOf(context).nextStartedActivity
+    assertThat(started).isNotNull()
+    assertThat(started.action).isEqualTo(android.content.Intent.ACTION_CHOOSER)
+    val inner =
+      started.getParcelableExtra(
+        android.content.Intent.EXTRA_INTENT,
+        android.content.Intent::class.java,
+      )
+    assertThat(inner).isNotNull()
+    assertThat(inner!!.action).isEqualTo(android.content.Intent.ACTION_SEND)
+    assertThat(inner.getStringExtra(android.content.Intent.EXTRA_TEXT))
+      .isEqualTo("Look at this\nhttps://aether.dev")
+  }
+
+  @Test
+  fun testProtoSerializeFormCollectsNamedFieldsFromTheArena() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
+
+    val form =
+      uiNode("signup", com.google.aetherux.protocol.NodeType.NODE_TYPE_BOX) { b ->
+        b.addChildren(
+          uiNode("email_field", com.google.aetherux.protocol.NodeType.NODE_TYPE_INPUT) { i ->
+            i.setFormFieldName("email")
+          }
+        )
+        b.addChildren(
+          uiNode("plan_field", com.google.aetherux.protocol.NodeType.NODE_TYPE_INPUT) { i ->
+            i.setFormFieldName("plan")
+          }
+        )
+        // A checkbox binds through `input_state_key`, like every toggle, slider and picker.
+        b.addChildren(
+          uiNode("tos_box", com.google.aetherux.protocol.NodeType.NODE_TYPE_CHECKBOX) { c ->
+            c.setFormFieldName("tos").setInputStateKey("signup_tos")
+          }
+        )
+      }
+    applyTestScreen(viewportState, stateStore, form)
+    stateStore.setState("email", "ada@example.com")
+    stateStore.setState("plan", "pro")
+    stateStore.setState("signup_tos", "true")
+
+    handleProtoCommand(
+      cmd =
+        cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SERIALIZE_FORM) {
+          it.setSerializeFormParams(
+            com.google.aetherux.protocol.SerializeFormParams.newBuilder()
+              .setFormNodeId("signup")
+              .setTargetStateKey("submitted")
+          )
+        },
+      stateStore = stateStore,
+      scope = scope,
+      viewportState = viewportState,
+    )
+
+    // The same JSON object web and iOS produce, keys sorted, values as strings.
+    val expected = "{\"email\":\"ada@example.com\",\"plan\":\"pro\",\"tos\":\"true\"}"
+    assertThat(stateStore.getState("submitted")).isEqualTo(expected)
+    // `target_binding` defaults to `$form` even when a `target_state_key` is also set.
+    assertThat(stateStore.getState("\$form")).isEqualTo(expected)
+    viewportState.close()
+  }
+
+  /** The JSON form encoding is deterministic (sorted keys) and RFC 8259 escaped. */
+  @Test
+  fun testFormDataJsonSortsKeysAndEscapesValues() {
+    assertThat(com.google.aetherux.render.formDataJson(mapOf("b" to "2", "a" to "x\"y\n")))
+      .isEqualTo("{\"a\":\"x\\\"y\\n\",\"b\":\"2\"}")
+    assertThat(com.google.aetherux.render.formDataJson(emptyMap())).isEqualTo("{}")
+  }
+
+  /**
+   * `<form id="login" onSubmit>` holding a text field and -- inside a row -- a submit button.
+   * Tapping the button serialises the enclosing form into `__form_login` as JSON and fires the
+   * form's typed `onSubmit`, even though the form is not the button's direct parent.
+   */
+  @Test
+  fun testSubmitButtonSerializesEnclosingFormAndFiresItsOnSubmit() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+
+    val form =
+      uiNode(
+        "login",
+        com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK,
+        protoActions = listOf(protoAction("onSubmit", setStateCmd("submitted_form", "login"))),
+      ) { f ->
+        f.setSemanticTag(com.google.aetherux.protocol.SemanticTag.SEMANTIC_TAG_FORM)
+        f.addChildren(
+          uiNode("user_field", com.google.aetherux.protocol.NodeType.NODE_TYPE_INPUT) { i ->
+            i.setFormFieldName("user").setTextValue("ada")
+          }
+        )
+        f.addChildren(
+          uiNode("actions", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { row ->
+            row.addChildren(
+              uiNode("go", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+                btn.setButtonType(com.google.aetherux.protocol.ButtonType.BUTTON_TYPE_SUBMIT)
+                btn.addChildren(
+                  uiNode("go_label", com.google.aetherux.protocol.NodeType.NODE_TYPE_TEXT) { t ->
+                    t.setTextValue("Sign in")
+                  }
+                )
+              }
+            )
+          }
+        )
+      }
+    applyTestScreen(viewportState, stateStore, form)
+
+    composeTestRule.setContent {
+      AetherHost(viewportState = viewportState, stateStore = stateStore)
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasText("Sign in")).performClick()
+    composeTestRule.waitForIdle()
+
+    assertThat(stateStore.getState("__form_login")).isEqualTo("{\"user\":\"ada\"}")
+    assertThat(stateStore.getState("submitted_form")).isEqualTo("login")
+    viewportState.close()
+  }
+
+  /**
+   * Controls on an untrusted route read back the sandboxed key they write (`controlReadKey`), form
+   * collection reads through the same gate, and the implicit `"default"` form never collects or
+   * resets fields inside a named `<form>`. Mirrors iOS
+   * `testFormControlsAndMembershipStayIsolatedAndGated`.
+   */
+  @Test
+  fun testFormControlsAndMembershipStayIsolatedAndGated() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    viewportState.isTrusted = false
+
+    val root =
+      uiNode("screen", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { s ->
+        s.addChildren(
+          uiNode("login", com.google.aetherux.protocol.NodeType.NODE_TYPE_STACK) { f ->
+            f.setSemanticTag(com.google.aetherux.protocol.SemanticTag.SEMANTIC_TAG_FORM)
+            f.addChildren(
+              uiNode("user_field", com.google.aetherux.protocol.NodeType.NODE_TYPE_INPUT) { i ->
+                i.setFormFieldName("user").setInputStateKey("login.user").setTextValue("anon")
+              }
+            )
+          }
+        )
+        s.addChildren(
+          uiNode("outside_field", com.google.aetherux.protocol.NodeType.NODE_TYPE_INPUT) { i ->
+            i.setFormFieldName("outside").setInputStateKey("outside.key").setTextValue("orig")
+          }
+        )
+        s.addChildren(
+          uiNode("gated_cb", com.google.aetherux.protocol.NodeType.NODE_TYPE_CHECKBOX) { c ->
+            c.setFormFieldName("opt_in")
+              .setInputStateKey("storage.opt_in")
+              .setTextValue("false")
+              .setLabel("Opt in")
+          }
+        )
+        s.addChildren(
+          uiNode("outside_submit", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+            btn
+              .setButtonType(com.google.aetherux.protocol.ButtonType.BUTTON_TYPE_SUBMIT)
+              .setTextValue("Submit Default")
+          }
+        )
+        s.addChildren(
+          uiNode("outside_reset", com.google.aetherux.protocol.NodeType.NODE_TYPE_BUTTON) { btn ->
+            btn
+              .setButtonType(com.google.aetherux.protocol.ButtonType.BUTTON_TYPE_RESET)
+              .setTextValue("Reset Default")
+          }
+        )
+      }
+    applyTestScreen(viewportState, stateStore, root)
+    stateStore.setState("login.user", "ada")
+    stateStore.setState("outside.key", "edited")
+
+    composeTestRule.setContent {
+      AetherHost(viewportState = viewportState, stateStore = stateStore)
+    }
+    composeTestRule.waitForIdle()
+
+    // 1. Toggling an untrusted `storage.` checkbox twice writes `sandbox.storage.opt_in` and reads
+    // it back via `observeControlState`, so the second click unchecks instead of sticking on true.
+    composeTestRule.onNode(hasText("Opt in")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("storage.opt_in")).isNull()
+    assertThat(stateStore.getState("sandbox.storage.opt_in")).isEqualTo("true")
+
+    composeTestRule.onNode(hasText("Opt in")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("sandbox.storage.opt_in")).isEqualTo("false")
+
+    composeTestRule.onNode(hasText("Opt in")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("sandbox.storage.opt_in")).isEqualTo("true")
+
+    // 2. Submitting the implicit `"default"` form collects unassigned fields (reading the
+    // sandboxed `storage.opt_in`) and skips `<form id="login">` members.
+    composeTestRule.onNode(hasText("Submit Default")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("__form_default"))
+      .isEqualTo("{\"opt_in\":\"true\",\"outside\":\"edited\"}")
+
+    // 3. Resetting `"default"` restores unassigned fields and leaves `<form id="login">` intact.
+    composeTestRule.onNode(hasText("Reset Default")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(stateStore.getState("outside.key")).isEqualTo("orig")
+    assertThat(stateStore.getState("sandbox.storage.opt_in")).isEqualTo("false")
+    assertThat(stateStore.getState("login.user")).isEqualTo("ada")
+    viewportState.close()
+  }
+
+  @Test
+  fun testProtoScrollNodeMovesTheRegisteredScrollState() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val scrollState = androidx.compose.foundation.ScrollState(initial = 0)
+    ScrollRegistry.registerNodeScrollState("feed", scrollState)
+
+    try {
+      withAwaitedScope { scope ->
+        handleProtoCommand(
+          cmd =
+            cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SCROLL_NODE) {
+              it.setScrollNodeParams(
+                com.google.aetherux.protocol.ScrollNodeParams.newBuilder()
+                  .setTargetNodeId("feed")
+                  .setY(240f)
+                  .setAnimated(false)
+              )
+            },
+          stateStore = stateStore,
+          scope = scope,
+          viewportState = viewportState,
+        )
+      }
+      assertThat(scrollState.value).isEqualTo(240)
+    } finally {
+      ScrollRegistry.unregisterNodeScrollTarget("feed")
+    }
+    viewportState.close()
+  }
+
+  /**
+   * Declarative transitions replay `conformance/testdata/transition_vectors.json` (§17): curve
+   * parsing, the Compose easing actually used (CSS keywords, `cubic-bezier`), timing fallback and
+   * batch end.
+   */
+  @Test
+  fun transitionsMatchTheSharedVectors() {
+    val suffix = "conformance/testdata/transition_vectors.json"
+    val file =
+      listOf(File(suffix), File("../../$suffix"), File("../../../$suffix")).firstOrNull {
+        it.isFile
+      }
+        ?: System.getenv("TEST_SRCDIR")?.let { srcDir ->
+          File(srcDir).walkTopDown().firstOrNull {
+            it.isFile && it.path.replace('\\', '/').endsWith(suffix)
+          }
+        }
+        ?: File(suffix)
+    val v = org.json.JSONObject(file.readText())
+    val m = com.google.aetherux.render.TransitionMath
+    val curves = v.getJSONArray("curves")
+    assertThat(curves.length()).isAtLeast(15)
+    for (i in 0 until curves.length()) {
+      val c = curves.getJSONObject(i)
+      val name = c.getString("curve")
+      val pts = m.parseCurve(name)
+      val want = c.getJSONArray("points")
+      for (k in 0 until 4) {
+        assertWithMessage("$name point $k")
+          .that(pts[k].toDouble())
+          .isWithin(1e-6)
+          .of(want.getDouble(k))
+      }
+      val easing = com.google.aetherux.render.resolveComposeEasing(name)
+      val samples = c.getJSONArray("samples")
+      for (s in 0 until samples.length()) {
+        val t = samples.getJSONArray(s).getDouble(0).toFloat()
+        val y = samples.getJSONArray(s).getDouble(1)
+        assertWithMessage("$name at $t").that(easing.transform(t).toDouble()).isWithin(1e-4).of(y)
+      }
+    }
+    val timing = v.getJSONArray("timing")
+    for (i in 0 until timing.length()) {
+      val c = timing.getJSONObject(i)
+      val tr = c.getJSONObject("track")
+      val an = c.getJSONObject("animation")
+      val want = c.getJSONObject("want")
+      val got =
+        m.resolveTiming(
+          tr.optInt("duration_ms"),
+          tr.optInt("delay_ms"),
+          tr.optString("curve"),
+          an.optInt("duration_ms"),
+          an.optInt("delay_ms"),
+          an.optString("curve"),
+          c.getInt("transition_duration_ms"),
+        )
+      assertWithMessage(c.getString("name"))
+        .that(got)
+        .isEqualTo(
+          com.google.aetherux.render.TransitionMath.Timing(
+            want.getInt("duration_ms"),
+            want.getInt("delay_ms"),
+            want.getString("curve"),
+          )
+        )
+    }
+    val batches = v.getJSONArray("batches")
+    for (i in 0 until batches.length()) {
+      val c = batches.getJSONObject(i)
+      val started = c.getJSONArray("started")
+      val list =
+        (0 until started.length()).map {
+          started.getJSONArray(it).getInt(0) to started.getJSONArray(it).getInt(1)
+        }
+      assertWithMessage(c.getString("name")).that(m.batchEndMs(list)).isEqualTo(c.getInt("end_ms"))
+    }
+  }
+
+  /** The scroll primitives replay `core/src/scroll_primitives.rs`'s vectors (§13). */
+  @Test
+  fun scrollPrimitivesMatchTheSharedVectors() {
+    val p = com.google.aetherux.render.ScrollPrimitives
+    val three = floatArrayOf(0f, 100f, 110f, 210f, 220f, 320f)
+    data class A(val spans: FloatArray, val s: Float, val e: Float, val snap: Int, val want: Int)
+    val active =
+      listOf(
+        A(three, 0f, 150f, p.SNAP_NONE, 0),
+        A(three, 99f, 249f, p.SNAP_NONE, 0),
+        A(three, 100f, 250f, p.SNAP_NONE, 1),
+        A(three, 105f, 255f, p.SNAP_START, 1),
+        A(three, 60f, 210f, p.SNAP_CENTER, 1),
+        A(three, 30f, 180f, p.SNAP_CENTER, 0),
+        A(three, 31f, 181f, p.SNAP_CENTER, 1),
+        A(floatArrayOf(0f, 100f), 200f, 300f, p.SNAP_NONE, -1),
+        A(floatArrayOf(0f, 100f), 200f, 300f, p.SNAP_CENTER, -1),
+        A(floatArrayOf(), 0f, 100f, p.SNAP_NONE, -1),
+      )
+    for ((i, v) in active.withIndex()) {
+      assertWithMessage("active $i").that(p.activeItem(v.spans, v.s, v.e, v.snap)).isEqualTo(v.want)
+    }
+    data class L(
+      val s: Float,
+      val e: Float,
+      val off: Float,
+      val vp: Float,
+      val content: Float,
+      val align: String,
+      val want: Float,
+    )
+    val align =
+      listOf(
+        L(300f, 400f, 0f, 200f, 1000f, "start", 300f),
+        L(300f, 400f, 0f, 200f, 1000f, "center", 250f),
+        L(300f, 400f, 0f, 200f, 1000f, "end", 200f),
+        L(900f, 1000f, 0f, 200f, 1000f, "start", 800f),
+        L(0f, 100f, 500f, 200f, 1000f, "center", 0f),
+        L(300f, 400f, 250f, 200f, 1000f, "nearest", 250f),
+        L(300f, 400f, 350f, 200f, 1000f, "nearest", 300f),
+        L(300f, 400f, 0f, 200f, 1000f, "nearest", 200f),
+        L(50f, 100f, 0f, 200f, 150f, "end", 0f),
+      )
+    for ((i, v) in align.withIndex()) {
+      assertWithMessage("align $i")
+        .that(p.alignOffset(v.s, v.e, v.off, v.vp, v.content, v.align))
+        .isEqualTo(v.want)
+    }
+    assertThat(p.nextAutoAdvance(0, 3, false)).isEqualTo(1)
+    assertThat(p.nextAutoAdvance(2, 3, false)).isEqualTo(-1)
+    assertThat(p.nextAutoAdvance(2, 3, true)).isEqualTo(0)
+    assertThat(p.nextAutoAdvance(0, 1, true)).isEqualTo(-1)
+    assertThat(p.nextAutoAdvance(0, 0, true)).isEqualTo(-1)
+    assertThat(p.resolveAlign("", p.SNAP_CENTER)).isEqualTo("center")
+    assertThat(p.resolveAlign("", p.SNAP_NONE)).isEqualTo("start")
+    assertThat(p.clampIndex(9, 4)).isEqualTo(3)
+    assertThat(p.clampIndex(-2, 4)).isEqualTo(0)
+    assertThat(p.clampIndex(0, 0)).isEqualTo(-1)
+  }
+
+  /**
+   * An index `SCROLL_NODE` clamps the index, takes the snap alignment by default and auto-advances
+   * to the last item when it does not loop (§13).
+   */
+  @Test
+  fun indexScrollNodeDrivesTheRegisteredController() {
+    val stateStore = StateStore()
+    val viewportState = trustedViewportState()
+    val calls = mutableListOf<Pair<Int, String>>()
+    val controller =
+      com.google.aetherux.render.ScrollItemController(
+        snapMode = com.google.aetherux.render.ScrollPrimitives.SNAP_CENTER,
+        count = { 3 },
+        scrollTo = { index, align, _ -> synchronized(calls) { calls.add(index to align) } },
+      )
+    com.google.aetherux.render.ScrollItemControllers.register(viewportState, "shelf", controller)
+    try {
+      withAwaitedScope { scope ->
+        handleProtoCommand(
+          cmd =
+            cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SCROLL_NODE) {
+              it.setScrollNodeParams(
+                com.google.aetherux.protocol.ScrollNodeParams.newBuilder()
+                  .setTargetNodeId("shelf")
+                  .setItemIndex(9)
+              )
+            },
+          stateStore = stateStore,
+          scope = scope,
+          viewportState = viewportState,
+        )
+      }
+      assertThat(calls).containsExactly(2 to "center")
+      calls.clear()
+      withAwaitedScope { scope ->
+        handleProtoCommand(
+          cmd =
+            cmd(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SCROLL_NODE) {
+              it.setScrollNodeParams(
+                com.google.aetherux.protocol.ScrollNodeParams.newBuilder()
+                  .setTargetNodeId("shelf")
+                  .setItemIndex(0)
+                  .setAlign("start")
+                  .setAutoAdvanceIntervalMs(5)
+              )
+            },
+          stateStore = stateStore,
+          scope = scope,
+          viewportState = viewportState,
+        )
+      }
+      assertThat(calls).containsExactly(0 to "start", 1 to "start", 2 to "start").inOrder()
+    } finally {
+      com.google.aetherux.render.ScrollItemControllers.unregister(
+        viewportState,
+        "shelf",
+        controller,
+      )
+    }
+    viewportState.close()
+  }
+}

@@ -3,6 +3,9 @@
   "version": "1.2.0",
   "client_version": "v1",
   "app_kind": "dev_host",
+  "studio": {
+    "static": true
+  },
   "site_url": "https://aetherux.dev",
   "android": {
     "application_id": "dev.aetherux.app",
@@ -13,7 +16,7 @@
     "team_id": "YB8Z4T3273",
     "build_number": "2"
   },
-  "icon": {
+  "app_icon": {
     "light": "/images/aetherux_icon_black.svg",
     "dark": "/images/aetherux_icon_white.svg"
   },
@@ -70,6 +73,24 @@
   },
   "styles_dir": "_aether/styles",
   "bundles_dir": "_aether/bundles",
+  "icons": {
+    "material": {
+      "weight": 400,
+      "grade": 0,
+      "include": [
+        "rocket_launch",
+        "verified_user"
+      ]
+    },
+    "custom": {
+      "entries": {
+        "brand_mark": {
+          "src": "src/icon.svg",
+          "tint": "original"
+        }
+      }
+    }
+  },
   "markdown_mounts": [
     {
       "dir": "docs",
@@ -87,6 +108,7 @@
           "items": [
             "index.md",
             "quickstart.md",
+            "mcp.md",
             "ai_codegen.md",
             "a2ui.md",
             "cli.md",
@@ -155,10 +177,7 @@
       "compose/*",
       "swiftui/*",
       "jsx/*",
-      "flutter/*",
-      "studio",
-      "studio.tsx",
-      "studio/*"
+      "flutter/*"
     ],
     "allowed_rpc": [
       "/resources/delta_append.json"
@@ -203,7 +222,7 @@
       "reactive_graph": false,
       "concurrent_scheduler": false,
       "virtual_list": "lazy",
-      "subtree": false,
+      "subtree": true,
       "experiments": false,
       "resize": false,
       "sse": true,

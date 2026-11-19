@@ -339,7 +339,7 @@ extension UpbNode {
   ///
   /// Classifying a binding once per node -- rather than re-serialising its AST and re-encoding
   /// the card's local variables on every body -- is what lets `renderedBindingValue` in
-  /// `UiViewportCanvas.swift` skip the AOT engine entirely when none of an expression's inputs
+  /// `AetherHost.swift` skip the AOT engine entirely when none of an expression's inputs
   /// changed. The AST bytes are read straight out of the arena, in the exact shape
   /// `AotEngine.evaluateAst(astBytes:)` takes.
   public var bindingPlans: [String: UpbBindingPlan] {
@@ -618,13 +618,15 @@ extension UpbNode {
     dtSec: Double = 0.0,
     pointerX: Double = -1.0,
     pointerY: Double = -1.0,
-    pointerDown: Bool = false
+    pointerDown: Bool = false,
+    isTrusted: Bool = true
   ) -> Data? {
     guard isValid, vp != 0 else { return nil }
+    let flags: UInt8 = (pointerDown ? 1 : 0) | (isTrusted ? 0 : 2)
     return readDisplayList(vp: vp) { buf, cap in
       c_upb_eval_svg_display_list(
         vp, handle, targetWidth, targetHeight, tSec, dtSec, pointerX, pointerY,
-        pointerDown ? 1 : 0, buf, cap)
+        flags, buf, cap)
     }
   }
 
@@ -827,7 +829,7 @@ func aetherEvaluatorStateKeys(forIdentifier name: String) -> [String]? {
 ///
 /// The two cheap shapes -- a bare store read and a string constant -- never touch the AOT
 /// engine. Everything else is `.expression`, evaluated through
-/// `renderedBindingValue` (UiViewportCanvas.swift), which memoises the result against the values
+/// `renderedBindingValue` (AetherHost.swift), which memoises the result against the values
 /// of `dependencies` so a body that re-runs for an unrelated reason does not re-evaluate.
 public struct UpbBindingPlan {
   public enum Kind {

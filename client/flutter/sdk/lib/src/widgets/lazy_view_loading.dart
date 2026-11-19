@@ -25,7 +25,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// `LoadingStrategy.LOADING_STRATEGY_EAGER` (layout.proto).
 const int aetherLoadingStrategyEager = 1;
@@ -133,7 +133,7 @@ final class SuspenseFallbackNear extends ChangeNotifier {
 }
 
 /// The viewport lazy views measure against: the root box of an
-/// `UiViewportCanvas` and its size. Rebuilt with a new [size] when the viewport
+/// `AetherHost` and its size. Rebuilt with a new [size] when the viewport
 /// resizes, which re-checks every waiting lazy view.
 final class LazyViewportScope extends InheritedWidget {
   /// Creates the scope for the viewport whose root box carries [rootKey].

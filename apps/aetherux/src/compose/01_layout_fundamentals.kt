@@ -16,7 +16,19 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -61,14 +73,22 @@ fun LayoutFundamentalsScreen() {
       Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier =
-          Modifier.padding(16.dp)
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp)),
+          Modifier.padding(16.dp).border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp)),
       ) {
         Text(text = "Horizontal stack (row layout)", modifier = Modifier.a11yHeadingLevel(4))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          Box(modifier = Modifier.width(60.dp).height(40.dp).background(Color.Red, RoundedCornerShape(6.dp)))
-          Box(modifier = Modifier.width(60.dp).height(40.dp).background(Color.Blue, RoundedCornerShape(6.dp)))
-          Box(modifier = Modifier.width(60.dp).height(40.dp).background(Color.Green, RoundedCornerShape(6.dp)))
+          Box(
+            modifier =
+              Modifier.width(60.dp).height(40.dp).background(Color.Red, RoundedCornerShape(6.dp))
+          )
+          Box(
+            modifier =
+              Modifier.width(60.dp).height(40.dp).background(Color.Blue, RoundedCornerShape(6.dp))
+          )
+          Box(
+            modifier =
+              Modifier.width(60.dp).height(40.dp).background(Color.Green, RoundedCornerShape(6.dp))
+          )
         }
       }
 
@@ -76,20 +96,17 @@ fun LayoutFundamentalsScreen() {
       Column(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier =
-          Modifier.padding(16.dp)
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+          Modifier.padding(16.dp).border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
       ) {
         Text(text = "Style box containers", modifier = Modifier.a11yHeadingLevel(3))
 
         Box(
           modifier =
-            Modifier.height(120.dp)
-              .clip(RoundedCornerShape(8.dp))
-              .background(Color(0xFFCBD5E1))
+            Modifier.height(120.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFCBD5E1))
         ) {
-          Image(
-            src = "/images/bath.png",
-            alt = "Scenic view of the historic Roman Baths",
+          AsyncImage(
+            model = "/images/bath.png",
+            contentDescription = "Scenic view of the historic Roman Baths",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
           )
@@ -107,8 +124,7 @@ fun LayoutFundamentalsScreen() {
       Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier =
-          Modifier.padding(16.dp)
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp)),
+          Modifier.padding(16.dp).border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp)),
       ) {
         Text(text = "Format text and font sizes", modifier = Modifier.a11yHeadingLevel(4))
         Text(

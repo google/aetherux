@@ -29,10 +29,13 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -76,19 +80,25 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -107,9 +117,11 @@ import kotlinx.coroutines.withContext
  * (`core/styles/icons.json`) in core: `sys.icon.*` token overrides first, then the table's semantic
  * names, aliases and glyph values, then its Material column. There is no Android copy of the table.
  *
- * Glyphs: Android has no icon font yet, so an icon draws one of the Material baseline paths below
- * (outline variants where Material's outlined glyph differs) or, for any other name, the name as
- * text. The Material Symbols font is a follow-up; until it lands:
+ * Glyphs: every catalog icon draws its Material glyph from [CatalogIconPaths], generated from the
+ * catalog and the Material Icons font (outline aliases such as `favorite_border` draw their outline
+ * glyph, and `delete` / `settings` Material's outlined one); a name outside the catalog (a raw
+ * `material:` name the compilers warn about, AE1093) draws as text. Until a variable icon font
+ * lands:
  * - the app's icon family (`icon-style.family`, `DirectJniBridge.nativeResolveIconFamily`) is not
  *   read: the baseline paths have no corner-style variants;
  * - the node's font weight is not applied: a filled path has no stroke to thicken, and Aether does
@@ -227,32 +239,354 @@ object SemanticIcons {
         "M16 9v10H8V9h8m-1.5-6h-5l-1 1H5v2h14V4h-3.5l-1-1zM18 7H6v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7z"
       "settings" ->
         "M19.43 12.98c.04-.32.07-.64.07-.98 0-.34-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46c-.09-.16-.26-.25-.44-.25-.06 0-.12.01-.17.03l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65C14.46 2.18 14.25 2 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1c-.06-.02-.12-.03-.18-.03-.17 0-.34.09-.43.25l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98 0 .33.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46c.09.16.26.25.44.25.06 0 .12-.01.17-.03l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1c.06.02.12.03.18.03.17 0 .34-.09.43-.25l2-3.46c.12-.22.07-.49-.12-.64l-2.11-1.65zm-1.98-1.71c.04.31.05.52.05.73 0 .21-.02.43-.05.73l-.14 1.13.89.7 1.08.84-.7 1.21-1.27-.51-1.04-.42-.9.68c-.43.32-.84.56-1.25.73l-1.06.43-.16 1.13-.2 1.35h-1.4l-.19-1.35-.16-1.13-1.06-.43c-.43-.18-.83-.41-1.23-.71l-.91-.7-1.06.43-1.27.51-.7-1.21 1.08-.84.89-.7-.14-1.13c-.03-.31-.05-.54-.05-.74s.02-.43.05-.73l.14-1.13-.89-.7-1.08-.84.7-1.21 1.27.51 1.04.42.9-.68c.43-.32.84-.56 1.25-.73l1.06-.43.16-1.13.2-1.35h1.39l.19 1.35.16 1.13 1.06.43c.43.18.83.41 1.23.71l.91.7 1.06-.43 1.27-.51.7 1.21-1.07.85-.89.7.14 1.13zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"
-      else -> null
+      else -> CatalogIconPaths.outline(iconName)
     }
 
-  /** The baseline (filled) Material path for [iconName], or null when Android has none. */
-  @JvmStatic
-  fun resolveSvgPath(iconName: String): String? =
-    when (iconName) {
-      "more_vert" ->
-        "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
-      "more_horiz" ->
-        "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
-      "share" ->
-        "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"
-      "arrow_back" -> "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"
-      "arrow_forward" -> "M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"
-      "close" ->
-        "M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-      "search" ->
-        "M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"
-      "add" -> "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"
-      "check" -> "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
-      "delete" -> "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
-      "settings" ->
-        "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"
-      else -> null
+  /**
+   * The baseline (filled) Material path for catalog icon [iconName] (a Material name, as [resolve]
+   * returns), from the generated [CatalogIconPaths]; null for a name outside the catalog.
+   */
+  @JvmStatic fun resolveSvgPath(iconName: String): String? = CatalogIconPaths.filled(iconName)
+
+  /** One parsed vector path in a [BundleGlyph]. */
+  class BundlePath(
+    val d: String,
+    val path: Path,
+    val evenOdd: Boolean,
+    val argb: Int,
+    val opacity: Float,
+  )
+
+  /** Pre-parsed multi-path glyph resolved from `IconBundle`. */
+  class BundleGlyph(
+    val viewBoxMinX: Float,
+    val viewBoxMinY: Float,
+    val viewBoxW: Float,
+    val viewBoxH: Float,
+    val mirrorRtl: Boolean,
+    val paths: List<BundlePath>,
+  )
+
+  private class RawIconPath(val d: String, val evenOdd: Boolean, val argb: Int, val opacity: Float)
+
+  private class RawIconGlyph(
+    val name: String,
+    val fillNumber: Int,
+    val weight: Int,
+    val viewBox: String,
+    val mirrorRtl: Boolean,
+    val platforms: IntArray,
+    val paths: List<RawIconPath>,
+  )
+
+  private val bundleCache = java.util.concurrent.ConcurrentHashMap<String, OptionalBundleGlyph>()
+  @Volatile private var bundleCacheKeyGen = Long.MIN_VALUE
+  @Volatile private var jvmFallbackGlyphs: List<RawIconGlyph>? = null
+  @Volatile private var jvmFallbackGeneration = 0L
+
+  private class OptionalBundleGlyph(val value: BundleGlyph?)
+
+  private fun readPbVarint(b: ByteArray, start: Int, outNext: IntArray): Long {
+    var result = 0L
+    var shift = 0
+    var i = start
+    while (i < b.size) {
+      val byte = b[i++].toInt() and 0xFF
+      result = result or ((byte and 0x7F).toLong() shl shift)
+      if ((byte and 0x80) == 0) {
+        outNext[0] = i
+        return result
+      }
+      shift += 7
     }
+    outNext[0] = i
+    return result
+  }
+
+  private fun decodeIconPathWire(b: ByteArray, offset: Int, end: Int): RawIconPath? {
+    var d = ""
+    var evenOdd = false
+    var argb = 0
+    var opacity = 1f
+    val cursor = intArrayOf(offset)
+    var i = offset
+    while (i < end) {
+      val tag = readPbVarint(b, i, cursor).toInt()
+      i = cursor[0]
+      val field = tag ushr 3
+      when (tag and 0x7) {
+        0 -> {
+          val v = readPbVarint(b, i, cursor)
+          i = cursor[0]
+          when (field) {
+            2 -> evenOdd = v != 0L
+            3 -> argb = v.toInt()
+          }
+        }
+        2 -> {
+          val len = readPbVarint(b, i, cursor).toInt().coerceAtLeast(0)
+          i = cursor[0]
+          val subEnd = (i + len).coerceAtMost(end)
+          if (field == 1) {
+            d = String(b, i, subEnd - i, Charsets.UTF_8)
+          }
+          i = subEnd
+        }
+        5 -> {
+          if (field == 4 && i + 4 <= end) {
+            val bits =
+              (b[i].toInt() and 0xFF) or
+                ((b[i + 1].toInt() and 0xFF) shl 8) or
+                ((b[i + 2].toInt() and 0xFF) shl 16) or
+                ((b[i + 3].toInt() and 0xFF) shl 24)
+            val f = Float.fromBits(bits)
+            if (f > 0f) opacity = f.coerceIn(0f, 1f)
+          }
+          i += 4
+        }
+        1 -> i += 8
+        else -> break
+      }
+    }
+    return if (d.isEmpty()) null else RawIconPath(d, evenOdd, argb, opacity)
+  }
+
+  private fun decodeIconGlyphWire(b: ByteArray, offset: Int, end: Int): RawIconGlyph? {
+    var name = ""
+    var fillNumber = 0
+    var weight = 0
+    var viewBox = ""
+    var mirrorRtl = false
+    val platforms = ArrayList<Int>(4)
+    val paths = ArrayList<RawIconPath>(4)
+    val cursor = intArrayOf(offset)
+    var i = offset
+    while (i < end) {
+      val tag = readPbVarint(b, i, cursor).toInt()
+      i = cursor[0]
+      val field = tag ushr 3
+      when (tag and 0x7) {
+        0 -> {
+          val v = readPbVarint(b, i, cursor).toInt()
+          i = cursor[0]
+          when (field) {
+            2 -> fillNumber = v
+            3 -> weight = v
+            6 -> mirrorRtl = v != 0
+            7 -> platforms += v
+          }
+        }
+        2 -> {
+          val len = readPbVarint(b, i, cursor).toInt().coerceAtLeast(0)
+          i = cursor[0]
+          val subEnd = (i + len).coerceAtMost(end)
+          when (field) {
+            1 -> name = String(b, i, subEnd - i, Charsets.UTF_8)
+            4 -> viewBox = String(b, i, subEnd - i, Charsets.UTF_8)
+            5 -> decodeIconPathWire(b, i, subEnd)?.let { paths += it }
+            7 -> {
+              var p = i
+              while (p < subEnd) {
+                platforms += readPbVarint(b, p, cursor).toInt()
+                p = cursor[0]
+              }
+            }
+          }
+          i = subEnd
+        }
+        5 -> i += 4
+        1 -> i += 8
+        else -> break
+      }
+    }
+    if (paths.isEmpty()) return null
+    return RawIconGlyph(name, fillNumber, weight, viewBox, mirrorRtl, platforms.toIntArray(), paths)
+  }
+
+  private fun decodeIconBundleWire(b: ByteArray): List<RawIconGlyph> {
+    val glyphs = ArrayList<RawIconGlyph>()
+    val cursor = intArrayOf(0)
+    var i = 0
+    while (i < b.size) {
+      val tag = readPbVarint(b, i, cursor).toInt()
+      i = cursor[0]
+      val field = tag ushr 3
+      when (tag and 0x7) {
+        0 -> {
+          readPbVarint(b, i, cursor)
+          i = cursor[0]
+        }
+        2 -> {
+          val len = readPbVarint(b, i, cursor).toInt().coerceAtLeast(0)
+          i = cursor[0]
+          val subEnd = (i + len).coerceAtMost(b.size)
+          if (field == 2) {
+            decodeIconGlyphWire(b, i, subEnd)?.let { glyphs += it }
+          }
+          i = subEnd
+        }
+        5 -> i += 4
+        1 -> i += 8
+        else -> break
+      }
+    }
+    return glyphs
+  }
+
+  /** Loads serialized `IconBundle` bytes (native Core when loaded, JVM fallback in unit tests). */
+  @JvmStatic
+  fun loadIconBundleBytes(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    if (coreAvailable) {
+      try {
+        val ok = DirectJniBridge.nativeLoadIconBundleBytes(bytes)
+        bundleCache.clear()
+        return ok
+      } catch (_: Throwable) {
+        coreAvailable = false
+      }
+    }
+    return try {
+      val parsed = decodeIconBundleWire(bytes)
+      jvmFallbackGlyphs = parsed
+      jvmFallbackGeneration++
+      bundleCache.clear()
+      parsed.isNotEmpty()
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  /** Clears any loaded `IconBundle` (for tests). */
+  @JvmStatic
+  fun clearIconBundle() {
+    if (coreAvailable) {
+      try {
+        DirectJniBridge.nativeClearIconBundle()
+      } catch (_: Throwable) {
+        coreAvailable = false
+      }
+    }
+    jvmFallbackGlyphs = null
+    jvmFallbackGeneration++
+    bundleCache.clear()
+  }
+
+  private fun snapWeight(w: Int): Int {
+    if (w <= 0) return 0
+    return (((w.coerceIn(100, 700) + 50) / 100) * 100).coerceIn(100, 700)
+  }
+
+  private fun parseViewBox(raw: String): FloatArray {
+    if (raw.isBlank()) return floatArrayOf(0f, 0f, 24f, 24f)
+    val parts = raw.trim().split(Regex("[\\s,]+"))
+    if (parts.size != 4) return floatArrayOf(0f, 0f, 24f, 24f)
+    val minX = parts[0].toFloatOrNull() ?: 0f
+    val minY = parts[1].toFloatOrNull() ?: 0f
+    val w = (parts[2].toFloatOrNull() ?: 24f).takeIf { it > 0f } ?: 24f
+    val h = (parts[3].toFloatOrNull() ?: 24f).takeIf { it > 0f } ?: 24f
+    return floatArrayOf(minX, minY, w, h)
+  }
+
+  private fun toBundleGlyph(rawGlyph: RawIconGlyph): BundleGlyph? {
+    if (rawGlyph.paths.isEmpty()) return null
+    val vb = parseViewBox(rawGlyph.viewBox)
+    val parsedPaths = ArrayList<BundlePath>(rawGlyph.paths.size)
+    for (p in rawGlyph.paths) {
+      if (p.d.isEmpty()) continue
+      parsedPaths +=
+        BundlePath(
+          d = p.d,
+          path = getOrParseSvgPath(p.d, p.evenOdd),
+          evenOdd = p.evenOdd,
+          argb = p.argb,
+          opacity = p.opacity,
+        )
+    }
+    if (parsedPaths.isEmpty()) return null
+    return BundleGlyph(vb[0], vb[1], vb[2], vb[3], rawGlyph.mirrorRtl, parsedPaths)
+  }
+
+  private fun resolveJvmFallbackGlyph(trimmed: String, fill: IconFill, weight: Int): RawIconGlyph? {
+    val glyphs = jvmFallbackGlyphs ?: return null
+    if (trimmed.startsWith("sf:")) return null
+    val snapped = snapWeight(weight)
+    val bare = trimmed.removePrefix("app:")
+    val platformAndroid = 2 // Platform.PLATFORM_ANDROID
+    val candidates = glyphs.filter { g ->
+      val platformsOk = g.platforms.isEmpty() || g.platforms.contains(platformAndroid)
+      platformsOk && (g.name == trimmed || g.name == bare)
+    }
+    if (candidates.isEmpty()) return null
+    val overrides = candidates.filter { it.platforms.isNotEmpty() }
+    if (overrides.isNotEmpty()) return overrides.first()
+    val wantFill = if (fill == IconFill.ICON_FILL_OUTLINE) 1 else 2
+    return candidates.firstOrNull { it.fillNumber == wantFill && it.weight == snapped }
+      ?: candidates.firstOrNull { it.fillNumber == 0 && it.weight == snapped }
+      ?: candidates.firstOrNull { it.fillNumber == wantFill && it.weight == 0 }
+      ?: candidates.firstOrNull { it.fillNumber == 0 && it.weight == 0 }
+      ?: candidates.first()
+  }
+
+  /**
+   * Resolves [name] from the active `IconBundle` for Android, returning null when no bundle is
+   * loaded or [name] has no bundle entry (falling back to [CatalogIconPaths] or text).
+   */
+  @JvmStatic
+  fun resolveBundleGlyph(name: String, fill: IconFill, weight: Int): BundleGlyph? {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty() || trimmed.startsWith("sf:")) return null
+    val snapped = snapWeight(weight)
+    val gen =
+      if (coreAvailable) {
+        try {
+          (DirectJniBridge.nativeTokensGeneration() * 31L) xor
+            DirectJniBridge.nativeIconBundleGeneration()
+        } catch (_: Throwable) {
+          coreAvailable = false
+          jvmFallbackGeneration
+        }
+      } else {
+        jvmFallbackGeneration
+      }
+    if (gen != bundleCacheKeyGen) {
+      bundleCache.clear()
+      bundleCacheKeyGen = gen
+    }
+    val cacheKey = "$trimmed|${fill.number}|$snapped"
+    bundleCache[cacheKey]?.let {
+      return it.value
+    }
+
+    val rawGlyph: RawIconGlyph? =
+      if (coreAvailable) {
+        try {
+          val raw =
+            DirectJniBridge.nativeIconGlyph(
+              trimmed,
+              fill.number,
+              snapped,
+              2, // Platform.PLATFORM_ANDROID
+            )
+          if (raw != null && raw.isNotEmpty()) {
+            decodeIconGlyphWire(raw, 0, raw.size)
+          } else {
+            null
+          }
+        } catch (_: Throwable) {
+          coreAvailable = false
+          resolveJvmFallbackGlyph(trimmed, fill, snapped)
+        }
+      } else {
+        resolveJvmFallbackGlyph(trimmed, fill, snapped)
+      }
+
+    val parsed = rawGlyph?.let(::toBundleGlyph)
+    if (bundleCache.size < MAX_CACHED_ICONS) {
+      bundleCache[cacheKey] = OptionalBundleGlyph(parsed)
+    }
+    return parsed
+  }
 }
 
 /** The dp a typed icon size draws at (XS…XL = 14/16/20/24/32), or null when unset. */
@@ -280,7 +614,7 @@ internal fun RenderImageNode(
   vp: Long,
   renderFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   layoutCache: LayoutCache?,
   env: LeanRenderEnv? = null,
 ) {
@@ -683,248 +1017,270 @@ internal fun ComponentRegistry.registerMediaComponents() {
     val vp = context.leanEnv?.vp ?: LocalViewportHandle.current
     val animInfo = node.svgAnimationInfo(vp)
     val svgElem = node.typedSvgElement
-    if (animInfo.isAnimated || (svgElem != null && svgElementNeedsAe2d(svgElem, false))) {
-      AnimatedSvgCanvas(node = node, layoutModifier = layoutModifier, context = context)
-    } else {
-      val stateStore = context.stateStore
-      val viewportState = context.viewportState
-      val colorScheme = context.leanEnv?.colorScheme ?: Theme.colorScheme
-      val isDark = Theme.isDark
-      val interaction = context.leanEnv?.interactionTextColor ?: LocalInteractionTextColor.current
-      // `currentColor`: a hovered / pressed ancestor's color when the SVG takes its color from it
-      // (CSS inheritance; the core wrote an inherited color into its style), else its color.
-      val inheritedCurrentColor =
-        interaction?.takeIf { node.takesTextColorFrom(it.ownerId, vp) }?.color
-          ?: node.textColorVal(vp, viewportState, colorScheme)
-          ?: interaction?.color
-          ?: colorScheme.onBackground
+    val renderContent: @Composable (Modifier) -> Unit = { innerModifier ->
+      if (animInfo.isAnimated || (svgElem != null && svgElementNeedsAe2d(svgElem, false))) {
+        AnimatedSvgCanvas(node = node, layoutModifier = innerModifier, context = context)
+      } else {
+        val stateStore = context.stateStore
+        val viewportState = context.viewportState
+        val colorScheme = context.leanEnv?.colorScheme ?: Theme.colorScheme
+        val isDark = Theme.isDark
+        val interaction = context.leanEnv?.interactionTextColor ?: LocalInteractionTextColor.current
+        // `currentColor`: a hovered / pressed ancestor's color when the SVG takes its color from it
+        // (CSS inheritance; the core wrote an inherited color into its style), else its color.
+        val inheritedCurrentColor =
+          interaction?.takeIf { node.takesTextColorFrom(it.ownerId, vp) }?.color
+            ?: node.textColorVal(vp, viewportState, colorScheme)
+            ?: interaction?.color
+            ?: colorScheme.onBackground
 
-      fun resolveDoubleExpr(expr: ClientExpr?, fallback: Double = 0.0): Double {
-        if (expr == null) return fallback
-        if (expr.hasConstExpr()) {
-          val c = expr.constExpr
-          if (c.hasDoubleValue()) return c.doubleValue
-          if (c.hasInt64Value()) return c.int64Value.toDouble()
-          if (c.hasStringValue()) return c.stringValue.toDoubleOrNull() ?: fallback
+        fun resolveDoubleExpr(expr: ClientExpr?, fallback: Double = 0.0): Double {
+          if (expr == null) return fallback
+          if (expr.hasConstExpr()) {
+            val c = expr.constExpr
+            if (c.hasDoubleValue()) return c.doubleValue
+            if (c.hasInt64Value()) return c.int64Value.toDouble()
+            if (c.hasStringValue()) return c.stringValue.toDoubleOrNull() ?: fallback
+          }
+          val key = expr.stateKey
+          if (key != null) {
+            return stateStore.observeState(key).value?.toDoubleOrNull() ?: fallback
+          }
+          return fallback
         }
-        val key = expr.stateKey
-        if (key != null) {
-          return stateStore.observeState(key).value?.toDoubleOrNull() ?: fallback
-        }
-        return fallback
-      }
 
-      fun resolveStringExpr(expr: ClientExpr?, fallback: String = ""): String {
-        if (expr == null) return fallback
-        if (expr.hasConstExpr()) {
-          val c = expr.constExpr
-          if (c.hasStringValue()) return c.stringValue
-          if (c.hasDoubleValue()) return c.doubleValue.toString()
-          if (c.hasInt64Value()) return c.int64Value.toString()
+        fun resolveStringExpr(expr: ClientExpr?, fallback: String = ""): String {
+          if (expr == null) return fallback
+          if (expr.hasConstExpr()) {
+            val c = expr.constExpr
+            if (c.hasStringValue()) return c.stringValue
+            if (c.hasDoubleValue()) return c.doubleValue.toString()
+            if (c.hasInt64Value()) return c.int64Value.toString()
+          }
+          val key = expr.stateKey
+          if (key != null) {
+            return stateStore.observeState(key).value ?: fallback
+          }
+          return fallback
         }
-        val key = expr.stateKey
-        if (key != null) {
-          return stateStore.observeState(key).value ?: fallback
-        }
-        return fallback
-      }
 
-      fun parseColor(colorStr: String, fallback: Color = Color.Unspecified): Color {
-        val clean = colorStr.trim()
-        if (clean.isEmpty()) return fallback
-        if (clean == "none") return Color.Transparent
-        if (clean.equals("currentColor", ignoreCase = true)) return inheritedCurrentColor
-        if (clean.startsWith("var(")) {
-          val resolved = resolveThemeColor(clean, viewportState, colorScheme, isDark = isDark)
-          return if (resolved != Color.Unspecified) resolved else fallback
-        }
-        return try {
-          if (clean.startsWith("#")) {
-            val hex = clean.removePrefix("#")
-            val argb =
-              when (hex.length) {
-                3 -> {
-                  val r = hex[0].toString().repeat(2)
-                  val g = hex[1].toString().repeat(2)
-                  val b = hex[2].toString().repeat(2)
-                  "FF$r$g$b".toLong(16)
+        fun parseColor(colorStr: String, fallback: Color = Color.Unspecified): Color {
+          val clean = colorStr.trim()
+          if (clean.isEmpty()) return fallback
+          if (clean == "none") return Color.Transparent
+          if (clean.equals("currentColor", ignoreCase = true)) return inheritedCurrentColor
+          if (clean.startsWith("var(")) {
+            val resolved = resolveThemeColor(clean, viewportState, colorScheme, isDark = isDark)
+            return if (resolved != Color.Unspecified) resolved else fallback
+          }
+          return try {
+            if (clean.startsWith("#")) {
+              val hex = clean.removePrefix("#")
+              val argb =
+                when (hex.length) {
+                  3 -> {
+                    val r = hex[0].toString().repeat(2)
+                    val g = hex[1].toString().repeat(2)
+                    val b = hex[2].toString().repeat(2)
+                    "FF$r$g$b".toLong(16)
+                  }
+                  6 -> "FF$hex".toLong(16)
+                  8 -> hex.toLong(16)
+                  else -> return fallback
                 }
-                6 -> "FF$hex".toLong(16)
-                8 -> hex.toLong(16)
-                else -> return fallback
-              }
-            Color(argb)
-          } else {
+              Color(argb)
+            } else {
+              fallback
+            }
+          } catch (e: Exception) {
             fallback
           }
-        } catch (e: Exception) {
-          fallback
         }
-      }
 
-      // `fill`, `stroke` and `stroke-width` are inherited, as on the web: what the root `<svg>`
-      // sets reaches the shapes in it. (Anything with a `<g>` or another inherited attribute is
-      // drawn through AE2D, which inherits the rest; see `svgElementNeedsAe2d`.)
-      fun ownOrInherited(own: String, inherited: String): String =
-        if (own.isBlank() || own.trim().equals("inherit", ignoreCase = true)) inherited else own
+        // `fill`, `stroke` and `stroke-width` are inherited, as on the web: what the root `<svg>`
+        // sets reaches the shapes in it. (Anything with a `<g>` or another inherited attribute is
+        // drawn through AE2D, which inherits the rest; see `svgElementNeedsAe2d`.)
+        fun ownOrInherited(own: String, inherited: String): String =
+          if (own.isBlank() || own.trim().equals("inherit", ignoreCase = true)) inherited else own
 
-      fun DrawScope.renderSvg(
-        element: ClientSvgElement,
-        inheritedFill: String = "",
-        inheritedStroke: String = "",
-        inheritedStrokeWidth: Double = 1.0,
-      ) {
-        val fillStr =
-          ownOrInherited(
-            resolveStringExpr(if (element.hasFill()) element.fill else null, ""),
-            inheritedFill,
-          )
-        val strokeStr =
-          ownOrInherited(
-            resolveStringExpr(if (element.hasStroke()) element.stroke else null, ""),
-            inheritedStroke,
-          )
-        val strokeWidthD =
-          resolveDoubleExpr(
-            if (element.hasStrokeWidth()) element.strokeWidth else null,
-            inheritedStrokeWidth,
-          )
-        val strokeWidth = strokeWidthD.toFloat()
+        fun DrawScope.renderSvg(
+          element: ClientSvgElement,
+          inheritedFill: String = "",
+          inheritedStroke: String = "",
+          inheritedStrokeWidth: Double = 1.0,
+        ) {
+          val fillStr =
+            ownOrInherited(
+              resolveStringExpr(if (element.hasFill()) element.fill else null, ""),
+              inheritedFill,
+            )
+          val strokeStr =
+            ownOrInherited(
+              resolveStringExpr(if (element.hasStroke()) element.stroke else null, ""),
+              inheritedStroke,
+            )
+          val strokeWidthD =
+            resolveDoubleExpr(
+              if (element.hasStrokeWidth()) element.strokeWidth else null,
+              inheritedStrokeWidth,
+            )
+          val strokeWidth = strokeWidthD.toFloat()
 
-        val fillColor = parseColor(fillStr, Color.Black)
-        val strokeColor = parseColor(strokeStr, Color.Transparent)
+          val fillColor = parseColor(fillStr, Color.Black)
+          val strokeColor = parseColor(strokeStr, Color.Transparent)
 
-        when (element.type) {
-          SvgElementType.SVG_ELEMENT_TYPE_RECT -> {
-            val x = resolveDoubleExpr(if (element.hasX()) element.x else null, 0.0).toFloat()
-            val y = resolveDoubleExpr(if (element.hasY()) element.y else null, 0.0).toFloat()
-            val w =
-              resolveDoubleExpr(if (element.hasWidth()) element.width else null, 0.0).toFloat()
-            val h =
-              resolveDoubleExpr(if (element.hasHeight()) element.height else null, 0.0).toFloat()
-            val rx = resolveDoubleExpr(if (element.hasRx()) element.rx else null, 0.0).toFloat()
-            val ry =
-              resolveDoubleExpr(if (element.hasRy()) element.ry else null, rx.toDouble()).toFloat()
+          when (element.type) {
+            SvgElementType.SVG_ELEMENT_TYPE_RECT -> {
+              val x = resolveDoubleExpr(if (element.hasX()) element.x else null, 0.0).toFloat()
+              val y = resolveDoubleExpr(if (element.hasY()) element.y else null, 0.0).toFloat()
+              val w =
+                resolveDoubleExpr(if (element.hasWidth()) element.width else null, 0.0).toFloat()
+              val h =
+                resolveDoubleExpr(if (element.hasHeight()) element.height else null, 0.0).toFloat()
+              val rx = resolveDoubleExpr(if (element.hasRx()) element.rx else null, 0.0).toFloat()
+              val ry =
+                resolveDoubleExpr(if (element.hasRy()) element.ry else null, rx.toDouble())
+                  .toFloat()
 
-            if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
-              if (rx > 0f || ry > 0f) {
-                drawRoundRect(
+              if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
+                if (rx > 0f || ry > 0f) {
+                  drawRoundRect(
+                    color = fillColor,
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(rx, ry),
+                    style = Fill,
+                  )
+                } else {
+                  drawRect(
+                    color = fillColor,
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    style = Fill,
+                  )
+                }
+              }
+              if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
+                if (rx > 0f || ry > 0f) {
+                  drawRoundRect(
+                    color = strokeColor,
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    cornerRadius = CornerRadius(rx, ry),
+                    style = Stroke(width = strokeWidth),
+                  )
+                } else {
+                  drawRect(
+                    color = strokeColor,
+                    topLeft = Offset(x, y),
+                    size = Size(w, h),
+                    style = Stroke(width = strokeWidth),
+                  )
+                }
+              }
+            }
+            SvgElementType.SVG_ELEMENT_TYPE_CIRCLE -> {
+              val cx = resolveDoubleExpr(if (element.hasCx()) element.cx else null, 0.0).toFloat()
+              val cy = resolveDoubleExpr(if (element.hasCy()) element.cy else null, 0.0).toFloat()
+              val r = resolveDoubleExpr(if (element.hasR()) element.r else null, 0.0).toFloat()
+
+              if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
+                drawCircle(color = fillColor, radius = r, center = Offset(cx, cy), style = Fill)
+              }
+              if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
+                drawCircle(
+                  color = strokeColor,
+                  radius = r,
+                  center = Offset(cx, cy),
+                  style = Stroke(width = strokeWidth),
+                )
+              }
+            }
+            SvgElementType.SVG_ELEMENT_TYPE_ELLIPSE -> {
+              val cx = resolveDoubleExpr(if (element.hasCx()) element.cx else null, 0.0).toFloat()
+              val cy = resolveDoubleExpr(if (element.hasCy()) element.cy else null, 0.0).toFloat()
+              val rx = resolveDoubleExpr(if (element.hasRx()) element.rx else null, 0.0).toFloat()
+              val ry = resolveDoubleExpr(if (element.hasRy()) element.ry else null, 0.0).toFloat()
+
+              if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
+                drawOval(
                   color = fillColor,
-                  topLeft = Offset(x, y),
-                  size = Size(w, h),
-                  cornerRadius = CornerRadius(rx, ry),
+                  topLeft = Offset(cx - rx, cy - ry),
+                  size = Size(rx * 2, ry * 2),
                   style = Fill,
                 )
-              } else {
-                drawRect(color = fillColor, topLeft = Offset(x, y), size = Size(w, h), style = Fill)
               }
-            }
-            if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
-              if (rx > 0f || ry > 0f) {
-                drawRoundRect(
+              if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
+                drawOval(
                   color = strokeColor,
-                  topLeft = Offset(x, y),
-                  size = Size(w, h),
-                  cornerRadius = CornerRadius(rx, ry),
-                  style = Stroke(width = strokeWidth),
-                )
-              } else {
-                drawRect(
-                  color = strokeColor,
-                  topLeft = Offset(x, y),
-                  size = Size(w, h),
+                  topLeft = Offset(cx - rx, cy - ry),
+                  size = Size(rx * 2, ry * 2),
                   style = Stroke(width = strokeWidth),
                 )
               }
             }
-          }
-          SvgElementType.SVG_ELEMENT_TYPE_CIRCLE -> {
-            val cx = resolveDoubleExpr(if (element.hasCx()) element.cx else null, 0.0).toFloat()
-            val cy = resolveDoubleExpr(if (element.hasCy()) element.cy else null, 0.0).toFloat()
-            val r = resolveDoubleExpr(if (element.hasR()) element.r else null, 0.0).toFloat()
+            SvgElementType.SVG_ELEMENT_TYPE_LINE -> {
+              val x1 = resolveDoubleExpr(if (element.hasX1()) element.x1 else null, 0.0).toFloat()
+              val y1 = resolveDoubleExpr(if (element.hasY1()) element.y1 else null, 0.0).toFloat()
+              val x2 = resolveDoubleExpr(if (element.hasX2()) element.x2 else null, 0.0).toFloat()
+              val y2 = resolveDoubleExpr(if (element.hasY2()) element.y2 else null, 0.0).toFloat()
 
-            if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
-              drawCircle(color = fillColor, radius = r, center = Offset(cx, cy), style = Fill)
+              val lineColor =
+                if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified)
+                  strokeColor
+                else fillColor
+              if (lineColor != Color.Transparent && lineColor != Color.Unspecified) {
+                drawLine(
+                  color = lineColor,
+                  start = Offset(x1, y1),
+                  end = Offset(x2, y2),
+                  strokeWidth = strokeWidth,
+                )
+              }
             }
-            if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
-              drawCircle(
-                color = strokeColor,
-                radius = r,
-                center = Offset(cx, cy),
-                style = Stroke(width = strokeWidth),
-              )
-            }
-          }
-          SvgElementType.SVG_ELEMENT_TYPE_ELLIPSE -> {
-            val cx = resolveDoubleExpr(if (element.hasCx()) element.cx else null, 0.0).toFloat()
-            val cy = resolveDoubleExpr(if (element.hasCy()) element.cy else null, 0.0).toFloat()
-            val rx = resolveDoubleExpr(if (element.hasRx()) element.rx else null, 0.0).toFloat()
-            val ry = resolveDoubleExpr(if (element.hasRy()) element.ry else null, 0.0).toFloat()
-
-            if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
-              drawOval(
-                color = fillColor,
-                topLeft = Offset(cx - rx, cy - ry),
-                size = Size(rx * 2, ry * 2),
-                style = Fill,
-              )
-            }
-            if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
-              drawOval(
-                color = strokeColor,
-                topLeft = Offset(cx - rx, cy - ry),
-                size = Size(rx * 2, ry * 2),
-                style = Stroke(width = strokeWidth),
-              )
-            }
-          }
-          SvgElementType.SVG_ELEMENT_TYPE_LINE -> {
-            val x1 = resolveDoubleExpr(if (element.hasX1()) element.x1 else null, 0.0).toFloat()
-            val y1 = resolveDoubleExpr(if (element.hasY1()) element.y1 else null, 0.0).toFloat()
-            val x2 = resolveDoubleExpr(if (element.hasX2()) element.x2 else null, 0.0).toFloat()
-            val y2 = resolveDoubleExpr(if (element.hasY2()) element.y2 else null, 0.0).toFloat()
-
-            val lineColor =
-              if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) strokeColor
-              else fillColor
-            if (lineColor != Color.Transparent && lineColor != Color.Unspecified) {
-              drawLine(
-                color = lineColor,
-                start = Offset(x1, y1),
-                end = Offset(x2, y2),
-                strokeWidth = strokeWidth,
-              )
-            }
-          }
-          SvgElementType.SVG_ELEMENT_TYPE_PATH -> {
-            val d = resolveStringExpr(if (element.hasD()) element.d else null, "")
-            if (d.isNotEmpty()) {
-              try {
-                val path = getOrParseSvgPath(d)
-                if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
-                  drawPath(path = path, color = fillColor, style = Fill)
+            SvgElementType.SVG_ELEMENT_TYPE_PATH -> {
+              val d = resolveStringExpr(if (element.hasD()) element.d else null, "")
+              if (d.isNotEmpty()) {
+                try {
+                  val path = getOrParseSvgPath(d)
+                  if (fillColor != Color.Transparent && fillColor != Color.Unspecified) {
+                    drawPath(path = path, color = fillColor, style = Fill)
+                  }
+                  if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
+                    drawPath(path = path, color = strokeColor, style = Stroke(width = strokeWidth))
+                  }
+                } catch (e: Exception) {
+                  // Ignore parse errors
                 }
-                if (strokeColor != Color.Transparent && strokeColor != Color.Unspecified) {
-                  drawPath(path = path, color = strokeColor, style = Stroke(width = strokeWidth))
-                }
-              } catch (e: Exception) {
-                // Ignore parse errors
+              }
+            }
+            else -> {
+              for (child in element.childrenList) {
+                renderSvg(child, fillStr, strokeStr, strokeWidthD)
               }
             }
           }
-          else -> {
-            for (child in element.childrenList) {
-              renderSvg(child, fillStr, strokeStr, strokeWidthD)
-            }
+        }
+
+        androidx.compose.foundation.Canvas(modifier = innerModifier) {
+          if (svgElem != null) {
+            renderSvg(svgElem)
           }
         }
       }
+    }
 
-      androidx.compose.foundation.Canvas(modifier = layoutModifier) {
-        if (svgElem != null) {
-          renderSvg(svgElem)
-        }
-      }
+    if (svgElem != null && svgElem.hitRegions.isNotEmpty()) {
+      SvgHitRegionsBox(
+        node = node,
+        vp = vp,
+        svgElem = svgElem,
+        layoutModifier = layoutModifier,
+        context = context,
+        content = renderContent,
+      )
+    } else {
+      renderContent(layoutModifier)
     }
   }
 
@@ -1028,30 +1384,55 @@ internal fun ComponentRegistry.registerMediaComponents() {
         ?: env?.interactionTextColor?.color
         ?: MaterialTheme.colorScheme.onSurface
     val layoutDir = env?.layoutDirection ?: LocalLayoutDirection.current
+    val cssWeight = node.fontWeightVal(vp)?.weight ?: 0
+    val bundleGlyph = SemanticIcons.resolveBundleGlyph(rawName, iconFill, cssWeight)
     val shouldMirror =
       layoutDir == androidx.compose.ui.unit.LayoutDirection.Rtl &&
-        (node.mirrorInRtlVal(vp) || resolvedIcon.mirrorsInRtl)
+        (node.mirrorInRtlVal(vp) || (bundleGlyph?.mirrorRtl ?: resolvedIcon.mirrorsInRtl))
     val outlinePath =
-      if (iconFill == IconFill.ICON_FILL_OUTLINE) {
+      if (bundleGlyph == null && iconFill == IconFill.ICON_FILL_OUTLINE) {
         SemanticIcons.resolveOutlineSvgPath(resolvedName)
       } else {
         null
       }
-    val svgPathData = outlinePath ?: SemanticIcons.resolveSvgPath(resolvedName)
+    val svgPathData =
+      if (bundleGlyph == null) outlinePath ?: SemanticIcons.resolveSvgPath(resolvedName) else null
+    val isOutlineTag =
+      outlinePath != null || (bundleGlyph != null && iconFill == IconFill.ICON_FILL_OUTLINE)
+    val tagLabel = resolvedName.removePrefix("app:")
     val iconMod =
       layoutModifier
         .size(explicitSizeDp)
-        .testTag(
-          if (outlinePath != null) "aether_icon:$resolvedName:outline"
-          else "aether_icon:$resolvedName"
-        )
+        .testTag(if (isOutlineTag) "aether_icon:$tagLabel:outline" else "aether_icon:$tagLabel")
         // The icon is announced by its label (never its name) or not at all: the generic a11y
         // layer already puts `a11y_label` / `a11y_hidden` on this node, and this keeps the
         // name-as-text fallback below out of the semantics tree.
         .clearAndSetSemantics {}
-    if (resolvedName.isEmpty()) {
+    if (resolvedName.isEmpty() && bundleGlyph == null) {
       // An `sf:` name has no Material glyph: the icon keeps its box and draws nothing.
       Box(modifier = iconMod)
+    } else if (bundleGlyph != null) {
+      Canvas(modifier = iconMod) {
+        val scaleX = (size.width / bundleGlyph.viewBoxW) * (if (shouldMirror) -1f else 1f)
+        val scaleY = size.height / bundleGlyph.viewBoxH
+        withTransform({
+          if (shouldMirror) {
+            translate(left = size.width, top = 0f)
+          }
+          scale(scaleX, scaleY, pivot = androidx.compose.ui.geometry.Offset.Zero)
+          if (bundleGlyph.viewBoxMinX != 0f || bundleGlyph.viewBoxMinY != 0f) {
+            translate(left = -bundleGlyph.viewBoxMinX, top = -bundleGlyph.viewBoxMinY)
+          }
+        }) {
+          for (bp in bundleGlyph.paths) {
+            val baseColor = if (bp.argb != 0) Color(bp.argb.toLong() and 0xFFFFFFFFL) else tintColor
+            val pathColor =
+              if (bp.opacity < 1f) baseColor.copy(alpha = baseColor.alpha * bp.opacity)
+              else baseColor
+            drawPath(path = bp.path, color = pathColor)
+          }
+        }
+      }
     } else if (svgPathData != null) {
       val vectorPath = remember(svgPathData) { getOrParseSvgPath(svgPathData) }
       Canvas(modifier = iconMod) {
@@ -2594,20 +2975,23 @@ private val SVG_PATH_TAG_REGEX = Regex("""<path[^>]*d=["']([^"']+)["'][^>]*>""")
 private val SVG_CLASS_ATTR_REGEX = Regex("""class=["']([^"']+)["']""")
 private val SVG_FILL_ATTR_REGEX = Regex("""fill=["']([^"']+)["']""")
 
-private class SvgPathCacheEntry(val d: String, val path: Path)
+private class SvgPathCacheEntry(val d: String, val evenOdd: Boolean, val path: Path)
 
 private const val SVG_PATH_CACHE_MASK = 255
 private val svgPathCache = arrayOfNulls<SvgPathCacheEntry>(256)
 
-internal fun getOrParseSvgPath(d: String): Path {
-  val h = d.hashCode()
+internal fun getOrParseSvgPath(d: String, evenOdd: Boolean = false): Path {
+  val h = d.hashCode() * 31 + (if (evenOdd) 1 else 0)
   val idx = (h xor (h ushr 16)) and SVG_PATH_CACHE_MASK
   val existing = svgPathCache[idx]
-  if (existing != null && existing.d == d) {
+  if (existing != null && existing.d == d && existing.evenOdd == evenOdd) {
     return existing.path
   }
   val parsed = androidx.compose.ui.graphics.vector.PathParser().parsePathString(d).toPath()
-  svgPathCache[idx] = SvgPathCacheEntry(d, parsed)
+  if (evenOdd) {
+    parsed.fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+  }
+  svgPathCache[idx] = SvgPathCacheEntry(d, evenOdd, parsed)
   return parsed
 }
 
@@ -2887,4 +3271,316 @@ internal fun wrapSrcDocHtml(html: String): String {
   return "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
     "<style>html,body{margin:0;padding:0;width:100%;height:100%;}body>*:only-child{min-height:100%;height:auto!important;box-sizing:border-box;}</style>" +
     "</head><body>$html</body></html>"
+}
+
+internal data class SvgViewBoxTransform(
+  val scaleX: Float,
+  val scaleY: Float,
+  val translateX: Float,
+  val translateY: Float,
+) {
+  fun toSvgPoint(vx: Float, vy: Float): Pair<Float, Float>? {
+    if (scaleX <= 0f || scaleY <= 0f) return null
+    return ((vx - translateX) / scaleX) to ((vy - translateY) / scaleY)
+  }
+
+  fun toViewRect(x: Float, y: Float, w: Float, h: Float): FloatArray =
+    floatArrayOf(translateX + x * scaleX, translateY + y * scaleY, w * scaleX, h * scaleY)
+}
+
+internal fun parseSvgViewBoxQuad(viewBox: String): FloatArray? {
+  if (viewBox.isBlank()) return null
+  val parts = viewBox.trim().split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+  if (parts.size < 4) return null
+  val minX = parts[0].toFloatOrNull() ?: return null
+  val minY = parts[1].toFloatOrNull() ?: return null
+  val vbW = parts[2].toFloatOrNull() ?: return null
+  val vbH = parts[3].toFloatOrNull() ?: return null
+  if (
+    !minX.isFinite() ||
+      !minY.isFinite() ||
+      !vbW.isFinite() ||
+      !vbH.isFinite() ||
+      vbW <= 0f ||
+      vbH <= 0f
+  ) {
+    return null
+  }
+  return floatArrayOf(minX, minY, vbW, vbH)
+}
+
+internal fun computeSvgViewBoxTransform(
+  viewBox: String,
+  preserveAspectRatio: String,
+  viewW: Float,
+  viewH: Float,
+): SvgViewBoxTransform {
+  if (!viewW.isFinite() || !viewH.isFinite() || viewW <= 0f || viewH <= 0f) {
+    return SvgViewBoxTransform(1f, 1f, 0f, 0f)
+  }
+  val quad = parseSvgViewBoxQuad(viewBox) ?: return SvgViewBoxTransform(1f, 1f, 0f, 0f)
+  val vbX = quad[0]
+  val vbY = quad[1]
+  val vbW = quad[2]
+  val vbH = quad[3]
+  val sx = viewW / vbW
+  val sy = viewH / vbH
+  val words =
+    preserveAspectRatio.trim().lowercase().split(Regex("\\s+")).filter {
+      it.isNotEmpty() && it != "defer"
+    }
+  val align = words.firstOrNull() ?: "xmidymid"
+  val isSlice = words.getOrNull(1) == "slice"
+  if (align == "none") {
+    return SvgViewBoxTransform(sx, sy, -vbX * sx, -vbY * sy)
+  }
+  val ax =
+    when {
+      align.contains("xmin") -> 0f
+      align.contains("xmax") -> 1f
+      else -> 0.5f
+    }
+  val ay =
+    when {
+      align.contains("ymin") -> 0f
+      align.contains("ymax") -> 1f
+      else -> 0.5f
+    }
+  val scale = if (isSlice) kotlin.math.max(sx, sy) else kotlin.math.min(sx, sy)
+  return SvgViewBoxTransform(
+    scaleX = scale,
+    scaleY = scale,
+    translateX = (viewW - vbW * scale) * ax - vbX * scale,
+    translateY = (viewH - vbH * scale) * ay - vbY * scale,
+  )
+}
+
+/**
+ * The area of a hit region when `(sx, sy)` hits it, or -1 (`STATE_SEMANTICS.md` §16.1): inside the
+ * positive-area bounds, then inside the closed polygon (even-odd) or within `strokeSlop` of the
+ * open polyline when the region has an outline. The area is the outline's (shoelace, or length
+ * times `2 * strokeSlop`), else `width * height`.
+ */
+internal fun svgHitRegionAreaAt(region: ClientSvgHitRegion, sx: Float, sy: Float): Float {
+  val rw = region.width
+  val rh = region.height
+  if (
+    !(rw > 0f &&
+      rh > 0f &&
+      sx >= region.x &&
+      sx <= region.x + rw &&
+      sy >= region.y &&
+      sy <= region.y + rh)
+  ) {
+    return -1f
+  }
+  val v = region.polygon
+  val n = v.size
+  val slop = region.strokeSlop
+  var area = 0f
+  if (slop > 0f && n >= 4 && n % 2 == 0) {
+    var near = false
+    var i = 0
+    while (i + 3 < n) {
+      val dx = v[i + 2] - v[i]
+      val dy = v[i + 3] - v[i + 1]
+      val len2 = dx * dx + dy * dy
+      area += kotlin.math.sqrt(len2) * 2f * slop
+      val t =
+        if (len2 > 0f) (((sx - v[i]) * dx + (sy - v[i + 1]) * dy) / len2).coerceIn(0f, 1f) else 0f
+      val qx = v[i] + t * dx - sx
+      val qy = v[i + 1] + t * dy - sy
+      if (qx * qx + qy * qy <= slop * slop) near = true
+      i += 2
+    }
+    if (!near) return -1f
+  } else if (!(slop > 0f) && n >= 6 && n % 2 == 0) {
+    var inside = false
+    var twice = 0f
+    var j = n - 2
+    var i = 0
+    while (i < n) {
+      val xi = v[i]
+      val yi = v[i + 1]
+      val xj = v[j]
+      val yj = v[j + 1]
+      if ((yi > sy) != (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi) inside = !inside
+      twice += xj * yi - xi * yj
+      j = i
+      i += 2
+    }
+    if (!inside) return -1f
+    area = kotlin.math.abs(twice / 2f)
+  }
+  return if (area > 0f) area else rw * rh
+}
+
+internal fun hitTestSvgRegions(
+  regions: List<ClientSvgHitRegion>,
+  viewBox: String,
+  preserveAspectRatio: String,
+  viewW: Float,
+  viewH: Float,
+  vx: Float,
+  vy: Float,
+): ClientSvgHitRegion? {
+  if (regions.isEmpty()) return null
+  val xf = computeSvgViewBoxTransform(viewBox, preserveAspectRatio, viewW, viewH)
+  val (sx, sy) = xf.toSvgPoint(vx, vy) ?: return null
+  var best: ClientSvgHitRegion? = null
+  var bestIsSubgraph = true
+  var bestArea = Float.POSITIVE_INFINITY
+  for (region in regions) {
+    val area = svgHitRegionAreaAt(region, sx, sy)
+    if (area < 0f) continue
+    val isSubgraph = region.kind.trim().equals("subgraph", ignoreCase = true)
+    val wins =
+      if (best == null) {
+        true
+      } else if (isSubgraph != bestIsSubgraph) {
+        !isSubgraph
+      } else {
+        area <= bestArea
+      }
+    if (wins) {
+      best = region
+      bestIsSubgraph = isSubgraph
+      bestArea = area
+    }
+  }
+  return best
+}
+
+@Composable
+private fun SvgHitRegionsBox(
+  node: UpbNode,
+  vp: Long,
+  svgElem: ClientSvgElement,
+  layoutModifier: Modifier,
+  context: ComposeComponentContext,
+  content: @Composable (Modifier) -> Unit,
+) {
+  val env = context.leanEnv
+  val density = LocalDensity.current.density.coerceAtLeast(0.001f)
+  val coroutineScope = env?.coroutineScope ?: rememberCoroutineScope()
+  val namespace = env?.activeNamespace ?: LocalActiveNamespace.current
+  val currentPath = env?.activePath ?: LocalActivePath.current
+  val onStateChanged = if (env != null) env.onStateChanged else LocalOnStateStoreChanged.current
+  val androidContext = env?.androidContext ?: LocalContext.current
+  val engine = env?.engine ?: LocalEngine.current
+  val tapNodeId = node.id(vp)
+  val renderFlags = node.renderFlags(vp)
+  val hasActions = (renderFlags and RENDER_FLAG_HAS_ACTIONS) != 0L
+  val hasTapAction =
+    hasActions &&
+      (node.scanCanvasActionTriggers(vp, context.viewportState) and CANVAS_ACTION_ON_TAP) != 0
+  val linkNav =
+    if ((renderFlags and RENDER_FLAG_HAS_TAP_OR_NAV) != 0L) node.linkNavigationVal(vp) else null
+
+  fun dispatchRegion(hit: ClientSvgHitRegion, tapXDp: Float, tapYDp: Float) {
+    if (!hasTapAction && linkNav == null) return
+    performNodeTap(
+      node = node,
+      vp = vp,
+      tapNodeId = tapNodeId,
+      hasTapAction = hasTapAction,
+      eagerTapAction = null,
+      linkNav = linkNav,
+      stateStore = context.stateStore,
+      viewportState = context.viewportState,
+      scope = coroutineScope,
+      navigationListener = context.navigationListener,
+      layoutCache = context.layoutCache,
+      namespace = namespace,
+      context = androidContext,
+      onStateChanged = onStateChanged,
+      engine = engine,
+      currentPath = currentPath,
+      event =
+        InteractionEvent.of(
+          "id" to hit.id,
+          "kind" to hit.kind,
+          "label" to hit.label,
+          "callback" to hit.callback,
+          "tooltip" to hit.tooltip,
+          "x" to tapXDp.toDouble(),
+          "y" to tapYDp.toDouble(),
+        ),
+    )
+  }
+
+  var measuredSizePx by remember(node.handle) { mutableStateOf(IntSize.Zero) }
+  val tapModifier =
+    Modifier.onSizeChanged { measuredSizePx = it }
+      .pointerInput(
+        node.handle,
+        vp,
+        svgElem.viewBox,
+        svgElem.preserveAspectRatio,
+        svgElem.hitRegions,
+      ) {
+        detectTapGestures { offset ->
+          val viewWDp = size.width.toFloat() / density
+          val viewHDp = size.height.toFloat() / density
+          val xDp = offset.x / density
+          val yDp = offset.y / density
+          val hit =
+            hitTestSvgRegions(
+              regions = svgElem.hitRegions,
+              viewBox = svgElem.viewBox,
+              preserveAspectRatio = svgElem.preserveAspectRatio,
+              viewW = viewWDp,
+              viewH = viewHDp,
+              vx = xDp,
+              vy = yDp,
+            )
+          if (hit != null) {
+            dispatchRegion(hit, xDp, yDp)
+          }
+        }
+      }
+
+  val vbQuad = parseSvgViewBoxQuad(svgElem.viewBox)
+  BoxWithConstraints(
+    modifier = layoutModifier.then(tapModifier),
+    contentAlignment = AbsoluteAlignment.TopLeft,
+  ) {
+    content(Modifier.fillMaxSize())
+    val fallbackWDp =
+      if (maxWidth != Dp.Infinity && maxWidth.value > 0f) maxWidth.value else (vbQuad?.get(2) ?: 0f)
+    val fallbackHDp =
+      if (maxHeight != Dp.Infinity && maxHeight.value > 0f) maxHeight.value
+      else (vbQuad?.get(3) ?: 0f)
+    val viewWDp = if (measuredSizePx.width > 0) measuredSizePx.width / density else fallbackWDp
+    val viewHDp = if (measuredSizePx.height > 0) measuredSizePx.height / density else fallbackHDp
+    val xf =
+      computeSvgViewBoxTransform(svgElem.viewBox, svgElem.preserveAspectRatio, viewWDp, viewHDp)
+    for (hit in svgElem.hitRegions) {
+      if (hit.width <= 0f || hit.height <= 0f) continue
+      val rect = xf.toViewRect(hit.x, hit.y, hit.width, hit.height)
+      val vx = rect[0]
+      val vy = rect[1]
+      val vw = rect[2].coerceAtLeast(1f)
+      val vh = rect[3].coerceAtLeast(1f)
+      val a11yName = hit.label.ifEmpty { hit.id }
+      Box(
+        modifier =
+          Modifier.absoluteOffset(x = vx.dp, y = vy.dp)
+            .size(width = vw.dp, height = vh.dp)
+            .semantics {
+              role = Role.Button
+              contentDescription = a11yName
+              if (hit.tooltip.isNotEmpty()) {
+                stateDescription = hit.tooltip
+              }
+              if (hasTapAction || linkNav != null) {
+                onClick {
+                  dispatchRegion(hit, vx + vw * 0.5f, vy + vh * 0.5f)
+                  true
+                }
+              }
+            }
+      )
+    }
+  }
 }

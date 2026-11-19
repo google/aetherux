@@ -272,6 +272,11 @@ Compose の `@Screen(channels = [...])`、SwiftUI および Dart の `@Screen(ch
 
 \=== "Compose"
 
+<!-- snippet: file
+@Composable fun LiveScoreboard() { Text("LiveScoreboard") }
+@Composable fun LiveChatFeed() { Text("LiveChatFeed") }
+-->
+
 ```kotlin
 @Screen(
   title = "Live Match",
@@ -307,21 +312,41 @@ struct LiveMatchScreen: View {
 
 === "JSX"
 
+<!-- snippet: file
+function LiveScoreboard() { return <Text>2 - 1</Text>; }
+function LiveChatFeed() { return <Text>Chat</Text>; }
+-->
+
 ```jsx
+export const metadata = {
+  title: "Live Match",
+  channels: ["matches/101", "chat/101"],
+};
+
 export default function LiveMatchScreen() {
   return (
-    <Screen
-      title="Live Match"
-      channels={["matches/101", "chat/101"]}
-    >
+    <VStack style={{ gap: 12 }}>
       <LiveScoreboard />
       <LiveChatFeed />
-    </Screen>
+    </VStack>
   );
 }
 ```
 
 \=== "Flutter"
+
+<!-- snippet: file
+class LiveScoreboard extends StatelessWidget {
+  const LiveScoreboard({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('2 - 1');
+}
+class LiveChatFeed extends StatelessWidget {
+  const LiveChatFeed({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Chat');
+}
+-->
 
 ```dart
 @Screen(

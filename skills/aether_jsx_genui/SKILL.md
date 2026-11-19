@@ -57,15 +57,25 @@ functional prompt.
         `typeof`, `parseInt`, `parseFloat`, `isNaN`, `isFinite`,
         `Number.isFinite`, `Number.isInteger`, `.toFixed()`, `.toExponential()`,
         `.toPrecision()`) lower directly to CEL.
-4.  **Styling, Icons & Layout Hygiene (`AE1049`, `AE6101`–`AE6202`)**:
+4.  **Styling, Icons & Layout Hygiene (`AE1049`, `AE1102`, `AE1103`,
+    `AE6101`–`AE6202`)**:
     -   Use standard HTML (`<div>`, `<span>`, `<button>`, `<input>`, `<svg>`) or
         `<VStack>`, `<HStack>`, `<Box>` with inline
         `style={{ display: 'flex', ... }}`. Never pass `align` or `justify`
         props (`AE1049`); use
         `style={{ alignItems: '...', justifyContent: '...' }}`.
-    -   Prefer inline `<svg width={W} height={H} viewBox="0 0 W H">` or Unicode
-        symbols (`+`, `-`, `✓`, `▾`) for graphics and icons. If using `<Icon>`,
-        pass a valid `name` and explicit `size={20}`.
+    -   Prefer inline `<svg width={W} height={H} viewBox="0 0 W H">`, Unicode
+        symbols (`+`, `-`, `✓`, `▾`), or `<Icon name="..." size={20} />`.
+        `<Icon>` accepts the 150 cross-platform catalog names (`home`,
+        `favorite`, `search`, etc.), any of ~2,500+ Material Symbols via
+        `name="material:<name>"` (`AE1102` flags unknown names with
+        edit-distance suggestions), and custom app SVGs registered under
+        `icons.custom.entries` in `aether_app_config.json` via `name="<name>"`
+        or `name="app:<name>"` (deduplicated into a per-page `<symbol>` sprite
+        on web and bundled OTA on mobile). Ternary, `switch`, and static
+        lookup-map icon expressions (`STATUS[s] ?? "info"`) are verified at
+        compile time; open-ended runtime icon expressions emit `AE1103` unless
+        bounded in `icons.material.include`.
     -   **No overlapping or nested hit targets (`AE6202`)**: Never place a
         `<button>` or `onClick` element inside a parent that also has `onClick`,
         and space sibling controls apart with `gap: 8`.
@@ -91,6 +101,17 @@ functional prompt.
         `-`, `Play` / `Pause`, `Reset`, `Dismiss` / `Acknowledge`, or item
         names) so both users and automated interaction steps can target them
         reliably.
+    -   **Semantic controls, not hand-drawn ones (`AE1041`)**: Use `<Checkbox>`,
+        `<Radio>`, `<Switch>`, `<Slider min max value>`,
+        `<progress value max>`, `<Picker>` (or `<select>`) with `<option>`s,
+        `<SegmentedControl>`, and `<input placeholder="...">` /
+        `<textarea>` instead of drawing tracks, knobs, and boxes from `<div>`s.
+        They render as each platform's real control; hand-drawn tracks and
+        knobs match no platform and often trip `AE6101` / `AE6103`.
+        Wrap a checkbox, radio, or switch and its text in one `<label>` so
+        tapping the text toggles it, as in a browser (a radio group binds
+        `checked={plan === 'a'}`):
+        `<label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Checkbox checked={on} onChange={(e) => setOn(e.target.checked)} /><span>Remember me</span></label>`.
 5.  **Text Hazards & Mechanical Fixes (`AE1001` / `AE1101`)**:
     -   In JSX text, `<`, `>` and `}` are syntax and `{...}` is an expression,
         so write comparisons, arrows and TeX math as string children:

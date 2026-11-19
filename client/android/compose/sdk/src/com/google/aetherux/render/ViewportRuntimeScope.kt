@@ -41,8 +41,8 @@ private fun snapshotActiveScopes(): List<ViewportRuntimeScope> =
 
 /**
  * Per-viewport runtime scope that isolates focus, scroll, media, LFH, prefetch, and custom
- * component overrides per [UiViewportState] instance so multiple `UiViewportCanvas` instances in
- * the same composition or process never collide on node IDs or leak state across viewports.
+ * component overrides per [AetherHostState] instance so multiple `AetherHost` instances in the same
+ * composition or process never collide on node IDs or leak state across viewports.
  */
 private val nextViewportId = AtomicLong(1L)
 
@@ -157,7 +157,7 @@ object MediaRegistry {
   fun register(
     nodeId: String,
     handle: MediaControllerHandle,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     if (viewportState != null) {
       viewportState.runtimeScope.mediaRegistry.register(nodeId, handle)
@@ -166,7 +166,7 @@ object MediaRegistry {
     }
   }
 
-  fun unregister(nodeId: String, viewportState: UiViewportState? = null) {
+  fun unregister(nodeId: String, viewportState: AetherHostState? = null) {
     if (viewportState != null) {
       viewportState.runtimeScope.mediaRegistry.unregister(nodeId)
     } else {
@@ -177,7 +177,7 @@ object MediaRegistry {
     }
   }
 
-  fun get(nodeId: String, viewportState: UiViewportState? = null): MediaControllerHandle? {
+  fun get(nodeId: String, viewportState: AetherHostState? = null): MediaControllerHandle? {
     if (viewportState != null) {
       return viewportState.runtimeScope.mediaRegistry.get(nodeId)
         ?: defaultRuntimeScope.mediaRegistry.get(nodeId)
@@ -193,7 +193,7 @@ object MediaRegistry {
     return null
   }
 
-  fun clear(viewportState: UiViewportState? = null) {
+  fun clear(viewportState: AetherHostState? = null) {
     if (viewportState != null) {
       viewportState.runtimeScope.mediaRegistry.clear()
     } else {
@@ -211,7 +211,7 @@ object MediaRegistry {
     muted: Boolean = false,
     volume: Float = 1.0f,
     playbackRate: Float = 1.0f,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ): Boolean {
     if (viewportState != null) {
       if (
@@ -269,7 +269,7 @@ object FocusRegistry {
   fun register(
     nodeId: String,
     focusRequester: FocusRequester,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     if (viewportState != null) {
       viewportState.runtimeScope.focusRegistry.register(nodeId, focusRequester)
@@ -278,7 +278,7 @@ object FocusRegistry {
     }
   }
 
-  fun unregister(nodeId: String, viewportState: UiViewportState? = null) {
+  fun unregister(nodeId: String, viewportState: AetherHostState? = null) {
     if (viewportState != null) {
       viewportState.runtimeScope.focusRegistry.unregister(nodeId)
     } else {
@@ -289,14 +289,14 @@ object FocusRegistry {
     }
   }
 
-  fun registerBlurHandler(viewportState: UiViewportState? = null, handler: (String) -> Unit) {
+  fun registerBlurHandler(viewportState: AetherHostState? = null, handler: (String) -> Unit) {
     if (viewportState != null) {
       viewportState.runtimeScope.focusRegistry.registerBlurHandler(handler)
     }
     defaultRuntimeScope.focusRegistry.registerBlurHandler(handler)
   }
 
-  fun blur(targetId: String, viewportState: UiViewportState? = null) {
+  fun blur(targetId: String, viewportState: AetherHostState? = null) {
     if (viewportState != null && viewportState.runtimeScope.focusRegistry.blur(targetId)) {
       return
     }
@@ -310,7 +310,7 @@ object FocusRegistry {
     }
   }
 
-  fun requestFocus(nodeId: String, viewportState: UiViewportState? = null): Boolean {
+  fun requestFocus(nodeId: String, viewportState: AetherHostState? = null): Boolean {
     if (viewportState != null) {
       if (viewportState.runtimeScope.focusRegistry.requestFocus(nodeId)) {
         return true
@@ -341,7 +341,7 @@ object ScrollRegistry {
   )
 
   /** A stable, collision-free id for [viewportState]; `""` when there is none. */
-  fun idFor(viewportState: UiViewportState?): String =
+  fun idFor(viewportState: AetherHostState?): String =
     viewportState?.runtimeScope?.scrollViewportId ?: ""
 
   private val elementYCoordinates = ConcurrentHashMap<String, ConcurrentHashMap<String, Float>>()
@@ -610,7 +610,7 @@ object ScrollRegistry {
     nodeId: String,
     scrollState: ScrollState,
     isHorizontal: Boolean = false,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     if (viewportState != null) {
       viewportState.runtimeScope.scrollRegistry.registerNodeScrollState(
@@ -627,7 +627,7 @@ object ScrollRegistry {
     nodeId: String,
     lazyListState: LazyListState,
     isHorizontal: Boolean = false,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     if (viewportState != null) {
       viewportState.runtimeScope.scrollRegistry.registerNodeLazyListState(
@@ -648,7 +648,7 @@ object ScrollRegistry {
   fun registerNodeFlatListState(
     nodeId: String,
     flatListState: FlatListState,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     val registry = viewportState?.runtimeScope?.scrollRegistry ?: defaultRuntimeScope.scrollRegistry
     registry.registerNodeFlatListState(nodeId, flatListState)
@@ -658,13 +658,13 @@ object ScrollRegistry {
   fun registerNodeFlatScrollView(
     nodeId: String,
     flatScrollView: FlatScrollView,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     val registry = viewportState?.runtimeScope?.scrollRegistry ?: defaultRuntimeScope.scrollRegistry
     registry.registerNodeFlatScrollView(nodeId, flatScrollView)
   }
 
-  fun unregisterNodeScrollTarget(nodeId: String, viewportState: UiViewportState? = null) {
+  fun unregisterNodeScrollTarget(nodeId: String, viewportState: AetherHostState? = null) {
     if (viewportState != null) {
       viewportState.runtimeScope.scrollRegistry.unregisterNodeScrollTarget(nodeId)
     } else {
@@ -677,7 +677,7 @@ object ScrollRegistry {
 
   fun getNodeScrollTarget(
     nodeId: String,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ): NodeScrollTarget? {
     if (nodeId.isEmpty()) return null
     if (viewportState != null) {
@@ -705,7 +705,7 @@ object ScrollRegistry {
     relative: Boolean,
     animated: Boolean,
     durationMs: Int? = null,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
   ) {
     val nodeTarget =
       if (targetNodeId.isNotEmpty()) getNodeScrollTarget(targetNodeId, viewportState) else null

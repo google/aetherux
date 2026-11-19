@@ -30,7 +30,7 @@ import com.google.aetherux.adapter.resolveThemeSize
 // native Compose types (Dp, Color, Float, Int, Boolean, TextUnit, FontWeight).
 // ============================================================================
 
-fun resolveTokenKeyToDp(tokenKey: String, viewportState: UiViewportState? = null): Dp? {
+fun resolveTokenKeyToDp(tokenKey: String, viewportState: AetherHostState? = null): Dp? {
   if (tokenKey.isEmpty()) return null
   val cleanToken = tokenKey.removePrefix("--")
   if (viewportState != null) {
@@ -66,7 +66,7 @@ fun resolveTokenKeyToDp(tokenKey: String, viewportState: UiViewportState? = null
 
 // --- 1. Typed Dimensions (Dp & Fractions) ----------------------------------
 
-internal fun effectiveViewportWidthDp(viewportState: UiViewportState?): Float {
+internal fun effectiveViewportWidthDp(viewportState: AetherHostState?): Float {
   val w = viewportState?.windowWidthDp ?: 0f
   if (w > 0f) return w
   return android.content.res.Resources.getSystem().displayMetrics.let {
@@ -74,7 +74,7 @@ internal fun effectiveViewportWidthDp(viewportState: UiViewportState?): Float {
   }
 }
 
-internal fun effectiveViewportHeightDp(viewportState: UiViewportState?): Float {
+internal fun effectiveViewportHeightDp(viewportState: AetherHostState?): Float {
   val h = viewportState?.windowHeightDp ?: 0f
   if (h > 0f) return h
   return android.content.res.Resources.getSystem().displayMetrics.let {
@@ -84,7 +84,7 @@ internal fun effectiveViewportHeightDp(viewportState: UiViewportState?): Float {
 
 fun UpbNode.widthDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -111,7 +111,7 @@ fun UpbNode.widthFraction(vp: Long, edgeKinds: Long = UNKNOWN_EDGE_KINDS): Float
 
 fun UpbNode.heightDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -138,7 +138,7 @@ fun UpbNode.heightFraction(vp: Long, edgeKinds: Long = UNKNOWN_EDGE_KINDS): Floa
 
 fun UpbNode.minWidthDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -153,7 +153,7 @@ fun UpbNode.minWidthDp(
 
 fun UpbNode.maxWidthDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -168,7 +168,7 @@ fun UpbNode.maxWidthDp(
 
 fun UpbNode.minHeightDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -183,7 +183,7 @@ fun UpbNode.minHeightDp(
 
 fun UpbNode.maxHeightDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
 ): Dp? {
   if (!isValid) return null
@@ -207,7 +207,7 @@ fun UpbNode.zIndexVal(vp: Long): Int? =
 
 fun UpbNode.accentColorVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): Color? =
   when {
@@ -221,7 +221,7 @@ fun UpbNode.accentColorVal(
 
 fun UpbNode.imageTintVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): Color? =
   when {
@@ -242,7 +242,7 @@ data class TypedTouchFeedbackInfo(
 
 fun UpbNode.touchFeedbackVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): TypedTouchFeedbackInfo? {
   if (!isValid) return null
@@ -289,7 +289,7 @@ private fun resolveHitSlopEdge(
   dp: () -> Float,
   hasToken: Boolean,
   token: () -> String,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): TypedEdge? =
   when {
     hasDp -> TypedEdge.ofDp(dp())
@@ -297,7 +297,7 @@ private fun resolveHitSlopEdge(
     else -> null
   }
 
-fun UpbNode.hitSlopInsets(vp: Long, viewportState: UiViewportState? = null): TypedEdgeInsets? {
+fun UpbNode.hitSlopInsets(vp: Long, viewportState: AetherHostState? = null): TypedEdgeInsets? {
   if (!isValid) return null
   val insets =
     TypedEdgeInsets(
@@ -603,7 +603,7 @@ private inline fun typedEdge(
   dp: () -> Float,
   token: () -> String,
   pct: () -> Float,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   allowAuto: Boolean,
 ): TypedEdge? =
   when (kind) {
@@ -653,7 +653,7 @@ internal fun UpbNode.flexContainingBlock(
  */
 fun UpbNode.paddingInsets(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
@@ -729,7 +729,7 @@ fun UpbNode.paddingInsets(
 /** Typed `LayoutStyle.margin`; same rules as [paddingInsets], plus `auto` edges. */
 fun UpbNode.marginInsets(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
   edgeKinds: Long = UNKNOWN_EDGE_KINDS,
@@ -814,7 +814,7 @@ fun UpbNode.marginInsets(
  */
 fun UpbNode.paddingWithBorder(
   vp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   renderFlags: Long,
   padding: TypedEdgeInsets?,
   layoutDirection: LayoutDirection,
@@ -856,7 +856,7 @@ fun UpbNode.paddingWithBorder(
   )
 }
 
-fun UpbNode.gapDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.gapDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleGapDp(vp) -> layoutStyleGapDp(vp).dp
@@ -875,7 +875,7 @@ fun UpbNode.gapFraction(vp: Long): Float? =
   if (isValid && hasLayoutStyleGapPercentage(vp)) layoutStyleGapPercentage(vp).coerceIn(0f, 1f)
   else null
 
-fun UpbNode.rowGapDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.rowGapDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRowGapDp(vp) -> layoutStyleRowGapDp(vp).dp
@@ -888,7 +888,7 @@ fun UpbNode.rowGapDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
     else -> null
   }
 
-fun UpbNode.columnGapDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.columnGapDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleColumnGapDp(vp) -> layoutStyleColumnGapDp(vp).dp
@@ -911,7 +911,7 @@ fun UpbNode.columnGapFraction(vp: Long): Float? =
     layoutStyleColumnGapPercentage(vp).coerceIn(0f, 1f)
   else null
 
-fun UpbNode.flexBasisDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.flexBasisDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid || layoutStyleFlexBasisAuto(vp) -> null
     hasLayoutStyleFlexBasisDp(vp) -> layoutStyleFlexBasisDp(vp).dp
@@ -1040,42 +1040,42 @@ fun UpbNode.overflowYVal(vp: Long): Int = if (isValid) layoutStyleOverflowY(vp) 
 
 fun UpbNode.positionVal(vp: Long): Int = if (isValid) layoutStylePosition(vp) else 0
 
-fun UpbNode.insetTopDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetTopDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetTopDp(vp)) layoutStyleInsetTopDp(vp).dp
   else if (hasLayoutStyleInsetTopTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetTopTokenKey(vp), viewportState)
   else null
 
-fun UpbNode.insetRightDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetRightDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetRightDp(vp)) layoutStyleInsetRightDp(vp).dp
   else if (hasLayoutStyleInsetRightTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetRightTokenKey(vp), viewportState)
   else null
 
-fun UpbNode.insetBottomDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetBottomDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetBottomDp(vp)) layoutStyleInsetBottomDp(vp).dp
   else if (hasLayoutStyleInsetBottomTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetBottomTokenKey(vp), viewportState)
   else null
 
-fun UpbNode.insetLeftDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetLeftDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetLeftDp(vp)) layoutStyleInsetLeftDp(vp).dp
   else if (hasLayoutStyleInsetLeftTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetLeftTokenKey(vp), viewportState)
   else null
 
-fun UpbNode.insetStartDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetStartDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetStartDp(vp)) layoutStyleInsetStartDp(vp).dp
   else if (hasLayoutStyleInsetStartTokenKey(vp))
     resolveTokenKeyToDp(layoutStyleInsetStartTokenKey(vp), viewportState)
   else null
 
-fun UpbNode.insetEndDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.insetEndDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   if (!isValid) null
   else if (hasLayoutStyleInsetEndDp(vp)) layoutStyleInsetEndDp(vp).dp
   else if (hasLayoutStyleInsetEndTokenKey(vp))
@@ -1088,7 +1088,7 @@ fun UpbNode.insetEndDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
  */
 fun UpbNode.effectiveInsetLeftDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Dp? =
   (if (layoutDirection == LayoutDirection.Rtl) insetEndDp(vp, viewportState)
@@ -1100,7 +1100,7 @@ fun UpbNode.effectiveInsetLeftDp(
  */
 fun UpbNode.effectiveInsetRightDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Dp? =
   (if (layoutDirection == LayoutDirection.Rtl) insetStartDp(vp, viewportState)

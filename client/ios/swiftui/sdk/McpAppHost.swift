@@ -151,7 +151,7 @@ public enum McpAppHost {
 
   // MARK: - Core buffers (cursor format of `core/src/mcp_apps.rs`)
 
-  /// One embed of the screen (`UiViewportState.mcpAppEmbeds()`).
+  /// One embed of the screen (`AetherHostState.mcpAppEmbeds()`).
   public struct Embed: Hashable, Sendable {
     public var id: String
     public var server: String
@@ -493,7 +493,7 @@ public enum McpAppHost {
 
   /// Whether `node` carries an authored border of its own (so `prefersBorder` does not double-stroke).
   static func hasExplicitBorder(
-    node: UpbNode, vp: Int64, viewportState: UiViewportState?
+    node: UpbNode, vp: Int64, viewportState: AetherHostState?
   ) -> Bool {
     guard node.isValid else { return false }
     if node.borderVal(vp: vp, viewportState: viewportState) != nil { return true }
@@ -632,7 +632,7 @@ public final class McpAppSession: ObservableObject {
 
   weak var frame: (any McpAppFrame)?
 
-  private let viewportState: UiViewportState
+  private let viewportState: AetherHostState
   private let stateStore: StateStore
   private let trust: RouteTrust
   private let boundaryId: String?
@@ -667,7 +667,7 @@ public final class McpAppSession: ObservableObject {
   ///   - openURL: opens an http(s) URL in the system browser.
   nonisolated init(
     embed: McpAppHost.Embed,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     trust: RouteTrust,
     boundaryId: String?,
@@ -1404,7 +1404,7 @@ final class McpAppHandoffCache: @unchecked Sendable {
   private var entries: [Key: Entry] = [:]
 
   func put(
-    viewport: UiViewportState, embedId: String, uri: String, resolution: McpAppHost.Resolution
+    viewport: AetherHostState, embedId: String, uri: String, resolution: McpAppHost.Resolution
   ) {
     lock.lock()
     defer { lock.unlock() }
@@ -1412,7 +1412,7 @@ final class McpAppHandoffCache: @unchecked Sendable {
       uri: uri, resolution: resolution)
   }
 
-  func consume(viewport: UiViewportState, embedId: String, uri: String) -> McpAppHost.Resolution? {
+  func consume(viewport: AetherHostState, embedId: String, uri: String) -> McpAppHost.Resolution? {
     lock.lock()
     defer { lock.unlock() }
     let key = Key(viewportId: ObjectIdentifier(viewport), embedId: embedId)
@@ -1498,7 +1498,7 @@ final class McpAppGuestRegistry: @unchecked Sendable {
 
 /// Host session for a native `.pb` (`application/vnd.aether.ui+protobuf`) MCP App embed: resolves
 /// inline `blob` or bounded URL `.pb` payloads, mounts the guest screen inside an isolated
-/// `(StateStore, UiViewportState, AotEngine)` sandbox, bridges `mcp.*` state & `Aether.mcpApp.*` /
+/// `(StateStore, AetherHostState, AotEngine)` sandbox, bridges `mcp.*` state & `Aether.mcpApp.*` /
 /// `InvokeHostFunction("callTool")` in-process without a `WKWebView`, enforces `connectDomains`,
 /// and never attaches guest `UIScreen.agent_tools` to host `Intents`.
 @MainActor
@@ -1521,7 +1521,7 @@ public final class McpAppAetherSession: ObservableObject {
   @Published public private(set) var guestRedrawTrigger: UUID = UUID()
 
   public private(set) var guestStore: StateStore?
-  public private(set) var guestViewport: UiViewportState?
+  public private(set) var guestViewport: AetherHostState?
   public private(set) var guestEngine: AotEngine?
   public private(set) var guestTrust: RouteTrust = .untrusted(route: "", allowedRpc: [])
   public private(set) var guestNamespace: String = ""
@@ -1529,7 +1529,7 @@ public final class McpAppAetherSession: ObservableObject {
   private(set) var guestNodeInvalidation: NodeInvalidationTracker?
   public private(set) var guestLayoutCache: LayoutCache?
 
-  private let viewportState: UiViewportState
+  private let viewportState: AetherHostState
   private let stateStore: StateStore
   private let trust: RouteTrust
   private let parentLayoutCache: LayoutCache?
@@ -1551,7 +1551,7 @@ public final class McpAppAetherSession: ObservableObject {
 
   nonisolated init(
     embed: McpAppHost.Embed,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     trust: RouteTrust,
     layoutCache: LayoutCache? = nil,
@@ -1840,7 +1840,7 @@ public final class McpAppAetherSession: ObservableObject {
     resolveTask = nil
     let guestNs = "mcp_app:\(embed.id):\(Self.nextGuestSeq())"
     let gStore = StateStore()
-    let gViewport = UiViewportState()
+    let gViewport = AetherHostState()
     gViewport.setNativeAssetScope(scope: assetScope)
     gViewport.syncRepeaterWindow()
     if nodeHandle != 0 {

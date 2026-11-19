@@ -95,7 +95,7 @@ Uri resolveAetherWebRouteUri(Uri baseUri, String routePath) {
 ///
 /// On non-Web platforms (iOS, Android, macOS, Linux, Windows), renders
 /// [nonWebFallbackBuilder] if provided, or a diagnostic placeholder directing
-/// callers to use `UiViewportCanvas` / `AppScreen`.
+/// callers to use `AetherHost` / `AppScreen`.
 final class WebViewport extends StatefulWidget {
   /// Creates an [WebViewport] pointing at [baseUri] and [route].
   const WebViewport({

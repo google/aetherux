@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mermaid-live": {
+      "command": "cargo",
+      "args": ["run", "--quiet", "--release", "-p", "mermaid-live-cli", "--", "mcp"]
+    }
+  }
+}

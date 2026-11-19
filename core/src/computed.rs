@@ -122,6 +122,7 @@ struct ComputedLayoutKey {
     rtl: bool,
     root: bool,
     no_shrink: bool,
+    block_flow: bool,
     scroll_item: Option<ScrollItemSize>,
     viewport: (u32, u32),
 }
@@ -144,6 +145,7 @@ impl ComputedLayoutKey {
             rtl: inherited.direction == TextDirection::Rtl,
             root: inherited.parent.is_none(),
             no_shrink: inherited.no_shrink,
+            block_flow: inherited.block_flow,
             scroll_item: inherited.scroll_item,
             viewport: (env.viewport.width.to_bits(), env.viewport.height.to_bits()),
         }
@@ -169,6 +171,9 @@ pub struct Inherited {
     /// The parent's children keep their size: Web's `.ae-scroll > *` and
     /// `.ae-block > *` rules, or block flow (rule 6).
     pub no_shrink: bool,
+    /// The parent has an authored `display: block` / `flow-root`, so its
+    /// direct children are in block flow rather than flex items.
+    pub block_flow: bool,
     /// The parent is a scroll with a `scroll_item_height` (rule 13).
     pub scroll_item: Option<ScrollItemSize>,
 }
@@ -176,32 +181,33 @@ pub struct Inherited {
 impl Inherited {
     /// The screen root, under the `.ae-screen` wrapper.
     pub const fn root(direction: TextDirection) -> Self {
-        Self { direction, parent: None, no_shrink: false, scroll_item: None }
+        Self { direction, parent: None, no_shrink: false, block_flow: false, scroll_item: None }
     }
 
     /// What the children of `node` inherit, given what `node` inherited.
     pub fn for_children_of(node: UINodeView<'_>, inherited: Inherited) -> Self {
         let resolved = resolved_style(node);
         let ls = resolved.view();
-        let (no_shrink, scroll_item) = if is_transparent(node) {
+        let (no_shrink, block_flow, scroll_item) = if is_transparent(node) {
             // No element on Web: the children are the DOM children of
             // `node`'s parent, so its child rules apply to them.
-            (inherited.no_shrink, inherited.scroll_item)
+            (inherited.no_shrink, inherited.block_flow, inherited.scroll_item)
         } else {
             let (kind, ov) = kind_of_with(node, ls, inherited);
-            let no_shrink =
-                matches!(kind, Kind::Scroll | Kind::Block) || ov == DisplayOverride::Block;
+            let block_flow = ov == DisplayOverride::Block;
+            let no_shrink = matches!(kind, Kind::Scroll | Kind::Block) || block_flow;
             let item = node.scroll_item_height();
             let scroll_item = (kind == Kind::Scroll && item > 0).then(|| {
                 let axis = aether_style_kv::flex_axis(ls.direction());
                 ScrollItemSize { horizontal: axis == Some(FlexAxis::Row), dp: item }
             });
-            (no_shrink, scroll_item)
+            (no_shrink, block_flow, scroll_item)
         };
         Self {
             direction: resolve_direction(ls.layout_direction(), inherited.direction),
             parent: Some(node.r#type()),
             no_shrink,
+            block_flow,
             scroll_item,
         }
     }
@@ -361,6 +367,17 @@ pub(super) fn display_override_with(
     }
 }
 
+/// Whether `node`'s authored `display` makes it a flex or block container (see
+/// `kind_of_with`), which overrides a semantic tag that would otherwise lay out as a leaf.
+pub(crate) fn has_container_display(
+    node: UINodeView<'_>,
+    ls: Option<LayoutStyleView<'_>>,
+) -> bool {
+    ls.is_some_and(|ls| {
+        matches!(display_override_with(node, ls), DisplayOverride::Flex | DisplayOverride::Block)
+    })
+}
+
 pub(super) fn display_override(node: UINodeView<'_>) -> DisplayOverride {
     if node.hidden() {
         return DisplayOverride::None;
@@ -384,12 +401,22 @@ pub(super) fn kind_of_with(
     let kind = type_kind(node, inherited);
     let ov = display_override_with(node, ls);
     let k = match (kind, ov) {
+        // `<label style={{display: 'flex'}}>`, `<span style={{display: 'block'}}>`: an
+        // authored flex or block display makes an inline-level tagged BOX a container, as
+        // CSS does for every element (block-level tags get the same rule below). Without
+        // it a `<label>` wrapping a checkbox is a host-measured leaf and collapses to zero
+        // size wherever no host lays out its children (headless renders, flat scenes).
+        (Kind::Leaf, DisplayOverride::Flex) if node.r#type() == NodeType::Box => Kind::Flex,
+        (Kind::Leaf, DisplayOverride::Block) if node.r#type() == NodeType::Box => Kind::Block,
         (Kind::Leaf | Kind::Contents, _) => kind,
         // A plain `<div>` with no authored `display` is a block (see `is_plain_block_div`).
         (Kind::Box, DisplayOverride::Default) if is_plain_block_div(node) => Kind::Block,
         (_, DisplayOverride::Default | DisplayOverride::None) => kind,
         (_, DisplayOverride::Contents) => Kind::Contents,
         (Kind::Box, DisplayOverride::Flex) => Kind::Flex,
+        // `<header style={{display: 'flex'}}>`, `<nav>`, `<section>`, ...: an authored `flex`
+        // makes a block-level semantic element a flex container, exactly as on a `<div>`.
+        (Kind::Block, DisplayOverride::Flex) => Kind::Flex,
         (_, DisplayOverride::Flex) => kind,
         (Kind::Stack | Kind::Box | Kind::Flex, DisplayOverride::Block) => Kind::Block,
         (_, DisplayOverride::Block) => kind,
@@ -570,7 +597,11 @@ pub(super) fn computed_layout_uncached(
     let ls = resolved.view();
     let (kind, ov) = kind_of_with(node, ls, inherited);
     let kind = if kind == Kind::Leaf && env.headless_disclosure && is_disclosure_box(node) {
-        Kind::Block
+        if ov == DisplayOverride::Flex {
+            Kind::Flex
+        } else {
+            Kind::Block
+        }
     } else {
         kind
     };
@@ -690,14 +721,17 @@ pub(super) fn computed_layout_uncached(
     }
 
     // Rule 11: flex factors. A negative factor is invalid CSS, so the
-    // declaration is dropped and the default stands.
+    // declaration is dropped and the default stands. Direct children of an
+    // authored `display: block` container are in block flow, not flex items.
     let grow = ls.flex_grow();
-    s.flex_grow = if grow.is_finite() && grow > 0.0 { grow } else { 0.0 };
+    s.flex_grow = if !inherited.block_flow && grow.is_finite() && grow > 0.0 { grow } else { 0.0 };
     // Rule 7: SSR emits `flex-basis: 0%` on a growing item (the solver's basis for
     // `flex_grow > 0`). Its minimum stays CSS `auto`: the content-based minimum (Flexbox
     // §4.5), as web now emits no synthetic `min-*: 0`.
     let shrink = ls.flex_shrink();
-    s.flex_shrink = if ls.has_flex_shrink() && shrink.is_finite() && shrink >= 0.0 {
+    s.flex_shrink = if inherited.block_flow {
+        0.0
+    } else if ls.has_flex_shrink() && shrink.is_finite() && shrink >= 0.0 {
         shrink
     } else if inherited.no_shrink {
         // Rule 6 (P6): `:where(.ae-scroll.ae-col, .ae-scroll.ae-row) > *`
@@ -769,8 +803,14 @@ pub(super) fn computed_layout_uncached(
             s.gap.height = length_percentage(g);
         }
     }
-    if let Some(d) = dim(ls.has_flex_basis(), ls.flex_basis()) {
-        s.flex_basis = d;
+    if !inherited.block_flow {
+        if let Some(d) = dim(ls.has_flex_basis(), ls.flex_basis()) {
+            s.flex_basis = if s.flex_grow > 0.0 && d == Dimension::Length(0.0) {
+                Dimension::Percent(0.0)
+            } else {
+                d
+            };
+        }
     }
 
     // Rules 5, 8: alignment, through the shared parsers (P5).

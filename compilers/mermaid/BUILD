@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
-
 licenses(["notice"])
 
 package(
@@ -21,30 +19,14 @@ package(
     default_visibility = ["//visibility:public"],
 )
 
-exports_files(["README.md"])
-
-# Standalone, zero-dependency, pure-std Mermaid-to-SVG compiler crate.
-rust_library(
+# The Mermaid compiler moved to `chart_live/crates/mermaid-compiler` (Mermaid-Live). These
+# aliases keep `compilers/md`, `compilers/jsx`, and other Aether callers on stable labels.
+alias(
     name = "aether_mermaid_compiler",
-    srcs = [
-        "src/compartment.rs",
-        "src/flowchart.rs",
-        "src/layout.rs",
-        "src/lib.rs",
-        "src/palette.rs",
-        "src/pie.rs",
-        "src/sequence.rs",
-        "src/state.rs",
-        "src/svg_primitives.rs",
-        "src/xychart.rs",
-    ],
-    edition = "2021",
-    deps = [],
+    actual = "//chart_live/crates/mermaid-compiler:mermaid_live_compiler",
 )
 
-rust_test(
-    name = "aether_mermaid_compiler_test",
-    size = "small",
-    crate = ":aether_mermaid_compiler",
-    edition = "2021",
+alias(
+    name = "aether_mermaid_live",
+    actual = "//chart_live/crates/mermaid-live:mermaid_live",
 )

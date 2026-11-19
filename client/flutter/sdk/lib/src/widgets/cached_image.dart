@@ -23,7 +23,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
 import '../ffi/upb_tree.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// Parsed candidate from an HTML `srcset` attribute.
 final class SrcsetCandidate {

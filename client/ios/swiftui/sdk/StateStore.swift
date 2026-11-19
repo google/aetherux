@@ -30,7 +30,7 @@ import os
 /// call per batch, here.
 ///
 /// Android reaches the same design through the JNI `StateChangeListener` registered in
-/// `UiViewportCanvas.kt`; `StateChangeSink` is that listener's UniFFI-facing twin.
+/// `AetherHost.kt`; `StateChangeSink` is that listener's UniFFI-facing twin.
 public final class StateChangeDrain: @unchecked Sendable {
   /// One batch of committed changes, in commit order.
   public struct Event {

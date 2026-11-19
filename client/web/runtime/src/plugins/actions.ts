@@ -3020,6 +3020,11 @@ const HOST_EVENT_FIELDS = [
   'key',
   'x',
   'y',
+  'id',
+  'kind',
+  'label',
+  'callback',
+  'tooltip',
   'scrollX',
   'scrollY',
   'itemIndex',
@@ -3364,12 +3369,351 @@ function invokeScriptNotificationsOp(
 }
 
 // ---------------------------------------------------------------------------
+// SVG Hit Regions (`SvgElement.hit_regions`, STATE_SEMANTICS.md §16.1)
+// ---------------------------------------------------------------------------
+
+interface SvgViewBoxTransform {
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly translateX: number;
+  readonly translateY: number;
+}
+
+function computeSvgViewBoxTransform(
+  svgEl: Element,
+  viewW: number,
+  viewH: number,
+): SvgViewBoxTransform {
+  const rawVb = svgEl.getAttribute('viewBox')?.trim() ?? '';
+  if (rawVb && viewW > 0 && viewH > 0) {
+    const parts = rawVb
+      .split(/[\s,]+/)
+      .filter(Boolean)
+      .map(Number);
+    if (
+      parts.length >= 4 &&
+      parts.slice(0, 4).every(Number.isFinite) &&
+      parts[2] > 0 &&
+      parts[3] > 0
+    ) {
+      const [vbX, vbY, vbW, vbH] = parts;
+      const sx = viewW / vbW;
+      const sy = viewH / vbH;
+      const par = (svgEl.getAttribute('preserveAspectRatio') ?? '')
+        .trim()
+        .toLowerCase();
+      const words = par.split(/\s+/).filter((w) => w && w !== 'defer');
+      const align = words[0] ?? 'xmidymid';
+      const isSlice = words[1] === 'slice';
+      if (align === 'none') {
+        return {
+          scaleX: sx,
+          scaleY: sy,
+          translateX: -vbX * sx,
+          translateY: -vbY * sy,
+        };
+      }
+      const ax = align.includes('xmin') ? 0 : align.includes('xmax') ? 1 : 0.5;
+      const ay = align.includes('ymin') ? 0 : align.includes('ymax') ? 1 : 0.5;
+      const scale = isSlice ? Math.max(sx, sy) : Math.min(sx, sy);
+      return {
+        scaleX: scale,
+        scaleY: scale,
+        translateX: (viewW - vbW * scale) * ax - vbX * scale,
+        translateY: (viewH - vbH * scale) * ay - vbY * scale,
+      };
+    }
+  }
+  return {scaleX: 1, scaleY: 1, translateX: 0, translateY: 0};
+}
+
+/**
+ * The area of hit target `el` when `(sx, sy)` (inside its bounds) hits its
+ * outline, or -1 (STATE_SEMANTICS.md §16.1). A `<polygon>` / `<polyline>`
+ * target's `points` refine its bounds; a `<polyline>` hits within its
+ * `data-ae-hit-slop`.
+ */
+function svgHitOutlineArea(
+  el: Element,
+  rw: number,
+  rh: number,
+  sx: number,
+  sy: number,
+): number {
+  const raw = el.getAttribute('points');
+  const v = raw
+    ? raw
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number)
+    : [];
+  const n = v.length;
+  const slop = Number(el.getAttribute(AE.ATTR_HIT_SLOP) ?? 0);
+  let a = 0;
+  if (slop > 0 && n >= 4 && n % 2 === 0) {
+    let near = false;
+    for (let i = 0; i + 3 < n; i += 2) {
+      const dx = v[i + 2] - v[i];
+      const dy = v[i + 3] - v[i + 1];
+      const len2 = dx * dx + dy * dy;
+      a += Math.sqrt(len2) * 2 * slop;
+      const t =
+        len2 > 0
+          ? Math.min(
+              1,
+              Math.max(0, ((sx - v[i]) * dx + (sy - v[i + 1]) * dy) / len2),
+            )
+          : 0;
+      const qx = v[i] + t * dx - sx;
+      const qy = v[i + 1] + t * dy - sy;
+      if (qx * qx + qy * qy <= slop * slop) near = true;
+    }
+    if (!near) return -1;
+  } else if (!(slop > 0) && n >= 6 && n % 2 === 0) {
+    let inside = false;
+    let twice = 0;
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+      const [xi, yi, xj, yj] = [v[i], v[i + 1], v[j], v[j + 1]];
+      if (
+        yi > sy !== yj > sy &&
+        sx < ((xj - xi) * (sy - yi)) / (yj - yi) + xi
+      ) {
+        inside = !inside;
+      }
+      twice += xj * yi - xi * yj;
+    }
+    if (!inside) return -1;
+    a = Math.abs(twice / 2);
+  }
+  return a > 0 ? a : rw * rh;
+}
+
+function hitTestSvgRegionsAtPoint(
+  svgEl: Element,
+  viewW: number,
+  viewH: number,
+  vx: number,
+  vy: number,
+): Element | null {
+  const xf = computeSvgViewBoxTransform(svgEl, viewW, viewH);
+  if (!(xf.scaleX > 0 && xf.scaleY > 0)) return null;
+  const sx = (vx - xf.translateX) / xf.scaleX;
+  const sy = (vy - xf.translateY) / xf.scaleY;
+  const candidates = svgEl.querySelectorAll(`[${AE.ATTR_HIT_ID}]`);
+  let bestEl: Element | null = null;
+  let bestIsSubgraph = true;
+  let bestArea = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < candidates.length; i++) {
+    const el = candidates[i];
+    const rx = Number(el.getAttribute('x') ?? 0);
+    const ry = Number(el.getAttribute('y') ?? 0);
+    const rw = Number(el.getAttribute('width') ?? 0);
+    const rh = Number(el.getAttribute('height') ?? 0);
+    if (
+      !(
+        rw > 0 &&
+        rh > 0 &&
+        sx >= rx &&
+        sx <= rx + rw &&
+        sy >= ry &&
+        sy <= ry + rh
+      )
+    ) {
+      continue;
+    }
+    const area = svgHitOutlineArea(el, rw, rh, sx, sy);
+    if (area < 0) continue;
+    const kind = (el.getAttribute(AE.ATTR_HIT_KIND) ?? '').trim().toLowerCase();
+    const isSubgraph = kind === 'subgraph';
+    const wins =
+      bestEl === null ||
+      (isSubgraph !== bestIsSubgraph ? !isSubgraph : area <= bestArea);
+    if (wins) {
+      bestEl = el;
+      bestIsSubgraph = isSubgraph;
+      bestArea = area;
+    }
+  }
+  return bestEl;
+}
+
+interface SvgHitWindow {
+  __ae_svg_hits_bound?: boolean;
+  addEventListener?: Window['addEventListener'];
+  Aether?: {
+    navigate?: (
+      url: string,
+      opts?: {transition?: string; replace?: boolean},
+    ) => void;
+    executeAction?: typeof executeAction;
+    _resolveClick?: (target: Element, root: Element) => Element | null;
+  };
+}
+
+function dispatchSvgHitRegion(
+  win: SvgHitWindow,
+  navEl: HTMLElement,
+  hitEl: Element,
+  relX: number,
+  relY: number,
+  domEvent: Event,
+): void {
+  domEvent.preventDefault();
+  if (navEl.hasAttribute(AE.ATTR_STOP)) {
+    domEvent.stopPropagation();
+  }
+  const navAttr = navEl.getAttribute(AE.ATTR_TO) || navEl.getAttribute('href');
+  if (navAttr && !/^https?:\/\//.test(navAttr)) {
+    const go = () =>
+      win.Aether?.navigate?.(navAttr, {
+        transition: navEl.getAttribute(AE.ATTR_TRANSITION) || undefined,
+        replace: navEl.getAttribute(AE.ATTR_REPLACE) === 'true',
+      });
+    if (!runRateLimited(navEl, navAttr, 'click', go)) go();
+    return;
+  }
+  const expr = navEl.getAttribute(AE.ATTR_CLICK);
+  if (!expr) return;
+  const payload = {
+    id: hitEl.getAttribute(AE.ATTR_HIT_ID) ?? '',
+    kind: hitEl.getAttribute(AE.ATTR_HIT_KIND) ?? '',
+    label: hitEl.getAttribute(AE.ATTR_HIT_LABEL) ?? '',
+    callback: hitEl.getAttribute(AE.ATTR_HIT_CALLBACK) ?? '',
+    tooltip: hitEl.getAttribute(AE.ATTR_HIT_TOOLTIP) ?? '',
+    x: relX,
+    y: relY,
+  };
+  const dispatch = win.Aether?.executeAction ?? executeAction;
+  dispatch(expr, navEl, payload);
+}
+
+function installSvgHitRegionListeners(win: SvgHitWindow): void {
+  if (!win?.addEventListener || win.__ae_svg_hits_bound) return;
+  win.__ae_svg_hits_bound = true;
+
+  win.addEventListener(
+    'click',
+    (e: MouseEvent) => {
+      if (e.defaultPrevented) return;
+      const target = e.target as Element | null;
+      const svgEl = target?.closest?.(
+        `[${AE.ATTR_SVG_HITS}="true"]`,
+      ) as HTMLElement | null;
+      if (!svgEl) return;
+      const navEl = (win.Aether?._resolveClick?.(svgEl, svgEl) ??
+        svgEl) as HTMLElement;
+      const hasAction =
+        navEl.hasAttribute(AE.ATTR_CLICK) ||
+        navEl.hasAttribute(AE.ATTR_TO) ||
+        navEl.hasAttribute('href');
+      if (!hasAction) return;
+
+      const targetHit = target?.closest?.(`[${AE.ATTR_HIT_ID}]`) ?? null;
+      const ownedTargetHit =
+        targetHit && svgEl.contains(targetHit) ? targetHit : null;
+      const rect =
+        typeof svgEl.getBoundingClientRect === 'function'
+          ? svgEl.getBoundingClientRect()
+          : null;
+
+      let hitEl: Element | null = null;
+      let relX = 0;
+      let relY = 0;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        if (
+          e.detail === 0 &&
+          e.clientX === 0 &&
+          e.clientY === 0 &&
+          ownedTargetHit
+        ) {
+          hitEl = ownedTargetHit;
+          const xf = computeSvgViewBoxTransform(svgEl, rect.width, rect.height);
+          const cx =
+            Number(hitEl.getAttribute('x') ?? 0) +
+            Number(hitEl.getAttribute('width') ?? 0) / 2;
+          const cy =
+            Number(hitEl.getAttribute('y') ?? 0) +
+            Number(hitEl.getAttribute('height') ?? 0) / 2;
+          relX = xf.translateX + cx * xf.scaleX;
+          relY = xf.translateY + cy * xf.scaleY;
+        } else {
+          relX = e.clientX - rect.left;
+          relY = e.clientY - rect.top;
+          hitEl = hitTestSvgRegionsAtPoint(
+            svgEl,
+            rect.width,
+            rect.height,
+            relX,
+            relY,
+          );
+        }
+      } else {
+        hitEl = ownedTargetHit;
+        if (hitEl) {
+          relX =
+            Number(hitEl.getAttribute('x') ?? 0) +
+            Number(hitEl.getAttribute('width') ?? 0) / 2;
+          relY =
+            Number(hitEl.getAttribute('y') ?? 0) +
+            Number(hitEl.getAttribute('height') ?? 0) / 2;
+        }
+      }
+
+      if (!hitEl) {
+        // Suppress whole-SVG onTap when clicking outside all hit regions (§16.1).
+        e.preventDefault();
+        return;
+      }
+      dispatchSvgHitRegion(win, navEl, hitEl, relX, relY, e);
+    },
+    true,
+  );
+
+  win.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return;
+      const target = e.target as Element | null;
+      const hitEl = target?.closest?.(`[${AE.ATTR_HIT_ID}]`) ?? null;
+      if (!hitEl) return;
+      const svgEl = hitEl.closest?.(
+        `[${AE.ATTR_SVG_HITS}="true"]`,
+      ) as HTMLElement | null;
+      if (!svgEl) return;
+      const navEl = (win.Aether?._resolveClick?.(svgEl, svgEl) ??
+        svgEl) as HTMLElement;
+      const rect =
+        typeof svgEl.getBoundingClientRect === 'function'
+          ? svgEl.getBoundingClientRect()
+          : null;
+      const cx =
+        Number(hitEl.getAttribute('x') ?? 0) +
+        Number(hitEl.getAttribute('width') ?? 0) / 2;
+      const cy =
+        Number(hitEl.getAttribute('y') ?? 0) +
+        Number(hitEl.getAttribute('height') ?? 0) / 2;
+      let relX = cx;
+      let relY = cy;
+      if (rect && rect.width > 0 && rect.height > 0) {
+        const xf = computeSvgViewBoxTransform(svgEl, rect.width, rect.height);
+        relX = xf.translateX + cx * xf.scaleX;
+        relY = xf.translateY + cy * xf.scaleY;
+      }
+      e.stopPropagation();
+      dispatchSvgHitRegion(win, navEl, hitEl, relX, relY, e);
+    },
+    true,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Plugin Registration & Global Bindings
 // ---------------------------------------------------------------------------
 
 export function initActions(ctx?: any): void {
   const win = typeof window !== 'undefined' ? (window as any) : null;
   if (!win) return;
+  installSvgHitRegionListeners(win);
   win.Aether = win.Aether || {};
   win.Aether.executeAction = executeAction;
   win.Aether.delayed = delayed;

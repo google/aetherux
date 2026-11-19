@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mermaid-Live gallery</title>
+  <style>
+    :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { max-width: 1100px; margin: 2rem auto; padding: 0 1rem; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 1.5rem; }
+    figure { margin: 0; padding: 1rem; border: 1px solid #8884; border-radius: 12px; }
+    figcaption { font-weight: 600; margin-bottom: .5rem; }
+    #log { font: 12px ui-monospace, monospace; min-height: 1.5em; }
+  </style>
+  <script type="module" src="../../packages/mermaid-live/src/element.js"></script>
+</head>
+<body>
+  <h1>Mermaid-Live gallery</h1>
+  <p>Every diagram family, drawn by one Rust compiler in WebAssembly. Themes follow your
+    system; click a node.</p>
+  <p id="log" aria-live="polite"></p>
+  <main>
+    <figure><figcaption>Flowchart</figcaption>
+      <mermaid-live pan-zoom><script type="text/mermaid">
+        flowchart LR
+          subgraph api["API"]
+            A([Client]) -->|gRPC| B{Auth}
+          end
+          B -. no .-> D((Retry))
+          B == yes ==> C[(DB)]
+          click C openDb "Open the DB"
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>Sequence</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        sequenceDiagram
+          autonumber
+          actor U as User
+          U->>+S: login
+          alt ok
+            S-->>-U: token
+          else bad
+            S--xU: denied
+          end
+          Note over U,S: done
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>State</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        stateDiagram-v2
+          [*] --> Idle
+          Idle --> Loading : fetch
+          Loading --> Ready : ok
+          Loading --> Error : fail
+          Error --> Idle : retry
+          Ready --> [*]
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>Class</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        classDiagram
+          class Animal {
+            +String name
+            +speak() void
+          }
+          Animal <|-- Dog
+          Animal <|-- Cat
+          Dog *-- Tail
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>Entity relationship</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        erDiagram
+          CUSTOMER ||--o{ ORDER : places
+          ORDER ||--|{ LINE_ITEM : contains
+          CUSTOMER {
+            string name
+            string email
+          }
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>Pie</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        pie showData
+          title Pets adopted
+          "Dogs" : 386
+          "Cats" : 85.5
+          "Rats" : 15
+      </script></mermaid-live>
+    </figure>
+    <figure><figcaption>XY chart</figcaption>
+      <mermaid-live><script type="text/mermaid">
+        xychart-beta
+          title "Sales"
+          x-axis [Jan, Feb, Mar, Apr]
+          y-axis "Revenue" 0 --> 100
+          bar [10, 50, 90, 70]
+          line [20, 40, 80, 60]
+      </script></mermaid-live>
+    </figure>
+  </main>
+  <script type="module">
+    const log = document.getElementById('log');
+    document.addEventListener('node-click', (e) => {
+      const {kind, id, label, callback} = e.detail;
+      log.textContent = `${kind} ${id}` + (label ? ` "${label}"` : '') + (callback ? ` → ${callback}()` : '');
+    });
+  </script>
+</body>
+</html>

@@ -14,6 +14,7 @@
 
 package com.google.aetherux.render
 
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -40,7 +41,7 @@ import com.google.aetherux.adapter.parseColor
 @Suppress("UNUSED_PARAMETER")
 fun resolveTokenKeyToColor(
   tokenKey: String,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   isDark: Boolean = false,
 ): Color? {
@@ -76,7 +77,7 @@ fun resolveTokenKeyToColor(
  */
 fun UpbNode.cornerRadiusDp(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
 ): Dp? {
@@ -99,7 +100,7 @@ fun UpbNode.cornerRadiusDp(
   else null
 }
 
-fun UpbNode.borderTopLeftRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderTopLeftRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusTopLeftDp(vp) -> layoutStyleRadiusTopLeftDp(vp).dp
@@ -108,7 +109,7 @@ fun UpbNode.borderTopLeftRadiusDp(vp: Long, viewportState: UiViewportState? = nu
     else -> null
   }
 
-fun UpbNode.borderTopRightRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderTopRightRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusTopRightDp(vp) -> layoutStyleRadiusTopRightDp(vp).dp
@@ -117,7 +118,7 @@ fun UpbNode.borderTopRightRadiusDp(vp: Long, viewportState: UiViewportState? = n
     else -> null
   }
 
-fun UpbNode.borderBottomLeftRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderBottomLeftRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusBottomLeftDp(vp) -> layoutStyleRadiusBottomLeftDp(vp).dp
@@ -126,7 +127,7 @@ fun UpbNode.borderBottomLeftRadiusDp(vp: Long, viewportState: UiViewportState? =
     else -> null
   }
 
-fun UpbNode.borderBottomRightRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderBottomRightRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusBottomRightDp(vp) -> layoutStyleRadiusBottomRightDp(vp).dp
@@ -135,7 +136,7 @@ fun UpbNode.borderBottomRightRadiusDp(vp: Long, viewportState: UiViewportState? 
     else -> null
   }
 
-fun UpbNode.borderTopStartRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderTopStartRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusTopStartDp(vp) -> layoutStyleRadiusTopStartDp(vp).dp
@@ -144,7 +145,7 @@ fun UpbNode.borderTopStartRadiusDp(vp: Long, viewportState: UiViewportState? = n
     else -> null
   }
 
-fun UpbNode.borderTopEndRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderTopEndRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusTopEndDp(vp) -> layoutStyleRadiusTopEndDp(vp).dp
@@ -153,7 +154,7 @@ fun UpbNode.borderTopEndRadiusDp(vp: Long, viewportState: UiViewportState? = nul
     else -> null
   }
 
-fun UpbNode.borderBottomStartRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderBottomStartRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusBottomStartDp(vp) -> layoutStyleRadiusBottomStartDp(vp).dp
@@ -162,13 +163,115 @@ fun UpbNode.borderBottomStartRadiusDp(vp: Long, viewportState: UiViewportState? 
     else -> null
   }
 
-fun UpbNode.borderBottomEndRadiusDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.borderBottomEndRadiusDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleRadiusBottomEndDp(vp) -> layoutStyleRadiusBottomEndDp(vp).dp
     hasLayoutStyleRadiusBottomEndTokenKey(vp) ->
       resolveTokenKeyToDp(layoutStyleRadiusBottomEndTokenKey(vp), viewportState)
     else -> null
+  }
+
+/**
+ * One corner radius as authored: a length in dp, or a percentage (`border-radius: 50%`) as a
+ * fraction of the box's shorter side, which is how Compose's `CornerSize(percent)` resolves it (so
+ * `50%` on a square is a circle). A dimension is one or the other, never both.
+ */
+data class CornerSpec(val dp: Dp = 0.dp, val fraction: Float = 0f) {
+  val isRounded: Boolean
+    get() = dp > 0.dp || fraction > 0f
+
+  fun toCornerSize(): CornerSize =
+    if (fraction > 0f) CornerSize((fraction * 100f).coerceIn(0f, 100f)) else CornerSize(dp)
+}
+
+private fun cornerSpecOf(dp: Dp?, hasFraction: Boolean, fraction: () -> Float): CornerSpec? =
+  when {
+    dp != null -> CornerSpec(dp = dp)
+    hasFraction -> CornerSpec(fraction = fraction().takeIf { it.isFinite() } ?: 0f)
+    else -> null
+  }
+
+fun UpbNode.borderTopLeftRadiusSpec(vp: Long, viewportState: AetherHostState? = null): CornerSpec? =
+  cornerSpecOf(
+    borderTopLeftRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusTopLeftPercentage(vp),
+  ) {
+    layoutStyleRadiusTopLeftPercentage(vp)
+  }
+
+fun UpbNode.borderTopRightRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderTopRightRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusTopRightPercentage(vp),
+  ) {
+    layoutStyleRadiusTopRightPercentage(vp)
+  }
+
+fun UpbNode.borderBottomLeftRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderBottomLeftRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusBottomLeftPercentage(vp),
+  ) {
+    layoutStyleRadiusBottomLeftPercentage(vp)
+  }
+
+fun UpbNode.borderBottomRightRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderBottomRightRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusBottomRightPercentage(vp),
+  ) {
+    layoutStyleRadiusBottomRightPercentage(vp)
+  }
+
+fun UpbNode.borderTopStartRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderTopStartRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusTopStartPercentage(vp),
+  ) {
+    layoutStyleRadiusTopStartPercentage(vp)
+  }
+
+fun UpbNode.borderTopEndRadiusSpec(vp: Long, viewportState: AetherHostState? = null): CornerSpec? =
+  cornerSpecOf(
+    borderTopEndRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusTopEndPercentage(vp),
+  ) {
+    layoutStyleRadiusTopEndPercentage(vp)
+  }
+
+fun UpbNode.borderBottomStartRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderBottomStartRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusBottomStartPercentage(vp),
+  ) {
+    layoutStyleRadiusBottomStartPercentage(vp)
+  }
+
+fun UpbNode.borderBottomEndRadiusSpec(
+  vp: Long,
+  viewportState: AetherHostState? = null,
+): CornerSpec? =
+  cornerSpecOf(
+    borderBottomEndRadiusDp(vp, viewportState),
+    isValid && hasLayoutStyleRadiusBottomEndPercentage(vp),
+  ) {
+    layoutStyleRadiusBottomEndPercentage(vp)
   }
 
 // --- 2. Typed Colors, Borders, Shadows & Outlines --------------------------
@@ -199,7 +302,7 @@ data class TypedOutline(val width: Dp, val styleCode: Int, val color: Color, val
 
 fun UpbNode.backgroundColorVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): Color? {
   if (!isValid) return null
@@ -216,7 +319,7 @@ fun UpbNode.backgroundColorVal(
   return null
 }
 
-fun UpbNode.surfaceMaterialVal(vp: Long, viewportState: UiViewportState? = null): SurfaceMaterial {
+fun UpbNode.surfaceMaterialVal(vp: Long, viewportState: AetherHostState? = null): SurfaceMaterial {
   if (!isValid) {
     return SurfaceMaterial.SURFACE_MATERIAL_UNSPECIFIED
   }
@@ -263,7 +366,7 @@ fun UpbNode.surfaceMaterialVal(vp: Long, viewportState: UiViewportState? = null)
   return SurfaceMaterial.SURFACE_MATERIAL_UNSPECIFIED
 }
 
-fun UpbNode.backdropBlurDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.backdropBlurDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleBackdropBlurDp(vp) -> layoutStyleBackdropBlurDp(vp).dp
@@ -278,7 +381,7 @@ fun UpbNode.backdropBlurDp(vp: Long, viewportState: UiViewportState? = null): Dp
 
 fun UpbNode.textColorVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): Color? {
   if (!isValid) return null
@@ -297,7 +400,7 @@ fun UpbNode.textColorVal(
 
 fun UpbNode.borderVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -354,7 +457,7 @@ data class TypedBorderSides(
 
 fun UpbNode.borderSidesVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -534,11 +637,15 @@ data class TypedTransformInfo(
   val rotateDeg: Float = 0f,
   val skewXDeg: Float = 0f,
   val skewYDeg: Float = 0f,
+  /** A percentage `translate`, as a fraction of the node's own width (CSS `translateX(-50%)`). */
+  val translateXFraction: Float = 0f,
+  /** A percentage `translate`, as a fraction of the node's own height. */
+  val translateYFraction: Float = 0f,
 )
 
 fun UpbNode.transformVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
 ): TypedTransformInfo? {
@@ -564,10 +671,28 @@ fun UpbNode.transformVal(
   val rot = layoutStyleTransformRotateDeg(vp)
   val skewX = layoutStyleTransformSkewXDeg(vp)
   val skewY = layoutStyleTransformSkewYDeg(vp)
-  if (tx == 0.dp && ty == 0.dp && sx == 1f && sy == 1f && rot == 0f && skewX == 0f && skewY == 0f) {
+  val fx =
+    if (hasLayoutStyleTransformTranslateXPercentage(vp)) {
+      layoutStyleTransformTranslateXPercentage(vp).takeIf { it.isFinite() } ?: 0f
+    } else 0f
+  val fy =
+    if (hasLayoutStyleTransformTranslateYPercentage(vp)) {
+      layoutStyleTransformTranslateYPercentage(vp).takeIf { it.isFinite() } ?: 0f
+    } else 0f
+  if (
+    tx == 0.dp &&
+      ty == 0.dp &&
+      fx == 0f &&
+      fy == 0f &&
+      sx == 1f &&
+      sy == 1f &&
+      rot == 0f &&
+      skewX == 0f &&
+      skewY == 0f
+  ) {
     return null
   }
-  return TypedTransformInfo(tx, ty, sx, sy, rot, skewX, skewY)
+  return TypedTransformInfo(tx, ty, sx, sy, rot, skewX, skewY, fx, fy)
 }
 
 fun UpbNode.transitionDurationMsVal(vp: Long): Int =
@@ -575,7 +700,7 @@ fun UpbNode.transitionDurationMsVal(vp: Long): Int =
 
 fun UpbNode.boxShadowsList(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -653,7 +778,7 @@ fun UpbNode.boxShadowsList(
 
 fun UpbNode.boxShadowsVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -661,7 +786,7 @@ fun UpbNode.boxShadowsVal(
 
 fun UpbNode.textShadowsList(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
 ): List<TypedBoxShadow> {
   if (!isValid) return emptyList()
@@ -799,7 +924,7 @@ fun parseBackgroundTile(raw: String): BackgroundTile? {
 /** `layout_style.background_gradient`, or null when it has fewer than two stops. */
 fun UpbNode.backgroundGradientVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -835,7 +960,7 @@ fun UpbNode.backgroundGradientVal(
 
 fun UpbNode.outlineVal(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   fallbackColors: ColorScheme? = null,
   renderFlags: Long =
     if (isValid && vp != 0L) UpbTreeBridge.nativeTreeRenderFlags(vp, handle) else 0L,
@@ -881,7 +1006,7 @@ fun UpbNode.outlineVal(
 // by `format_dimension_value`: token_key -> percentage -> dp). The legacy `UINode.font_size` int
 // it used to fall back to is `reserved` in layout.proto. The percentage arm is `{p*100}%` on web,
 // i.e. relative to the inherited font size -> `em` here.
-fun UpbNode.fontSizeSp(vp: Long, viewportState: UiViewportState? = null): TextUnit? =
+fun UpbNode.fontSizeSp(vp: Long, viewportState: AetherHostState? = null): TextUnit? =
   when {
     !isValid -> null
     hasLayoutStyleTextStyleFontSizeTokenKey(vp) ->
@@ -909,7 +1034,7 @@ fun UpbNode.fontWeightVal(vp: Long): FontWeight? {
 }
 
 // Mirrors web `format_dimension_value` for `TextStyle.line_height`: token_key -> percentage -> dp.
-fun UpbNode.lineHeightEm(vp: Long, viewportState: UiViewportState? = null): TextUnit? =
+fun UpbNode.lineHeightEm(vp: Long, viewportState: AetherHostState? = null): TextUnit? =
   when {
     !isValid -> null
     hasLayoutStyleTextStyleLineHeightTokenKey(vp) -> {
@@ -931,12 +1056,12 @@ fun UpbNode.lineHeightEm(vp: Long, viewportState: UiViewportState? = null): Text
 fun lineHeightFromToken(key: String, value: Float): TextUnit =
   if (key.contains("leading") && value <= 4f) value.em else value.sp
 
-fun UpbNode.lineHeightSp(vp: Long, viewportState: UiViewportState? = null): TextUnit? =
+fun UpbNode.lineHeightSp(vp: Long, viewportState: AetherHostState? = null): TextUnit? =
   lineHeightEm(vp, viewportState)
 
 // `TextStyle.letter_spacing` (web `letter-spacing: {dim}`, html.rs L2469-2471): token_key ->
 // percentage (relative to the font size -> `em`) -> dp (`px` on web -> `sp` here).
-fun UpbNode.letterSpacingSp(vp: Long, viewportState: UiViewportState? = null): TextUnit? =
+fun UpbNode.letterSpacingSp(vp: Long, viewportState: AetherHostState? = null): TextUnit? =
   when {
     !isValid -> null
     hasLayoutStyleTextStyleLetterSpacingTokenKey(vp) ->
@@ -956,7 +1081,7 @@ fun UpbNode.userSelectableVal(vp: Long): Boolean? =
   }
 
 // `TextStyle.fade_width`.
-fun UpbNode.fadeWidthDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.fadeWidthDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleTextStyleFadeWidthTokenKey(vp) ->
@@ -966,7 +1091,7 @@ fun UpbNode.fadeWidthDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
   }
 
 // `TextStyle.fade_offset`.
-fun UpbNode.fadeOffsetDp(vp: Long, viewportState: UiViewportState? = null): Dp? =
+fun UpbNode.fadeOffsetDp(vp: Long, viewportState: AetherHostState? = null): Dp? =
   when {
     !isValid -> null
     hasLayoutStyleTextStyleFadeOffsetTokenKey(vp) ->
@@ -1203,7 +1328,7 @@ fun UpbNode.semanticTypographyVal(vp: Long): SemanticTypography {
 // into `Text(...)`; `null` means "inherit from LocalTextStyle".
 
 /** The typed `fontSizeSp`, else the semantic default as an `em` multiple. */
-fun UpbNode.resolvedFontSizeSp(vp: Long, viewportState: UiViewportState? = null): TextUnit? =
+fun UpbNode.resolvedFontSizeSp(vp: Long, viewportState: AetherHostState? = null): TextUnit? =
   fontSizeSp(vp, viewportState) ?: semanticTypographyVal(vp).fontScaleEm?.em
 
 fun UpbNode.resolvedFontWeight(vp: Long): FontWeight? =

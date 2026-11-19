@@ -146,9 +146,10 @@ fn test_static_array_map_edge_cases_unroll_or_are_refused() {
     assert!(!codes.iter().any(|c| c == "AE1058"), "{codes:?}");
     assert_eq!(texts(&pb.unwrap()).len(), 3);
 
-    // ...but one that reads it is refused: the position is only known at
-    // runtime.
-    let (_, codes) = compile(
+    // ...but one that reads it is not unrolled: the position is only known at
+    // runtime, so the list goes to the runtime repeater, which numbers the rows
+    // that remain (no refusal, no build-time rows).
+    let (pb, codes) = compile(
         r#"
         const ITEMS = ['a', 'b', 'c'];
         export default function D() {
@@ -156,28 +157,23 @@ fn test_static_array_map_edge_cases_unroll_or_are_refused() {
             return (<VStack>{ITEMS.filter(x => x !== q).map((x, i) => <Text key={x}>{i}:{x}</Text>)}</VStack>);
         }"#,
     );
-    assert!(codes.iter().any(|c| c == "AE1058"), "{codes:?}");
+    assert!(!codes.iter().any(|c| c == "AE1058"), "{codes:?}");
+    assert_ne!(texts(&pb.unwrap()).len(), 3, "rows are not unrolled at build time");
 
-    // `concat` with a list that is only known at runtime is not static, and
-    // a constant list the compiler cannot unroll (a named callback) is
-    // refused instead of rendering an empty repeater.
-    for tsx in [
-        r#"
-        const ITEMS = ['a', 'b'];
-        export default function D() {
-            const [more] = useState(['c']);
-            return (<VStack>{ITEMS.concat(more).map(x => <Text key={x}>{x}</Text>)}</VStack>);
-        }"#,
+    // A `concat` with a list only known at runtime does not unroll: the list is
+    // computed for a repeater
+    // (`web_fidelity::test_unrollable_constant_lists_with_inline_callbacks_render_computed`).
+    // A constant list the compiler cannot unroll and no repeater can template
+    // (a named callback) is refused instead of rendering an empty repeater.
+    let (_, codes) = compile(
         r#"
         const ITEMS = ['a', 'b'];
         function Row(x: string) { return <Text>{x}</Text>; }
         export default function D() {
             return (<VStack>{ITEMS.map(Row)}</VStack>);
         }"#,
-    ] {
-        let (_, codes) = compile(tsx);
-        assert!(codes.iter().any(|c| c == "AE1058"), "{codes:?}");
-    }
+    );
+    assert!(codes.iter().any(|c| c == "AE1058"), "{codes:?}");
 
     // `concat` with plain values appends them.
     let (pb, _) = compile(
@@ -304,4 +300,189 @@ fn test_conditional_alias_of_rows_with_handler_fields_unrolls_and_binds_handlers
             button.id()
         );
     }
+}
+
+#[test]
+fn test_filtered_slice_sort_block_filter_and_type_annotated_object_switch_helpers_unroll() {
+    let tsx = r#"
+        interface LogEntry {
+            id: string;
+            severity: 'ERROR' | 'WARN' | 'INFO';
+            service: string;
+            message: string;
+            order: number;
+        }
+        const ALL_LOGS: LogEntry[] = [
+            { id: '1', severity: 'ERROR', service: 'auth', message: 'Token expired', order: 2 },
+            { id: '2', severity: 'WARN', service: 'api', message: 'Slow query', order: 1 },
+            { id: '3', severity: 'INFO', service: 'auth', message: 'Login ok', order: 3 },
+        ];
+        function getSeverityColor(severity: LogEntry['severity']) {
+            switch (severity) {
+                case 'ERROR':
+                    return { bg: '#3B1219', text: '#F87171', border: '#7F1D1D' };
+                case 'WARN':
+                    return { bg: '#3B2510', text: '#FBBF24', border: '#78350F' };
+                case 'INFO':
+                    return { bg: '#102A3B', text: '#38BDF8', border: '#0C4A6E' };
+            }
+        }
+        export default function LogViewer() {
+            const [selectedSeverity] = useState<'ALL' | LogEntry['severity']>('ALL');
+            const [search] = useState('');
+            const filtered = ALL_LOGS.filter((log) => {
+                if (selectedSeverity !== 'ALL' && log.severity !== selectedSeverity) {
+                    return false;
+                }
+                if (search !== '' && !log.message.toLowerCase().includes(search.toLowerCase())) {
+                    return false;
+                }
+                return true;
+            });
+            const visible = [...filtered].sort((a, b) => a.order - b.order).slice(0, 10);
+            return (
+                <VStack id="root">
+                    {visible.map((log) => {
+                        const colors = getSeverityColor(log.severity);
+                        return (
+                            <HStack
+                                key={log.id}
+                                id={log.id}
+                                style={{
+                                    backgroundColor: colors.bg,
+                                    borderColor: getSeverityColor(log.severity).border,
+                                }}
+                            >
+                                <Text style={{ color: colors.text }}>{log.message}</Text>
+                            </HStack>
+                        );
+                    })}
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = DiagnosticSink::new();
+    let pb = compile_tsx_with_sink(tsx, Path::new("log_viewer.tsx"), &mut sink)
+        .unwrap_or_else(|_| panic!("{:?}", sink.diagnostics()));
+    assert!(
+        sink.diagnostics().is_empty(),
+        "Expected zero diagnostics for filtered+sorted+sliced static unroll: {:?}",
+        sink.diagnostics()
+    );
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let rows = screen.root().children();
+    assert_eq!(rows.len(), 3);
+    // Sorted by `order` ascending: id '2' (order 1), id '1' (order 2), id '3' (order 3).
+    assert_eq!(
+        rows.get(0).unwrap().children().get(0).unwrap().text_value().to_str().unwrap(),
+        "Slow query"
+    );
+    assert_eq!(
+        rows.get(1).unwrap().children().get(0).unwrap().text_value().to_str().unwrap(),
+        "Token expired"
+    );
+    assert_eq!(
+        rows.get(2).unwrap().children().get(0).unwrap().text_value().to_str().unwrap(),
+        "Login ok"
+    );
+    for row in rows {
+        assert!(row
+            .state_bindings()
+            .iter()
+            .any(|b| aether_style_kv::effective_binding_key(b) == SPEC_CONDITIONAL_RENDER));
+    }
+}
+
+/// An index range built with `Array` -- `Array.from({ length: n }, (_, i) => ...)` and
+/// `[...Array(n).keys()]`, with `n` a count the compiler folds (`list.length`, `Math.max`,
+/// arithmetic) -- unrolls to one row per index, as `ForEach(0..<list.count)` lowers to.
+#[test]
+fn test_array_index_ranges_unroll_one_row_per_index() {
+    for range in [
+        "Array.from({ length: 3 }, (_, i) => i)",
+        "Array.from({ length: MODES.length }, (_, i) => i)",
+        "Array.from({ length: Math.max(0, (MODES.length) - (0)) }, (_, __i) => (0) + __i)",
+        "[...Array(MODES.length).keys()]",
+    ] {
+        let tsx = format!(
+            r#"
+            const MODES = ['Seq Scan', 'B-Tree', 'Covering'];
+            export default function Demo() {{
+                return (
+                    <VStack id="root">
+                        {{{range}.map((i) => <Text key={{i}}>{{MODES[i]}}</Text>)}}
+                    </VStack>
+                );
+            }}
+        "#
+        );
+        let mut sink = DiagnosticSink::new();
+        let pb = compile_tsx_with_sink(&tsx, Path::new("demo.tsx"), &mut sink)
+            .unwrap_or_else(|_| panic!("{range}: {:?}", sink.diagnostics()));
+        let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+        let texts: Vec<String> = screen
+            .root()
+            .children()
+            .iter()
+            .map(|c| c.text_value().to_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(texts, ["Seq Scan", "B-Tree", "Covering"], "{range}");
+    }
+}
+
+#[test]
+fn test_static_array_map_unrolls_with_element_and_index_bindings() {
+    let tsx = r#"
+        const TABS = {
+            all: 'All',
+            active: 'Active',
+        };
+        export default function App() {
+            const [selected, setSelected] = useState('all');
+            return (
+                <HStack id="tabs">
+                    {Object.entries(TABS).map(([id, label], idx) => {
+                        const isSelected = selected === id;
+                        return (
+                            <Button
+                                key={id}
+                                id={id}
+                                onTap={() => setSelected(id)}
+                            >
+                                <Text id="lbl">{isSelected ? `*${label}` : label}</Text>
+                            </Button>
+                        );
+                    })}
+                </HStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb = compile_tsx_with_sink_and_profile(
+        tsx,
+        Path::new("static_map.tsx"),
+        &mut sink,
+        CompilerProfile::Strict,
+    )
+    .unwrap_or_else(|_| panic!("{:?}", sink.diagnostics()));
+    assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let root = screen.root();
+    // Unrolled at compile time into 2 Button children (not a NodeType::Each repeater)
+    assert_eq!(root.children().len(), 2);
+    let btn0 = root.children().get(0).unwrap();
+    let btn1 = root.children().get(1).unwrap();
+    assert_eq!(btn0.r#type(), layout_rust_proto::NodeType::Button);
+    assert_eq!(btn0.id().to_str().unwrap(), "all");
+    assert_eq!(btn1.id().to_str().unwrap(), "active");
+    let cmd0 = btn0.actions().get(0).unwrap().commands().get(0).unwrap();
+    assert_eq!(
+        cmd0.set_state_params().value_expr().const_expr().string_value().to_str().unwrap(),
+        "all"
+    );
+    let cmd1 = btn1.actions().get(0).unwrap().commands().get(0).unwrap();
+    assert_eq!(
+        cmd1.set_state_params().value_expr().const_expr().string_value().to_str().unwrap(),
+        "active"
+    );
 }

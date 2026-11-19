@@ -17,55 +17,87 @@ sidebar_title: "Overview"
 layout: "default"
 ---
 
-Aether is an AI-First Native UI framework for Android, iOS, Web and Flutter that
-delivers fast, server-driven updates. You can embed Aether as a server-driven UI
-surface inside an existing app, or use Aether to build a multiscreen
-application.
+Aether is an AI-First Native UI framework with a compiler, headless verification
+engine, and cross-platform rendering runtime for **Android, iOS, Web, and
+Flutter**.
 
-## Core architecture and mental model
+## Two ways to adopt Aether
 
-*   **AI-first authoring**: **Compose** (`--dialect=compose`, the default),
-    **SwiftUI** (`--dialect=swiftui`), **JSX** (`--dialect=jsx`), and
-    **Flutter** (`--dialect=flutter`) are first-class authoring dialects that
-    all compile in sub-millisecond pure Rust with zero JVM or Xcode daemon
-    overhead into the exact same cross-platform representation.
-* **Cross-platform IR**: Screens compile into a lightweight, compact, platform-independent intermediate representation, styled with W3C-standard design tokens.
-* **Native rendering**:
-    - **Android**: Native Jetpack Compose (`UiViewportCanvas`) with full accessibility.
-    - **iOS**: Native SwiftUI (`UiViewportCanvas`) with full accessibility.
-    - **Web**: Semantic HTML with a lightweight JS runtime and full accessibility.
-    -   **Flutter**: Native Flutter widgets (`UiViewportCanvas`) with full
+You can adopt Aether to add generative UI and server-driven updates to an
+existing app, or to develop a new multiplatform app:
+
+*   **Embed live surfaces in an existing app**: Mount an `AetherHost` (or
+    `<aether-host>` custom element) inside any existing screen, card, or bottom
+    sheet on [Android](android), [iOS](ios), [Web](web), or [Flutter](flutter).
+    Stream live [A2UI](a2ui) agent responses or ship over-the-air server-driven
+    surfaces—rendered with native Jetpack Compose, SwiftUI, semantic HTML, and
+    Flutter widgets rather than a `WebView` or Wasm pixel canvas.
+*   **[Build a greenfield multiplatform app](quickstart)**: Author shared
+    screens once in Compose, SwiftUI, JSX, or Flutter and ship native apps
+    across **Android, iOS, Web, and Flutter** with offline bundles,
+    localization, and live Server-Sent Events (SSE) updates.
+
+For both workflows, [`bin/aether mcp`](mcp) gives coding agents a fast headless
+verification loop (`inspect` → `validate` → `fix` → `fit` → `render` → `sim`)
+without booting Xcode, Gradle, or a browser.
+
+## Core architecture
+
+*   **Four authoring dialects**: **Compose** (`--dialect=compose`), **SwiftUI**
+    (`--dialect=swiftui`), zero-import **JSX** (`--dialect=jsx`), and
+    **Flutter** (`--dialect=flutter`) all compile fast with zero JVM or Xcode
+    daemon overhead into the exact same cross-platform representation.
+*   **UI layout tree**: Screens compile into a deterministic UI layout tree with
+    reactive data bindings, W3C design tokens, and incremental UI updates.
+*   **Platform-native rendering**:
+    *   **Android**: Native Jetpack Compose (`AetherHost`) with full
+        TalkBack accessibility.
+    *   **iOS**: Native SwiftUI (`AetherHost`) with full VoiceOver
         accessibility.
-* **Extensibility**: Build custom components purely out of cross-platform Aether primitives, or register fully custom native components (such as a custom card, map, or video player optimized for each platform) via the Native Views protocol (`src/native_views/`) with automatic fallback rendering and version gating.
-
-## How it works
-
-You author components in Compose, SwiftUI, JSX, or Flutter, compile them into a
-compact binary UI payload, and stream them to native and web clients.
+    *   **Web**: Server-side rendered semantic HTML with a lightweight
+        Direct-DOM JavaScript runtime and full accessibility.
+    *   **Flutter**: Native Flutter widgets (`AetherHost`) over Dart FFI
+        with full accessibility.
+*   **Extensible host interop**: Register typed
+    [host functions](host_functions), expose screen actions to AI agents with
+    `useTool`, embed [MCP Apps](mcp), or mount platform-specific
+    [native views](native_views) (such as maps, Lottie animations, or 3D scenes)
+    with automatic fallback rendering and version gating.
 
 ## Target platforms
 
-The following table lists the supported platforms, primary renderers, and minimum versions:
+The following table lists the supported platforms, primary renderers, and
+minimum runtime versions:
 
-| Platform | Primary renderer | Minimum version |
-| :--- | :--- | :--- |
-| **Android** | Jetpack Compose | Android 8.0+ (API 26+), Compose 1.5+ |
-| **iOS** | SwiftUI | iOS 15.0+ |
-| **Web** | HTML and JavaScript | Chrome 90+, Safari 14+, Firefox 88+, Edge 90+ |
-| **Flutter** | Flutter Widgets + Rust FFI | Flutter 3.19+, Dart 3.3+ |
+| Platform    | Primary renderer             | Minimum version                 |
+| :---------- | :--------------------------- | :------------------------------ |
+| **Android** | Jetpack Compose              | Android 8.0+ (API 26+), Compose |
+:             :                              : 1.5+                            :
+| **iOS**     | SwiftUI                      | iOS 15.0+                       |
+| **Web**     | HTML and Direct-DOM          | Chrome 90+, Safari 14+, Firefox |
+:             : JavaScript                   : 88+, Edge 90+                   :
+| **Flutter** | Flutter Widgets and Rust FFI | Flutter 3.19+, Dart 3.3+        |
 
-## Authoring
+## Author in your preferred dialect
 
-**Compose** (the default), **SwiftUI**, **JSX**, **Flutter**, and **Markdown**
-all compile to the exact same intermediate representation. Your selected code
-tab persists across documentation pages. The following example shows an
-interactive counter component written in Compose, SwiftUI, JSX, and Flutter:
+**Compose**, **SwiftUI**, **JSX**, **Flutter**, **Markdown**, and **A2UI** all
+compile to the same intermediate representation, and your selected code tab
+persists across documentation pages. Compose, SwiftUI, and Flutter use standard
+platform imports, while JSX provides zero-import ambient hooks and primitives
+out of the box.
+
+The following example shows an interactive counter component:
 
 \=== "Compose"
 
 ```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun Counter() {
@@ -88,7 +120,6 @@ fun Counter() {
 ```swift
 import SwiftUI
 
-@Screen(title: "Counter")
 struct Counter: View {
   @State private var count = 0
 
@@ -106,17 +137,15 @@ struct Counter: View {
 
 \=== "JSX"
 
-```jsx
-import { Stack, Text, Button, useState } from 'aether';
-
+```tsx
 export function Counter() {
   const [count, setCount] = useState(0);
 
   return (
-    <Stack direction="horizontal" spacing={8} alignment="center">
-      <Text style={{ fontSize: 18, fontWeight: "bold" }}>Count: {count}</Text>
-      <Button title="Increment" onClick={() => setCount(c => c + 1)} />
-    </Stack>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ fontSize: 18, fontWeight: 'bold' }}>Count: {count}</span>
+      <button onClick={() => setCount((c) => c + 1)}>Increment</button>
+    </div>
   );
 }
 ```
@@ -125,9 +154,7 @@ export function Counter() {
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:aether_flutter/aether_flutter.dart';
 
-@Screen(title: 'Counter')
 class Counter extends StatefulWidget {
   const Counter({super.key});
 
@@ -160,12 +187,13 @@ class _CounterState extends State<Counter> {
 
 ## Next steps
 
-* **[Quickstart](quickstart)**: Create and run your first Aether project in five minutes.
-*   **[AI code generation and design-to-code](ai_codegen)**: Generate screens
-    with zero-CSS semantic components or translate mockups with
-    `bin/aether inspect`.
-*   **[Generative UI with A2UI](a2ui)**: Compile `.a2ui` and `.a2ui.jsonl` agent
-    payloads into native multi-platform UI.
-* **[Layout primitives](primitives)**: Explore layout containers like `Box`, `Stack`, and `ScrollView`.
-* **[State and reactivity](state)**: Learn how local state, client storage, and server data work together.
-* **[Client SDKs](android)**: Embed Aether into existing Android, iOS, Web, Windows, or Flutter apps.
+*   **[Quickstart](quickstart)**: Embed a live surface in an existing app,
+    connect `aether mcp`, or scaffold a greenfield multiplatform app.
+*   **[MCP server and CLI verification](mcp)**: Connect Aether's verification
+    tools to a coding agent.
+*   **[AI code generation](ai_codegen)**: Generate screens with semantic
+    primitives or match design mocks with `inspect`, `fix`, and `fit`.
+*   **[A2UI and live agent streaming](a2ui)**: Stream **A2UI** agent surfaces in
+    real time across **Android, iOS, Web, and Flutter**.
+*   **[Client SDKs](android)**: Embed an `AetherHost` into existing **Android,
+    iOS, Web, and Flutter** apps.

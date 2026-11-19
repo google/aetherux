@@ -17,48 +17,78 @@ sidebar_title: "概要"
 layout: "default"
 ---
 
-Aether は、高速なサーバー駆動型アップデートを提供する Android、iOS、ウェブ、Flutter 向けの AI ファーストなネイティブ UI
-フレームワークです。既存のアプリ内にサーバー駆動型 UI サーフェスとして Aether を組み込むことも、Aether を使用してマルチスクリーン
-アプリケーションを構築することもできます。
+Aether は、**Android、iOS、Web、Flutter** 向けのコンパイラ、ヘッドレス検証エンジン、およびクロスプラットフォーム レンダリング
+ランタイムを備えた AI ファーストのネイティブ UI フレームワークです。
 
-## コア アーキテクチャとメンタルモデル
+## Aether を導入する 2 つの方法
 
-*   **AI ファーストのオーサリング**:
-    **Compose**（`--dialect=compose`、デフォルト）、**SwiftUI**（`--dialect=swiftui`）、**JSX**（`--dialect=jsx`）、**Flutter**（`--dialect=flutter`）はいずれも第一級のオーサリング言語であり、JVM
-    や Xcode のオーバーヘッドなしで純粋な Rust によりサブミリ秒でコンパイルされます。
-* **クロスプラットフォーム IR**: 画面は軽量かつコンパクトでプラットフォームに依存しない中間表現にコンパイルされ、W3C 標準のデザイントークンでスタイリングされます。
-* **ネイティブ レンダリング**:
-  - **Android**: 完全なユーザー補助（アクセシビリティ）を備えたネイティブ Jetpack Compose（`UiViewportCanvas`）。
-  - **iOS および macOS**: 完全なユーザー補助を備えたネイティブ SwiftUI（`UiViewportCanvas`）。
-  - **Web**: 軽量な JS ランタイムと完全なユーザー補助を備えたセマンティック HTML。
-* **拡張性**: クロスプラットフォームの Aether プリミティブのみを組み合わせてカスタム コンポーネントを構築することも、ネイティブ ビュー プロトコル（`src/native_views/`）を介して各プラットフォーム向けに最適化された完全なカスタム ネイティブ コンポーネント（カスタムカード、マップ、動画プレーヤーなど）を自動フォールバック レンダリングとバージョン ゲーティング付きで登録することもできます。
+Aether を導入すると、既存のアプリに生成 UI やサーバー駆動型の更新を追加したり、新しいマルチプラットフォーム アプリを開発したりできます。
 
-## 仕組み
+*   **既存アプリ内へのライブ サーフェスの埋め込み**: [Android](android)、[iOS](ios)、[Web](web)、または
+    [Flutter](flutter) の既存の任意の画面、カード、ボトムシート内に `AetherHost`（または `<aether-host>`
+    カスタム要素）をマウントします。`WebView` や Wasm ピクセル キャンバスではなく、ネイティブの Jetpack
+    Compose、SwiftUI、セマンティック HTML、および Flutter ウィジェットで描画されるため、ライブの [A2UI](a2ui)
+    エージェント レスポンスのストリーミングや無線（OTA）サーバー駆動型サーフェスの配信を実現できます。
+*   **[グリーンフィールドのマルチプラットフォーム アプリ開発](quickstart)**: 共有画面を Compose、SwiftUI、JSX、または
+    Flutter で一度記述し、オフライン バンドル、ローカリゼーション、および Server-Sent
+    Events（SSE）によるライブ更新を備えたネイティブ アプリを **Android、iOS、Web、Flutter** 全体に出荷できます。
 
-Compose、SwiftUI、JSX、または Flutter でコンポーネントを作成し、コンパクトなバイナリ UI
-ペイロードにコンパイルして、ネイティブおよびウェブのクライアントに配信します。
+どちらのワークフローでも、[`bin/aether mcp`](mcp) を使用することで、コーディング エージェントは
+Xcode、Gradle、ブラウザを起動することなく、高速なヘッドレス検証ループ（`inspect` → `validate` → `fix` → `fit`
+→ `render` → `sim`）を実行できます。
+
+## コア アーキテクチャ
+
+*   **4 つのオーサリング言語**:
+    **Compose**（`--dialect=compose`）、**SwiftUI**（`--dialect=swiftui`）、インポート不要の
+    **JSX**（`--dialect=jsx`）、および **Flutter**（`--dialect=flutter`）はいずれも、JVM や
+    Xcode デーモンのオーバーヘッドなしで高速にコンパイルされ、まったく同じクロスプラットフォーム表現になります。
+*   **UI レイアウト ツリー**: 画面は、リアクティブなデータ バインディング、W3C デザイントークン、および増分 UI 更新を備えた決定論的な
+    UI レイアウト ツリーにコンパイルされます。
+*   **プラットフォーム ネイティブのレンダリング**:
+    *   **Android**: TalkBack ユーザー補助（アクセシビリティ）に完全対応したネイティブ Jetpack
+        Compose（`AetherHost`）。
+    *   **iOS**: VoiceOver ユーザー補助に完全対応したネイティブ SwiftUI（`AetherHost`）。
+    *   **Web**: 軽量な Direct-DOM JavaScript ランタイムと完全なユーザー補助を備えた、サーバーサイド
+        レンダリングによるセマンティック HTML。
+    *   **Flutter**: Dart FFI を介した完全なユーザー補助対応のネイティブ Flutter
+        ウィジェット（`AetherHost`）。
+*   **拡張可能なホスト連携**: 型付きの[ホスト関数](host_functions)の登録、`useTool` による AI
+    エージェントへの画面アクションの公開、[MCP App](mcp)
+    の埋め込み、またはプラットフォーム固有の[ネイティブ ビュー](native_views)（地図、Lottie アニメーション、3D
+    シーンなど）の自動フォールバック レンダリングおよびバージョン ゲーティング付きマウントが可能です。
 
 ## 対応プラットフォーム
 
-サポートされているプラットフォーム、主なレンダラ、最小バージョンは以下のとおりです。
+次の表に、サポートされているプラットフォーム、主なレンダラ、および最小ランタイム バージョンを示します。
 
-| プラットフォーム | 主なレンダラ | 最小バージョン |
-| :--- | :--- | :--- |
-| **Android** | Jetpack Compose | Android 8.0+ (API 26+), Compose 1.5+ |
-| **iOS** | SwiftUI | iOS 15.0+ |
-| **Web** | HTML と JavaScript | Chrome 90+, Safari 14+, Firefox 88+, Edge 90+ |
+| プラットフォーム    | 主なレンダラ                       | 最小バージョン                         |
+| :---------- | :--------------------------- | :------------------------------ |
+| **Android** | Jetpack Compose              | Android 8.0+ (API 26+), Compose |
+:             :                              : 1.5+                            :
+| **iOS**     | SwiftUI                      | iOS 15.0+                       |
+| **Web**     | HTML と Direct-DOM JavaScript | Chrome 90+, Safari 14+, Firefox |
+:             :                              : 88+, Edge 90+                   :
+| **Flutter** | Flutter ウィジェットと Rust FFI     | Flutter 3.19+, Dart 3.3+        |
 
-## 作成
+## 好みの言語でオーサリングする
 
-Aether の画面は Compose（デフォルト）、SwiftUI、JSX、Flutter、または Markdown
-で作成できます。選択したコードタブはすべてのドキュメント ページで保持されます。次の例は、Compose、SwiftUI、JSX、Flutter
-で記述したインタラクティブなカウンター コンポーネントです。
+**Compose**、**SwiftUI**、**JSX**、**Flutter**、**Markdown**、および **A2UI**
+はすべて同じ中間表現にコンパイルされ、選択したコードタブはドキュメント ページ間で保持されます。Compose、SwiftUI、Flutter
+では標準のプラットフォーム インポートを使用し、JSX では最初からインポート不要のアンビエント フックとプリミティブを利用できます。
+
+次の例は、インタラクティブなカウンター コンポーネントを示しています。
 
 \=== "Compose"
 
 ```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun Counter() {
@@ -81,7 +111,6 @@ fun Counter() {
 ```swift
 import SwiftUI
 
-@Screen(title: "Counter")
 struct Counter: View {
   @State private var count = 0
 
@@ -99,17 +128,15 @@ struct Counter: View {
 
 \=== "JSX"
 
-```jsx
-import { Stack, Text, Button, useState } from 'aetherux';
-
+```tsx
 export function Counter() {
   const [count, setCount] = useState(0);
 
   return (
-    <Stack direction="horizontal" spacing={8} alignment="center">
-      <Text style={{ fontSize: 18, fontWeight: "bold" }}>Count: {count}</Text>
-      <Button title="Increment" onClick={() => setCount(c => c + 1)} />
-    </Stack>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ fontSize: 18, fontWeight: 'bold' }}>Count: {count}</span>
+      <button onClick={() => setCount((c) => c + 1)}>Increment</button>
+    </div>
   );
 }
 ```
@@ -118,9 +145,7 @@ export function Counter() {
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:aether_flutter/aether_flutter.dart';
 
-@Screen(title: 'Counter')
 class Counter extends StatefulWidget {
   const Counter({super.key});
 
@@ -153,9 +178,12 @@ class _CounterState extends State<Counter> {
 
 ## 次のステップ
 
-* **[クイックスタート](quickstart)**: 5 分で最初の Aether プロジェクトを作成して実行します。
-* **[AI コード生成と Design-to-Code](ai_codegen)**: CSS 不要のセマンティック コンポーネントで画面を生成したり、`bin/aether inspect` でデザインモックを変換したりします。
-* **[A2UI による生成 UI](a2ui)**: [A2UI](https://a2ui.org) ペイロードを使用してマルチプラットフォームの生成 UI を構築・配信します。
-* **[レイアウト プリミティブ](primitives)**: `Box`、`Stack`、`ScrollView` などのレイアウト コンテナについて学びます。
-* **[状態とリアクティブ性](state)**: ローカル状態、クライアント ストレージ、サーバーデータの連携方法を理解します。
-* **[クライアント SDK](android)**: 既存の Android、iOS、ウェブアプリに Aether を組み込みます。
+*   **[クイックスタート](quickstart)**: 既存アプリへのライブ サーフェスの埋め込み、`aether mcp`
+    の接続、またはグリーンフィールドのマルチプラットフォーム アプリのスキャフォールディングを行います。
+*   **[MCP サーバーと CLI 検証](mcp)**: Aether の検証ツールをコーディング エージェントに接続します。
+*   **[AI コード生成](ai_codegen)**: セマンティック プリミティブで画面を生成したり、`inspect`、`fix`、`fit`
+    でデザインモックに適合させたりします。
+*   **[A2UI とライブ エージェント ストリーミング](a2ui)**: **A2UI** エージェント サーフェスを
+    **Android、iOS、Web、Flutter** 全体でリアルタイムにストリーミングします。
+*   **[クライアント SDK](android)**: 既存の **Android、iOS、Web、Flutter** アプリに `AetherHost`
+    を埋め込みます。

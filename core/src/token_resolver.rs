@@ -709,21 +709,12 @@ pub fn with_applied_overrides(
 }
 
 /// Built-in classes the style linker (`aether_styles::StyleIntent::with_builtin_classes`) injects
-/// into `StyleSwitch` case keys (`ae-input`, `ae-select`, and static `<prefix>-<size>` classes)
-/// that are not stored in `UINode.class_selectors`.
+/// into `StyleSwitch` case keys (a static `<prefix>-<size>` class) that are not stored in
+/// `UINode.class_selectors`. Web's base `ae-input` / `ae-select` is not one: an unsized field is
+/// the platform's own.
 fn builtin_switch_classes(node: proto::UINodeView<'_>) -> ([&'static str; 2], usize) {
     let mut out = [""; 2];
     let mut len = 0;
-    let base = match node.r#type() {
-        proto::NodeType::Input if node.input_multiline() && node.visible_line_count() > 0 => None,
-        proto::NodeType::Input | proto::NodeType::DatePicker => Some("ae-input"),
-        proto::NodeType::Picker => Some("ae-select"),
-        _ => None,
-    };
-    if let Some(b) = base {
-        out[len] = b;
-        len += 1;
-    }
     let has_size_binding = node
         .state_bindings()
         .iter()
@@ -1766,13 +1757,13 @@ pub(crate) fn set_theme_bit(bit: u8, on: bool) -> bool {
 }
 
 /// Makes `dark` the active color scheme; returns whether that changed it. Mounted trees keep
-/// the styles they resolved until restyled (`UIViewportState::apply_color_scheme`).
+/// the styles they resolved until restyled (`AetherHostState::apply_color_scheme`).
 pub fn set_color_scheme_dark(dark: bool) -> bool {
     set_theme_bit(THEME_DARK_BIT, dark)
 }
 
 /// Turns high contrast on or off; returns whether that changed it. Mounted trees keep the
-/// styles they resolved until restyled (`UIViewportState::apply_contrast`).
+/// styles they resolved until restyled (`AetherHostState::apply_contrast`).
 pub fn set_high_contrast(on: bool) -> bool {
     set_theme_bit(THEME_HC_BIT, on)
 }
@@ -1964,6 +1955,265 @@ lazy_static! {
     pub static ref GLOBAL_TOKEN_RESOLVER: TokenResolverLock =
         TokenResolverLock::new(CoreTokenResolver::new(), &HELD_TOKEN_READ);
     pub static ref GLOBAL_STYLE_TABLE: StyleTableLock = StyleTableLock::new(CoreStyleTable::new());
+    pub static ref GLOBAL_ICON_BUNDLE: RwLock<CoreIconBundle> = RwLock::new(CoreIconBundle::new());
+}
+
+/// One vector path inside a [`ResolvedIconGlyph`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    derive(uniffi::Record)
+)]
+pub struct ResolvedIconPath {
+    pub d: String,
+    pub even_odd: bool,
+    pub argb: u32,
+    pub opacity: f32,
+}
+
+/// One resolved vector icon glyph from [`CoreIconBundle`].
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    derive(uniffi::Record)
+)]
+pub struct ResolvedIconGlyph {
+    pub view_box: String,
+    pub mirror_rtl: bool,
+    pub paths: Vec<ResolvedIconPath>,
+}
+
+#[derive(Debug, Clone)]
+struct StoredIconGlyph {
+    fill: proto::IconFill,
+    weight: i32,
+    platforms: Vec<i32>,
+    resolved: ResolvedIconGlyph,
+    wire_bytes: Vec<u8>,
+}
+
+/// Process-global vector icon bundle (`IconBundle` from `NativeAssetSeed` or OTA `LayoutResponse`).
+#[derive(Debug, Default)]
+pub struct CoreIconBundle {
+    loaded_hash: String,
+    generation: u64,
+    overrides_by_name: HashMap<String, Vec<StoredIconGlyph>>,
+    glyphs_by_name: HashMap<String, Vec<StoredIconGlyph>>,
+}
+
+impl CoreIconBundle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn loaded_hash(&self) -> &str {
+        &self.loaded_hash
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.glyphs_by_name.is_empty() && self.overrides_by_name.is_empty()
+    }
+
+    pub fn is_bytes_loaded(&self, bytes: &[u8]) -> bool {
+        !self.loaded_hash.is_empty()
+            && proto::IconBundle::parse(bytes)
+                .ok()
+                .and_then(|b| b.bundle_hash().to_str().ok().map(|s| s == self.loaded_hash))
+                .unwrap_or(false)
+    }
+
+    pub fn clear(&mut self) {
+        self.loaded_hash.clear();
+        self.overrides_by_name.clear();
+        self.glyphs_by_name.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    pub fn load_bytes(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let bundle = proto::IconBundle::parse(bytes)
+            .map_err(|e| format!("failed to parse IconBundle: {e:?}"))?;
+        let hash = bundle.bundle_hash().to_str().unwrap_or("").to_string();
+        let mut overrides_by_name: HashMap<String, Vec<StoredIconGlyph>> = HashMap::new();
+        let mut glyphs_by_name: HashMap<String, Vec<StoredIconGlyph>> = HashMap::new();
+
+        for g in bundle.glyphs().iter() {
+            let name = g.name().to_str().unwrap_or("").trim().to_string();
+            if name.is_empty() || g.paths().is_empty() {
+                continue;
+            }
+            let vb_raw = g.view_box().to_str().unwrap_or("").trim();
+            let view_box =
+                if vb_raw.is_empty() { "0 0 24 24".to_string() } else { vb_raw.to_string() };
+            let mut paths = Vec::with_capacity(g.paths().len());
+            for p in g.paths().iter() {
+                let d = p.d().to_str().unwrap_or("").to_string();
+                if d.is_empty() {
+                    continue;
+                }
+                paths.push(ResolvedIconPath {
+                    d,
+                    even_odd: p.even_odd(),
+                    argb: p.argb(),
+                    opacity: if p.opacity() > 0.0 { p.opacity() } else { 1.0 },
+                });
+            }
+            if paths.is_empty() {
+                continue;
+            }
+            let platforms: Vec<i32> = g.platforms().iter().map(i32::from).collect();
+            let wire_bytes = g.to_owned().serialize().map(|b| b.to_vec()).unwrap_or_default();
+            let stored = StoredIconGlyph {
+                fill: g.fill(),
+                weight: g.weight(),
+                platforms,
+                resolved: ResolvedIconGlyph { view_box, mirror_rtl: g.mirror_rtl(), paths },
+                wire_bytes,
+            };
+            if stored.platforms.is_empty() {
+                glyphs_by_name.entry(name).or_default().push(stored);
+            } else {
+                overrides_by_name.entry(name).or_default().push(stored);
+            }
+        }
+
+        self.loaded_hash = hash;
+        self.overrides_by_name = overrides_by_name;
+        self.glyphs_by_name = glyphs_by_name;
+        self.generation = self.generation.wrapping_add(1);
+        Ok(())
+    }
+
+    fn pick_variant(
+        candidates: &[StoredIconGlyph],
+        want_outline: bool,
+        snapped_weight: i32,
+    ) -> Option<&StoredIconGlyph> {
+        let want_fill =
+            if want_outline { proto::IconFill::Outline } else { proto::IconFill::Filled };
+        // 1. Exact fill + exact weight.
+        if snapped_weight > 0 {
+            if let Some(hit) =
+                candidates.iter().find(|g| g.fill == want_fill && g.weight == snapped_weight)
+            {
+                return Some(hit);
+            }
+            // 2. Unspecified fill (stroke-deduplicated glyph) + exact weight.
+            if let Some(hit) = candidates
+                .iter()
+                .find(|g| g.fill == proto::IconFill::Unspecified && g.weight == snapped_weight)
+            {
+                return Some(hit);
+            }
+        }
+        // 3. Exact fill + default weight (0).
+        if let Some(hit) = candidates.iter().find(|g| g.fill == want_fill && g.weight == 0) {
+            return Some(hit);
+        }
+        // 4. Unspecified fill + default weight (0).
+        if let Some(hit) =
+            candidates.iter().find(|g| g.fill == proto::IconFill::Unspecified && g.weight == 0)
+        {
+            return Some(hit);
+        }
+        // 5. Any variant of the same fill, then first candidate.
+        candidates.iter().find(|g| g.fill == want_fill).or_else(|| candidates.first())
+    }
+
+    /// Resolves `effective_key` (already passed through `CoreTokenResolver::icon_key`) for
+    /// `(fill, weight, platform)`.
+    pub fn resolve(
+        &self,
+        effective_key: &str,
+        fill: i32,
+        weight: i32,
+        platform: i32,
+    ) -> Option<&StoredIconGlyph> {
+        let trimmed = effective_key.trim();
+        if trimmed.is_empty() || trimmed.starts_with(icons::SF_PREFIX) {
+            return None;
+        }
+        let snapped_weight =
+            if weight > 0 { aether_common::icons_config::snap_icon_weight(weight) } else { 0 };
+        let is_explicit_material = trimmed.starts_with(icons::MATERIAL_PREFIX);
+        let is_explicit_app = trimmed.starts_with(icons::APP_PREFIX);
+        let is_apple_sf_platform = platform == i32::from(proto::Platform::Ios)
+            || platform == i32::from(proto::Platform::Macos);
+
+        // 1 & 2. Catalog icons (unless explicitly `material:` or `app:` prefixed).
+        if !is_explicit_material && !is_explicit_app {
+            if let Some(cat) = icons::table().find(trimmed) {
+                // 1. Custom catalog override matching `platform` (Decision 4: iOS overrides only
+                //    apply when `platforms` explicitly includes `Platform::Ios`).
+                if let Some(ovs) = self.overrides_by_name.get(cat.name) {
+                    if let Some(ov) = ovs.iter().find(|g| g.platforms.contains(&platform)) {
+                        return Some(ov);
+                    }
+                }
+                // 2. On iOS/macOS without a platform override, return `None` so native SF Symbols
+                //    render; on Android, Flutter, Web, Linux, and Windows, return the styled
+                //    catalog glyph from `IconBundle`.
+                if is_apple_sf_platform {
+                    return None;
+                }
+                let want_outline = fill == i32::from(proto::IconFill::Outline)
+                    || (fill == i32::from(proto::IconFill::Unspecified) && cat.implies_outline);
+                if let Some(list) = self.glyphs_by_name.get(cat.name) {
+                    if let Some(hit) = Self::pick_variant(list, want_outline, snapped_weight) {
+                        return Some(hit);
+                    }
+                }
+            }
+        }
+
+        // 3. Custom SVG icon (`brand_mark` or `app:brand_mark`) — draws on ALL platforms.
+        if !is_explicit_material {
+            let bare_custom = trimmed.strip_prefix(icons::APP_PREFIX).unwrap_or(trimmed);
+            if let Some(list) = self.glyphs_by_name.get(bare_custom) {
+                let want_outline = fill == i32::from(proto::IconFill::Outline);
+                return Self::pick_variant(list, want_outline, snapped_weight);
+            }
+            if is_explicit_app {
+                return None;
+            }
+        }
+
+        // 4. `material:<name>` (draws on ALL platforms, including iOS!) or bare runtime name from
+        //    `icons.material.include`.
+        let mat_bare = trimmed.strip_prefix(icons::MATERIAL_PREFIX).unwrap_or(trimmed).trim();
+        if mat_bare.is_empty() {
+            return None;
+        }
+        let implies_outline = icons::table().find(mat_bare).is_some_and(|m| m.implies_outline);
+        let want_outline = fill == i32::from(proto::IconFill::Outline)
+            || (fill == i32::from(proto::IconFill::Unspecified) && implies_outline);
+        let prefixed_key = format!("{}{mat_bare}", icons::MATERIAL_PREFIX);
+        if let Some(list) = self.glyphs_by_name.get(&prefixed_key) {
+            if let Some(hit) = Self::pick_variant(list, want_outline, snapped_weight) {
+                return Some(hit);
+            }
+        }
+        // Fallback when `material:<catalog_name>` (e.g. `material:home`) is explicitly authored on
+        // iOS: all catalog icons are in `glyphs_by_name` under their semantic name!
+        if is_explicit_material {
+            if let Some(cat) = icons::table().find(mat_bare) {
+                if let Some(list) = self.glyphs_by_name.get(cat.name) {
+                    return Self::pick_variant(list, want_outline, snapped_weight);
+                }
+            }
+        }
+
+        None
+    }
 }
 
 /// [`CoreStyleTable::overlay_route_styles`] on the active table: call on every screen as it is
@@ -2171,6 +2421,115 @@ pub fn aether_load_style_table_bytes(bytes: Vec<u8>) -> bool {
         return table.load_bytes(&bytes).is_ok();
     }
     false
+}
+
+/// Loads a serialized `IconBundle` into [`GLOBAL_ICON_BUNDLE`].
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aether_load_icon_bundle_bytes(bytes: Vec<u8>) -> bool {
+    if let Ok(bundle) = GLOBAL_ICON_BUNDLE.read() {
+        if bundle.is_bytes_loaded(&bytes) {
+            return true;
+        }
+    }
+    if let Ok(mut bundle) = GLOBAL_ICON_BUNDLE.write() {
+        if bundle.load_bytes(&bytes).is_ok() {
+            NATIVE_ASSETS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+            return true;
+        }
+    }
+    false
+}
+
+/// Clears [`GLOBAL_ICON_BUNDLE`] (for tests).
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aether_clear_icon_bundle() {
+    if let Ok(mut bundle) = GLOBAL_ICON_BUNDLE.write() {
+        bundle.clear();
+        NATIVE_ASSETS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Generation counter of [`GLOBAL_ICON_BUNDLE`], bumped on every load and clear.
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aether_icon_bundle_generation() -> u64 {
+    GLOBAL_ICON_BUNDLE.read().map(|b| b.generation()).unwrap_or(0)
+}
+
+fn effective_icon_key_owned(raw_name: &str) -> String {
+    match GLOBAL_TOKEN_RESOLVER.read() {
+        Ok(resolver) => resolver.icon_key(raw_name).to_string(),
+        Err(_) => icons::semantic_key(raw_name).to_string(),
+    }
+}
+
+/// Resolves `name` (`fill`, `weight`, `platform`) from [`GLOBAL_ICON_BUNDLE`] as serialized
+/// `IconGlyph` protobuf bytes, or empty `Vec` when the client should use its platform fallback
+/// (SF Symbols on iOS, compiled-in baseline catalog when no bundle is loaded, or text).
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aether_icon_glyph(name: String, fill: i32, weight: i32, platform: i32) -> Vec<u8> {
+    let effective = effective_icon_key_owned(&name);
+    GLOBAL_ICON_BUNDLE
+        .read()
+        .ok()
+        .and_then(|b| b.resolve(&effective, fill, weight, platform).map(|g| g.wire_bytes.clone()))
+        .unwrap_or_default()
+}
+
+/// Typed [`ResolvedIconGlyph`] view of [`aether_icon_glyph`] for UniFFI clients (iOS/macOS) that do
+/// not link a Swift protobuf runtime.
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aether_resolve_icon_glyph(
+    name: String,
+    fill: i32,
+    weight: i32,
+    platform: i32,
+) -> Option<ResolvedIconGlyph> {
+    let effective = effective_icon_key_owned(&name);
+    GLOBAL_ICON_BUNDLE
+        .read()
+        .ok()
+        .and_then(|b| b.resolve(&effective, fill, weight, platform).map(|g| g.resolved.clone()))
+}
+
+/// Whether `raw_name` resolves to a square vector glyph from [`GLOBAL_ICON_BUNDLE`] on iOS
+/// (`material:*`, custom SVGs, or `ios`-overridden catalog icons) rather than an SF Symbol.
+pub(crate) fn has_ios_vector_icon_glyph(raw_name: &str) -> bool {
+    let effective = effective_icon_key_owned(raw_name);
+    GLOBAL_ICON_BUNDLE
+        .read()
+        .ok()
+        .and_then(|b| b.resolve(&effective, 0, 0, i32::from(proto::Platform::Ios)).map(|_| true))
+        .unwrap_or(false)
 }
 
 #[path = "token_native_assets.rs"]

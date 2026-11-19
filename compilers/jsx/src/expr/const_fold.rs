@@ -148,9 +148,45 @@ fn orders_like_utf16(s: &str) -> bool {
     s.chars().all(|c| (c as u32) < 0xD800)
 }
 
+/// Whether `e` is guaranteed to evaluate to a boolean (`true` or `false`).
+fn is_boolean_cel(e: &ProtoExpr) -> bool {
+    if let Some(Scalar::Bool(_)) = scalar(e) {
+        return true;
+    }
+    if !e.has_call_expr() {
+        return false;
+    }
+    let call = e.call_expr();
+    match call.function().to_str().unwrap_or("") {
+        "!_" | "_==_" | "_!=_" | "_<_" | "_<=_" | "_>_" | "_>=_" | "matches" | "contains"
+        | "startsWith" | "endsWith" | "in" | "@in" | "isArray" | "isFinite" | "isInteger"
+        | "isNaN" => true,
+        "_&&_" | "_||_" if call.args().len() == 2 => {
+            call.args().get(0).is_some_and(|a| is_boolean_cel(&a.to_owned()))
+                && call.args().get(1).is_some_and(|b| is_boolean_cel(&b.to_owned()))
+        }
+        "_?_:_" if call.args().len() == 3 => {
+            call.args().get(1).is_some_and(|a| is_boolean_cel(&a.to_owned()))
+                && call.args().get(2).is_some_and(|b| is_boolean_cel(&b.to_owned()))
+        }
+        _ => false,
+    }
+}
+
 /// Folds the binary node `func(left, right)`, or `None` to build it.
 pub(crate) fn fold_binary(func: &str, left: &ProtoExpr, right: &ProtoExpr) -> Option<Folded> {
-    let a = scalar(left)?;
+    let Some(a) = scalar(left) else {
+        if let Some(Scalar::Bool(b)) = scalar(right) {
+            if is_boolean_cel(left) {
+                return match func {
+                    "_&&_" => Some(Folded::Operand(if b { 0 } else { 1 })),
+                    "_||_" => Some(Folded::Operand(if b { 1 } else { 0 })),
+                    _ => None,
+                };
+            }
+        }
+        return None;
+    };
     // `&&`, `||` and `??` decide on their left side alone.
     match func {
         "_&&_" => return Some(Folded::Operand(if truthy(a) { 1 } else { 0 })),

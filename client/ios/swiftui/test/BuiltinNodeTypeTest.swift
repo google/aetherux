@@ -132,12 +132,12 @@ final class BuiltinNodeTypeTests: XCTestCase {
   }
 
   /// `child` under a BOX root, applied to a fresh viewport.
-  private func apply(_ child: Aetherux_Protocol_UINode) throws -> (UiViewportState, Int64) {
+  private func apply(_ child: Aetherux_Protocol_UINode) throws -> (AetherHostState, Int64) {
     var root = node("root", .box, children: [child])
     root.layoutStyle.width = dp(360)
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     try applySerializedLayout(
       bytes: TestLinker.link(screen), viewportState: viewport, stateStore: StateStore())
     let vp = viewport.getRawPointerOrZero()
@@ -570,6 +570,83 @@ final class BuiltinNodeTypeTests: XCTestCase {
     XCTAssertNil(IconSpec.accessibilityLabel(label: nil, hidden: false))
   }
 
+  /// `IconBundle` resolves `material:<name>` and custom multi-color SVGs on iOS while keeping
+  /// catalog icons on native SF Symbols unless an override explicitly includes `PLATFORM_IOS`.
+  func testIconBundleRendersMaterialAndCustomSvgsOnIosWhilePreservingSfSymbols() {
+    // Hand-encode a tiny `IconBundle` protobuf:
+    //   bundle_hash = "iosb1234"
+    //   glyph 1: name="material:rocket_launch", paths=[d="M2 2L22 12L2 22Z"]
+    //   glyph 2: name="brand_mark", view_box="0 0 32 32", paths=[d="M0 0H16V16H0Z", even_odd=true, argb=0xFF4285F4]
+    //   glyph 3: name="home", platforms=[PLATFORM_ANDROID(2)], paths=[d="M1 1H23V23H1Z"]
+    func pbVarint(_ v: UInt64) -> [UInt8] {
+      var n = v
+      var out: [UInt8] = []
+      while n >= 0x80 {
+        out.append(UInt8((n & 0x7F) | 0x80))
+        n >>= 7
+      }
+      out.append(UInt8(n))
+      return out
+    }
+    func pbLen(_ field: UInt64, _ bytes: [UInt8]) -> [UInt8] {
+      pbVarint((field << 3) | 2) + pbVarint(UInt64(bytes.count)) + bytes
+    }
+    func pbStr(_ field: UInt64, _ s: String) -> [UInt8] {
+      pbLen(field, Array(s.utf8))
+    }
+    func pbPath(d: String, evenOdd: Bool = false, argb: UInt32 = 0) -> [UInt8] {
+      var b = pbStr(1, d)
+      if evenOdd { b += pbVarint((2 << 3) | 0) + [1] }
+      if argb != 0 { b += pbVarint((3 << 3) | 0) + pbVarint(UInt64(argb)) }
+      return b
+    }
+    func pbGlyph(
+      name: String, viewBox: String = "", d: String, evenOdd: Bool = false, argb: UInt32 = 0,
+      platforms: [UInt64] = []
+    ) -> [UInt8] {
+      var g = pbStr(1, name)
+      if !viewBox.isEmpty { g += pbStr(4, viewBox) }
+      g += pbLen(5, pbPath(d: d, evenOdd: evenOdd, argb: argb))
+      for p in platforms {
+        g += pbVarint((7 << 3) | 0) + pbVarint(p)
+      }
+      return g
+    }
+
+    var bundleBytes = pbStr(1, "iosb1234")
+    bundleBytes += pbLen(
+      2, pbGlyph(name: "material:rocket_launch", d: "M2 2L22 12L2 22Z"))
+    bundleBytes += pbLen(
+      2,
+      pbGlyph(
+        name: "brand_mark", viewBox: "0 0 32 32", d: "M0 0H16V16H0Z", evenOdd: true,
+        argb: 0xFF42_85F4))
+    bundleBytes += pbLen(
+      2, pbGlyph(name: "home", d: "M1 1H23V23H1Z", platforms: [2]))
+
+    defer { SemanticIcons.clearIconBundle() }
+    XCTAssertTrue(SemanticIcons.loadIconBundleBytes(Data(bundleBytes)))
+
+    // `material:rocket_launch` resolves to a vector glyph on iOS!
+    let rocket = SemanticIcons.resolveBundleGlyph(
+      "material:rocket_launch", fill: .unspecified, cssWeight: 400)
+    XCTAssertNotNil(rocket)
+    XCTAssertEqual(rocket?.viewBoxW, 24)
+    XCTAssertEqual(rocket?.paths.count, 1)
+
+    // `app:brand_mark` & `brand_mark` resolve with viewBox 32x32, evenOdd, and original ARGB!
+    let brand = SemanticIcons.resolveBundleGlyph(
+      "app:brand_mark", fill: .unspecified, cssWeight: 0)
+    XCTAssertNotNil(brand)
+    XCTAssertEqual(brand?.viewBoxW, 32)
+    XCTAssertEqual(brand?.paths.first?.evenOdd, true)
+    XCTAssertEqual(brand?.paths.first?.argb, 0xFF42_85F4)
+
+    // Decision 4: `home` override lists only Android, so iOS returns nil and keeps SF Symbol `house`!
+    XCTAssertNil(SemanticIcons.resolveBundleGlyph("home", fill: .unspecified, cssWeight: 0))
+    XCTAssertEqual(SemanticIcons.resolveSFSymbol("home"), "house")
+  }
+
   /// The typed fields reach the arena: `icon_fill` and `size` read back as the mirror enums.
   func testIconTypedFieldsReadFromTheArena() throws {
     var icon = node("i", .icon)
@@ -832,10 +909,159 @@ final class BuiltinNodeTypeTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(ink, 60)
     XCTAssertLessThanOrEqual(ink, 120)
   }
+
+  /// Native view capability policy grants declared `untrustedAllow` capabilities on untrusted
+  /// routes while stripping ungranted props and blocking ungranted events, merges app-level
+  /// `configurePolicy` overrides while preserving registered gates, and grants all declared
+  /// capabilities on trusted routes.
+  func testNativeViewCapabilityPolicyAndGrants() throws {
+    let componentName = "TestCapThreeView_\(UUID().uuidString.prefix(8))"
+    defer { NativeViews.clearConfiguredPolicies() }
+
+    let registeredPolicy = NativeViewPolicy(
+      declaredCapabilities: ["scripts", "network", "camera", "sensors"],
+      untrustedAllow: ["scripts"],
+      untrustedBlocked: false,
+      networkSchemes: ["https", "wss"],
+      gatedProps: [
+        "code": ["scripts"],
+        "ar": ["camera"],
+        "sharedRoom": ["network"],
+        "xrHands": ["sensors"],
+      ],
+      gatedEvents: [
+        "onGesture": ["sensors"],
+        "onPeerJoin": ["network"],
+      ]
+    )
+
+    var capturedScope: NativeViewScope?
+    NativeViews.register(componentName, policy: registeredPolicy) { scope in
+      capturedScope = scope
+      return AnyView(Color.blue.frame(width: 40, height: 40))
+    }
+
+    var nv = node("cap_nv", .nativeView, customType: componentName)
+    nv.layoutStyle.width = dp(40)
+    nv.layoutStyle.height = dp(40)
+    nv.componentProps["code"] = literal("scene.add(cube);")
+    nv.componentProps["ar"] = literal("true")
+    nv.componentProps["sharedRoom"] = literal("lobby")
+    nv.componentProps["xrHands"] = literal("gestures")
+    nv.componentProps["capabilities"] = literal("all")
+    nv.componentProps["data-ae-capabilities"] = literal("all")
+
+    var clickCmd = Aetherux_Protocol_Command()
+    clickCmd.type = .setState
+    clickCmd.setStateParams.key = "sandbox.mesh"
+    clickCmd.setStateParams.value = literal("cube")
+    var clickAct = Aetherux_Protocol_Action()
+    clickAct.trigger = "onMeshClick"
+    clickAct.commands = [clickCmd]
+
+    var gestureCmd = Aetherux_Protocol_Command()
+    gestureCmd.type = .setState
+    gestureCmd.setStateParams.key = "sandbox.gesture"
+    gestureCmd.setStateParams.value = literal("pinch")
+    var gestureAct = Aetherux_Protocol_Action()
+    gestureAct.trigger = "onGesture"
+    gestureAct.commands = [gestureCmd]
+    nv.actions = [clickAct, gestureAct]
+
+    func mount(trust: RouteTrust) throws -> (StateStore, NativeViewScope) {
+      capturedScope = nil
+      let (viewport, vp) = try apply(nv)
+      defer { withExtendedLifetime(viewport) {} }
+      let stateStore = StateStore()
+      RouteTrustRegistry.shared.register(trust, for: stateStore)
+      defer { RouteTrustRegistry.shared.unregister(stateStore) }
+      let size = CGSize(width: 360, height: 200)
+      let rootView = AnyView(
+        ZStack(alignment: .topLeading) {
+          Color.white
+          RenderSwiftUINode(node: upbRoot(vp: vp), viewportState: viewport, stateStore: stateStore)
+        }
+        .environment(\.routeTrust, trust)
+        .frame(width: size.width, height: size.height, alignment: .topLeading))
+      #if canImport(UIKit)
+        let controller = UIHostingController(rootView: rootView)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        controller.view.frame = window.bounds
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        controller.view.setNeedsLayout()
+        controller.view.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        window.isHidden = true
+      #elseif canImport(AppKit)
+        let host = TestWindowHost(frame: CGRect(origin: .zero, size: size), rootView: rootView)
+        defer { host.teardown() }
+        host.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+      #endif
+      let scope = try XCTUnwrap(capturedScope)
+      return (stateStore, scope)
+    }
+
+    // 1. Default package policy on untrusted route: `scripts` granted; `ar`/`sharedRoom`/`xrHands` stripped.
+    let (untrustedStore, scope1) = try mount(trust: .untrusted(route: "/guest", allowedRpc: []))
+    XCTAssertEqual(scope1.capabilities, ["scripts"])
+    XCTAssertEqual(scope1.capabilitySpec(), "scripts")
+    XCTAssertTrue(scope1.hasCapability("scripts"))
+    XCTAssertFalse(scope1.hasCapability("camera"))
+    XCTAssertEqual(scope1.props.string("code"), "scene.add(cube);")
+    XCTAssertNil(scope1.props.string("ar"))
+    XCTAssertNil(scope1.props.string("sharedRoom"))
+    XCTAssertNil(scope1.props.string("xrHands"))
+    XCTAssertNil(scope1.props.string("capabilities"))
+    XCTAssertNil(scope1.props.string("data-ae-capabilities"))
+    XCTAssertTrue(scope1.isNetworkUrlAllowed("/assets/scene.glb"))
+    XCTAssertTrue(scope1.isNetworkUrlAllowed("data:model/gltf-binary;base64,AA=="))
+    XCTAssertFalse(scope1.isNetworkUrlAllowed("https://cdn.example/scene.glb"))
+
+    scope1.dispatch("onMeshClick")
+    scope1.dispatch("onGesture")
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(untrustedStore.getState(key: "sandbox.mesh"), "cube")
+    XCTAssertNil(untrustedStore.getState(key: "sandbox.gesture"))
+
+    // 2. App-level `configurePolicy` widening `sensors` + `network` with concrete `untrustedOrigins`.
+    NativeViews.configurePolicy(
+      componentName,
+      NativeViewPolicy(
+        declaredCapabilities: ["scripts", "network", "camera", "sensors"],
+        untrustedAllow: ["scripts", "sensors", "network"],
+        untrustedBlocked: false,
+        networkSchemes: ["https", "wss"],
+        untrustedOrigins: ["https://cdn.example", "wss://live.example"]
+      ))
+    let (widenedStore, scope2) = try mount(trust: .untrusted(route: "/guest", allowedRpc: []))
+    XCTAssertEqual(scope2.capabilities, ["scripts", "sensors", "network"])
+    XCTAssertEqual(
+      scope2.capabilitySpec(),
+      "network:https,wss@https://cdn.example,wss://live.example scripts sensors")
+    XCTAssertEqual(scope2.props.string("xrHands"), "gestures")
+    XCTAssertEqual(scope2.props.string("sharedRoom"), "lobby")
+    XCTAssertNil(scope2.props.string("ar"))
+    XCTAssertTrue(scope2.isNetworkUrlAllowed("https://cdn.example/scene.glb"))
+    XCTAssertFalse(scope2.isNetworkUrlAllowed("https://other.example/scene.glb"))
+    XCTAssertFalse(scope2.isNetworkUrlAllowed("http://cdn.example/scene.glb"))
+
+    scope2.dispatch("onGesture")
+    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(widenedStore.getState(key: "sandbox.gesture"), "pinch")
+
+    // 3. Trusted route grants every declared capability.
+    let (_, trustedScope) = try mount(trust: .hostOwned)
+    XCTAssertEqual(trustedScope.capabilitySpec(), "all")
+    XCTAssertEqual(trustedScope.capabilities, ["scripts", "network", "camera", "sensors"])
+    XCTAssertEqual(trustedScope.props.string("ar"), "true")
+    XCTAssertTrue(trustedScope.isNetworkUrlAllowed("https://other.example/scene.glb"))
+  }
 }
 
 /// Renderer parity helpers with one mapping on both platforms (Android twins in
-/// `UiViewportCanvasTypedFieldTest.kt`): `background-size` tiles, inline attachment lengths, the
+/// `AetherHostTypedFieldTest.kt`): `background-size` tiles, inline attachment lengths, the
 /// semantic tag implicit roles, ARIA state text and CSS cursors.
 @MainActor
 final class RendererParityHelperTests: XCTestCase {

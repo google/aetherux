@@ -68,6 +68,8 @@ pub struct FrozenAtomicRegistry {
     /// The app rules SSR resolves into atomic classes (`crate::atomic`). `None` resolves inline
     /// styles only and keeps every authored class.
     pub web: Option<std::sync::Arc<crate::atomic::WebStyles>>,
+    /// Optional compiled `IconBundle` + `sys.icon.*` token overrides for SSR `<symbol>` sprites.
+    pub icons: Option<std::sync::Arc<crate::html::icon::WebIconBundle>>,
     /// The atomic classes the global stylesheet defines; a page inlines only the rules it
     /// lacks (`AtomicSink::page_css_excluding`).
     pub global_classes: std::sync::Arc<HashSet<String>>,
@@ -852,6 +854,7 @@ impl AtomicStyleRegistry {
             lookup: self.lookup.clone(),
             mode: self.mode,
             web: None,
+            icons: None,
             global_classes: std::sync::Arc::new(self.rules.keys().cloned().collect()),
         }
     }
@@ -929,15 +932,54 @@ impl FrozenAtomicRegistry {
         self
     }
 
-    /// [`Self::with_web_styles`] from `styles_dir/style_rules.latest.pb`, the bundle's
-    /// `StyleSheet`; unchanged when it cannot be read.
+    /// Attaches a compiled [`crate::html::icon::WebIconBundle`] (`icons.latest.pb` + optional
+    /// `sys.icon.*` token overrides) so SSR emits `<symbol>` sprites for custom SVGs, web
+    /// overrides, styled catalog glyphs, and `material:<name>` symbols.
+    pub fn with_icon_bundle(
+        mut self,
+        bundle: layout_rust_proto::IconBundleView<'_>,
+        tokens: Option<layout_rust_proto::DesignTokensView<'_>>,
+    ) -> Self {
+        self.icons =
+            Some(std::sync::Arc::new(crate::html::icon::WebIconBundle::from_proto(bundle, tokens)));
+        self
+    }
+
+    /// [`Self::with_web_styles`] from `styles_dir/style_rules.latest.pb`, plus
+    /// [`Self::with_icon_bundle`] from sibling `icons/icons.latest.pb` when present; unchanged
+    /// when absent.
     pub fn with_web_styles_from_dir(self, styles_dir: &std::path::Path) -> Self {
         let path = styles_dir.join(aether_common::native_assets::STYLE_RULES_FILE);
-        match std::fs::read(path).ok().and_then(|b| <StyleSheet as protobuf::Parse>::parse(&b).ok())
+        let mut out = match std::fs::read(path)
+            .ok()
+            .and_then(|b| <StyleSheet as protobuf::Parse>::parse(&b).ok())
         {
             Some(sheet) => self.with_web_styles(sheet.as_view()),
             None => self,
+        };
+        if let Some(aether_dir) = styles_dir.parent() {
+            let icons_pb = aether_dir.join("icons").join(
+                aether_common::native_assets::icons_bundle_file_name(
+                    aether_common::native_assets::LATEST,
+                ),
+            );
+            if let Some(ib) = std::fs::read(&icons_pb)
+                .ok()
+                .and_then(|b| <layout_rust_proto::IconBundle as protobuf::Parse>::parse(&b).ok())
+            {
+                let tokens_opt = std::fs::read(styles_dir.join(
+                    aether_common::native_assets::tokens_file_name(
+                        "web",
+                        aether_common::native_assets::LATEST,
+                    ),
+                ))
+                .or_else(|_| std::fs::read(styles_dir.join("tokens.latest.pb")))
+                .ok()
+                .and_then(|b| <layout_rust_proto::DesignTokens as protobuf::Parse>::parse(&b).ok());
+                out = out.with_icon_bundle(ib.as_view(), tokens_opt.as_ref().map(|t| t.as_view()));
+            }
         }
+        out
     }
 
     /// The app rules SSR resolves against; empty when none were loaded.

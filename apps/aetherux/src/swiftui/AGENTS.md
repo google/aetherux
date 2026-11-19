@@ -19,7 +19,7 @@
 This directory contains the 18-route Aether UX reference corpus authored in
 idiomatic SwiftUI (`struct Screen: View`, `@State`, `@AppStorage`,
 `@SceneStorage`, `@Environment`, and postfix view modifiers). Every route
-compiles via `//compilers/swift:swift_compiler` into a canonical `UIScreen`
+compiles via `//compilers/swiftui:swift_compiler` into a canonical `UIScreen`
 Protobuf binary (`.pb`) in ~1 ms in pure Rust with zero Xcode dependency.
 
 ## Authoring Conventions
@@ -36,14 +36,22 @@ Protobuf binary (`.pb`) in ~1 ms in pure Rust with zero Xcode dependency.
         localization/formatting via `String(localized:)` and Swift `FormatStyle`
         (`.formatted(.number)`, `.formatted(.currency(code:))`,
         `.formatted(.percent)`, `Date(...).formatted(date:time:)`,
-        `Duration.days(-1).formatted(.relative(presentation: .named))`,
+        `Calendar.current.date(byAdding: .day, value: -1, to:
+        .now)!.formatted(.relative(presentation: .named))`,
         `array.formatted(.list(type: .and))`).
 -   **Idiomatic SwiftUI Modifiers, Media & Vector Graphics:** Apply postfix
     modifiers in SwiftUI inside-out wrapping order (`.padding(...)`,
     `.background(..., in: RoundedRectangle(cornerRadius:))`, `.clipShape(...)`,
-    `.overlay(...)`), SF Symbols via `Image(systemName:)`, media via
-    `VideoPlayer(player: AVPlayer(url: URL(string: ...)!))` (`import AVKit`) and
-    `WebView(html:)`, haptics via `haptic(.success)`, and custom 2D graphics via
+    `.overlay(...)`), SF Symbols via `Image(systemName:)`, images via stock
+    `AsyncImage(url: URL(string: ...))` + `.accessibilityLabel(...)`, media via
+    `VideoPlayer(player: AVPlayer(url: URL(string: ...)!))` (`import AVKit`) or
+    Aether's `Video(url:poster:)` / `Audio(url:)`, web content via iOS 26 WebKit
+    `WebView(page)` + `page.load(html:)` (`import WebKit`), haptics via
+    `haptic(.success)`, and custom 2D graphics via
     `Canvas { context, size in ... }` + `Path` (which lower to `NODE_TYPE_SVG`).
     Foreign non-SwiftUI constructs (`Modifier.`, `className`, `BoxStyle`,
     `@Composable`, `StatefulWidget`) are forbidden.
+-   **Type-checked:** `showcase_typecheck_test` compiles every screen against
+    the real iOS SDK and `compilers/swiftui/lib/AetherSwiftDSL.swift`. Aether
+    views have their own names (`Video`, `ScriptCanvas`, `DataTable`, `Svg*`)
+    and never shadow a stock type with extra arguments.

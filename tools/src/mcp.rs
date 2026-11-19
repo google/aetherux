@@ -34,28 +34,29 @@ use aether_compiler::{
 use aether_fit::{calibrated_font_sizes, fit, pixel, FitOptions, Stop};
 use aether_i18n_catalog::CatalogBundle;
 use aether_render_lib::{
-    audit_session, compare_pixmap_to_golden_with_diff, parse_viewport_arg, rasterize_svg_asset,
-    render_quad_contact_sheet_png, stitch_filmstrip_png, AuditGoldenReference, AuditOptions,
-    AuditViewportProfile, RenderOptions, RenderSession,
+    audit_layout_penalty, audit_pb_bytes, audit_session, compare_pixmap_to_golden_with_diff,
+    parse_icon_set_spec, parse_viewport_arg, rasterize_svg_asset, render_quad_contact_sheet_png,
+    stitch_filmstrip_png, AuditGoldenReference, AuditOptions, AuditViewportProfile, IconSet,
+    RenderOptions, RenderPlatform, RenderSession, AUDIT_CLEAN_SCORE, AUDIT_GATED_LAYOUT_CODES,
 };
 use base64::Engine as _;
 use image::{Rgba, RgbaImage};
 use serde_json::{json, Value};
 
-use crate::compile_file_or_inline_to_pb;
 use crate::i18n_cli::{
     is_error_diagnostic, load_defaults_from_app_config, run_extract, run_lint, I18nCliConfig,
 };
+use crate::{compile_file_or_inline_to_pb, default_resolve_dir_for_input};
 
 const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
 const SERVER_NAME: &str = "aether";
 const SERVER_VERSION: &str = "0.1.0";
 
 const DOC_AUTHORING_GUIDE: &str = include_str!("../../llms.txt");
-const DOC_COMPOSE_GENUI: &str = include_str!("../../skills/aether_kt_genui/SKILL.md");
-const DOC_SWIFT_GENUI: &str = include_str!("../../skills/aether_swift_genui/SKILL.md");
+const DOC_COMPOSE_GENUI: &str = include_str!("../../skills/aether_compose_genui/SKILL.md");
+const DOC_SWIFT_GENUI: &str = include_str!("../../skills/aether_swiftui_genui/SKILL.md");
 const DOC_JSX_GENUI: &str = include_str!("../../skills/aether_jsx_genui/SKILL.md");
-const DOC_FLUTTER_GENUI: &str = include_str!("../../skills/aether_dart_genui/SKILL.md");
+const DOC_FLUTTER_GENUI: &str = include_str!("../../skills/aether_flutter_genui/SKILL.md");
 const DOC_DESIGN_TO_CODE: &str = include_str!("../../skills/aether_jsx_design_to_code/SKILL.md");
 const DOC_A2UI: &str = include_str!("../../skills/aether_a2ui/SKILL.md");
 
@@ -71,8 +72,8 @@ Tools exposed (11):
   2. aether_render    — Deterministic PNG rasterizer (single viewport or 2x2 quad contact sheet)
   3. aether_sim       — Multi-step interactive UI simulator returning a keyframe filmstrip PNG
   4. aether_inspect   — Design mockup pixel inspector (annotated overlays + CALIBRATION.md)
-  5. aether_fit       — Coordinate-descent numeric style literal tuner against mock PNGs
-  6. aether_fix       — Apply the compiler's machine-applicable fixes to a .tsx/.jsx and recompile
+  5. aether_fit       — Coordinate-descent numeric style tuner against mocks and/or layout audit
+  6. aether_fix       — Apply compiler mechanical fixes to .kt/.swift/.tsx/.dart and recompile
   7. aether_compile   — Compile .kt/.swift/.tsx/.dart/.a2ui/.md to .pb or standalone .html + metadata
   8. aether_i18n      — Extract, lint, and generate Kotlin Res.kt for i18n catalogs
   9. aether_logs      — Query or clear live Web/Android/iOS runtime logs from the dev server
@@ -427,6 +428,32 @@ fn prompt_definitions() -> Vec<Value> {
                 }
             ]
         }),
+        json!({
+            "name": "match_design_mock_standalone",
+            "description": "Design-to-code for an app that does not use Aether: writes stock Jetpack Compose, SwiftUI, Flutter, or React and verifies it with Aether's fast preview in standalone mode, then the platform's own compiler.",
+            "arguments": [
+                {
+                    "name": "mockPath",
+                    "description": "Path to the reference mockup PNG image.",
+                    "required": true
+                },
+                {
+                    "name": "outputPath",
+                    "description": "Destination path for the component (.kt, .swift, .tsx, or .dart).",
+                    "required": true
+                },
+                {
+                    "name": "dialect",
+                    "description": "compose (default), swiftui, jsx (React), or flutter.",
+                    "required": false
+                },
+                {
+                    "name": "renderCommand",
+                    "description": "Optional native render command for aether_fit (see tools/fit/harnesses/).",
+                    "required": false
+                }
+            ]
+        }),
     ]
 }
 
@@ -446,7 +473,7 @@ fn build_prompt_response(name: &str, args: &Value) -> Result<Value, String> {
                         "content": {
                             "type": "text",
                             "text": format!(
-                                "Author an Aether `{dialect}` screen for the following specification:\n\n{desc}\n\nWorkflow:\n1. Read `aether://docs/authoring-guide` if needed.\n2. Write the `{dialect}` source and call `aether_validate` to verify zero compiler or 4-viewport layout/a11y diagnostics (`AE1xxx`–`AE6204`). If a JSX screen fails to compile, call `aether_fix` first: it applies the fixes that need no judgment (JSX-text escapes, TeX math in text, missing component imports) and reports what is left.\n3. Call `aether_render` with `mode: \"quad\"` to visually inspect `phone_light`, `phone_dark`, `phone_a11y_2x`, and `tablet_rtl` in a single contact sheet.\n4. Call `aether_sim` to exercise interactive controls and verify state transitions in the returned filmstrip PNG."
+                                "Author an Aether `{dialect}` screen for the following specification:\n\n{desc}\n\nWorkflow:\n1. Read `aether://docs/authoring-guide` if needed.\n2. Write the `{dialect}` source and call `aether_validate` to verify zero compiler or 4-viewport layout/a11y diagnostics (`AE1xxx`–`AE6204`). If a screen fails to compile or reports fixable icon/import diagnostics, call `aether_fix` first; if layout overflow/clipping/overlap (`AE6101`–`AE6104`, `AE6202`) occurs, call `aether_fit` (`audit: true`) to tune numeric dimensions without spending tokens.\n3. Call `aether_render` with `mode: \"quad\"` to visually inspect `phone_light`, `phone_dark`, `phone_a11y_2x`, and `tablet_rtl` in a single contact sheet.\n4. Call `aether_sim` to exercise interactive controls and verify state transitions in the returned filmstrip PNG."
                             )
                         }
                     }
@@ -473,6 +500,36 @@ fn build_prompt_response(name: &str, args: &Value) -> Result<Value, String> {
                 ]
             }))
         }
+        "match_design_mock_standalone" => {
+            let mock_path = args.get("mockPath").and_then(Value::as_str).unwrap_or("mock.png");
+            let out_path =
+                args.get("outputPath").and_then(Value::as_str).unwrap_or("src/Screen.kt");
+            let dialect = args.get("dialect").and_then(Value::as_str).unwrap_or("compose");
+            let (platform, check) = match dialect {
+                "swiftui" | "swift" => ("SwiftUI", "`swiftc -typecheck` or an Xcode build"),
+                "jsx" | "tsx" | "react" => ("React", "`tsc --noEmit`"),
+                "flutter" | "dart" => ("Flutter", "`flutter analyze`"),
+                _ => ("Jetpack Compose", "a Gradle build (`./gradlew compileDebugKotlin`)"),
+            };
+            let fit_step = match args.get("renderCommand").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) {
+                Some(cmd) => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, `standalone: true`, and `renderCommand: {cmd:?}`: a coarse pass on Aether's renderer, then the native renderer polishes typography and control metrics."),
+                None => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, and `standalone: true` (whole-point font sizes, 90% target: Aether's text metrics only approximate the platform's)."),
+            };
+            Ok(json!({
+                "description": "Convert a design mockup PNG into a stock platform component",
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": {
+                            "type": "text",
+                            "text": format!(
+                                "Match the design mockup at `{mock_path}` with a stock {platform} component in `{out_path}`. The app does not use Aether: use only {platform} APIs and imports (no `@Screen`, no Aether packages, no Aether primitives or globals).\n\n1. Call `aether_inspect` with `framePath: \"{mock_path}\"` for measured containers, spacing, colors, and typography.\n2. Write the component in `{out_path}`.\n3. Call `aether_validate` with `path: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, and `standalone: true`. Replace every `AE2119` construct with the stock idiom it names; fix layout (`AE61xx`) and accessibility (`AE62xx`) findings. `AE2002` means Aether's preview does not model a construct; it may still be valid {platform}.\n4. Call `aether_fix` with `sourcePath: \"{out_path}\"` and `standalone: true` for mechanical fixes.\n5. {fit_step}\n6. Call `aether_render` with `path: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, and `standalone: true` to compare the render with the mock.\n7. Finish with {check}: Aether's preview catches most layout and accessibility problems, not every API."
+                            )
+                        }
+                    }
+                ]
+            }))
+        }
         other => Err(format!("Unknown prompt name: {other}")),
     }
 }
@@ -485,18 +542,22 @@ pub fn tool_definitions() -> Vec<Value> {
     vec![
         json!({
             "name": "aether_validate",
-            "description": "Compiles an Aether UI screen (.tsx, .jsx, .kt, .dart, .a2ui, .md, or .pb) and runs the 4-viewport headless layout, Flat-Mode tier, contrast, touch-target, and accessibility auditor (AE1xxx–AE6304) without rasterizing pixels.",
+            "description": "Compiles an Aether UI screen (.kt, .swift, .tsx, .jsx, .dart, .a2ui, .md, or .pb) and runs the 4-viewport headless layout, Flat-Mode tier, contrast, touch-target, and accessibility auditor (AE1xxx–AE6304) without rasterizing pixels.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "componentLibraries": { "type": "array", "items": { "type": "string" }, "description": "Component libraries whose exported components the source may use as tags without importing them (overrides `compiler.component_libraries` in `aether_app_config.json`), written from the source root: `./components/ui`, `@/components/ui`." },
-                    "path": { "type": "string", "description": "Path to input file (.tsx, .jsx, .kt, .dart, .a2ui.json, .md, or .pb)." },
+                    "path": { "type": "string", "description": "Path to input file (.kt, .swift, .tsx, .jsx, .dart, .a2ui.json, .md, or .pb)." },
                     "source": { "type": "string", "description": "Inline source code (used when `path` is omitted or as an in-memory override)." },
                     "dialect": { "type": "string", "enum": ["auto", "compose", "kt", "swiftui", "swift", "tsx", "jsx", "flutter", "dart", "a2ui", "md", "pb"], "description": "Authoring dialect override (default: 'auto' from file extension)." },
                     "profile": { "type": "string", "enum": ["parity", "strict", "permissive"], "description": "Compiler profile (default: 'parity')." },
+                    "platform": { "type": "string", "enum": ["auto", "android", "ios", "web"], "description": "Target platform style for hybrid form controls and system defaults (default: 'auto' from dialect)." },
+                    "iconSet": { "type": "string", "enum": ["material", "sfsymbols"], "description": "Optional icon set override (defaults from `platform`)." },
+                    "standalone": { "type": "boolean", "description": "Check the source as stock Compose/SwiftUI/Flutter/React with no Aether runtime: report each Aether-only construct as AE2119 (with the stock idiom), hide Aether catalog and render-tier findings (AE1093, AE6001–AE6003), relabel AE2002 as unmodeled-in-preview, and draw unbundled native icons as placeholders (default: false)." },
                     "viewports": { "type": "string", "description": "Comma-separated viewport presets or specs (default: 'phone_light,phone_dark,phone_a11y_2x,tablet_rtl')." },
                     "state": { "type": "string", "description": "Optional initial state JSON string or path to a JSON file." },
                     "goldenPath": { "type": "string", "description": "Optional reference golden PNG path for AE6301–AE6304 scene-to-golden calibration diagnostics." },
+                    "density": { "type": "number", "description": "Display density scale factor for `goldenPath` dimensions (default: 1.0)." },
                     "resolveDir": { "type": "string", "description": "Optional source root directory for relative imports." },
                     "assetsDir": { "type": "string", "description": "Optional asset directory for resolving relative image/icon paths." }
                 }
@@ -504,14 +565,17 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "aether_render",
-            "description": "Renders an Aether UI screen to a deterministic PNG image using the headless CPU rasterizer and returns it as a native MCP `image/png` block. Supports `mode: 'single'` (one viewport + optional golden diff PNG) or `mode: 'quad'` (a 2x2 contact sheet of phone_light, phone_dark, phone_a11y_2x, and tablet_rtl).",
+            "description": "Renders an Aether UI screen (.kt, .swift, .tsx, .jsx, .dart, .a2ui, .md, or .pb) to a deterministic PNG image using the headless CPU rasterizer and returns it as a native MCP `image/png` block. Supports `mode: 'single'` (one viewport + optional golden diff PNG) or `mode: 'quad'` (a 2x2 contact sheet of phone_light, phone_dark, phone_a11y_2x, and tablet_rtl).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "componentLibraries": { "type": "array", "items": { "type": "string" }, "description": "Component libraries whose exported components the source may use as tags without importing them (overrides `compiler.component_libraries` in `aether_app_config.json`), written from the source root: `./components/ui`, `@/components/ui`." },
-                    "path": { "type": "string", "description": "Path to input file (.tsx, .jsx, .kt, .dart, .a2ui.json, .md, or .pb)." },
+                    "path": { "type": "string", "description": "Path to input file (.kt, .swift, .tsx, .jsx, .dart, .a2ui.json, .md, or .pb)." },
                     "source": { "type": "string", "description": "Inline source code when `path` is omitted." },
                     "dialect": { "type": "string", "enum": ["auto", "compose", "kt", "swiftui", "swift", "tsx", "jsx", "flutter", "dart", "a2ui", "md", "pb"], "description": "Authoring dialect override." },
+                    "platform": { "type": "string", "enum": ["auto", "android", "ios", "web"], "description": "Target platform style for controls and defaults (default: 'auto' from dialect)." },
+                    "iconSet": { "type": "string", "enum": ["material", "sfsymbols"], "description": "Optional icon set override (defaults from `platform`)." },
+                    "standalone": { "type": "boolean", "description": "Check the source as stock Compose/SwiftUI/Flutter/React with no Aether runtime: report each Aether-only construct as AE2119 (with the stock idiom), hide Aether catalog and render-tier findings (AE1093, AE6001–AE6003), relabel AE2002 as unmodeled-in-preview, and draw unbundled native icons as placeholders (default: false)." },
                     "mode": { "type": "string", "enum": ["single", "quad"], "description": "'single' renders one viewport; 'quad' renders a 2x2 contact sheet across phone_light, phone_dark, phone_a11y_2x, and tablet_rtl." },
                     "viewport": { "type": "string", "description": "Viewport size in dp as `<width>x<height>` for single mode (default: '390x844')." },
                     "density": { "type": "number", "description": "Display density scale factor (default: 1.0)." },
@@ -536,9 +600,12 @@ pub fn tool_definitions() -> Vec<Value> {
                 "type": "object",
                 "properties": {
                     "componentLibraries": { "type": "array", "items": { "type": "string" }, "description": "Component libraries whose exported components the source may use as tags without importing them (overrides `compiler.component_libraries` in `aether_app_config.json`), written from the source root: `./components/ui`, `@/components/ui`." },
-                    "path": { "type": "string", "description": "Path to input file (.tsx, .jsx, .kt, .dart, .a2ui.json, .md, or .pb)." },
+                    "path": { "type": "string", "description": "Path to input file (.kt, .swift, .tsx, .jsx, .dart, .a2ui.json, .md, or .pb)." },
                     "source": { "type": "string", "description": "Inline source code when `path` is omitted." },
                     "dialect": { "type": "string", "enum": ["auto", "compose", "kt", "swiftui", "swift", "tsx", "jsx", "flutter", "dart", "a2ui", "md", "pb"], "description": "Authoring dialect override." },
+                    "platform": { "type": "string", "enum": ["auto", "android", "ios", "web"], "description": "Target platform style for controls and defaults (default: 'auto' from dialect)." },
+                    "iconSet": { "type": "string", "enum": ["material", "sfsymbols"], "description": "Optional icon set override (defaults from `platform`)." },
+                    "standalone": { "type": "boolean", "description": "Check the source as stock Compose/SwiftUI/Flutter/React with no Aether runtime: report each Aether-only construct as AE2119 (with the stock idiom), hide Aether catalog and render-tier findings (AE1093, AE6001–AE6003), relabel AE2002 as unmodeled-in-preview, and draw unbundled native icons as placeholders (default: false)." },
                     "viewport": { "type": "string", "description": "Initial viewport `<width>x<height>` in dp (default: '390x844')." },
                     "dark": { "type": "boolean", "description": "Initial dark mode flag (default: false)." },
                     "rtl": { "type": "boolean", "description": "Initial RTL flag (default: false)." },
@@ -605,40 +672,54 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "aether_fit",
-            "description": "Coordinate-descent numeric style literal tuner (`aether_fit`). Tunes font sizes, line heights, padding, margins, gaps, sizes, and corner radii in an authored `.tsx`, `.kt`, or `.dart` component to maximize shift-tolerant pixel similarity against one or more target mockup PNGs.",
+            "description": "Coordinate-descent numeric style literal tuner (`aether_fit`). Tunes font sizes, line heights, padding, margins, gaps, sizes, and corner radii in `.kt`, `.swift`, `.tsx`, or `.dart` components to maximize shift-tolerant pixel similarity against mockup PNGs and/or eliminate layout overflow, clipping, and overlap (`AE6101`–`AE6104`, `AE6202`).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "componentLibraries": { "type": "array", "items": { "type": "string" }, "description": "Component libraries whose exported components the source may use as tags without importing them (overrides `compiler.component_libraries` in `aether_app_config.json`), written from the source root: `./components/ui`, `@/components/ui`." },
-                    "sourcePath": { "type": "string", "description": "Path to the authored component (.tsx, .kt, or .dart)." },
-                    "goldenPath": { "type": "string", "description": "Primary target mockup/golden PNG path." },
+                    "sourcePath": { "type": "string", "description": "Path to the authored component (.kt, .swift, .tsx, or .dart)." },
+                    "source": { "type": "string", "description": "Optional inline source override (when `sourcePath` is omitted, fitted code is returned in `fitted_source`)." },
+                    "dialect": { "type": "string", "enum": ["auto", "compose", "kt", "swiftui", "swift", "tsx", "jsx", "flutter", "dart"], "description": "Authoring dialect when `sourcePath` is omitted." },
+                    "profile": { "type": "string", "enum": ["parity", "strict", "permissive"], "description": "Compiler profile (default: 'parity')." },
+                    "platform": { "type": "string", "enum": ["auto", "android", "ios", "web"], "description": "Target platform style for controls and defaults (default: 'auto' from dialect)." },
+                    "iconSet": { "type": "string", "enum": ["material", "sfsymbols"], "description": "Optional icon set override (defaults from `platform`)." },
+                    "standalone": { "type": "boolean", "description": "Check the source as stock Compose/SwiftUI/Flutter/React with no Aether runtime: report each Aether-only construct as AE2119 (with the stock idiom), hide Aether catalog and render-tier findings (AE1093, AE6001–AE6003), relabel AE2002 as unmodeled-in-preview, and draw unbundled native icons as placeholders (default: false)." },
+                    "goldenPath": { "type": "string", "description": "Optional primary target mockup/golden PNG path (omit when fitting layout cleanliness alone with `audit: true`)." },
                     "additionalGoldens": {
                         "type": "array",
                         "description": "Optional additional golden PNG paths (worst similarity across all goldens is optimized).",
                         "items": { "type": "string" }
                     },
+                    "audit": { "type": "boolean", "description": "Score and penalize layout violations (`AE6101`–`AE6104`, `AE6202`) alongside or without golden PNGs (default: true)." },
+                    "viewport": { "type": "string", "description": "Viewport `<width>x<height>` in dp for layout audit when `goldenPath` is omitted (default: '390x844')." },
+                    "renderCommand": { "type": "string", "description": "Optional shell command that renders a candidate with the real platform renderer (Playwright, SwiftUI ImageRenderer, Paparazzi, flutter test; see tools/fit/harnesses/). Placeholders: {source_file} (the candidate, same file name), {original_file}, {out_png} (write the PNG here), {width_px}, {height_px}, {width_dp}, {height_dp}, {density}. A coarse pass on Aether's renderer runs first when the source compiles; requires `goldenPath`." },
+                    "nativeOnly": { "type": "boolean", "description": "With `renderCommand`, skip the coarse Aether pass (also works on sources Aether cannot compile; default: false)." },
+                    "nativeMaxRenders": { "type": "integer", "description": "Render budget for the native pass (default: 25)." },
+                    "renderTimeoutMs": { "type": "integer", "description": "Longest one native render may take (default: 120000)." },
                     "density": { "type": "number", "description": "Display density scale factor for golden dimensions (default: 1.0)." },
                     "calibrationPath": { "type": "string", "description": "Optional path to `CALIBRATION.md` from `aether_inspect` for snapping font sizes." },
-                    "targetSimilarity": { "type": "number", "description": "Target similarity percentage to reach (default: 95.0)." },
+                    "targetSimilarity": { "type": "number", "description": "Target similarity percentage to reach (default: 92.0 with goldens, 100.0 for mock-free audit)." },
                     "maxRenders": { "type": "integer", "description": "Maximum candidate renders during search (default: 120)." },
                     "timeBudgetMs": { "type": "integer", "description": "Wall-clock time budget in milliseconds (default: 20000)." },
                     "minGainPct": { "type": "number", "description": "Minimum similarity percentage gain required to accept a step (default: 0.05)." },
-                    "write": { "type": "boolean", "description": "Write the improved source back to `sourcePath` when similarity improves (default: true)." },
+                    "write": { "type": "boolean", "description": "Write the improved source back to `sourcePath` when score improves (default: true)." },
+                    "resolveDir": { "type": "string", "description": "Optional source root directory for relative imports." },
                     "assetsDir": { "type": "string", "description": "Optional asset directory for resolving relative images/icons." },
                     "state": { "type": "string", "description": "Optional initial state JSON string." }
-                },
-                "required": ["sourcePath", "goldenPath"]
+                }
             }
         }),
         json!({
             "name": "aether_fix",
-            "description": "Applies the machine-applicable edits the JSX compiler's findings carry to a `.tsx`/`.jsx` screen and recompiles, round by round, keeping a round only when the compile gets no worse: JSX text the parser cannot read (`x < 5`, `a -> b`, TeX braces; AE1001), TeX math that renders wrong (AE1101), a component used but not imported (AE1047), and `attr=\"default\"` (AE1066). Each edit preserves the author's meaning; findings that need judgment are returned in `remaining`. Kotlin and Dart are not supported yet.",
+            "description": "Applies deterministic compiler fixes to `.tsx`/`.jsx` (JSX-text escapes AE1001, TeX math AE1101, missing component imports AE1047, `attr=\"default\"` AE1066) and `.kt`/`.swift`/`.dart` (cross-platform icon catalog variants AE1093 and unused platform imports in Compose AE2002), recompiling after each round and keeping edits only when compilation gets no worse.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "componentLibraries": { "type": "array", "items": { "type": "string" }, "description": "Component libraries whose exported components the source may use as tags without importing them (overrides `compiler.component_libraries` in `aether_app_config.json`), written from the source root: `./components/ui`, `@/components/ui`." },
-                    "sourcePath": { "type": "string", "description": "Path to the `.tsx`/`.jsx` source to fix." },
+                    "sourcePath": { "type": "string", "description": "Path to the `.kt`, `.swift`, `.tsx`, `.jsx`, or `.dart` source to fix." },
                     "source": { "type": "string", "description": "Inline source (overrides the file's contents; with no `sourcePath`, the fixed text is returned as `fixed_source`)." },
+                    "dialect": { "type": "string", "enum": ["auto", "compose", "kt", "swiftui", "swift", "tsx", "jsx", "flutter", "dart"], "description": "Source dialect when `sourcePath` is omitted (default: 'tsx')." },
+                    "standalone": { "type": "boolean", "description": "Check the source as stock Compose/SwiftUI/Flutter/React with no Aether runtime: report each Aether-only construct as AE2119 (with the stock idiom), hide Aether catalog and render-tier findings (AE1093, AE6001–AE6003), and leave non-catalog icons untouched (default: false)." },
                     "resolveDir": { "type": "string", "description": "Source root for relative imports (default: the file's directory)." },
                     "profile": { "type": "string", "enum": ["parity", "strict", "permissive"], "description": "Compiler profile (default: 'parity')." },
                     "maxRounds": { "type": "integer", "description": "Most compile-and-apply rounds (default: 8)." },
@@ -648,7 +729,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "aether_compile",
-            "description": "Compiles an Aether screen (.tsx, .jsx, .kt, .dart, .a2ui, or .md) into a canonical `.pb` wire bundle and/or self-contained `.html` SSR preview, returning Flat-Mode tier statistics, declared `useTool` agent tools, and `<McpApp>` (`ui://`) metadata.",
+            "description": "Compiles an Aether screen (.kt, .swift, .tsx, .jsx, .dart, .a2ui, or .md) into a canonical `.pb` wire bundle and/or self-contained `.html` SSR preview, returning Flat-Mode tier statistics, declared `useTool` agent tools, and `<McpApp>` (`ui://`) metadata.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -819,10 +900,117 @@ fn component_libraries_for(args: &Value, entry: &Path) -> Vec<String> {
         .unwrap_or_else(|| aether_compiler::component_libraries_from_app_config(entry))
 }
 
+fn resolve_dir_for_args(args: &Value, input_path: Option<&Path>) -> Option<PathBuf> {
+    if let Some(dir) =
+        args.get("resolveDir").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+    {
+        return Some(PathBuf::from(dir));
+    }
+    input_path.and_then(|p| default_resolve_dir_for_input(p, None)).or_else(|| {
+        input_path
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .filter(|p| !p.as_os_str().is_empty())
+    })
+}
+
+fn resolve_state_with_sidecar(
+    raw_state: Option<&Value>,
+    input_path: Option<&Path>,
+    resolve_dir: Option<&Path>,
+) -> Result<Option<String>, String> {
+    if let Some(explicit) = resolve_state_input(raw_state)? {
+        return Ok(Some(explicit));
+    }
+    let Some(p) = input_path else {
+        return Ok(None);
+    };
+    let sibling = p.with_extension("mock.json");
+    if sibling.is_file() {
+        if let Ok(text) = std::fs::read_to_string(&sibling) {
+            if !text.trim().is_empty() {
+                return Ok(Some(text));
+            }
+        }
+    }
+    if let (Some(rd), Some(fname)) = (resolve_dir, sibling.file_name()) {
+        let rd_mock = rd.join(fname);
+        if rd_mock.is_file() {
+            if let Ok(text) = std::fs::read_to_string(&rd_mock) {
+                if !text.trim().is_empty() {
+                    return Ok(Some(text));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn resolve_platform_and_icons(
+    args: &Value,
+    dialect_hint: &str,
+) -> Result<(RenderPlatform, IconSet), String> {
+    let raw_platform = args.get("platform").and_then(Value::as_str).unwrap_or("auto");
+    let (platform, mut icon_set) = RenderPlatform::parse_spec(raw_platform, Some(dialect_hint))?;
+    if let Some(raw_icons) =
+        args.get("iconSet").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+    {
+        icon_set = parse_icon_set_spec(raw_icons)?;
+    }
+    Ok((platform, icon_set))
+}
+
+/// The `standalone` argument: check the source as stock Compose/SwiftUI/Flutter/React with no
+/// Aether runtime (see `aether_fix::standalone`).
+fn standalone_arg(args: &Value) -> bool {
+    args.get("standalone").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Applies `standalone: true` to a compiled tool input's diagnostics (drops `AE1093`, relabels
+/// `AE2002`, adds one `AE2119` error per Aether-only construct). Returns the number of `AE2119`.
+fn apply_standalone_to_compiled(
+    args: &Value,
+    compiled: &mut crate::CompiledInput,
+    input_path: Option<&Path>,
+) -> usize {
+    if !standalone_arg(args) {
+        return 0;
+    }
+    let source = match args.get("source").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+        Some(text) => text.to_owned(),
+        None => input_path.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default(),
+    };
+    let label = input_path
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| format!("inline_screen.{}", compiled.dialect));
+    let before = compiled.compiler_diagnostics_json.len();
+    let found = crate::apply_standalone_to_diagnostics(
+        &mut compiled.compiler_diagnostics_json,
+        &compiled.dialect,
+        &source,
+        &label,
+    );
+    let removed = (before + found.len()).saturating_sub(compiled.compiler_diagnostics_json.len());
+    compiled.compiler_warning_count = compiled.compiler_warning_count.saturating_sub(removed);
+    compiled.compiler_error_count += found.len();
+    let mut lines: Vec<String> = compiled
+        .compiler_diagnostics_text
+        .lines()
+        .filter(|l| {
+            !aether_fix::standalone::STANDALONE_SUPPRESSED_COMPILER_CODES
+                .iter()
+                .any(|c| l.contains(c))
+        })
+        .map(str::to_owned)
+        .collect();
+    lines.extend(found.iter().map(|v| crate::standalone_violation_line(&label, v)));
+    compiled.compiler_diagnostics_text = lines.join("\n");
+    found.len()
+}
+
 fn compile_from_tool_args(
     args: &Value,
     initial_state_json: Option<&str>,
-) -> Result<(crate::CompiledInput, Option<PathBuf>), String> {
+) -> Result<(crate::CompiledInput, Option<PathBuf>, Option<PathBuf>), String> {
     let path_opt = args
         .get("path")
         .and_then(Value::as_str)
@@ -834,18 +1022,7 @@ fn compile_from_tool_args(
         return Err("Either `path` or `source` must be provided".to_string());
     }
     let dialect_opt = args.get("dialect").and_then(Value::as_str);
-    let resolve_dir = args
-        .get("resolveDir")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            path_opt
-                .as_ref()
-                .and_then(|p| p.parent().map(Path::to_path_buf))
-                .filter(|p| !p.as_os_str().is_empty())
-        });
+    let resolve_dir = resolve_dir_for_args(args, path_opt.as_deref());
     let profile = parse_profile_arg(args)?;
     let compiled = compile_file_or_inline_to_pb(
         path_opt.as_deref(),
@@ -857,14 +1034,23 @@ fn compile_from_tool_args(
         false,
         component_libraries_arg(args).as_deref(),
     )?;
-    Ok((compiled, path_opt))
+    Ok((compiled, path_opt, resolve_dir))
 }
 
-fn resolve_assets_dir(args: &Value, input_path: Option<&Path>) -> Option<PathBuf> {
+fn resolve_assets_dir(
+    args: &Value,
+    input_path: Option<&Path>,
+    resolve_dir: Option<&Path>,
+) -> Option<PathBuf> {
     if let Some(dir) =
         args.get("assetsDir").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
     {
         return Some(PathBuf::from(dir));
+    }
+    if let Some(rd) =
+        resolve_dir.filter(|rd| rd.join("images").is_dir() || rd.join("resources").is_dir())
+    {
+        return Some(rd.to_path_buf());
     }
     input_path.and_then(|p| p.parent().map(Path::to_path_buf)).filter(|p| !p.as_os_str().is_empty())
 }
@@ -874,18 +1060,41 @@ fn resolve_assets_dir(args: &Value, input_path: Option<&Path>) -> Option<PathBuf
 // ---------------------------------------------------------------------------
 
 fn handle_validate(args: &Value) -> Result<Value, String> {
-    let state_json = resolve_state_input(args.get("state"))?;
-    let (compiled, input_path) = compile_from_tool_args(args, state_json.as_deref())?;
-    let assets_dir = resolve_assets_dir(args, input_path.as_deref());
+    let path_preview = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let resolve_preview = resolve_dir_for_args(args, path_preview.as_deref());
+    let state_json = resolve_state_with_sidecar(
+        args.get("state"),
+        path_preview.as_deref(),
+        resolve_preview.as_deref(),
+    )?;
+    let (mut compiled, input_path, resolve_dir) =
+        compile_from_tool_args(args, state_json.as_deref())?;
+    let standalone = standalone_arg(args);
+    let standalone_violations =
+        apply_standalone_to_compiled(args, &mut compiled, input_path.as_deref());
+    let assets_dir = resolve_assets_dir(args, input_path.as_deref(), resolve_dir.as_deref());
+    let (platform, icon_set) = resolve_platform_and_icons(args, &compiled.dialect)?;
+    let density = args.get("density").and_then(Value::as_f64).unwrap_or(1.0).max(0.1) as f32;
 
     let render_opts = RenderOptions {
         assets_dir: assets_dir.clone(),
         initial_state_json: state_json.clone(),
+        platform,
+        icon_set,
+        placeholder_unknown_icons: standalone,
         ..RenderOptions::default()
     };
     let mut session = RenderSession::from_pb_bytes(&compiled.bytes, render_opts)?;
 
     let mut audit_opts = AuditOptions::standard_matrix();
+    audit_opts.platform = platform;
+    audit_opts.icon_set = icon_set;
+    audit_opts.standalone = standalone;
     if let Some(vp_str) =
         args.get("viewports").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
     {
@@ -898,15 +1107,15 @@ fn handle_validate(args: &Value) -> Result<Value, String> {
         let g_img = image::open(&g_path)
             .map_err(|e| format!("Failed to open goldenPath `{}`: {e}", g_path.display()))?
             .to_rgba8();
-        let gw_dp = g_img.width() as f32;
-        let gh_dp = g_img.height() as f32;
+        let gw_dp = g_img.width() as f32 / density;
+        let gh_dp = g_img.height() as f32 / density;
         audit_opts.viewports.insert(
             0,
             AuditViewportProfile {
                 name: "golden_viewport".to_string(),
                 width_dp: gw_dp,
                 height_dp: gh_dp,
-                density: 1.0,
+                density,
                 font_scale: 1.0,
                 is_rtl: false,
                 dark: false,
@@ -922,6 +1131,7 @@ fn handle_validate(args: &Value) -> Result<Value, String> {
     audit_opts.initial_state_json = state_json;
     audit_opts.assets_dir = assets_dir;
 
+    audit_opts.generated_spans_authored_path = compiled.generated_spans_authored_path.clone();
     let resolver_fn =
         |node_id: &str| compiled.span_table.as_ref().and_then(|st| st.resolve_by_node_id(node_id));
     let report = audit_session(&mut session, &audit_opts, Some(&resolver_fn))?;
@@ -931,6 +1141,9 @@ fn handle_validate(args: &Value) -> Result<Value, String> {
     let passed = compiled.compiler_error_count == 0 && report.diagnostics.is_empty();
     let summary = json!({
         "status": if passed { "ok" } else { "diagnostics_found" },
+        "platform": platform.as_str(),
+        "standalone": standalone,
+        "standalone_violations": standalone_violations,
         "compile_us": compiled.compile_us,
         "compiler_errors": compiled.compiler_error_count,
         "compiler_warnings": compiled.compiler_warning_count,
@@ -958,15 +1171,34 @@ fn handle_validate(args: &Value) -> Result<Value, String> {
 // ---------------------------------------------------------------------------
 
 fn handle_render(args: &Value) -> Result<Value, String> {
-    let state_json = resolve_state_input(args.get("state"))?;
-    let (compiled, input_path) = compile_from_tool_args(args, state_json.as_deref())?;
-    let assets_dir = resolve_assets_dir(args, input_path.as_deref());
+    let path_preview = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let resolve_preview = resolve_dir_for_args(args, path_preview.as_deref());
+    let state_json = resolve_state_with_sidecar(
+        args.get("state"),
+        path_preview.as_deref(),
+        resolve_preview.as_deref(),
+    )?;
+    let (mut compiled, input_path, resolve_dir) =
+        compile_from_tool_args(args, state_json.as_deref())?;
+    let standalone = standalone_arg(args);
+    let standalone_violations =
+        apply_standalone_to_compiled(args, &mut compiled, input_path.as_deref());
+    let assets_dir = resolve_assets_dir(args, input_path.as_deref(), resolve_dir.as_deref());
+    let (platform, icon_set) = resolve_platform_and_icons(args, &compiled.dialect)?;
     let mode = args.get("mode").and_then(Value::as_str).unwrap_or("single").to_ascii_lowercase();
     let run_audit = args.get("audit").and_then(Value::as_bool).unwrap_or(true);
 
     let mut opts = RenderOptions {
         assets_dir: assets_dir.clone(),
         initial_state_json: state_json.clone(),
+        platform,
+        icon_set,
+        placeholder_unknown_icons: standalone,
         ..RenderOptions::default()
     };
     if let Some(vp) = args.get("viewport").and_then(Value::as_str) {
@@ -1012,8 +1244,13 @@ fn handle_render(args: &Value) -> Result<Value, String> {
         let audit_val = if run_audit {
             let mut session = RenderSession::from_pb_bytes(&compiled.bytes, opts)?;
             let mut audit_opts = AuditOptions::standard_matrix();
+            audit_opts.platform = platform;
+            audit_opts.icon_set = icon_set;
+            audit_opts.standalone = standalone;
             audit_opts.initial_state_json = state_json;
             audit_opts.assets_dir = assets_dir;
+            audit_opts.generated_spans_authored_path =
+                compiled.generated_spans_authored_path.clone();
             let resolver_fn = |node_id: &str| {
                 compiled.span_table.as_ref().and_then(|st| st.resolve_by_node_id(node_id))
             };
@@ -1026,6 +1263,9 @@ fn handle_render(args: &Value) -> Result<Value, String> {
         let summary = json!({
             "status": "ok",
             "mode": "quad",
+            "platform": platform.as_str(),
+        "standalone": standalone,
+        "standalone_violations": standalone_violations,
             "width_px": w_px,
             "height_px": h_px,
             "compile_us": compiled.compile_us,
@@ -1084,6 +1324,7 @@ fn handle_render(args: &Value) -> Result<Value, String> {
             "golden": g_path.to_string_lossy(),
             "similarity_pct": sim_pct,
             "mean_similarity_pct": cmp.mean_similarity * 100.0,
+            "aligned_similarity_pct": cmp.aligned_mean_similarity * 100.0,
             "mismatched_pixels": cmp.mismatched_pixels,
             "total_pixels": cmp.total_pixels,
         });
@@ -1091,8 +1332,12 @@ fn handle_render(args: &Value) -> Result<Value, String> {
 
     let audit_val = if run_audit {
         let mut audit_opts = AuditOptions::standard_matrix();
+        audit_opts.platform = platform;
+        audit_opts.icon_set = icon_set;
+        audit_opts.standalone = standalone;
         audit_opts.initial_state_json = state_json;
         audit_opts.assets_dir = assets_dir;
+        audit_opts.generated_spans_authored_path = compiled.generated_spans_authored_path.clone();
         let resolver_fn = |node_id: &str| {
             compiled.span_table.as_ref().and_then(|st| st.resolve_by_node_id(node_id))
         };
@@ -1105,6 +1350,9 @@ fn handle_render(args: &Value) -> Result<Value, String> {
     let summary = json!({
         "status": if golden_failed { "golden_mismatch" } else { "ok" },
         "mode": "single",
+        "platform": platform.as_str(),
+        "standalone": standalone,
+        "standalone_violations": standalone_violations,
         "width_px": pixmap.width(),
         "height_px": pixmap.height(),
         "compile_us": compiled.compile_us,
@@ -1125,12 +1373,34 @@ fn handle_render(args: &Value) -> Result<Value, String> {
 // ---------------------------------------------------------------------------
 
 fn handle_sim(args: &Value) -> Result<Value, String> {
-    let state_json = resolve_state_input(args.get("initialState").or_else(|| args.get("state")))?;
-    let (compiled, input_path) = compile_from_tool_args(args, state_json.as_deref())?;
-    let assets_dir = resolve_assets_dir(args, input_path.as_deref());
+    let path_preview = args
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from);
+    let resolve_preview = resolve_dir_for_args(args, path_preview.as_deref());
+    let state_json = resolve_state_with_sidecar(
+        args.get("initialState").or_else(|| args.get("state")),
+        path_preview.as_deref(),
+        resolve_preview.as_deref(),
+    )?;
+    let (mut compiled, input_path, resolve_dir) =
+        compile_from_tool_args(args, state_json.as_deref())?;
+    let standalone = standalone_arg(args);
+    let standalone_violations =
+        apply_standalone_to_compiled(args, &mut compiled, input_path.as_deref());
+    let assets_dir = resolve_assets_dir(args, input_path.as_deref(), resolve_dir.as_deref());
+    let (platform, icon_set) = resolve_platform_and_icons(args, &compiled.dialect)?;
 
-    let mut opts =
-        RenderOptions { assets_dir, initial_state_json: state_json, ..RenderOptions::default() };
+    let mut opts = RenderOptions {
+        assets_dir,
+        initial_state_json: state_json,
+        platform,
+        icon_set,
+        placeholder_unknown_icons: standalone,
+        ..RenderOptions::default()
+    };
     if let Some(vp) = args.get("viewport").and_then(Value::as_str) {
         let (w, h) = parse_viewport_arg(vp)?;
         opts.width_dp = w;
@@ -1218,6 +1488,9 @@ fn handle_sim(args: &Value) -> Result<Value, String> {
 
     let summary = json!({
         "status": if script_errors.is_empty() { "ok" } else { "script_error" },
+        "platform": platform.as_str(),
+        "standalone": standalone,
+        "standalone_violations": standalone_violations,
         "steps_executed": step_logs.len(),
         "steps": step_logs,
         "captures": captured_frames.iter().map(|(n, p)| json!({
@@ -1537,30 +1810,91 @@ fn handle_inspect(args: &Value) -> Result<Value, String> {
 // 5. aether_fit
 // ---------------------------------------------------------------------------
 
-fn handle_fit(args: &Value) -> Result<Value, String> {
-    let source_path_str = args
-        .get("sourcePath")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "`sourcePath` is required".to_string())?;
-    let source_path = PathBuf::from(source_path_str);
-    let original_src = std::fs::read_to_string(&source_path)
-        .map_err(|e| format!("Cannot read `{}`: {e}", source_path.display()))?;
+/// The `.ext` an inline `dialect` argument names (`compose` -> `kt`), defaulting to `tsx`.
+fn dialect_extension(dialect: Option<&str>) -> &'static str {
+    match dialect.map(|d| d.trim().to_ascii_lowercase()).as_deref() {
+        Some("kt" | "kts" | "kotlin" | "compose") => "kt",
+        Some("swift" | "swiftui") => "swift",
+        Some("dart" | "flutter") => "dart",
+        Some("jsx") => "jsx",
+        _ => "tsx",
+    }
+}
 
-    let golden_path_str = args
-        .get("goldenPath")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "`goldenPath` is required".to_string())?;
-    let mut golden_paths = vec![PathBuf::from(golden_path_str)];
+/// The source path a tool works on: `sourcePath`, or a virtual `inline_screen.<ext>` under
+/// `resolveDir` when only inline `source` is given. Returns `(path, is_file_backed)`.
+fn tool_source_path(args: &Value) -> Result<(PathBuf, bool), String> {
+    let str_arg =
+        |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    if let Some(p) = str_arg("sourcePath") {
+        return Ok((PathBuf::from(p), true));
+    }
+    if args.get("source").and_then(Value::as_str).is_some() {
+        let ext = dialect_extension(str_arg("dialect"));
+        let dir = str_arg("resolveDir").map(PathBuf::from).unwrap_or_default();
+        return Ok((dir.join(format!("inline_screen.{ext}")), false));
+    }
+    Err("`sourcePath` or `source` is required".to_string())
+}
+
+/// `(code, message)` of the gated layout violations (`AE6101`–`AE6104`, `AE6202`) in `pb`.
+fn gated_layout_findings(
+    pb: &[u8],
+    viewport: &AuditViewportProfile,
+    state_json: Option<&str>,
+    assets_dir: Option<&Path>,
+    platform: RenderPlatform,
+    icon_set: IconSet,
+) -> Result<Vec<(String, String)>, String> {
+    let (wi, hi) = (viewport.width_dp.round() as i32, viewport.height_dp.round() as i32);
+    let opts =
+        AuditOptions {
+            viewports: vec![viewport.clone()],
+            initial_state_json: Some(state_json.map(str::to_owned).unwrap_or_else(|| {
+                format!(r#"{{"sys.screenWidth":{wi},"sys.screenHeight":{hi}}}"#)
+            })),
+            assets_dir: assets_dir.map(Path::to_path_buf),
+            platform,
+            icon_set,
+            ..AuditOptions::standard_matrix()
+        };
+    let report = audit_pb_bytes(pb, &opts, None)?;
+    Ok(report
+        .diagnostics
+        .into_iter()
+        .filter(|d| AUDIT_GATED_LAYOUT_CODES.contains(&d.code.as_str()))
+        .map(|d| (d.code.as_str().to_owned(), d.message))
+        .collect())
+}
+
+/// The default `aether_fit` target for `standalone: true` against mocks: Aether's renderer only
+/// approximates native text metrics, so the last few points are left to the native renderer.
+const STANDALONE_FIT_TARGET: f64 = 90.0;
+
+fn handle_fit(args: &Value) -> Result<Value, String> {
+    let (source_path, file_backed) = tool_source_path(args)?;
+    let original_src = match args.get("source").and_then(Value::as_str) {
+        Some(text) => text.to_owned(),
+        None => std::fs::read_to_string(&source_path)
+            .map_err(|e| format!("Cannot read `{}`: {e}", source_path.display()))?,
+    };
+
+    let mut golden_paths = Vec::new();
+    if let Some(p) =
+        args.get("goldenPath").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
+    {
+        golden_paths.push(PathBuf::from(p));
+    }
     if let Some(arr) = args.get("additionalGoldens").and_then(Value::as_array) {
         for item in arr {
             if let Some(p) = item.as_str().map(str::trim).filter(|s| !s.is_empty()) {
                 golden_paths.push(PathBuf::from(p));
             }
         }
+    }
+    let audit = args.get("audit").and_then(Value::as_bool).unwrap_or(true);
+    if golden_paths.is_empty() && !audit {
+        return Err("`goldenPath` is required unless `audit` is true".to_string());
     }
     let mut goldens = Vec::with_capacity(golden_paths.len());
     for gp in &golden_paths {
@@ -1571,11 +1905,64 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
     }
 
     let density = args.get("density").and_then(Value::as_f64).unwrap_or(1.0).max(0.1) as f32;
-    let assets_dir = resolve_assets_dir(args, Some(&source_path));
-    let state_json = resolve_state_input(args.get("state"))?;
+    let ext =
+        source_path.extension().and_then(|e| e.to_str()).unwrap_or("tsx").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "tsx" | "jsx" | "kt" | "kts" | "swift" | "dart") {
+        return Err(format!(
+            "aether_fit tunes .kt, .swift, .tsx, .jsx, and .dart components; .{ext} is not supported"
+        ));
+    }
+    let profile = parse_profile_arg(args)?;
+    let (platform, icon_set) = resolve_platform_and_icons(args, &ext)?;
+    let standalone = standalone_arg(args);
+    let standalone_found = if standalone {
+        aether_fix::standalone::StandaloneDialect::from_hint(&ext)
+            .map(|d| aether_fix::standalone::standalone_violations(d, &original_src))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let standalone_violations = standalone_found.len();
+    let resolve_dir = resolve_dir_for_args(args, Some(&source_path));
+    let assets_dir = resolve_assets_dir(args, Some(&source_path), resolve_dir.as_deref());
+    let state_json = resolve_state_with_sidecar(
+        args.get("state"),
+        file_backed.then_some(source_path.as_path()),
+        resolve_dir.as_deref(),
+    )?;
     let write_back = args.get("write").and_then(Value::as_bool).unwrap_or(true);
 
+    let audit_viewport = if audit {
+        let (width_dp, height_dp) = match args.get("viewport").and_then(Value::as_str) {
+            Some(vp) => parse_viewport_arg(vp)?,
+            None => goldens.first().map_or((390.0, 844.0), |g| {
+                (g.width() as f32 / density, g.height() as f32 / density)
+            }),
+        };
+        Some(AuditViewportProfile {
+            name: format!("{}x{}", width_dp.round(), height_dp.round()),
+            width_dp,
+            height_dp,
+            density: if goldens.is_empty() { 1.0 } else { density },
+            font_scale: 1.0,
+            is_rtl: false,
+            dark: false,
+        })
+    } else {
+        None
+    };
+
     let mut fit_opts = FitOptions::default();
+    if goldens.is_empty() {
+        // Nothing to match: the score is the layout alone, and clean is the goal.
+        fit_opts.target = AUDIT_CLEAN_SCORE;
+        fit_opts.margin = 0.0;
+    } else if standalone {
+        // Aether's text metrics only approximate SF Pro / Roboto: stop short of overfitting.
+        fit_opts.target = STANDALONE_FIT_TARGET;
+        fit_opts.margin = 0.0;
+    }
+    fit_opts.integer_font_sizes = standalone;
     if let Some(target) = args.get("targetSimilarity").and_then(Value::as_f64) {
         fit_opts.target = target;
     }
@@ -1591,28 +1978,30 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
     if let Some(cal_path) =
         args.get("calibrationPath").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty())
     {
-        if let Ok(md) = std::fs::read_to_string(cal_path) {
-            fit_opts.snap_font_sizes = calibrated_font_sizes(&md);
-        }
+        let md = std::fs::read_to_string(cal_path)
+            .map_err(|e| format!("Cannot read calibrationPath `{cal_path}`: {e}"))?;
+        fit_opts.snap_font_sizes = calibrated_font_sizes(&md);
     }
 
-    let ext =
-        source_path.extension().and_then(|e| e.to_str()).unwrap_or("tsx").to_ascii_lowercase();
-    let libraries = component_libraries_for(args, &source_path);
-    let vfs_base = if ext == "tsx" || ext == "jsx" {
+    let is_jsx = ext == "tsx" || ext == "jsx";
+    let libraries = component_libraries_for(args, resolve_dir.as_deref().unwrap_or(&source_path));
+    let vfs_base = if is_jsx && file_backed {
         let mut files = aether_compiler::preload_component_libraries(
             &libraries,
             &source_path,
-            source_path.parent(),
+            resolve_dir.as_deref(),
         );
-        files.extend(preload_dependencies(&source_path, source_path.parent()).unwrap_or_default());
+        files
+            .extend(preload_dependencies(&source_path, resolve_dir.as_deref()).unwrap_or_default());
         files
     } else {
         HashMap::new()
     };
+    let initial_state_value: Option<Value> =
+        state_json.as_deref().and_then(|s| serde_json::from_str(s).ok());
 
-    let mut scorer = |candidate_src: &str| -> Option<f64> {
-        let pb_bytes = if ext == "tsx" || ext == "jsx" {
+    let compile_candidate = |candidate_src: &str| -> Option<Vec<u8>> {
+        if is_jsx && file_backed {
             let mut files = vfs_base.clone();
             if let Ok(canon) = source_path.canonicalize() {
                 files.insert(canon, candidate_src.to_string());
@@ -1620,33 +2009,39 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
             files.insert(source_path.clone(), candidate_src.to_string());
             let resolver = MemoryFileResolver::new(files);
             let opts = CompileOptions {
-                profile: CompilerProfile::Parity,
+                profile,
                 scripting: true,
                 trust: Trust::Trusted,
-                resolve_dir: source_path.parent(),
-                initial_state: None,
+                resolve_dir: resolve_dir.as_deref(),
+                initial_state: initial_state_value.as_ref(),
                 component_libraries: &libraries,
             };
             let mut sink = DiagnosticSink::new();
-            compile_screen(Source::File { path: &source_path }, &resolver, &opts, &mut sink)
-                .ok()?
-                .bytes
-        } else {
-            compile_file_or_inline_to_pb(
-                Some(&source_path),
-                Some(candidate_src),
-                Some(&ext),
-                source_path.parent(),
-                CompilerProfile::Parity,
-                state_json.as_deref(),
-                false,
-                Some(&libraries),
+            Some(
+                compile_screen(Source::File { path: &source_path }, &resolver, &opts, &mut sink)
+                    .ok()?
+                    .bytes,
             )
-            .ok()?
-            .bytes
-        };
+        } else {
+            Some(
+                compile_file_or_inline_to_pb(
+                    Some(&source_path),
+                    Some(candidate_src),
+                    Some(&ext),
+                    resolve_dir.as_deref(),
+                    profile,
+                    state_json.as_deref(),
+                    false,
+                    Some(&libraries),
+                )
+                .ok()?
+                .bytes,
+            )
+        }
+    };
 
-        let mut worst = 100.0_f64;
+    let score_pb = |pb_bytes: &[u8]| -> Option<(f64, Vec<(String, String)>)> {
+        let mut worst = if goldens.is_empty() { AUDIT_CLEAN_SCORE } else { 100.0_f64 };
         for golden in &goldens {
             let (w_px, h_px) = golden.dimensions();
             let (w_dp, h_dp) = (w_px as f32 / density, h_px as f32 / density);
@@ -1660,21 +2055,162 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
                 background_argb: Some(0xFFFF_FFFF),
                 assets_dir: assets_dir.clone(),
                 initial_state_json: state_json.clone(),
+                platform,
+                icon_set,
+                placeholder_unknown_icons: standalone,
             };
-            let session = RenderSession::from_pb_bytes(&pb_bytes, r_opts).ok()?;
+            let session = RenderSession::from_pb_bytes(pb_bytes, r_opts).ok()?;
             let pm = session.render_pixmap().ok()?;
             let rendered_rgba =
                 composite_over_white(pm.width(), pm.height(), pm.data(), w_px, h_px);
             worst = worst.min(pixel::similarity_pct(&rendered_rgba, golden));
         }
-        Some(worst)
+        let mut findings = Vec::new();
+        if let Some(vp) = &audit_viewport {
+            findings = gated_layout_findings(
+                pb_bytes,
+                vp,
+                state_json.as_deref(),
+                assets_dir.as_deref(),
+                platform,
+                icon_set,
+            )
+            .ok()?;
+            // Without mocks the layout is the whole score; with them a violation weighs about
+            // as much as a few points of similarity (same weights as `aether fit --audit`).
+            worst -= if goldens.is_empty() {
+                audit_layout_penalty(&findings, 10.0, 0.25)
+            } else {
+                audit_layout_penalty(&findings, 3.0, 0.05)
+            };
+        }
+        Some((worst, findings))
     };
 
-    let result =
-        fit(&original_src, &mut scorer, &fit_opts).map_err(|e| format!("aether_fit error: {e}"))?;
+    let render_command = args
+        .get("renderCommand")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|template| aether_fit::native::RenderCommand {
+            timeout: Duration::from_millis(
+                args.get("renderTimeoutMs").and_then(Value::as_u64).unwrap_or(120_000).max(100),
+            ),
+            cwd: resolve_dir.clone().filter(|d| d.is_dir()),
+            ..aether_fit::native::RenderCommand::new(template)
+        });
+    if render_command.is_some() && goldens.is_empty() {
+        return Err("`renderCommand` needs `goldenPath` to compare with".to_string());
+    }
+    let native_only = args.get("nativeOnly").and_then(Value::as_bool).unwrap_or(false);
 
+    let start_pb = compile_candidate(&original_src);
+    let start_scored = start_pb.as_deref().and_then(|pb| score_pb(pb));
+    if start_scored.is_none() && render_command.is_none() {
+        return Err(format!(
+            "`{}` does not compile; run aether_validate or aether_fix first",
+            source_path.display()
+        ));
+    }
+    let start_findings = start_scored.as_ref().map(|(_, f)| f.clone()).unwrap_or_default();
+
+    let mut aether_scorer = |candidate_src: &str| -> Option<f64> {
+        let pb = compile_candidate(candidate_src)?;
+        score_pb(&pb).map(|(s, _)| s)
+    };
+    let mut native_note: Option<String> = None;
+    let (result, coarse_summary) = if let Some(cmd) = &render_command {
+        // Two-speed fit: Aether's renderer gets close (when the file compiles), then the native
+        // renderer polishes typography and control metrics within a small budget.
+        let mut native_failure: Option<String> = None;
+        let mut native_scorer = |candidate_src: &str| -> Option<f64> {
+            let mut worst = 100.0_f64;
+            for golden in &goldens {
+                let target = aether_fit::native::RenderTarget {
+                    width_px: golden.width(),
+                    height_px: golden.height(),
+                    density,
+                };
+                match cmd.render(candidate_src, &source_path, target) {
+                    Ok(img) => worst = worst.min(pixel::similarity_pct(&img, golden)),
+                    Err(e) => {
+                        native_failure.get_or_insert(e);
+                        return None;
+                    }
+                }
+            }
+            if let Some(vp) = &audit_viewport {
+                if let Some(pb) = compile_candidate(candidate_src) {
+                    let findings = gated_layout_findings(
+                        &pb,
+                        vp,
+                        state_json.as_deref(),
+                        assets_dir.as_deref(),
+                        platform,
+                        icon_set,
+                    )
+                    .unwrap_or_default();
+                    worst -= audit_layout_penalty(&findings, 3.0, 0.05);
+                }
+            }
+            Some(worst)
+        };
+        let mut coarse_opts = fit_opts.clone();
+        coarse_opts.target = (fit_opts.target - 2.0).max(0.0);
+        coarse_opts.margin = 0.0;
+        coarse_opts.integer_font_sizes = true;
+        coarse_opts.start_score = start_scored.as_ref().map(|(s, _)| *s);
+        let mut fine_opts = fit_opts.clone();
+        fine_opts.max_renders = args
+            .get("nativeMaxRenders")
+            .and_then(Value::as_u64)
+            .map_or(25, |n| (n as usize).max(1));
+        fine_opts.integer_font_sizes = false;
+        let coarse_arg: Option<(&mut dyn FnMut(&str) -> Option<f64>, &FitOptions)> =
+            if !native_only && start_scored.is_some() {
+                Some((&mut aether_scorer, &coarse_opts))
+            } else {
+                None
+            };
+        let hybrid =
+            aether_fit::fit_hybrid(&original_src, coarse_arg, &mut native_scorer, &fine_opts)
+                .map_err(|e| match &native_failure {
+                    Some(why) => format!("aether_fit error: {e}: {why}"),
+                    None => format!("aether_fit error: {e}"),
+                })?;
+        if hybrid.coarse.is_none() && !native_only {
+            native_note = Some(
+                "Aether cannot compile the source; fitted with the native renderer only."
+                    .to_owned(),
+            );
+        }
+        let coarse_summary = hybrid.coarse.as_ref().map(|c| {
+            json!({
+                "initial_score": c.start,
+                "final_score": c.best,
+                "candidate_renders": c.renders,
+                "elapsed_ms": c.elapsed.as_millis() as u64,
+            })
+        });
+        (hybrid.combined, coarse_summary)
+    } else {
+        fit_opts.start_score = start_scored.as_ref().map(|(s, _)| *s);
+        let r = fit(&original_src, &mut aether_scorer, &fit_opts)
+            .map_err(|e| format!("aether_fit error: {e}"))?;
+        (r, None)
+    };
+    let final_findings = if result.changes.is_empty() {
+        start_findings.clone()
+    } else {
+        compile_candidate(&result.source)
+            .and_then(|pb| score_pb(&pb))
+            .map(|(_, f)| f)
+            .unwrap_or_default()
+    };
+
+    let improved = !result.changes.is_empty() && result.best > result.start;
     let mut wrote_file = false;
-    if write_back && !result.changes.is_empty() && result.best > result.start {
+    if file_backed && write_back && improved {
         std::fs::write(&source_path, &result.source).map_err(|e| {
             format!("Failed writing fitted source `{}`: {e}", source_path.display())
         })?;
@@ -1686,13 +2222,36 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         Stop::Plateaued => "plateaued",
         Stop::Budget => "budget_exhausted",
     };
-    let summary = json!({
+    let findings_json = |fs: &[(String, String)]| -> Vec<Value> {
+        fs.iter().map(|(code, message)| json!({ "code": code, "message": message })).collect()
+    };
+    let mut summary = json!({
         "status": "ok",
         "source_path": source_path.to_string_lossy(),
+        "platform": platform.as_str(),
+        "standalone": standalone,
+        "standalone_violations": standalone_violations,
         "wrote_file": wrote_file,
-        "initial_similarity_pct": result.start,
-        "final_similarity_pct": result.best,
-        "gain_pct": result.best - result.start,
+        "mode": match (goldens.is_empty(), audit) {
+            (true, _) => "audit_only",
+            (false, true) => "golden_and_audit",
+            (false, false) => "golden",
+        },
+        "scorer": if render_command.is_some() { "native" } else { "aether" },
+        "coarse_pass": coarse_summary,
+        "note": native_note,
+        "initial_score": result.start,
+        "final_score": result.best,
+        "gain": result.best - result.start,
+        "initial_layout_violations": findings_json(&start_findings),
+        "remaining_layout_violations": findings_json(&final_findings),
+        "standalone_findings": standalone_found.iter().map(|v| json!({
+            "code": aether_fix::standalone::STANDALONE_CODE,
+            "line": v.line,
+            "column": v.column,
+            "message": v.message,
+            "suggested_fix": v.suggestion,
+        })).collect::<Vec<_>>(),
         "parameters_considered": result.considered,
         "candidate_renders": result.renders,
         "elapsed_ms": result.elapsed.as_millis() as u64,
@@ -1705,6 +2264,14 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         })).collect::<Vec<_>>(),
         "grouped_changes": result.grouped_change_lines(&source_path.to_string_lossy()),
     });
+    if !goldens.is_empty() {
+        // Kept for callers of the golden-only tool: the score less any audit penalty.
+        summary["initial_similarity_pct"] = json!(result.start);
+        summary["final_similarity_pct"] = json!(result.best);
+    }
+    if improved && !wrote_file {
+        summary["fitted_source"] = Value::String(result.source.clone());
+    }
 
     Ok(json!({
         "content": [text_block(serde_json::to_string_pretty(&summary).unwrap_or_default())]
@@ -1715,42 +2282,141 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
 // 6. aether_fix
 // ---------------------------------------------------------------------------
 
-/// Applies the machine-applicable edits the JSX compiler's findings carry
-/// (`aether_compiler::fix_source`): JSX-text escapes (AE1001), TeX math in
-/// JSX text (AE1101), missing component imports (AE1047) and
-/// `attr="default"` (AE1066). Kotlin and Dart sources are reported as not
-/// supported rather than touched.
+/// Applies the compiler's mechanical fixes: for `.tsx`/`.jsx`, the edits the JSX compiler's
+/// findings carry (`aether_compiler::fix_source`: AE1001, AE1101, AE1047, AE1066); for
+/// `.kt`/`.swift`/`.dart`, the catalog icon variant (AE1093) and unused Compose platform
+/// imports (AE2002) from `aether_fix::dialects`.
 fn handle_fix(args: &Value) -> Result<Value, String> {
     let str_arg =
         |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let inline = args.get("source").and_then(Value::as_str);
-    let source_path = match (str_arg("sourcePath"), inline) {
-        (Some(p), _) => PathBuf::from(p),
-        (None, Some(_)) => {
-            let dir = str_arg("resolveDir").map(PathBuf::from).unwrap_or_default();
-            dir.join("inline.tsx")
-        }
-        (None, None) => return Err("`sourcePath` or `source` is required".to_string()),
-    };
-    let ext = source_path.extension().and_then(|e| e.to_str()).unwrap_or("tsx");
-    if !matches!(ext, "tsx" | "jsx" | "ts" | "js") {
-        let summary = json!({
-            "status": "unsupported",
-            "source_path": source_path.to_string_lossy(),
-            "message": format!("aether_fix applies compiler fixes to .tsx/.jsx sources; .{ext} is not supported yet."),
-        });
-        return Ok(json!({
-            "content": [text_block(serde_json::to_string_pretty(&summary).unwrap_or_default())]
-        }));
-    }
+    let (source_path, file_backed) = tool_source_path(args)?;
+    let ext =
+        source_path.extension().and_then(|e| e.to_str()).unwrap_or("tsx").to_ascii_lowercase();
     // An inline `source` overrides the file's contents.
     let original = match inline {
         Some(text) => text.to_owned(),
         None => std::fs::read_to_string(&source_path)
             .map_err(|e| format!("Cannot read `{}`: {e}", source_path.display()))?,
     };
-    let resolve_dir = str_arg("resolveDir")
-        .map(PathBuf::from)
+    let profile = match str_arg("profile") {
+        Some(p) => CompilerProfile::from_str_opt(p)
+            .ok_or_else(|| format!("Unknown `profile` value: {p}"))?,
+        None => CompilerProfile::Parity,
+    };
+    let max_rounds = args
+        .get("maxRounds")
+        .and_then(Value::as_u64)
+        .map_or(FixOptions::default().max_rounds, |n| n as usize);
+    let write_back = args.get("write").and_then(Value::as_bool).unwrap_or(true);
+    let explicit_resolve_dir = str_arg("resolveDir").map(PathBuf::from);
+    let standalone = standalone_arg(args);
+    let standalone_remaining = |fixed: &str| -> Vec<Value> {
+        let Some(d) = aether_fix::standalone::StandaloneDialect::from_hint(&ext) else {
+            return Vec::new();
+        };
+        if !standalone {
+            return Vec::new();
+        }
+        aether_fix::standalone::standalone_violations(d, fixed)
+            .into_iter()
+            .map(|v| {
+                json!({
+                    "code": aether_fix::standalone::STANDALONE_CODE,
+                    "severity": "error",
+                    "line": v.line,
+                    "column": v.column,
+                    "message": v.message,
+                    "suggested_fix": v.suggestion,
+                })
+            })
+            .collect()
+    };
+
+    if let Some(dialect) = aether_fix::dialects::Dialect::from_hint(&ext) {
+        let profile_str = match profile {
+            CompilerProfile::Strict => "strict",
+            CompilerProfile::Permissive => "permissive",
+            CompilerProfile::Parity => "parity",
+        };
+        let outcome = aether_fix::dialects::fix_with_options(
+            dialect,
+            &original,
+            &source_path,
+            explicit_resolve_dir.as_deref(),
+            profile_str,
+            max_rounds,
+            standalone,
+        );
+        let changed = outcome.source != original;
+        let mut wrote_file = false;
+        if write_back && changed && file_backed {
+            std::fs::write(&source_path, &outcome.source).map_err(|e| {
+                format!("Failed writing fixed source `{}`: {e}", source_path.display())
+            })?;
+            wrote_file = true;
+        }
+        let applied: Vec<Value> = outcome
+            .applied
+            .iter()
+            .map(|a| {
+                json!({
+                    "code": a.code,
+                    "line": a.line,
+                    "column": a.column,
+                    "before": a.before,
+                    "after": a.after,
+                })
+            })
+            .collect();
+        let remaining: Vec<Value> = outcome
+            .findings
+            .iter()
+            .filter(|f| f.warning_or_worse)
+            .map(|f| {
+                json!({
+                    "code": f.code,
+                    "severity": if f.is_error { "error" } else { "warning" },
+                    "line": f.line,
+                    "column": f.column,
+                    "message": f.message,
+                    "suggested_fix": f.suggestion,
+                })
+            })
+            .chain(standalone_remaining(&outcome.source))
+            .collect();
+        let mut summary = json!({
+            "status": if outcome.compiled { "compiles" } else { "still_failing" },
+            "source_path": source_path.to_string_lossy(),
+            "dialect": dialect.default_extension(),
+            "standalone": standalone,
+            "compiled_before": outcome.compiled_before,
+            "compiled": outcome.compiled,
+            "rounds": outcome.rounds,
+            "wrote_file": wrote_file,
+            "applied": applied,
+            "remaining": remaining,
+        });
+        if changed && !wrote_file {
+            summary["fixed_source"] = Value::String(outcome.source.clone());
+        }
+        return Ok(json!({
+            "content": [text_block(serde_json::to_string_pretty(&summary).unwrap_or_default())]
+        }));
+    }
+
+    if !matches!(ext.as_str(), "tsx" | "jsx" | "ts" | "js") {
+        let summary = json!({
+            "status": "unsupported",
+            "source_path": source_path.to_string_lossy(),
+            "message": format!("aether_fix applies compiler fixes to .kt, .swift, .tsx, .jsx, and .dart sources; .{ext} is not supported."),
+        });
+        return Ok(json!({
+            "content": [text_block(serde_json::to_string_pretty(&summary).unwrap_or_default())]
+        }));
+    }
+    let resolve_dir = explicit_resolve_dir
+        .or_else(|| default_resolve_dir_for_input(&source_path, None))
         .or_else(|| source_path.parent().map(Path::to_path_buf))
         .filter(|d| !d.as_os_str().is_empty());
     let libraries =
@@ -1765,11 +2431,6 @@ fn handle_fix(args: &Value) -> Result<Value, String> {
             .extend(preload_dependencies(&source_path, resolve_dir.as_deref()).unwrap_or_default());
     }
     let resolver = MemoryFileResolver::new(files);
-    let profile = match str_arg("profile") {
-        Some(p) => CompilerProfile::from_str_opt(p)
-            .ok_or_else(|| format!("Unknown `profile` value: {p}"))?,
-        None => CompilerProfile::Parity,
-    };
     let opts = CompileOptions {
         profile,
         scripting: true,
@@ -1778,15 +2439,11 @@ fn handle_fix(args: &Value) -> Result<Value, String> {
         initial_state: None,
         component_libraries: &libraries,
     };
-    let mut fix_opts = FixOptions::default();
-    if let Some(n) = args.get("maxRounds").and_then(Value::as_u64) {
-        fix_opts.max_rounds = n as usize;
-    }
+    let fix_opts = FixOptions { max_rounds };
     let outcome = fix_source(&source_path, &original, &resolver, &opts, &fix_opts);
     let changed = outcome.source != original;
-    let write_back = args.get("write").and_then(Value::as_bool).unwrap_or(true);
     let mut wrote_file = false;
-    if write_back && changed && str_arg("sourcePath").is_some() {
+    if write_back && changed && file_backed {
         std::fs::write(&source_path, &outcome.source)
             .map_err(|e| format!("Failed writing fixed source `{}`: {e}", source_path.display()))?;
         wrote_file = true;
@@ -1795,6 +2452,7 @@ fn handle_fix(args: &Value) -> Result<Value, String> {
         .diagnostics
         .iter()
         .filter(|d| d.severity >= aether_compiler::DiagnosticSeverity::Warning)
+        .filter(|d| !(standalone && aether_fix::standalone::standalone_suppresses(d.code.as_str())))
         .map(|d| {
             json!({
                 "code": d.code,
@@ -1805,10 +2463,13 @@ fn handle_fix(args: &Value) -> Result<Value, String> {
                 "suggested_fix": d.suggested_fix,
             })
         })
+        .chain(standalone_remaining(&outcome.source))
         .collect();
     let mut summary = json!({
         "status": if outcome.compiled { "compiles" } else { "still_failing" },
         "source_path": source_path.to_string_lossy(),
+        "dialect": "tsx",
+        "standalone": standalone,
         "compiled_before": outcome.compiled_before,
         "compiled": outcome.compiled,
         "rounds": outcome.rounds,
@@ -1853,7 +2514,7 @@ fn composite_over_white(pw: u32, ph: u32, data: &[u8], w: u32, h: u32) -> RgbaIm
 // ---------------------------------------------------------------------------
 
 fn handle_compile(args: &Value) -> Result<Value, String> {
-    let (compiled, _input_path) = compile_from_tool_args(args, None)?;
+    let (compiled, _input_path, _resolve_dir) = compile_from_tool_args(args, None)?;
     let format = args.get("format").and_then(Value::as_str).unwrap_or("pb").to_ascii_lowercase();
     let route = args.get("route").and_then(Value::as_str).unwrap_or("/preview");
     let output_path = args
@@ -2434,7 +3095,7 @@ export default function CounterScreen() {
     }
 
     #[test]
-    fn mcp_fix_repairs_inline_jsx_text_and_reports_unsupported_dialects() {
+    fn mcp_fix_repairs_inline_jsx_text_and_native_dialects() {
         let tsx = "export default function App() {\n  return <Text id=\"t\">x < 5 and $x^{2}$</Text>;\n}\n";
         let res = dispatch_tool_call("aether_fix", &json!({ "source": tsx }));
         assert_ne!(res.get("isError"), Some(&Value::Bool(true)));
@@ -2446,12 +3107,133 @@ export default function CounterScreen() {
         let fixed = summary["fixed_source"].as_str().unwrap_or("");
         assert!(fixed.contains(r#"x {"<"} 5 and {"$x^{2}$"}"#), "{fixed}");
 
-        let kt = dispatch_tool_call(
+        // SwiftUI: a non-catalog SF Symbol variant takes its catalog name.
+        let swift = "import SwiftUI\n\nstruct Up: View {\n    var body: some View {\n        Image(systemName: \"airplane.circle.fill\")\n    }\n}\n";
+        let res =
+            dispatch_tool_call("aether_fix", &json!({ "source": swift, "dialect": "swiftui" }));
+        let text = res["content"][0]["text"].as_str().unwrap_or("");
+        let summary: Value = serde_json::from_str(text).expect("swift fix summary");
+        assert_eq!(summary["dialect"], "swift", "{text}");
+        assert_eq!(summary["compiled"], true, "{text}");
+        let fixed = summary["fixed_source"].as_str().unwrap_or("");
+        assert!(fixed.contains(r#"Image(systemName: "airplane")"#), "{text}");
+
+        // A file-backed native source is written back in place.
+        let dir = std::env::temp_dir().join(format!("aether_mcp_fix_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let path = dir.join("Up.swift");
+        std::fs::write(&path, swift).expect("write swift");
+        let res =
+            dispatch_tool_call("aether_fix", &json!({ "sourcePath": path.display().to_string() }));
+        let text = res["content"][0]["text"].as_str().unwrap_or("");
+        let summary: Value = serde_json::from_str(text).expect("file fix summary");
+        assert_eq!(summary["wrote_file"], true, "{text}");
+        assert!(std::fs::read_to_string(&path).unwrap_or_default().contains("\"airplane\""));
+
+        let other = dispatch_tool_call(
             "aether_fix",
-            &json!({ "sourcePath": "/nonexistent/Screen.kt", "source": "fun Screen() {}" }),
+            &json!({ "sourcePath": "/nonexistent/styles.css", "source": "a {}" }),
         );
-        let kt_text = kt["content"][0]["text"].as_str().unwrap_or("");
-        assert!(kt_text.contains("\"status\": \"unsupported\""), "{kt_text}");
+        let other_text = other["content"][0]["text"].as_str().unwrap_or("");
+        assert!(other_text.contains("\"status\": \"unsupported\""), "{other_text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_platform_defaults_follow_the_dialect_and_can_be_overridden() {
+        let swift = "import SwiftUI\nstruct S: View {\n    var body: some View {\n        Text(\"Hi\").padding(16)\n    }\n}\n";
+        let tsx = "export default function S() {\n  return <div style={{ padding: 16 }}><span>Hi</span></div>;\n}\n";
+        let kt = "import androidx.compose.runtime.*\nimport androidx.compose.material3.*\n\n@Composable\nfun S() {\n    Text(\"Hi\")\n}\n";
+        let platform_of = |args: Value| -> String {
+            let res = dispatch_tool_call("aether_validate", &args);
+            let text = res["content"][0]["text"].as_str().unwrap_or("").to_owned();
+            let json_part = text.split("\n\n").next().unwrap_or("");
+            let v: Value =
+                serde_json::from_str(json_part).unwrap_or_else(|e| panic!("{e}: {text}"));
+            v["platform"].as_str().unwrap_or("").to_owned()
+        };
+        assert_eq!(platform_of(json!({ "source": swift, "dialect": "swiftui" })), "ios");
+        assert_eq!(platform_of(json!({ "source": tsx, "dialect": "tsx" })), "web");
+        assert_eq!(platform_of(json!({ "source": kt, "dialect": "compose" })), "android");
+        assert_eq!(
+            platform_of(json!({ "source": swift, "dialect": "swiftui", "platform": "android" })),
+            "android"
+        );
+        let bad = dispatch_tool_call(
+            "aether_validate",
+            &json!({ "source": tsx, "dialect": "tsx", "platform": "windows" }),
+        );
+        assert_eq!(bad.get("isError"), Some(&Value::Bool(true)), "{bad}");
+    }
+
+    #[test]
+    fn mcp_validate_reports_authored_lines_for_lowered_dialects_and_scales_goldens() {
+        let kt = "package com.example\n\nimport androidx.compose.runtime.*\nimport androidx.compose.foundation.layout.*\nimport androidx.compose.ui.*\nimport androidx.compose.ui.unit.dp\n\n@Composable\nfun Wide() {\n    Row(modifier = Modifier.width(520.dp).height(40.dp)) {\n        Text(\"Too wide\")\n    }\n}\n";
+        let res = dispatch_tool_call(
+            "aether_validate",
+            &json!({ "source": kt, "dialect": "compose", "viewports": "phone_light" }),
+        );
+        let text = res["content"][0]["text"].as_str().unwrap_or("").to_owned();
+        let json_part = text.split("\n\n").next().unwrap_or("");
+        let v: Value = serde_json::from_str(json_part).unwrap_or_else(|e| panic!("{e}: {text}"));
+        let diags = v["audit"]["diagnostics"].as_array().cloned().unwrap_or_default();
+        let overflow = diags
+            .iter()
+            .find(|d| d["code"] == "AE6102")
+            .unwrap_or_else(|| panic!("expected AE6102: {text}"));
+        assert_eq!(overflow["span"]["line"], 10, "{overflow:#}");
+        assert!(!text.contains(".tsx"), "generated TSX leaked: {text}");
+
+        // A 1.5x golden is audited at its dp size, not its pixel size.
+        let dir = std::env::temp_dir().join(format!("aether_mcp_golden_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let golden = dir.join("mock.png");
+        image::RgbaImage::from_pixel(585, 1266, Rgba([255, 255, 255, 255]))
+            .save(&golden)
+            .expect("save golden");
+        let res = dispatch_tool_call(
+            "aether_validate",
+            &json!({
+                "source": kt,
+                "dialect": "compose",
+                "viewports": "phone_light",
+                "goldenPath": golden.display().to_string(),
+                "density": 1.5,
+            }),
+        );
+        assert_ne!(res.get("isError"), Some(&Value::Bool(true)), "{res}");
+        let text = res["content"][0]["text"].as_str().unwrap_or("");
+        assert!(!text.contains("585x1266dp"), "golden audited at pixel size: {text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_fit_repairs_layout_without_a_mock() {
+        let tsx = "export default function Wide() {\n  return (\n    <div style={{ display: 'flex', flexDirection: 'column', padding: 16 }}>\n      <div style={{ width: 400, height: 40, backgroundColor: '#1E293B' }} />\n    </div>\n  );\n}\n";
+        let res = dispatch_tool_call(
+            "aether_fit",
+            &json!({ "source": tsx, "dialect": "tsx", "viewport": "390x844", "timeBudgetMs": 15000 }),
+        );
+        assert_ne!(res.get("isError"), Some(&Value::Bool(true)), "{res}");
+        let text = res["content"][0]["text"].as_str().unwrap_or("");
+        let summary: Value = serde_json::from_str(text).expect("fit summary");
+        assert_eq!(summary["mode"], "audit_only", "{text}");
+        assert_eq!(summary["platform"], "web", "{text}");
+        let before = summary["initial_layout_violations"].as_array().map_or(0, Vec::len);
+        let after = summary["remaining_layout_violations"].as_array().map_or(0, Vec::len);
+        assert!(before > 0, "the starting screen should overflow: {text}");
+        assert_eq!(after, 0, "fit should remove the overflow: {text}");
+        assert!(
+            summary["fitted_source"].as_str().is_some_and(|s| !s.contains("width: 400")),
+            "{text}"
+        );
+        assert_eq!(summary["wrote_file"], false);
+
+        let no_target = dispatch_tool_call(
+            "aether_fit",
+            &json!({ "source": tsx, "dialect": "tsx", "audit": false }),
+        );
+        assert_eq!(no_target.get("isError"), Some(&Value::Bool(true)), "{no_target}");
     }
 
     #[test]
@@ -2499,6 +3281,110 @@ export default function CounterScreen() {
     }
 
     #[test]
+    fn mcp_standalone_reports_aether_constructs_and_keeps_native_icons() {
+        let swift = "import SwiftUI\n\nstruct Card: View {\n    var body: some View {\n        VStack(spacing: 8) {\n            Image(systemName: \"airplane.circle.fill\")\n            Text(\"Hi\").foregroundStyle(Color(hex: 0xFF111111))\n        }\n        .padding(16)\n    }\n}\n";
+        let summary_of = |res: &Value| -> Value {
+            let text = res["content"][0]["text"].as_str().unwrap_or("").to_owned();
+            serde_json::from_str(text.split("\n\n").next().unwrap_or(""))
+                .unwrap_or_else(|e| panic!("{e}: {text}"))
+        };
+        // Aether mode: `Color(hex:)` is fine, the non-catalog icon is reported (AE1093).
+        let aether = summary_of(&dispatch_tool_call(
+            "aether_validate",
+            &json!({ "source": swift, "dialect": "swiftui", "viewports": "phone_light" }),
+        ));
+        let codes = |v: &Value| -> Vec<String> {
+            v["compiler_diagnostics"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|d| d["code"].as_str().map(str::to_owned)).collect())
+                .unwrap_or_default()
+        };
+        assert_eq!(aether["standalone"], false);
+        assert!(!codes(&aether).contains(&"AE2119".to_owned()), "{aether:#}");
+        // Standalone: `Color(hex:)` is AE2119 with the stock idiom; any SF Symbol is valid.
+        let stock = summary_of(&dispatch_tool_call(
+            "aether_validate",
+            &json!({ "source": swift, "dialect": "swiftui", "viewports": "phone_light", "standalone": true }),
+        ));
+        assert_eq!(stock["standalone"], true);
+        assert_eq!(stock["standalone_violations"], 1, "{stock:#}");
+        assert_eq!(stock["status"], "diagnostics_found");
+        let c = codes(&stock);
+        assert!(c.contains(&"AE2119".to_owned()) && !c.contains(&"AE1093".to_owned()), "{stock:#}");
+        let v = stock["compiler_diagnostics"]
+            .as_array()
+            .and_then(|a| a.iter().find(|d| d["code"] == "AE2119").cloned())
+            .unwrap_or_default();
+        assert_eq!(v["line"], 7, "{v:#}");
+        assert!(v["suggestion"].as_str().unwrap_or("").contains("Color(red:"), "{v:#}");
+
+        // `aether_fix` leaves the native icon alone in standalone mode and lists the construct.
+        let fixed = dispatch_tool_call(
+            "aether_fix",
+            &json!({ "source": swift, "dialect": "swiftui", "standalone": true }),
+        );
+        let text = fixed["content"][0]["text"].as_str().unwrap_or("");
+        let summary: Value = serde_json::from_str(text).expect("fix summary");
+        assert!(summary.get("fixed_source").is_none(), "{text}");
+        let remaining: Vec<&str> = summary["remaining"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|d| d["code"].as_str()).collect())
+            .unwrap_or_default();
+        assert!(remaining.contains(&"AE2119") && !remaining.contains(&"AE1093"), "{text}");
+    }
+
+    #[test]
+    fn mcp_fit_scores_with_a_native_render_command() {
+        let dir =
+            std::env::temp_dir().join(format!("aether_mcp_native_fit_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let golden = RgbaImage::from_fn(20, 10, |x, _| {
+            if x < 10 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([255, 255, 255, 255])
+            }
+        });
+        let mock = dir.join("mock.png");
+        golden.save(&mock).expect("save mock");
+        let blank = dir.join("blank.png");
+        RgbaImage::from_pixel(20, 10, Rgba([255, 255, 255, 255])).save(&blank).expect("save blank");
+        let cmd = format!(
+            "if grep -q 'width: 100' {{source_file}}; then cp '{}' {{out_png}}; else cp '{}' {{out_png}}; fi",
+            mock.display(),
+            blank.display()
+        );
+        // Aether cannot resolve this import, so the fit runs on the native renderer alone.
+        let tsx = "import { Missing } from './nowhere';\nexport default function Box() {\n  return <Missing style={{ width: 96 }} />;\n}\n";
+        let res = dispatch_tool_call(
+            "aether_fit",
+            &json!({
+                "source": tsx,
+                "dialect": "tsx",
+                "goldenPath": mock.display().to_string(),
+                "renderCommand": cmd,
+                "audit": false,
+                "targetSimilarity": 100.0,
+            }),
+        );
+        assert_ne!(res.get("isError"), Some(&Value::Bool(true)), "{res}");
+        let text = res["content"][0]["text"].as_str().unwrap_or("");
+        let summary: Value = serde_json::from_str(text).expect("fit summary");
+        assert_eq!(summary["scorer"], "native", "{text}");
+        assert!(summary["coarse_pass"].is_null(), "{text}");
+        assert!(
+            summary["fitted_source"].as_str().is_some_and(|s| s.contains("width: 100")),
+            "{text}"
+        );
+        let missing_golden = dispatch_tool_call(
+            "aether_fit",
+            &json!({ "source": tsx, "dialect": "tsx", "renderCommand": "true" }),
+        );
+        assert_eq!(missing_golden.get("isError"), Some(&Value::Bool(true)), "{missing_golden}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn mcp_resources_and_prompts_work() {
         let res = read_resource_uri("aether://docs/authoring-guide").expect("read guide");
         assert!(res["text"].as_str().unwrap_or("").contains("Aether"));
@@ -2512,6 +3398,18 @@ export default function CounterScreen() {
         .expect("prompt");
         let msg_text = prompt["messages"][0]["content"]["text"].as_str().unwrap_or("");
         assert!(msg_text.contains("aether_validate"));
+        let stock = build_prompt_response(
+            "match_design_mock_standalone",
+            &json!({ "mockPath": "m.png", "outputPath": "Card.swift", "dialect": "swiftui", "renderCommand": "sh render.sh {source_file} {out_png}" }),
+        )
+        .expect("standalone prompt");
+        let stock_text = stock["messages"][0]["content"]["text"].as_str().unwrap_or("");
+        assert!(
+            stock_text.contains("standalone: true") && stock_text.contains("renderCommand"),
+            "{stock_text}"
+        );
+        assert!(stock_text.contains("swiftc"), "{stock_text}");
+        assert!(prompt_definitions().iter().any(|p| p["name"] == "match_design_mock_standalone"));
 
         let swift_src = r#"
 import SwiftUI

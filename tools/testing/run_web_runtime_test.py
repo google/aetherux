@@ -30,10 +30,8 @@ runfiles copy of the tree, which holds exactly the files that target declares as
 `data`, so every input read here must be listed there; a missing one fails.
 """
 
-import importlib.util
 import json
 import os
-import pathlib
 import re
 import sys
 import unittest
@@ -604,31 +602,19 @@ def test_web_runtime_sandbox_frame_has_no_inline_script():
     _report("Sandbox frame loads its runner by URL and runs guest code in a worker; no inline script", 3)
 
 
-# Helper modules under src/plugins/ that are imported by plugins, not plugins.
-_PLUGIN_HELPER_MODULES = frozenset({"route_document"})
-
-
 def test_web_runtime_plugin_order():
-  # plugin_order.txt is the one order for the bundle's imports (hence plugin
-  # registration and every kernel hook) and the SSR's lazy preloads.
+  # plugins.json is the one description of the runtime's plugins: its order is
+  # the bundle's import order (hence plugin registration and every kernel hook)
+  # and the SSR's lazy preload order; its `requires` / `optional` say which
+  # other plugins each one reads.
   runtime_rel = "client/web/runtime"
-  order_rel = f"{runtime_rel}/plugin_order.txt"
-  _read(order_rel)
-  gen_path = os.path.join(_PROJECT_ROOT, runtime_rel, "gen_aether_entry.py")
-  assert os.path.exists(gen_path), f"{order_rel} generator must exist"
-  spec = importlib.util.spec_from_file_location("gen_aether_entry", gen_path)
-  assert spec is not None and spec.loader is not None, f"cannot load {gen_path}"
-  gen = importlib.util.module_from_spec(spec)
-  prev_bytecode = sys.dont_write_bytecode
-  sys.dont_write_bytecode = True
-  try:
-    spec.loader.exec_module(gen)
-  finally:
-    sys.dont_write_bytecode = prev_bytecode
-
-  order = gen.read_plugin_order(pathlib.Path(_PROJECT_ROOT, order_rel))
-  assert len(order) == len(set(order)), f"{order_rel} lists a plugin twice"
+  manifest_rel = f"{runtime_rel}/plugins.json"
+  manifest = json.loads(_read(manifest_rel))
+  plugins = manifest["plugins"]
+  order = [p["name"] for p in plugins]
+  assert len(order) == len(set(order)), f"{manifest_rel} lists a plugin twice"
   rank = {n: i for i, n in enumerate(order)}
+  helpers = set(manifest.get("helpers", []))
 
   constraints = (
       ("common", "sandbox", "common helpers are used by every plugin"),
@@ -650,12 +636,12 @@ def test_web_runtime_plugin_order():
   )
   for before, after, why in constraints:
     assert before in rank and after in rank, (
-        f"{order_rel} must list {before!r} and {after!r}"
+        f"{manifest_rel} must list {before!r} and {after!r}"
     )
     assert rank[before] < rank[after], (
-        f"{order_rel}: {before!r} must come before {after!r} ({why})"
+        f"{manifest_rel}: {before!r} must come before {after!r} ({why})"
     )
-  assert order[-1] == "hooks", f"{order_rel}: 'hooks' must be last"
+  assert order[-1] == "hooks", f"{manifest_rel}: 'hooks' must be last"
 
   plugins_dir = os.path.join(_PROJECT_ROOT, runtime_rel, "src", "plugins")
   on_disk = []
@@ -663,17 +649,57 @@ def test_web_runtime_plugin_order():
     on_disk = sorted(
         f[:-3]
         for f in os.listdir(plugins_dir)
-        if f.endswith(".ts") and f[:-3] not in _PLUGIN_HELPER_MODULES
+        if f.endswith(".ts") and f[:-3] not in helpers
     )
   missing = [p for p in on_disk if p not in rank]
-  assert not missing, f"{order_rel} must list every plugin; missing: {missing}"
+  assert not missing, (
+      f"{manifest_rel} must list every plugin; missing: {missing}"
+  )
+  if on_disk:
+    stale = [p for p in order if p not in on_disk]
+    assert not stale, f"{manifest_rel} lists plugins with no source: {stale}"
 
-  # The generator must write imports in that order regardless of config order.
-  shuffled = list(reversed(order))
-  expected_order = order + ["zz_unlisted"]
-  assert gen.order_plugins(shuffled + ["zz_unlisted"], order) == expected_order
+  # Every plugin another plugin reads through `AetherPlugins.<name>` must be in
+  # its `requires` (resolved into the app's runtime) or `optional` (read only
+  # when present), so adding a cross-plugin read is a manifest decision.
+  ref_re = re.compile(
+      r"AetherPlugins\??\.(\w+)|AetherPlugins\[['\"](\w+)['\"]\]"
+  )
+  undeclared = []
+  for p in plugins:
+    name = p["name"]
+    rel = f"{runtime_rel}/src/plugins/{name}.ts"
+    if not os.path.exists(os.path.join(_PROJECT_ROOT, rel)):
+      continue
+    declared = set(p.get("requires", [])) | set(p.get("optional", []))
+    for line in _read(rel).splitlines():
+      code = line.split("//", 1)[0]
+      for m in ref_re.finditer(code):
+        ref = m.group(1) or m.group(2)
+        if ref != name and ref in rank and ref not in declared:
+          undeclared.append(f"{name} reads AetherPlugins.{ref}")
+  assert not undeclared, (
+      f"{manifest_rel}: add these to the plugin's `requires` or `optional`:"
+      f" {sorted(set(undeclared))}"
+  )
+
+  # The lazy chunks the server serves and the bundler writes
+  # (LAZY_PLUGIN_CHUNKS in the runtime's generated aether_web_assets) are the
+  # manifest's lazy plugins; mcp_app_guest is served on its own.
+  build = _read(f"{runtime_rel}/BUILD")
+  chunks = set(
+      re.findall(r'^\s*\("(\w+)", EMBEDDED_\w+\),$', build, re.MULTILINE)
+  )
+  assert chunks, f"{runtime_rel}/BUILD must define LAZY_PLUGIN_CHUNKS"
+  lazy = {p["name"] for p in plugins if "lazy" in p["load"]} - {"mcp_app_guest"}
+  assert chunks == lazy, (
+      f"LAZY_PLUGIN_CHUNKS and {manifest_rel}'s lazy plugins differ:"
+      f" only chunks {sorted(chunks - lazy)}, only manifest"
+      f" {sorted(lazy - chunks)}"
+  )
   _report(
-      "Web runtime plugin order (plugin_order.txt constraints + entry order)",
+      "Web runtime plugin manifest (order constraints, sources, cross-plugin"
+      " reads, lazy chunks)",
       1 + len(on_disk),
   )
 
@@ -861,13 +887,13 @@ def test_android_sdk_has_no_proto_lite():
   )
 
   # 5. Repo-wide BUILD check: no BUILD file in protocol/, client/, or
-  #    compilers/kt/ may define or depend on `java_lite_proto_library`,
+  #    compilers/compose/ may define or depend on `java_lite_proto_library`,
   #    `layout_java_proto_lite`, `expr_java_proto_lite`, or `protobuf_lite`.
   build_paths = (
       "protocol/BUILD",
       "client/android/compose/BUILD",
       "client/core/android/BUILD",
-      "compilers/kt/BUILD",
+      "compilers/compose/BUILD",
   )
   for build_rel in build_paths:
     build_text = _read(build_rel)

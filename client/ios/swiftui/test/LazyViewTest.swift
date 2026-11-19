@@ -130,7 +130,7 @@ final class LazyViewTests: XCTestCase {
   }
 
   /// Content laid out in a canvas of `canvas.size`, declared the lazy-view viewport as
-  /// `UiViewportCanvas` does.
+  /// `AetherHost` does.
   private struct CanvasFrame: View {
     @ObservedObject var canvas: CanvasSize
     let content: AnyView
@@ -148,7 +148,7 @@ final class LazyViewTests: XCTestCase {
   @MainActor
   private final class Page {
     let host: TestWindowHost<AnyView>
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore: StateStore
     let tracker = NodeInvalidationTracker()
 
@@ -389,7 +389,7 @@ final class LazyViewTests: XCTestCase {
     let suspense = node("seed_sus", .suspense, children: [fallback, lazyView("seed_lv")])
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = node("seed_root", .stack, children: [suspense])
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     try applyAetherLayout(
       bytes: TestLinker.link(screen), viewportState: viewport, stateStore: store)
     XCTAssertEqual(store.getState(key: "sys.suspense_pending"), "seed_sus")

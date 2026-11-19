@@ -40,7 +40,7 @@ import aether_client_core_shared
 ///   sampled interleaved with the route so both see the same drift.
 /// - **total** (`totalUs`): parse + render of the same iteration.
 /// - **update** (`updateUs`): on a mounted route, one state write that a few nodes depend on,
-///   delivered the way `UiViewportCanvas.handleDrainedChanges` delivers it, until the view has
+///   delivered the way `AetherHost.handleDrainedChanges` delivers it, until the view has
 ///   re-rendered to a stable, committed state (see `testClientRenderBenchmarkAcrossGoldenRoutes`).
 ///
 /// No probe or per-node instrumentation is installed for timed runs: nothing here adds work to a
@@ -52,7 +52,7 @@ import aether_client_core_shared
 ///   baseline. Writes `ios_render_benchmark.json` to `TEST_UNDECLARED_OUTPUTS_DIR`.
 /// - **Warm route swap** (`testWarmRouteSwapBenchmark`): one viewport, store and hosting
 ///   controller for the whole run; each route is applied in place over the previous one and
-///   SwiftUI diffs the new tree against the mounted one, as `UiViewportCanvas` navigation does.
+///   SwiftUI diffs the new tree against the mounted one, as `AetherHost` navigation does.
 /// - **Full-tree invalidation** (`testFullTreeInvalidationBenchmark`): every mounted node is
 ///   invalidated through `NodeInvalidationTracker`, the path engine patches and state writes
 ///   take, and the resulting re-render is timed against a no-op layout pass.
@@ -184,7 +184,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
   private func measureStructure(data: Data, routeName: String, host: GoldenRouteHost) throws
     -> RouteStructure
   {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     let tracker = NodeInvalidationTracker()
     defer { withExtendedLifetime(viewport) {} }
@@ -294,7 +294,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
   }
 
   /// Mounts the route, then times `measuredIterations` writes of `key`, alternating between a
-  /// new value and the original. Each write is delivered as `UiViewportCanvas.handleDrainedChanges`
+  /// new value and the original. Each write is delivered as `AetherHost.handleDrainedChanges`
   /// delivers a drained batch -- the changed key is reconciled into the viewport, and one
   /// `invalidate(stateKeys:nodeIds:)` re-renders the changed handles it returned plus the readers
   /// of the key, synchronously -- and the timed region ends on `renderUntilStable()`. Not
@@ -305,7 +305,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
     warmup: Int = ClientRenderBenchmarkTest.warmupIterations,
     measured: Int = ClientRenderBenchmarkTest.measuredIterations
   ) throws -> UpdateSample {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     let tracker = NodeInvalidationTracker()
     defer { withExtendedLifetime(viewport) {} }
@@ -385,7 +385,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
         let baselineEnd = Self.nowNs()
         host.unmount()
 
-        let viewport = UiViewportState()
+        let viewport = AetherHostState()
         let stateStore = StateStore()
         let tracker = NodeInvalidationTracker()
         viewport.syncRepeaterWindow()
@@ -640,7 +640,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
           let baselineEnd = Self.nowNs()
           host.unmount()
 
-          let viewport = UiViewportState()
+          let viewport = AetherHostState()
           let stateStore = StateStore()
           let tracker = NodeInvalidationTracker()
           viewport.syncRepeaterWindow()
@@ -852,7 +852,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
   func testWarmRouteSwapBenchmark() throws {
     let routes = try GoldenRoutes.suffixes.map { try GoldenRoutes.load(suffix: $0) }
     let host = GoldenRouteHost()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     let tracker = NodeInvalidationTracker()
     defer { withExtendedLifetime(viewport) {} }
@@ -948,7 +948,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
     var updateFloorRatios: [Double] = []
     for suffix in GoldenRoutes.suffixes {
       let (routeName, data) = try GoldenRoutes.load(suffix: suffix)
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       let stateStore = StateStore()
       let tracker = NodeInvalidationTracker()
       try applySerializedLayout(bytes: data, viewportState: viewport, stateStore: stateStore)
@@ -1019,7 +1019,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
 
     for suffix in GoldenRoutes.suffixes {
       let (routeName, data) = try GoldenRoutes.load(suffix: suffix)
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       let stateStore = StateStore()
       let tracker = NodeInvalidationTracker()
       try applySerializedLayout(bytes: data, viewportState: viewport, stateStore: stateStore)
@@ -1105,7 +1105,7 @@ final class ClientRenderBenchmarkTest: XCTestCase {
     defer { Telemetry.shared.activeAdapter = nil }
 
     let (_, data) = try GoldenRoutes.load(suffix: "core/test/search_dashboard.pb")
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     defer { withExtendedLifetime(viewport) {} }
 

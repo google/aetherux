@@ -26,38 +26,48 @@ Check `.agents/skills/` (or the repository `skills/` directory) before authoring
 or modifying screens:
 
 -   **Prompt-to-UI (Semantic GenUI)**:
-    -   Compose (`.kt`): `.agents/skills/aether_kt_genui/SKILL.md`
-    -   SwiftUI (`.swift`): `.agents/skills/aether_swift_genui/SKILL.md`
+    -   Compose (`.kt`): `.agents/skills/aether_compose_genui/SKILL.md`
+    -   SwiftUI (`.swift`): `.agents/skills/aether_swiftui_genui/SKILL.md`
     -   JSX (`.tsx`): `.agents/skills/aether_jsx_genui/SKILL.md`
-    -   Flutter (`.dart`): `.agents/skills/aether_dart_genui/SKILL.md`
+    -   Flutter (`.dart`): `.agents/skills/aether_flutter_genui/SKILL.md`
 -   **Design-to-Code (Mock / Screenshot to UI)**:
-    -   Compose (`.kt`): `.agents/skills/aether_kt_design_to_code/SKILL.md`
+    -   Compose (`.kt`): `.agents/skills/aether_compose_design_to_code/SKILL.md`
     -   SwiftUI (`.swift`):
-        `.agents/skills/aether_swift_design_to_code/SKILL.md`
+        `.agents/skills/aether_swiftui_design_to_code/SKILL.md`
     -   JSX (`.tsx`): `.agents/skills/aether_jsx_design_to_code/SKILL.md`
-    -   Flutter (`.dart`): `.agents/skills/aether_dart_design_to_code/SKILL.md`
+    -   Flutter (`.dart`):
+        `.agents/skills/aether_flutter_design_to_code/SKILL.md`
 -   **Migration**:
-    -   Compose to Aether: `.agents/skills/aether_kt_migrate/SKILL.md`
-    -   SwiftUI to Aether: `.agents/skills/aether_swift_migrate/SKILL.md`
-    -   Flutter to Aether: `.agents/skills/aether_dart_migrate/SKILL.md`
--   **A2UI / A2UI Express Streaming**:
+    -   Compose to Aether: `.agents/skills/aether_compose_migrate/SKILL.md`
+    -   SwiftUI to Aether: `.agents/skills/aether_swiftui_migrate/SKILL.md`
+    -   Flutter to Aether: `.agents/skills/aether_flutter_migrate/SKILL.md`
+-   **A2UI Streaming**:
     -   `.agents/skills/aether_a2ui/SKILL.md`
 
 ## 2. Key Authoring Conventions
 
--   **Ambient Globals (JSX/TSX)**:
-    -   All Aether components (`<Screen>`, `<Box>`, `<Stack>`, `<VStack>`,
-        `<HStack>`, `<ZStack>`, `<ScrollView>`, `<AppBar>`, `<Divider>`,
-        `<Text>`, `<Button>`, `<Badge>`, `<Chip>`, `<Input>`, `<Picker>`,
-        `<SegmentedControl>`, `<DatePicker>`, `<Switch>`, `<Checkbox>`,
-        `<RadioButton>`, `<Slider>`, `<ProgressBar>`, `<ActivityIndicator>`,
-        `<Gauge>`, `<Dialog>`, `<Modal>`, `<Drawer>`, `<Image>`, `<Icon>`) and
-        hooks (`useState`, `useSession`, `useStorage`, `useMemo`, `useCallback`,
-        `useRouter`, `useTheme`, `useQuery`, `useEntity`, `useEntitySet`,
-        `useTranslation`, `useAuth`, `useNotifications`) are ambiently declared
-        in `ambient.d.ts`.
-    -   Do **not** import external npm UI libraries. Only relative project
-        imports (`./components/...`) or `'aetherux'` / `'aether'` are supported.
+-   **Idiomatic Dialect Imports & Zero-Import JSX**:
+    -   Author Compose (`androidx.compose.*`), SwiftUI (`import SwiftUI`), and
+        Flutter (`import 'package:flutter/material.dart'`) screens with standard
+        platform imports.
+    -   In JSX/TSX, write **zero-import** components by default
+        (`ambient.d.ts`): hooks (`useState`, `useSession`, `useStorage`,
+        `useMemo`, `useCallback`, `useRouter`, `useTheme`, `useQuery`,
+        `useEntity`, `useEntitySet`, `useTranslation`, `useAuth`,
+        `useNotifications`, `useTool`) and primitives (`<Screen>`, `<Box>`,
+        `<Stack>`, `<VStack>`, `<HStack>`, `<ZStack>`, `<ScrollView>`,
+        `<AppBar>`, `<Divider>`, `<Text>`, `<Button>`, `<Badge>`, `<Chip>`,
+        `<Input>`, `<Picker>`, `<SegmentedControl>`, `<DatePicker>`, `<Switch>`,
+        `<Checkbox>`, `<RadioButton>`, `<Slider>`, `<ProgressBar>`,
+        `<ActivityIndicator>`, `<Gauge>`, `<Dialog>`, `<Modal>`, `<Drawer>`,
+        `<Image>`, `<Icon>`) are ambient globals—do **not** write redundant
+        `import ... from 'react'` or `'aetherux'` statements (`AE1032`).
+        (`aether.d.ts` provides migration shims for `'react-router-dom'`,
+        `'react-i18next'`, `'clsx'`, and `'lucide-react'` when migrating
+        existing React code.)
+    -   Do **not** import unsupported third-party npm UI libraries. Only
+        supported shims and relative project imports (`./components/...`) are
+        allowed.
 -   **Prompt-to-UI vs. Design-to-Code**:
     -   When generating UI from a functional prompt without a visual mockup,
         **omit inline CSS** (`style={{...}}` / `className`) and use built-in
@@ -71,6 +81,15 @@ or modifying screens:
         `bin/aether inspect <mock.png>` first to get the Markdown layout/color
         calibration table and `<frame>.annotated.png` overlay, and map shared
         palette values into `src/styles/tokens.json`.
+-   **Styles (`src/styles/`)**:
+    -   `tokens.json` holds the design tokens; change the brand there (every
+        platform's variants follow the semantic colors).
+    -   `theme.css` (and `theme.web.css`) is the app's theme: Aether's default
+        look, copied from `core/styles/aether-theme.css`. It compiles into the
+        `theme` layer, above the framework's structure and below `global.css`.
+        Edit or replace it to restyle controls; delete it for platform-native
+        controls.
+    -   `global.css` (and `global.web.css`) holds the app's own classes.
 -   **Data, Navigation & Host Wiring**:
     -   Place a `<route>.mock.json` sidecar next to `<route>.tsx` for offline
         mock data, or query live endpoints via `useQuery('id', '/api/...')`.
@@ -81,6 +100,25 @@ or modifying screens:
     -   Use `formatNumber(value, "currency:USD")`,
         `formatNumber(value, "percent")`, or `formatDateTime(ts, "relative")`
         instead of manual `.toFixed()` string concatenation.
+-   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
+    -   Built-in cross-platform catalog icons (`home`, `search`, `favorite`,
+        `settings`, etc.) render as native SF Symbols on iOS and styled Material
+        Symbols on Android, Flutter, and Web.
+    -   Use any of the ~2,500+ Material Symbols via `material:<name>` in JSX
+        (`<Icon name="material:rocket_launch" size={20} />`),
+        `Icons.Default.<Name>` / `Icons.Rounded.<Name>` in Compose,
+        `Icons.<name>` / `Symbols.<name>` in Flutter, or
+        `Image(systemName: "material:<name>")` in SwiftUI (`AE1102` flags typos
+        with edit-distance suggestions).
+    -   Register custom brand SVGs in `aether_app_config.json` under
+        `icons.custom.entries` (such as `src/icons/brand_mark.svg`) and render
+        them with `<Icon name="brand_mark" />` (or `app:brand_mark`),
+        `Icon(painter = painterResource(R.drawable.brand_mark), ...)`,
+        `SvgPicture.asset('assets/icons/brand_mark.svg')`, or
+        `Image("brand_mark")`.
+    -   Conditional/ternary and static-map icon expressions are resolved at
+        compile time; open-ended runtime icon strings emit `AE1103` unless
+        listed in `icons.material.include`.
 
 ## 3. Build, Debugging, and Verification Commands
 

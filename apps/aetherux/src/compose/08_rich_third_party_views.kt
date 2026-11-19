@@ -16,7 +16,21 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import android.webkit.WebView
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.viewinterop.AndroidView
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -65,10 +79,7 @@ fun RichThirdPartyViewsScreen() {
             .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
             .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
       ) {
-        Text(
-          text = "Responsive image (<img> / <Image>)",
-          modifier = Modifier.a11yHeadingLevel(3),
-        )
+        Text(text = "Responsive image (<img> / <Image>)", modifier = Modifier.a11yHeadingLevel(3))
         Text(
           text =
             "Images support srcset density variants, aspect-ratio constraints, lazy loading, and accessible alt text.",
@@ -82,13 +93,12 @@ fun RichThirdPartyViewsScreen() {
               .clip(RoundedCornerShape(8.dp))
               .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp))
         ) {
-          Image(
-            url =
+          AsyncImage(
+            model =
               "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop",
-            alt = "Abstract colorful gradient",
-            loading = "lazy",
+            contentDescription = "Abstract colorful gradient",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().loading("lazy"),
           )
         }
       }
@@ -113,8 +123,7 @@ fun RichThirdPartyViewsScreen() {
         )
 
         Box(
-          modifier =
-            Modifier.height(160.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
+          modifier = Modifier.height(160.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black)
         ) {
           Video(
             src = "https://vjs.zencdn.net/v/oceans.mp4",
@@ -179,9 +188,18 @@ fun RichThirdPartyViewsScreen() {
               .clip(RoundedCornerShape(8.dp))
               .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp))
         ) {
-          HTML(
-            sourceHTML =
-              "<div style='padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;'><h3>Hello from Sandboxed iframe!</h3><p style='color:#94a3b8;font-size:11px;'>This is a sandboxed web view loading plain HTML strings.</p></div>",
+          AndroidView(
+            factory = { context ->
+              WebView(context).apply {
+                loadDataWithBaseURL(
+                  null,
+                  "<div style='padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;'><h3>Hello from Sandboxed iframe!</h3><p style='color:#94a3b8;font-size:11px;'>This is a sandboxed web view loading plain HTML strings.</p></div>",
+                  "text/html",
+                  "UTF-8",
+                  null,
+                )
+              }
+            },
             modifier = Modifier.fillMaxSize(),
           )
         }
@@ -209,12 +227,11 @@ fun RichThirdPartyViewsScreen() {
         // Native map viewport
         Box(modifier = Modifier.height(180.dp).clip(RoundedCornerShape(8.dp))) {
           NativeMapView(
-            latitude = "37.4220",
-            longitude = "-122.0841",
-            zoom = "14",
+            latitude = 37.4220,
+            longitude = -122.0841,
+            zoom = 14,
             modifier = Modifier.fillMaxSize(),
-          ) {
-            Fallback {
+            fallback = {
               Box(
                 contentAlignment = Alignment.Center,
                 modifier =
@@ -229,8 +246,8 @@ fun RichThirdPartyViewsScreen() {
                   fontWeight = FontWeight.Bold,
                 )
               }
-            }
-          }
+            },
+          )
         }
       }
     }

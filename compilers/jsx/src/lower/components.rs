@@ -1287,6 +1287,10 @@ impl<'a> Lowerer<'a> {
             fn visit_identifier_reference(&mut self, it: &IdentifierReference<'v>) {
                 self.0.push((it.name.as_str(), it.span, it.reference_id.get()));
             }
+
+            fn visit_ts_type(&mut self, _it: &oxc_ast::ast::TSType<'v>) {}
+
+            fn visit_ts_type_annotation(&mut self, _it: &oxc_ast::ast::TSTypeAnnotation<'v>) {}
         }
         let mut reads = Reads::default();
         match (helper.init, helper.func) {
@@ -1302,7 +1306,10 @@ impl<'a> Lowerer<'a> {
         let scoping = &module.scoping;
         let mut out: Vec<Capture<'a>> = Vec::new();
         for (name, span, reference) in reads.0 {
-            let Some(symbol) = reference.and_then(|r| scoping.get_reference(r).symbol_id()) else {
+            let Some(symbol) = reference.and_then(|r| {
+                let ref_info = scoping.get_reference(r);
+                ref_info.is_value().then(|| ref_info.symbol_id()).flatten()
+            }) else {
                 continue;
             };
             let sym_scope = scoping.symbol_scope_id(symbol);

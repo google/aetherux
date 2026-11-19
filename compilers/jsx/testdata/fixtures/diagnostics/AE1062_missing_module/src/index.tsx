@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // @expect: AE1062
-// `./Card` names no file under `src/`: the import binds nothing and `<Card>` compiles as a custom component.
+// `./Card` names no file under `src/`: emits error AE1062 (recovered as a custom component under permissive).
 import Card from './Card';
 
 export default function App() {

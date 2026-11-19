@@ -860,9 +860,13 @@ impl<'a> SinglePassVisitor<'a> {
         // `AppBar` / `DialogActions` rows.
         let name = if let Kind::Named(name) = kind { name } else { "" };
         // A package that blocks untrusted routes renders its fallback (the node's
-        // children, below) there, as on Android and iOS (native_views/README.md §6).
+        // `FALLBACK` child, below) there, as on Android and iOS (native_views/README.md §6).
+        let cap_policy = crate::native_views::native_view_capability_policy(name);
+        let untrusted_blocked = !self.is_trusted
+            && (crate::native_views::blocks_untrusted_routes(name)
+                || cap_policy.as_ref().is_some_and(|p| p.untrusted_blocked));
         let rendered_native = if crate::native_views::is_registered_native_view(name)
-            && (self.is_trusted || !crate::native_views::blocks_untrusted_routes(name))
+            && !untrusted_blocked
         {
             let mut attrs_map = std::collections::HashMap::new();
             if !node_id.is_empty() {
@@ -883,7 +887,19 @@ impl<'a> SinglePassVisitor<'a> {
                 .chain(sorted_map_entries(node.html_passthrough()))
             {
                 let key = k.to_str().unwrap_or("");
+                if crate::native_views::is_reserved_capability_attr(key) {
+                    continue;
+                }
                 let val_str = literal_value_to_string(&v);
+                if !self.is_trusted {
+                    if let Some(ref policy) = cap_policy {
+                        if !policy.missing_capabilities_for_prop(key).is_empty()
+                            || policy.missing_capability_for_prop_value(key, &val_str).is_some()
+                        {
+                            continue;
+                        }
+                    }
+                }
                 attrs_map.insert(key.to_string(), crate::escape_html(&val_str));
             }
             // Bound props (native_views/README.md §6.1): the first frame's value, and an
@@ -931,16 +947,39 @@ impl<'a> SinglePassVisitor<'a> {
                 }
                 _ => {}
             }
-            if node.media_remote_playback() {
+            if node.media_remote_playback()
+                && (self.is_trusted
+                    || cap_policy.as_ref().map_or(true, |p| {
+                        p.missing_capabilities_for_prop("remotePlayback").is_empty()
+                    }))
+            {
                 attrs_map.insert("remotePlayback".to_string(), "true".to_string());
             }
             let mut native_bindings = Vec::new();
             for b in node.state_bindings().iter() {
                 let key = aether_style_kv::effective_binding_key(b);
-                if key.is_empty() || key == "children" || key == "id" {
+                if key.is_empty()
+                    || key == "children"
+                    || key == "id"
+                    || crate::native_views::is_reserved_capability_attr(&key)
+                {
                     continue;
                 }
+                if !self.is_trusted {
+                    if let Some(ref policy) = cap_policy {
+                        if !policy.missing_capabilities_for_prop(&key).is_empty() {
+                            continue;
+                        }
+                    }
+                }
                 let (evaluated, read) = self.eval_expr_read(&b.ast());
+                if !self.is_trusted {
+                    if let (Some(ref policy), Some(ref eval_val)) = (&cap_policy, &evaluated) {
+                        if policy.missing_capability_for_prop_value(&key, eval_val).is_some() {
+                            continue;
+                        }
+                    }
+                }
                 if let Some(field) = key.strip_prefix("mediaSession.") {
                     if let Some(evaluated) = evaluated {
                         let attr_key = match field {
@@ -1004,28 +1043,38 @@ impl<'a> SinglePassVisitor<'a> {
                 if trigger.is_empty() {
                     continue;
                 }
+                if !self.is_trusted {
+                    if let Some(ref policy) = cap_policy {
+                        if !policy.missing_capabilities_for_event(trigger).is_empty() {
+                            continue;
+                        }
+                    }
+                }
                 if let Some(m) = node_manifest_action(&act, self.is_trusted) {
                     attrs_map.insert(trigger.to_string(), m.id.clone());
                     self.add_manifest_entry(m.id, m.body);
                 }
             }
-            if !node.children().is_empty() {
+            let capabilities_token = match (&cap_policy, self.is_trusted) {
+                (_, true) => "all".to_string(),
+                (Some(policy), false) => policy.format_capability_tokens(false),
+                (None, false) => "all".to_string(),
+            };
+            attrs_map.insert("capabilities".to_string(), crate::escape_html(&capabilities_token));
+            // The per-instance fallback (`${fallback}`): a native view's `FALLBACK` child
+            // (authored as `fallback`, native view contract 3; a native view has no other
+            // children), shown as the first paint until the element mounts.
+            let fallback_child = node
+                .children()
+                .iter()
+                .find(|c| c.r#type() == layout_rust_proto::NodeType::Fallback);
+            if let Some(fb) = fallback_child {
                 let saved_len = self.html_buf.len();
-                if let Some(fb) = node
-                    .children()
-                    .iter()
-                    .find(|c| c.r#type() == layout_rust_proto::NodeType::Fallback)
-                {
-                    for child in fb.children() {
-                        self.visit_node_inplace(&child);
-                    }
-                } else {
-                    for child in node.children() {
-                        self.visit_node_inplace(&child);
-                    }
+                for child in fb.children() {
+                    self.visit_node_inplace(&child);
                 }
-                let children_html = self.html_buf.split_off(saved_len);
-                attrs_map.insert("children".to_string(), children_html);
+                let fallback_html = self.html_buf.split_off(saved_len);
+                attrs_map.insert("fallback".to_string(), fallback_html);
             }
             crate::native_views::try_render_native_view(name, &attrs_map)
                 .map(|html| html + &native_bindings.concat())
@@ -1040,9 +1089,9 @@ impl<'a> SinglePassVisitor<'a> {
             }
             self.html_buf.push_str(&rendered);
         } else if node.r#type() == layout_rust_proto::NodeType::NativeView
-            && (!crate::native_views::is_registered_native_view(name)
-                || (!self.is_trusted && crate::native_views::blocks_untrusted_routes(name)))
+            && (!crate::native_views::is_registered_native_view(name) || untrusted_blocked)
         {
+            // Unavailable here: its `FALLBACK` child if it has one, else nothing.
             if let Some(fb) =
                 node.children().iter().find(|c| c.r#type() == layout_rust_proto::NodeType::Fallback)
             {
@@ -1056,20 +1105,6 @@ impl<'a> SinglePassVisitor<'a> {
                     id_attr, class_attr, style_attr, action_attr
                 ));
                 for child in fb.children().iter() {
-                    self.visit_node_inplace(&child);
-                }
-                self.html_buf.push_str("</div>");
-            } else if !node.children().is_empty() {
-                let class_attr = if !classes.is_empty() {
-                    format_class_attr(classes.iter().map(|s| s.as_ref()))
-                } else {
-                    "".to_string()
-                };
-                self.html_buf.push_str(&format!(
-                    "<div{}{}{}{}>",
-                    id_attr, class_attr, style_attr, action_attr
-                ));
-                for child in node.children().iter() {
                     self.visit_node_inplace(&child);
                 }
                 self.html_buf.push_str("</div>");
@@ -1093,6 +1128,17 @@ impl<'a> SinglePassVisitor<'a> {
                 } else {
                     self.visit_node_inplace(&c0);
                     self.visit_node_inplace(&c1);
+                }
+            } else if node.r#type() == layout_rust_proto::NodeType::NativeView {
+                // A registered view with no template (a React-bridged module mounts
+                // into this element): its `FALLBACK` child's content is the first
+                // paint, shown rather than hidden as a `FALLBACK` element is.
+                for child in node.children().iter() {
+                    if child.r#type() == layout_rust_proto::NodeType::Fallback {
+                        for grand in child.children().iter() {
+                            self.visit_node_inplace(&grand);
+                        }
+                    }
                 }
             } else {
                 for child in node.children().iter() {

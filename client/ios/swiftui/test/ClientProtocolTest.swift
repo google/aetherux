@@ -354,6 +354,138 @@ final class ClientProtocolTests: XCTestCase {
     XCTAssertNil(try ClientSvgScene(nodeBytes: plain.serializedData()).svgElement)
   }
 
+  func testSvgSceneDecodesHitRegionsAndHitTestPriority() throws {
+    var sg = Aetherux_Protocol_SvgHitRegion()
+    sg.id = "sg_outer"
+    sg.kind = "subgraph"
+    sg.label = "Cluster"
+    sg.x = 5
+    sg.y = 5
+    sg.width = 90
+    sg.height = 90
+
+    var nodeBig = Aetherux_Protocol_SvgHitRegion()
+    nodeBig.id = "node_big"
+    nodeBig.kind = "node"
+    nodeBig.label = "Big"
+    nodeBig.x = 10
+    nodeBig.y = 10
+    nodeBig.width = 50
+    nodeBig.height = 50
+
+    var nodeSmall = Aetherux_Protocol_SvgHitRegion()
+    nodeSmall.id = "node_small"
+    nodeSmall.kind = "node"
+    nodeSmall.label = "Small"
+    nodeSmall.x = 20
+    nodeSmall.y = 20
+    nodeSmall.width = 10
+    nodeSmall.height = 10
+    nodeSmall.callback = "openSmall"
+    nodeSmall.tooltip = "Small tooltip"
+
+    var root = Aetherux_Protocol_SvgElement()
+    root.type = .svg
+    root.viewBox = "0 0 100 100"
+    root.preserveAspectRatio = "xMidYMid meet"
+    root.hitRegions = [sg, nodeBig, nodeSmall]
+
+    var node = Aetherux_Protocol_UINode()
+    node.svgElement = root
+
+    let scene = try ClientSvgScene(nodeBytes: node.serializedData())
+    let svg = try XCTUnwrap(scene.svgElement)
+    XCTAssertEqual(svg.preserveAspectRatio, "xMidYMid meet")
+    XCTAssertEqual(svg.hitRegions.count, 3)
+    XCTAssertEqual(svg.hitRegions[2].id, "node_small")
+    XCTAssertEqual(svg.hitRegions[2].callback, "openSmall")
+    XCTAssertEqual(svg.hitRegions[2].tooltip, "Small tooltip")
+    XCTAssertTrue(svgElementNeedsAe2d(svg, isAnimated: false))
+
+    let viewSize = CGSize(width: 200, height: 100)
+    let hitSmall = hitTestSvgRegions(
+      svg.hitRegions,
+      viewBox: svg.viewBox,
+      preserveAspectRatio: svg.preserveAspectRatio,
+      viewSize: viewSize,
+      point: CGPoint(x: 75, y: 25)
+    )
+    XCTAssertEqual(hitSmall?.id, "node_small")
+
+    let hitBig = hitTestSvgRegions(
+      svg.hitRegions,
+      viewBox: svg.viewBox,
+      preserveAspectRatio: svg.preserveAspectRatio,
+      viewSize: viewSize,
+      point: CGPoint(x: 95, y: 45)
+    )
+    XCTAssertEqual(hitBig?.id, "node_big")
+
+    let hitSg = hitTestSvgRegions(
+      svg.hitRegions,
+      viewBox: svg.viewBox,
+      preserveAspectRatio: svg.preserveAspectRatio,
+      viewSize: viewSize,
+      point: CGPoint(x: 130, y: 80)
+    )
+    XCTAssertEqual(hitSg?.id, "sg_outer")
+
+    let hitOutside = hitTestSvgRegions(
+      svg.hitRegions,
+      viewBox: svg.viewBox,
+      preserveAspectRatio: svg.preserveAspectRatio,
+      viewSize: viewSize,
+      point: CGPoint(x: 10, y: 50)
+    )
+    XCTAssertNil(hitOutside)
+  }
+
+  func testSvgSceneDecodesHitRegionOutlinesAndHitTestsThem() throws {
+    var diamond = Aetherux_Protocol_SvgHitRegion()
+    diamond.id = "diamond"
+    diamond.kind = "node"
+    diamond.width = 40
+    diamond.height = 40
+    diamond.polygon = [20, 0, 40, 20, 20, 40, 0, 20]
+
+    var square = Aetherux_Protocol_SvgHitRegion()
+    square.id = "square"
+    square.kind = "node"
+    square.width = 40
+    square.height = 40
+
+    var edge = Aetherux_Protocol_SvgHitRegion()
+    edge.id = "edge"
+    edge.kind = "message"
+    edge.x = 48
+    edge.y = 48
+    edge.width = 44
+    edge.height = 44
+    edge.polygon = [50, 50, 90, 50, 90, 90]
+    edge.strokeSlop = 2
+
+    var root = Aetherux_Protocol_SvgElement()
+    root.type = .svg
+    root.viewBox = "0 0 100 100"
+    root.hitRegions = [square, diamond, edge]
+    var node = Aetherux_Protocol_UINode()
+    node.svgElement = root
+
+    let svg = try XCTUnwrap(ClientSvgScene(nodeBytes: node.serializedData()).svgElement)
+    XCTAssertEqual(svg.hitRegions[1].polygon, [20, 0, 40, 20, 20, 40, 0, 20])
+    XCTAssertEqual(svg.hitRegions[2].strokeSlop, 2)
+    XCTAssertEqual(svg.hitRegions[0].polygon, [])
+    func hit(_ x: CGFloat, _ y: CGFloat) -> String? {
+      hitTestSvgRegions(
+        svg.hitRegions, viewBox: svg.viewBox, preserveAspectRatio: "",
+        viewSize: CGSize(width: 100, height: 100), point: CGPoint(x: x, y: y))?.id
+    }
+    XCTAssertEqual(hit(20, 20), "diamond", "its outline is smaller than the square")
+    XCTAssertEqual(hit(2, 2), "square", "outside the diamond")
+    XCTAssertEqual(hit(70, 51.5), "edge")
+    XCTAssertNil(hit(60, 80), "inside the polyline's bounds, far from it")
+  }
+
   // MARK: - Malformed input
 
   func testMalformedBytesThrowInsteadOfDecodingPartially() {

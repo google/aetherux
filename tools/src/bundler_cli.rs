@@ -56,6 +56,18 @@ pub(super) struct CliOptions {
     /// `--distribution` (or `AETHER_DISTRIBUTION`): `default`, or `store` for an app store build,
     /// which applies `sandbox.external_routes.store`.
     pub(super) distribution: aether_common::app_policy::Distribution,
+    /// `--base-path` (or `AETHER_BASE_PATH`): overrides the app config's
+    /// `base_path`, for building one app for different hosts.
+    pub(super) cli_base_path_opt: Option<String>,
+    /// `--url-style` (or `AETHER_URL_STYLE`): overrides `url_style`
+    /// (`clean` / `html`).
+    pub(super) cli_url_style_opt: Option<String>,
+    /// Where the app's web runtime comes from (`--runtime-dir`, `--esbuild`,
+    /// `--runtime-src`).
+    pub(super) runtime_source: super::bundler_runtime::RuntimeSource,
+    /// `--runtime-only`: build the app's web runtime into `dist/` and stop
+    /// (the development server's runtime).
+    pub(super) runtime_only: bool,
 }
 
 /// Parses `args` (`argv`, program name first). `Ok(None)` means `--help` was printed
@@ -88,6 +100,11 @@ pub(super) fn parse_cli_args(
     let mut cli_audit_viewports_opt: Option<String> = None;
     let mut distribution_opt: Option<String> =
         std::env::var("AETHER_DISTRIBUTION").ok().filter(|v| !v.trim().is_empty());
+    let mut cli_base_path_opt: Option<String> = std::env::var("AETHER_BASE_PATH").ok();
+    let mut cli_url_style_opt: Option<String> =
+        std::env::var("AETHER_URL_STYLE").ok().filter(|v| !v.trim().is_empty());
+    let mut runtime_source = super::bundler_runtime::RuntimeSource::default();
+    let mut runtime_only = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -102,6 +119,25 @@ pub(super) fn parse_cli_args(
             }
         } else if let Some(stripped) = arg.strip_prefix("--distribution=") {
             distribution_opt = Some(stripped.to_string());
+            i += 1;
+            continue;
+        } else if arg == "--base-path" || arg == "--url-style" {
+            let Some(value) = args.get(i + 1) else {
+                return Err(format!("Missing value for {arg}").into());
+            };
+            if arg == "--base-path" {
+                cli_base_path_opt = Some(value.clone());
+            } else {
+                cli_url_style_opt = Some(value.clone());
+            }
+            i += 2;
+            continue;
+        } else if let Some(stripped) = arg.strip_prefix("--base-path=") {
+            cli_base_path_opt = Some(stripped.to_string());
+            i += 1;
+            continue;
+        } else if let Some(stripped) = arg.strip_prefix("--url-style=") {
+            cli_url_style_opt = Some(stripped.to_string());
             i += 1;
             continue;
         } else if arg == "--profile" {
@@ -155,6 +191,22 @@ pub(super) fn parse_cli_args(
         }
 
         match args[i].as_str() {
+            "--runtime-dir" | "--esbuild" | "--runtime-src" => {
+                let Some(value) = args.get(i + 1) else {
+                    return Err(format!("Missing value for {}", args[i]).into());
+                };
+                let path = Some(std::path::PathBuf::from(value));
+                match args[i].as_str() {
+                    "--runtime-dir" => runtime_source.prebuilt_dir = path,
+                    "--esbuild" => runtime_source.esbuild = path,
+                    _ => runtime_source.runtime_src = path,
+                }
+                i += 2;
+            }
+            "--runtime-only" => {
+                runtime_only = true;
+                i += 1;
+            }
             "--kt-compiler" => {
                 if i + 1 < args.len() {
                     kt_compiler_bin_opt = Some(args[i + 1].clone());
@@ -347,6 +399,10 @@ pub(super) fn parse_cli_args(
         cli_no_audit,
         cli_audit_viewports_opt,
         distribution,
+        cli_base_path_opt,
+        cli_url_style_opt,
+        runtime_source,
+        runtime_only,
     }))
 }
 
@@ -368,11 +424,20 @@ Options:
                                  `sandbox.external_routes.store` (also AETHER_DISTRIBUTION)
       --no-audit, --no-layout-audit  Skip headless multi-viewport layout/tier/a11y audit
       --audit-viewports <list>   Comma-separated audit viewport presets or WxH[@scale][:dark][:rtl]
+      --base-path <path>         Override the app config's `base_path`: the path the app's routes
+                                 and assets live under on its host (also AETHER_BASE_PATH)
+      --url-style <style>        clean (default) or html: link and show routes as <route>.html,
+                                 for a plain static host (also AETHER_URL_STYLE)
       --bundle <bool>            Generate production RAM bundle in _aether/bundles (default: true)
       --manifest-name <pattern>  Layout manifest output filename pattern (default: layout_manifest)
       --manifests-dir <dir>      Layout manifest output directory (default: _aether/manifests)
       --bundle-name <pattern>    Bundle output filename pattern (default: {{name}}_{{version}}.pb)
       --bundles-dir <dir>        Bundle output directory (default: _aether/bundles)
+      --runtime-dir <dir>        Use the app's prebuilt web runtime (aether_runtime_builder build)
+      --esbuild <path>           esbuild for building the app's web runtime (also ESBUILD_BIN)
+      --runtime-src <dir>        The web runtime's sources, client/web/runtime/src (also
+                                 AETHER_RUNTIME_SRC)
+      --runtime-only             Build only the app's web runtime into dist/ (the dev server's)
   -c, --clean <bool>             Clean target dist directory before building (default: true)
   -h, --help                     Print this help message
 "#

@@ -15,6 +15,7 @@
 
 """Tests for tools/native_view_packages.py (native_views/README.md)."""
 
+import dataclasses
 import hashlib
 import importlib.util
 import json
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_THIS_DIR)
@@ -61,7 +63,7 @@ def _manifest(**overrides):
   m = {
       "name": "@aether/lottie",
       "version": "1.2.3",
-      "contract": "^2",
+      "contract": "^3",
       "component": "Lottie",
       "android": {
           "sources": ["android/*.kt"],
@@ -395,13 +397,31 @@ class ResolveTest(_TempDirTest):
       )
 
   def test_contract_mismatch(self):
-    self.make_first_party(contract="^3")
+    self.make_first_party(contract="^2")
     with self.assertRaisesRegex(
-        nvp.PackageError, "contract '\\^3'.*contract 2"
+        nvp.PackageError, "contract '\\^2'.*contract 3"
     ):
       nvp.resolve_app_packages(
           self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
       )
+
+  def test_fallback_is_a_reserved_prop_name(self):
+    self.make_first_party(props={"fallback": {"type": "string"}})
+    with self.assertRaisesRegex(nvp.PackageError, "fallback"):
+      nvp.resolve_app_packages(
+          self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+      )
+
+  def test_web_template_children_placeholder_is_rejected(self):
+    root = self.make_legacy("CustomCard", android=False, ios=False)
+    _write(os.path.join(root, "web.html"), "<x-card>${children||}</x-card>")
+    with self.assertRaisesRegex(
+        nvp.PackageError, "take no children.*\\$\\{fallback\\|\\|\\}"
+    ):
+      nvp.resolve_app_packages(self.app, {}, self.first_party)
+    _write(os.path.join(root, "web.html"), "<x-card>${fallback||}</x-card>")
+    pkgs = nvp.resolve_app_packages(self.app, {}, self.first_party)
+    self.assertEqual([p.name for p in pkgs], ["local/CustomCard"])
 
   def test_duplicate_component(self):
     self.make_first_party()
@@ -609,7 +629,7 @@ class RegistryTest(_TempDirTest):
         nvp.stamp_data(pkgs, "android", "v3"),
         {
             "client_version": "v3",
-            "contract": 2,
+            "contract": 3,
             "packages": {"@aether/lottie": "1.2.3"},
             # No `security` block: untrusted routes are blocked by default.
             "untrusted_blocked": ["Lottie"]
@@ -650,13 +670,16 @@ class DeclarationsTest(_TempDirTest):
         self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
     )
     dts = nvp.typescript_declarations(pkgs)
-    self.assertIn("declare module 'aetherux' {", dts)
+    self.assertNotIn("declare module 'aetherux'", dts)
+    self.assertNotIn("declare module 'aether'", dts)
+    self.assertIn('declare module "@aether/lottie" {', dts)
     self.assertIn(
         "/** @aether/lottie@1.2.3. (allowed on untrusted routes) */", dts
     )
     self.assertIn(
         "export function Lottie(props: LottieProps): JSX.Element;", dts
     )
+    self.assertIn("export default Lottie;", dts)
     self.assertIn('/** Inline JSON */\n    "src": string;', dts)
     self.assertIn('"state"?: "playing" | "paused";', dts)
     self.assertIn('"overrides"?: Array<LottieOverride>;', dts)
@@ -664,18 +687,33 @@ class DeclarationsTest(_TempDirTest):
     self.assertIn('"keyPath": Array<string>;', dts)
     self.assertIn("(android only)", dts)
     self.assertIn('"onLoadError"?: (event: {"message": string}) => void;', dts)
-    self.assertIn("declare module 'aether' {", dts)
-    self.assertIn(
-        "export {LottieOverride, LottieProps, Lottie} from 'aetherux';", dts
-    )
-    self.assertIn(
-        "declare global {\n  namespace JSX {\n    interface"
-        " IntrinsicElements {",
-        dts,
-    )
-    self.assertIn("Lottie: import('aetherux').LottieProps;", dts)
+    # Native views take no children (contract 3): `fallback` is the only one.
+    self.assertIn("    fallback?: unknown;", dts)
+    self.assertIn("    children?: never;", dts)
     path = nvp.write_declarations(self.app, pkgs)
     self.assertEqual(os.path.basename(path), "aether_native_views.d.ts")
+
+    # Local `src/native_views/<View>/` packages generate `<View>/index.d.ts` on
+    # disk so relative imports (`../native_views/CustomCard`) resolve cleanly.
+    self.make_legacy("CustomCard", ios=False)
+    local_pkgs = nvp.resolve_app_packages(
+        self.app,
+        {"native_views": {"./src/native_views/CustomCard": {}}},
+        self.first_party,
+    )
+    nvp.write_declarations(self.app, local_pkgs)
+    local_dts_path = os.path.join(
+        self.app, "src", "native_views", "CustomCard", "index.d.ts"
+    )
+    self.assertTrue(os.path.isfile(local_dts_path))
+    with open(local_dts_path, "r", encoding="utf-8") as f:
+      local_dts = f.read()
+    self.assertIn("export interface CustomCardProps {", local_dts)
+    self.assertIn(
+        "export function CustomCard(props: CustomCardProps): JSX.Element;",
+        local_dts,
+    )
+    self.assertIn("export default CustomCard;", local_dts)
 
   def test_app_typescript_declarations_combines_standard_ambient_and_native_views(
       self,
@@ -697,11 +735,11 @@ class DeclarationsTest(_TempDirTest):
     self.assertIn("export function useState<T>(", app_dts)
     # Compact LLM-optimized size (< 15 KB even with native views)
     self.assertLess(len(app_dts), 15000)
-    # App Native Views surface
+    # App Native Views surface (scoped to `@aether/lottie`, never `aetherux`)
+    self.assertIn('declare module "@aether/lottie" {', app_dts)
     self.assertIn("export interface LottieProps {", app_dts)
     self.assertIn('"src": string;', app_dts)
-    self.assertIn("export {LottieProps, Lottie} from 'aetherux';", app_dts)
-    self.assertIn("Lottie: import('aetherux').LottieProps;", app_dts)
+    self.assertNotIn("from 'aetherux'", app_dts)
 
   def test_kotlin_declarations_follow_the_manifest(self):
     self.make_first_party(
@@ -719,7 +757,7 @@ class DeclarationsTest(_TempDirTest):
         self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
     )
     kt = nvp.kotlin_declarations(pkgs)
-    self.assertIn("package com.google.aetherux.dsl", kt)
+    self.assertIn("package com.google.aetherux", kt)
     self.assertIn("data class LottieOverride(", kt)
     self.assertIn("val keyPath: List<String>? = null,", kt)
     self.assertIn('@AetherNativeView("Lottie")', kt)
@@ -848,11 +886,102 @@ class VendorAndScaffoldTest(_TempDirTest):
     found, _ = pkg.web_vendor([ws])
     self.assertNotIn("bundle.js", [rel for _, rel in found])
 
+  def test_build_provided_vendor_files_come_first(self):
+    root = self.make_first_party(
+        web={
+            "entry": "web/lottie_view.mjs",
+            "vendor": {
+                "engine.js": ["node_modules/e/engine.js"],
+                "other.js": ["node_modules/o/other.js"]
+            }
+        }
+    )
+    ws = os.path.join(self.tmp, "ws")
+    _write(os.path.join(ws, "node_modules", "e", "engine.js"), "npm")
+    _write(os.path.join(ws, "node_modules", "o", "other.js"), "npm")
+    built = os.path.join(self.tmp, "out", "engine.min.js")
+    _write(built, "built")
+    vendor_json = os.path.join(self.tmp, "vendor.json")
+    pkg = nvp.load_package(root, {})
+    _write(
+        vendor_json,
+        json.dumps({
+            pkg.name: {"engine.js": built, "other.js": "/does/not/exist.js"},
+            "@other/pkg": {"engine.js": "/elsewhere.js"}
+        }),
+    )
+    os.environ["AETHER_NATIVE_VIEW_VENDOR"] = vendor_json
+    self.addCleanup(os.environ.pop, "AETHER_NATIVE_VIEW_VENDOR", None)
+    found, missing = pkg.web_vendor([ws])
+    # The built file wins; a missing built file falls back to the manifest.
+    self.assertEqual(
+        found,
+        [
+            (built, "engine.js"),
+            (os.path.join(ws, "node_modules", "o", "other.js"), "other.js")
+        ],
+    )
+    self.assertEqual(missing, [])
+    _write(vendor_json, "not json")
+    self.assertEqual(nvp.vendor_overrides(), {})
+
   def test_vendor_must_be_a_map_of_lists(self):
     errors = nvp.validate_manifest(
         _manifest(web={"entry": "w.mjs", "vendor": {"a": "b"}})
     )
     self.assertTrue(any("web.vendor" in e for e in errors), errors)
+
+  def test_maven_repositories_and_local_spm_override(self):
+    self.make_first_party(
+        folder="engine",
+        name="@aether/engine",
+        component="Engine",
+        android={
+            "sources": ["android/*.kt"],
+            "register": "x.registerEngine",
+            "maven": ["com.github.example.engine:core:v1.0.0"],
+            "maven_repositories": ["https://jitpack.io"]
+        },
+        ios={
+            "sources": ["ios/*.swift"],
+            "register": "registerEngine",
+            "spm": [{
+                "url": "https://github.com/example/engine.git",
+                "from": "1.0.0",
+                "product": "EngineKit",
+                "local_path_env": "NVP_TEST_ENGINE_DIR"
+            }]
+        },
+    )
+    self.assertEqual(
+        nvp.validate_manifest(
+            json.load(
+                open(
+                    os.path.join(self.first_party, "engine", nvp.MANIFEST_NAME),
+                    encoding="utf-8",
+                )
+            )
+        ),
+        [],
+    )
+    pkgs = nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/engine": "^1"}}, self.first_party
+    )
+    self.assertEqual(nvp.gradle_repositories(pkgs), "https://jitpack.io\n")
+    self.assertEqual(nvp.gradle_repositories([]), "")
+    os.environ.pop("NVP_TEST_ENGINE_DIR", None)
+    swift = nvp.swift_package_manifest(pkgs)
+    self.assertIn(
+        '.package(url: "https://github.com/example/engine.git", from: "1.0.0")',
+        swift,
+    )
+    self.assertIn('.product(name: "EngineKit", package: "engine")', swift)
+    os.environ["NVP_TEST_ENGINE_DIR"] = "/src/engine"
+    self.addCleanup(os.environ.pop, "NVP_TEST_ENGINE_DIR", None)
+    swift = nvp.swift_package_manifest(pkgs)
+    self.assertIn('.package(path: "/src/engine")', swift)
+    self.assertNotIn("github.com/example/engine", swift)
+    self.assertIn('.product(name: "EngineKit", package: "engine")', swift)
 
   def test_gradle_and_swift_package_dependencies(self):
     self.make_first_party(
@@ -1000,17 +1129,526 @@ class VendorAndScaffoldTest(_TempDirTest):
     )
 
 
+class ScriptModulesTest(_TempDirTest):
+
+  def test_validation(self):
+    good = _manifest(
+        script_modules=[{
+            "name": "@aether/lottie/engine",
+            "sources": ["js/a.js", ["dist/b.js", "third_party/b.js"]],
+            "limits": "limits.json",
+            "kernel_extensions": ["@aether/lottie"],
+            "platforms": ["android", "ios"]
+        }],
+        build={
+            "command": ["make"],
+            "outputs": ["dist/b.js"],
+            "inputs": ["src/*"]
+        },
+    )
+    self.assertEqual(nvp.validate_manifest(good), [])
+    bad = _manifest(
+        script_modules=[
+            {"sources": [], "bogus": 1, "platforms": ["web"]},
+            {"name": "bad name!", "sources": ["a.js"], "limits": 3},
+            {"sources": ["a.js"], "kernel_extensions": "x"}
+        ],
+        build={"command": "make", "outputs": ["../escape.js"]},
+    )
+    joined = "\n".join(nvp.validate_manifest(bad))
+    for needle in [
+        "script_modules[0]: unknown field 'bogus'",
+        "script_modules[0]: 'sources'",
+        "script_modules[0]: 'platforms'",
+        "script_modules[1]: 'name'",
+        "script_modules[1]: 'limits'",
+        "script_modules[2]: duplicate module name '@aether/lottie'",
+        "script_modules[2]: 'kernel_extensions'",
+        "'build.command'",
+        "'build.outputs' must stay inside the package"
+    ]:
+      self.assertIn(needle, joined)
+
+  def _package(self, **overrides):
+    root = self.make_first_party(**overrides)
+    _write(os.path.join(root, "js", "engine.js"), "globalThis.a = 1;")
+    _write(
+        os.path.join(root, "engine-requirements.json"),
+        json.dumps({"runtimeLimits": {"loopIterationLimit": 250000}}),
+    )
+    return nvp.resolve_app_packages(
+        self.app, {"native_views": {"@aether/lottie": "^1"}}, self.first_party
+    )
+
+  def test_stage_writes_index_and_sources(self):
+    vendor = os.path.join(self.tmp, "ws", "third_party", "bundle.js")
+    _write(vendor, "globalThis.b = 2;")
+    pkgs = self._package(
+        script_modules=[
+            {
+                "name": "@aether/lottie/engine",
+                "sources": [
+                    "js/engine.js",
+                    ["dist/missing.js", "third_party/bundle.js"]
+                ],
+                "limits": "engine-requirements.json",
+                "kernel_extensions": ["@aether/lottie"]
+            },
+            {"sources": ["js/engine.js"], "platforms": ["ios"]}
+        ],
+    )
+    dest = os.path.join(self.tmp, "assets")
+    index_path = nvp.stage_script_modules(
+        pkgs, "android", dest, [os.path.join(self.tmp, "ws")]
+    )
+    with open(index_path) as f:
+      index = json.load(f)
+    self.assertEqual(index["version"], 1)
+    (module,) = index["modules"]
+    self.assertEqual(module["name"], "@aether/lottie/engine")
+    self.assertEqual(module["kernel_extensions"], ["@aether/lottie"])
+    self.assertEqual(
+        module["limits"]["runtimeLimits"]["loopIterationLimit"], 250000
+    )
+    self.assertEqual(len(module["sources"]), 2)
+    for rel in module["sources"]:
+      self.assertTrue(rel.startswith("aether_script_modules/"))
+      self.assertNotIn("..", rel)
+    with open(os.path.join(dest, module["sources"][1])) as f:
+      self.assertEqual(f.read(), "globalThis.b = 2;")
+    # The iOS-only module stages for iOS, under the package's own name.
+    ios_dest = os.path.join(self.tmp, "Resources")
+    nvp.stage_script_modules(
+        pkgs, "ios", ios_dest, [os.path.join(self.tmp, "ws")]
+    )
+    with open(os.path.join(ios_dest, nvp.SCRIPT_MODULES_INDEX)) as f:
+      names = [m["name"] for m in json.load(f)["modules"]]
+    self.assertEqual(names, ["@aether/lottie/engine", "@aether/lottie"])
+
+  def test_stage_removes_stale_output_and_reports_missing_sources(self):
+    pkgs = self._package()
+    dest = os.path.join(self.tmp, "assets")
+    _write(os.path.join(dest, nvp.SCRIPT_MODULES_INDEX), "{}")
+    _write(os.path.join(dest, nvp.SCRIPT_MODULES_DIR, "old", "x.js"), "")
+    self.assertIsNone(nvp.stage_script_modules(pkgs, "android", dest))
+    self.assertFalse(
+        os.path.exists(os.path.join(dest, nvp.SCRIPT_MODULES_INDEX))
+    )
+    self.assertFalse(os.path.exists(os.path.join(dest, nvp.SCRIPT_MODULES_DIR)))
+    missing = self._package(script_modules=[{"sources": ["nope.js"]}])
+    with self.assertRaisesRegex(nvp.PackageError, "source not found"):
+      nvp.stage_script_modules(missing, "android", dest)
+
+  def test_builds_run_when_stale_and_need_opt_in_for_third_party(self):
+    pkgs = self._package(
+        build={
+            "command": ["gen"],
+            "outputs": ["dist/out.js"],
+            "inputs": ["js/*"]
+        }
+    )
+    calls = []
+
+    def run(cmd, cwd, check):
+      del check
+      calls.append((cmd, cwd))
+      _write(os.path.join(cwd, "dist", "out.js"), "x")
+      return mock.Mock(returncode=0)
+
+    self.assertEqual(
+        nvp.run_package_builds(pkgs, {}, run=run, log=lambda _: None),
+        ["@aether/lottie"],
+    )
+    self.assertEqual(calls, [(["gen"], pkgs[0].root)])
+    # Up to date: no second run.
+    os.utime(os.path.join(pkgs[0].root, "js", "engine.js"), (1, 1))
+    self.assertEqual(
+        nvp.run_package_builds(pkgs, {}, run=run, log=lambda _: None), []
+    )
+    # A failing command and a command that produces nothing both fail.
+    os.remove(os.path.join(pkgs[0].root, "dist", "out.js"))
+    with self.assertRaisesRegex(nvp.PackageError, "exited with 2"):
+      nvp.run_package_builds(
+          pkgs,
+          {},
+          run=lambda *a, **k: mock.Mock(returncode=2),
+          log=lambda _: None,
+      )
+    with self.assertRaisesRegex(nvp.PackageError, "did not produce"):
+      nvp.run_package_builds(
+          pkgs,
+          {},
+          run=lambda *a, **k: mock.Mock(returncode=0),
+          log=lambda _: None,
+      )
+    # An npm package needs the app's opt-in.
+    pkgs = [dataclasses.replace(pkgs[0], source={"npm": "^1"})]
+    with self.assertRaisesRegex(nvp.PackageError, "allow_build"):
+      nvp.run_package_builds(pkgs, {}, run=run, log=lambda _: None)
+    cfg = {
+        "native_views": {"@aether/lottie": {"npm": "^1", "allow_build": True}}
+    }
+    self.assertEqual(
+        nvp.run_package_builds(pkgs, cfg, run=run, log=lambda _: None),
+        ["@aether/lottie"],
+    )
+
+
+class CapabilitySecurityTest(_TempDirTest):
+  """P3 capability-based security validation, resolution, and codegen."""
+
+  def _make_three_live(self):
+    return self.make_first_party(
+        folder="three-live",
+        name="@aether/three-live",
+        version="1.2.2",
+        component="ThreeLive",
+        props={
+            "code": {"type": "string"},
+            "scriptSrc": {"type": "string", "format": "url"},
+            "geminiLiveUrl": {"type": "string", "format": "url"},
+            "sharedRoom": {"type": "string"},
+            "allowRemoteSplats": {"type": "boolean"},
+            "ar": {"type": "boolean"},
+            "sharedRoomVoice": {"type": "boolean"},
+            "xrHands": {"type": "string"},
+            "persistentAnchors": {"type": "string"}
+        },
+        events={
+            "onGesture": {"hand": "string"},
+            "onTranscript": {"text": "string"}
+        },
+        capabilities={
+            "scripts": {"props": ["code", "scriptSrc"]},
+            "network": {
+                "schemes": ["https", "wss"],
+                "props": ["geminiLiveUrl", "sharedRoom"]
+            },
+            "remote_content": {"props": ["allowRemoteSplats"]},
+            "camera": {"props": ["ar"]},
+            "microphone": {
+                "props": ["geminiLiveUrl", "sharedRoomVoice"],
+                "events": ["onTranscript"]
+            },
+            "sensors": {"props": ["xrHands"], "events": ["onGesture"]},
+            "storage": {"props": ["persistentAnchors"]}
+        },
+        security={
+            "untrusted": {"allow": ["scripts"]},
+            "network": ["https", "wss"]
+        },
+    )
+
+  def test_manifest_capability_validation(self):
+    bad = _manifest(
+        props={"url": {"type": "string"}},
+        events={"onLoad": {}},
+        capabilities={
+            "BadName": {"props": ["url"]},
+            "network": {
+                "schemes": ["https:"],
+                "props": ["missingProp"],
+                "events": ["missingEvent"],
+                "extra": 1
+            }
+        },
+        security={"untrusted": {"allow": ["undeclared"], "extra": 2}},
+    )
+    joined = "\n".join(nvp.validate_manifest(bad))
+    self.assertIn("capability name 'BadName'", joined)
+    self.assertIn("capabilities.network: unknown field 'extra'", joined)
+    self.assertIn("'missingProp' is not declared", joined)
+    self.assertIn("'missingEvent' is not declared", joined)
+    self.assertIn("capabilities.network.schemes", joined)
+    self.assertIn("unknown field 'security.untrusted.extra'", joined)
+    self.assertIn("lists undeclared capability 'undeclared'", joined)
+
+  def test_default_narrowing_and_origin_gated_widening(self):
+    self._make_three_live()
+    # Default: untrusted routes get `scripts` only and are not wholesale-blocked.
+    (pkg,) = nvp.resolve_app_packages(
+        self.app,
+        {"native_views": {"@aether/three-live": "^1.2"}},
+        self.first_party,
+    )
+    self.assertEqual(pkg.untrusted_allow, ("scripts",))
+    self.assertFalse(pkg.untrusted_blocked)
+    self.assertEqual(pkg.network_schemes(), ("https", "wss"))
+
+    # Narrowing to zero capabilities (or `"blocked"`) is always allowed.
+    (narrowed,) = nvp.resolve_app_packages(
+        self.app,
+        {
+            "native_views": {
+                "@aether/three-live": {
+                    "version": "^1.2",
+                    "untrusted": {"allow": []}
+                }
+            }
+        },
+        self.first_party,
+    )
+    self.assertEqual(narrowed.untrusted_allow, ())
+    self.assertFalse(narrowed.untrusted_blocked)
+
+    (blocked,) = nvp.resolve_app_packages(
+        self.app,
+        {
+            "native_views": {
+                "@aether/three-live": {
+                    "version": "^1.2",
+                    "untrusted": "blocked"
+                }
+            }
+        },
+        self.first_party,
+    )
+    self.assertTrue(blocked.untrusted_blocked)
+
+    # Widening non-origin-sensitive capabilities (`sensors`, `storage`) works without `origins`.
+    (widened_safe,) = nvp.resolve_app_packages(
+        self.app,
+        {
+            "native_views": {
+                "@aether/three-live": {
+                    "version": "^1.2",
+                    "untrusted": {"allow": ["scripts", "sensors", "storage"]}
+                }
+            }
+        },
+        self.first_party,
+    )
+    self.assertEqual(
+        widened_safe.untrusted_allow, ("scripts", "sensors", "storage")
+    )
+
+    # Widening `camera`, `microphone`, or `network` without `origins` fails.
+    for cap in ("camera", "microphone", "network"):
+      with self.assertRaisesRegex(nvp.PackageError, "origins"):
+        nvp.resolve_app_packages(
+            self.app,
+            {
+                "native_views": {
+                    "@aether/three-live": {
+                        "version": "^1.2",
+                        "untrusted": {"allow": ["scripts", cap]}
+                    }
+                }
+            },
+            self.first_party,
+        )
+
+    # Wildcard or path-bearing origins are rejected.
+    for bad_origin in ("*", "https://*.example.com", "https://example.com/a"):
+      with self.assertRaises(nvp.PackageError):
+        nvp.resolve_app_packages(
+            self.app,
+            {
+                "native_views": {
+                    "@aether/three-live": {
+                        "version": "^1.2",
+                        "untrusted": {
+                            "allow": ["scripts", "network"],
+                            "origins": [bad_origin]
+                        }
+                    }
+                }
+            },
+            self.first_party,
+        )
+
+    # Concrete origins permit widening `camera`, `microphone`, and `network`.
+    (widened_net,) = nvp.resolve_app_packages(
+        self.app,
+        {
+            "native_views": {
+                "@aether/three-live": {
+                    "version": "^1.2",
+                    "untrusted": {
+                        "allow": ["scripts", "network", "camera"],
+                        "origins": [
+                            "https://API.Example.com:443",
+                            "wss://live.example.com:8443"
+                        ]
+                    }
+                }
+            }
+        },
+        self.first_party,
+    )
+    self.assertEqual(
+        widened_net.untrusted_allow, ("camera", "network", "scripts")
+    )
+    self.assertEqual(
+        widened_net.untrusted_origins,
+        ("https://api.example.com", "wss://live.example.com:8443"),
+    )
+
+    # Registries and `native_views.json` stamp carry the resolved policy.
+    kt = nvp.kotlin_registry([widened_net])
+    self.assertIn('NativeViews.configurePolicy("ThreeLive"', kt)
+    self.assertIn('untrustedAllow = setOf("camera", "network", "scripts")', kt)
+    self.assertIn(
+        'untrustedOrigins = setOf("https://api.example.com",'
+        ' "wss://live.example.com:8443")',
+        kt,
+    )
+    swift = nvp.swift_registry([widened_net])
+    self.assertIn("import AetherUXSdk", swift)
+    self.assertIn('NativeViews.configurePolicy("ThreeLive"', swift)
+    stamp = nvp.stamp_data([widened_net], "web", "v1")
+    self.assertEqual(stamp["untrusted_blocked"], [])
+    self.assertEqual(
+        stamp["policies"]["ThreeLive"]["untrusted_allow"],
+        ["camera", "network", "scripts"],
+    )
+    self.assertEqual(
+        stamp["policies"]["ThreeLive"]["untrusted_origins"],
+        ["https://api.example.com", "wss://live.example.com:8443"],
+    )
+
+
 class FirstPartyPackagesTest(unittest.TestCase):
   """Every in-tree first-party package must load cleanly."""
 
   def test_all_first_party_manifests_load(self):
     root = os.path.join(_PROJECT_ROOT, "native_views")
+    by_name = {}
     for folder in sorted(os.listdir(root)):
       path = os.path.join(root, folder)
       if os.path.isfile(os.path.join(path, nvp.MANIFEST_NAME)):
         with self.subTest(folder=folder):
           pkg = nvp.load_package(path, {"first_party": "*"})
           self.assertEqual(pkg.name, nvp.FIRST_PARTY_SCOPE + folder)
+          by_name[pkg.name] = pkg
+    # `@aether/three-live` runs scripts on untrusted routes and withholds sensitive capabilities.
+    tl = by_name["@aether/three-live"]
+    self.assertEqual(tl.untrusted_allow, ("scripts",))
+    self.assertFalse(tl.untrusted_blocked)
+    self.assertEqual(
+        tl.manifest["android"]["maven"],
+        [
+            "com.github.google.three-live:runtime:v1.4.0",
+            "com.github.google.three-live:filament:v1.4.0",
+            "com.github.google.three-live:kernels:v1.4.0"
+        ],
+    )
+    self.assertEqual(
+        [d["product"] for d in tl.manifest["ios"]["spm"]],
+        ["ThreeLiveRuntime", "ThreeLiveKernels"],
+    )
+    tl_spm = nvp.swift_package_manifest([tl])
+    self.assertEqual(
+        tl_spm.count("https://github.com/google/three-live.git"), 1
+    )
+    self.assertIn(
+        '.product(name: "ThreeLiveRuntime", package: "three-live")', tl_spm
+    )
+    self.assertIn(
+        '.product(name: "ThreeLiveKernels", package: "three-live")', tl_spm
+    )
+    self.assertNotIn("ThreeLiveCompiler", tl_spm)
+    for net_pkg in ("@aether/lottie", "@aether/maps", "@aether/media-player"):
+      self.assertEqual(by_name[net_pkg].untrusted_allow, ("network",))
+      self.assertFalse(by_name[net_pkg].untrusted_blocked)
+
+    ml = by_name["@aether/mermaid-live"]
+    self.assertEqual(ml.component, "MermaidLive")
+    self.assertEqual(ml.declared_capabilities(), ("diagrams",))
+    self.assertEqual(ml.untrusted_allow, ("diagrams",))
+    self.assertFalse(ml.untrusted_blocked)
+
+  def test_mermaid_live_client_compiler_auto_enabled_and_disabled(self):
+    fp_root = os.path.join(_PROJECT_ROOT, "native_views")
+    with tempfile.TemporaryDirectory() as tmp:
+      app_dir = os.path.join(tmp, "app")
+      dist_dir = os.path.join(app_dir, "dist")
+      os.makedirs(dist_dir, exist_ok=True)
+
+      # Default for @aether/mermaid-live is client_compiler = "auto".
+      pkgs_auto = nvp.resolve_app_packages(
+          app_dir,
+          {"native_views": {"@aether/mermaid-live": "^1.0"}},
+          fp_root,
+      )
+      self.assertEqual(pkgs_auto[0].client_compiler, "auto")
+
+      # Write a Tier-1 route .pb whose text_value (field 5, 0x2a) mentions
+      # "MermaidLive" in prose, but has NO UINode.custom_type (field 134).
+      prose_pb = os.path.join(dist_dir, "index.pb")
+      with open(prose_pb, "wb") as f:
+        f.write(b"\x2a\x0bMermaidLive")
+
+      filtered_tier1 = nvp.filter_client_compiler_packages(
+          pkgs_auto, [dist_dir]
+      )
+      self.assertEqual(filtered_tier1, [])
+
+      # `stage_web` under "auto" removes stale MermaidLive dir (0 client bytes),
+      # while still writing dist/a2ui/catalog.json and aether_app.d.ts.
+      stale_dir = os.path.join(dist_dir, "native_views", "MermaidLive")
+      os.makedirs(stale_dir, exist_ok=True)
+      with open(os.path.join(stale_dir, "stale.txt"), "w") as f:
+        f.write("stale")
+      nvp.stage_web(
+          pkgs_auto,
+          os.path.join(dist_dir, "native_views"),
+          [fp_root],
+          "v1",
+          warn=lambda *_: None,
+      )
+      self.assertFalse(os.path.exists(stale_dir))
+      self.assertTrue(
+          os.path.isfile(os.path.join(dist_dir, "a2ui", "catalog.json"))
+      )
+      self.assertTrue(
+          os.path.isfile(os.path.join(dist_dir, nvp.APP_DECLARATIONS_NAME))
+      )
+
+      # "enabled" stages MermaidLive even when only Tier-1 routes exist.
+      pkgs_enabled = nvp.resolve_app_packages(
+          app_dir,
+          {
+              "native_views": {
+                  "@aether/mermaid-live": {
+                      "version": "^1.0",
+                      "client_compiler": "enabled"
+                  }
+              }
+          },
+          fp_root,
+      )
+      self.assertEqual(
+          len(nvp.filter_client_compiler_packages(pkgs_enabled, [dist_dir])), 1
+      )
+
+      # Now write a Tier-3 route .pb containing
+      # UINode.custom_type = "MermaidLive" (field 134, wire type 2 ->
+      # 0xb2 0x08 0x0b "MermaidLive").
+      with open(prose_pb, "wb") as f:
+        f.write(b"\xb2\x08\x0bMermaidLive")
+      self.assertEqual(
+          len(nvp.filter_client_compiler_packages(pkgs_auto, [dist_dir])), 1
+      )
+
+      # "disabled" raises PackageError when any compiled .pb uses Tier-3
+      # MermaidLive.
+      pkgs_disabled = nvp.resolve_app_packages(
+          app_dir,
+          {
+              "native_views": {
+                  "@aether/mermaid-live": {
+                      "version": "^1.0",
+                      "client_compiler": "disabled"
+                  }
+              }
+          },
+          fp_root,
+      )
+      with self.assertRaisesRegex(
+          nvp.PackageError, "client_compiler.*disabled"
+      ):
+        nvp.filter_client_compiler_packages(pkgs_disabled, [dist_dir])
 
 
 if __name__ == "__main__":

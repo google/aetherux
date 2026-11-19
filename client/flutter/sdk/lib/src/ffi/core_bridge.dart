@@ -92,7 +92,7 @@ external int c_aether_take_parked_handles(
 );
 
 // =============================================================================
-// UIViewportState Lifecycle & Layout Application
+// AetherHostState Lifecycle & Layout Application
 // =============================================================================
 
 @ffi.Native<ffi.Int64 Function()>(symbol: 'c_aether_viewport_new')
@@ -1147,6 +1147,43 @@ external int c_aether_native_assets_to_fetch(
   int bufCap,
 );
 
+/// The URL path of a route's `.pb` page under a base path
+/// (`aether_common::route_url`).
+@ffi.Native<
+  ffi.Size Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_route_url')
+external int c_aether_route_url(
+  ffi.Pointer<ffi.Uint8> routePtr,
+  int routeLen,
+  ffi.Pointer<ffi.Uint8> basePtr,
+  int baseLen,
+  ffi.Pointer<ffi.Uint8> outBuf,
+  int bufCap,
+);
+
+/// A `LayoutResponse`'s normalized `base_path` (`sys.base_path`).
+@ffi.Native<
+  ffi.Size Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_layout_base_path')
+external int c_aether_layout_base_path(
+  ffi.Pointer<ffi.Uint8> layoutPtr,
+  int layoutLen,
+  ffi.Pointer<ffi.Uint8> outBuf,
+  int bufCap,
+);
+
 @ffi.Native<ffi.Uint64 Function()>(
   symbol: 'c_aether_token_generation',
   isLeaf: true,
@@ -1216,6 +1253,44 @@ external int c_aether_resolve_material_icon(
   isLeaf: true,
 )
 external int c_aether_icon_flags(ffi.Pointer<ffi.Uint8> namePtr, int nameLen);
+
+@ffi.Native<ffi.Uint8 Function(ffi.Pointer<ffi.Uint8>, ffi.Size)>(
+  symbol: 'c_aether_load_icon_bundle_bytes',
+)
+external int c_aether_load_icon_bundle_bytes(
+  ffi.Pointer<ffi.Uint8> bytesPtr,
+  int bytesLen,
+);
+
+@ffi.Native<ffi.Void Function()>(symbol: 'c_aether_clear_icon_bundle')
+external void c_aether_clear_icon_bundle();
+
+@ffi.Native<ffi.Uint64 Function()>(
+  symbol: 'c_aether_icon_bundle_generation',
+  isLeaf: true,
+)
+external int c_aether_icon_bundle_generation();
+
+@ffi.Native<
+  ffi.Size Function(
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Int32,
+    ffi.Pointer<ffi.Uint8>,
+    ffi.Size,
+  )
+>(symbol: 'c_aether_icon_glyph')
+external int c_aether_icon_glyph(
+  ffi.Pointer<ffi.Uint8> namePtr,
+  int nameLen,
+  int fill,
+  int weight,
+  int platform,
+  ffi.Pointer<ffi.Uint8> outBuf,
+  int bufCap,
+);
 
 @ffi.Native<
   ffi.IntPtr Function(

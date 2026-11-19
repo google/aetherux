@@ -62,6 +62,7 @@ exports_files([
     "proguard-rules.pro",
     "push_fcm/src/com/google/aetherux/push/fcm/PushFcm.kt",
     "sdk/build.gradle.kts",
+    "sdk/src/com/google/aetherux/render/CatalogIconPaths.kt",
 ])
 
 filegroup(
@@ -194,23 +195,23 @@ android_library(
     name = "aether_client_android_test_lib",
     testonly = True,
     srcs = [
+        "test/AetherHostActionPolicyTest.kt",
+        "test/AetherHostCommandTest.kt",
+        "test/AetherHostLayoutParityTest.kt",
+        "test/AetherHostLocaleTest.kt",
+        "test/AetherHostPlatformTest.kt",
+        "test/AetherHostServerActionTest.kt",
+        "test/AetherHostTest.kt",
+        "test/AetherHostTestBase.kt",
+        "test/AetherHostTestSupport.kt",
+        "test/AetherHostTextAndSnapshotTest.kt",
+        "test/AetherHostTypedFieldTest.kt",
         "test/AgentToolsTest.kt",
         "test/AuthTest.kt",
         "test/LayoutStreamTest.kt",
         "test/LifecycleScopesTest.kt",
         "test/McpAppHostTest.kt",
         "test/OfflineQueueTest.kt",
-        "test/UiViewportCanvasActionPolicyTest.kt",
-        "test/UiViewportCanvasCommandTest.kt",
-        "test/UiViewportCanvasLayoutParityTest.kt",
-        "test/UiViewportCanvasLocaleTest.kt",
-        "test/UiViewportCanvasPlatformTest.kt",
-        "test/UiViewportCanvasServerActionTest.kt",
-        "test/UiViewportCanvasTest.kt",
-        "test/UiViewportCanvasTestBase.kt",
-        "test/UiViewportCanvasTestSupport.kt",
-        "test/UiViewportCanvasTextAndSnapshotTest.kt",
-        "test/UiViewportCanvasTypedFieldTest.kt",
     ],
     deps = [
         ":aether_client_android_sdk",
@@ -265,7 +266,7 @@ android_local_test(
     manifest = "test/AndroidManifest.xml",
     shard_count = 4,
     tags = ["local"],
-    test_class = "com.google.aetherux.UiViewportCanvasTest",
+    test_class = "com.google.aetherux.AetherHostTest",
     deps = [
         ":aether_client_android_test_lib",
         "//client/android/devtools:aether_devtools_cc",
@@ -386,7 +387,7 @@ android_local_test(
     manifest = "test/AndroidManifest.xml",
     shard_count = 4,
     tags = ["local"],
-    test_class = "com.google.aetherux.UiViewportCanvasTest",
+    test_class = "com.google.aetherux.AetherHostTest",
     deps = [
         ":aether_client_android_test_lib",
         "//client/android/devtools:aether_devtools_cc",
@@ -1101,6 +1102,9 @@ android_binary(
     assets = [":device_benchmark_route_assets"],
     assets_dir = "device_benchmark/assets",
     manifest = "device_benchmark/AndroidManifest.xml",
+    # Needed for the ART profile (assets/dexopt/baseline.prof and `_primary.prof`); the spec
+    # leaves the code as is.
+    proguard_specs = ["device_benchmark/proguard-benchmark.pgcfg"],
     deps = [
         ":aether_client_render_device_benchmark_lib",
         "//client/core/android:aether_client_core_shared_cc",
@@ -1153,6 +1157,7 @@ android_binary(
     assets_dir = "device_benchmark/assets",
     baseline_profiles_override = [":device_benchmark_nosdkprofile_prof"],
     manifest = "device_benchmark/nosdkprofile/AndroidManifest.xml",
+    proguard_specs = ["device_benchmark/proguard-benchmark.pgcfg"],
     deps = [
         ":aether_client_render_device_benchmark_lib",
         "//client/core/android:aether_client_core_shared_cc",

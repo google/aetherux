@@ -33,7 +33,11 @@ Aether supports three ways to extend your component library:
     backed by platform-specific implementations in Jetpack Compose, SwiftUI, Web
     custom elements or React components, and Flutter, paired with a manifest
     (`aether_native_view.json`) and fallback UI.
-* **Host-registered components**: Components registered directly in the client application's custom component registry. When you import a component that has no matching source module (for example, `import Chart from "./widgets/Chart"`), the compiler emits diagnostic warning `AE1062` and serializes the tag as `Chart` for the host runtime to render.
+*   **Host-registered components**: Custom elements registered directly in the
+    client application's custom component registry (for example, `<my-chart />`
+    or `<NativeView type="Chart" />`). Importing a relative path that does not
+    exist on disk emits diagnostic error `AE1062` (recovering as a host-rendered
+    custom component only in Permissive Mode).
 
 ## Directory structure
 
@@ -57,9 +61,13 @@ Compose, SwiftUI, JSX, or Flutter with compile-time prop checking:
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 
-@Screen(id = "store_locator", title = "Store Locator")
 @Composable
 fun StoreLocatorScreen() {
   NativeMapView(
@@ -76,7 +84,7 @@ fun StoreLocatorScreen() {
 ```swift
 import SwiftUI
 
-@Screen(id: "store_locator", title: "Store Locator")
+@Screen(title: "Store Locator")
 struct StoreLocatorScreen: View {
   var body: some View {
     NativeMapView(
@@ -92,8 +100,8 @@ struct StoreLocatorScreen: View {
 
 === "JSX"
 
-```jsx
-import { NativeMapView } from "aetherux";
+```tsx
+import { NativeMapView } from "@aether/maps";
 
 export default function StoreLocatorScreen() {
   return (
@@ -113,11 +121,9 @@ export default function StoreLocatorScreen() {
 \=== "Flutter"
 
 ```dart
-import 'package:aether_flutter/aether_annotations.dart';
 import 'package:aether_flutter/native_map_view.dart';
 import 'package:flutter/material.dart';
 
-@Screen(id: 'store_locator', title: 'Store Locator')
 class StoreLocatorScreen extends StatelessWidget {
   const StoreLocatorScreen({super.key});
 
@@ -127,10 +133,10 @@ class StoreLocatorScreen extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         height: 300,
-        child: NativeMapView(
-          latitude: '37.7749',
-          longitude: '-122.4194',
-          zoom: '14',
+        child: const NativeMapView(
+          latitude: 37.7749,
+          longitude: -122.4194,
+          zoom: 14,
         ),
       ),
     );
@@ -171,21 +177,33 @@ When you run `bin/aether build`, the build pipeline performs the following steps
 2. Records the entry for `client_version` in `client_versions.json` if it doesn't exist yet. If the entry already exists and the linked package major versions changed, the build fails and prompts you to increment `client_version` so previously released mobile binaries remain compatible.
 3. Generates `aether_native_views.d.ts` (for TypeScript and JSX) and `aether_native_views.kt` (for Kotlin) from each package's manifest, enforcing prop types (`AE1066`) and flagging undeclared props (`AE1049`) at compile time.
 4. Generates `NativeViewsRegistry.kt` and `NativeViewsRegistry.swift` for the mobile client harnesses and embeds the client version sent in the `X-Aether-Client-Version` request header.
-5. On the server, if a requesting client's `X-Aether-Client-Version` doesn't include a native view package used on a route, the server automatically replaces that native view with its fallback children before sending the layout response.
+5.  On the server, if a requesting client's `X-Aether-Client-Version` doesn't
+    include a native view package used on a route, the server automatically
+    replaces that native view with its fallback before sending the layout
+    response.
 
 ## Official first-party packages
 
-Aether includes two official first-party native view packages:
+Aether includes official first-party native view packages:
 
 * **`@aether/lottie` (`<Lottie>` / `Lottie()`)**: Renders Bodymovin JSON (`.json`) and `dotLottie` (`.lottie`) vector animations across Android (`lottie-compose`), iOS (`lottie-ios`), the web (`lottie-web`), and Flutter (`lottie`).
 * **`@aether/three-live` (`<ThreeLive>` / `ThreeLive()`, `<xr-live>`)**: Renders interactive 3D scenes and GLB/glTF assets across Android (Filament), iOS (RealityKit), and Web (`<three-live>` WebGL2/WebXR).
+*   **`@aether/mermaid-live` (`<MermaidLive>` / `MermaidLive()`)**: Renders
+    Mermaid-compatible diagrams across Android, iOS, Web, and Flutter via the
+    standalone Mermaid-Live engine.
 
-Refer to the source packages in `native_views/lottie/` and `native_views/three-live/` (including their `aether_native_view.json` manifests) for the complete list of supported properties, events, and platform settings.
+Refer to the upstream library documentation and the wrapper packages in
+`native_views/lottie/`, `native_views/three-live/`, and
+`native_views/mermaid-live/` (including their `aether_native_view.json`
+manifests) for the complete list of supported properties, events, and platform
+settings.
 
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.runtime.Composable
+import coil3.compose.AsyncImage
+import com.google.aetherux.Lottie
 
 @Composable
 fun CelebrationBanner() {
@@ -193,9 +211,10 @@ fun CelebrationBanner() {
     url = "/assets/confetti.lottie",
     playbackState = "playing",
     loop = true,
-  ) {
-    Image(src = "/assets/confetti_poster.png", alt = "Celebration confetti")
-  }
+    fallback = {
+      AsyncImage(model = "/assets/confetti_poster.png", contentDescription = "Celebration confetti")
+    },
+  )
 }
 ```
 
@@ -209,12 +228,12 @@ struct CelebrationBanner: View {
     Lottie(
       url: "/assets/confetti.lottie",
       playbackState: "playing",
-      loop: true
-    ) {
-      Fallback {
-        AsyncImage(url: "/assets/confetti_poster.png", alt: "Celebration confetti")
+      loop: true,
+      fallback: {
+        AsyncImage(url: URL(string: "/assets/confetti_poster.png"))
+          .accessibilityLabel("Celebration confetti")
       }
-    }
+    )
   }
 }
 ```
@@ -222,13 +241,16 @@ struct CelebrationBanner: View {
 \=== "JSX"
 
 ```tsx
-import { Lottie, Image } from "aetherux";
+import { Lottie } from "@aether/lottie";
 
 export default function CelebrationBanner() {
   return (
-    <Lottie url="/assets/confetti.lottie" playbackState="playing" loop>
-      <Image src="/assets/confetti_poster.png" alt="Celebration confetti" />
-    </Lottie>
+    <Lottie
+      url="/assets/confetti.lottie"
+      playbackState="playing"
+      loop
+      fallback={<img src="/assets/confetti_poster.png" alt="Celebration confetti" />}
+    />
   );
 }
 ```
@@ -261,17 +283,23 @@ class CelebrationBanner extends StatelessWidget {
 A complete native view package directory contains the following files:
 
 *   `aether_native_view.json`: Package manifest declaring `name`, `version`,
-    `contract` (`"^2"`), `component`, `props`, `types`, `events`, `playback`,
+    `contract` (`"^3"`), `component`, `props`, `types`, `events`, `playback`,
     `security`, and platform blocks (`android`, `ios`, `web`, `flutter`).
 *   `android/<View>.kt`, `ios/<View>.swift`, and `flutter/<view>.dart`: Platform
     implementations that register the component with
     `NativeViews.register("<Component>", allowUntrusted = ...)`.
 * `web/web.html` and `web/<view>.mjs`: Web custom element or React component module.
-* `fallback.tsx`: Default Aether fallback component rendered when no per-instance fallback children are provided.
+*   `fallback.tsx`: The package's Aether implementation for platforms it doesn't
+    implement natively.
 
 ### Android registration
 
 On Android, a native view package registers its Jetpack Compose implementation with `NativeViews.register`:
+
+<!-- snippet: host
+@androidx.compose.runtime.Composable
+fun GoogleMapView(latitude: Double, longitude: Double, modifier: androidx.compose.ui.Modifier) {}
+-->
 
 ```kotlin
 package com.google.aetherux.views.maps
@@ -291,18 +319,30 @@ Inside the registration block:
 
 * `props` reads the node's properties using typed accessors (`string`, `number`, `boolean`, `list`, `obj`) and automatically recomposes when reactive bindings update.
 * `dispatch("onMarkerClick", "id" to markerId)` triggers the node's declared event handlers with `$event` payload fields.
-* `Fallback(modifier)` renders the node's fallback children.
+*   `Fallback(modifier)` renders the node's `fallback`.
 
 iOS provides the matching `NativeViews.register("NativeMapView") { scope in ... }` API in SwiftUI.
 
-### Fallback children
+### Fallback
 
-Any children you pass inside a native view tag serve as its per-instance fallback UI. They render automatically when a client binary doesn't include the package, on untrusted routes when the package disallows untrusted execution, and during initial server-rendered HTML paint on the web:
+A native view's `fallback` prop is its per-instance fallback UI. A native view
+takes no children: its package can't interpret Aether nodes, so children are a
+compile error (`AE1104`). The fallback renders automatically when a client
+binary doesn't include the package, on untrusted routes when the package
+disallows untrusted execution, and during initial server-rendered HTML paint on
+the web:
+
+<!-- snippet: expr
+import { Lottie } from "@aether/lottie";
+---
+-->
 
 ```jsx
-<Lottie url="https://example.com/heart.json" playbackState="playing">
-  <Image src="/heart_poster.png" alt="Heart illustration" />
-</Lottie>
+<Lottie
+  url="https://example.com/heart.json"
+  playbackState="playing"
+  fallback={<Image src="/heart_poster.png" alt="Heart illustration" />}
+/>
 ```
 
 ## React native views on the web
@@ -316,6 +356,8 @@ You can author web React native views using three patterns depending on how tigh
 #### Model 1: Standard React component (recommended for reuse)
 
 Write a standard React component that receives props and event callbacks directly:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CustomCard/web.mjs
@@ -336,6 +378,8 @@ Aether automatically passes reactive prop updates and wires event callbacks (`on
 #### Model 2: Aether React bridge hooks
 
 When a React component needs to subscribe to shared screen state keys or dispatch actions directly, import `useAetherState` and `useAetherAction` from `@aetherux/react-bridge`:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CartDrawer/web.mjs
@@ -358,6 +402,8 @@ export default function CartDrawer() {
 #### Model 3: Injected runtime props
 
 Every mounted React native view also receives `state` and `Aether` in its props object for lightweight integration without importing `@aetherux/react-bridge`:
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/MetricCard/web.mjs

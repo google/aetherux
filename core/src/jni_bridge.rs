@@ -13,8 +13,8 @@
 // limitations under the License.
 
 use crate::{
-    AotEngine, LayoutCache, LockRecover, RouteParam, Router, ShellNavigationCommand,
-    StateChangeListener, StateStore, UIViewportState,
+    AetherHostState, AotEngine, LayoutCache, LockRecover, RouteParam, Router,
+    ShellNavigationCommand, StateChangeListener, StateStore,
 };
 use jni::objects::{JByteArray, JClass, JLongArray, JObject, JObjectArray, JString};
 use jni::sys::{
@@ -341,7 +341,7 @@ lazy_static::lazy_static! {
     static ref STATE_STORE_HANDLES: HandleTable<StateStore> = HandleTable::new();
     static ref ENGINE_HANDLES: HandleTable<AotEngine> = HandleTable::new();
     static ref ROUTER_HANDLES: HandleTable<Router> = HandleTable::new();
-    static ref VIEWPORT_HANDLES: HandleTable<UIViewportState> = HandleTable::new();
+    static ref VIEWPORT_HANDLES: HandleTable<AetherHostState> = HandleTable::new();
     static ref LAYOUT_CACHE_HANDLES: HandleTable<LayoutCache> = HandleTable::new();
 }
 
@@ -351,13 +351,13 @@ lazy_static::lazy_static! {
 /// which are `@CriticalNative` and so must not allocate, lock, or block. This
 /// is a bounds check plus two atomic loads, which satisfies that.
 #[inline]
-pub fn with_viewport<R>(handle: jlong, f: impl FnOnce(&UIViewportState) -> R) -> Option<R> {
+pub fn with_viewport<R>(handle: jlong, f: impl FnOnce(&AetherHostState) -> R) -> Option<R> {
     VIEWPORT_HANDLES.with(handle, f)
 }
 
 /// Registers `viewport` as `nativeViewportStateCreate` does. For tests.
 #[cfg(test)]
-pub(crate) fn insert_viewport_for_test(viewport: std::sync::Arc<UIViewportState>) -> jlong {
+pub(crate) fn insert_viewport_for_test(viewport: std::sync::Arc<AetherHostState>) -> jlong {
     VIEWPORT_HANDLES.insert(viewport)
 }
 
@@ -659,11 +659,14 @@ pub(crate) fn jarray_to_strings(env: &mut JNIEnv, array: &JObjectArray) -> Vec<S
 
 #[path = "jni_onload.rs"]
 mod jni_onload;
+#[path = "jni_script_modules.rs"]
+mod jni_script_modules;
 #[path = "jni_state_and_callbacks.rs"]
 mod jni_state_and_callbacks;
 #[path = "jni_viewport_and_cache.rs"]
 mod jni_viewport_and_cache;
 
 pub use jni_onload::*;
+pub use jni_script_modules::*;
 pub use jni_state_and_callbacks::*;
 pub use jni_viewport_and_cache::*;

@@ -129,13 +129,15 @@ fn main() -> io::Result<()> {
         let html = artifacts.shell_root_html;
 
         let style_content = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             aether_web_ssr::get_aether_base_css(),
             aether_web_ssr::get_aether_components_css(),
             aether_web_ssr::get_aether_docs_css(),
             aether_web_ssr::get_aether_base_web_css(),
             aether_web_ssr::get_aether_components_web_css(),
             aether_web_ssr::get_aether_docs_web_css(),
+            aether_web_ssr::get_aether_docs_theme_css(),
+            aether_web_ssr::get_aether_docs_theme_web_css(),
             custom_css_val
         );
 

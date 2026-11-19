@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
-class AuthTest : UiViewportCanvasTestBase() {
+class AuthTest : AetherHostTestBase() {
 
   /** Answers with [code]; keeps the request headers it was given for the test to read. */
   private class RecordingConnection(url: java.net.URL, private val code: Int) :

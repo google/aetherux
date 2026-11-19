@@ -90,10 +90,12 @@ bin/aether build --scripting disabled
 
 ### تقليل حجم العميل
 
-يؤدي تعطيل البرمجة النصية عبر تطبيقك إلى تقليل حجم الملف الثنائي للعميل بطريقتين:
+يؤدي تعطيل البرمجة النصية عبر تطبيقك إلى تقليل حجم الملف الثنائي للعميل:
 
-1. **الاستبعاد وقت الترجمة**: يتم تعطيل تنفيذ البرمجة النصية أثناء الترجمة، مما ينتج عنه بناء خفيف بدون العبء الإضافي لمحرك النصوص البرمجية.
-2. **أهداف أصلية خفيفة**: ترتبط بيئات تشغيل الجوال بالمكتبة الأساسية الخفيفة على Android وiOS، مما يوفر عدة ميغابايتات من حجم الحزمة.
+*   **الاستبعاد وقت الترجمة**: يتم تعطيل تنفيذ البرمجة النصية أثناء الترجمة، مما
+    ينتج عنه بناء خفيف بدون العبء الإضافي لمحرك النصوص البرمجية.
+*   **أهداف أصلية خفيفة**: ترتبط بيئات تشغيل الجوال بالمكتبة الأساسية الخفيفة
+    على Android وiOS، مما يوفر عدة ميغابايتات من حجم الحزمة.
 
 ## تشخيصات المترجم للتطبيقات الخفيفة
 
@@ -535,10 +537,8 @@ src/
 
 === "عناصر Aether الأساسية"
 
-```jsx
-import { Box, Stack, Text, Image, Button, useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (
@@ -570,10 +570,8 @@ export function ProductCard({ item }) {
 
 === "ترميز HTML القياسي"
 
-```jsx
-import { useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (

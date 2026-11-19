@@ -49,11 +49,17 @@ En el siguiente ejemplo se configura la precarga por área visible (`viewport`),
 
 \=== "Compose"
 
+<!-- snippet: expr
+data class Item(val id: String, val title: String)
+---
+val item = Item("42", "Trail Runner")
+-->
+
 ```kotlin
 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
   // Viewport: Prewarmed as soon as the button enters the viewport
   Button(
-    onClick = navigate("/checkout", prefetch = "viewport")
+    onClick = { navigate("/checkout", prefetch = "viewport") }
   ) {
     Text("Proceed to checkout")
   }
@@ -70,7 +76,7 @@ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
   // None: Disabled for sensitive routes
   Button(
-    onClick = navigate("/account/delete", prefetch = "none")
+    onClick = { navigate("/account/delete", prefetch = "none") }
   ) {
     Text("Delete account")
   }
@@ -79,11 +85,16 @@ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+let itemTitle = "Wireless Headphones"
+let itemId = "42"
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 12) {
   // Viewport: Prewarmed as soon as the button enters the viewport
   Button("Proceed to checkout") {
-    Aether.navigate("/checkout", prefetch: "viewport")
+    Aether.router.push("/checkout", ["prefetch": "viewport"])
   }
   .buttonStyle(.borderedProminent)
 
@@ -95,12 +106,12 @@ VStack(alignment: .leading, spacing: 12) {
   .padding(16)
   .cornerRadius(12)
   .onTapGesture {
-    Aether.navigate("/products/\(itemId)", prefetch: "hover")
+    Aether.router.push("/products/\(itemId)", ["prefetch": "hover"])
   }
 
   // None: Disabled for sensitive routes
   Button("Delete account", role: .destructive) {
-    Aether.navigate("/account/delete", prefetch: "none")
+    Aether.router.push("/account/delete", ["prefetch": "none"])
   }
 }
 ```
@@ -108,11 +119,11 @@ VStack(alignment: .leading, spacing: 12) {
 === "JSX"
 
 ```jsx
-<Column style={{ gap: 12 }}>
+<VStack style={{ gap: 12 }}>
   {/* Viewport: Prewarmed as soon as the button enters the viewport */}
   <Button
     variant="primary"
-    onClick={() => navigate("/checkout", { prefetch: "viewport" })}
+    onClick={() => Aether.navigate("/checkout", { prefetch: "viewport" })}
   >
     Proceed to checkout
   </Button>
@@ -120,7 +131,7 @@ VStack(alignment: .leading, spacing: 12) {
   {/* Hover: Prewarmed on pointer hover or touch contact */}
   <Box
     style={{ padding: 16, borderRadius: 12 }}
-    onClick={() => navigate(`/products/${props.item.id}`, { prefetch: "hover" })}
+    onClick={() => Aether.navigate(`/products/${props.item.id}`, { prefetch: "hover" })}
   >
     <Text style={{ fontWeight: "bold" }}>{props.item.title}</Text>
   </Box>
@@ -128,14 +139,24 @@ VStack(alignment: .leading, spacing: 12) {
   {/* None: Disabled for sensitive routes */}
   <Button
     variant="destructive"
-    onClick={() => navigate("/account/delete", { prefetch: "none" })}
+    onClick={() => Aether.navigate("/account/delete", { prefetch: "none" })}
   >
     Delete account
   </Button>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+class CatalogItem {
+  const CatalogItem(this.id, this.title);
+  final String id;
+  final String title;
+}
+---
+final CatalogItem item = const CatalogItem('42', 'Wireless Headphones');
+-->
 
 ```dart
 Column(
@@ -153,14 +174,14 @@ Column(
     // Hover: Prewarmed on pointer hover or touch contact
     GestureDetector(
       onTap: () => Navigator.of(context).pushNamed(
-        '/products/${widget.item.id}',
+        '/products/${item.id}',
         arguments: const NavigationOptions(prefetch: PrefetchMode.hover),
       ),
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
         child: Text(
-          widget.item.title,
+          item.title,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),

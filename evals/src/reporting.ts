@@ -14,6 +14,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import {DIALECT_LABEL} from './prompts.ts';
 import type {
   AggregateStageSummary,
   Arm,
@@ -51,9 +52,15 @@ function summarizeStage(outcomes: StageOutcome[]): AggregateStageSummary {
     (outcomes.filter((o) => o.goldenPass).length / n) * 100;
   const overallPassRatePct =
     (outcomes.filter((o) => o.overallPass).length / n) * 100;
+  const standaloneCleanRatePct =
+    (outcomes.filter((o) => (o.standaloneViolations ?? 0) === 0).length / n) *
+    100;
 
   const minSims = outcomes
     .map((o) => o.minSimilarityPct)
+    .filter((v): v is number => typeof v === 'number');
+  const alignedSims = outcomes
+    .map((o) => o.minAlignedSimilarityPct)
     .filter((v): v is number => typeof v === 'number');
   const holdoutSims = outcomes
     .map((o) => o.holdoutSimilarityPct)
@@ -68,9 +75,28 @@ function summarizeStage(outcomes: StageOutcome[]): AggregateStageSummary {
     auditCleanRatePct,
     goldenPassRatePct,
     overallPassRatePct,
+    standaloneCleanRatePct,
     avgMinSimilarityPct: minSims.length > 0 ? mean(minSims) : null,
+    avgMinAlignedSimilarityPct:
+      alignedSims.length > 0 ? mean(alignedSims) : null,
     avgHoldoutSimilarityPct: holdoutSims.length > 0 ? mean(holdoutSims) : null,
     avgVisualQualityScore: mean(vqScores),
+  };
+}
+
+/** `--standalone`: how the final code fared in the platform's own compiler. */
+export function summarizeNativeChecks(
+  results: TaskEvalResult[],
+): NonNullable<EvalSummary['standalone']> {
+  const checked = results.filter(
+    (r) => r.nativeCheck && r.nativeCheck.status !== 'skipped',
+  );
+  const passed = checked.filter((r) => r.nativeCheck?.status === 'pass');
+  return {
+    nativeChecked: checked.length,
+    nativePassed: passed.length,
+    nativePassRatePct:
+      checked.length > 0 ? (passed.length / checked.length) * 100 : null,
   };
 }
 
@@ -114,6 +140,7 @@ export function buildEvalSummary(
       plusFit: summarizeStage(plusFitOutcomes),
       plusRepairAndFit: summarizeStage(plusRepairOutcomes),
     },
+    ...(options.standalone ? {standalone: summarizeNativeChecks(results)} : {}),
     fix: {
       tasksWithFixes: results.filter(
         (r) => (r.stages.fixAppliedCodes ?? []).length > 0,
@@ -178,9 +205,10 @@ export function writeSingleArmReport(
     .join(', ');
 
   const lines: string[] = [
-    `# Aether UX Evaluation Report — \`${summary.dialect.toUpperCase()}\` (${summary.arm})`,
+    `# Aether UX Evaluation Report — ${DIALECT_LABEL[summary.dialect]} (\`${summary.dialect}\`, \`${summary.arm}\`)`,
     '',
     `- **Model**: \`${summary.model}\` (\`${summary.provider}\`, thinking=\`${summary.thinkingLevel}\`)`,
+    `- **Dialect**: **${DIALECT_LABEL[summary.dialect]}** (\`${summary.dialect}\`)`,
     `- **Tasks**: ${summary.totalTasks} (${summary.p2cTasks} Prompt-to-Code, ${summary.d2cTasks} Design-to-Code)`,
     `- **Timestamp**: ${summary.timestamp}`,
     '',
@@ -192,10 +220,26 @@ export function writeSingleArmReport(
     `| **Functional Steps Pass %** | ${fmtPct(s0.functionalPassRatePct)} | ${fmtPct(sf.functionalPassRatePct)} | ${fmtPct(s1.functionalPassRatePct)} | ${fmtPct(s2.functionalPassRatePct)} |`,
     `| **Layout Audit Clean %** | ${fmtPct(s0.auditCleanRatePct)} | ${fmtPct(sf.auditCleanRatePct)} | ${fmtPct(s1.auditCleanRatePct)} | ${fmtPct(s2.auditCleanRatePct)} |`,
     `| **Design-to-Code Sim %** | ${fmtPct(s0.avgMinSimilarityPct)} | ${fmtPct(sf.avgMinSimilarityPct)} | ${fmtPct(s1.avgMinSimilarityPct)} | ${fmtPct(s2.avgMinSimilarityPct)} |`,
+    `| **Design-to-Code Aligned Sim % (not gating)** | ${fmtPct(s0.avgMinAlignedSimilarityPct ?? null)} | ${fmtPct(sf.avgMinAlignedSimilarityPct ?? null)} | ${fmtPct(s1.avgMinAlignedSimilarityPct ?? null)} | ${fmtPct(s2.avgMinAlignedSimilarityPct ?? null)} |`,
     `| **Holdout Sim %** | ${fmtPct(s0.avgHoldoutSimilarityPct)} | ${fmtPct(sf.avgHoldoutSimilarityPct)} | ${fmtPct(s1.avgHoldoutSimilarityPct)} | ${fmtPct(s2.avgHoldoutSimilarityPct)} |`,
     `| **Visual Quality (0-100)** | ${s0.avgVisualQualityScore.toFixed(1)} | ${sf.avgVisualQualityScore.toFixed(1)} | ${s1.avgVisualQualityScore.toFixed(1)} | ${s2.avgVisualQualityScore.toFixed(1)} |`,
+    ...(summary.standalone
+      ? [
+          `| **Standalone Clean % (no \`AE2119\`)** | ${fmtPct(s0.standaloneCleanRatePct ?? 100)} | ${fmtPct(sf.standaloneCleanRatePct ?? 100)} | ${fmtPct(s1.standaloneCleanRatePct ?? 100)} | ${fmtPct(s2.standaloneCleanRatePct ?? 100)} |`,
+        ]
+      : []),
     `| **Overall Pass Rate %** | **${fmtPct(s0.overallPassRatePct)}** | **${fmtPct(sf.overallPassRatePct)}** | **${fmtPct(s1.overallPassRatePct)}** | **${fmtPct(s2.overallPassRatePct)}** |`,
     '',
+    ...(summary.standalone
+      ? [
+          `- **Standalone (\`--standalone\`)**: final code compiled with the platform's own toolchain in ${
+            summary.standalone.nativeChecked > 0
+              ? `${summary.standalone.nativePassed}/${summary.standalone.nativeChecked} task(s) (${fmtPct(summary.standalone.nativePassRatePct)})`
+              : 'no task (set `AETHER_NATIVE_CHECK_<KT|SWIFT|JSX|DART>` to enable)'
+          }.`,
+          '',
+        ]
+      : []),
     `- **\`aether fix\` (no LLM turn)**: edited ${summary.fix.tasksWithFixes} task(s); made ${summary.fix.compilesRescued} compile; passed ${summary.fix.tasksRescued} outright${fixCodes ? ` (${fixCodes})` : ''}.`,
     '',
     '## Token Usage & Wall-Clock Telemetry',
@@ -213,8 +257,8 @@ export function writeSingleArmReport(
     '',
     '## Per-Task Breakdown',
     '',
-    '| Task ID | Track | Tier | 0-Shot | + Fix | + Fit | + Repair & Fit | Min Sim % | Holdout % | Audit Violations | LOC | PB Bytes | Active ms |',
-    '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
+    '| Task ID | Track | Tier | 0-Shot | + Fix | + Fit | + Repair & Fit | Min Sim % | Aligned Sim % | Holdout % | Audit Violations | LOC | PB Bytes | Active ms |',
+    '| :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |',
   ];
 
   for (const r of summary.results) {
@@ -227,8 +271,8 @@ export function writeSingleArmReport(
       } | **${
         fin.overallPass ? 'PASS' : 'FAIL'
       }** | ${fmtPct(fin.minSimilarityPct)} | ${fmtPct(
-        fin.holdoutSimilarityPct,
-      )} | ${fin.auditViolations} | ${fin.sourceLoc} | ${
+        fin.minAlignedSimilarityPct ?? null,
+      )} | ${fmtPct(fin.holdoutSimilarityPct)} | ${fin.auditViolations} | ${fin.sourceLoc} | ${
         fin.pbBytes
       } B | ${r.timings.totalActiveMs.toFixed(0)} ms |`,
     );
@@ -254,7 +298,7 @@ export function writeComparisonMatrix(
 
   for (const s of summaries) {
     lines.push(
-      `| \`${s.dialect}\` | \`${s.arm}\` | ${s.totalTasks} | ${fmtPct(
+      `| **${DIALECT_LABEL[s.dialect]}** (\`${s.dialect}\`) | \`${s.arm}\` | ${s.totalTasks} | ${fmtPct(
         s.stages.zeroShot.overallPassRatePct,
       )} | ${fmtPct(s.stages.plusFix.overallPassRatePct)} | ${fmtPct(
         s.stages.plusFit.overallPassRatePct,

@@ -251,7 +251,7 @@ internal fun ComponentRegistry.registerNavigationComponents() {
             // A `<Route>` is part of the screen that declares it, and runs under its trust.
             val declaring = context.viewportState.routeTrust()
             fun trustFor(route: String) =
-              UiViewportState.RouteTrust(declaring.isTrusted, declaring.allowedRpc, route)
+              AetherHostState.RouteTrust(declaring.isTrusted, declaring.allowedRpc, route)
             router.registerRoute(cleanPath, childFb, trustFor(cleanPath))
             router.registerRoute("/$cleanPath", childFb, trustFor("/$cleanPath"))
             context.stateStore.setState("_aether_known_routes.$cleanPath", "true")
@@ -974,7 +974,7 @@ internal fun performTypedNavigation(
   namespace: String,
   onStateChanged: (() -> Unit)?,
   engine: AotEngine?,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   currentPath: String,
   telemetry: com.google.aetherux.adapter.TelemetryEvent? = null,
 ) {
@@ -1046,7 +1046,7 @@ internal fun performTypedNavigation(
 private fun hasAndroidPrimaryActionSlot(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
 ): Boolean {
   if (!node.componentProp(vp, "primaryActionIcon").isNullOrEmpty()) return true
   if (!node.componentProp(vp, "primaryActionLabel").isNullOrEmpty()) return true
@@ -1230,7 +1230,7 @@ internal fun resolveAndroidDialogCardSurface(
   vp: Long,
   isModal: Boolean,
   hasSemanticActions: Boolean,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   colorScheme: ColorScheme,
 ): Color? {
   val classSelectors = node.classSelectors
@@ -1262,7 +1262,7 @@ internal fun resolveAndroidDrawerPanelBackground(
   firstChild: UpbNode?,
   vp: Long,
   isModal: Boolean,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   colorScheme: ColorScheme,
 ): Color {
   val hasOverlayScrimBg =

@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.google.aetherux.protocol.ComponentVariant
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.SemanticTag
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LayoutCache
 import com.google.aetherux.render.LazyViewHttp
 import com.google.aetherux.render.Log as RenderLog
@@ -47,8 +49,6 @@ import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
 import com.google.aetherux.render.TokenResolver
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.activeViewportHandle
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.classSelectors
@@ -93,8 +93,8 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
    * This replaces `handleProtoCommandExecutesAllCommandTypesWithoutJsonConversion`, which called
    * `handleProtoCommand` directly for 2 of the 22 command types and asserted `sys.screen_title` and
    * `class.box1.active` -- keys with no production reader. Per-command behaviour now lives in
-   * `UiViewportCanvasTest`, where each command asserts its real terminal effect. What belongs here,
-   * and what nothing covered before, is the registry's own job: turning a tap on a node into typed
+   * `AetherHostTest`, where each command asserts its real terminal effect. What belongs here, and
+   * what nothing covered before, is the registry's own job: turning a tap on a node into typed
    * dispatch without going through an action string.
    */
   @Test
@@ -394,7 +394,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
     val store = StateStore()
     // Leave `isTrusted = false` (default) to verify `__ae_doc_*` doc-shell state keys work on
     // untrusted routes without needing `sys.*` privilege.
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     applySerializedLayout(linked, vs, store)
     try {
       composeTestRule.setContent {
@@ -427,7 +427,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
    *    width (not clamped to `"Native rendering:"`) and stack vertically without overlap onto each
    *    other or onto `* **Extensibility**:`.
    * 2. Header icon buttons (`Copy`, `Theme`, `Search`, `Hamburger`) and drawer accordion chevron
-   *    hit targets dispatch their actions cleanly inside `UiViewportCanvas`.
+   *    hit targets dispatch their actions cleanly inside `AetherHost`.
    */
   @Test
   fun markdownDocShellNestedListsHeaderControlsAndDrawerParity() {
@@ -445,7 +445,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
       0f,
     )
     val store = StateStore()
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     vs.isTrusted = true
     vs.serverBaseUrl = "http://127.0.0.1:1"
     applySerializedLayout(linked, vs, store)
@@ -458,7 +458,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
               recompositions.merge(n.id(vs.getRawHandleOrZero()).ifEmpty { "<anon>" }, 1, Int::plus)
             }
         ) {
-          UiViewportCanvas(
+          AetherHost(
             viewportState = vs,
             stateStore = store,
             modifier = Modifier.size(width = 360.dp, height = 1200.dp),
@@ -583,7 +583,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
     // bare DIALOG resolves to the active theme's `colorScheme.surface` (never hardcoded White).
     val docLinked =
       TestLinker.goldenRoute("compilers/md/testdata/golden/07_doc_shell_navigation.pb")
-    val docVs = UiViewportState()
+    val docVs = AetherHostState()
     val docStore = StateStore()
     applySerializedLayout(docLinked, docVs, docStore)
     try {
@@ -680,7 +680,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
     val store = StateStore()
     store.setState("bare_open", "true")
     store.setState("drawer_open", "false")
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     applyTestScreen(vs, store, overlayRoot)
     try {
       val vp = vs.getRawHandle()
@@ -1154,7 +1154,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
       }
     }
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val root =
       uiNode("seed_root", NodeType.NODE_TYPE_STACK) { r ->
         r.addChildren(
@@ -1372,7 +1372,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
         )
       }
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, stateStore, root)
     val original = PerfFlags.lazyScrollByDefault
     try {
@@ -1462,7 +1462,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
           get() = container.value
       }
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val root =
       uiNode("rs_root", NodeType.NODE_TYPE_STACK) { stack ->
         stack.setLayoutStyle(verticalStyle())
@@ -1542,7 +1542,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
   /**
    * Every viewport handle the SDK still considers live.
    *
-   * `UiViewportState.close()` calls `unregisterViewportHandle`, which empties both of these for
+   * `AetherHostState.close()` calls `unregisterViewportHandle`, which empties both of these for
    * that handle, so a handle that is still in here after the fetch has finished is one that was
    * never closed. 0 is not a handle; it is what `activeViewportHandle` is reset to.
    */
@@ -1584,7 +1584,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
     }
     val visible = androidx.compose.runtime.mutableStateOf(true)
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val root =
       uiNode("lv_cancel", NodeType.NODE_TYPE_LAZY_VIEW) {
         it.setUrl("http://127.0.0.1:1/lazy_cancel_${System.nanoTime()}")
@@ -1705,7 +1705,7 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
         .also { conns.add(it) }
     }
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     stateStore.setState("lv_url", "${base}_a")
     val root =
       uiNode("lv_bound", NodeType.NODE_TYPE_LAZY_VIEW) {

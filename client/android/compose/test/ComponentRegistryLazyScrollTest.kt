@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.SemanticTag
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.CANVAS_ACTION_ON_APPEAR
 import com.google.aetherux.render.CANVAS_ACTION_ON_DOUBLE_TAP
 import com.google.aetherux.render.CANVAS_ACTION_ON_DRAG_END
@@ -52,7 +53,6 @@ import com.google.aetherux.render.RENDER_FLAG_STYLE_PADDING
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.canvas2DInfo
@@ -212,7 +212,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
       (0 until 8).map { "Row $it" } + listOf("Each 0", "Each 1", "Narrow", "Left", "Right")
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, stateStore, root)
     val lazy = mutableStateOf(false)
     val original = PerfFlags.lazyScrollByDefault
@@ -364,7 +364,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
   fun nonVirtualizedScrollViewRegistersLazyOnPlacedCoordinates() {
     val scrollId = "non_virt_scroll_${System.nanoTime()}"
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val root =
       uiNode(scrollId, NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
         sv.addChildren(
@@ -385,7 +385,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
   @Test
   fun renderFlagsBitmaskAndFastPathsRenderCorrectly() {
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val dp8 = com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(8f).build()
     val dp4 = com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(4f).build()
     val root =
@@ -508,7 +508,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpFlattened = UiViewportState()
+    val vpFlattened = AetherHostState()
     val storeFlattened = StateStore()
     applyTestScreen(vpFlattened, storeFlattened, root)
     val rawVp = vpFlattened.getRawHandle()
@@ -516,7 +516,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
     val stackChild = boxNode.child(rawVp, 0)
     assertThat(stackChild.renderFlags(rawVp) and RENDER_FLAG_FLATTENABLE).isNotEqualTo(0L)
 
-    val vpUnflattened = UiViewportState()
+    val vpUnflattened = AetherHostState()
     val storeUnflattened = StateStore()
     applyTestScreen(vpUnflattened, storeUnflattened, root)
     val useFlattened = mutableStateOf(true)
@@ -591,7 +591,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpFlattened = UiViewportState()
+    val vpFlattened = AetherHostState()
     val storeFlattened = StateStore()
     applyTestScreen(vpFlattened, storeFlattened, root)
     val rawVp = vpFlattened.getRawHandle()
@@ -599,7 +599,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
     val innerStack = outerNode.child(rawVp, 0)
     assertThat(innerStack.renderFlags(rawVp) and RENDER_FLAG_FLATTENABLE).isNotEqualTo(0L)
 
-    val vpUnflattened = UiViewportState()
+    val vpUnflattened = AetherHostState()
     val storeUnflattened = StateStore()
     applyTestScreen(vpUnflattened, storeUnflattened, root)
     val useFlattened = mutableStateOf(true)
@@ -663,7 +663,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpFlattened = UiViewportState()
+    val vpFlattened = AetherHostState()
     val storeFlattened = StateStore()
     applyTestScreen(vpFlattened, storeFlattened, root)
     val rawVp = vpFlattened.getRawHandle()
@@ -671,7 +671,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
     val innerStack = scrollNode.child(rawVp, 0)
     assertThat(innerStack.renderFlags(rawVp) and RENDER_FLAG_FLATTENABLE).isNotEqualTo(0L)
 
-    val vpUnflattened = UiViewportState()
+    val vpUnflattened = AetherHostState()
     val storeUnflattened = StateStore()
     applyTestScreen(vpUnflattened, storeUnflattened, root)
     val useFlattened = mutableStateOf(true)
@@ -752,7 +752,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpLean = UiViewportState()
+    val vpLean = AetherHostState()
     val storeLean = StateStore()
     applyTestScreen(vpLean, storeLean, root)
     val rawVp = vpLean.getRawHandle()
@@ -763,7 +763,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
     assertThat(autoLeaf.renderFlags(rawVp) and RENDER_FLAG_MAY_BE_INVALIDATED).isEqualTo(0L)
     assertThat(explicitLeaf.renderFlags(rawVp) and RENDER_FLAG_MAY_BE_INVALIDATED).isNotEqualTo(0L)
 
-    val vpFull = UiViewportState()
+    val vpFull = AetherHostState()
     val storeFull = StateStore()
     applyTestScreen(vpFull, storeFull, root)
     val useLean = mutableStateOf(true)
@@ -846,10 +846,10 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         box.addChildren(uiNode("node_2", NodeType.NODE_TYPE_TEXT) { it.setTextValue("MergedCard") })
       }
 
-    val vpMerged = UiViewportState()
+    val vpMerged = AetherHostState()
     val storeMerged = StateStore()
     applyTestScreen(vpMerged, storeMerged, root)
-    val vpUnmerged = UiViewportState()
+    val vpUnmerged = AetherHostState()
     val storeUnmerged = StateStore()
     applyTestScreen(vpUnmerged, storeUnmerged, root)
     val useMerged = mutableStateOf(true)
@@ -914,10 +914,10 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpOn = UiViewportState()
+    val vpOn = AetherHostState()
     val storeOn = StateStore()
     applyTestScreen(vpOn, storeOn, root)
-    val vpOff = UiViewportState()
+    val vpOff = AetherHostState()
     val storeOff = StateStore()
     applyTestScreen(vpOff, storeOff, root)
     val usePrecomputed = mutableStateOf(true)
@@ -994,11 +994,11 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vpOn = UiViewportState()
+    val vpOn = AetherHostState()
     val storeOn = StateStore()
     storeOn.setState("headline", "Initial Headline")
     applyTestScreen(vpOn, storeOn, root)
-    val vpOff = UiViewportState()
+    val vpOff = AetherHostState()
     val storeOff = StateStore()
     storeOff.setState("headline", "Initial Headline")
     applyTestScreen(vpOff, storeOff, root)
@@ -1052,7 +1052,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
   @Test
   fun compositionDefersActionProtoDeserializationUntilInteraction() {
     clearUpbTreeNodeCaches()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     try {
       val root =
@@ -1134,8 +1134,8 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
 
   @Test
   fun planLazyScrollHoistsFlexGrowWrapperAroundEachAndRejectsAspectRatioWrapper() {
-    val vpFlex = UiViewportState()
-    val vpAspect = UiViewportState()
+    val vpFlex = AetherHostState()
+    val vpAspect = AetherHostState()
     try {
       val scrollWithFlexWrapper =
         uiNode("scroll_flex", NodeType.NODE_TYPE_SCROLL_VIEW) { sv ->
@@ -1323,7 +1323,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
       }
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, stateStore, root)
     val vp = viewportState.getRawHandle()
     val feed1Stack = upbRoot(vp).child(vp, 0).child(vp, 1).child(vp, 1).child(vp, 0)
@@ -1400,7 +1400,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
       runCatching { findGoldenFile("compilers/jsx/testdata/golden/aetherux/jsx/$route.pb") }
         .getOrNull() ?: continue
       val store = StateStore()
-      val vs = UiViewportState()
+      val vs = AetherHostState()
       try {
         applySerializedLayout(
           TestLinker.goldenRoute("compilers/jsx/testdata/golden/aetherux/jsx/$route.pb"),
@@ -1490,7 +1490,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
     val seeded =
       screen.toBuilder().putInitialState("news_feed", feedList(0..3)).build().toByteArray()
     val store = StateStore()
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     applySerializedLayout(seeded, vs, store)
     val vp = vs.getRawHandle()
     val composed = CopyOnWriteArrayList<String>()
@@ -1553,7 +1553,7 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
 
   @Test
   fun testCanvas2DAndAnimatedSvgRenderViaAe2dDisplayList() {
-    val vp = UiViewportState()
+    val vp = AetherHostState()
     val store = StateStore()
     try {
       val constDouble = { v: Double ->

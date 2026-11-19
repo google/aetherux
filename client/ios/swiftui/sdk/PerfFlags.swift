@@ -108,7 +108,7 @@ public enum PerfFlags {
   /// window appear, and mounts the rest at once on a path that renders eagerly. A 1,000-row feed
   /// then inflates about one screenful of subtrees instead of all of them. 0 mounts every item up
   /// front, as before. Applies only while `lazyScrollByDefault` is on and `captureLayoutBounds` is
-  /// off, and is read when a layout mounts (`UiViewportState.syncRepeaterWindow()`). A tuning knob
+  /// off, and is read when a layout mounts (`AetherHostState.syncRepeaterWindow()`). A tuning knob
   /// for the benchmark (`AETHER_BENCH_REPEATER_WINDOW`), not an on/off switch, so `set(_:_:)` does
   /// not accept it. Mirrors Android's `PerfFlags.repeaterWindow`.
   public static var repeaterWindow: Int {

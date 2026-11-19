@@ -47,7 +47,7 @@ public struct AgentToolError: LocalizedError, Equatable, Sendable {
 /// The agent tools of the screen the app shows, for the App Intents `tools/scaffolder.py`
 /// generates (`AetherGeneratedAppIntents.swift`) or an in-app agent.
 ///
-/// The shown `UiViewportCanvas` attaches its screen; `tools` lists its tools with their current
+/// The shown `AetherHost` attaches its screen; `tools` lists its tools with their current
 /// availability, `addListener` follows changes, and `invoke` runs a tool on that screen: the core
 /// maps the agent's argument names back to the author's, writes the bound state keys and binds
 /// `$event = {args, agentInvoked}` to `on_execute`, which runs through the normal action
@@ -69,12 +69,12 @@ public final class Intents {
   }
 
   private final class Session {
-    let viewportState: UiViewportState
+    let viewportState: AetherHostState
     let stateStore: StateStore
     var generation: Int32
     var dispatch: Dispatch
     init(
-      viewportState: UiViewportState,
+      viewportState: AetherHostState,
       stateStore: StateStore,
       generation: Int32,
       dispatch: @escaping Dispatch
@@ -94,7 +94,7 @@ public final class Intents {
   /// Calls waiting for the user to submit a form, keyed by `(viewportState, formId)`.
   private var pending: [PendingKey: (id: UUID, cont: CheckedContinuation<Void, Error>)] = [:]
 
-  private static func treeGeneration(of viewportState: UiViewportState) -> Int32 {
+  private static func treeGeneration(of viewportState: AetherHostState) -> Int32 {
     c_upb_tree_generation(viewportState.getRawPointerOrZero())
   }
 
@@ -218,7 +218,7 @@ public final class Intents {
 
   /// Attaches the shown screen (idempotent) and re-reads its catalog when the viewport or layout
   /// generation changes.
-  func attach(viewportState: UiViewportState, stateStore: StateStore, dispatch: @escaping Dispatch)
+  func attach(viewportState: AetherHostState, stateStore: StateStore, dispatch: @escaping Dispatch)
   {
     let gen = Self.treeGeneration(of: viewportState)
     if let s = session, s.viewportState === viewportState, s.stateStore === stateStore {
@@ -240,7 +240,7 @@ public final class Intents {
   }
 
   /// The screen `viewportState` shows is leaving.
-  func detach(viewportState: UiViewportState) {
+  func detach(viewportState: AetherHostState) {
     guard let s = session, s.viewportState === viewportState else { return }
     session = nil
     subSessions.removeAll()
@@ -251,7 +251,7 @@ public final class Intents {
 
   /// Attaches a mounted `<LazyView>` sub-screen in mount order; the root screen wins on duplicates.
   func addSubViewport(
-    viewportState: UiViewportState, stateStore: StateStore, dispatch: @escaping Dispatch
+    viewportState: AetherHostState, stateStore: StateStore, dispatch: @escaping Dispatch
   ) {
     guard let root = session, root.stateStore === stateStore, root.viewportState !== viewportState
     else { return }
@@ -274,7 +274,7 @@ public final class Intents {
   }
 
   /// Detaches a `<LazyView>` sub-screen and fails any calls waiting for its forms.
-  func removeSubViewport(viewportState: UiViewportState) {
+  func removeSubViewport(viewportState: AetherHostState) {
     let before = subSessions.count
     subSessions.removeAll { $0.viewportState === viewportState }
     guard subSessions.count != before else { return }
@@ -299,7 +299,7 @@ public final class Intents {
   }
 
   /// The user submitted form `formId` of the screen `viewportState` shows.
-  func formSubmitted(viewportState: UiViewportState, formId: String) {
+  func formSubmitted(viewportState: AetherHostState, formId: String) {
     guard allSessions.contains(where: { $0.viewportState === viewportState }) else { return }
     let key = PendingKey(viewportId: ObjectIdentifier(viewportState), formId: formId)
     pending.removeValue(forKey: key)?.cont.resume()
@@ -307,7 +307,7 @@ public final class Intents {
 
   /// `attach` from the canvas (any isolation): runs synchronously on the main thread or hops to it.
   nonisolated static func canvasShows(
-    viewportState: UiViewportState, stateStore: StateStore,
+    viewportState: AetherHostState, stateStore: StateStore,
     dispatch: @escaping @MainActor (ClientAction, String) -> Void
   ) {
     if Thread.isMainThread {
@@ -324,7 +324,7 @@ public final class Intents {
   }
 
   /// `detach` from the canvas (any isolation): runs synchronously on the main thread or hops to it.
-  nonisolated static func canvasLeaves(viewportState: UiViewportState) {
+  nonisolated static func canvasLeaves(viewportState: AetherHostState) {
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         Intents.shared.detach(viewportState: viewportState)
@@ -336,7 +336,7 @@ public final class Intents {
 
   /// Attaches a `<LazyView>` sub-viewport on the main actor.
   nonisolated static func lazyViewShows(
-    viewportState: UiViewportState, stateStore: StateStore,
+    viewportState: AetherHostState, stateStore: StateStore,
     dispatch: @escaping @MainActor (ClientAction, String) -> Void
   ) {
     if Thread.isMainThread {
@@ -353,7 +353,7 @@ public final class Intents {
   }
 
   /// Detaches a `<LazyView>` sub-viewport on the main actor.
-  nonisolated static func lazyViewLeaves(viewportState: UiViewportState) {
+  nonisolated static func lazyViewLeaves(viewportState: AetherHostState) {
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         Intents.shared.removeSubViewport(viewportState: viewportState)
@@ -366,7 +366,7 @@ public final class Intents {
   }
 
   /// `formSubmitted` from any thread (the form's submit path).
-  nonisolated static func notifyFormSubmitted(viewportState: UiViewportState, formId: String) {
+  nonisolated static func notifyFormSubmitted(viewportState: AetherHostState, formId: String) {
     if Thread.isMainThread {
       MainActor.assumeIsolated {
         Intents.shared.formSubmitted(viewportState: viewportState, formId: formId)
@@ -378,7 +378,7 @@ public final class Intents {
     }
   }
 
-  func cancelPending(for viewportState: UiViewportState, reason: String) {
+  func cancelPending(for viewportState: AetherHostState, reason: String) {
     let targetId = ObjectIdentifier(viewportState)
     var victims: [CheckedContinuation<Void, Error>] = []
     for (k, v) in pending where k.viewportId == targetId {

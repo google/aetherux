@@ -93,6 +93,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -466,18 +467,35 @@ internal fun ComponentRegistry.registerFormComponents() {
         )
       )
     val placeholderText = node.placeholderStr(vp)
+    val labelText = node.labelStr(vp)?.takeIf { it.isNotEmpty() }
+    val interactionSource = remember(nodeId) { MutableInteractionSource() }
+    val visualTransformation =
+      if (isPassword) PasswordVisualTransformation() else VisualTransformation.None
+    // An unstyled field (no CSS background, border or padding: no `size` and no app class) is
+    // Material 3's outlined field: a 4dp-cornered outline, 16dp side insets, and at least
+    // `TextFieldDefaults.MinHeight` (56dp) tall unless CSS sets its height. When `label` is set,
+    // `OutlinedTextFieldDefaults.DecorationBox` floats the label onto the notched outline on focus
+    // or non-empty text, as stock M3 `OutlinedTextField` does. Web draws its own default `<input>`,
+    // iOS its rounded border.
+    val hasExplicitHeight = (renderFlags and RENDER_FLAG_HAS_EXPLICIT_HEIGHT) != 0L
+    val hasFloatingLabel = !hasOwnBoxDecoration && labelText != null
     val defaultInputBoxModifier =
       if (hasOwnBoxDecoration) {
         Modifier.fillMaxWidth()
       } else {
         val borderColor =
           if (validationError != null) aetherColorScheme.error else aetherColorScheme.outline
+        val m3Shape = RoundedCornerShape(4.dp)
         Modifier.fillMaxWidth()
-          .background(aetherColorScheme.surface, RoundedCornerShape(8.dp))
-          .then(Modifier.aetherBorder(1.dp, borderColor, 0, RoundedCornerShape(8.dp)))
-          .padding(horizontal = 12.dp, vertical = 8.dp)
+          .then(
+            if (hasExplicitHeight) Modifier
+            else Modifier.heightIn(min = androidx.compose.material3.TextFieldDefaults.MinHeight)
+          )
+          .background(aetherColorScheme.surface, m3Shape)
+          .then(Modifier.aetherBorder(1.dp, borderColor, 0, m3Shape))
+          .padding(horizontal = 16.dp, vertical = 8.dp)
       }
-    // `<input size>` / `<textarea cols>`: N `ch` wide plus the default box's 12dp side padding
+    // `<input size>` / `<textarea cols>`: N `ch` wide plus the default box's 16dp side padding
     // (a stylesheet's own padding sits outside the field, in `layoutModifier`), unless CSS sizes
     // the field. Mirrors iOS `NativeTextField`.
     val columnWidth =
@@ -487,7 +505,7 @@ internal fun ComponentRegistry.registerFormComponents() {
         viewportState = context.viewportState,
         renderFlags = renderFlags,
         textStyle = inputTextStyle,
-        horizontalPadding = if (hasOwnBoxDecoration) 0.dp else 24.dp,
+        horizontalPadding = if (hasOwnBoxDecoration) 0.dp else 32.dp,
       )
 
     // `<input list>`: the `<datalist>` options matching the text, under the focused field. Picking
@@ -607,45 +625,135 @@ internal fun ComponentRegistry.registerFormComponents() {
           visibleLines != null -> visibleLines
           else -> Int.MAX_VALUE
         },
-      visualTransformation =
-        if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
+      visualTransformation = visualTransformation,
+      interactionSource = interactionSource,
       keyboardOptions = keyboardOptions,
       keyboardActions = KeyboardActions(onDone = { commitText() }, onSearch = { commitText() }),
       decorationBox = { innerTextField ->
-        Box(
-          modifier = defaultInputBoxModifier,
-          contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
-        ) {
-          if (textFieldValue.text.isEmpty() && placeholderText != null) {
-            // `::placeholder` inherits the input's typography; only its color differs.
-            Text(
-              text = placeholderText,
-              color = aetherColorScheme.onSurfaceVariant,
-              fontSize = inputFontSize,
-              fontWeight = inputFontWeight,
-              fontStyle = inputFontStyle,
-              fontFamily = inputFontFamily,
-              letterSpacing = inputLetterSpacing,
-              lineHeight = inputLineHeight,
-              maxLines = if (isMultiline) Int.MAX_VALUE else 1,
-              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        if (hasFloatingLabel && labelText != null) {
+          val m3FieldColors =
+            androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+              focusedTextColor = inputTextColor,
+              unfocusedTextColor = inputTextColor,
+              disabledTextColor = inputTextColor,
+              errorTextColor = inputTextColor,
+              focusedContainerColor = aetherColorScheme.surface,
+              unfocusedContainerColor = aetherColorScheme.surface,
+              disabledContainerColor = aetherColorScheme.surface,
+              errorContainerColor = aetherColorScheme.surface,
+              cursorColor = inputTextColor,
+              errorCursorColor = aetherColorScheme.error,
+              focusedBorderColor = aetherColorScheme.primary,
+              unfocusedBorderColor = aetherColorScheme.outline,
+              errorBorderColor = aetherColorScheme.error,
+              focusedLabelColor = aetherColorScheme.primary,
+              unfocusedLabelColor = aetherColorScheme.onSurfaceVariant,
+              errorLabelColor = aetherColorScheme.error,
+              focusedPlaceholderColor = aetherColorScheme.onSurfaceVariant,
+              unfocusedPlaceholderColor = aetherColorScheme.onSurfaceVariant,
+              errorPlaceholderColor = aetherColorScheme.onSurfaceVariant,
             )
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .then(
+                  if (hasExplicitHeight) Modifier
+                  else
+                    Modifier.padding(top = 8.dp)
+                      .defaultMinSize(
+                        minWidth = androidx.compose.material3.OutlinedTextFieldDefaults.MinWidth,
+                        minHeight = androidx.compose.material3.OutlinedTextFieldDefaults.MinHeight,
+                      )
+                )
+          ) {
+            androidx.compose.material3.OutlinedTextFieldDefaults.DecorationBox(
+              value = textFieldValue.text,
+              innerTextField = innerTextField,
+              enabled = !isDisabled,
+              singleLine = !isMultiline,
+              visualTransformation = visualTransformation,
+              interactionSource = interactionSource,
+              isError = validationError != null,
+              label = {
+                Text(
+                  text = labelText,
+                  maxLines = 1,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+              },
+              placeholder =
+                placeholderText?.let { ph ->
+                  {
+                    Text(
+                      text = ph,
+                      fontSize = inputFontSize,
+                      fontWeight = inputFontWeight,
+                      fontStyle = inputFontStyle,
+                      fontFamily = inputFontFamily,
+                      letterSpacing = inputLetterSpacing,
+                      lineHeight = inputLineHeight,
+                      maxLines = if (isMultiline) Int.MAX_VALUE else 1,
+                      overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                  }
+                },
+              colors = m3FieldColors,
+            )
+            if (datalistOptions.isNotEmpty()) {
+              DatalistSuggestionsMenu(
+                expanded = isFieldFocused && datalistDismissedFor != localText,
+                suggestions = datalistMatches,
+                colorScheme = aetherColorScheme,
+                onDismiss = { datalistDismissedFor = localText },
+                onPick = applySuggestion,
+              )
+            }
           }
-          innerTextField()
-          if (datalistOptions.isNotEmpty()) {
-            // Anchored to the field's box; non-focusable, so the field keeps focus and keyboard.
-            DatalistSuggestionsMenu(
-              expanded = isFieldFocused && datalistDismissedFor != localText,
-              suggestions = datalistMatches,
-              colorScheme = aetherColorScheme,
-              onDismiss = { datalistDismissedFor = localText },
-              onPick = applySuggestion,
-            )
+        } else {
+          Box(
+            modifier = defaultInputBoxModifier,
+            contentAlignment = if (isMultiline) Alignment.TopStart else Alignment.CenterStart,
+          ) {
+            if (textFieldValue.text.isEmpty() && placeholderText != null) {
+              // `::placeholder` inherits the input's typography; only its color differs.
+              Text(
+                text = placeholderText,
+                color = aetherColorScheme.onSurfaceVariant,
+                fontSize = inputFontSize,
+                fontWeight = inputFontWeight,
+                fontStyle = inputFontStyle,
+                fontFamily = inputFontFamily,
+                letterSpacing = inputLetterSpacing,
+                lineHeight = inputLineHeight,
+                maxLines = if (isMultiline) Int.MAX_VALUE else 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+            }
+            innerTextField()
+            if (datalistOptions.isNotEmpty()) {
+              // Anchored to the field's box; non-focusable, so the field keeps focus and keyboard.
+              DatalistSuggestionsMenu(
+                expanded = isFieldFocused && datalistDismissedFor != localText,
+                suggestions = datalistMatches,
+                colorScheme = aetherColorScheme,
+                onDismiss = { datalistDismissedFor = localText },
+                onPick = applySuggestion,
+              )
+            }
           }
         }
       },
       modifier =
         layoutModifier
+          .then(
+            if (hasFloatingLabel) {
+              Modifier.semantics(mergeDescendants = true) {}
+            } else if (hasOwnBoxDecoration && labelText != null && node.a11yLabel(vp).isEmpty()) {
+              Modifier.semantics { contentDescription = labelText }
+            } else {
+              Modifier
+            }
+          )
           // A stretched slot (a column's cross axis) keeps the field at its column width, at the
           // start, as iOS's fixed `.frame(width:)` does.
           .then(
@@ -1252,7 +1360,6 @@ internal fun ComponentRegistry.registerFormComponents() {
     val activePath = env?.activePath ?: LocalActivePath.current
     val nodeId = node.id(vp)
     val variant = node.variantVal(vp)
-    val typedSizeSpec = buttonSizeSpecFor(node.sizeVal(vp))
     val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
     val viewportState = context.viewportState
     val typedBg = node.backgroundColorVal(vp, viewportState, aetherColorScheme)
@@ -1270,7 +1377,6 @@ internal fun ComponentRegistry.registerFormComponents() {
     val isCompactCssHeight =
       (explicitHeight != null && explicitHeight <= 30.dp) ||
         (explicitMaxHeight != null && explicitMaxHeight <= 30.dp)
-    val sizeSpec = if (cssSized || resolvedPadding != null) null else typedSizeSpec
     val shape =
       when {
         typedRadius != null -> RoundedCornerShape(typedRadius)
@@ -1287,8 +1393,6 @@ internal fun ComponentRegistry.registerFormComponents() {
       when {
         isCompactGhostPicker && resolvedPadding == null ->
           PaddingValues(horizontal = 6.dp, vertical = 0.dp)
-        sizeSpec != null ->
-          PaddingValues(horizontal = sizeSpec.horizontal, vertical = sizeSpec.vertical)
         resolvedPadding != null ->
           PaddingValues(
             start = resolvedPadding.left?.dp?.coerceAtLeast(0.dp) ?: 0.dp,
@@ -1302,9 +1406,7 @@ internal fun ComponentRegistry.registerFormComponents() {
     val buttonModifier =
       when {
         isCompactGhostPicker && !cssSized ->
-          Modifier.height(sizeSpec?.height ?: 32.dp).heightIn(min = 1.dp).widthIn(min = 1.dp)
-        sizeSpec != null ->
-          Modifier.defaultMinSize(minHeight = sizeSpec.height).height(sizeSpec.height)
+          Modifier.height(32.dp).heightIn(min = 1.dp).widthIn(min = 1.dp)
         cssSized -> Modifier.heightIn(min = 1.dp).widthIn(min = 1.dp)
         else -> Modifier
       }
@@ -1337,9 +1439,7 @@ internal fun ComponentRegistry.registerFormComponents() {
         node.placeholderStr(vp) ?: "Select Option"
       }
     val pickerFontSize =
-      node.resolvedFontSizeSp(vp, viewportState)
-        ?: (if (isCompactGhostPicker) 13.sp else typedSizeSpec?.fontSize)
-        ?: 14.sp
+      node.resolvedFontSizeSp(vp, viewportState) ?: (if (isCompactGhostPicker) 13.sp else 14.sp)
     val pickerFontWeight =
       node.resolvedFontWeight(vp) ?: if (isCompactGhostPicker) FontWeight.SemiBold else null
     val renderFlags = node.renderFlags(vp)
@@ -1400,7 +1500,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       )
     }
     val minInteractiveSize =
-      if (cssSized || isCompactGhostPicker || sizeSpec != null || resolvedPadding != null) {
+      if (cssSized || isCompactGhostPicker || resolvedPadding != null) {
         0.dp
       } else {
         androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
@@ -1758,7 +1858,6 @@ internal fun ComponentRegistry.registerFormComponents() {
       node.findProtoAction(vp, "onChange", viewportState = context.viewportState)
 
     val variant = node.variantVal(vp)
-    val typedSizeSpec = buttonSizeSpecFor(node.sizeVal(vp))
     val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
     val viewportState = context.viewportState
     val typedBg = node.backgroundColorVal(vp, viewportState, aetherColorScheme)
@@ -1775,7 +1874,6 @@ internal fun ComponentRegistry.registerFormComponents() {
     val isCompactCssHeight =
       (explicitHeight != null && explicitHeight <= 30.dp) ||
         (explicitMaxHeight != null && explicitMaxHeight <= 30.dp)
-    val sizeSpec = if (cssSized || resolvedPadding != null) null else typedSizeSpec
     val shape = typedRadius?.let { RoundedCornerShape(it) } ?: RoundedCornerShape(8.dp)
     val border =
       if (typedBorder != null && typedBorder.width > 0.dp)
@@ -1785,8 +1883,6 @@ internal fun ComponentRegistry.registerFormComponents() {
       else null
     val contentPadding =
       when {
-        sizeSpec != null ->
-          PaddingValues(horizontal = sizeSpec.horizontal, vertical = sizeSpec.vertical)
         resolvedPadding != null ->
           PaddingValues(
             start = resolvedPadding.left?.dp?.coerceAtLeast(0.dp) ?: 0.dp,
@@ -1799,8 +1895,6 @@ internal fun ComponentRegistry.registerFormComponents() {
       }
     val buttonModifier =
       when {
-        sizeSpec != null ->
-          Modifier.defaultMinSize(minHeight = sizeSpec.height).height(sizeSpec.height)
         cssSized -> Modifier.heightIn(min = 1.dp).widthIn(min = 1.dp)
         else -> Modifier
       }
@@ -1830,7 +1924,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       } else {
         node.placeholderStr(vp)?.takeIf { it.isNotEmpty() } ?: "Select Date"
       }
-    val fontSize = node.resolvedFontSizeSp(vp, viewportState) ?: typedSizeSpec?.fontSize ?: 14.sp
+    val fontSize = node.resolvedFontSizeSp(vp, viewportState) ?: 14.sp
     val openDialog: () -> Unit = {
       val calendar = java.util.Calendar.getInstance()
       // Open on the current value (a browser's date control does the same).
@@ -1906,7 +2000,7 @@ internal fun ComponentRegistry.registerFormComponents() {
       )
     }
     val minInteractiveSize =
-      if (cssSized || sizeSpec != null || resolvedPadding != null) {
+      if (cssSized || resolvedPadding != null) {
         0.dp
       } else {
         androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
@@ -1984,7 +2078,7 @@ internal fun ComponentRegistry.registerFormComponents() {
   register("DATE_PICKER", datePickerBuilder)
 }
 
-private fun isControlCssSized(node: UpbNode, vp: Long, viewportState: UiViewportState): Boolean {
+private fun isControlCssSized(node: UpbNode, vp: Long, viewportState: AetherHostState): Boolean {
   val flags = node.renderFlags(vp)
   if (
     (flags and
@@ -2012,7 +2106,7 @@ internal fun ControlLabelText(
   node: UpbNode,
   vp: Long,
   label: String,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ) {
   val text =
     when (node.textTransformCode(vp)) {
@@ -2065,7 +2159,7 @@ internal fun RenderButtonNode(
   vp: Long,
   renderFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -2090,9 +2184,9 @@ internal fun RenderButtonNode(
       null
     }
   val variant = node.variantVal(vp)
-  // The typed size's font size is a fallback under the resolved font size; its geometry is
-  // applied below only when the stylesheet neither sizes nor pads the button.
-  val typedSizeSpec = buttonSizeSpecFor(node.sizeVal(vp))
+  // A typed size has no geometry of its own: the theme's `.ae-button-<size>` sizes the button
+  // through the stylesheet, and without a theme it is the platform's own button.
+  val hasTypedSize = node.sizeVal(vp) != ComponentSize.COMPONENT_SIZE_UNSPECIFIED
   val aetherColorScheme = env?.colorScheme ?: Theme.colorScheme
   val hasExplicitVariant = variant != ComponentVariant.COMPONENT_VARIANT_UNSPECIFIED
   val typedBg =
@@ -2185,14 +2279,14 @@ internal fun RenderButtonNode(
   val isSingleGlyphGhostButton =
     childCount == 0 &&
       variant == ComponentVariant.COMPONENT_VARIANT_GHOST &&
-      typedSizeSpec != null &&
+      hasTypedSize &&
       label.isNotEmpty() &&
       label.codePointCount(0, label.length) == 1
   val isCompactIconButton =
     isSingleGlyphGhostButton ||
       (label.isEmpty() &&
         childCount > 0 &&
-        typedSizeSpec != null &&
+        hasTypedSize &&
         (0 until childCount).all { node.child(vp, it).nodeTypeVal(vp) == ClientNodeType.SVG })
   val shape =
     when {
@@ -2235,16 +2329,9 @@ internal fun RenderButtonNode(
   val isCompactCssHeight =
     (explicitHeight != null && explicitHeight <= 30.dp) ||
       (explicitMaxHeight != null && explicitMaxHeight <= 30.dp)
-  // The typed size's geometry (`.ae-button-{xs..xl}`) is only the fallback for a button no CSS
-  // sized or padded: with the stylesheet, `.ae-button-sm` already resolves to the same height and
-  // padding, and a sized pressable chip (`.ae-chip .ae-chip-sm`) keeps its own content height and
-  // chip padding instead of the button's 32dp and 4/12 padding (web parity).
-  val sizeSpec = if (cssSized || resolvedPadding != null) null else typedSizeSpec
   val contentPadding =
     when {
       isCompactIconButton && resolvedPadding == null -> PaddingValues(0.dp)
-      sizeSpec != null ->
-        PaddingValues(horizontal = sizeSpec.horizontal, vertical = sizeSpec.vertical)
       resolvedPadding != null ->
         PaddingValues(
           start = resolvedPadding.left?.dp?.coerceAtLeast(0.dp) ?: 0.dp,
@@ -2263,25 +2350,35 @@ internal fun RenderButtonNode(
   // stylesheet-styled button, not only chips: like web (`button` is `inline-flex`), a short label
   // ("OK", "+") is its content width rather than 58dp. The 48dp touch target is unaffected: M3's
   // clickable `Surface` still applies `minimumInteractiveComponentSize`.
-  val compactSquareSize = sizeSpec?.height ?: 32.dp
+  val compactSquareSize = 32.dp
   val sizedModifier =
     (when {
         isCompactIconButton && !cssSized ->
           layoutModifier.size(compactSquareSize).heightIn(min = 1.dp).widthIn(min = 1.dp)
-        sizeSpec != null ->
-          layoutModifier
-            .defaultMinSize(minHeight = sizeSpec.height)
-            .height(sizeSpec.height)
-            .widthIn(min = 1.dp)
         else -> layoutModifier
       })
       .then(if (cssSized) Modifier.heightIn(min = 1.dp).widthIn(min = 1.dp) else Modifier)
       .then(prefetchModifier)
+  // The role colors of `.ae-button-<variant>` (aether-components.css), as web and the flat
+  // painter: the app's `--button-<variant>-<slot>` token when it defines one, else the semantic
+  // default: secondary in `--color-surface-container` / `--color-text` with a `--color-border`
+  // stroke, ghost labels in `--color-text`.
+  val roleVariant =
+    when (variant) {
+      ComponentVariant.COMPONENT_VARIANT_PRIMARY -> "primary"
+      ComponentVariant.COMPONENT_VARIANT_SECONDARY -> "secondary"
+      ComponentVariant.COMPONENT_VARIANT_OUTLINE -> "outline"
+      ComponentVariant.COMPONENT_VARIANT_GHOST -> "ghost"
+      ComponentVariant.COMPONENT_VARIANT_DESTRUCTIVE -> "danger"
+      else -> null
+    }
+  val roleBorderColor = aetherColorScheme.buttonRole(roleVariant, "border")
   val resolvedContainerColor =
     typedBg
+      ?: aetherColorScheme.buttonRole(roleVariant, "bg")
       ?: when (variant) {
         ComponentVariant.COMPONENT_VARIANT_PRIMARY -> aetherColorScheme.primary
-        ComponentVariant.COMPONENT_VARIANT_SECONDARY -> aetherColorScheme.secondaryContainer
+        ComponentVariant.COMPONENT_VARIANT_SECONDARY -> aetherColorScheme.surfaceContainer
         ComponentVariant.COMPONENT_VARIANT_OUTLINE,
         ComponentVariant.COMPONENT_VARIANT_GHOST -> Color.Transparent
         ComponentVariant.COMPONENT_VARIANT_DESTRUCTIVE -> aetherColorScheme.error
@@ -2290,12 +2387,14 @@ internal fun RenderButtonNode(
       }
   val resolvedContentColor =
     typedFg
+      ?: aetherColorScheme.buttonRole(roleVariant, "fg")
       ?: when (variant) {
         ComponentVariant.COMPONENT_VARIANT_PRIMARY -> aetherColorScheme.onPrimary
-        ComponentVariant.COMPONENT_VARIANT_SECONDARY -> aetherColorScheme.onSecondaryContainer
-        ComponentVariant.COMPONENT_VARIANT_OUTLINE,
-        ComponentVariant.COMPONENT_VARIANT_GHOST ->
+        ComponentVariant.COMPONENT_VARIANT_SECONDARY -> aetherColorScheme.text
+        ComponentVariant.COMPONENT_VARIANT_OUTLINE ->
           if (isCompactIconButton) aetherColorScheme.onSurfaceVariant else aetherColorScheme.primary
+        ComponentVariant.COMPONENT_VARIANT_GHOST ->
+          if (isCompactIconButton) aetherColorScheme.onSurfaceVariant else aetherColorScheme.text
         ComponentVariant.COMPONENT_VARIANT_DESTRUCTIVE -> aetherColorScheme.onError
         else -> aetherColorScheme.onPrimary
       }
@@ -2415,8 +2514,7 @@ internal fun RenderButtonNode(
           baseButtonTextStyle
         }
       val fallbackFontSize =
-        if (isSingleGlyphGhostButton) 18.sp
-        else typedSizeSpec?.fontSize ?: androidx.compose.ui.unit.TextUnit.Unspecified
+        if (isSingleGlyphGhostButton) 18.sp else androidx.compose.ui.unit.TextUnit.Unspecified
       if (
         lean &&
           (renderFlags and
@@ -2481,11 +2579,16 @@ internal fun RenderButtonNode(
   // Variant -> M3 counterpart of `.ae-button-{primary,secondary,outline,ghost,danger}`
   // (core/styles/aether-components.css). Typed colours override the variant palette.
   val effectiveBorder =
-    if (variant == ComponentVariant.COMPONENT_VARIANT_OUTLINE) {
-      // `.ae-button-outline`: 1px solid var(--color-border).
-      border ?: BorderStroke(1.dp, aetherColorScheme.outline)
+    if (
+      variant == ComponentVariant.COMPONENT_VARIANT_OUTLINE ||
+        variant == ComponentVariant.COMPONENT_VARIANT_SECONDARY
+    ) {
+      // `.ae-button-outline` / `.ae-button-secondary`: 1px solid
+      // var(--button-<variant>-border, var(--color-border)).
+      border ?: BorderStroke(1.dp, roleBorderColor ?: aetherColorScheme.border)
     } else {
-      border
+      // The other variants' stroke is transparent unless the app gives the role one.
+      border ?: roleBorderColor?.let { BorderStroke(1.dp, it) }
     }
   val effectiveContainerColor =
     if (!isDisabled) {
@@ -2504,7 +2607,7 @@ internal fun RenderButtonNode(
       aetherColorScheme.onSurface.copy(alpha = 0.38f)
     }
   val rowMinSizeModifier =
-    if (!cssSized && !isCompactIconButton && sizeSpec == null) {
+    if (!cssSized && !isCompactIconButton) {
       Modifier.defaultMinSize(
         minWidth = ButtonDefaults.MinWidth,
         minHeight = ButtonDefaults.MinHeight,
@@ -2513,7 +2616,7 @@ internal fun RenderButtonNode(
       Modifier
     }
   val minInteractiveSize =
-    if (cssSized || isCompactIconButton || sizeSpec != null || resolvedPadding != null) {
+    if (cssSized || isCompactIconButton || resolvedPadding != null) {
       0.dp
     } else {
       androidx.compose.material3.LocalMinimumInteractiveComponentSize.current
@@ -2650,29 +2753,6 @@ internal fun autofillContentTypeForHint(hint: String?): Any? {
   val (companionClass, companionInstance) = autofillContentTypeCompanion ?: return null
   return runCatching { companionClass.getMethod(getterName).invoke(companionInstance) }.getOrNull()
 }
-
-/**
- * Button `size` geometry from `core/styles/aether-components.css:110-114` (`.ae-button-xs` …
- * `.ae-button-xl`): height, vertical/horizontal padding, font size. Font sizes are the `--text-*`
- * tokens (0.75/0.875/1/1.125rem at 16px root). UNSPECIFIED returns null so the M3 defaults apply,
- * exactly as web emits no size class.
- */
-internal data class ButtonSizeSpec(
-  val height: androidx.compose.ui.unit.Dp,
-  val vertical: androidx.compose.ui.unit.Dp,
-  val horizontal: androidx.compose.ui.unit.Dp,
-  val fontSize: androidx.compose.ui.unit.TextUnit,
-)
-
-internal fun buttonSizeSpecFor(size: ComponentSize): ButtonSizeSpec? =
-  when (size) {
-    ComponentSize.COMPONENT_SIZE_XS -> ButtonSizeSpec(28.dp, 2.dp, 8.dp, 12.sp)
-    ComponentSize.COMPONENT_SIZE_SM -> ButtonSizeSpec(32.dp, 4.dp, 12.dp, 12.sp)
-    ComponentSize.COMPONENT_SIZE_MD -> ButtonSizeSpec(40.dp, 8.dp, 16.dp, 14.sp)
-    ComponentSize.COMPONENT_SIZE_LG -> ButtonSizeSpec(48.dp, 12.dp, 24.dp, 16.sp)
-    ComponentSize.COMPONENT_SIZE_XL -> ButtonSizeSpec(56.dp, 16.dp, 32.dp, 18.sp)
-    else -> null
-  }
 
 private fun formatMillisToISO(millis: Long): String {
   val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)

@@ -544,7 +544,7 @@ final class FlexLayout extends MultiChildRenderObjectWidget {
     super.key,
   });
 
-  /// Pointer to the native `UIViewportState`.
+  /// Pointer to the native `AetherHostState`.
   final int viewportPtr;
 
   /// Arena node handle (or `aetherScreenWrapperHandle` `-2`) solved by Taffy.
@@ -668,7 +668,7 @@ final class RenderFlexLayout extends RenderBox
   /// so `O(1)` measure/baseline callbacks avoid walking the linked list.
   List<RenderBox> _indexedChildren = const <RenderBox>[];
 
-  /// Pointer to the native `UIViewportState`.
+  /// Pointer to the native `AetherHostState`.
   int get viewportPtr => _activeViewportPtr;
   set viewportPtr(int value) {
     if (_activeViewportPtr == value) {

@@ -50,11 +50,11 @@
       "value": {
         "title": "Top Chinese Restaurants in New York",
         "items": [
-          {"name": "Xi'an Famous Foods", "rating": 4.5, "detail": "Hand-pulled noodles and spicy cumin lamb.", "infoLink": "https://www.xianfoods.com/", "imageUrl": "https://picsum.photos/seed/xian/400/300", "address": "81 St Marks Pl, New York, NY 10003"},
-          {"name": "Han Dynasty", "rating": 4.3, "detail": "Sichuan classics: dan dan noodles, three-cup chicken.", "infoLink": "https://www.handynasty.net/", "imageUrl": "https://picsum.photos/seed/handynasty/400/300", "address": "90 3rd Ave, New York, NY 10003"},
-          {"name": "RedFarm", "rating": 4.4, "detail": "Modern dim sum with a farm-to-table twist.", "infoLink": "https://www.redfarmnyc.com/", "imageUrl": "https://picsum.photos/seed/redfarm/400/300", "address": "529 Hudson St, New York, NY 10014"},
-          {"name": "Mott 32", "rating": 4.6, "detail": "Hong Kong fine dining and Peking duck.", "infoLink": "https://mott32.com/newyork/", "imageUrl": "https://picsum.photos/seed/mott32/400/300", "address": "111 W 57th St, New York, NY 10019"},
-          {"name": "Hwa Yuan Szechuan", "rating": 4.2, "detail": "Legendary cold sesame noodles since 1968.", "infoLink": "https://www.hwayuannyc.com/", "imageUrl": "https://picsum.photos/seed/hwayuan/400/300", "address": "42 E Broadway, New York, NY 10002"}
+          {"name": "Xi'an Famous Foods", "rating": 4.5, "detail": "Hand-pulled noodles and spicy cumin lamb.", "infoLink": "https://www.xianfoods.com/", "imageUrl": "/assets/xian.png", "address": "81 St Marks Pl, New York, NY 10003"},
+          {"name": "Han Dynasty", "rating": 4.3, "detail": "Sichuan classics: dan dan noodles, three-cup chicken.", "infoLink": "https://www.handynasty.net/", "imageUrl": "/assets/handynasty.png", "address": "90 3rd Ave, New York, NY 10003"},
+          {"name": "RedFarm", "rating": 4.4, "detail": "Modern dim sum with a farm-to-table twist.", "infoLink": "https://www.redfarmnyc.com/", "imageUrl": "/assets/redfarm.png", "address": "529 Hudson St, New York, NY 10014"},
+          {"name": "Mott 32", "rating": 4.6, "detail": "Hong Kong fine dining and Peking duck.", "infoLink": "https://mott32.com/newyork/", "imageUrl": "/assets/mott32.png", "address": "111 W 57th St, New York, NY 10019"},
+          {"name": "Hwa Yuan Szechuan", "rating": 4.2, "detail": "Legendary cold sesame noodles since 1968.", "infoLink": "https://www.hwayuannyc.com/", "imageUrl": "/assets/hwayuan.png", "address": "42 E Broadway, New York, NY 10002"}
         ]
       }
     }

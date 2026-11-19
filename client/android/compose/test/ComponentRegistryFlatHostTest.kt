@@ -22,6 +22,7 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.google.aetherux.protocol.NodeType
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.FlatHostView
 import com.google.aetherux.render.FlatOps
 import com.google.aetherux.render.FlatScene
@@ -29,7 +30,6 @@ import com.google.aetherux.render.FlatSceneReplayer
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.upbFindById
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -376,7 +376,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
     val scrollId = "direct_rv_${System.nanoTime()}"
     val page = paddedPage(scrollId, rows = 40, rowHeightDp = 0f)
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, stateStore, page)
       composeTestRule.runOnUiThread {
@@ -409,7 +409,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
   fun flatScreenViewDrawsRootFlatAndMountsSizedListAsRecyclerView() {
     val scrollId = "flat_screen_${System.nanoTime()}"
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, stateStore, headerAndSizedList(scrollId, rows = 40))
       composeTestRule.runOnUiThread {
@@ -443,7 +443,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
   fun flatScreenViewReleaseSkipsTheMountedListsRecyclePass() {
     val scrollId = "flat_screen_release_${System.nanoTime()}"
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, stateStore, headerAndSizedList(scrollId, rows = 40))
       composeTestRule.runOnUiThread {
@@ -490,7 +490,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
     val scrollId = "flat_screen_fb_${System.nanoTime()}"
     val dialog = uiNode("${scrollId}_dialog", NodeType.NODE_TYPE_DIALOG)
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(
         viewportState,
@@ -533,7 +533,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
   fun flatScreenViewMountsAVirtualizedScrollViewRootAsARecyclerViewFillingTheView() {
     val scrollId = "flat_root_lazy_${System.nanoTime()}"
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, stateStore, scrollViewRoot(scrollId, virtualized = true))
       composeTestRule.runOnUiThread {
@@ -569,7 +569,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
   fun flatScreenViewMountsAnEagerScrollViewRootAsAFlatScrollView() {
     val scrollId = "flat_root_eager_${System.nanoTime()}"
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(viewportState, stateStore, scrollViewRoot(scrollId, virtualized = false))
       composeTestRule.runOnUiThread {
@@ -640,7 +640,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
     val scrollId = "flat_screen_plain_${System.nanoTime()}"
     val dialog = uiNode("${scrollId}_dialog", NodeType.NODE_TYPE_DIALOG)
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applyTestScreen(
         viewportState,
@@ -830,7 +830,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           stateStore.setState("flat_headline", "Hi")
           applyTestScreen(
             viewportState,
@@ -895,7 +895,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           applyTestScreen(
             viewportState,
             stateStore,
@@ -1015,7 +1015,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           stateStore.setState("telemetry_title", "Initial title")
           applyTestScreen(
             viewportState,
@@ -1156,7 +1156,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           applyTestScreen(
             viewportState,
             stateStore,
@@ -1243,7 +1243,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           applyTestScreen(
             viewportState,
             stateStore,
@@ -1328,7 +1328,7 @@ class ComponentRegistryFlatHostTest : ComponentRegistryTestBase() {
         try {
           val stateStore = StateStore()
           stateStore.setState(switchKey, "false")
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           applyTestScreen(
             viewportState,
             stateStore,

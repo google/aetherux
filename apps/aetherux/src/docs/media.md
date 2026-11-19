@@ -63,20 +63,20 @@ The following example renders a lazy-loaded hero banner with a 16:9 aspect ratio
 \=== "Compose"
 
 ```kotlin
-Image(
-  src = "/images/hero_banner.png",
-  alt = "Hero Banner",
-  loading = "lazy",
+AsyncImage(
+  model = "/images/hero_banner.png",
+  contentDescription = "Hero Banner",
   contentScale = ContentScale.Crop,
-  modifier = Modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)),
+  modifier = Modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).loading("lazy"),
 )
 ```
 
 \=== "SwiftUI"
 
 ```swift
-AsyncImage(url: "/images/hero_banner.png", alt: "Hero Banner")
-  .aspectRatio(16.0 / 9.0)
+AsyncImage(url: URL(string: "/images/hero_banner.png"))
+  .accessibilityLabel("Hero Banner")
+  .aspectRatio(16.0 / 9.0, contentMode: .fit)
   .cornerRadius(8)
 ```
 
@@ -114,23 +114,17 @@ ClipRRect(
 ### Responsive `<picture>` elements
 
 A `<picture>` element with `<source media srcSet sizes type>` children in JSX
-(or a responsive `Picture` / `AsyncImage` / `Image.network` in Compose, SwiftUI,
-and Flutter) renders a native `<picture>` on the web and compiles into a
-responsive image binding on Android, iOS, Windows, and Flutter:
+(or an `AsyncImage` / `Image.network` whose source depends on the window width
+in Compose, SwiftUI, and Flutter) renders a native `<picture>` on the web and
+compiles into a responsive image binding on Android, iOS, Windows, and Flutter:
 
 \=== "Compose"
 
 ```kotlin
-Picture(
-  sources = listOf(
-    PictureSource(
-      media = "(min-width: 768px)",
-      srcSet = "/images/hero-desktop.webp 1x, /images/hero-desktop@2x.webp 2x",
-      type = "image/webp",
-    ),
-  ),
-  src = "/images/hero-mobile.png",
-  alt = "Product showcase",
+val wide = LocalConfiguration.current.screenWidthDp >= 768
+AsyncImage(
+  model = if (wide) "/images/hero-desktop.webp" else "/images/hero-mobile.png",
+  contentDescription = "Product showcase",
   modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
 )
 ```
@@ -140,11 +134,12 @@ Picture(
 ```swift
 GeometryReader { geo in
   AsyncImage(
-    url: geo.size.width >= 768
-      ? "/images/hero-desktop.webp"
-      : "/images/hero-mobile.png",
-    alt: "Product showcase"
+    url: URL(
+      string: geo.size.width >= 768
+        ? "/images/hero-desktop.webp"
+        : "/images/hero-mobile.png")
   )
+  .accessibilityLabel("Product showcase")
   .frame(maxWidth: .infinity)
   .cornerRadius(12)
 }
@@ -186,7 +181,17 @@ Image formats that native mobile decoders don't support (such as AVIF or JPEG XL
 
 ## Video and audio
 
-`<Video>` (or `<video>`) and `<Audio>` (or `<audio>`) embed native media playback backed by `VideoView` and `MediaPlayer` on Android, `AVPlayer` on iOS, `<video>` and `<audio>` on Web, `MediaPlayerElement` on Windows, and `VideoPlayer` on Flutter, with support for hardware decoder recycling in scrolling feeds.
+`<Video>` (or `<video>`) and `<Audio>` (or `<audio>`) embed native media
+playback backed by `VideoView` / Media3 and `MediaPlayer` on Android, `AVPlayer`
+on iOS, `<video>` and `<audio>` on Web, `MediaPlayerElement` on Windows, and
+`VideoPlayer` on Flutter, with support for hardware decoder recycling in
+scrolling feeds. In Compose, the compiler also lowers stock Media3 `ExoPlayer`
+with `PlayerSurface(player = exoPlayer)` (`controls = false`),
+`AndroidView(factory = { PlayerView(it).apply { player = exoPlayer } })`
+(`controls = true`), and
+`DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }`; use `Video`
+from `com.google.aetherux` when `poster`, `pip`, `background`, or
+`remotePlayback` are needed, and `Audio` for standalone audio controls.
 
 The following table describes the media properties supported on `<Video>` and `<Audio>`:
 
@@ -262,15 +267,16 @@ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 ```swift
 VStack(spacing: 12) {
   Video(
-    src: "https://vjs.zencdn.net/v/oceans.mp4",
+    url: "https://vjs.zencdn.net/v/oceans.mp4",
     poster: "https://vjs.zencdn.net/v/oceans.png",
     controls: true
   )
-  .frame(maxWidth: .infinity, height: 220)
+  .frame(height: 220)
+  .frame(maxWidth: .infinity)
   .cornerRadius(8)
 
   Audio(
-    src: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
+    url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
     controls: true,
     preload: "metadata"
   )
@@ -333,9 +339,8 @@ that is playing: lock-screen and notification metadata, remote, headset and
 lock-screen buttons, background playback, picture-in-picture (PiP) and remote
 playback (AirPlay, the Remote Playback API, Cast). An app has one session, and
 the node that owns it is the one that most recently started audible playback
-with `mediaSession` set
-([STATE_SEMANTICS.md §23](../../../../conformance/STATE_SEMANTICS.md)). Muted
-inline autoplay never takes it.
+with `mediaSession` set (`conformance/STATE_SEMANTICS.md` §23). Muted inline
+autoplay never takes it.
 
 ```props
 - name: mediaSession
@@ -395,6 +400,12 @@ but never owns the session, plays in the background, enters PiP or casts.
 
 \=== "Compose"
 
+<!-- snippet: expr
+data class VideoItem(val url: String, val title: String, val channel: String, val thumb: String)
+val video = VideoItem("https://example.com/v.mp4", "Oceans", "Aether", "https://example.com/v.png")
+fun playNext() {}
+-->
+
 ```kotlin
 val player = rememberVideo("watch")
 Video(
@@ -410,13 +421,30 @@ Button(onClick = { player.enterPip() }) { Text("Picture-in-picture") }
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+struct VideoItem { let url: String; let title: String; let channel: String; let thumb: String }
+---
+let video = VideoItem(url: "https://example.com/v.mp4", title: "Oceans", channel: "Aether", thumb: "https://example.com/v.png")
+let player = useVideo("watch")
+func playNext() {}
+-->
+
 ```swift
 VStack(spacing: 8) {
   Video(
     id: "watch",
-    src: videoUrl,
-    controls: true
+    url: video.url,
+    mediaSession: MediaSession(
+      title: video.title,
+      artist: video.channel,
+      artwork: video.thumb
+    ),
+    background: .audio,
+    pip: .auto,
+    remotePlayback: true
   )
+  .onNextTrack { playNext() }
+
   Button("Picture-in-picture") {
     player.enterPip()
   }
@@ -424,6 +452,12 @@ VStack(spacing: 8) {
 ```
 
 \=== "JSX"
+
+<!-- snippet: expr
+function playNext() {}
+---
+const video = { url: "https://example.com/v.mp4", title: "Oceans", channel: "Aether", thumb: "https://example.com/v.png" };
+-->
 
 ```jsx
 const player = useVideo('watch');
@@ -441,24 +475,38 @@ const player = useVideo('watch');
 
 \=== "Flutter"
 
-```dart
-// In the State: final _player = VideoViewController();
-VideoView(
-  url: video.url,
-  controller: _player,
-  mediaMetadata: MediaMetadata(
-    title: video.title,
-    artist: video.channel,
-    artUri: Uri.parse(video.thumb),
-  ),
-  allowBackgroundPlayback: true,
-  pictureInPicture: PictureInPictureMode.auto,
-  allowRemotePlayback: true,
-  onNextTrack: () => playNext(),
-)
+<!-- snippet: expr
+class VideoItem {
+  const VideoItem(this.url, this.title, this.channel, this.thumb);
+  final String url, title, channel, thumb;
+}
+---
+final video = const VideoItem('https://example.com/v.mp4', 'Oceans', 'Aether', 'https://example.com/v.png');
+final _player = VideoViewController();
+void playNext() {}
+-->
 
-ElevatedButton(
-  onPressed: () => _player.enterPictureInPicture(),
-  child: const Text('Picture-in-picture'),
+```dart
+Column(
+  spacing: 8,
+  children: [
+    VideoView(
+      url: video.url,
+      controller: _player,
+      mediaMetadata: MediaMetadata(
+        title: video.title,
+        artist: video.channel,
+        artUri: Uri.parse(video.thumb),
+      ),
+      allowBackgroundPlayback: true,
+      pictureInPicture: PictureInPictureMode.auto,
+      allowRemotePlayback: true,
+      onNextTrack: () => playNext(),
+    ),
+    ElevatedButton(
+      onPressed: () => _player.enterPictureInPicture(),
+      child: const Text('Picture-in-picture'),
+    ),
+  ],
 )
 ```

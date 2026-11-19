@@ -76,7 +76,7 @@ extension RenderInvalidationTests {
       resolver.resolveColor(key: flatToken, isDark: true, highContrast: true),
       Color(argb: 0xFF33_6699))
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     _ = viewportState.applyColorScheme(dark: false)
     _ = viewportState.applyContrast(high: false)
     defer {
@@ -168,7 +168,7 @@ extension RenderInvalidationTests {
     }
     XCTAssertTrue(TokenResolver.shared.loadBundle(try bundle.serializedData()))
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     _ = viewportState.applyColorScheme(dark: false)
     PaintFacetCache.invalidate()
     defer {
@@ -405,7 +405,7 @@ extension RenderInvalidationTests {
     }
     XCTAssertTrue(TokenResolver.shared.loadBundle(try bundle.serializedData()))
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     _ = viewportState.applyColorScheme(dark: false)
     PaintFacetCache.invalidate()
     BorderFacetCache.invalidate()

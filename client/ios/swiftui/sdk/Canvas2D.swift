@@ -161,6 +161,18 @@ private struct Ae2dSavedState {
   var lineDashPhase: CGFloat
 }
 
+private let AE2S_HEADER_BYTES = 8
+private let AE2S_MAX_CHUNKS = 64
+private let AE2D_MAX_LIST_BYTES = 64 * 1024
+
+/// Public player for `AE2D` display lists and `AE2S` retained multi-list scenes, mirroring
+/// Android's `Ae2dCanvasPlayer` so native view packages in external modules can draw `AE2D`.
+public enum Ae2dCanvasPlayer {
+  public static func render(data: Data, in ctx: inout GraphicsContext) {
+    Ae2dRenderer.render(data: data, in: &ctx)
+  }
+}
+
 internal enum Ae2dRenderer {
   @inline(__always)
   private static func colorFromArgb(_ argb: UInt32) -> Color {
@@ -203,10 +215,37 @@ internal enum Ae2dRenderer {
     }
   }
 
-  /// Executes a binary `AE2D` display list into `ctx`, in a transparency layer of its own as a web
-  /// `<canvas>` / `<svg>` is: `clearRect` (`.clear`) and blend modes then composite against the
-  /// list's own pixels, not whatever was drawn behind the canvas.
+  /// Executes a binary `AE2D` display list (or an `AE2S` retained multi-list scene) into `ctx`,
+  /// in a transparency layer of its own as a web `<canvas>` / `<svg>` is: `clearRect` (`.clear`)
+  /// and blend modes then composite against the list's own pixels, not whatever was drawn behind
+  /// the canvas.
   internal static func render(data: Data, in ctx: inout GraphicsContext) {
+    if data.count >= AE2S_HEADER_BYTES {
+      let s0 = data.startIndex
+      if data[s0] == 0x41, data[s0 + 1] == 0x45, data[s0 + 2] == 0x32, data[s0 + 3] == 0x53 {
+        let ver = UInt16(data[s0 + 4]) | (UInt16(data[s0 + 5]) << 8)
+        let count = Int(UInt16(data[s0 + 6]) | (UInt16(data[s0 + 7]) << 8))
+        guard ver == 1, count > 0, count <= AE2S_MAX_CHUNKS else { return }
+        ctx.drawLayer { layer in
+          var at = AE2S_HEADER_BYTES
+          for _ in 0..<count {
+            guard at + 4 <= data.count else { return }
+            let len =
+              Int(data[s0 + at])
+              | (Int(data[s0 + at + 1]) << 8)
+              | (Int(data[s0 + at + 2]) << 16)
+              | (Int(data[s0 + at + 3]) << 24)
+            at += 4
+            guard len >= AE2D_HEADER_BYTES, len <= AE2D_MAX_LIST_BYTES, at + len <= data.count
+            else { return }
+            let slice = Data(data[(s0 + at)..<(s0 + at + len)])
+            renderUnisolated(data: slice, in: &layer)
+            at += len
+          }
+        }
+        return
+      }
+    }
     guard data.count >= AE2D_HEADER_BYTES else { return }
     ctx.drawLayer { layer in
       renderUnisolated(data: data, in: &layer)
@@ -577,6 +616,9 @@ internal func svgElementNeedsAe2d(
   isAnimated: Bool
 ) -> Bool {
   if isAnimated || el.animate { return true }
+  if !el.hitRegions.isEmpty && !el.viewBox.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    return true
+  }
 
   func isDynamicExpr(_ expr: ClientExpr?) -> Bool {
     guard let kind = expr?.exprKind else { return false }
@@ -930,8 +972,13 @@ internal struct AnimatedSvgView: View {
   ) {
     Ae2dRenderer.render(data: ae2d, in: &drawCtx)
     guard ae2d.count >= AE2D_HEADER_BYTES else { return }
-    let flagsLo = ae2d[ae2d.startIndex + 6]
-    let flagsHi = ae2d[ae2d.startIndex + 7]
+    let s0 = ae2d.startIndex
+    let flagsOffset =
+      (ae2d[s0] == 0x41 && ae2d[s0 + 1] == 0x45 && ae2d[s0 + 2] == 0x32 && ae2d[s0 + 3] == 0x53)
+      ? (12 + 6) : 6
+    guard flagsOffset + 1 < ae2d.count else { return }
+    let flagsLo = ae2d[s0 + flagsOffset]
+    let flagsHi = ae2d[s0 + flagsOffset + 1]
     let completed = (flagsLo & 0x02) != 0
     let playing = (flagsLo & 0x04) != 0
     let stoppedNow = (flagsLo & 0x08) != 0
@@ -986,6 +1033,7 @@ internal struct AnimatedSvgView: View {
     let minInterval: Double? = animInfo.targetFps > 0 ? (1.0 / Double(animInfo.targetFps)) : nil
     let nodeId = node.id(vp: vp)
     let usesPointer = svgNodeUsesPointer(node: node, vp: vp)
+    let isTrusted = context.resolvedTrust.isTrusted
     let flags = node.renderFlags(vp: vp)
     let hasOwnInteraction =
       usesPointer
@@ -1010,7 +1058,8 @@ internal struct AnimatedSvgView: View {
               dtSec: dtSec,
               pointerX: pointerX,
               pointerY: pointerY,
-              pointerDown: pointerDown
+              pointerDown: pointerDown,
+              isTrusted: isTrusted
             ) {
               var drawCtx = ctx
               renderAndCheckCompletion(ae2d: ae2d, in: &drawCtx, vp: vp)
@@ -1032,7 +1081,8 @@ internal struct AnimatedSvgView: View {
             dtSec: 0.0,
             pointerX: pointerX,
             pointerY: pointerY,
-            pointerDown: pointerDown
+            pointerDown: pointerDown,
+            isTrusted: isTrusted
           ) {
             var drawCtx = ctx
             renderAndCheckCompletion(ae2d: ae2d, in: &drawCtx, vp: vp)

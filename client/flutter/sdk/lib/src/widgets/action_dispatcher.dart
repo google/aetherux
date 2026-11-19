@@ -1362,7 +1362,7 @@ final class ActionDispatcher {
     }
 
     // Every non-anchor navigation purges the untrusted-route sandbox before
-    // leaving (Android `UiViewportCanvas.kt`, iOS `handleProtoCommand`).
+    // leaving (Android `AetherHost.kt`, iOS `handleProtoCommand`).
     stateStore.purgeSandbox();
     if (p.prefetchStrategy != 0) {
       stateStore.setString('prefetch.route.$dest', 'true');
@@ -1408,7 +1408,7 @@ final class ActionDispatcher {
   /// Returns `true` when the router had a screen on its backstack to reload.
   /// When the router backstack is empty and [fallbackToRefresh] is `true`,
   /// invokes [onReloadRequested] for [currentRoutePath] (matching iOS
-  /// `NativePlugins.swift` and Android `UiViewportCanvas.kt`).
+  /// `NativePlugins.swift` and Android `AetherHost.kt`).
   bool reloadRouter({bool fallbackToRefresh = true}) {
     if (_disposed || isMcpAppGuest) {
       return false;

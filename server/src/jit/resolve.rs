@@ -160,11 +160,26 @@ pub fn resolve_layout_three_tier_with_request(
             resp.set_visual_tree(&provided.screen_bytes);
             let stripped_delta =
                 apply_lfh_deduplication_and_indexing(&mut resp, route, client_cached_lfh, state);
+            let app_cfg = crate::config::get_cached_app_config();
+            let sub_tier_label = if provided.provenance
+                == crate::script_provenance::ScriptProvenance::CheckedInSource
+                && crate::script_provenance::can_execute_script_on_server(
+                    &state.mode,
+                    provided.provenance,
+                    provided.source_path.as_deref(),
+                    &app_cfg,
+                )
+                .is_ok()
+            {
+                "LayoutProviderCheckedIn"
+            } else {
+                "LayoutProvider"
+            };
             return Ok((
                 resp,
                 LayoutSourceType::Tsx,
                 1,
-                Some("LayoutProvider".to_string()),
+                Some(sub_tier_label.to_string()),
                 0,
                 0,
                 0,
@@ -444,12 +459,14 @@ pub fn resolve_layout_three_tier_with_request(
         let t_compile = std::time::Instant::now();
         let profile = profile_override.unwrap_or_else(|| app_cfg.get_compiler_profile());
         let mut sink = aether_web_ssr::DiagnosticSink::new();
+        let is_studio_dev = state.mode == "development"
+            && aether_common::route::is_studio_framework_route(&clean_route);
         let opts = aether_compiler::CompileOptions {
             profile,
-            scripting: app_cfg.is_scripting_enabled(),
+            scripting: app_cfg.is_scripting_enabled() || is_studio_dev,
             // The same trust the bundler compiles the route with, so the
             // JIT server and the AOT build agree on what the route may do.
-            trust: if app_cfg.is_route_trusted(&clean_route) {
+            trust: if is_studio_dev || app_cfg.is_route_trusted(&clean_route) {
                 aether_compiler::Trust::Trusted
             } else {
                 aether_compiler::Trust::Untrusted
@@ -1322,7 +1339,7 @@ fn compile_swift_route(
     ))
 }
 
-/// Tier 3 for a Dart / Flutter route: compiles it in-process with `aether_dart_compiler`,
+/// Tier 3 for a Dart / Flutter route: compiles it in-process with `aether_flutter_compiler`,
 /// caches the screen and transcodes it.
 #[allow(clippy::too_many_arguments)]
 fn compile_dart_route(

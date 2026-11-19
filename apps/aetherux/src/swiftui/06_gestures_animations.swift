@@ -72,7 +72,6 @@ struct GesturesAnimationsScreen: View {
               Text("Double-tap or long-press the card below.")
                 .font(.caption)
                 .foregroundStyle(AetherTheme.colors.textMuted)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .lineSpacing(AetherTheme.leading.relaxed)
 
               Text("Last Gesture: " + lastGesture)

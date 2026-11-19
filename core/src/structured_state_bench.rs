@@ -23,7 +23,7 @@
 //! ```
 //!
 //! A binding "wakes" when a key it read is among the keys the store published
-//! for the write, which is how `UIViewportState::reconcile_changed_keys` picks
+//! for the write, which is how `AetherHostState::reconcile_changed_keys` picks
 //! the bindings to re-evaluate.
 
 use crate::ast_evaluator::{json_to_proto_ast, AstEvaluator, EvaluatedValue};
@@ -269,8 +269,8 @@ fn a_full_registry_falls_back_to_subscribing_to_the_whole_key() {
 
 #[test]
 fn a_mounted_text_binding_repaints_only_when_its_field_changes() {
-    use crate::{ClientNodeType, UIViewportState};
-    let viewport = Arc::new(UIViewportState::new());
+    use crate::{AetherHostState, ClientNodeType};
+    let viewport = Arc::new(AetherHostState::new());
     let store = Arc::new(StateStore::new());
     viewport.set_state_store(Arc::clone(&store));
     store.set_evaluated_state(

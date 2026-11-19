@@ -126,7 +126,7 @@ enum TestLinker {
     actions: [String: String] = [:], stateBindings: [String: String] = [:],
     file: StaticString = #file, line: UInt = #line
   ) -> Aetherux_Protocol_UINode {
-    let scratch = UiViewportState()
+    let scratch = AetherHostState()
     defer { withExtendedLifetime(scratch) {} }
     scratch.applyPatchInstruction(
       operation: 0, parentId: "", nodeId: id, nodeType: nodeType, attributes: attributes,

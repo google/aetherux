@@ -266,7 +266,7 @@ fn native_view_static_type_is_its_custom_type() {
                     <NativeView id="tpl" type={`CustomCard`} />
                     <NativeView id="alias" viewType="NativeMapView" />
                     <NativeView id="konst" type={KIND} />
-                    <NativeView id="host"><Text>Inside</Text></NativeView>
+                    <NativeView id="host" />
                 </VStack>
             );
         }
@@ -305,13 +305,82 @@ fn native_view_static_type_is_its_custom_type() {
         by_id("lit").component_props().get("title").unwrap().string_value().to_str().unwrap(),
         "Hi"
     );
-    // The generic host keeps its children.
-    assert_eq!(by_id("host").children().len(), 1);
+    // The generic host takes no children either (contract 3).
+    assert_eq!(by_id("host").children().len(), 0);
     assert!(
         !sink.diagnostics().iter().any(|d| d.code == "AE1091" || d.code == "AE1049"),
         "{:?}",
         sink.diagnostics().iter().map(|d| (&d.code, &d.message)).collect::<Vec<_>>()
     );
+}
+
+/// Native view contract 3: a native view takes no children (`error[AE1104]`
+/// at the first one, none lowered), typed or not, and its per-instance
+/// fallback is `fallback={…}`, lowered to one `FALLBACK` child. Whitespace
+/// and JSX comments are not children.
+#[test]
+fn native_view_refuses_children_and_lowers_fallback_prop() {
+    use layout_rust_proto::NodeType;
+    let tsx = r#"
+        export default function App() {
+            return (
+                <VStack>
+                    <NativeView id="kids" type="CustomCard" title="Hi">
+                        <Text>Card unavailable</Text>
+                        <Text>Second</Text>
+                    </NativeView>
+                    <NativeView id="host"><Text>Inside</Text></NativeView>
+                    <NativeView id="fb" type="CustomCard" fallback={<Text id="fb_text">Card unavailable</Text>}>
+                        {/* a comment is not a child */}
+                    </NativeView>
+                    <NativeView id="none" type="CustomCard" />
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let _ = compile_tsx_with_sink(tsx, Path::new("native_view_children.tsx"), &mut sink);
+    let refused: Vec<_> = sink.diagnostics().iter().filter(|d| d.code == "AE1104").collect();
+    assert_eq!(
+        refused.len(),
+        2,
+        "one AE1104 per native view with children: {:?}",
+        sink.diagnostics().iter().map(|d| (&d.code, &d.message)).collect::<Vec<_>>()
+    );
+    assert!(refused.iter().any(|d| d.message.contains("<NativeView>")), "{refused:?}");
+
+    // Without children the route compiles, and `fallback` is the only child.
+    let ok = r#"
+        export default function App() {
+            return (
+                <VStack>
+                    <NativeView id="fb" type="CustomCard" fallback={<Text id="fb_text">Card unavailable</Text>}>
+                        {/* a comment is not a child */}
+                    </NativeView>
+                    <NativeView id="none" type="CustomCard" />
+                </VStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb_bytes = compile_tsx_with_sink(ok, Path::new("native_view_fallback.tsx"), &mut sink)
+        .unwrap_or_else(|e| panic!("{e:?}\n{}", sink.to_text()));
+    assert!(!sink.diagnostics().iter().any(|d| d.code == "AE1104"), "{}", sink.to_text());
+    let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
+    let root = screen.root();
+    let by_id = |id: &str| {
+        root.children()
+            .iter()
+            .find(|c| c.id().to_str().unwrap() == id)
+            .unwrap_or_else(|| panic!("no node {id}"))
+    };
+    assert_eq!(by_id("none").children().len(), 0);
+    let fb = by_id("fb");
+    assert_eq!(fb.children().len(), 1, "the fallback prop is the only child");
+    let fallback = fb.children().get(0).unwrap();
+    assert_eq!(fallback.r#type(), NodeType::Fallback);
+    assert_eq!(fallback.children().len(), 1);
+    assert!(fb.component_props().get("fallback").is_none(), "fallback is not a prop");
 }
 
 /// A `type` that is not known at compile time cannot name a package:
@@ -723,4 +792,203 @@ fn icon_outline_alias_normalizes_and_unknown_name_warns() {
     assert_eq!(warnings.len(), 1, "{}", sink.to_text());
     assert!(warnings[0].message.contains("not_an_icon_name"), "{}", sink.to_text());
     assert_eq!(warnings[0].severity, aether_web_ssr::DiagnosticSeverity::Warning);
+}
+
+#[test]
+fn react_router_error_boundary_and_lucide_shims_compile_and_encourage_zero_import() {
+    use layout_rust_proto::NodeType;
+    let tsx = r#"
+        import React, { useState, Suspense } from 'react';
+        import { ErrorBoundary } from 'react-error-boundary';
+        import { Link, NavLink } from 'react-router-dom';
+        import { Heart, Trash2, X } from 'lucide-react';
+
+        export default function App() {
+            const [count, setCount] = useState(0);
+            return (
+                <div>
+                    <React.Suspense id="susp" fallback={<span>Loading</span>}>
+                        <ErrorBoundary id="eb" fallback={<span>Failed</span>}>
+                            <Link id="lnk" to="/home">Home</Link>
+                            <NavLink id="navlnk" to="/docs">Docs</NavLink>
+                            <Heart id="ic_heart" size={20} color="var(--color-primary)" />
+                            <Trash2 id="ic_trash" size={18} />
+                            <X id="ic_close" size={16} />
+                            <button id="btn" onClick={() => setCount(count + 1)}>{count}</button>
+                        </ErrorBoundary>
+                    </React.Suspense>
+                </div>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb_bytes = compile_tsx_with_sink(tsx, Path::new("native_imports.tsx"), &mut sink)
+        .unwrap_or_else(|e| panic!("{e:?}\n{}", sink.to_text()));
+    let non_suggestions: Vec<_> = sink
+        .diagnostics()
+        .iter()
+        .filter(|d| d.severity != aether_web_ssr::DiagnosticSeverity::Suggestion)
+        .collect();
+    assert!(
+        non_suggestions.is_empty(),
+        "expected zero errors or warnings on React/Lucide compatibility imports, got:\n{}",
+        sink.to_text()
+    );
+    assert!(
+        sink.diagnostics().iter().any(|d| d.code == "AE1032"),
+        "expected AE1032 suggestion encouraging zero-import ambient useState, got:\n{}",
+        sink.to_text()
+    );
+    let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
+    let susp = screen.root().children().get(0).unwrap();
+    assert_eq!(susp.r#type(), NodeType::Suspense);
+    let eb = susp.children().iter().find(|c| c.id().to_str().unwrap() == "eb").unwrap();
+    assert_eq!(eb.r#type(), NodeType::ErrorBoundary);
+    let heart = eb.children().iter().find(|c| c.id().to_str().unwrap() == "ic_heart").unwrap();
+    assert_eq!(heart.r#type(), NodeType::Icon);
+    assert!(!heart.text_value().is_empty());
+    let close = eb.children().iter().find(|c| c.id().to_str().unwrap() == "ic_close").unwrap();
+    assert_eq!(close.r#type(), NodeType::Icon);
+    assert_eq!(close.text_value().to_str().unwrap(), "close");
+}
+
+#[test]
+fn material_custom_and_dynamic_icon_diagnostics_follow_profile_rules() {
+    use aether_common::icons_config::IconsConfig;
+    use std::collections::HashMap;
+
+    // 1. Valid `material:`, custom `brand_mark` / `app:brand_mark`, and finite ternary pass Strict.
+    let icons_cfg = IconsConfig::from_app_config(&serde_json::json!({
+        "icons": {
+            "custom": {
+                "entries": {
+                    "brand_mark": { "src": "icons/brand_mark.svg", "tint": "original" }
+                }
+            }
+        }
+    }))
+    .unwrap();
+    let resolver = crate::MemoryFileResolver::new(HashMap::new()).with_icons_config(icons_cfg);
+    let valid_tsx = r#"
+        const STATUS_ICONS: Record<string, string> = {
+            ok: "check_circle",
+            launch: "material:rocket_launch",
+        };
+        export default function App() {
+            const [active, setActive] = useState(false);
+            const [status] = useState("ok");
+            const derivedIcon = active ? "favorite" : "material:trending_up";
+            return (
+                <HStack>
+                    <Icon id="mat" name="material:rocket_launch" />
+                    <Icon id="cust_bare" name="brand_mark" />
+                    <Icon id="cust_prefixed" name="app:brand_mark" />
+                    <Icon id="cond" name={active ? "favorite" : "material:trending_up"} />
+                    <Icon id="derived" name={derivedIcon} />
+                    <Icon id="map_lookup" name={STATUS_ICONS[status] ?? "info"} />
+                </HStack>
+            );
+        }
+    "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let opts = crate::CompileOptions {
+        profile: CompilerProfile::Strict,
+        scripting: true,
+        trust: crate::Trust::Trusted,
+        resolve_dir: None,
+        initial_state: None,
+        component_libraries: &[],
+    };
+    let compiled = crate::compile(
+        crate::Source::Text { text: valid_tsx, path: Path::new("icons_valid.tsx") },
+        &resolver,
+        &opts,
+        &mut sink,
+    )
+    .unwrap_or_else(|e| panic!("{e:?}\n{}", sink.to_text()));
+    assert!(sink.is_empty(), "expected zero diagnostics, got:\n{}", sink.to_text());
+    let screen = UIScreen::parse(&compiled).unwrap();
+    let root = screen.root();
+    let pref =
+        root.children().iter().find(|c| c.id().to_str().unwrap() == "cust_prefixed").unwrap();
+    assert_eq!(pref.text_value().to_str().unwrap(), "brand_mark");
+
+    // 2. Misspelled `material:` emits AE1102 Error with edit-distance suggestion (blocks Parity).
+    let typo_tsx = r#"
+        export default function App() {
+            return <Icon name="material:rocket_lanch" />;
+        }
+    "#;
+    let mut typo_sink = aether_web_ssr::DiagnosticSink::new();
+    let parity_opts = crate::CompileOptions { profile: CompilerProfile::Parity, ..opts };
+    let typo_res = crate::compile(
+        crate::Source::Text { text: typo_tsx, path: Path::new("icons_typo.tsx") },
+        &resolver,
+        &parity_opts,
+        &mut typo_sink,
+    );
+    assert!(typo_res.is_err(), "AE1102 Error must block Parity");
+    let ae1102 =
+        typo_sink.diagnostics().iter().find(|d| d.code == "AE1102").expect("expected AE1102");
+    assert_eq!(ae1102.severity, aether_web_ssr::DiagnosticSeverity::Error);
+    assert!(ae1102.message.contains("material:rocket_launch"), "{}", ae1102.message);
+
+    // 3. Unbounded dynamic `<Icon name={row.icon}/>`: always Warning (`AE1103`), non-blocking in
+    //    Parity, blocking in Strict when `icons.material.include` is empty, and silenced when
+    //    `icons.material.include` is populated!
+    let dyn_tsx = r#"
+        export default function App() {
+            const [row] = useState({ icon: "rocket_launch" });
+            return <Icon name={row.icon} />;
+        }
+    "#;
+    let mut parity_dyn_sink = aether_web_ssr::DiagnosticSink::new();
+    let parity_dyn_res = crate::compile(
+        crate::Source::Text { text: dyn_tsx, path: Path::new("icons_dyn.tsx") },
+        &resolver,
+        &parity_opts,
+        &mut parity_dyn_sink,
+    );
+    assert!(parity_dyn_res.is_ok(), "AE1103 Warning must not block Parity");
+    let w_parity = parity_dyn_sink
+        .diagnostics()
+        .iter()
+        .find(|d| d.code == "AE1103")
+        .expect("expected AE1103 in Parity");
+    assert_eq!(w_parity.severity, aether_web_ssr::DiagnosticSeverity::Warning);
+
+    let mut strict_dyn_sink = aether_web_ssr::DiagnosticSink::new();
+    let strict_dyn_res = crate::compile(
+        crate::Source::Text { text: dyn_tsx, path: Path::new("icons_dyn.tsx") },
+        &resolver,
+        &opts,
+        &mut strict_dyn_sink,
+    );
+    assert!(strict_dyn_res.is_err(), "AE1103 Warning must block Strict");
+    let w_strict = strict_dyn_sink
+        .diagnostics()
+        .iter()
+        .find(|d| d.code == "AE1103")
+        .expect("expected AE1103 in Strict");
+    assert_eq!(
+        w_strict.severity,
+        aether_web_ssr::DiagnosticSeverity::Warning,
+        "AE1103 severity must stay Warning in Strict"
+    );
+
+    let bounded_cfg = IconsConfig::from_app_config(&serde_json::json!({
+        "icons": { "material": { "include": ["rocket_launch"] } }
+    }))
+    .unwrap();
+    let bounded_resolver =
+        crate::MemoryFileResolver::new(HashMap::new()).with_icons_config(bounded_cfg);
+    let mut bounded_sink = aether_web_ssr::DiagnosticSink::new();
+    crate::compile(
+        crate::Source::Text { text: dyn_tsx, path: Path::new("icons_dyn.tsx") },
+        &bounded_resolver,
+        &opts,
+        &mut bounded_sink,
+    )
+    .expect("icons.material.include satisfies AE1103 in Strict");
+    assert!(bounded_sink.is_empty(), "{}", bounded_sink.to_text());
 }

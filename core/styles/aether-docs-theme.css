@@ -1,0 +1,397 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* =========================================================================
+   Aether Framework Documentation Shell Theme (Cross-Platform)
+   The shell's look: colors, type, spacing, and the size of its own controls.
+   Compiled into the theme layer (`Layer::Theme`, `@layer theme`) after the
+   app's `theme.css` when `FrameworkStylesConfig.docs` is enabled, so an app
+   theme's button and field rules do not restyle the shell. An app restyles the
+   shell from its `global.css`. Its structure is `aether-docs.css`.
+   ========================================================================= */
+
+.ae-doc-nav-bar {
+  background-color: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  padding: 0 var(--space-6);
+}
+
+.ae-doc-sidebar {
+  background-color: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+  padding: var(--space-6) var(--space-4) var(--space-12);
+}
+
+.ae-doc-toc {
+  padding: var(--space-6) var(--space-4) var(--space-12);
+}
+
+.ae-doc-main {
+  padding: 36px var(--space-8) 80px;
+}
+
+@media (max-width: 900px) {
+  .ae-doc-nav-bar {
+    padding: 0 var(--space-4);
+  }
+
+  .ae-doc-hamburger {
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    margin-left: -4px;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .ae-doc-main {
+    padding: var(--space-6) var(--space-4) 64px;
+  }
+}
+
+.ae-doc-body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text);
+}
+
+.ae-doc-card {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow-1);
+}
+
+.ae-doc-card-secondary {
+  background-color: var(--color-surface-container);
+  border-color: transparent;
+}
+
+.ae-doc-card-filled {
+  background-color: var(--color-surface-container);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ae-doc-helper {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.ae-doc-category-group {
+  margin-bottom: var(--space-6);
+}
+
+.ae-doc-category-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+  margin-top: 0;
+  margin-bottom: var(--space-2);
+  padding: 4px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.ae-doc-category-title:hover {
+  color: var(--color-text);
+  background-color: var(--color-surface-container);
+}
+
+.ae-doc-category-chevron {
+  transition: transform 0.15s ease;
+}
+
+.ae-doc-sidebar-link {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  font-size: var(--text-xs);
+  padding: 7px 12px;
+  line-height: var(--leading-normal);
+}
+
+.ae-doc-footer-nav {
+  margin-top: var(--space-12);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+
+.ae-doc-nav-card {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.ae-doc-nav-card:hover {
+  border-color: var(--color-primary);
+}
+
+.ae-doc-tabs {
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-code-block {
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-code-header {
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  padding: var(--space-3) var(--space-4);
+  border-radius: 0;
+  background-color: var(--color-surface-container);
+  margin: 0;
+}
+
+.ae-doc-copy-btn {
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.ae-doc-copy-btn:hover {
+  color: var(--color-text);
+  background-color: var(--color-surface-container);
+}
+
+.ae-doc-tab-btn,
+.ae-doc-back-top {
+  height: 28px;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+}
+
+.ae-tok-keyword {
+  color: var(--color-primary);
+}
+
+.ae-tok-string {
+  color: var(--color-success);
+}
+
+.ae-tok-comment {
+  color: var(--color-text-subtle);
+  font-style: italic;
+}
+
+.ae-tok-type {
+  color: var(--color-info);
+}
+
+.ae-tok-number {
+  color: var(--color-warning);
+}
+
+.ae-doc-brand-link {
+  color: var(--color-text);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.ae-doc-brand-link:hover {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.ae-doc-brand-title {
+  color: var(--color-text);
+  font-size: var(--text-base);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ae-doc-brand-title:hover {
+  color: var(--color-primary);
+  text-decoration: none;
+}
+
+.ae-doc-toc-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-muted);
+}
+
+.ae-doc-toc-summary {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.ae-doc-toc-link {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-normal);
+  text-decoration: none;
+}
+
+.ae-doc-toc-link:hover {
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.ae-doc-table-cell {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  padding: var(--space-2) var(--space-3);
+}
+
+.ae-doc-link {
+  color: var(--color-primary);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ae-doc-link:hover {
+  color: var(--color-primary-hover);
+  text-decoration: underline;
+}
+
+.ae-doc-lang-picker {
+  width: auto;
+  height: 32px;
+  min-height: 0;
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-text-muted);
+  background-color: transparent;
+  border: 0 solid transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.ae-doc-lang-picker:hover {
+  color: var(--color-text);
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-search-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  color: var(--color-text-muted);
+}
+
+.ae-doc-search-btn:hover {
+  color: var(--color-text);
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-search-card {
+  background-color: var(--color-surface-elevated);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-4);
+  width: 100%;
+  max-width: 560px;
+  box-shadow: var(--shadow-4);
+}
+
+.ae-doc-search-results {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2);
+}
+
+.ae-doc-search-item {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.ae-doc-search-item:hover,
+.ae-doc-search-item.active {
+  background-color: var(--color-surface-subtle);
+}
+
+.ae-doc-search-item.active {
+  outline: 1px solid var(--color-primary);
+}
+
+.ae-doc-search-footer {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.ae-doc-props-table {
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface);
+}
+
+.ae-doc-prop-row {
+  padding: var(--space-3) var(--space-4);
+}
+
+.ae-doc-prop-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-text);
+  background-color: var(--color-surface-container);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+
+.ae-doc-prop-type {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-info);
+}
+
+.ae-doc-prop-default {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.ae-doc-prop-desc {
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed);
+  color: var(--color-text-muted);
+  margin: 0;
+}

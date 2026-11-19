@@ -309,13 +309,13 @@ async fn main() {
         push_token_store: Arc::new(aether_server_lib::push::InMemoryPushTokenStore::new()),
     };
 
+    // Every app ships its own web runtime; without it the server refuses to
+    // serve the app rather than guess one.
     if let Err(err) =
         jit::web::init_runtime_cache(&project_root, &config.routing.dist_dir, &state.runtime_cache)
     {
         eprintln!("{}", err);
-        if state.mode != "development" {
-            panic!("{}", err);
-        }
+        std::process::exit(1);
     }
 
     if let Err(err) = jit::engine::init_styles_cache(&project_root, &config.routing.dist_dir) {

@@ -163,6 +163,11 @@ function isSandboxMarker(v: any): v is SandboxMarker {
       : {}),
     ...(sysInit.os ? {os: sysInit.os} : {}),
     ...(sysInit.locale_prefix ? {localePrefix: sysInit.locale_prefix} : {}),
+    // `sys.base_path` / `sys.url_style` (aether_common::route_url): where the
+    // app's routes and assets live, and how the address bar shows a route.
+    // Undefined when absent; readers check the type (plugins/common.ts).
+    basePath: sysInit.base_path,
+    urlStyle: sysInit.url_style,
     deviceLocale:
       (typeof navigator !== 'undefined' && navigator.language) || initialLocale,
     ...(sysInit.messages && typeof sysInit.messages === 'object'
@@ -1152,8 +1157,10 @@ function isSandboxMarker(v: any): v is SandboxMarker {
     } else if (typeof targetUrl === 'number') {
       history.go(targetUrl);
     } else {
-      const href =
-        win.Aether?.localizeHref?.(targetUrl.trim()) ?? targetUrl.trim();
+      // Localized, under the app's base path and in its URL style when the
+      // common plugin is loaded (`resolveNavigationUrl`).
+      const target = targetUrl.trim();
+      const href = win.Aether?.resolveNavigationUrl?.(target) ?? target;
       location[options?.replace ? 'replace' : 'assign'](href);
     }
   }

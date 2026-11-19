@@ -37,7 +37,7 @@ use crate::upb_parser::{
     suspense_seed_ids, suspense_seed_source, SuspenseLoaders, SUSPENSE_LOADERS_KEY,
     SUSPENSE_PENDING_KEY, SUSPENSE_SEED_OWNER_KEY, SUSPENSE_SOURCES_KEY,
 };
-use crate::{StateStore, UIViewportState};
+use crate::{AetherHostState, StateStore};
 
 /// The media type of a streamed layout response, and the `Accept` value that asks for one.
 pub const LAYOUT_STREAM_CONTENT_TYPE: &str = "application/x-aether-layout-stream";
@@ -282,7 +282,7 @@ pub fn mark_streamed_suspenses(state_store: &StateStore, streamed: &[String]) {
 /// (`settled`, its `settled_suspense_ids`). One whose new content holds a source the host loads
 /// ([`SUSPENSE_LOADERS_KEY`]) is seeded rather than revealed, as at a layout apply.
 pub fn settle_streamed_suspenses(
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: &StateStore,
     settled: &[String],
 ) {
@@ -339,8 +339,8 @@ struct Assembly {
 
 static ASSEMBLIES: std::sync::Mutex<Vec<Assembly>> = std::sync::Mutex::new(Vec::new());
 
-fn viewport_key(viewport_state: &UIViewportState) -> usize {
-    viewport_state as *const UIViewportState as usize
+fn viewport_key(viewport_state: &AetherHostState) -> usize {
+    viewport_state as *const AetherHostState as usize
 }
 
 fn shell_key(bytes: &[u8]) -> (u64, usize) {
@@ -360,7 +360,7 @@ pub(crate) fn assembled_layout(bytes: &[u8]) -> Option<Vec<u8>> {
 
 /// Run when `viewport_state` applied the shell `bytes` whose frame 0 streams `streamed`: starts
 /// (or rejoins) its assembly, and forgets the viewport's part in any other.
-pub(crate) fn begin_assembly(viewport_state: &UIViewportState, bytes: &[u8], streamed: &[String]) {
+pub(crate) fn begin_assembly(viewport_state: &AetherHostState, bytes: &[u8], streamed: &[String]) {
     use protobuf::Parse as _;
     let vp = viewport_key(viewport_state);
     let mut assemblies = ASSEMBLIES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -430,7 +430,7 @@ fn insert_into(
 
 /// Run when a frame (`bytes`, as received) applied to `viewport_state`: adds the content it
 /// delivers to the viewport's assembly, which completes with its last streamed suspense.
-pub(crate) fn extend_assembly(viewport_state: &UIViewportState, bytes: &[u8], settled: &[String]) {
+pub(crate) fn extend_assembly(viewport_state: &AetherHostState, bytes: &[u8], settled: &[String]) {
     use crate::layout_proto::tree_patch::OpOneof;
     use protobuf::{Parse as _, Serialize as _};
     if settled.is_empty() {

@@ -13,6 +13,7 @@ import {AE} from '../constants';
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import {serviceWorkerScope} from '../app_base';
 import {OFFLINE_ASSETS_CACHE, OFFLINE_PAGES_CACHE} from '../sw_offline';
 import {
   foregroundPushAction,
@@ -21,6 +22,7 @@ import {
 } from '../sw_url';
 import {trustedScriptURL} from '../trusted_types';
 import {
+  effectiveOrigin,
   isBackgroundActivityPermitted,
   normalizeRouteKey,
   verifyRouteResponse,
@@ -28,7 +30,7 @@ import {
 import {
   ROUTE_DOCUMENT_ACCEPT,
   ROUTE_DOCUMENT_MEDIA_TYPES,
-  fetchRouteDocumentWithStaticFallback,
+  fetchRouteDocument,
   isRouteScriptUrl,
   readRouteDocument,
   routeDocumentUrl,
@@ -218,11 +220,12 @@ function isFrameworkScriptUrl(url: unknown): url is string {
 }
 
 function isSameOriginUrl(url: string): boolean {
+  const origin = effectiveOrigin();
+  if (!origin) return false;
   try {
     const u = new URL(url, window.location.href);
     return (
-      u.origin === window.location.origin &&
-      (u.protocol === 'https:' || u.protocol === 'http:')
+      u.origin === origin && (u.protocol === 'https:' || u.protocol === 'http:')
     );
   } catch (_) {
     return false;
@@ -389,6 +392,22 @@ function writeLocalManifest(json: string): void {
   localStorage.removeItem(LEGACY_LOCAL_MANIFEST_KEY);
 }
 
+function hasCachesApi(): boolean {
+  try {
+    return typeof caches !== 'undefined' && Boolean(caches);
+  } catch (_) {
+    return false;
+  }
+}
+
+function hasLocalStorageApi(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && Boolean(localStorage);
+  } catch (_) {
+    return false;
+  }
+}
+
 async function persistOfflineManifest(
   routes: Record<string, OfflineRouteValue>,
   bundleHash: string,
@@ -400,7 +419,7 @@ async function persistOfflineManifest(
     shell_assets: (window as unknown as OfflineWindow)._aether_shell_assets,
     timestamp: Date.now(),
   };
-  if (typeof caches !== 'undefined') {
+  if (hasCachesApi()) {
     try {
       const cache = await caches.open(CACHE_NAME);
       await cache.put(
@@ -410,7 +429,7 @@ async function persistOfflineManifest(
         }),
       );
     } catch (_) {}
-  } else if (typeof localStorage !== 'undefined') {
+  } else if (hasLocalStorageApi()) {
     try {
       writeLocalManifest(JSON.stringify(payload));
     } catch (_) {}
@@ -481,14 +500,10 @@ async function hydrateEagerRouteEntry(
       const sep = pageUrl.includes('?') ? '&' : '?';
       const fetchUrl = `${pageUrl}${sep}format=spa`;
       const fetchFn = win.Aether?.fetch || fetch;
-      const res = await fetchRouteDocumentWithStaticFallback(
-        fetchFn,
-        fetchUrl,
-        {
-          headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
-          enableOfflineFallback: false,
-        },
-      );
+      const res = await fetchRouteDocument(fetchFn, fetchUrl, {
+        headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
+        enableOfflineFallback: false,
+      });
       if (
         !res ||
         !res.ok ||
@@ -569,7 +584,7 @@ export async function ensureTemplateManifest(
         Object.keys(win._aether_template_manifest).length === 0 ||
         !win._aether_bundle_hash
       ) {
-        if (typeof caches !== 'undefined') {
+        if (hasCachesApi()) {
           try {
             const cache = await caches.open(CACHE_NAME);
             const resp = await cache.match(MANIFEST_CACHE_KEY);
@@ -603,7 +618,7 @@ export async function ensureTemplateManifest(
               e,
             );
           }
-        } else if (typeof localStorage !== 'undefined') {
+        } else if (hasLocalStorageApi()) {
           try {
             const cachedStr = readLocalManifest();
             if (cachedStr) {
@@ -872,7 +887,7 @@ export function saveRouteToOfflineCache(
 
   const currentHash = win._aether_bundle_hash || win._aether_bundle_id || '';
 
-  if (typeof caches !== 'undefined') {
+  if (hasCachesApi()) {
     caches
       .open(CACHE_NAME)
       .then(async (cache) => {
@@ -921,7 +936,7 @@ export function saveRouteToOfflineCache(
         );
       })
       .catch(() => {});
-  } else if (typeof localStorage !== 'undefined') {
+  } else if (hasLocalStorageApi()) {
     try {
       let existingManifest: Record<string, any> = {};
       let effectiveHash = currentHash;
@@ -1094,9 +1109,11 @@ function workerContainer(): OfflineWorkerContainer | null {
 /** Same-origin `pathname + search` of `raw`, or null. */
 function sameOriginPath(raw: string | null | undefined): string | null {
   if (!raw) return null;
+  const origin = effectiveOrigin();
+  if (!origin) return null;
   try {
     const url = new URL(raw, window.location.href);
-    if (url.origin !== window.location.origin) return null;
+    if (url.origin !== origin) return null;
     return `${url.pathname}${url.search}`;
   } catch (_) {
     return null;
@@ -1173,7 +1190,7 @@ async function syncOfflineWorker(
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     await container.register(
       trustedScriptURL(serviceWorkerScriptUrl({offline: true})) as string,
-      {scope: '/'},
+      {scope: serviceWorkerScope()},
     );
     const registration = await container.ready;
     const worker = registration?.active;
@@ -1197,7 +1214,7 @@ async function retireOfflineWorker(
   container: OfflineWorkerContainer,
 ): Promise<void> {
   if (typeof container.getRegistration !== 'function') return;
-  const registration = await container.getRegistration('/');
+  const registration = await container.getRegistration(serviceWorkerScope());
   const script = registration?.active?.scriptURL || '';
   if (!/[?&]offline=1\b/.test(script)) return;
   const pushNeedsWorker =
@@ -1211,7 +1228,7 @@ async function retireOfflineWorker(
           offline: false,
         }),
       ) as string,
-      {scope: '/'},
+      {scope: serviceWorkerScope()},
     );
   } else if (typeof registration?.unregister === 'function') {
     await registration.unregister();
@@ -1220,7 +1237,7 @@ async function retireOfflineWorker(
 }
 
 async function deleteWorkerCaches(): Promise<void> {
-  if (typeof caches === 'undefined') return;
+  if (!hasCachesApi()) return;
   try {
     await caches.delete(OFFLINE_PAGES_CACHE);
     await caches.delete(OFFLINE_ASSETS_CACHE);
@@ -1248,12 +1265,12 @@ export async function clearOfflineData(): Promise<void> {
       await rpc.clearOfflineActionQueue();
     } catch (_) {}
   }
-  if (typeof caches !== 'undefined') {
+  if (hasCachesApi()) {
     try {
       await caches.delete(CACHE_NAME);
     } catch (_) {}
   }
-  if (typeof localStorage !== 'undefined') {
+  if (hasLocalStorageApi()) {
     try {
       localStorage.removeItem(LOCAL_MANIFEST_KEY);
       localStorage.removeItem(LEGACY_LOCAL_MANIFEST_KEY);

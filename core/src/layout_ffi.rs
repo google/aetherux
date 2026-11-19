@@ -162,6 +162,65 @@ pub trait MeasureBridge {
     }
 }
 
+/// Host platform family for unstyled native control layout metrics (`sys.platform`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum LayoutPlatform {
+    /// Unpublished `sys.platform` on host-neutral builds (`48.0` dp fallback for unstyled inputs).
+    #[default]
+    Unspecified,
+    /// Material 3 metrics (`"android"`, `"flutter"`): unstyled single-line `Input` is `56.0` dp.
+    Android,
+    /// Apple system control metrics (`"ios"`, `"macos"`): unstyled rounded-border `Input` is
+    /// `34.0` pt.
+    Ios,
+    /// Browser / web metrics (`"web"`): unstyled `Input` is `48.0` px.
+    Web,
+}
+
+impl LayoutPlatform {
+    /// Default platform when `sys.platform` is unpublished in the viewport's `StateStore`.
+    pub const fn host_default() -> Self {
+        if cfg!(target_os = "ios") {
+            Self::Ios
+        } else if cfg!(target_os = "android") {
+            Self::Android
+        } else {
+            Self::Unspecified
+        }
+    }
+
+    /// Parses `sys.platform` case-insensitively, falling back to [`Self::host_default`].
+    pub fn from_sys(raw: Option<&str>) -> Self {
+        let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Self::host_default();
+        };
+        if s.eq_ignore_ascii_case("android") || s.eq_ignore_ascii_case("flutter") {
+            Self::Android
+        } else if s.eq_ignore_ascii_case("ios")
+            || s.eq_ignore_ascii_case("macos")
+            || s.eq_ignore_ascii_case("darwin")
+        {
+            Self::Ios
+        } else if s.eq_ignore_ascii_case("web")
+            || s.eq_ignore_ascii_case("mweb")
+            || s.eq_ignore_ascii_case("dweb")
+        {
+            Self::Web
+        } else {
+            Self::host_default()
+        }
+    }
+
+    /// Intrinsic height of an unstyled single-line `NODE_TYPE_INPUT` on this platform.
+    pub const fn unstyled_input_height_dp(self) -> f32 {
+        match self {
+            Self::Android => 56.0,
+            Self::Ios => 34.0,
+            Self::Web | Self::Unspecified => 48.0,
+        }
+    }
+}
+
 /// The viewport environment a solve reads, snapshotted before the solve so no
 /// lock is held across a measure callback.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -181,6 +240,8 @@ pub struct LayoutEnv {
     /// `sys.fontScale` as published. The adapter does not read it; it keys
     /// [`SolveCache`], because the hosts' text measurements scale with it.
     pub font_scale: Option<String>,
+    /// `sys.platform` family for unstyled native control metrics.
+    pub platform: LayoutPlatform,
     /// Thread-local display metrics for measuring `NODE_TYPE_TEXT` leaves directly in Rust
     /// via `FastText` without crossing JNI (`None` when disabled or non-default ambient style).
     pub fast_text_ctx: Option<crate::fast_text::FastTextSolveContext>,
@@ -188,7 +249,7 @@ pub struct LayoutEnv {
 
 impl LayoutEnv {
     /// The `sys.*` keys [`Self::from_viewport`] reads.
-    const KEYS: [&'static str; 7] = [
+    const KEYS: [&'static str; 8] = [
         "sys.viewportWidth",
         "sys.viewportHeight",
         "sys.active_route",
@@ -196,17 +257,20 @@ impl LayoutEnv {
         "sys.error_boundaries",
         "sys.suspense_pending",
         "sys.fontScale",
+        "sys.platform",
     ];
 
     /// Reads the keys both hosts already publish into the viewport's state
     /// store. Runs on every solve, so it reads them under one lock without
     /// copying the ones it only parses.
-    pub fn from_viewport(viewport: &crate::UIViewportState) -> Self {
+    pub fn from_viewport(viewport: &crate::AetherHostState) -> Self {
         let store = match viewport.state_store.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         };
-        let Some(store) = store else { return Self::default() };
+        let Some(store) = store else {
+            return Self { platform: LayoutPlatform::host_default(), ..Self::default() };
+        };
         let raw = store.with_raw_values(|values| {
             let get = |key: &str| values.get(key).map(String::as_str);
             let token = crate::EVAL_VERSION_TOKEN_PREFIX;
@@ -247,6 +311,7 @@ impl LayoutEnv {
                 .map(|ids| ids.split_whitespace().map(str::to_string).collect())
                 .unwrap_or_default(),
             font_scale: get("sys.fontScale").map(str::to_string),
+            platform: LayoutPlatform::from_sys(get("sys.platform")),
             fast_text_ctx: None,
         }
     }
@@ -260,6 +325,7 @@ impl LayoutEnv {
             && self.errored_boundaries == other.errored_boundaries
             && self.pending_suspense == other.pending_suspense
             && self.font_scale == other.font_scale
+            && self.platform == other.platform
     }
 
     /// The adapter environment for one solve of `handle`. An unpublished

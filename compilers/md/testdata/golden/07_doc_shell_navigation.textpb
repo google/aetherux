@@ -29,7 +29,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         a11y_label: "Toggle navigation menu"
         class_selectors: "ae-doc-hamburger"
       }
@@ -110,7 +109,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         select_options {
           label: "🌐 EN"
           value: "en"
@@ -329,7 +327,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Copy Markdown URL"
         a11y_label: "Copy Markdown URL"
         class_selectors: "ae-doc-copy-btn"
@@ -528,7 +525,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Toggle color theme"
         a11y_label: "Toggle color theme"
         class_selectors: "ae-doc-search-btn"
@@ -631,7 +627,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Search"
         a11y_label: "Search documentation"
         class_selectors: "ae-doc-search-btn"
@@ -824,11 +819,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/07_doc_shell_navigation"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -945,11 +938,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/quickstart"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -1066,11 +1057,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/recipes"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -1377,11 +1366,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/layout"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -1498,11 +1485,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/overlays"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -1645,7 +1630,7 @@ root {
         class_selectors: "ae-col"
       }
       semantic_tag: SEMANTIC_TAG_ASIDE
-      lfh: "lfh_gQO118EHoNL"
+      lfh: "lfh_f6TThwt8wat"
       hidden: true
       layout_style {
         gap {
@@ -3094,7 +3079,7 @@ root {
         a11y_role: "button"
         class_selectors: "ae-button"
         class_selectors: "ae-button-ghost"
-        class_selectors: "ae-button-xs"
+        class_selectors: "ae-doc-back-top"
       }
       semantic_tag: SEMANTIC_TAG_ASIDE
       hidden: true
@@ -3294,11 +3279,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/07_doc_shell_navigation"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -3423,11 +3406,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/quickstart"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -3552,11 +3533,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/recipes"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -3871,11 +3850,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/layout"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -4000,11 +3977,9 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_GHOST
-            size: COMPONENT_SIZE_SM
             url: "/docs/overlays"
             class_selectors: "ae-button"
             class_selectors: "ae-button-ghost"
-            class_selectors: "ae-button-sm"
             class_selectors: "ae-doc-sidebar-link"
             style_overrides {
               field: STYLE_FIELD_BACKGROUND
@@ -4156,7 +4131,7 @@ root {
       class_selectors: "ae-drawer-content"
       class_selectors: "ae-doc-sidebar"
     }
-    lfh: "lfh_3yeFFDrGWdV"
+    lfh: "lfh_aNEUOFH1Cyw"
     drawer_visible_key: "__ae_doc_drawer_open"
     drawer_direction: "left"
     drawer_modal: true

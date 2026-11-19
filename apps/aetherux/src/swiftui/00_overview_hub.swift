@@ -176,12 +176,13 @@ struct OverviewHubScreen: View {
       HStack(spacing: 8) {
         HStack(spacing: 8) {
           AsyncImage(
-            url: colorScheme == .dark
-              ? "/images/aetherux_logo_white.svg"
-              : "/images/aetherux_logo_black.svg",
-            alt: "AetherUX"
+            url: URL(
+              string: colorScheme == .dark
+                ? "/images/aetherux_logo_white.svg"
+                : "/images/aetherux_logo_black.svg")
           )
           .frame(width: 132, height: 22)
+          .accessibilityLabel("AetherUX")
         }
         .onTapGesture {
           router.push("/")

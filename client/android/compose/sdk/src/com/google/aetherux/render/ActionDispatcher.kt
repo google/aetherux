@@ -37,8 +37,8 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.google.aetherux.adapter.NavigationListener
-import com.google.aetherux.render.UiViewportState.DialogButton
-import com.google.aetherux.render.UiViewportState.DialogModel
+import com.google.aetherux.render.AetherHostState.DialogButton
+import com.google.aetherux.render.AetherHostState.DialogModel
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -350,7 +350,7 @@ private const val INVALIDATION_TAG_SEPARATORS = "_.:-"
 private inline fun <T> withExpressionEngine(
   stateStore: StateStore,
   engine: AotEngine?,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   block: (AotEngine) -> T,
 ): T {
   val active = engine ?: viewportState?.getOrCreateEngine(stateStore)
@@ -372,7 +372,7 @@ internal fun evaluateExprAst(
   expr: ClientExpr,
   stateStore: StateStore,
   engine: AotEngine?,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   rowScope: ClientRowScope = ClientRowScope.NONE,
 ): String =
   try {
@@ -389,7 +389,7 @@ internal fun evaluateExprStateWrites(
   expr: ClientExpr,
   stateStore: StateStore,
   engine: AotEngine?,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   rowScope: ClientRowScope = ClientRowScope.NONE,
 ): AotEngine.EvaluatedStateWrites =
   try {
@@ -492,7 +492,7 @@ object ResourceCacheManager {
 /**
  * Host-driven back and forward history (NAVIGATE `history_delta`). The host app's is
  * [NavigationHistoryStack]; a developer host's origin session gets one of its own
- * ([UiViewportState.navigationHistory]).
+ * ([AetherHostState.navigationHistory]).
  */
 open class NavigationHistory {
   private val backStack = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -761,7 +761,7 @@ internal fun executeFetchResource(
 internal fun fetchDeclarativeResources(
   resourceIds: List<String>,
   stateStore: StateStore,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   scope: kotlinx.coroutines.CoroutineScope,
   onStateChanged: (() -> Unit)? = null,
   forceRefetch: Boolean = false,
@@ -903,7 +903,7 @@ private fun warnNoOriginHandlerOnce() {
 }
 
 /** Whether absolute [url] is on the origin [viewportState]'s routes come from. */
-internal fun isSessionOrigin(url: String, viewportState: UiViewportState?): Boolean {
+internal fun isSessionOrigin(url: String, viewportState: AetherHostState?): Boolean {
   val base = RuntimeEnv.baseUrlOrNull(viewportState?.serverBaseUrl) ?: return false
   return RouteResolver.sameOrigin(url.trim(), base)
 }
@@ -920,7 +920,7 @@ internal fun navigateToRoute(
   path: String,
   replace: Boolean,
   transition: ScreenTransition,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   layoutCache: LayoutCache?,
   scope: kotlinx.coroutines.CoroutineScope,
   onStateChanged: (() -> Unit)?,
@@ -933,7 +933,7 @@ internal fun navigateToRoute(
         // A registered template runs under the trust it was registered with, or untrusted.
         viewportState?.putPendingRouteTrust(
           path,
-          router.registeredTrust(path) ?: UiViewportState.RouteTrust(false, emptyList(), path),
+          router.registeredTrust(path) ?: AetherHostState.RouteTrust(false, emptyList(), path),
         )
         router.seedRoot(currentRoute)
         if (replace) router.replace(path, emptyList(), transition)
@@ -948,7 +948,7 @@ internal fun navigateToRoute(
           Log.v { "Unresolved route: '$path'" }
           return@launch
         }
-        val trust = UiViewportState.RouteTrust(route.isTrusted, route.allowedRpc, path)
+        val trust = AetherHostState.RouteTrust(route.isTrusted, route.allowedRpc, path)
         viewportState?.putPendingRouteTrust(path, trust)
         router.seedRoot(currentRoute)
         if (!router.pushLayout(path, route.layoutBytes, transition, replace, trust)) {
@@ -1024,7 +1024,7 @@ internal fun runActionScript(
   context: android.content.Context? = null,
   onStateChanged: (() -> Unit)? = null,
   engine: AotEngine? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   navigationListener: NavigationListener? = null,
   layoutCache: LayoutCache? = null,
 ) {
@@ -1078,7 +1078,7 @@ internal fun runActionScriptInline(
   context: android.content.Context? = null,
   onStateChanged: (() -> Unit)? = null,
   engine: AotEngine? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   navigationListener: NavigationListener? = null,
   layoutCache: LayoutCache? = null,
 ) {
@@ -1949,7 +1949,7 @@ internal fun forEachFormMember(formId: String, vp: Long, body: (UpbNode) -> Unit
  */
 internal fun collectFormData(
   formNodeId: String,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   stateStore: StateStore,
   trusted: Boolean = viewportState?.isTrusted ?: false,
 ): Map<String, String> {
@@ -1984,7 +1984,7 @@ internal fun formDataJson(fields: Map<String, String>): String =
 internal fun scrollIntoViewById(
   scope: kotlinx.coroutines.CoroutineScope,
   stateStore: StateStore,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   targetId: String,
   animated: Boolean,
   alignBlock: String,
@@ -2041,7 +2041,7 @@ internal fun scrollIntoViewById(
 internal fun scrollIntoViewItemController(
   scope: kotlinx.coroutines.CoroutineScope,
   stateStore: StateStore,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   targetId: String,
 ): ScrollItemController? {
   val vs = viewportState ?: return null
@@ -2090,7 +2090,7 @@ internal fun handleProtoAction(
   context: android.content.Context? = null,
   onStateChanged: (() -> Unit)? = null,
   engine: AotEngine? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   currentPath: String? = null,
   actionKey: String? = null,
   depth: Int = 0,
@@ -2269,7 +2269,7 @@ internal fun handleProtoCommand(
   context: android.content.Context? = null,
   onStateChanged: (() -> Unit)? = null,
   engine: AotEngine? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   currentPath: String? = null,
   depth: Int = 0,
   rowScope: ClientRowScope = ClientRowScope.NONE,
@@ -2314,7 +2314,7 @@ private fun dispatchProtoCommand(
   context: android.content.Context?,
   onStateChanged: (() -> Unit)?,
   engine: AotEngine?,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   currentPath: String?,
   depth: Int,
   rowScope: ClientRowScope,
@@ -3427,13 +3427,13 @@ private fun dispatchProtoCommand(
         val title = resolvedTitle.ifEmpty { if (isConfirm) "Confirm" else "Alert" }
         val message = resolvedMessage
         if (!isTrusted && viewportState != null) {
-          val parsedButtons = mutableListOf<UiViewportState.DialogButton>()
+          val parsedButtons = mutableListOf<AetherHostState.DialogButton>()
           if (isConfirm) {
-            parsedButtons.add(UiViewportState.DialogButton(text = "OK", isPrimary = true))
-            parsedButtons.add(UiViewportState.DialogButton(text = "Cancel", isPrimary = false))
+            parsedButtons.add(AetherHostState.DialogButton(text = "OK", isPrimary = true))
+            parsedButtons.add(AetherHostState.DialogButton(text = "Cancel", isPrimary = false))
           }
           viewportState.untrustedDialog.value =
-            UiViewportState.DialogModel(
+            AetherHostState.DialogModel(
               title = title,
               message = message,
               buttons = parsedButtons,

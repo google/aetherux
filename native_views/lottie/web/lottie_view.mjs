@@ -16,7 +16,7 @@
  * `@aether/lottie` on the web: the `<aether-lottie>` element.
  *
  * The SSR template (`web.html`) renders the element with the node's props as
- * attributes and its fallback children inside it; bound props stay live
+ * attributes and its `fallback` inside it; bound props stay live
  * because the runtime rewrites the attributes (`ae-attr` bindings). The player
  * is lottie-web's light (SVG-only, no `eval`) build, loaded on first mount.
  * Aether's playback model (`Aether.playback.Playback`, STATE_SEMANTICS.md
@@ -445,6 +445,52 @@ class AetherLottieElement extends ElementBase {
       : false;
   }
 
+  _isNetworkUrlAllowed(rawUrl) {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed) return false;
+    if ((trimmed.startsWith('/') && !trimmed.startsWith('//')) || trimmed.startsWith('data:')) {
+      return true;
+    }
+    const spec =
+      this.getAttribute('data-ae-capabilities') ?? (this._trusted() ? 'all' : 'network:https');
+    let network = false;
+    let schemes = new Set(['https']);
+    let origins = null;
+    for (const raw of spec.trim().split(/\s+/)) {
+      if (!raw) continue;
+      const neg = raw.length > 1 && raw.startsWith('-');
+      const tok = neg ? raw.slice(1) : raw;
+      const [head, originPart] = tok.split('@');
+      const [nameRaw, schemePart] = head.toLowerCase().split(':');
+      const name = nameRaw.replace(/-/g, '_');
+      if (name === 'none' && !neg) {
+        network = false;
+      } else if (name === 'all' || name === '*') {
+        network = !neg;
+        schemes = new Set(['https', 'http']);
+        origins = null;
+      } else if (name === 'network') {
+        network = !neg;
+        if (!neg && schemePart) {
+          schemes = new Set(schemePart.split(',').map((s) => s.trim()).filter(Boolean));
+        }
+        if (!neg && originPart) {
+          origins = new Set(originPart.split(',').map((o) => o.trim()).filter(Boolean));
+        }
+      }
+    }
+    if (!network) return false;
+    try {
+      const parsed = new URL(trimmed, window.location?.href || 'https://aether.invalid/');
+      const scheme = parsed.protocol.replace(/:$/, '').toLowerCase();
+      if (!schemes.has(scheme)) return false;
+      if (origins && origins.size > 0 && !origins.has(parsed.origin.toLowerCase())) return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async _sourceData() {
     const src = this._prop('src');
     if (src) {
@@ -453,8 +499,8 @@ class AetherLottieElement extends ElementBase {
     }
     let url = this._prop('url') || this._prop('resource');
     if (!url) throw new Error('no source');
-    if (!this._trusted() && !url.startsWith('https://') && !url.startsWith('/')) {
-      throw new Error('untrusted routes load https URLs only');
+    if (!this._isNetworkUrlAllowed(url)) {
+      throw new Error('network capability denied for URL');
     }
     const res = await fetch(url, {credentials: 'same-origin'});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -540,7 +586,7 @@ class AetherLottieElement extends ElementBase {
     return stage;
   }
 
-  /** Children other than the player stage are the poster / fallback. */
+  /** Children other than the player stage are the `fallback` (poster). */
   _showFallback(show) {
     for (const child of Array.from(this.children)) {
       if (child === this._stage) {

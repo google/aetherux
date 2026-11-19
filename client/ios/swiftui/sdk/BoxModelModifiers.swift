@@ -203,7 +203,7 @@ extension NodeRenderer {
 func resolveNodeInsets(
   node: UpbNode,
   vp: Int64,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   parentSize: CGFloat?,
   isMargin: Bool,
   layoutDirection: LayoutDirection = .leftToRight,
@@ -241,7 +241,7 @@ extension UpbNode {
   /// `DimensionValue` arm is `kind`, reading only that arm's accessor. `nil` when the edge is unset
   /// or uses an arm insets ignore (`auto`, `vw`, `vh`).
   func insetEdgeCgFloat(
-    _ edge: Int, kind: UInt64, isMargin: Bool, vp: Int64, viewportState: UiViewportState?,
+    _ edge: Int, kind: UInt64, isMargin: Bool, vp: Int64, viewportState: AetherHostState?,
     parentSize: CGFloat?
   ) -> CGFloat? {
     switch kind {
@@ -318,7 +318,7 @@ extension UpbNode {
 /// block) minus the parent's padding and border. It is `nil` when the parent's width depends on
 /// layout (flex-grown, stretched, content-sized), and callers fall back to the canvas width.
 func staticContainingBlockWidth(
-  of node: UpbNode, vp: Int64, viewportState: UiViewportState, depth: Int = 0
+  of node: UpbNode, vp: Int64, viewportState: AetherHostState, depth: Int = 0
 ) -> CGFloat? {
   let parent = node.parent(vp: vp)
   guard parent.isValid else { return aetherViewportBounds().width }
@@ -371,7 +371,7 @@ func staticContainingBlockWidth(
 
 /// Whether a static (non-absolute) STACK or BOX under `parent` stretches to its container's width.
 func stackFillsWidth(
-  parent: UpbNode?, parentFlags: UInt64 = 0, vp: Int64, viewportState: UiViewportState
+  parent: UpbNode?, parentFlags: UInt64 = 0, vp: Int64, viewportState: AetherHostState
 ) -> Bool {
   guard let parent = parent else { return true }
   let flags = parentFlags != 0 ? parentFlags : parent.renderFlags(vp: vp)
@@ -432,7 +432,7 @@ func stackFillsWidth(
 }
 
 func boxHasDefiniteOrStretchedWidth(
-  box: UpbNode, boxFlags: UInt64, vp: Int64, viewportState: UiViewportState
+  box: UpbNode, boxFlags: UInt64, vp: Int64, viewportState: AetherHostState
 ) -> Bool {
   if (boxFlags & (RENDER_FLAG_HAS_EXPLICIT_WIDTH | RENDER_FLAG_IS_FULL_WIDTH)) != 0 {
     return true

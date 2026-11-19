@@ -698,9 +698,7 @@ void main() {
             ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
             ..loadLayoutBytes(linkedPb!);
 
-          await tester.pumpWidget(
-            _wrapViewport(UiViewportCanvas(controller: ctrl)),
-          );
+          await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
           await tester.pump();
 
           final webBounds = (tc['web_bounds'] as Map<String, Object?>)
@@ -777,9 +775,7 @@ void main() {
               );
           }
 
-          await tester.pumpWidget(
-            _wrapViewport(UiViewportCanvas(controller: ctrl)),
-          );
+          await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
           await tester.pump();
 
           final webBounds = (gr['web_bounds'] as Map<String, Object?>)
@@ -888,7 +884,7 @@ void main() {
 
         await tester.pumpWidget(
           _wrapViewport(
-            UiViewportCanvas(controller: ctrl),
+            AetherHost(controller: ctrl),
             size: const Size(360, 200),
           ),
         );
@@ -1007,7 +1003,7 @@ void main() {
 
         await tester.pumpWidget(
           _wrapViewport(
-            UiViewportCanvas(controller: ctrl),
+            AetherHost(controller: ctrl),
             size: const Size(300, 200),
           ),
         );
@@ -1207,9 +1203,7 @@ void main() {
           },
         });
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
 
         expect(find.text('Popover One Body', findRichText: true), findsNothing);
@@ -1356,9 +1350,7 @@ void main() {
           },
         });
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
 
         final chipCenter = tester.getCenter(
@@ -1469,9 +1461,7 @@ void main() {
           },
         });
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
         // Before 200ms dwell, impression has not fired yet.
         expect(ctrl.stateStore.getString('impressions'), '0');
@@ -1581,9 +1571,7 @@ void main() {
         // Scope 1 entered synchronously during loadLayoutBytes!
         expect(ctrl.stateStore.getString('scope_log'), 'enter1;');
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
 
         expect(
@@ -1663,9 +1651,7 @@ void main() {
             ],
           },
         });
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
 
         // Settled: the content, never the FALLBACK.

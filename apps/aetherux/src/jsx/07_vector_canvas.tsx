@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {ThreeLive} from '../native_views/ThreeLive';
+import {ThreeLive} from '@aether/three-live';
 import TutorialHeader from './TutorialHeader';
 
 export const metadata = {

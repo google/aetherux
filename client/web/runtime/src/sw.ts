@@ -45,6 +45,7 @@ import {
   installOfflineCaching,
   offlineCachingRequested,
   purgeOfflineCaches,
+  workerBasePath,
 } from './sw_offline';
 
 /** Window client controlled by or visible to the Service Worker. */
@@ -254,7 +255,7 @@ const PUSH_CONFIG_CACHE_PATH = '/_aether/__push_config__';
 
 function pushConfigCacheUrl(sw: SwScope): string {
   const origin = swOrigin(sw) || 'https://aether.local';
-  return `${origin}${PUSH_CONFIG_CACHE_PATH}`;
+  return `${origin}${workerBasePath(sw.location.href)}${PUSH_CONFIG_CACHE_PATH}`;
 }
 
 /** Installs all push notification listeners onto Service Worker `sw`. */
@@ -445,7 +446,10 @@ export function installServiceWorker(sw: SwScope): InstalledSwController {
             true,
           );
           if (decision.decision === 'cold_start') {
-            await sw.clients.openWindow(decision.target.fullRoute);
+            // The route under the app's base path (the worker's own).
+            await sw.clients.openWindow(
+              `${workerBasePath(sw.location.href)}${decision.target.fullRoute}`,
+            );
           }
         })(),
       );

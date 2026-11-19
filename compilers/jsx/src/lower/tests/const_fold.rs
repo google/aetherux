@@ -29,12 +29,6 @@ fn compiled(tsx: &str) -> (UIScreen, Vec<AetherDiagnostic>) {
     (UIScreen::parse(&pb).expect("Protobuf parse failed"), sink.diagnostics().to_vec())
 }
 
-fn is_guarded(node: &layout_rust_proto::UINodeView<'_>) -> bool {
-    node.state_bindings()
-        .iter()
-        .any(|b| aether_style_kv::effective_binding_key(b) == SPEC_CONDITIONAL_RENDER)
-}
-
 #[test]
 fn constant_bindings_become_static_text() {
     let (screen, _) = compiled(

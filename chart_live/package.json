@@ -1,0 +1,12 @@
+{
+  "name": "chart-live-workspace",
+  "private": true,
+  "description": "Mermaid-Live and D3-Live: diagrams and charts rendered natively on web, Android and iOS.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=18"
+  }
+}

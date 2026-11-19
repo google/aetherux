@@ -457,6 +457,10 @@ def stage_flutter_core_library(
   return True
 
 
+# The OSes a Flutter app runs on natively, whose seed and tokens it ships.
+FLUTTER_HOST_PLATFORMS = ("android", "ios", "macos")
+
+
 def stage_flutter_assets(
     abs_app_dir: str, dest_flutter: str, dist_dir: str
 ) -> None:
@@ -507,11 +511,21 @@ def stage_flutter_assets(
               os.path.join(root, fname), os.path.join(target_dir, fname)
           )
 
-    flutter_seed = os.path.join(
-        dist_dir, "_aether", "bundles", "aether_seed.flutter.pb"
-    )
-    if os.path.isfile(flutter_seed):
-      shutil.copy2(flutter_seed, os.path.join(seed_dir, "seed.pb"))
+    # Flutter has no seed or tokens of its own: the app loads the seed (and,
+    # without one, the tokens) of the OS it runs on (lib/aether_bundle.dart).
+    for platform in FLUTTER_HOST_PLATFORMS:
+      seed = os.path.join(
+          dist_dir, "_aether", "bundles", f"aether_seed.{platform}.pb"
+      )
+      if os.path.isfile(seed):
+        shutil.copy2(seed, os.path.join(seed_dir, f"seed.{platform}.pb"))
+      tokens = os.path.join(
+          dist_dir, "_aether", "styles", f"tokens.{platform}.latest.pb"
+      )
+      if os.path.isfile(tokens):
+        shutil.copy2(
+            tokens, os.path.join(styles_dir, f"tokens.{platform}.latest.pb")
+        )
 
     for root, dirs, files in os.walk(dist_dir):
       dirs[:] = [
@@ -607,16 +621,16 @@ def stage_flutter_app(
   stage_flutter_assets(abs_app_dir, dest_flutter, dist_dir)
   stage_flutter_agent_tools(dest_flutter, dist_dir, project_root=project_root)
 
-  staged_bundle = os.path.join(
-      dest_flutter,
-      "assets",
-      "_aether",
-      "bundles",
-      "bundle.flutter.latest.pb",
-  )
-  if not os.path.isfile(staged_bundle):
+  staged_seeds = [
+      p
+      for p in FLUTTER_HOST_PLATFORMS
+      if os.path.isfile(
+          os.path.join(dest_flutter, "assets", "aether", f"seed.{p}.pb")
+      )
+  ]
+  if not staged_seeds:
     print(
-        f"  ⚠️  No Flutter route bundle in {dist_dir}; run"
+        f"  ⚠️  No native seeds in {dist_dir}; run"
         " `bin/aether build --platform=flutter` first."
     )
   print(

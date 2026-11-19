@@ -43,7 +43,7 @@ internal object LifecycleScopes {
       get() = kind == KIND_MOUNT
   }
 
-  /** Decodes a buffer of `UiViewportState.lifecyclePass` / `lifecycleLeave`. */
+  /** Decodes a buffer of `AetherHostState.lifecyclePass` / `lifecycleLeave`. */
   fun decode(bytes: ByteArray?): List<Transition> {
     if (bytes == null || bytes.isEmpty()) return emptyList()
     val c = UpbBinaryCursor(bytes)
@@ -67,7 +67,7 @@ internal object LifecycleScopes {
    * mounted or unmounted. Logs when [MAX_PASSES] passes did not settle.
    */
   fun settle(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     dispatch: (ClientAction, String) -> Unit,
     derive: () -> Unit,
@@ -92,7 +92,7 @@ internal object LifecycleScopes {
    * The screen is leaving: runs the live scopes' teardowns (deepest first) through [dispatch]. Call
    * before the store is reset for the next screen.
    */
-  fun leave(viewportState: UiViewportState, dispatch: (ClientAction, String) -> Unit) {
+  fun leave(viewportState: AetherHostState, dispatch: (ClientAction, String) -> Unit) {
     run(decode(viewportState.lifecycleLeave()), dispatch)
   }
 
@@ -122,7 +122,7 @@ internal object LifecycleScopes {
    * returned for the caller to apply. Empty when no scope moved.
    */
   fun settleDetached(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache?,
     navigationListener: NavigationListener?,
@@ -149,7 +149,7 @@ internal object LifecycleScopes {
    * engine.
    */
   fun leaveDetached(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache?,
   ) {
@@ -177,7 +177,7 @@ internal object LifecycleScopes {
  * typed commands.
  */
 internal class LifecycleScopeRunner(
-  private val viewportState: UiViewportState,
+  private val viewportState: AetherHostState,
   private val stateStore: StateStore,
   private val engine: AotEngine?,
   private val scope: CoroutineScope,

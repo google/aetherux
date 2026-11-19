@@ -13,7 +13,7 @@
 // limitations under the License.
 
 /// Compiles a Dart / Flutter (`.dart`) layout in-process using
-/// `aether_dart_compiler` (`compilers/dart`), populating any referenced
+/// `aether_flutter_compiler` (`compilers/flutter`), populating any referenced
 /// i18n catalog messages on the resulting `UIScreen`.
 pub fn compile_dart_in_process(
     code: &str,
@@ -22,8 +22,8 @@ pub fn compile_dart_in_process(
     profile: aether_web_ssr::CompilerProfile,
     scripting: bool,
 ) -> Result<(Vec<u8>, u64), String> {
-    use aether_dart_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
-    use aether_dart_compiler::{compile_dart_str, DartCompileOptions};
+    use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
+    use aether_flutter_compiler::{compile_dart_str, DartCompileOptions};
 
     let t_start = std::time::Instant::now();
     let dart_profile = match profile {

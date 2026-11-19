@@ -47,8 +47,8 @@ final class UpbSliceTest: XCTestCase {
   /// by the caller: `vp` is a pointer into the Rust object retained by the
   /// viewport's `UpbTreeRef`, so releasing the last Swift reference frees the
   /// arena and turns every subsequent accessor into a silent default read.
-  private func loadDashboard() throws -> (UiViewportState, Int64) {
-    let viewportState = UiViewportState()
+  private func loadDashboard() throws -> (AetherHostState, Int64) {
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     try applySerializedLayout(
       bytes: try loadSampleLayout(), viewportState: viewportState, stateStore: stateStore)
@@ -161,7 +161,7 @@ final class UpbSliceTest: XCTestCase {
     let populated = try XCTUnwrap(render(viewportState: viewport, node: upbRoot(vp: vp)))
 
     // Baseline: an unpopulated viewport has no root, so nothing can be drawn.
-    let emptyViewport = UiViewportState()
+    let emptyViewport = AetherHostState()
     let blank = try XCTUnwrap(
       render(viewportState: emptyViewport, node: UpbNode(handle: -1)))
 
@@ -172,7 +172,7 @@ final class UpbSliceTest: XCTestCase {
 
   /// Rasterizes `node` through the real renderer and returns the PNG bytes.
   private func render(
-    viewportState: UiViewportState, node: UpbNode, stateStore: StateStore = StateStore()
+    viewportState: AetherHostState, node: UpbNode, stateStore: StateStore = StateStore()
   ) -> Data? {
     let view = RenderSwiftUINode(
       node: node,
@@ -286,7 +286,7 @@ final class UpbSliceTest: XCTestCase {
     _ nodeId: String,
     _ body: (UpbNode, Int64) -> Void
   ) {
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
@@ -441,7 +441,7 @@ final class UpbSliceTest: XCTestCase {
   ///
   /// iOS-specific, with no Android analogue. The canvas resolves handlers with
   /// a `??` chain that falls through from `actions` to `componentProp`
-  /// (`UiViewportCanvas.swift:1393`). The previous iOS accessor filtered empty
+  /// (`AetherHost.swift:1393`). The previous iOS accessor filtered empty
   /// payloads out, so an action with a trigger and nothing else became `nil`
   /// and the chain fell through to the legacy `componentProp` spelling. Android
   /// never filtered, so matching it means `""` is returned instead -- non-nil,
@@ -551,8 +551,8 @@ final class UpbSliceTest: XCTestCase {
   /// Applies `root` as a screen over `stateStore` and returns the viewport.
   private func applyScreen(
     _ root: Aetherux_Protocol_UINode, stateStore: StateStore
-  ) throws -> UiViewportState {
-    let viewportState = UiViewportState()
+  ) throws -> AetherHostState {
+    let viewportState = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
     try applySerializedLayout(
@@ -566,7 +566,7 @@ final class UpbSliceTest: XCTestCase {
   /// effect once the repeaters reading that key have been re-expanded. This is
   /// the same call the canvas makes when it drains state changes.
   private func setQuery(
-    _ query: String, on viewport: UiViewportState, stateStore: StateStore
+    _ query: String, on viewport: AetherHostState, stateStore: StateStore
   ) throws {
     stateStore.setState(key: "q", value: query)
     _ = try viewport.applyDataUpdate(updates: ["q": query])
@@ -577,7 +577,7 @@ final class UpbSliceTest: XCTestCase {
   /// Read fresh each time: a rebuild republishes the tree, so both the node
   /// and the arena pointer have to be looked up again.
   private func rowTitles(
-    _ viewport: UiViewportState, _ id: String = "list"
+    _ viewport: AetherHostState, _ id: String = "list"
   ) throws -> [String] {
     let vp = viewport.getRawPointerOrZero()
     let list = try XCTUnwrap(viewport.findNodeById(id))

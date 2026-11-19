@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -89,32 +99,24 @@ fun InteractiveStatesScreen() {
             contentAlignment = Alignment.Center,
           ) {
             Text(
-              text = count,
+              text = count.toString(),
               color = AetherTheme.colors.primary,
               textAlign = TextAlign.Center,
-              modifier = Modifier.id("badge_counter_text").tutorialDisplay().fillMaxWidth().display("inline-block"),
+              modifier =
+                Modifier.id("badge_counter_text")
+                  .tutorialDisplay()
+                  .fillMaxWidth()
+                  .display("inline-block"),
             )
           }
 
           Row(
             modifier = Modifier.fillMaxWidth().flexWrap("wrap"),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.Center),
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
           ) {
-            Button(
-              onClick = { count -= 1 },
-              variant = ComponentVariant.Secondary,
-              size = ComponentSize.Medium,
-            ) {
-              Text("Decrement")
-            }
+            FilledTonalButton(onClick = { count -= 1 }) { Text("Decrement") }
 
-            Button(
-              onClick = { count += 1 },
-              variant = ComponentVariant.Secondary,
-              size = ComponentSize.Medium,
-            ) {
-              Text("Increment")
-            }
+            FilledTonalButton(onClick = { count += 1 }) { Text("Increment") }
           }
         }
       }
@@ -160,7 +162,6 @@ fun InteractiveStatesScreen() {
           onValueChange = { bio = it },
           placeholder = { Text("Type your bio") },
           singleLine = false,
-          modifier = Modifier.semanticTag(SemanticTag.SEMANTIC_TAG_TEXTAREA),
         )
 
         Box(
@@ -196,7 +197,7 @@ fun InteractiveStatesScreen() {
             fontWeight = FontWeight.Bold,
           )
           Text(
-            text = bio ?: "No bio provided",
+            text = bio.ifEmpty { "No bio provided" },
             color = AetherTheme.colors.text,
             fontSize = 14.sp,
           )

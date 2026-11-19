@@ -485,7 +485,18 @@ fn insert_tree_patches_into_push_map(
     route_styles: Option<layout_rust_proto::StyleTableView<'_>>,
 ) {
     use aether_web_ssr::ProtoSerialize as _;
-    let owned_patches = patches.to_owned();
+    let route = if channel.starts_with('/') { channel.to_string() } else { format!("/{channel}") };
+    let app_cfg = crate::config::get_cached_app_config();
+    let mut owned_patches = patches.to_owned();
+    let is_trusted = app_cfg.is_route_trusted(&route)
+        && !crate::script_provenance::patches_carry_executable_scripts(&owned_patches);
+    if !is_trusted {
+        crate::jit::web::prune_untrusted_native_view_capabilities_on_patches(
+            &mut owned_patches,
+            &route,
+            &app_cfg,
+        );
+    }
     if let Ok(bytes) = owned_patches.serialize() {
         if !bytes.is_empty() {
             map.insert(
@@ -504,12 +515,16 @@ fn insert_tree_patches_into_push_map(
             }
         }
     }
-    let route = if channel.starts_with('/') { channel.to_string() } else { format!("/{channel}") };
     let frozen =
         aether_web_ssr::FrozenAtomicRegistry::new(aether_web_ssr::CompilationMode::Development);
-    if let Ok(bundle) =
-        aether_web_ssr::transcode_tree_patches(&owned_patches, &route, "{}", true, &frozen, true)
-    {
+    if let Ok(bundle) = aether_web_ssr::transcode_tree_patches(
+        &owned_patches,
+        &route,
+        "{}",
+        true,
+        &frozen,
+        is_trusted,
+    ) {
         let patch_route = aether_web_ssr::tree_patch_script_route(&route);
         crate::route_scripts::register(&patch_route, &bundle.route_scripts);
         if let Ok(mut bundle_json) = serde_json::to_value(&bundle) {

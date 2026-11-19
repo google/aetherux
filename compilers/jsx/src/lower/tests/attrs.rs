@@ -2651,7 +2651,7 @@ fn test_native_view_props_are_typed_by_the_package_manifest() {
         }),
     );
     let tsx = r#"
-            import { SchemaTestView } from 'aetherux';
+            import { SchemaTestView } from '@acme/schema-test';
             export default function Demo() {
                 return (
                     <SchemaTestView id="nv" src="/a.json" loop playbackSpeed="1.5" repeat={3}
@@ -2687,7 +2687,7 @@ fn test_native_view_props_are_typed_by_the_package_manifest() {
     let mut bad_sink = aether_web_ssr::DiagnosticSink::new();
     let _ = compile_tsx_with_sink_and_profile(
         r#"
-            import { SchemaTestView } from 'aetherux';
+            import { SchemaTestView } from '@acme/schema-test';
             export default function Demo() {
                 return <SchemaTestView id="nv" playbackState="spinning" playbackSpeed="fast" />;
             }

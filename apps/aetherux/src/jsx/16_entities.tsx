@@ -295,7 +295,6 @@ export default function GlobalEntitiesDemo() {
                   }}>
                   <Button
                     variant="ghost"
-                    size="md"
                     disabled={!hasDraft}
                     onClick={() => {
                       setDraftPrice('');
@@ -310,7 +309,6 @@ export default function GlobalEntitiesDemo() {
                       screen before `.catch` runs. */}
                   <Button
                     variant="primary"
-                    size="md"
                     disabled={!hasDraft}
                     onClick={() => {
                       updateProduct(
@@ -419,7 +417,6 @@ export default function GlobalEntitiesDemo() {
                 <HStack>
                   <Button
                     variant="outline"
-                    size="md"
                     onClick={() =>
                       router.push('15_async_resources', {
                         prefetch: 'hover',

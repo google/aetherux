@@ -280,7 +280,7 @@ fn imported_native_view_lowers_to_a_native_view_node() {
     use protobuf::Parse;
 
     let tsx = r#"
-            import { NativeMapView } from "aetherux";
+            import { NativeMapView } from "@aether/maps";
 
             export default function App() {
                 return (
@@ -296,10 +296,83 @@ fn imported_native_view_lowers_to_a_native_view_node() {
     assert_eq!(map.r#type(), NodeType::NativeView);
     assert_eq!(map.custom_type().to_str().unwrap(), "NativeMapView");
     assert_eq!(map.id().to_str().unwrap(), "map");
+
+    // Importing a native view from `"aetherux"` or `"aether"` must fail: no
+    // native view is exported by the core framework module.
+    let bogus_aetherux = r#"
+            import { NativeMapView } from "aetherux";
+
+            export default function App() {
+                return <Box id="root"><NativeMapView id="map" /></Box>;
+            }
+        "#;
+    let err = compile_str(bogus_aetherux).expect_err("aetherux native view import must fail");
+    assert!(err.contains("AE1047"), "Expected AE1047 for aetherux native view import, got: {err}");
+
+    // A local native view folder resolves only when it exists on disk inside
+    // `resolve_dir`; a missing local native view folder is an AE1062 error.
+    let local_tsx = r#"
+            import { CustomCard } from "../native_views/CustomCard";
+
+            export default function App() {
+                return (
+                    <Box id="root">
+                        <CustomCard id="card" title="Hello" />
+                    </Box>
+                );
+            }
+        "#;
+    let mut files = HashMap::new();
+    files.insert(PathBuf::from("/app/src/jsx/screen.tsx"), local_tsx.to_string());
+    files.insert(
+        PathBuf::from("/app/src/native_views/CustomCard/web.html"),
+        "<div>${title}</div>".to_string(),
+    );
+    let resolver = MemoryFileResolver::new(files);
+    let opts = CompileOptions {
+        profile: CompilerProfile::Parity,
+        scripting: true,
+        trust: Trust::Trusted,
+        resolve_dir: Some(Path::new("/app/src")),
+        ..CompileOptions::default()
+    };
+    let mut sink = DiagnosticSink::new();
+    let local_pb = compile(
+        Source::File { path: Path::new("/app/src/jsx/screen.tsx") },
+        &resolver,
+        &opts,
+        &mut sink,
+    )
+    .expect("existing local native view should compile");
+    assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+    let local_screen = UIScreen::parse(&local_pb).expect("Protobuf parse failed");
+    let card = local_screen.root().children().get(0).unwrap();
+    assert_eq!(card.r#type(), NodeType::NativeView);
+    assert_eq!(card.custom_type().to_str().unwrap(), "CustomCard");
+
+    let mut missing_files = HashMap::new();
+    missing_files.insert(PathBuf::from("/app/src/jsx/screen.tsx"), local_tsx.to_string());
+    let missing_resolver = MemoryFileResolver::new(missing_files);
+    let mut missing_sink = DiagnosticSink::new();
+    assert!(compile(
+        Source::File { path: Path::new("/app/src/jsx/screen.tsx") },
+        &missing_resolver,
+        &opts,
+        &mut missing_sink,
+    )
+    .is_err());
+    assert!(
+        missing_sink
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == "AE1062" && d.severity == aether_web_ssr::DiagnosticSeverity::Error),
+        "{:?}",
+        missing_sink.diagnostics()
+    );
 }
 
 #[test]
-fn imported_custom_component_lowers_to_a_custom_node() {
+fn imported_custom_component_is_an_error_under_parity_and_recovers_under_permissive() {
     use layout_rust_proto::{NodeType, UIScreen};
     use protobuf::Parse;
 
@@ -314,7 +387,31 @@ fn imported_custom_component_lowers_to_a_custom_node() {
                 );
             }
         "#;
-    let pb_bytes = compile_str(tsx).expect("CustomBadge compilation failed");
+    let err = compile_str(tsx).expect_err("missing ./custom_types/CustomBadge must fail parity");
+    assert!(err.contains("AE1062"), "{err}");
+
+    let resolver = MemoryFileResolver::new(HashMap::new());
+    let opts = CompileOptions {
+        profile: CompilerProfile::Permissive,
+        scripting: true,
+        trust: Trust::Trusted,
+        ..CompileOptions::default()
+    };
+    let mut sink = DiagnosticSink::new();
+    let pb_bytes = compile(
+        Source::Text { text: tsx, path: Path::new("in_memory.tsx") },
+        &resolver,
+        &opts,
+        &mut sink,
+    )
+    .expect("Permissive compilation recovers with AE1062 recorded");
+    assert!(
+        sink.diagnostics()
+            .iter()
+            .any(|d| d.code == "AE1062" && d.severity == aether_web_ssr::DiagnosticSeverity::Error),
+        "{:?}",
+        sink.diagnostics()
+    );
     let screen = UIScreen::parse(&pb_bytes).expect("Protobuf parse failed");
     let badge = screen.root().children().get(0).unwrap();
     assert_eq!(badge.r#type(), NodeType::Custom);

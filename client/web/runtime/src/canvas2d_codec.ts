@@ -59,15 +59,25 @@ export interface RecordOptions {
   now: () => number;
   /** Absolute time (same clock as `now`) past which ops throw. */
   deadline: number;
+  /** Optional per-list caps (clamped to `SECURITY_CANVAS_MAX_*`). */
+  limits?: Partial<ListLimits>;
+}
+
+export interface ListLimits {
+  commands: number;
+  bytes: number;
+  cost: number;
 }
 
 export interface Recording {
   ctx: object;
   commands: CanvasCommand[];
-  /** Set once the command or byte cap dropped an op. */
+  /** Set once the command, byte or cost cap dropped an op. */
   truncated(): boolean;
   /** Size of the recording in the AE2W encoding (`encodeCommands`). */
   bytes(): number;
+  /** Raster cost of the recording (`commandCost`). */
+  cost(): number;
 }
 
 const DEFAULTS: Record<string, string | number> = {
@@ -96,7 +106,6 @@ export const UNSUPPORTED_CANVAS_APIS = [
   'createImageData',
   'drawImage',
   'createPattern',
-  'isPointInPath',
   'isPointInStroke',
   'toDataURL',
   'toBlob',
@@ -122,36 +131,57 @@ export function createRecordingContext(opts: RecordOptions): Recording {
   const gradients = new WeakSet<object>();
   let gradientCount = 0;
   let truncated = false;
+  const maxCommands = Math.min(
+    opts.limits?.commands ?? AE.SECURITY_CANVAS_MAX_COMMANDS,
+    AE.SECURITY_CANVAS_MAX_COMMANDS,
+  );
+  const maxBytes = Math.min(
+    opts.limits?.bytes ?? AE.SECURITY_CANVAS_MAX_BYTES,
+    AE.SECURITY_CANVAS_MAX_BYTES,
+  );
+  const maxCost = Math.min(
+    opts.limits?.cost ?? AE.SECURITY_CANVAS_MAX_COST,
+    AE.SECURITY_CANVAS_MAX_COST,
+  );
   const props: Record<string, unknown> = {...DEFAULTS};
   let lineDash: number[] = [];
-  const stack: Array<{props: Record<string, unknown>; lineDash: number[]}> = [];
+  let ctm: [number, number, number, number, number, number] = [
+    1, 0, 0, 1, 0, 0,
+  ];
+  const stack: Array<{
+    props: Record<string, unknown>;
+    lineDash: number[];
+    ctm: [number, number, number, number, number, number];
+  }> = [];
   let droppedSaves = 0;
-  // Bytes the frame takes in the AE2W encoding (header and string table
-  // included), so the cap means the same here and in the sandbox.
+  const hitSegs: PathSeg2D[] = [];
+  // Bytes and raster cost in the AE2W encoding, matching core's `can_append_cost`.
   const strings = new Set<string>();
   const fresh: string[] = [];
   let bytes = AE2W_HEADER_BYTES + 2;
+  let totalCost = 0;
 
   const checkDeadline = (op: string): void => {
     if (opts.now() > opts.deadline) throw new CanvasBudgetError(op);
   };
-  // Like core's `can_append`: the first op that does not fit (by count or by
-  // bytes) caps the frame, and every later op is dropped too.
   const emit = (cmd: CanvasCommand): void => {
     checkDeadline(cmd[1]);
     if (truncated) return;
     fresh.length = 0;
-    const cost = commandBytes(cmd, strings, fresh);
+    const byteCost = commandBytes(cmd, strings, fresh);
+    const opCost = commandCost(cmd);
     if (
-      cost < 0 ||
-      commands.length >= AE.SECURITY_CANVAS_MAX_COMMANDS ||
-      bytes + cost > AE.SECURITY_CANVAS_MAX_BYTES
+      byteCost < 0 ||
+      commands.length >= maxCommands ||
+      bytes + byteCost > maxBytes ||
+      totalCost + opCost > maxCost
     ) {
       truncated = true;
       return;
     }
     for (const s of fresh) strings.add(s);
-    bytes += cost;
+    bytes += byteCost;
+    totalCost += opCost;
     commands.push(cmd);
   };
   const call = (name: string, args: unknown[]): void => {
@@ -185,17 +215,108 @@ export function createRecordingContext(opts: RecordOptions): Recording {
     return g;
   };
 
-  // Path helpers for drawPath (SVG path data appended to the current path).
   let cur: [number, number] | null = null;
   let start: [number, number] | null = null;
+  const ctmPt = (x: number, y: number): [number, number] => [
+    ctm[0] * x + ctm[2] * y + ctm[4],
+    ctm[1] * x + ctm[3] * y + ctm[5],
+  ];
+  const pushSeg = (seg: PathSeg2D): void => {
+    if (hitSegs.length < AE.SECURITY_CANVAS_MAX_COMMANDS * 4) hitSegs.push(seg);
+  };
+  const concatCtm = (
+    a: number,
+    b: number,
+    c: number,
+    d: number,
+    e: number,
+    f: number,
+  ): void => {
+    ctm = [
+      ctm[0] * a + ctm[2] * b,
+      ctm[1] * a + ctm[3] * b,
+      ctm[0] * c + ctm[2] * d,
+      ctm[1] * c + ctm[3] * d,
+      ctm[0] * e + ctm[2] * f + ctm[4],
+      ctm[1] * e + ctm[3] * f + ctm[5],
+    ];
+  };
+  const recordArcSegs = (
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    rot: number,
+    a0: number,
+    a1: number,
+    ccw: boolean,
+  ): void => {
+    const TAU = Math.PI * 2;
+    let d = a1 - a0;
+    let sweep: number;
+    if (!ccw) {
+      if (d >= TAU) sweep = TAU;
+      else {
+        d %= TAU;
+        sweep = d < 0 ? d + TAU : d;
+      }
+    } else if (-d >= TAU) {
+      sweep = -TAU;
+    } else {
+      d %= TAU;
+      sweep = d > 0 ? d - TAU : d;
+    }
+    const cr = Math.cos(rot);
+    const sr = Math.sin(rot);
+    const pt = (ang: number): [number, number] => {
+      const u = rx * Math.cos(ang);
+      const v = ry * Math.sin(ang);
+      return ctmPt(cx + u * cr - v * sr, cy + u * sr + v * cr);
+    };
+    const tan = (ang: number, k: number): [number, number] => {
+      const u = -rx * Math.sin(ang) * k;
+      const v = ry * Math.cos(ang) * k;
+      const dx = u * cr - v * sr;
+      const dy = u * sr + v * cr;
+      return [ctm[0] * dx + ctm[2] * dy, ctm[1] * dx + ctm[3] * dy];
+    };
+    const p0 = pt(a0);
+    if (cur === null) pushSeg(['M', p0[0], p0[1]]);
+    else pushSeg(['L', p0[0], p0[1]]);
+    if ((rx === 0 && ry === 0) || sweep === 0) return;
+    const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2) - 1e-9));
+    const step = sweep / n;
+    const k = (4 / 3) * Math.tan(step / 4);
+    for (let i = 0; i < n; i++) {
+      const s = a0 + step * i;
+      const e = s + step;
+      const ps = pt(s);
+      const pe = pt(e);
+      const ts = tan(s, k);
+      const te = tan(e, k);
+      pushSeg([
+        'C',
+        ps[0] + ts[0],
+        ps[1] + ts[1],
+        pe[0] - te[0],
+        pe[1] - te[1],
+        pe[0],
+        pe[1],
+      ]);
+    }
+  };
   const moveTo = (x: number, y: number) => {
     call('moveTo', [x, y]);
+    const p = ctmPt(x, y);
+    pushSeg(['M', p[0], p[1]]);
     cur = [x, y];
     start = [x, y];
   };
   const lineTo = (x: number, y: number) => {
     if (cur === null) return moveTo(x, y);
     call('lineTo', [x, y]);
+    const p = ctmPt(x, y);
+    pushSeg(['L', p[0], p[1]]);
     cur = [x, y];
   };
 
@@ -206,7 +327,11 @@ export function createRecordingContext(opts: RecordOptions): Recording {
         droppedSaves++;
         return;
       }
-      stack.push({props: {...props}, lineDash: lineDash.slice()});
+      stack.push({
+        props: {...props},
+        lineDash: lineDash.slice(),
+        ctm: [...ctm] as [number, number, number, number, number, number],
+      });
     },
     restore() {
       if (droppedSaves > 0) {
@@ -219,6 +344,7 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       call('restore', []);
       Object.assign(props, snap.props);
       lineDash = snap.lineDash;
+      ctm = snap.ctm;
     },
     transform(
       a: unknown,
@@ -229,7 +355,10 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       f: unknown,
     ) {
       const m = [a, b, c, d, e, f].map(Number);
-      if (fin(...m)) call('transform', m);
+      if (fin(...m)) {
+        concatCtm(m[0], m[1], m[2], m[3], m[4], m[5]);
+        call('transform', m);
+      }
     },
     setTransform(...args: unknown[]) {
       let m: number[];
@@ -249,25 +378,41 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       } else {
         m = args.slice(0, 6).map(Number);
       }
-      if (m.length === 6 && fin(...m)) call('setTransform', m);
+      if (m.length === 6 && fin(...m)) {
+        ctm = [m[0], m[1], m[2], m[3], m[4], m[5]];
+        call('setTransform', m);
+      }
     },
     resetTransform() {
+      ctm = [1, 0, 0, 1, 0, 0];
       call('resetTransform', []);
     },
     translate(x: unknown, y: unknown) {
       const a = [Number(x), Number(y)];
-      if (fin(...a)) call('translate', a);
+      if (fin(...a)) {
+        concatCtm(1, 0, 0, 1, a[0], a[1]);
+        call('translate', a);
+      }
     },
     rotate(r: unknown) {
       const a = Number(r);
-      if (fin(a)) call('rotate', [a]);
+      if (fin(a)) {
+        const c = Math.cos(a);
+        const s = Math.sin(a);
+        concatCtm(c, s, -s, c, 0, 0);
+        call('rotate', [a]);
+      }
     },
     scale(sx: unknown, sy?: unknown) {
       const a = [Number(sx), Number(sy !== undefined ? sy : sx)];
-      if (fin(...a)) call('scale', a);
+      if (fin(...a)) {
+        concatCtm(a[0], 0, 0, a[1], 0, 0);
+        call('scale', a);
+      }
     },
     beginPath() {
       call('beginPath', []);
+      hitSegs.length = 0;
       cur = null;
       start = null;
     },
@@ -284,6 +429,9 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       if (a.length < 4 || !fin(...a)) return;
       if (cur === null) moveTo(a[0], a[1]);
       call('quadraticCurveTo', a);
+      const cp = ctmPt(a[0], a[1]);
+      const ep = ctmPt(a[2], a[3]);
+      pushSeg(['Q', cp[0], cp[1], ep[0], ep[1]]);
       cur = [a[2], a[3]];
     },
     bezierCurveTo(...args: unknown[]) {
@@ -291,6 +439,10 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       if (a.length < 6 || !fin(...a)) return;
       if (cur === null) moveTo(a[0], a[1]);
       call('bezierCurveTo', a);
+      const c1 = ctmPt(a[0], a[1]);
+      const c2 = ctmPt(a[2], a[3]);
+      const ep = ctmPt(a[4], a[5]);
+      pushSeg(['C', c1[0], c1[1], c2[0], c2[1], ep[0], ep[1]]);
       cur = [a[4], a[5]];
     },
     arc(
@@ -304,15 +456,22 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       const a = [x, y, r, s, e].map(Number);
       if (!fin(...a)) return;
       if (a[2] < 0) throw new RangeError('IndexSizeError: negative radius');
-      call('arc', [...a, Boolean(ccw)]);
+      const anti = Boolean(ccw);
+      recordArcSegs(a[0], a[1], a[2], a[2], 0, a[3], a[4], anti);
+      call('arc', [...a, anti]);
       cur = [a[0] + a[2] * Math.cos(a[4]), a[1] + a[2] * Math.sin(a[4])];
+      if (start === null) {
+        start = [a[0] + a[2] * Math.cos(a[3]), a[1] + a[2] * Math.sin(a[3])];
+      }
     },
     ellipse(...args: unknown[]) {
       const a = args.slice(0, 7).map(Number);
       if (a.length < 7 || !fin(...a)) return;
       if (a[2] < 0 || a[3] < 0)
         throw new RangeError('IndexSizeError: negative radius');
-      call('ellipse', [...a, Boolean(args[7])]);
+      const anti = Boolean(args[7]);
+      recordArcSegs(a[0], a[1], a[2], a[3], a[4], a[5], a[6], anti);
+      call('ellipse', [...a, anti]);
       cur = null;
     },
     arcTo(...args: unknown[]) {
@@ -320,6 +479,43 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       if (a.length < 5 || !fin(...a)) return;
       if (a[4] < 0) throw new RangeError('IndexSizeError: negative radius');
       if (cur === null) moveTo(a[0], a[1]);
+      const [x0, y0] = cur as [number, number];
+      let ax = x0 - a[0];
+      let ay = y0 - a[1];
+      let bx = a[2] - a[0];
+      let by = a[3] - a[1];
+      const la = Math.hypot(ax, ay);
+      const lb = Math.hypot(bx, by);
+      const cross = ax * by - ay * bx;
+      if (
+        a[4] === 0 ||
+        la === 0 ||
+        lb === 0 ||
+        Math.abs(cross) < 1e-9 * la * lb
+      ) {
+        const p = ctmPt(a[0], a[1]);
+        pushSeg(['L', p[0], p[1]]);
+      } else {
+        ax /= la;
+        ay /= la;
+        bx /= lb;
+        by /= lb;
+        const half =
+          Math.acos(Math.max(-1, Math.min(1, ax * bx + ay * by))) / 2;
+        const dist = a[4] / Math.tan(half);
+        const mx = ax + bx;
+        const my = ay + by;
+        const ml = Math.hypot(mx, my);
+        const cd = a[4] / Math.sin(half);
+        const cx = a[0] + (mx / ml) * cd;
+        const cy = a[1] + (my / ml) * cd;
+        const a0 = Math.atan2(a[1] + ay * dist - cy, a[0] + ax * dist - cx);
+        let sweep =
+          Math.atan2(a[1] + by * dist - cy, a[0] + bx * dist - cx) - a0;
+        while (sweep > Math.PI) sweep -= Math.PI * 2;
+        while (sweep < -Math.PI) sweep += Math.PI * 2;
+        recordArcSegs(cx, cy, a[4], a[4], 0, a0, a0 + sweep, sweep < 0);
+      }
       call('arcTo', a);
       cur = null;
     },
@@ -327,6 +523,15 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       const a = args.slice(0, 4).map(Number);
       if (a.length < 4 || !fin(...a)) return;
       call('rect', a);
+      const p0 = ctmPt(a[0], a[1]);
+      const p1 = ctmPt(a[0] + a[2], a[1]);
+      const p2 = ctmPt(a[0] + a[2], a[1] + a[3]);
+      const p3 = ctmPt(a[0], a[1] + a[3]);
+      pushSeg(['M', p0[0], p0[1]]);
+      pushSeg(['L', p1[0], p1[1]]);
+      pushSeg(['L', p2[0], p2[1]]);
+      pushSeg(['L', p3[0], p3[1]]);
+      pushSeg(['Z']);
       cur = [a[0], a[1]];
       start = [a[0], a[1]];
     },
@@ -337,16 +542,61 @@ export function createRecordingContext(opts: RecordOptions): Recording {
       const rn = Number(r || 0);
       if (!fin(...a, rn)) return;
       if (rn < 0) throw new RangeError('IndexSizeError: negative radius');
-      call('roundRect', [
-        ...a,
-        Math.min(rn, Math.abs(a[2]) / 2, Math.abs(a[3]) / 2),
-      ]);
+      const rc = Math.min(rn, Math.abs(a[2]) / 2, Math.abs(a[3]) / 2);
+      call('roundRect', [...a, rc]);
+      const p0 = ctmPt(a[0], a[1]);
+      const p1 = ctmPt(a[0] + a[2], a[1]);
+      const p2 = ctmPt(a[0] + a[2], a[1] + a[3]);
+      const p3 = ctmPt(a[0], a[1] + a[3]);
+      if (rc === 0) {
+        pushSeg(['M', p0[0], p0[1]]);
+        pushSeg(['L', p1[0], p1[1]]);
+        pushSeg(['L', p2[0], p2[1]]);
+        pushSeg(['L', p3[0], p3[1]]);
+        pushSeg(['Z']);
+      } else {
+        const sx = a[2] < 0 ? -1 : 1;
+        const sy = a[3] < 0 ? -1 : 1;
+        const rx = rc * sx;
+        const ry = rc * sy;
+        const k = 1 - 0.5522848;
+        const [x0, y0, x1, y1] = [a[0], a[1], a[0] + a[2], a[1] + a[3]];
+        const m0 = ctmPt(x0 + rx, y0);
+        pushSeg(['M', m0[0], m0[1]]);
+        const l0 = ctmPt(x1 - rx, y0);
+        pushSeg(['L', l0[0], l0[1]]);
+        const c0a = ctmPt(x1 - rx * k, y0);
+        const c0b = ctmPt(x1, y0 + ry * k);
+        const c0e = ctmPt(x1, y0 + ry);
+        pushSeg(['C', c0a[0], c0a[1], c0b[0], c0b[1], c0e[0], c0e[1]]);
+        const l1 = ctmPt(x1, y1 - ry);
+        pushSeg(['L', l1[0], l1[1]]);
+        const c1a = ctmPt(x1, y1 - ry * k);
+        const c1b = ctmPt(x1 - rx * k, y1);
+        const c1e = ctmPt(x1 - rx, y1);
+        pushSeg(['C', c1a[0], c1a[1], c1b[0], c1b[1], c1e[0], c1e[1]]);
+        const l2 = ctmPt(x0 + rx, y1);
+        pushSeg(['L', l2[0], l2[1]]);
+        const c2a = ctmPt(x0 + rx * k, y1);
+        const c2b = ctmPt(x0, y1 - ry * k);
+        const c2e = ctmPt(x0, y1 - ry);
+        pushSeg(['C', c2a[0], c2a[1], c2b[0], c2b[1], c2e[0], c2e[1]]);
+        const l3 = ctmPt(x0, y0 + ry);
+        pushSeg(['L', l3[0], l3[1]]);
+        const c3a = ctmPt(x0, y0 + ry * k);
+        const c3b = ctmPt(x0 + rx * k, y0);
+        pushSeg(['C', c3a[0], c3a[1], c3b[0], c3b[1], m0[0], m0[1]]);
+        pushSeg(['Z']);
+      }
       cur = [a[0], a[1]];
       start = [a[0], a[1]];
     },
     closePath() {
       call('closePath', []);
-      if (start !== null) cur = [start[0], start[1]];
+      if (start !== null) {
+        pushSeg(['Z']);
+        cur = [start[0], start[1]];
+      }
     },
     fill(rule?: unknown) {
       call('fill', [rule === 'evenodd' ? 'evenodd' : 'nonzero']);
@@ -437,18 +687,37 @@ export function createRecordingContext(opts: RecordOptions): Recording {
         cubicTo: (a, b, c, e, x, y) => {
           if (cur === null) moveTo(a, b);
           call('bezierCurveTo', [a, b, c, e, x, y]);
+          const c1 = ctmPt(a, b);
+          const c2 = ctmPt(c, e);
+          const ep = ctmPt(x, y);
+          pushSeg(['C', c1[0], c1[1], c2[0], c2[1], ep[0], ep[1]]);
           cur = [x, y];
         },
         quadTo: (a, b, x, y) => {
           if (cur === null) moveTo(a, b);
           call('quadraticCurveTo', [a, b, x, y]);
+          const cp = ctmPt(a, b);
+          const ep = ctmPt(x, y);
+          pushSeg(['Q', cp[0], cp[1], ep[0], ep[1]]);
           cur = [x, y];
         },
         close: () => {
           call('closePath', []);
-          if (start !== null) cur = [start[0], start[1]];
+          if (start !== null) {
+            pushSeg(['Z']);
+            cur = [start[0], start[1]];
+          }
         },
       });
+    },
+    isPointInPath(x: unknown, y: unknown, fillRule?: unknown): boolean {
+      checkDeadline('isPointInPath');
+      return pointInPath2D(
+        hitSegs,
+        Number(x),
+        Number(y),
+        typeof fillRule === 'string' && fillRule.toLowerCase() === 'evenodd',
+      );
     },
   };
   for (const name of UNSUPPORTED_CANVAS_APIS) ctx[name] = unsupported(name);
@@ -521,6 +790,7 @@ export function createRecordingContext(opts: RecordOptions): Recording {
     commands,
     truncated: () => truncated,
     bytes: () => bytes,
+    cost: () => totalCost,
   };
 }
 
@@ -1164,13 +1434,315 @@ export function commandBytes(
 }
 
 /**
- * Encodes a recording as AE2W, applying the same caps as the recorder (a
- * list that is already within them encodes whole).
+ * Raster cost of `cmd`, matching `Canvas2DEncoder` (`core/src/canvas2d.rs`):
+ * 1 per command, plus curve/arc segment weights, 1 per glyph of text, and 1 per
+ * gradient stop (`conformance/testdata/canvas_budget_corpus.json`).
  */
+export function commandCost(cmd: CanvasCommand): number {
+  if (cmd[0] === 'call') {
+    const args = Array.isArray(cmd[2]) ? cmd[2] : [];
+    switch (cmd[1]) {
+      case 'quadraticCurveTo':
+        return 2;
+      case 'bezierCurveTo':
+      case 'arcTo':
+        return 3;
+      case 'arc':
+      case 'ellipse':
+      case 'rect':
+        return 4;
+      case 'roundRect':
+        return 9;
+      case 'fillText': {
+        const text = truncateUtf8(String(args[0] ?? ''), MAX_STRING_BYTES);
+        return 1 + codePointCount(text);
+      }
+      default:
+        return 1;
+    }
+  }
+  if (
+    cmd[0] === 'set' &&
+    (cmd[1] === 'fillStyle' || cmd[1] === 'strokeStyle') &&
+    isGradient(cmd[2])
+  ) {
+    const stops = Math.min(
+      (cmd[2].stops || []).length,
+      AE.CANVAS_MAX_GRADIENT_STOPS,
+    );
+    return 1 + stops;
+  }
+  return 1;
+}
+
+function codePointCount(s: string): number {
+  let count = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) i++;
+    }
+    count++;
+  }
+  return count;
+}
+
+function truncateUtf8(s: string, maxBytes: number): string {
+  let bytes = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    let step = 3;
+    let units = 1;
+    if (c < 0x80) step = 1;
+    else if (c < 0x800) step = 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const d = s.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        step = 4;
+        units = 2;
+      }
+    }
+    if (bytes + step > maxBytes) return s.slice(0, i);
+    bytes += step;
+    if (units === 2) i++;
+  }
+  return s;
+}
+
+type PathSeg2D =
+  | ['M', number, number]
+  | ['L', number, number]
+  | ['Q', number, number, number, number]
+  | ['C', number, number, number, number, number, number]
+  | ['Z'];
+
+function pointOnSeg2D(
+  px: number,
+  py: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): boolean {
+  const eps = 1e-7;
+  if (
+    px < Math.min(x0, x1) - eps ||
+    px > Math.max(x0, x1) + eps ||
+    py < Math.min(y0, y1) - eps ||
+    py > Math.max(y0, y1) + eps
+  ) {
+    return false;
+  }
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq <= eps * eps) return Math.hypot(px - x0, py - y0) <= eps;
+  const cross = (px - x0) * dy - (py - y0) * dx;
+  return cross * cross <= eps * eps * lenSq;
+}
+
+function flattenQuad2D(
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+  depth: number,
+  emit: (nx: number, ny: number) => void,
+): void {
+  if (depth < 6) {
+    const dx = cx - 0.5 * (x0 + x1);
+    const dy = cy - 0.5 * (y0 + y1);
+    if (dx * dx + dy * dy > 0.0025) {
+      const q0x = 0.5 * (x0 + cx);
+      const q0y = 0.5 * (y0 + cy);
+      const q1x = 0.5 * (cx + x1);
+      const q1y = 0.5 * (cy + y1);
+      const mx = 0.5 * (q0x + q1x);
+      const my = 0.5 * (q0y + q1y);
+      flattenQuad2D(x0, y0, q0x, q0y, mx, my, depth + 1, emit);
+      flattenQuad2D(mx, my, q1x, q1y, x1, y1, depth + 1, emit);
+      return;
+    }
+  }
+  emit(x1, y1);
+}
+
+function flattenCubic2D(
+  x0: number,
+  y0: number,
+  c1x: number,
+  c1y: number,
+  c2x: number,
+  c2y: number,
+  x1: number,
+  y1: number,
+  depth: number,
+  emit: (nx: number, ny: number) => void,
+): void {
+  if (depth < 6) {
+    const ux = 3 * c1x - 2 * x0 - x1;
+    const uy = 3 * c1y - 2 * y0 - y1;
+    const vx = 3 * c2x - 2 * x1 - x0;
+    const vy = 3 * c2y - 2 * y1 - y0;
+    const mx = Math.max(Math.abs(ux), Math.abs(vx));
+    const my = Math.max(Math.abs(uy), Math.abs(vy));
+    if (mx * mx + my * my > 16 * 0.0025) {
+      const x01 = 0.5 * (x0 + c1x);
+      const y01 = 0.5 * (y0 + c1y);
+      const x12 = 0.5 * (c1x + c2x);
+      const y12 = 0.5 * (c1y + c2y);
+      const x23 = 0.5 * (c2x + x1);
+      const y23 = 0.5 * (c2y + y1);
+      const x012 = 0.5 * (x01 + x12);
+      const y012 = 0.5 * (y01 + y12);
+      const x123 = 0.5 * (x12 + x23);
+      const y123 = 0.5 * (y12 + y23);
+      const midx = 0.5 * (x012 + x123);
+      const midy = 0.5 * (y012 + y123);
+      flattenCubic2D(x0, y0, x01, y01, x012, y012, midx, midy, depth + 1, emit);
+      flattenCubic2D(midx, midy, x123, y123, x23, y23, x1, y1, depth + 1, emit);
+      return;
+    }
+  }
+  emit(x1, y1);
+}
+
+export function pointInPath2D(
+  segs: readonly PathSeg2D[],
+  px: number,
+  py: number,
+  evenodd: boolean,
+): boolean {
+  if (!Number.isFinite(px) || !Number.isFinite(py) || segs.length === 0) {
+    return false;
+  }
+  const eps = 1e-7;
+  let winding = 0;
+  let crossings = 0;
+  let subStart: [number, number] | null = null;
+  let cur: [number, number] | null = null;
+  let onBoundary = false;
+
+  const addEdge = (x0: number, y0: number, x1: number, y1: number) => {
+    if (onBoundary) return;
+    if (pointOnSeg2D(px, py, x0, y0, x1, y1)) {
+      onBoundary = true;
+      return;
+    }
+    if ((y0 <= py && y1 > py) || (y1 <= py && y0 > py)) {
+      const side = (x1 - x0) * (py - y0) - (px - x0) * (y1 - y0);
+      if (y1 > y0) {
+        if (side > 0) winding++;
+      } else if (side < 0) {
+        winding--;
+      }
+      const xInt = x0 + ((py - y0) * (x1 - x0)) / (y1 - y0);
+      if (xInt > px) crossings++;
+    }
+  };
+
+  for (const seg of segs) {
+    switch (seg[0]) {
+      case 'M':
+        if (
+          subStart &&
+          cur &&
+          (Math.abs(cur[0] - subStart[0]) > eps ||
+            Math.abs(cur[1] - subStart[1]) > eps)
+        ) {
+          addEdge(cur[0], cur[1], subStart[0], subStart[1]);
+        }
+        subStart = [seg[1], seg[2]];
+        cur = [seg[1], seg[2]];
+        break;
+      case 'L':
+        if (cur) addEdge(cur[0], cur[1], seg[1], seg[2]);
+        else subStart = [seg[1], seg[2]];
+        cur = [seg[1], seg[2]];
+        break;
+      case 'Q': {
+        const c: [number, number] = cur ?? [seg[1], seg[2]];
+        if (!cur) subStart = [c[0], c[1]];
+        let prev: [number, number] = [c[0], c[1]];
+        flattenQuad2D(
+          c[0],
+          c[1],
+          seg[1],
+          seg[2],
+          seg[3],
+          seg[4],
+          0,
+          (nx, ny) => {
+            addEdge(prev[0], prev[1], nx, ny);
+            prev = [nx, ny];
+          },
+        );
+        cur = [seg[3], seg[4]];
+        break;
+      }
+      case 'C': {
+        const c: [number, number] = cur ?? [seg[1], seg[2]];
+        if (!cur) subStart = [c[0], c[1]];
+        let prev: [number, number] = [c[0], c[1]];
+        flattenCubic2D(
+          c[0],
+          c[1],
+          seg[1],
+          seg[2],
+          seg[3],
+          seg[4],
+          seg[5],
+          seg[6],
+          0,
+          (nx, ny) => {
+            addEdge(prev[0], prev[1], nx, ny);
+            prev = [nx, ny];
+          },
+        );
+        cur = [seg[5], seg[6]];
+        break;
+      }
+      case 'Z':
+        if (subStart && cur) {
+          addEdge(cur[0], cur[1], subStart[0], subStart[1]);
+          cur = [subStart[0], subStart[1]];
+        }
+        break;
+    }
+    if (onBoundary) return true;
+  }
+  if (
+    subStart &&
+    cur &&
+    (Math.abs(cur[0] - subStart[0]) > eps ||
+      Math.abs(cur[1] - subStart[1]) > eps)
+  ) {
+    addEdge(cur[0], cur[1], subStart[0], subStart[1]);
+  }
+  if (onBoundary) return true;
+  return evenodd ? (crossings & 1) === 1 : winding !== 0;
+}
+
 export function encodeCommands(
   commands: readonly CanvasCommand[],
   truncated = false,
+  limits?: Partial<ListLimits>,
 ): ArrayBuffer {
+  const maxCommands = Math.min(
+    limits?.commands ?? AE.SECURITY_CANVAS_MAX_COMMANDS,
+    AE.SECURITY_CANVAS_MAX_COMMANDS,
+  );
+  const maxBytes = Math.min(
+    limits?.bytes ?? AE.SECURITY_CANVAS_MAX_BYTES,
+    AE.SECURITY_CANVAS_MAX_BYTES,
+  );
+  const maxCost = Math.min(
+    limits?.cost ?? AE.SECURITY_CANVAS_MAX_COST,
+    AE.SECURITY_CANVAS_MAX_COST,
+  );
   const seen = new Set<string>();
   const table: string[] = [];
   const index = new Map<string, number>();
@@ -1178,13 +1750,16 @@ export function encodeCommands(
   const kept: CanvasCommand[] = [];
   let total = AE2W_HEADER_BYTES + 2;
   let tableBytes = 2;
+  let totalCost = 0;
   for (const cmd of commands) {
     fresh.length = 0;
-    const cost = commandBytes(cmd, seen, fresh);
+    const byteCost = commandBytes(cmd, seen, fresh);
+    const opCost = commandCost(cmd);
     if (
-      cost < 0 ||
-      kept.length >= AE.SECURITY_CANVAS_MAX_COMMANDS ||
-      total + cost > AE.SECURITY_CANVAS_MAX_BYTES
+      byteCost < 0 ||
+      kept.length >= maxCommands ||
+      total + byteCost > maxBytes ||
+      totalCost + opCost > maxCost
     ) {
       truncated = true;
       break;
@@ -1195,7 +1770,8 @@ export function encodeCommands(
       table.push(s);
       tableBytes += 2 + utf8Length(s);
     }
-    total += cost;
+    total += byteCost;
+    totalCost += opCost;
     kept.push(cmd);
   }
   const buf = new ArrayBuffer(total);
@@ -1415,8 +1991,16 @@ export function decodeCommands(input: unknown): DecodedFrame | null {
  * functions: no plugins, no RPC, safe in a draw function.
  */
 export interface FrameFormat {
-  number: (value: unknown, optionsOrLocale?: unknown, options?: unknown) => string;
-  dateTime: (ts: unknown, presetOrOptions?: unknown, options?: unknown) => string;
+  number: (
+    value: unknown,
+    optionsOrLocale?: unknown,
+    options?: unknown,
+  ) => string;
+  dateTime: (
+    ts: unknown,
+    presetOrOptions?: unknown,
+    options?: unknown,
+  ) => string;
   toFixed: (value: unknown, digits?: number) => string;
 }
 
@@ -1735,7 +2319,11 @@ export function runCanvasTick(
     transfer.push(buf);
   }
   return {
-    message: {type: String(AE.IPC_CANVAS_FRAME), tick: Number(d.tick) || 0, frames},
+    message: {
+      type: String(AE.IPC_CANVAS_FRAME),
+      tick: Number(d.tick) || 0,
+      frames,
+    },
     transfer,
   };
 }
@@ -1808,7 +2396,10 @@ export function canvasStateKeys(
 }
 
 /** Whether a change to state path `key` can matter to a sandbox holding `keys`. */
-export function stateChangeTouches(key: string, keys: readonly string[] | null): boolean {
+export function stateChangeTouches(
+  key: string,
+  keys: readonly string[] | null,
+): boolean {
   return keys === null || keys.includes(topLevelKey(key));
 }
 
@@ -1816,7 +2407,10 @@ export function stateChangeTouches(key: string, keys: readonly string[] | null):
  * A JSON copy of `state`, or of just `keys` from it, for `IPC_CANVAS_STATE`.
  * Values that cannot be serialized are dropped, as before.
  */
-export function pickCanvasState(state: object, keys: readonly string[] | null): object {
+export function pickCanvasState(
+  state: object,
+  keys: readonly string[] | null,
+): object {
   let src: object = state;
   if (keys !== null) {
     const subset: Record<string, unknown> = {};

@@ -33,7 +33,7 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
   constructor() : this(deferNativeInit = false)
 
   /**
-   * Read on every native call, so a plain field; see `UiViewportState.nativeHandle` for why a
+   * Read on every native call, so a plain field; see `AetherHostState.nativeHandle` for why a
    * background cold boot still publishes it safely.
    */
   private var nativeHandle: Long = 0L
@@ -757,7 +757,7 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
 
   /**
    * Pops all accumulated state changes since the last poll and returns only the changed keys, in
-   * order. This is what the renderer feeds to [UiViewportState.applyChangedKeysFromBackground]: the
+   * order. This is what the renderer feeds to [AetherHostState.applyChangedKeysFromBackground]: the
    * native tree reads the new values from the store itself, so a structured value is never
    * serialized to cross into Kotlin.
    */

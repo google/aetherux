@@ -52,6 +52,10 @@ const TEST_FONTS_CSS: &str = include_str!("testdata/test_fonts.css");
 /// `tutorial-*` classes the routes use.
 const APP_THEME_CSS: &str = include_str!("../apps/aetherux/src/styles/global.css");
 
+/// The golden routes' app's theme (`styles/theme.css` and its web companion), in `@layer theme`.
+const APP_THEME_LAYER_CSS: &str = include_str!("../apps/aetherux/src/styles/theme.css");
+const APP_THEME_WEB_CSS: &str = include_str!("../apps/aetherux/src/styles/theme.web.css");
+
 const GOLDEN_ROUTE_SUFFIXES: &[&str] = &[
     "core/test/search_dashboard.pb",
     "compilers/jsx/testdata/golden/aetherux/jsx/00_overview_hub.pb",
@@ -2299,9 +2303,13 @@ fn render_standalone_html(pb_bytes: &[u8]) -> String {
     let web_base_css = aether_web_ssr::get_aether_base_web_css();
     let web_comp_css = aether_web_ssr::get_aether_components_web_css();
     let web_docs_css = aether_web_ssr::get_aether_docs_web_css();
+    let docs_theme_css = aether_web_ssr::get_aether_docs_theme_css();
+    let web_docs_theme_css = aether_web_ssr::get_aether_docs_theme_web_css();
     let tokens_css = app_tokens_css();
     let test_fonts_css = test_fonts_css();
     let app_css = APP_THEME_CSS;
+    let theme_css = APP_THEME_LAYER_CSS;
+    let theme_web_css = APP_THEME_WEB_CSS;
     let inlined_css = &artifacts.inlined_css;
     // Measure the settled page: stream every deferred Suspense fragment into
     // its slot, as the runtime does, so a settled Suspense shows its children
@@ -2330,10 +2338,14 @@ fn render_standalone_html(pb_bytes: &[u8]) -> String {
 <style>@layer tokens {{ {tokens_css} }}</style>
 <style>@layer components {{ {base_css} }}</style>
 <style>@layer components {{ {comp_css} }}</style>
-<style>@layer components {{ {docs_css} }}</style>
 <style>@layer components {{ {web_base_css} }}</style>
 <style>@layer components {{ {web_comp_css} }}</style>
+<style>@layer components {{ {docs_css} }}</style>
 <style>@layer components {{ {web_docs_css} }}</style>
+<style>@layer theme {{ {theme_css} }}</style>
+<style>@layer theme {{ {theme_web_css} }}</style>
+<style>@layer theme {{ {docs_theme_css} }}</style>
+<style>@layer theme {{ {web_docs_theme_css} }}</style>
 <style>@layer app {{ {app_css} }}</style>
 <style>{inlined_css}</style>
 <style>/* The cross-platform test fonts (unlayered: they override the tokens' defaults). */

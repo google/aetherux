@@ -46,7 +46,7 @@ use layout_rust_proto as layout_proto;
 /// attributes its state bindings evaluate to.
 ///
 /// Deliberately not `class`/`className`: those two *replace* a node's class
-/// list in [`UIViewportState::remerge_node_classes`], and a class expression
+/// list in [`AetherHostState::remerge_node_classes`], and a class expression
 /// is a delta over `class_selectors`. The `__ae_` prefix is what keeps it out
 /// of the attributes that reach a node. Nothing outside this crate ever sees
 /// the name -- the value is folded into `class_selectors` before a renderer
@@ -88,7 +88,7 @@ pub(crate) const CLASS_BINDING_PREFIX: &str = "class=";
 
 /// Prefix of the evaluated-attribute key a `StyleOverride` is tracked under, followed by its
 /// `StyleField` number (`__ae_so_60` for `background`). Never an attribute to set on the node:
-/// [`UIViewportState::apply_style_and_attrs`] applies it, typed, after the set.
+/// [`AetherHostState::apply_style_and_attrs`] applies it, typed, after the set.
 pub(crate) use aether_style_kv::ATTR_STYLE_OVERRIDE_PREFIX;
 
 /// Borrowed evaluated-attribute key of a `StyleOverride` for `field`.
@@ -286,6 +286,11 @@ pub(crate) mod deferred_drop {
 
 pub mod boa_runtime;
 pub mod constants;
+pub mod kernels_2d;
+#[cfg(feature = "boa_scripting")]
+pub mod script_kernels;
+pub mod script_module_wire;
+pub mod script_modules;
 pub use boa_runtime::BoaRuntime;
 
 /// The cursor format shared by the Android (JNI) and Apple (UniFFI) SDKs.
@@ -378,6 +383,8 @@ pub mod jni_node_accessors {
 pub mod c_bridge;
 #[cfg(not(jni))]
 pub mod c_node_tree;
+#[cfg(not(jni))]
+pub mod c_script_modules;
 #[cfg(jni)]
 pub mod jni_node_tree;
 

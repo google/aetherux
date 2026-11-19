@@ -17,15 +17,18 @@
 package com.google.aetherux
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.sp
 import com.google.aetherux.protocol.MediaPreload
 import com.google.aetherux.protocol.NodeType
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.CROSS_ORIGIN_MODE_ANONYMOUS
 import com.google.aetherux.render.CROSS_ORIGIN_MODE_USE_CREDENTIALS
 import com.google.aetherux.render.Canvas2DFramePacing
@@ -60,7 +63,6 @@ import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ResolvedCanvasActions
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.buttonContentTextStyle
 import com.google.aetherux.render.child
 import com.google.aetherux.render.citeSourceTarget
@@ -214,7 +216,7 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
     val context = RuntimeEnvironment.getApplication()
     MediaPrewarm.resetForTest()
     try {
-      val viewportState = UiViewportState()
+      val viewportState = AetherHostState()
       applyTestScreen(
         viewportState,
         StateStore(),
@@ -234,7 +236,7 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
   @Test
   fun findProtoActionSkipsProtoDeserializationWhenTriggerDoesNotMatch() {
     clearUpbTreeNodeCaches()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(
       viewportState,
       StateStore(),
@@ -276,8 +278,8 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
 
   @Test
   fun scrollRegistryIdForIsStableAndPerViewportIsolated() {
-    val vpA = UiViewportState()
-    val vpB = UiViewportState()
+    val vpA = AetherHostState()
+    val vpB = AetherHostState()
     val idA = ScrollRegistry.idFor(vpA)
     val idB = ScrollRegistry.idFor(vpB)
     assertThat(idA).isNotEmpty()
@@ -297,7 +299,7 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
   @Test
   fun resolveCanvasActionsSkipsNonCanvasTriggersAndResolvesCanvasTriggersInSinglePass() {
     clearUpbTreeNodeCaches()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(
       viewportState,
       StateStore(),
@@ -558,7 +560,7 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
       withFlatCanvasLists(true) {
         try {
           val stateStore = StateStore()
-          val viewportState = UiViewportState()
+          val viewportState = AetherHostState()
           applyTestScreen(viewportState, stateStore, paddedPage(scrollId, rows = 40))
           composeTestRule.setContent {
             RenderComposeNode(
@@ -908,5 +910,269 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
           android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
           android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK
       )
+  }
+
+  @Test
+  fun svgHitRegionsTransformAndPriorityMatchSpec() {
+    val meet = com.google.aetherux.render.computeSvgViewBoxTransform("0 0 100 100", "", 200f, 100f)
+    assertThat(meet.toViewRect(10f, 20f, 30f, 40f))
+      .usingTolerance(0.01)
+      .containsExactly(60f, 20f, 30f, 40f)
+      .inOrder()
+    assertThat(meet.toSvgPoint(60f, 20f)?.first).isWithin(0.01f).of(10f)
+    assertThat(meet.toSvgPoint(60f, 20f)?.second).isWithin(0.01f).of(20f)
+
+    val regions =
+      listOf(
+        com.google.aetherux.render.ClientSvgHitRegion(
+          "sg_outer",
+          "subgraph",
+          "Cluster",
+          5f,
+          5f,
+          90f,
+          90f,
+          "",
+          "",
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          "node_big",
+          "node",
+          "Big",
+          10f,
+          10f,
+          50f,
+          50f,
+          "",
+          "",
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          "node_small",
+          "node",
+          "Small",
+          20f,
+          20f,
+          10f,
+          10f,
+          "cbSmall",
+          "Tip",
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          "tie_1",
+          "node",
+          "T1",
+          70f,
+          10f,
+          20f,
+          20f,
+          "",
+          "",
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          "tie_2",
+          "node",
+          "T2",
+          70f,
+          10f,
+          20f,
+          20f,
+          "",
+          "",
+        ),
+      )
+
+    fun hitAt(vx: Float, vy: Float) =
+      com.google.aetherux.render
+        .hitTestSvgRegions(regions, "0 0 100 100", "", 200f, 100f, vx, vy)
+        ?.id
+
+    assertThat(hitAt(50f + 25f, 25f)).isEqualTo("node_small")
+    assertThat(hitAt(50f + 45f, 45f)).isEqualTo("node_big")
+    assertThat(hitAt(50f + 80f, 80f)).isEqualTo("sg_outer")
+    assertThat(hitAt(50f + 75f, 15f)).isEqualTo("tie_2")
+    assertThat(hitAt(50f + 2f, 2f)).isNull()
+    assertThat(hitAt(10f, 50f)).isNull()
+  }
+
+  @Test
+  fun svgHitRegionsFollowPolygonAndPolylineOutlines() {
+    val circle = FloatArray(32)
+    for (k in 0 until 16) {
+      val a = k * 2.0 * Math.PI / 16
+      circle[2 * k] = (20 + 20 * Math.cos(a)).toFloat()
+      circle[2 * k + 1] = (20 + 20 * Math.sin(a)).toFloat()
+    }
+    val regions =
+      listOf(
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "diamond",
+          kind = "node",
+          width = 40f,
+          height = 40f,
+          polygon = floatArrayOf(20f, 0f, 40f, 20f, 20f, 40f, 0f, 20f),
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "circle",
+          kind = "node",
+          width = 40f,
+          height = 40f,
+          polygon = circle,
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "edge",
+          kind = "message",
+          x = 48f,
+          y = 48f,
+          width = 44f,
+          height = 44f,
+          polygon = floatArrayOf(50f, 50f, 90f, 50f, 90f, 90f),
+          strokeSlop = 2f,
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "odd",
+          kind = "node",
+          x = 60f,
+          width = 10f,
+          height = 10f,
+          polygon = floatArrayOf(1f, 2f, 3f),
+        ),
+      )
+
+    fun hitAt(sx: Float, sy: Float) =
+      com.google.aetherux.render
+        .hitTestSvgRegions(regions, "0 0 100 100", "", 100f, 100f, sx, sy)
+        ?.id
+
+    assertThat(hitAt(20f, 20f)).isEqualTo("diamond")
+    assertThat(hitAt(8f, 8f)).isEqualTo("circle")
+    assertThat(hitAt(1f, 1f)).isNull()
+    assertThat(hitAt(70f, 51.5f)).isEqualTo("edge")
+    assertThat(hitAt(60f, 80f)).isNull()
+    assertThat(hitAt(50f, 90f)).isNull()
+    assertThat(hitAt(61f, 1f)).isEqualTo("odd")
+  }
+
+  @Test
+  fun svgHitRegionsDispatchTapEventSuppressBlankAreaAndExposeButtonSemantics() {
+    fun eventFieldExpr(field: String): com.google.api.expr.v1alpha1.Expr =
+      com.google.api.expr.v1alpha1.Expr.newBuilder()
+        .setSelectExpr(
+          com.google.api.expr.v1alpha1.Expr.Select.newBuilder()
+            .setOperand(
+              com.google.api.expr.v1alpha1.Expr.newBuilder()
+                .setIdentExpr(
+                  com.google.api.expr.v1alpha1.Expr.Ident.newBuilder().setName("\$event")
+                )
+            )
+            .setField(field)
+        )
+        .build()
+
+    fun setFromEvent(stateKey: String, field: String): com.google.aetherux.protocol.Command =
+      com.google.aetherux.protocol.Command.newBuilder()
+        .setType(com.google.aetherux.protocol.CommandType.COMMAND_TYPE_SET_STATE)
+        .setSetStateParams(
+          com.google.aetherux.protocol.SetStateParams.newBuilder()
+            .setKey(stateKey)
+            .setValueExpr(eventFieldExpr(field))
+        )
+        .build()
+
+    val svgProto =
+      com.google.aetherux.protocol.SvgElement.newBuilder()
+        .setType(com.google.aetherux.protocol.SvgElementType.SVG_ELEMENT_TYPE_SVG)
+        .setViewBox("0 0 200 100")
+        .addHitRegions(
+          com.google.aetherux.protocol.SvgHitRegion.newBuilder()
+            .setId("sg1")
+            .setKind("subgraph")
+            .setX(0f)
+            .setY(0f)
+            .setWidth(120f)
+            .setHeight(100f)
+        )
+        .addHitRegions(
+          com.google.aetherux.protocol.SvgHitRegion.newBuilder()
+            .setId("A")
+            .setKind("node")
+            .setLabel("Approve Step")
+            .setX(20f)
+            .setY(10f)
+            .setWidth(60f)
+            .setHeight(40f)
+            .setCallback("approveCb")
+            .setTooltip("Approve tooltip")
+        )
+        .build()
+
+    val store =
+      render(
+        uiNode("svg_diagram", NodeType.NODE_TYPE_SVG) { b ->
+          b.setTestId("svg_diagram_box")
+          b.setA11YLabel("Flowchart diagram")
+          b.setLayoutStyle(
+            com.google.aetherux.protocol.LayoutStyle.newBuilder()
+              .setWidth(dpValue(200f))
+              .setHeight(dpValue(100f))
+              .setLayoutDirection(com.google.aetherux.protocol.LayoutDirection.LAYOUT_DIRECTION_RTL)
+          )
+          b.setSvgElement(svgProto)
+          b.addActions(
+            com.google.aetherux.protocol.Action.newBuilder()
+              .setTrigger("onTap")
+              .addCommands(setFromEvent("hit_id", "id"))
+              .addCommands(setFromEvent("hit_kind", "kind"))
+              .addCommands(setFromEvent("hit_label", "label"))
+              .addCommands(setFromEvent("hit_cb", "callback"))
+              .addCommands(setFromEvent("hit_tip", "tooltip"))
+          )
+        }
+      )
+
+    // Both positive-area hit regions are exposed as separate accessible clickable buttons,
+    // positioned in physical left-to-right SVG viewBox coordinates even under RTL layout direction.
+    val svgBounds =
+      composeTestRule
+        .onNode(androidx.compose.ui.test.hasTestTag("svg_diagram_box"))
+        .getBoundsInRoot()
+    val approveBounds =
+      composeTestRule
+        .onNode(hasContentDescription("Approve Step") and hasClickAction())
+        .assertExists()
+        .getBoundsInRoot()
+    assertThat((approveBounds.left - svgBounds.left).value).isWithin(0.5f).of(20f)
+    assertThat((approveBounds.top - svgBounds.top).value).isWithin(0.5f).of(10f)
+    composeTestRule.onNode(hasContentDescription("sg1") and hasClickAction()).assertExists()
+
+    // Accessibility activation dispatches `onTap` with `$event` populated from the region.
+    composeTestRule.onNode(hasContentDescription("Approve Step")).performClick()
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("hit_id")).isEqualTo("A")
+    assertThat(store.getState("hit_kind")).isEqualTo("node")
+    assertThat(store.getState("hit_label")).isEqualTo("Approve Step")
+    assertThat(store.getState("hit_cb")).isEqualTo("approveCb")
+    assertThat(store.getState("hit_tip")).isEqualTo("Approve tooltip")
+
+    // Pointer tap in blank space outside all hit regions (`x = 170dp, y = 50dp`) does NOT fire
+    // `onTap`.
+    store.setState("hit_id", "none")
+    val density = composeTestRule.density.density
+    composeTestRule
+      .onNode(androidx.compose.ui.test.hasTestTag("svg_diagram_box"))
+      .performTouchInput {
+        click(androidx.compose.ui.geometry.Offset(170f * density, 50f * density))
+      }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("hit_id")).isEqualTo("none")
+
+    // Pointer tap inside overlapping subgraph + node (`x = 40dp, y = 25dp`) resolves node `A`.
+    composeTestRule
+      .onNode(androidx.compose.ui.test.hasTestTag("svg_diagram_box"))
+      .performTouchInput {
+        click(androidx.compose.ui.geometry.Offset(40f * density, 25f * density))
+      }
+    composeTestRule.waitForIdle()
+    assertThat(store.getState("hit_id")).isEqualTo("A")
+    assertThat(store.getState("hit_kind")).isEqualTo("node")
   }
 }

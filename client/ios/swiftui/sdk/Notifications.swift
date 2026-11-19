@@ -250,7 +250,7 @@ public final class Notifications: @unchecked Sendable {
 
   private weak var _boundStateStore: StateStore?
   private weak var _boundLayoutCache: LayoutCache?
-  private weak var _boundViewportState: UiViewportState?
+  private weak var _boundViewportState: AetherHostState?
   private weak var _boundNavigationListener: (any NavigationListener)?
   private var _configuredAppVersion: String = ""
   private var _lastKnownPermission: String = "default"
@@ -307,7 +307,7 @@ public final class Notifications: @unchecked Sendable {
     policy: NotificationsPolicy,
     stateStore: StateStore? = nil,
     layoutCache: LayoutCache? = nil,
-    viewportState: UiViewportState? = nil,
+    viewportState: AetherHostState? = nil,
     navigationListener: (any NavigationListener)? = nil,
     appVersion: String = ""
   ) {
@@ -353,8 +353,8 @@ public final class Notifications: @unchecked Sendable {
     }
   }
 
-  /// Updates the bound `UiViewportState` when the host swaps layouts across route navigations.
-  public func updateViewportState(_ viewportState: UiViewportState?) {
+  /// Updates the bound `AetherHostState` when the host swaps layouts across route navigations.
+  public func updateViewportState(_ viewportState: AetherHostState?) {
     locked { _boundViewportState = viewportState }
   }
 
@@ -502,7 +502,7 @@ public final class Notifications: @unchecked Sendable {
   public func onForegroundPush(
     payloadJson: String,
     stateStore: StateStore? = nil,
-    viewportState: UiViewportState? = nil,
+    viewportState: AetherHostState? = nil,
     layoutCache: LayoutCache? = nil,
     navigationListener: (any NavigationListener)? = nil
   ) -> Bool {

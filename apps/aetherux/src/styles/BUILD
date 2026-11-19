@@ -17,5 +17,7 @@ filegroup(
     srcs = [
         "global.css",
         "global.web.css",
+        "theme.css",
+        "theme.web.css",
     ],
 )

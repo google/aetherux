@@ -36,6 +36,7 @@ import com.google.aetherux.protocol.LayoutStyle
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.protocol.UIScreen
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.FastTextDiagnostics
 import com.google.aetherux.render.LocalViewportHandle
 import com.google.aetherux.render.LocalViewportState
@@ -43,7 +44,6 @@ import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbTreeBridge
 import com.google.aetherux.render.applySerializedLayout
 import java.io.IOException
@@ -73,7 +73,7 @@ class FastTextParityDeviceTest {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-  private class Mounted(val viewportState: UiViewportState, val stateStore: StateStore) {
+  private class Mounted(val viewportState: AetherHostState, val stateStore: StateStore) {
     val rootId: String = viewportState.getRootNodeId() ?: error("no root id")
   }
 
@@ -253,7 +253,7 @@ class FastTextParityDeviceTest {
         .addChildren(text)
     val screen = UIScreen.newBuilder().setScreenId("ft_parity").setRoot(root).build()
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applySerializedLayout(screen.toByteArray(), viewportState, stateStore)
       val fallbacksBefore = FastTextDiagnostics.platformFallbacks

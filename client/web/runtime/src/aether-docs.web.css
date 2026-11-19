@@ -14,18 +14,14 @@
  * limitations under the License.
  */
 
-/* The documentation shell's Web companion stylesheet: Web-only sticky rails,
-   responsive viewport breakpoints, drawer animations, and table zebra striping
-   for apps that mount markdown (`FrameworkStylesConfig.docs`). */
+/* The documentation shell's Web companion stylesheet, structure: Web-only sticky
+   rails, viewport heights and responsive breakpoints for apps that mount markdown
+   (`FrameworkStylesConfig.docs`). Ships in `@layer components`; the look is
+   `aether-docs-theme.web.css`. */
 
-/* Documentation shell Web-only sticky positioning & viewport height rules */
 header.ae-doc-nav-bar {
   position: sticky;
   top: 0;
-}
-
-.ae-doc-category-group:last-child {
-  margin-bottom: 0;
 }
 
 .ae-doc-layout {
@@ -64,30 +60,6 @@ aside.ae-doc-toc {
   }
 }
 
-/* Mobile Drawer panel styling on Web */
-@keyframes ae-backdrop-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes ae-drawer-slide-in {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.ae-doc-drawer,
-.ae-drawer {
-  animation: ae-backdrop-fade-in 0.22s ease-out forwards;
-}
-
 .ae-drawer > aside.ae-doc-sidebar,
 .ae-doc-drawer aside.ae-doc-sidebar,
 .ae-drawer-left .ae-drawer-content {
@@ -97,32 +69,16 @@ aside.ae-doc-toc {
   height: 100vh;
   position: relative;
   top: 0;
-  background-color: var(--color-surface);
-  box-shadow: var(--shadow-4);
   overflow-y: auto;
   box-sizing: border-box;
-  animation: ae-drawer-slide-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Sidebar Nav Link Alignment & Active State */
 .ae-doc-sidebar-nav .ae-button {
   justify-content: flex-start;
   text-align: start;
-  width: 100%;
-  height: auto;
-  min-height: 32px;
-  padding: 7px 12px;
-  line-height: var(--leading-normal);
   white-space: normal;
 }
 
-.ae-doc-sidebar-nav .ae-button.active {
-  color: var(--color-primary);
-  background-color: var(--color-primary-subtle);
-  font-weight: 600;
-}
-
-/* Documentation Content Web-Only Enhancements (.markdown-body) */
 .markdown-body :is(h1, h2, h3, h4, h5, h6),
 .markdown-body [id],
 .markdown-body :target {
@@ -138,82 +94,34 @@ aside.ae-doc-toc {
   width: max-content;
   max-width: 100%;
   overflow-x: auto;
-  border-collapse: collapse;
-  margin: 0;
 }
 
 .markdown-body :is(th, td) {
-  border: 1px solid var(--color-border);
   text-align: left;
-}
-
-.markdown-body th {
-  background-color: var(--color-surface-subtle);
-  font-weight: 600;
-}
-
-.markdown-body tr:nth-child(even) {
-  background-color: var(--color-surface-subtle);
-}
-
-aside.ae-doc-toc nav {
-  border-left: 1px solid var(--color-border);
-  padding-left: var(--space-3);
-}
-
-.ae-doc-nav-card {
-  transition: var(--transition-fast);
 }
 
 .ae-doc-pre {
   overflow-x: auto;
-  tab-size: 2;
 }
 
-dialog.ae-doc-search-modal[open] {
-  align-items: flex-start;
-  padding-top: 12vh;
+/* Touch targets. The shell's small controls carry no size class (`.ae-button-sm`), so they take
+   the components layer's 44 x 44px tap target here: a pseudo-element outside layout, as
+   `aether-components.web.css` gives a small button. */
+@media (pointer: coarse) {
+  :where(.ae-doc-hamburger, .ae-doc-search-btn, .ae-doc-copy-btn, .ae-doc-tab-btn, .ae-doc-back-top) {
+    position: relative;
+  }
+  .ae-doc-hamburger::after,
+  .ae-doc-search-btn::after,
+  .ae-doc-copy-btn::after,
+  .ae-doc-tab-btn::after,
+  .ae-doc-back-top::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
 }
-
-select.ae-doc-lang-picker,
-select.ae-doc-lang-picker:focus,
-select.ae-doc-lang-picker:focus-visible {
-  border: none;
-  box-shadow: none;
-}
-
-.markdown-body :is(h2, h3)[id] {
-  cursor: pointer;
-}
-
-.markdown-body :is(h2, h3)[id]::after {
-  content: "";
-  display: inline-block;
-  width: 15px;
-  height: 15px;
-  margin-inline-start: 8px;
-  vertical-align: middle;
-  background-color: var(--color-text-muted);
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  opacity: 0;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
-}
-
-.markdown-body :is(h2, h3)[id]:hover::after {
-  opacity: 0.75;
-}
-
-.markdown-body :is(h2, h3)[id][data-copied="true"]::after {
-  opacity: 1;
-  background-color: var(--color-success);
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
-}
-

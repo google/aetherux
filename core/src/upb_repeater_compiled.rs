@@ -1514,7 +1514,7 @@ pub(crate) fn mount_node_compiled_in_place(
                 );
             }
             if has_style_overrides {
-                UIViewportState::apply_style_overrides_with_base(
+                AetherHostState::apply_style_overrides_with_base(
                     owned_node.as_mut(),
                     &initial_attrs,
                     applied_base.as_deref().map(protobuf::AsView::as_view),
@@ -1584,7 +1584,7 @@ pub(crate) fn mount_node_compiled_in_place(
 /// list.
 pub(crate) fn expand_repeater(
     binding: &crate::RepeaterBinding,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: &Arc<StateStore>,
     cache: Option<&crate::LayoutCache>,
 ) -> Vec<crate::ProtoUiNode> {

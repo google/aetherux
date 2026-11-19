@@ -42,6 +42,49 @@ dist/
 └── bundle.bin                        # Precompiled UI bundle for native mobile clients
 ```
 
+## Host under a sub-path
+
+A static host often serves your app from a folder rather than the domain root,
+such as `https://example.com/apps/demo/`. Set `base_path` so every page links
+its routes and loads its assets from there, and set `url_style` to `"html"` when
+the host serves plain files without rewriting `/studio` to `studio.html`:
+
+```json
+{
+  "base_path": "/apps/demo",
+  "url_style": "html"
+}
+```
+
+To build one app for several hosts, pass the values to the build instead:
+
+```bash
+bin/aether build --mode production --base-path=/apps/demo --url-style=html
+```
+
+With these settings:
+
+*   Each page's links point at `/apps/demo/<route>.html`, and its scripts,
+    stylesheets, and images load from under `/apps/demo/`. Links work without
+    JavaScript and for crawlers.
+*   The page carries `sys.base_path` and `sys.url_style`. The web runtime
+    resolves routes computed at runtime, such as `router.push(item.route)`, the
+    same way.
+*   Native clients fetch `/apps/demo/<route>.pb` directly. Each static
+    `<route>.pb` carries `base_path`, so a client that opens a page from the
+    host also finds the app's other routes, styles, and tokens. Android, iOS,
+    macOS, and Flutter share one `.pb` per route; each fetches only the design
+    tokens of the platform it runs on.
+*   A directory route, such as `/docs`, is written as both `docs/index.html` and
+    `docs.html` (and `.pb`), so it resolves without server rewrites.
+
+Native clients always request the explicit `.pb` file, and the web runtime
+fetches a page at the URL the address bar shows (`.html` with
+`"url_style": "html"`). `aether_server` accepts the same URLs and renders the
+route, so a build made for a static host also works behind the server. Behind a
+server, keep the default `"url_style": "clean"` so the address bar shows
+`/apps/demo/studio`.
+
 ## Recommended cache-control policies
 
 Configure your CDN or object storage bucket with the following `Cache-Control` headers for each asset category:

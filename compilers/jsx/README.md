@@ -405,6 +405,9 @@ scripting or trusted compilation opt in explicitly.
   the native-view package, its `custom_type`. It must be known at compile
   time; a dynamic value emits error `AE1091` and the node stays the generic
   host.
+* **Native view children (`AE1104`):** a native view takes no children (its
+  package can't interpret Aether nodes). Its per-instance fallback is
+  `fallback={…}`, lowered to the node's only child, a `FALLBACK` node.
 
 ### `className` and Dynamic `class_expr`
 `className` values are lowered by [`src/lower/class_names.rs`](src/lower/class_names.rs):
@@ -723,7 +726,7 @@ The binding language is defined in [`src/expr/vocab.rs`](src/expr/vocab.rs) and 
     for disk and in-memory `FileResolver`s.
   * Every candidate expansion (`x.tsx`, `x/index.tsx`, etc.) is checked before
     any read. A path escaping the root emits `AE1061` without touching the
-    resolver; an unreadable module emits warning `AE1062`; an unreadable or
+    resolver; an unreadable module emits error `AE1062`; an unreadable or
     malformed `.json` import emits `AE1063`.
 * **Script & HTML injection prevention (`AE1011`, `AE1064`):**
   * The script tier never concatenates raw source strings into JS code; all JS

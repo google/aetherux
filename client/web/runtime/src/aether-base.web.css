@@ -196,6 +196,11 @@ a,
   cursor: pointer;
 }
 
+/* Catalog icons draw as inline SVG; direction-aware ones flip in RTL. */
+:where([data-rtl-mirror="true"]:dir(rtl) > svg) {
+  transform: scaleX(-1);
+}
+
 /* Web-only Media & Embedded Resets */
 img[loading="lazy"] {
   content-visibility: auto;

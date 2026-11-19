@@ -69,8 +69,8 @@ fn screen_bytes(title: &str, embeds: &[layout_proto::McpAppEmbed]) -> Vec<u8> {
 fn applied(
     title: &str,
     embeds: &[layout_proto::McpAppEmbed],
-) -> (UIViewportState, Arc<StateStore>) {
-    let viewport = UIViewportState::new();
+) -> (AetherHostState, Arc<StateStore>) {
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(
         &screen_bytes(title, embeds),
@@ -108,7 +108,7 @@ fn json(s: &str) -> serde_json::Value {
 }
 
 /// Completes the handshake of `id`.
-fn handshake(viewport: &UIViewportState, id: &str) {
+fn handshake(viewport: &AetherHostState, id: &str) {
     let init = viewport.mcp_app_handle_message(
         id,
         r#"{"jsonrpc":"2.0","id":1,"method":"ui/initialize","params":{}}"#,
@@ -823,7 +823,7 @@ fn boa_mcp_app_guest_bridge_isolation_and_csp_fetch() {
     assert_eq!(guest_store.get_state("active_before".into()).as_deref(), Some("true"));
 
     // Drain outbound guest requests and route through parent
-    // `UIViewportState::mcp_app_handle_message`.
+    // `AetherHostState::mcp_app_handle_message`.
     let raw_reqs = guest_store.mcp_app_drain_guest_requests();
     assert!(!raw_reqs.is_empty());
     assert!(guest_store.mcp_app_drain_guest_requests().is_empty(), "drained once");

@@ -599,6 +599,11 @@ final class StreamingURLProtocol: URLProtocol {
   private nonisolated(unsafe) static var scriptProvider: ((URLRequest) -> Script)?
   private nonisolated(unsafe) static var requests: [(request: URLRequest, at: Date)] = []
   private nonisolated(unsafe) static var stops = 0
+  /// Bumped by `install` / `reset`: a stream a previous test left open that stops afterwards
+  /// belongs to an older generation and is not counted against the current test.
+  private nonisolated(unsafe) static var generation = 0
+  /// The generation this request started in (set in `startLoading`).
+  private var startedGeneration = -1
 
   static func install(_ provider: @escaping (URLRequest) -> Script) {
     lock.lock()
@@ -606,6 +611,7 @@ final class StreamingURLProtocol: URLProtocol {
     scriptProvider = provider
     requests = []
     stops = 0
+    generation += 1
   }
 
   static func reset() {
@@ -614,6 +620,7 @@ final class StreamingURLProtocol: URLProtocol {
     scriptProvider = nil
     requests = []
     stops = 0
+    generation += 1
   }
 
   static var recordedRequests: [URLRequest] {
@@ -648,6 +655,7 @@ final class StreamingURLProtocol: URLProtocol {
     Self.lock.lock()
     let provider = Self.scriptProvider
     Self.requests.append((request, Date()))
+    startedGeneration = Self.generation
     Self.lock.unlock()
     guard let provider = provider, let url = request.url else {
       // A request after `tearDown`: fail it quietly instead of blaming the current test.
@@ -669,7 +677,7 @@ final class StreamingURLProtocol: URLProtocol {
 
   override func stopLoading() {
     Self.lock.lock()
-    Self.stops += 1
+    if startedGeneration == Self.generation { Self.stops += 1 }
     Self.lock.unlock()
   }
 }

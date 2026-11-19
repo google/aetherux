@@ -25,7 +25,7 @@
 // requires. Under reduced motion `reset.css` shortens transitions to 0.01ms rather
 // than 0, and drops their delay, so the events, and the completion, still happen.
 //
-// A lazy chunk (`plugin_order.txt`, gen_aether_entry.py `SKIP_PLUGINS`): the SSR
+// A lazy chunk (`"load": ["lazy"]` in plugins.json): the SSR
 // preloads it only on pages with an `ae-tx` / `ae-tx-complete` node
 // (`required_plugins`). The kernel reaches it through generic plugin hooks:
 // `afterState` (completion tracking for a hydrated root), `beforeUpdate` /

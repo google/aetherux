@@ -519,7 +519,16 @@ function installSandboxGlobals(ctx) {
 // and keep writing that route's derived keys. So it is taken off the helpers
 // once the module has run, and only the active route's runs.
 const routeDerives = new Map();
+const routeHelpers = new Map();
 let activeRoute = null;
+
+/** Replaces `guestCtx.helpers` entries in place with `src`'s saved helpers. */
+function activateGuestHelpers(src) {
+  if (!guestCtx || !guestCtx.helpers) return;
+  for (const k of Object.keys(guestCtx.helpers)) delete guestCtx.helpers[k];
+  const saved = src === null ? undefined : routeHelpers.get(src);
+  if (saved) Object.assign(guestCtx.helpers, saved);
+}
 
 /** The active route's derive function, if its module defines one. */
 function activeDerive() {
@@ -837,12 +846,13 @@ async function onPageMessage(data) {
   if (type === 'LOAD_ROUTE') {
     const job = routeLoads.then(async () => {
       if (loadedRoutes.has(src)) {
-        // A revisit: the module already ran, so make its derive function the
-        // active one and bring its derived state up to the page's current
-        // state instead of answering with nothing.
+        // A revisit: the module already ran, so make its helpers and derive
+        // function the active ones and bring its derived state up to the
+        // page's current state instead of answering with nothing.
         refreshContext(state, sysInfo);
         if (activate) {
           activeRoute = src;
+          activateGuestHelpers(src);
           runGuestDerive();
         }
         return;
@@ -850,14 +860,16 @@ async function onPageMessage(data) {
       const mod = await loadRouteScript(src);
       loadedRoutes.add(src);
       const actx = refreshContext(state, sysInfo);
-      // Whatever derive function the helpers hold is another route's.
-      delete actx.helpers.__ae_derive;
+      // Clear whatever helpers and derive function a previous route left.
+      for (const k of Object.keys(actx.helpers)) delete actx.helpers[k];
       if (activate) activeRoute = src;
       try {
         if (mod) await mod.call(G, actx.state, actx.state, actx, undefined);
       } finally {
         routeDerives.set(src, actx.helpers.__ae_derive);
         delete actx.helpers.__ae_derive;
+        routeHelpers.set(src, Object.assign({}, actx.helpers));
+        if (!activate) activateGuestHelpers(activeRoute);
       }
     });
     beginRequest();

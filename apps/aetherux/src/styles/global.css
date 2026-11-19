@@ -207,6 +207,12 @@
     box-sizing: border-box;
   }
 
+  .tutorial-lang-segment {
+    align-self: flex-start;
+    max-width: 100%;
+    font-size: var(--text-xs);
+  }
+
   .tutorial-btn {
     display: inline-flex;
     align-items: center;

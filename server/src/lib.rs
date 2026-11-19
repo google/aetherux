@@ -44,6 +44,7 @@ pub mod mcp_apps;
 pub mod negotiate;
 pub mod route_scripts;
 pub mod runtime_logs;
+pub mod script_provenance;
 pub mod security;
 pub mod state;
 pub mod static_cache;
@@ -126,11 +127,36 @@ impl RequestParts {
 pub struct ProvidedLayout {
     pub screen_bytes: Vec<u8>,
     pub cache_key: String,
+    pub provenance: script_provenance::ScriptProvenance,
+    pub source_path: Option<PathBuf>,
 }
 
 impl ProvidedLayout {
+    /// Creates a runtime-supplied layout (default provenance:
+    /// [`script_provenance::ScriptProvenance::Runtime`]).
     pub fn new(screen_bytes: Vec<u8>, cache_key: impl Into<String>) -> Self {
-        Self { screen_bytes, cache_key: cache_key.into() }
+        Self {
+            screen_bytes,
+            cache_key: cache_key.into(),
+            provenance: script_provenance::ScriptProvenance::Runtime,
+            source_path: None,
+        }
+    }
+
+    /// Marks this layout as compiled from a checked-in source file inside the app's
+    /// `src/` or `dist/` tree (verified against
+    /// [`script_provenance::can_execute_script_on_server`]).
+    pub fn from_checked_in_source(
+        screen_bytes: Vec<u8>,
+        cache_key: impl Into<String>,
+        source_path: impl Into<PathBuf>,
+    ) -> Self {
+        Self {
+            screen_bytes,
+            cache_key: cache_key.into(),
+            provenance: script_provenance::ScriptProvenance::CheckedInSource,
+            source_path: Some(source_path.into()),
+        }
     }
 }
 
@@ -353,9 +379,11 @@ impl ServerBuilder {
         )
         .is_err()
         {
-            if let Some((content, _)) =
-                aether_web_assets::get_embedded_web_asset("aether.latest.js")
+            // An embedder with no built app (pages from a `LayoutProvider`)
+            // renders with the preview runtime. The `aether_server` binary
+            // instead refuses to serve an app without its own runtime.
             {
+                let content = aether_web_assets::EMBEDDED_PREVIEW_RUNTIME_JS;
                 let hash = format!(
                     "{:08x}",
                     (aether_web_ssr::fnv1a_hash_bytes(content.as_bytes()) & 0xFFFF_FFFF) as u32
@@ -474,8 +502,21 @@ impl Server {
         route: &str,
         tree_patches: &layout_rust_proto::TreePatches,
     ) -> Result<aether_web_ssr::WebTreePatchBundle, ServerError> {
-        let is_trusted = config::get_cached_app_config().is_route_trusted(route);
+        let app_cfg = config::get_cached_app_config();
         let is_dev = self.state.mode == "development";
+        let route_trusted = app_cfg.is_route_trusted(route);
+        // Runtime-supplied tree patches carrying executable scripts never run
+        // trusted in production (§4.3).
+        let is_trusted = route_trusted
+            && (is_dev || !script_provenance::patches_carry_executable_scripts(tree_patches));
+        let mut effective_patches = tree_patches.to_owned();
+        if !is_trusted {
+            jit::web::prune_untrusted_native_view_capabilities_on_patches(
+                &mut effective_patches,
+                route,
+                &app_cfg,
+            );
+        }
         let frozen = self.state.atomic_registry.read().map(|g| g.clone()).unwrap_or_else(|_| {
             aether_web_ssr::FrozenAtomicRegistry::new(if is_dev {
                 aether_web_ssr::CompilationMode::Development
@@ -484,7 +525,7 @@ impl Server {
             })
         });
         let bundle = aether_web_ssr::transcode_tree_patches(
-            tree_patches,
+            &effective_patches,
             route,
             "{}",
             is_dev,
@@ -507,12 +548,41 @@ impl Server {
         tree_patches: &layout_rust_proto::TreePatches,
     ) -> Result<serde_json::Value, ServerError> {
         use aether_web_ssr::ProtoSerialize as _;
-        let bundle = self.web_patches(route, tree_patches)?;
+        let app_cfg = config::get_cached_app_config();
+        let is_dev = self.state.mode == "development";
+        let is_trusted = app_cfg.is_route_trusted(route)
+            && (is_dev || !script_provenance::patches_carry_executable_scripts(tree_patches));
+        let mut effective_patches = tree_patches.to_owned();
+        if !is_trusted {
+            jit::web::prune_untrusted_native_view_capabilities_on_patches(
+                &mut effective_patches,
+                route,
+                &app_cfg,
+            );
+        }
+        let frozen = self.state.atomic_registry.read().map(|g| g.clone()).unwrap_or_else(|_| {
+            aether_web_ssr::FrozenAtomicRegistry::new(if is_dev {
+                aether_web_ssr::CompilationMode::Development
+            } else {
+                aether_web_ssr::CompilationMode::Production
+            })
+        });
+        let bundle = aether_web_ssr::transcode_tree_patches(
+            &effective_patches,
+            route,
+            "{}",
+            is_dev,
+            &frozen,
+            is_trusted,
+        )
+        .map_err(ServerError::new)?;
+        let patch_route = aether_web_ssr::tree_patch_script_route(route);
+        crate::route_scripts::register(&patch_route, &bundle.route_scripts);
         let mut val = serde_json::to_value(&bundle).map_err(|e| {
             ServerError::new(format!("Failed to serialize WebTreePatchBundle: {e}"))
         })?;
         if let serde_json::Value::Object(ref mut map) = val {
-            if let Ok(bytes) = tree_patches.serialize() {
+            if let Ok(bytes) = effective_patches.serialize() {
                 if !bytes.is_empty() {
                     map.insert(
                         "tree_patches_proto".to_string(),

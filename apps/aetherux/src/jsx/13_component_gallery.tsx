@@ -452,7 +452,6 @@ export default function ComponentGallery(props: ComponentGalleryProps) {
                   <Button
                     onClick={() => setDrawerOpen(true)}
                     variant="outline"
-                    size="md"
                     style={{alignSelf: 'flex-start', maxWidth: '100%'}}>
                     Open inspector sheet
                   </Button>

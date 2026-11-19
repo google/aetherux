@@ -107,7 +107,7 @@ final class LayoutStreamTests: XCTestCase {
     XCTAssertEqual(bytes, shellBytes)
 
     let store = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     try applyAetherLayout(bytes: shellBytes, viewportState: viewport, stateStore: store)
     // The shell's first frame shows the FALLBACK.
     XCTAssertEqual(store.getState(key: aetherSuspensePendingKey), "s")

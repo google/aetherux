@@ -37,6 +37,7 @@ filegroup(
         "src/http_errors.rs",
         "src/i18n_message.rs",
         "src/icons.rs",
+        "src/icons_config.rs",
         "src/image_metadata.rs",
         "src/lib.rs",
         "src/locale_direction.rs",
@@ -47,6 +48,7 @@ filegroup(
         "src/offline.rs",
         "src/relative_list_format.rs",
         "src/route.rs",
+        "src/route_url.rs",
     ],
 )
 
@@ -63,6 +65,7 @@ rust_library(
         "src/http_errors.rs",
         "src/i18n_message.rs",
         "src/icons.rs",
+        "src/icons_config.rs",
         "src/image_metadata.rs",
         "src/lib.rs",
         "src/locale_direction.rs",
@@ -73,6 +76,7 @@ rust_library(
         "src/offline.rs",
         "src/relative_list_format.rs",
         "src/route.rs",
+        "src/route_url.rs",
     ],
     # `icons.rs` embeds the shared icon table.
     compile_data = ["//core:styles/icons.json"],
@@ -95,6 +99,7 @@ rust_test(
         "//conformance:testdata/auth_attachment_corpus.json",
         "//conformance:testdata/endpoint_resolution_corpus.json",
         "//tools:testing/testdata/attributed_run_vectors.json",
+        "//tools:testing/testdata/route_url_vectors.json",
     ],
     crate = ":aether_common",
     edition = "2021",

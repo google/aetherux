@@ -29,6 +29,7 @@
  *   `"action"` delivery (`aether:push_foreground` -> `ae-on-notification`).
  */
 
+import {appAssetUrl, serviceWorkerScope} from '../app_base';
 import {AE} from '../constants';
 import {
   DEFAULT_NOTIFICATIONS_REGISTER_ENDPOINT,
@@ -430,7 +431,7 @@ async function ensureServiceWorkerRegistration(
   });
   const reg = (await navigator.serviceWorker.register(
     trustedScriptURL(swUrl) as string,
-    {scope: '/'},
+    {scope: serviceWorkerScope()},
   )) as unknown as ServiceWorkerRegistrationLike;
   swRegistrationCache = reg;
   postConfigToServiceWorker(reg, policy);
@@ -484,8 +485,9 @@ async function performRegister(
   subscription: PushSubscriptionLike | null,
   policy: WebNotificationsPagePolicy,
 ): Promise<string | null> {
-  const endpoint =
-    policy.registerEndpoint || DEFAULT_NOTIFICATIONS_REGISTER_ENDPOINT;
+  const endpoint = appAssetUrl(
+    policy.registerEndpoint || DEFAULT_NOTIFICATIONS_REGISTER_ENDPOINT,
+  );
   const win = getWin();
   const attachMode = Number(
     win?.Aether?.auth?.notificationEndpointAttachmentMode?.(endpoint) ?? 0,
@@ -528,8 +530,9 @@ async function performRegister(
     return 'failed';
   }
 
-  const unregisterEndpoint =
-    policy.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT;
+  const unregisterEndpoint = appAssetUrl(
+    policy.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT,
+  );
   let unregisterCred: unknown = null;
   try {
     unregisterCred =
@@ -560,8 +563,9 @@ async function performUnregister(
   policy: WebNotificationsPagePolicy,
   explicitCredential?: unknown,
 ): Promise<string | null> {
-  const endpoint =
-    policy.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT;
+  const endpoint = appAssetUrl(
+    policy.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT,
+  );
   const body = encodeRegistrationBody(token, appVersion, locale);
   let res: Response;
   try {
@@ -886,8 +890,9 @@ function handleAccountChange(event: {
   const wasRegisteredOrDesired = outgoing !== null || registrationDesired;
 
   if (outgoing && outgoing.accountId !== event.nextAccountId) {
-    const unregisterEndpoint =
-      policy?.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT;
+    const unregisterEndpoint = appAssetUrl(
+      policy?.unregisterEndpoint || DEFAULT_NOTIFICATIONS_UNREGISTER_ENDPOINT,
+    );
     const explicitCred =
       outgoing.unregisterCredential ??
       event.credentialForOutgoingOrigin?.(

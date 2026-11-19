@@ -478,7 +478,7 @@ pub(crate) fn parse_hook<'a>(
         "useAudio" | "useVideo" => {
             HookDecl::Playback { target: string_arg(call, 0).unwrap_or_default(), name: at(&[]) }
         }
-        "useMedia" => {
+        "useMedia" | "useMediaQuery" => {
             HookDecl::Media { query: string_arg(call, 0), name: at(&[]), span: call.span }
         }
         "useDialog" => {
@@ -675,6 +675,15 @@ pub(super) struct DerivedBindingEntry {
     pub(super) scoped_locale_skipped: Vec<(String, Span)>,
 }
 
+/// Specification for a user-defined custom hook that wraps `window.matchMedia`
+/// or `window.innerWidth` resize listeners (e.g., `useIsWide(breakpoint = 500)`).
+#[derive(Clone, Debug)]
+pub(super) struct CustomMediaHookSpec {
+    pub(super) feature: &'static str,
+    pub(super) default_px: Option<i64>,
+    pub(super) default_query: Option<String>,
+}
+
 /// The initial state the route ships with, as the hooks seed it.
 pub(super) struct StateSeeds<'a> {
     /// State key -> its seed: the caller's `CompileOptions::initial_state`
@@ -689,6 +698,9 @@ pub(super) struct StateSeeds<'a> {
     /// byte-identical across runs.
     pub(super) media_queries:
         std::collections::BTreeMap<String, (String, crate::expr::lower::CompiledMediaQuery)>,
+    /// Custom media/viewport hooks (`useIsWide`, `useBreakpoint`, ...) registered
+    /// at the top level of the module so calls lower directly to `record_media`.
+    pub(super) custom_media_hooks: HashMap<String, CustomMediaHookSpec>,
     /// Projected entity state key (`entities.<type>`) -> `(entity_type, entity_id_expr)`.
     pub(super) entity_bindings: std::collections::BTreeMap<String, (String, ProtoExpr)>,
     /// Repeater-scoped state keys -> per-row key and default CEL expression.
@@ -972,8 +984,8 @@ impl<'a> Lowerer<'a> {
                             }
                         }
                         Some("revalidate" | "revalidateSeconds") => {
-                            if let Expression::NumericLiteral(n) = val_expr {
-                                self.screen.set_revalidate_seconds(n.value as i32);
+                            if let Some(seconds) = revalidate_seconds_literal(val_expr) {
+                                self.screen.set_revalidate_seconds(seconds);
                             }
                         }
                         Some("offline" | "offlineMode") => {
@@ -1490,571 +1502,50 @@ impl<'a> Lowerer<'a> {
         binding_pat: &'a BindingPattern<'a>,
         init: &'a Expression<'a>,
     ) -> bool {
-        match parse_hook(binding_pat, init) {
-            Some(decl) => {
-                self.record_hook(decl);
-                true
-            }
-            None => false,
+        if let Some(decl) = parse_hook(binding_pat, init) {
+            self.record_hook(decl);
+            return true;
         }
+        self.try_record_custom_media_hook(binding_pat, init)
     }
 
-    /// Whether `name` follows the React custom hook naming convention (`use`
-    /// followed by an uppercase ASCII letter) and is not a built-in framework
-    /// hook.
-    pub(super) fn is_custom_hook_name(name: &str) -> bool {
-        name.strip_prefix("use")
-            .and_then(|rest| rest.chars().next())
-            .is_some_and(|c| c.is_ascii_uppercase())
-            && !validate::is_framework_supplied_name(name)
-    }
-
-    /// Resolves a path of object keys / array indices into a custom hook's
-    /// return expression in `view`.
-    fn resolve_hook_return_leaf(
-        &self,
-        expr: &'a Expression<'a>,
-        view: View,
-        path: &[PathSeg<'a>],
-        depth: usize,
-    ) -> Option<(&'a Expression<'a>, View)> {
-        if depth == 0 {
-            return None;
-        }
-        let unwrapped = expr.without_parentheses();
-        if !path.is_empty() {
-            if let Expression::Identifier(id) = unwrapped {
-                if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
-                    self.bound_in(id.name.as_str(), view)
-                {
-                    if !(std::ptr::eq(bound_expr, expr) && bound_view == view) {
-                        return self.resolve_hook_return_leaf(
-                            bound_expr,
-                            bound_view,
-                            path,
-                            depth - 1,
-                        );
-                    }
-                }
-            }
-        }
-        let Some((seg, rest)) = path.split_first() else {
-            return Some((expr, view));
-        };
-        match (unwrapped, seg) {
-            (Expression::ObjectExpression(obj), PathSeg::Prop(key)) => {
-                let mut found: Option<(&'a Expression<'a>, View)> = None;
-                for prop in &obj.properties {
-                    match prop {
-                        ObjectPropertyKind::ObjectProperty(p) => {
-                            if p.computed {
-                                return None;
-                            }
-                            let k = match &p.key {
-                                PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
-                                PropertyKey::Identifier(id) => Some(id.name.as_str()),
-                                PropertyKey::StringLiteral(s) => Some(s.value.as_str()),
-                                _ => None,
-                            };
-                            if k == Some(*key) {
-                                found = Some((&p.value, view));
-                            }
-                        }
-                        ObjectPropertyKind::SpreadProperty(spread) => {
-                            let mut spread_entries = Vec::new();
-                            if !self.expand_spread_props(
-                                &spread.argument,
-                                view,
-                                &mut spread_entries,
-                            ) {
-                                return None;
-                            }
-                            for (k, bound, _) in spread_entries {
-                                if k == *key {
-                                    if let BoundValue::Expression(e) = bound.value {
-                                        found = Some((e, bound.view));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                let (prop_expr, prop_view) = found?;
-                self.resolve_hook_return_leaf(prop_expr, prop_view, rest, depth - 1)
-            }
-            (Expression::ArrayExpression(arr), PathSeg::Index(i)) => {
-                let elem = arr.elements.get(*i)?.as_expression()?;
-                self.resolve_hook_return_leaf(elem, view, rest, depth - 1)
-            }
-            _ if Self::is_replayable(expr) => Some((self.synth_path_expr(expr, path), view)),
-            _ => None,
-        }
-    }
-
-    /// Attempts to inline a user-defined custom hook call (`use*`) at the top
-    /// level of a component (or parent custom hook) body.
-    pub(super) fn try_inline_custom_hook(
+    fn try_record_custom_media_hook(
         &mut self,
-        binding_pat: Option<&'a BindingPattern<'a>>,
+        binding_pat: &'a BindingPattern<'a>,
         init: &'a Expression<'a>,
-        caller_locals: &mut HashMap<&'a str, FrameBinding<'a>>,
-        mount_effects: &mut Vec<MountEffect<'a>>,
     ) -> bool {
         let Expression::CallExpression(call) = init.without_parentheses() else {
             return false;
         };
-        let callee_name = match call.callee.without_parentheses() {
-            Expression::Identifier(ident) => ident.name.as_str(),
-            _ => return false,
-        };
-        if !Self::is_custom_hook_name(callee_name) {
-            return false;
-        }
-        let Some(helper) = self.find_helper_ast(callee_name) else {
+        let Expression::Identifier(ident) = call.callee.without_parentheses() else {
             return false;
         };
-        let Some(hook_scope) = helper.scope_id else {
+        let Some(spec) = self.state.custom_media_hooks.get(ident.name.as_str()).cloned() else {
             return false;
         };
-        let home_mod = self.body_module(helper.view.body);
-        let declared_name = if helper.declared.is_empty() { callee_name } else { helper.declared };
-
-        let hook_key = (home_mod, declared_name.to_string());
-        if self.walk.inlining_hooks.contains(&hook_key) {
-            let span = call.span;
-            let file = self.walk.file_path.to_string_lossy().to_string();
-            let diag = AetherDiagnostic::error_code(
-                DiagnosticCode::RecursiveComponent,
-                format!("Recursive custom hook `{declared_name}` cannot be inlined at compile time."),
-                file,
-            )
-            .with_explanation(
-                "Aether inlines custom hooks statically at compile time. Direct or mutual recursion in custom hooks has no static termination bound.",
-            )
-            .with_span(self.resolve_source_span(
-                span.start as usize,
-                span.end.saturating_sub(span.start) as usize,
-            ));
-            self.sink.push(diag);
-            return true;
-        }
-
-        if let Some(stmt_span) = helper.stmt_span {
-            self.walk.inlined_custom_hooks.insert((home_mod, stmt_span));
-        }
-        crate::expr::lower::Resolve::note_helper_inlined(
-            self,
-            callee_name,
-            declared_name,
-            helper.view.body,
-        );
-
-        let caller_view = self.scope.view;
-        let caller_frame_view = if caller_locals.is_empty() {
-            caller_view
-        } else {
-            let temp_frame = self.push_body_frame(caller_locals.clone());
-            self.scope.view = caller_view;
-            View { frame: Some(temp_frame), body: caller_view.body }
+        let first_arg = call.arguments.first().and_then(|a| a.as_expression());
+        let query = match first_arg.map(Expression::without_parentheses) {
+            Some(Expression::StringLiteral(s)) => Some(s.value.to_string()),
+            Some(Expression::NumericLiteral(n)) => {
+                Some(format!("({}: {}px)", spec.feature, n.value as i64))
+            }
+            None => spec
+                .default_query
+                .or_else(|| spec.default_px.map(|px| format!("({}: {}px)", spec.feature, px))),
+            _ => None,
         };
-
-        let inst = self.next_instance_path(declared_name);
-        self.walk.instances.push(inst);
-        self.walk.inlining_hooks.push(hook_key);
-        let prev_module = self.enter_module(home_mod);
-
-        let mut hook_param_scope: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
-        for (idx, param) in helper.params.items.iter().enumerate() {
-            let arg_opt = call.arguments.get(idx).and_then(|a| a.as_expression());
-            match &param.pattern {
-                BindingPattern::BindingIdentifier(id) => {
-                    self.classify_in(home_mod, id.symbol_id.get(), Binding::Prop);
-                    if let Some(arg_expr) = arg_opt {
-                        hook_param_scope.insert(
-                            id.name.as_str(),
-                            FrameBinding::written_at(Bound {
-                                value: self.bound_value_of(arg_expr),
-                                view: caller_frame_view,
-                            }),
-                        );
-                    } else if let Some(default_expr) = param.initializer.as_deref() {
-                        hook_param_scope.insert(
-                            id.name.as_str(),
-                            FrameBinding::own(self.bound_value_of(default_expr)),
-                        );
-                    }
-                }
-                _ => {
-                    let base_opt = arg_opt
-                        .map(|e| (e, Some(caller_frame_view)))
-                        .or_else(|| param.initializer.as_deref().map(|e| (e, None)));
-                    for pb in collect_pattern_bindings(&param.pattern) {
-                        self.classify_in(home_mod, pb.symbol, Binding::Prop);
-                        if let Some((base_expr, base_view_opt)) = base_opt {
-                            let lookup_view = base_view_opt.unwrap_or(helper.view);
-                            if let Some((leaf_expr, leaf_view)) =
-                                self.resolve_hook_return_leaf(base_expr, lookup_view, &pb.path, 8)
-                            {
-                                let fb = if base_view_opt.is_some() {
-                                    FrameBinding::written_at(Bound {
-                                        value: self.bound_value_of(leaf_expr),
-                                        view: leaf_view,
-                                    })
-                                } else {
-                                    FrameBinding::own(self.bound_value_of(leaf_expr))
-                                };
-                                hook_param_scope.insert(pb.name, fb);
-                                continue;
-                            }
-                        }
-                        if let Some(def_expr) = pb.default {
-                            hook_param_scope
-                                .insert(pb.name, FrameBinding::own(self.bound_value_of(def_expr)));
-                        }
-                    }
-                }
+        let name = match binding_pat {
+            BindingPattern::BindingIdentifier(id) => {
+                Some(HookName { name: id.name.as_str(), symbol: id.symbol_id.get() })
             }
-        }
-
-        let param_frame = if hook_param_scope.is_empty() && helper.view.frame.is_none() {
-            None
-        } else {
-            Some(self.push_frame(hook_param_scope, helper.view.frame, None))
+            _ => None,
         };
-        let hook_body_id = BodyId::new(self.scope.bodies.len());
-        self.scope.custom_hook_bodies.insert(hook_body_id);
-        self.scope.bodies.push(Body {
-            module: home_mod,
-            scope: hook_scope,
-            parent: helper.view,
-            params: param_frame,
-            lexical_parent: None,
-            active_frame: None,
-        });
-        if let Some(pf) = param_frame {
-            self.scope.frames[pf.index()].set_body(hook_body_id);
-        }
-        self.scope.view.body = Some(hook_body_id);
-        let hook_body_frame = self.push_body_frame(HashMap::new());
-        let hook_final_view = View { frame: Some(hook_body_frame), body: Some(hook_body_id) };
-
-        let mut hook_locals: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
-        let mut ret_expr: Option<&'a Expression<'a>> = helper.body_expr;
-
-        if ret_expr.is_none() {
-            if let Some(stmts) = helper.body_stmts {
-                for stmt in stmts {
-                    match stmt {
-                        Statement::VariableDeclaration(var_decl) => {
-                            let mut is_inner_hook = false;
-                            for decl in &var_decl.declarations {
-                                if let Some(decl_init) = &decl.init {
-                                    if self.inspect_hook_or_var(&decl.id, decl_init)
-                                        || self.try_inline_custom_hook(
-                                            Some(&decl.id),
-                                            decl_init,
-                                            &mut hook_locals,
-                                            mount_effects,
-                                        )
-                                    {
-                                        is_inner_hook = true;
-                                    }
-                                }
-                            }
-                            if !is_inner_hook {
-                                for decl in &var_decl.declarations {
-                                    let Some(decl_init) = &decl.init else {
-                                        continue;
-                                    };
-                                    let (callable, _) = modules::unwrap_callable_expr(decl_init);
-                                    if matches!(
-                                        callable,
-                                        Expression::ArrowFunctionExpression(_)
-                                            | Expression::FunctionExpression(_)
-                                    ) {
-                                        if let BindingPattern::BindingIdentifier(id) = &decl.id {
-                                            self.classify(id.symbol_id.get(), Binding::BodyConst);
-                                            hook_locals.insert(
-                                                id.name.as_str(),
-                                                FrameBinding::own(BoundValue::Expression(callable)),
-                                            );
-                                            continue;
-                                        }
-                                    }
-                                    self.bind_local_const_declarator(
-                                        &decl.id,
-                                        decl_init,
-                                        stmt,
-                                        None,
-                                        &mut hook_locals,
-                                    );
-                                }
-                            }
-                            for (&k, &v) in &hook_locals {
-                                self.scope.frames[hook_body_frame.index()].bind(k, v);
-                            }
-                        }
-                        Statement::FunctionDeclaration(func_decl) => {
-                            if let Some(id) = &func_decl.id {
-                                let fn_expr = self.function_as_expression(func_decl.as_ref());
-                                self.classify(id.symbol_id.get(), Binding::BodyConst);
-                                let fb = FrameBinding::own(BoundValue::Expression(fn_expr));
-                                hook_locals.insert(id.name.as_str(), fb);
-                                self.scope.frames[hook_body_frame.index()]
-                                    .bind(id.name.as_str(), fb);
-                            }
-                        }
-                        Statement::ExpressionStatement(expr_stmt) => {
-                            if let Expression::CallExpression(inner_call) =
-                                expr_stmt.expression.without_parentheses()
-                            {
-                                let inner_callee = match &inner_call.callee {
-                                    Expression::Identifier(ident) => Some(ident.name.as_str()),
-                                    _ => None,
-                                };
-                                if let Some("useQuery" | "useEntity" | "useEntitySet") =
-                                    inner_callee
-                                {
-                                    self.extract_query_hook(inner_call);
-                                } else if self.try_inline_custom_hook(
-                                    None,
-                                    &expr_stmt.expression,
-                                    &mut hook_locals,
-                                    mount_effects,
-                                ) {
-                                    for (&k, &v) in &hook_locals {
-                                        self.scope.frames[hook_body_frame.index()].bind(k, v);
-                                    }
-                                } else {
-                                    match self.hook_statement(inner_call) {
-                                        HookStatement::Mount(mut effect) => {
-                                            effect.view = hook_final_view;
-                                            mount_effects.push(effect);
-                                        }
-                                        HookStatement::Refused { callee, why } => {
-                                            self.report_hook_survives(
-                                                &callee,
-                                                inner_call.span,
-                                                why,
-                                            );
-                                        }
-                                        HookStatement::Plain => {}
-                                    }
-                                }
-                            }
-                        }
-                        Statement::ReturnStatement(ret) => {
-                            ret_expr = ret.argument.as_ref();
-                            break;
-                        }
-                        // Control flow is not modeled in an inlined hook any
-                        // more than in a component body: an early `return`
-                        // inside an `if` would otherwise be silently skipped
-                        // in favor of the final one.
-                        Statement::IfStatement(_)
-                        | Statement::SwitchStatement(_)
-                        | Statement::ForStatement(_)
-                        | Statement::ForInStatement(_)
-                        | Statement::ForOfStatement(_)
-                        | Statement::WhileStatement(_)
-                        | Statement::DoWhileStatement(_)
-                        | Statement::TryStatement(_)
-                        | Statement::ThrowStatement(_)
-                        | Statement::LabeledStatement(_)
-                        | Statement::BlockStatement(_)
-                        | Statement::ClassDeclaration(_) => {
-                            let owner = format!("custom hook `{declared_name}`");
-                            self.report_unsupported_body_statement(
-                                &owner,
-                                "inlined custom hook bodies",
-                                stmt,
-                            );
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-
-        self.walk.inlining_hooks.pop();
-        self.scope.view = caller_view;
-        self.enter_module(prev_module);
-
-        let (Some(pat), Some(ret)) = (binding_pat, ret_expr) else {
-            self.walk.instances.pop();
-            return true;
-        };
-
-        let caller_mod = self.walk.module;
-        let caller_scoped = !self.walk.instances.is_empty();
-
-        // Direct hook call in return position (`return useState(init)`).
-        if let Some(decl) = parse_hook(pat, ret) {
-            let prev_mod = self.enter_module(home_mod);
-            let saved_v = std::mem::replace(&mut self.scope.view, hook_final_view);
-            self.record_hook(decl);
-            self.scope.view = saved_v;
-            self.enter_module(prev_mod);
-            self.walk.instances.pop();
-            for pb in collect_pattern_bindings(pat) {
-                if let Some(sym) = pb.symbol {
-                    if let Some(b) = self.graph.modules[home_mod.index()].symbols.get(sym).cloned()
-                    {
-                        self.classify_in(caller_mod, Some(sym), b.clone());
-                        if let Some(c_body) = caller_view.body {
-                            if matches!(b, Binding::StateValue { .. } | Binding::StateSetter { .. })
-                            {
-                                self.scope.instance_state.insert((c_body, sym), b);
-                                self.scope.instance_symbols.insert((caller_mod, sym));
-                            }
-                        }
-                    }
-                }
-            }
-            return true;
-        }
-        self.walk.instances.pop();
-
-        let bindings = collect_pattern_bindings(pat);
-        for binding in bindings {
-            if binding.is_rest {
-                continue;
-            }
-            let resolved = self
-                .resolve_hook_return_leaf(ret, hook_final_view, &binding.path, 8)
-                .or_else(|| binding.default.map(|def| (def, caller_frame_view)));
-            let Some((leaf_expr, leaf_view)) = resolved else {
-                continue;
-            };
-            self.bind_custom_hook_output(
-                &binding,
-                leaf_expr,
-                leaf_view,
-                caller_mod,
-                caller_view.body,
-                caller_scoped,
-                caller_locals,
-            );
-        }
-
+        self.record_media(query, name, call.span);
         true
     }
 
-    /// Binds one pattern leaf of a caller's custom hook declaration (`const
-    /// { count, increment } = useCounter()`) to the resolved return expression
-    /// leaf from the custom hook.
-    fn bind_custom_hook_output(
-        &mut self,
-        binding: &PatternBinding<'a>,
-        leaf_expr: &'a Expression<'a>,
-        leaf_view: View,
-        caller_mod: ModuleId,
-        caller_body: Option<BodyId>,
-        caller_scoped: bool,
-        caller_locals: &mut HashMap<&'a str, FrameBinding<'a>>,
-    ) {
-        let mut cur_expr = leaf_expr;
-        let mut cur_view = leaf_view;
-        for _ in 0..8 {
-            let Expression::Identifier(ident) = cur_expr.without_parentheses() else {
-                break;
-            };
-            if let Some(Bound { value, view: next_view }) =
-                self.bound_in(ident.name.as_str(), cur_view)
-            {
-                match value {
-                    BoundValue::Expression(next_expr) => {
-                        if std::ptr::eq(next_expr, cur_expr) && next_view == cur_view {
-                            break;
-                        }
-                        cur_expr = next_expr;
-                        cur_view = next_view;
-                        continue;
-                    }
-                    other => {
-                        self.classify_in(caller_mod, binding.symbol, Binding::BodyConst);
-                        caller_locals.insert(
-                            binding.name,
-                            FrameBinding::written_at(Bound { value: other, view: next_view }),
-                        );
-                        return;
-                    }
-                }
-            }
-            let cur_mod = self.body_module(cur_view.body);
-            let found_binding =
-                self.binding_of_in_view(cur_mod, ident, cur_view.body).cloned().or_else(|| {
-                    self.binding_named_within(ident.name.as_str(), cur_view.body)
-                        .map(|(_, b)| b.clone())
-                });
-            if let Some(hook_binding) = found_binding {
-                match &hook_binding {
-                    Binding::StateValue { .. } | Binding::StateSetter { .. } => {
-                        if let Some(sym) = binding.symbol {
-                            if let Some(c_body) = caller_body {
-                                self.scope
-                                    .instance_state
-                                    .insert((c_body, sym), hook_binding.clone());
-                                self.scope.instance_symbols.insert((caller_mod, sym));
-                            }
-                        }
-                        self.classify_in(caller_mod, binding.symbol, hook_binding);
-                        return;
-                    }
-                    Binding::Ref { .. } => {
-                        if let Some(caller_sym) = binding.symbol {
-                            let table = &self.graph.modules[cur_mod.index()];
-                            let inner_sym = ident
-                                .reference_id
-                                .get()
-                                .and_then(|r| table.scoping.get_reference(r).symbol_id())
-                                .or_else(|| {
-                                    self.declaration_named(ident.name.as_str(), cur_view.body)
-                                        .map(|(_, s, _)| s)
-                                });
-                            if let Some(inner_sym) = inner_sym {
-                                self.scope
-                                    .aliased_refs
-                                    .insert((caller_mod, caller_sym), (cur_mod, inner_sym));
-                            }
-                        }
-                        self.classify_in(caller_mod, binding.symbol, hook_binding);
-                        return;
-                    }
-                    Binding::Media { .. }
-                    | Binding::Dialog { .. }
-                    | Binding::Router(_)
-                    | Binding::I18n
-                    | Binding::I18nReady
-                    | Binding::I18nT(_)
-                    | Binding::ResourceRefetch { .. }
-                    | Binding::CameraPermissionRequest { .. }
-                    | Binding::EntityUpdater { .. }
-                    | Binding::EntityRemover { .. }
-                    | Binding::AuthAction(_)
-                    | Binding::NotificationsAction(_) => {
-                        let _ = caller_scoped;
-                        self.classify_in(caller_mod, binding.symbol, hook_binding);
-                        return;
-                    }
-                    _ => {}
-                }
-            }
-            break;
-        }
-
-        self.classify_in(caller_mod, binding.symbol, Binding::BodyConst);
-        caller_locals.insert(
-            binding.name,
-            FrameBinding::written_at(Bound {
-                value: self.bound_value_of(cur_expr),
-                view: cur_view,
-            }),
-        );
-    }
-
     /// Writes what a hook declaration means.
-    fn record_hook(&mut self, decl: HookDecl<'a>) {
+    pub(super) fn record_hook(&mut self, decl: HookDecl<'a>) {
         match decl {
             HookDecl::State(decl) => self.record_state(decl),
             HookDecl::Experiment { flag, default, name } => {
@@ -2243,6 +1734,25 @@ impl<'a> Lowerer<'a> {
             }
         };
         let scoped = instance.is_some();
+        if store == StateStore::State {
+            if let Some(sys_key) = initial.and_then(viewport_state_initializer_key) {
+                if let Some(value) = value {
+                    self.classify_state(
+                        value.symbol,
+                        Binding::StateValue { key: sys_key.to_string() },
+                        scoped,
+                    );
+                }
+                if let Some(setter) = setter {
+                    self.classify_state(
+                        setter.symbol,
+                        Binding::StateSetter { key: sys_key.to_string() },
+                        scoped,
+                    );
+                }
+                return;
+            }
+        }
         let var_label = value.as_ref().map_or("state", |v| v.name);
         let key = match value {
             Some(value) => {
@@ -2796,5 +2306,71 @@ fn lazy_initializer_body<'a>(arg: &'a Expression<'a>) -> &'a Expression<'a> {
                 .unwrap_or(arg)
         }
         _ => arg,
+    }
+}
+
+/// When a `useState` initializer reads `window.innerWidth` / `window.innerHeight`
+/// (directly, lazily via `() => ...`, or guarded by `typeof window !== 'undefined'`),
+/// returns the reactive `sys.viewportWidth` / `sys.viewportHeight` /
+/// `sys.windowDimensions` key it mirrors.
+fn viewport_state_initializer_key(expr: &Expression<'_>) -> Option<&'static str> {
+    let body = lazy_initializer_body(expr).get_inner_expression();
+    match body {
+        Expression::StaticMemberExpression(mem) => {
+            if let Expression::Identifier(obj) = mem.object.get_inner_expression() {
+                if matches!(obj.name.as_str(), "window" | "globalThis") {
+                    return match mem.property.name.as_str() {
+                        "innerWidth" | "outerWidth" => {
+                            Some(crate::expr::lower::KEY_SYS_VIEWPORT_WIDTH)
+                        }
+                        "innerHeight" | "outerHeight" => {
+                            Some(crate::expr::lower::KEY_SYS_VIEWPORT_HEIGHT)
+                        }
+                        _ => None,
+                    };
+                }
+            }
+            None
+        }
+        Expression::ConditionalExpression(cond) => viewport_state_initializer_key(&cond.consequent)
+            .or_else(|| viewport_state_initializer_key(&cond.alternate)),
+        Expression::LogicalExpression(log) => viewport_state_initializer_key(&log.left)
+            .or_else(|| viewport_state_initializer_key(&log.right)),
+        Expression::ObjectExpression(obj) => {
+            let mut has_w = false;
+            let mut has_h = false;
+            for prop in &obj.properties {
+                let ObjectPropertyKind::ObjectProperty(p) = prop else {
+                    return None;
+                };
+                let key = match &p.key {
+                    PropertyKey::StaticIdentifier(id) => id.name.as_str(),
+                    PropertyKey::Identifier(id) => id.name.as_str(),
+                    PropertyKey::StringLiteral(s) => s.value.as_str(),
+                    _ => return None,
+                };
+                match (key, viewport_state_initializer_key(&p.value)) {
+                    ("width", Some(crate::expr::lower::KEY_SYS_VIEWPORT_WIDTH)) => has_w = true,
+                    ("height", Some(crate::expr::lower::KEY_SYS_VIEWPORT_HEIGHT)) => has_h = true,
+                    _ => return None,
+                }
+            }
+            (has_w || has_h).then_some(crate::expr::lower::KEY_SYS_WINDOW_DIMENSIONS)
+        }
+        _ => None,
+    }
+}
+
+/// A screen's revalidation policy literal: `60` (seconds), `0` (never, the default), or
+/// `-1` (always).
+pub(super) fn revalidate_seconds_literal(expr: &Expression<'_>) -> Option<i32> {
+    match expr.without_parentheses() {
+        Expression::NumericLiteral(n) if n.value.fract() == 0.0 => Some(n.value as i32),
+        Expression::UnaryExpression(u)
+            if u.operator == oxc_syntax::operator::UnaryOperator::UnaryNegation =>
+        {
+            revalidate_seconds_literal(&u.argument).map(|v| -v)
+        }
+        _ => None,
     }
 }

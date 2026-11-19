@@ -21,10 +21,11 @@
 //!
 //! A key matches an entry by its semantic name, one of its aliases (or outline aliases), or one
 //! of its `sf` / `material` values, in that order of precedence. An outline alias
-//! (`favorite_border`) also implies the outline fill when the node leaves `icon_fill` unspecified. Glyph values may be shared between entries
-//! (`ellipsis` is both `more` and `more_vertical` on iOS); a shared value resolves to the first
-//! entry that lists it. `sf:<symbol>` and `material:<name>` name a glyph directly, bypassing the
-//! table, and draw nothing on platforms that use the other set.
+//! (`favorite_border`) also implies the outline fill when the node leaves `icon_fill` unspecified.
+//! Glyph values may be shared between entries (`ellipsis` is both `more` and `more_vertical` on
+//! iOS); a shared value resolves to the first entry that lists it. `sf:<symbol>` and
+//! `material:<name>` name a glyph directly, bypassing the table, and draw nothing on platforms that
+//! use the other set.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -37,6 +38,8 @@ const ICONS_JSON: &str = include_str!("../../core/styles/icons.json");
 pub const SF_PREFIX: &str = "sf:";
 /// Prefix of a raw Material Symbols name (`material:ios_share`).
 pub const MATERIAL_PREFIX: &str = "material:";
+/// Optional explicit prefix of an app-defined custom SVG icon (`app:brand_mark`).
+pub const APP_PREFIX: &str = "app:";
 
 /// One semantic icon.
 #[derive(Debug, Deserialize)]
@@ -207,6 +210,82 @@ pub fn table() -> &'static IconTable {
     TABLE.get_or_init(|| IconTable::parse(ICONS_JSON).expect("core/styles/icons.json is invalid"))
 }
 
+/// The catalog entry an icon identifier written in a platform dialect names, or `None` when no
+/// entry does (`AE1093`: the clients draw only catalog names on every platform; any other name
+/// reaches a platform as written, where it draws only if that platform's glyph set happens to
+/// know it). The identifier is tried as written (`arrow_back`, `chevron.left`, an alias or an
+/// outline alias such as `favorite_border`), then as the snake_case of a PascalCase / camelCase
+/// identifier (Compose `Icons.Filled.ArrowBack` is `arrow_back`, `Looks3` is `looks_3`).
+pub fn find_identifier(name: &str) -> Option<IconMatch<'static>> {
+    let t = table();
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    t.find(name).or_else(|| {
+        let snake = pascal_to_snake(name);
+        if snake == name {
+            None
+        } else {
+            t.find(&snake)
+        }
+    })
+}
+
+/// `ArrowBack` -> `arrow_back`, `Looks3` -> `looks_3`, `Battery5Bar` -> `battery_5_bar`, and
+/// Compose's `_3dRotation` (a leading `_` makes a digit-first name an identifier) ->
+/// `3d_rotation`; a name that is already snake_case (or dotted) is returned unchanged.
+pub fn pascal_to_snake(s: &str) -> String {
+    let s = if s.starts_with('_') && s[1..].starts_with(|c: char| c.is_ascii_digit()) {
+        &s[1..]
+    } else {
+        s
+    };
+    let mut out = String::with_capacity(s.len() + 4);
+    let mut prev: Option<char> = None;
+    for c in s.chars() {
+        let boundary = match prev {
+            Some(p) if c.is_ascii_uppercase() => p.is_ascii_lowercase() || p.is_ascii_digit(),
+            Some(p) if c.is_ascii_digit() => p.is_ascii_alphabetic(),
+            _ => false,
+        };
+        if boundary && !out.ends_with('_') {
+            out.push('_');
+        }
+        out.push(c.to_ascii_lowercase());
+        prev = Some(c);
+    }
+    out
+}
+
+/// The name in the table that `name` reaches by dropping only trailing variant parts, for a
+/// name the table doesn't know: `arrow.up.circle.fill` is `arrow.up`, `airplane.circle.fill` is
+/// `airplane`, `delete_outlined` is `delete`. The variant parts are the SF Symbols `fill`,
+/// `circle`, `square`, `rectangle` and `inverse`, and the Material `_outlined`, `_outline`,
+/// `_filled`, `_circle`, `_rounded`, `_sharp` and `_twotone`. Dropping one keeps the symbol and
+/// changes only its frame or fill, so the author's meaning holds. `None` when `name` is known,
+/// or when no such name is.
+pub fn catalog_variant(name: &str) -> Option<String> {
+    const SF_VARIANTS: [&str; 5] = ["fill", "circle", "square", "rectangle", "inverse"];
+    const MATERIAL_VARIANTS: [&str; 7] =
+        ["outlined", "outline", "filled", "circle", "rounded", "sharp", "twotone"];
+    let t = table();
+    if name.is_empty() || t.find(name).is_some() {
+        return None;
+    }
+    let (sep, variants): (char, &[&str]) =
+        if name.contains('.') { ('.', &SF_VARIANTS) } else { ('_', &MATERIAL_VARIANTS) };
+    let mut parts: Vec<&str> = name.split(sep).collect();
+    while parts.len() > 1 && parts.last().is_some_and(|p| variants.contains(p)) {
+        parts.pop();
+        let candidate = parts.join(&sep.to_string());
+        if t.find(&candidate).is_some() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 /// Strips the token spellings an icon name may arrive in (`var(--sys-icon-back)`, `$sys.icon.back`,
 /// `--sys-icon-back`, `sys-icon-back`, `sys.icon.back`) down to the bare name (`back`).
 pub fn semantic_key(raw: &str) -> &str {
@@ -227,6 +306,44 @@ pub fn semantic_key(raw: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_identifier_reads_dialect_spellings() {
+        let name = |s: &str| find_identifier(s).map(|m| m.name);
+        assert_eq!(name("arrow_back"), Some("back"));
+        assert_eq!(name("ArrowBack"), Some("back"), "Compose PascalCase");
+        assert_eq!(name("chevron.backward"), Some("back"), "an SF Symbol");
+        assert_eq!(name("Videocam"), Some("videocam"));
+        assert_eq!(name("cottage"), Some("home"));
+        assert_eq!(name("arrowtriangle.backward"), Some("arrow_left"));
+        assert_eq!(name("arrowtriangle.forward"), Some("arrow_right"));
+        assert_eq!(name("arrowtriangle.up"), Some("dropup"));
+        assert!(find_identifier("FavoriteBorder").is_some_and(|m| m.implies_outline));
+        assert_eq!(name(" settings "), Some("settings"));
+        assert_eq!(name("NotAnIcon"), None);
+        assert_eq!(name(""), None);
+        assert_eq!(pascal_to_snake("Looks3"), "looks_3");
+        assert_eq!(pascal_to_snake("Battery5Bar"), "battery_5_bar");
+        assert_eq!(pascal_to_snake("_3dRotation"), "3d_rotation");
+        assert_eq!(pascal_to_snake("battery_5_bar"), "battery_5_bar");
+        assert_eq!(pascal_to_snake("chevron.left"), "chevron.left");
+    }
+
+    #[test]
+    fn catalog_variant_drops_only_frame_and_fill_parts() {
+        assert_eq!(catalog_variant("arrow.up.circle.fill").as_deref(), Some("arrow.up"));
+        assert_eq!(catalog_variant("airplane.circle.fill").as_deref(), Some("airplane"));
+        assert_eq!(catalog_variant("lock.shield.fill"), None, "shield is a different symbol");
+        assert_eq!(catalog_variant("bolt.heart.fill"), None, "heart is a different symbol");
+        assert_eq!(catalog_variant("airplane"), None, "a known name needs no variant");
+        assert_eq!(catalog_variant("snowflake"), None);
+        assert_eq!(catalog_variant(""), None);
+        let known_material = table().entries().next().map(|(_, e)| e.material.clone()).unwrap();
+        assert_eq!(
+            catalog_variant(&format!("{known_material}_outlined")).as_deref(),
+            Some(known_material.as_str())
+        );
+    }
 
     #[test]
     fn table_parses_and_names_are_unique() {

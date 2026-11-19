@@ -91,10 +91,12 @@ When the compiler omits a script module, it emits diagnostic `AE2102` (`Severity
 
 ### Client footprint reduction
 
-Disabling scripting across your application reduces client binary size in two ways:
+Disabling scripting across your application reduces client binary size:
 
-1. **Compile-time exclusion**: Script execution is disabled during compilation, producing a lean build without script engine overhead.
-2. **Lean native targets**: Mobile harnesses link against the lean core library on Android and iOS, saving several megabytes in package size.
+*   **Compile-time exclusion**: Script execution is disabled during compilation,
+    producing a lean build without script engine overhead.
+*   **Lean native targets**: Mobile harnesses link against the lean core library
+    on Android and iOS, saving several megabytes in package size.
 
 ## Compiler diagnostics for lean apps
 
@@ -587,12 +589,10 @@ When the CSS compiler encounters selectors that can't be lowered to mobile layou
 
 The following example compares a product card written with Aether primitives against standard HTML markup. Both compile to the same multi-platform layout tree:
 
-=== "Aether primitives"
+\=== "Ambient layout primitives"
 
-```jsx
-import { Box, Stack, Text, Image, Button, useState } from 'aether';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (
@@ -624,10 +624,8 @@ export function ProductCard({ item }) {
 
 === "Standard HTML markup"
 
-```jsx
-import { useState } from 'aether';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (

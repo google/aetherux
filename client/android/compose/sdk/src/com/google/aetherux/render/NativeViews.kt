@@ -190,9 +190,94 @@ internal object PropJson {
 }
 
 /**
+ * Capability-based security policy for a registered native view component (native_views/README.md
+ * §6).
+ */
+data class NativeViewPolicy(
+  val declaredCapabilities: Set<String> = emptySet(),
+  val untrustedAllow: Set<String> = emptySet(),
+  val untrustedBlocked: Boolean = true,
+  val networkSchemes: Set<String> = setOf("https"),
+  val untrustedOrigins: Set<String>? = null,
+  val gatedProps: Map<String, Set<String>> = emptyMap(),
+  val gatedEvents: Map<String, Set<String>> = emptyMap(),
+) {
+  companion object {
+    val ALLOW_UNTRUSTED = NativeViewPolicy(untrustedBlocked = false)
+    val BLOCK_UNTRUSTED = NativeViewPolicy(untrustedBlocked = true)
+
+    private val NON_NETWORK_SCHEMES =
+      setOf("data", "blob", "asset", "file", "content", "android.resource")
+
+    internal fun normalizePropKey(raw: String): String {
+      val trimmed = raw.trim()
+      val withoutData =
+        if (trimmed.length >= 5 && trimmed.substring(0, 5).equals("data-", ignoreCase = true)) {
+          trimmed.substring(5)
+        } else {
+          trimmed
+        }
+      return buildString(withoutData.length) {
+        for (ch in withoutData) {
+          if (ch != '-' && ch != '_') append(ch.lowercaseChar())
+        }
+      }
+    }
+
+    internal fun normalizeEventKey(raw: String): String {
+      val trimmed = raw.trim()
+      val withoutAe =
+        if (trimmed.length >= 3 && trimmed.substring(0, 3).equals("ae-", ignoreCase = true)) {
+          trimmed.substring(3)
+        } else {
+          trimmed
+        }
+      return buildString(withoutAe.length) {
+        for (ch in withoutAe) {
+          if (ch != '-' && ch != '_') append(ch.lowercaseChar())
+        }
+      }
+    }
+
+    internal fun isReservedCapabilityAttr(raw: String): Boolean {
+      val norm = normalizePropKey(raw)
+      return norm == "capabilities" || norm == "aecapabilities" || norm == "allowclientscripts"
+    }
+
+    internal fun isNetworkOrExternalUrl(rawUrl: String): Boolean {
+      val trimmed = rawUrl.trim()
+      if (trimmed.isEmpty()) return false
+      if (trimmed.startsWith("//")) return true
+      val beforeSlash = trimmed.substringBefore('/').substringBefore('?').substringBefore('#')
+      val colon = beforeSlash.indexOf(':')
+      if (colon <= 0) return false
+      val scheme = beforeSlash.substring(0, colon).lowercase()
+      if (scheme.any { !it.isLetterOrDigit() && it != '+' && it != '-' && it != '.' }) return false
+      return scheme !in NON_NETWORK_SCHEMES
+    }
+
+    internal fun normalizeOrigin(rawUrl: String): String? {
+      return try {
+        val uri = java.net.URI(rawUrl.trim())
+        val scheme = uri.scheme?.lowercase() ?: return null
+        val host = uri.host?.lowercase() ?: return null
+        val port = uri.port
+        val isDefault =
+          ((scheme == "https" || scheme == "wss") && port == 443) ||
+            ((scheme == "http" || scheme == "ws") && port == 80)
+        val portSuffix = if (port > 0 && !isDefault) ":$port" else ""
+        "$scheme://$host$portSuffix"
+      } catch (_: Exception) {
+        null
+      }
+    }
+  }
+}
+
+/**
  * What a native view package's composable gets (native_views/README.md §6): its typed [props],
- * [dispatch] to run the node's actions with an `$event`, and [Fallback] to render the node's
- * per-instance fallback children (while loading, on error, or when it can't render).
+ * [dispatch] to run the node's actions with an `$event`, [capabilities] granted on this route, and
+ * [Fallback] to render the node's per-instance fallback (its `fallback` prop).
  */
 class NativeViewScope
 internal constructor(
@@ -209,11 +294,88 @@ internal constructor(
    */
   val backgroundColor: androidx.compose.ui.graphics.Color? = null,
   val vp: Long = 0L,
-  val viewportState: UiViewportState? = null,
+  val viewportState: AetherHostState? = null,
+  internal val policy: NativeViewPolicy =
+    if (isTrusted) NativeViewPolicy.ALLOW_UNTRUSTED else NativeViewPolicy.BLOCK_UNTRUSTED,
   private val stateWriter: (key: String, value: String) -> Unit = { _, _ -> },
   private val dispatcher: (trigger: String, event: InteractionEvent) -> Unit,
   private val fallback: @Composable (Modifier) -> Unit,
 ) {
+  /** Capabilities granted to this view instance on the active route. */
+  val capabilities: Set<String>
+    get() =
+      when {
+        isTrusted -> policy.declaredCapabilities
+        policy.untrustedBlocked -> emptySet()
+        else -> policy.untrustedAllow
+      }
+
+  /** Outbound network schemes permitted when `network` capability is granted. */
+  val networkSchemes: Set<String>
+    get() = policy.networkSchemes
+
+  /** Concrete origin allowlist on untrusted routes (`null` when unrestricted). */
+  val networkOrigins: Set<String>?
+    get() = if (isTrusted) null else policy.untrustedOrigins
+
+  /** Whether [name] is granted for this view instance on the active route. */
+  fun hasCapability(name: String): Boolean {
+    if (policy.declaredCapabilities.isEmpty()) {
+      return isTrusted || !policy.untrustedBlocked
+    }
+    return if (isTrusted) {
+      name in policy.declaredCapabilities
+    } else {
+      !policy.untrustedBlocked && name in policy.untrustedAllow
+    }
+  }
+
+  /**
+   * Checks whether [rawUrl] is permitted for outbound loading. Bundled local paths (`/...`) and
+   * `data:`/`asset:`/`file:` URLs are always allowed; remote URLs on untrusted routes require the
+   * `network` capability plus matching scheme and (when configured) origin allowlist.
+   */
+  fun isNetworkUrlAllowed(rawUrl: String): Boolean {
+    val trimmed = rawUrl.trim()
+    if (trimmed.isEmpty()) return false
+    if (!NativeViewPolicy.isNetworkOrExternalUrl(trimmed)) return true
+    if (isTrusted) return true
+    if (!hasCapability("network")) return false
+    val origin = NativeViewPolicy.normalizeOrigin(trimmed) ?: return false
+    val scheme = origin.substringBefore("://")
+    if (scheme !in policy.networkSchemes.map { it.lowercase() }) return false
+    val allowedOrigins =
+      policy.untrustedOrigins
+        ?.takeIf { it.isNotEmpty() }
+        ?.mapNotNullTo(HashSet()) { NativeViewPolicy.normalizeOrigin(it) }
+    return allowedOrigins == null || origin in allowedOrigins
+  }
+
+  /**
+   * Formats the active capability grant in the cross-platform space-separated token syntax
+   * (`"all"`, `"none"`, or `"network:https,wss@https://... scripts"`).
+   */
+  fun capabilitySpec(): String {
+    if (isTrusted || (policy.declaredCapabilities.isEmpty() && !policy.untrustedBlocked)) {
+      return "all"
+    }
+    val granted = capabilities
+    if (policy.untrustedBlocked || granted.isEmpty()) return "none"
+    return granted
+      .sorted()
+      .map { cap ->
+        if (cap == "network") {
+          val schemes = policy.networkSchemes.ifEmpty { setOf("https") }.sorted().joinToString(",")
+          val origins = policy.untrustedOrigins?.filter { it.isNotBlank() }.orEmpty()
+          if (origins.isEmpty()) "network:$schemes"
+          else "network:$schemes@${origins.joinToString(",")}"
+        } else {
+          cap
+        }
+      }
+      .joinToString(" ")
+  }
+
   /** Runs the node's actions for [trigger] with [event] bound as `$event`. */
   fun dispatch(trigger: String, vararg event: Pair<String, Any?>) {
     dispatcher(trigger, InteractionEvent.of(*event))
@@ -231,8 +393,46 @@ internal constructor(
 
 /** Registration for native view packages (native_views/README.md §6). */
 object NativeViews {
+  private val configuredPolicies =
+    java.util.concurrent.ConcurrentHashMap<String, NativeViewPolicy>()
+
   /**
-   * Registers [component] (the manifest's `component`). [allowUntrusted] mirrors the manifest's
+   * Applies an application-level [NativeViewPolicy] override (generated from
+   * `aether_app_config.json` `native_views` into `NativeViewsRegistry`).
+   */
+  fun configurePolicy(component: String, policy: NativeViewPolicy) {
+    configuredPolicies[component] = policy
+  }
+
+  /** Clears application-level policy overrides (for test isolation). */
+  fun clearConfiguredPolicies() {
+    configuredPolicies.clear()
+  }
+
+  internal fun resolveEffectivePolicy(
+    component: String,
+    registered: NativeViewPolicy,
+  ): NativeViewPolicy {
+    val configured = configuredPolicies[component] ?: return registered
+    return configured.copy(
+      gatedProps = configured.gatedProps.ifEmpty { registered.gatedProps },
+      gatedEvents = configured.gatedEvents.ifEmpty { registered.gatedEvents },
+    )
+  }
+
+  /** Registers [component] with an explicit [NativeViewPolicy]. */
+  fun register(
+    component: String,
+    policy: NativeViewPolicy,
+    content: @Composable NativeViewScope.(modifier: Modifier) -> Unit,
+  ) {
+    ComponentRegistry.registerNativeView(component) { node, layoutModifier, context ->
+      NativeViewHost(node, layoutModifier, context, component, policy, content)
+    }
+  }
+
+  /**
+   * Registers [component] (the manifest's `component`). [allowUntrusted] mirrors legacy
    * `security.untrusted_routes`: when false, untrusted routes render the node's fallback instead.
    */
   fun register(
@@ -240,13 +440,20 @@ object NativeViews {
     allowUntrusted: Boolean = false,
     content: @Composable NativeViewScope.(modifier: Modifier) -> Unit,
   ) {
-    ComponentRegistry.registerNativeView(component) { node, layoutModifier, context ->
-      NativeViewHost(node, layoutModifier, context, allowUntrusted, content)
-    }
+    register(
+      component = component,
+      policy =
+        if (allowUntrusted) NativeViewPolicy.ALLOW_UNTRUSTED else NativeViewPolicy.BLOCK_UNTRUSTED,
+      content = content,
+    )
   }
 }
 
-/** Renders a node's children: the per-instance fallback of a native view. */
+/**
+ * Renders a native view's per-instance fallback: its `FALLBACK` child, authored as `fallback`
+ * (native view contract 3). A native view has no other children; without a fallback this is an
+ * empty box at the node's layout.
+ */
 @Composable
 internal fun RenderNativeViewFallback(
   node: UpbNode,
@@ -255,37 +462,20 @@ internal fun RenderNativeViewFallback(
 ) {
   val vp = LocalViewportHandle.current
   val fallbackChild = node.children.find { it.nodeTypeVal(vp) == ClientNodeType.FALLBACK }
-  if (fallbackChild != null) {
-    Box(modifier) {
-      RenderComposeNodeSingle(
-        node = fallbackChild,
-        viewportState = context.viewportState,
-        stateStore = context.stateStore,
-        modifier = Modifier,
-        parent = node,
-        layoutCache = context.layoutCache,
-        navigationListener = context.navigationListener,
-      )
-    }
-    return
-  }
-  val children = node.children
-  if (children.isEmpty()) {
+  if (fallbackChild == null) {
     Box(modifier)
     return
   }
   Box(modifier) {
-    for (child in children) {
-      RenderComposeNode(
-        node = child,
-        viewportState = context.viewportState,
-        stateStore = context.stateStore,
-        modifier = Modifier,
-        layoutCache = context.layoutCache,
-        parent = node,
-        navigationListener = context.navigationListener,
-      )
-    }
+    RenderComposeNodeSingle(
+      node = fallbackChild,
+      viewportState = context.viewportState,
+      stateStore = context.stateStore,
+      modifier = Modifier,
+      parent = node,
+      layoutCache = context.layoutCache,
+      navigationListener = context.navigationListener,
+    )
   }
 }
 
@@ -294,17 +484,34 @@ private fun NativeViewHost(
   node: UpbNode,
   layoutModifier: Modifier,
   context: ComposeComponentContext,
-  allowUntrusted: Boolean,
+  component: String,
+  registeredPolicy: NativeViewPolicy,
   content: @Composable NativeViewScope.(modifier: Modifier) -> Unit,
 ) {
   val vp = LocalViewportHandle.current
   val trusted = context.viewportState.isTrusted
-  if (!allowUntrusted && !trusted) {
+  val effectivePolicy = NativeViews.resolveEffectivePolicy(component, registeredPolicy)
+  if (!trusted && effectivePolicy.untrustedBlocked) {
     RenderNativeViewFallback(node, layoutModifier, context)
     return
   }
   // Read on every composition: a bound prop's change bumps the node and recomposes this.
-  val props = NativeViewProps(node.customComponentProps(vp))
+  val rawProps = node.customComponentProps(vp)
+  val filteredProps =
+    if (trusted) {
+      rawProps.filterKeys { !NativeViewPolicy.isReservedCapabilityAttr(it) }
+    } else {
+      val normalizedGates = HashMap<String, MutableSet<String>>()
+      for ((k, caps) in effectivePolicy.gatedProps) {
+        normalizedGates.getOrPut(NativeViewPolicy.normalizePropKey(k)) { HashSet() }.addAll(caps)
+      }
+      rawProps.filterKeys { key ->
+        if (NativeViewPolicy.isReservedCapabilityAttr(key)) return@filterKeys false
+        val required = normalizedGates[NativeViewPolicy.normalizePropKey(key)]
+        required == null || effectivePolicy.untrustedAllow.containsAll(required)
+      }
+    }
+  val props = NativeViewProps(filteredProps)
   val scope = rememberCoroutineScope()
   val namespace = LocalActiveNamespace.current
   val androidContext = LocalContext.current
@@ -321,11 +528,21 @@ private fun NativeViewHost(
         },
       vp = vp,
       viewportState = context.viewportState,
+      policy = effectivePolicy,
       stateWriter = { key, value ->
         context.stateStore.setState(key, value)
         onStateChanged?.invoke()
       },
       dispatcher = { trigger, event ->
+        if (!trusted && effectivePolicy.gatedEvents.isNotEmpty()) {
+          val normTrigger = NativeViewPolicy.normalizeEventKey(trigger)
+          val blocked =
+            effectivePolicy.gatedEvents.any { (gatedKey, reqCaps) ->
+              NativeViewPolicy.normalizeEventKey(gatedKey) == normTrigger &&
+                !effectivePolicy.untrustedAllow.containsAll(reqCaps)
+            }
+          if (blocked) return@NativeViewScope
+        }
         val action = node.findProtoAction(vp, trigger, viewportState = context.viewportState)
         if (action != null) {
           val nodeId = node.id(vp)

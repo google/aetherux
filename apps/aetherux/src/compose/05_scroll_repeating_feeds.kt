@@ -16,7 +16,22 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -25,7 +40,7 @@ import com.google.aetherux.styles.*
     "Efficient infinite scrolling, lazy viewport hydration, and virtualized feeds in Aether.",
 )
 @Composable
-fun ScrollRepeatingFeedsScreen() {
+fun ScrollRepeatingFeedsScreen(newsFeed: List<Map<String, Any?>> = emptyList()) {
   var searchQuery by remember { mutableStateOf("") }
 
   Column(modifier = Modifier.tutorialScreenContainer()) {
@@ -62,7 +77,7 @@ fun ScrollRepeatingFeedsScreen() {
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           LazyColumn {
-            items("news_feed", key = { it.id }) { item ->
+            items(newsFeed, key = { it["id"] as String }) { item ->
               Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier =
@@ -81,26 +96,26 @@ fun ScrollRepeatingFeedsScreen() {
                         .background(AetherTheme.colors.accentSubtle, RoundedCornerShape(4.dp))
                   ) {
                     Text(
-                      text = item.category,
+                      text = item["category"] as String,
                       color = AetherTheme.colors.accent,
                       fontSize = 12.sp,
                       fontWeight = FontWeight.Bold,
                     )
                   }
                   Text(
-                    text = item.source,
+                    text = item["source"] as String,
                     color = AetherTheme.colors.textMuted,
                     fontSize = 12.sp,
                   )
                   Spacer(modifier = Modifier.weight(1.0f))
                   Text(
-                    text = item.time,
+                    text = item["time"] as String,
                     color = AetherTheme.colors.textMuted,
                     fontSize = 12.sp,
                   )
                 }
                 Text(
-                  text = item.title,
+                  text = item["title"] as String,
                   color = AetherTheme.colors.text,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
@@ -122,13 +137,20 @@ fun ScrollRepeatingFeedsScreen() {
             value = searchQuery,
             onValueChange = { searchQuery = it },
             placeholder = { Text("Filter feed items") },
-            type = "search",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             singleLine = true,
           )
         }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          LazyColumn(filterQuery = "searchQuery", filterFields = listOf("title", "source")) {
-            items("news_feed", key = { it.id }) { item ->
+          LazyColumn {
+            items(
+              newsFeed.filter { item ->
+                searchQuery.isEmpty() ||
+                  (item["title"] as String? ?: "").lowercase().contains(searchQuery.lowercase()) ||
+                  (item["source"] as String? ?: "").lowercase().contains(searchQuery.lowercase())
+              },
+              key = { it["id"] as String },
+            ) { item ->
               Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier =
@@ -147,38 +169,36 @@ fun ScrollRepeatingFeedsScreen() {
                         .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(4.dp))
                   ) {
                     Text(
-                      text = item.category,
+                      text = item["category"] as String,
                       color = AetherTheme.colors.primary,
                       fontSize = 12.sp,
                       fontWeight = FontWeight.Bold,
                     )
                   }
                   Text(
-                    text = item.source,
+                    text = item["source"] as String,
                     color = AetherTheme.colors.textMuted,
                     fontSize = 12.sp,
                   )
                   Spacer(modifier = Modifier.weight(1.0f))
                   Text(
-                    text = item.time,
+                    text = item["time"] as String,
                     color = AetherTheme.colors.textMuted,
                     fontSize = 12.sp,
                   )
                 }
                 Text(
-                  text = item.title,
+                  text = item["title"] as String,
                   color = AetherTheme.colors.text,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                 )
                 Box(modifier = Modifier.height(100.dp).clip(RoundedCornerShape(6.dp))) {
-                  Image(
-                    src = item.imageUrl,
-                    alt = item.title,
+                  AsyncImage(
+                    model = item["imageUrl"] as String,
+                    contentDescription = item["title"] as String,
                     contentScale = ContentScale.Crop,
-                    zoomable = true,
-                    gallery = "news-feed",
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().zoomable().gallery("news-feed"),
                   )
                 }
               }
@@ -195,10 +215,7 @@ fun ScrollRepeatingFeedsScreen() {
             text = "Scroll-triggered lazy subcomponent",
             modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
           )
-          LazyView(
-            lazyTargetUrl = "lazy_feed_item",
-            modifier = Modifier.minHeight(140.dp).fillMaxWidth(),
-          ) {
+          LazyView(src = "lazy_feed_item", modifier = Modifier.minHeight(140.dp).fillMaxWidth()) {
             Box(
               modifier =
                 Modifier.tutorialShimmerCard()

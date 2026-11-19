@@ -37,7 +37,8 @@ use std::path::Path;
 /// after the Stage 5 rustfmt pass wrapped every file at 100 columns). Test
 /// files count too. The §2 budget is 2,000; Stages 3-5 get there by
 /// shrinking `attrs.rs`, `commands.rs`, `element.rs` and `expr/lower.rs`.
-const MAX_FILE_LINES: usize = 2_820;
+/// `lower.rs`, 2,811 since `lower/tests/element.rs` was split by topic.
+const MAX_FILE_LINES: usize = 2_811;
 /// Lines in the longest function (`lower_host_element`: 1,223 since 5.2
 /// replaced the 1,413-line `try_parse_typed_command` with the command
 /// table, 1,374 since the Stage 5 rustfmt pass wrapped it at 100 columns --

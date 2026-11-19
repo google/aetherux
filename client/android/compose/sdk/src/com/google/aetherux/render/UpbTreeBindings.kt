@@ -94,7 +94,7 @@ internal fun clearUpbTreeNodeCaches() {
  * Drops every cached message for one node.
  *
  * Node handles survive data updates, so a handle-keyed entry can describe a node the tree has since
- * replaced. [UiViewportState.applyDataUpdate] calls this for exactly the handles the native side
+ * replaced. [AetherHostState.applyDataUpdate] calls this for exactly the handles the native side
  * reports as changed.
  */
 internal fun evictUpbTreeNodeCaches(vp: Long, handle: Long) {
@@ -143,7 +143,7 @@ private fun cacheKeyFor(@Suppress("UNUSED_PARAMETER") vp: Long, handle: Long): L
 
 private fun UpbNode.cachedActions(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): List<ClientAction>? {
   if (!isValid || vp == 0L) return null
   viewportState?.cachedNodeProtos?.get(handle)?.let {
@@ -162,7 +162,7 @@ private fun UpbNode.cachedActions(
   return decoded
 }
 
-fun UpbNode.protoActionsList(vp: Long, viewportState: UiViewportState? = null): List<ClientAction> {
+fun UpbNode.protoActionsList(vp: Long, viewportState: AetherHostState? = null): List<ClientAction> {
   if (!isValid || vp == 0L) return emptyList()
   val count = actionsCount(vp)
   if (count == 0) return emptyList()
@@ -188,7 +188,7 @@ fun UpbNode.protoActionsList(vp: Long, viewportState: UiViewportState? = null): 
 fun UpbNode.findProtoAction(
   vp: Long,
   vararg triggers: String,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): ClientAction? {
   if (!isValid || vp == 0L || triggers.isEmpty()) return null
   val cachedActions =
@@ -237,7 +237,7 @@ fun UpbNode.findProtoAction(
 fun UpbNode.hasActionTrigger(
   vp: Long,
   vararg triggers: String,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): Boolean {
   if (!isValid || vp == 0L || triggers.isEmpty()) return false
   val cachedActions =
@@ -279,7 +279,7 @@ internal const val CANVAS_ACTION_VISIBILITY: Int = 1 shl 8
  */
 internal fun UpbNode.scanCanvasActionTriggers(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): Int {
   if (!isValid || vp == 0L) return 0
   val cachedActions =
@@ -352,7 +352,7 @@ private fun isCanvasActionTrigger(trigger: String): Boolean = canvasActionTrigge
 
 internal fun UpbNode.resolveCanvasActions(
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): ResolvedCanvasActions {
   if (!isValid || vp == 0L) return ResolvedCanvasActions.EMPTY
   val cachedActions =
@@ -467,7 +467,7 @@ val UpbNode.typedSvgElement: ClientSvgElement?
 
 fun UpbNode.animationVal(
   vp: Long,
-  @Suppress("UNUSED_PARAMETER") viewportState: UiViewportState? = null,
+  @Suppress("UNUSED_PARAMETER") viewportState: AetherHostState? = null,
 ): ClientAnimationConfig? {
   if (!isValid || vp == 0L) return null
   if ((UpbTreeBridge.nativeTreeRenderFlags(vp, handle) and RENDER_FLAG_HAS_ANIMATION) == 0L) {

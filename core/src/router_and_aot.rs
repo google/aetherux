@@ -351,7 +351,7 @@ impl Router {
 ///
 /// Global for the same reason `GLOBAL_TOKEN_RESOLVER` and
 /// `GLOBAL_STYLE_TABLE` are: the layout applicator is handed a
-/// `UIViewportState` and a `StateStore`, never an `AotEngine`, so there is no
+/// `AetherHostState` and a `StateStore`, never an `AotEngine`, so there is no
 /// object both the parse and the environment update can see. One screen is
 /// mounted at a time, so one slot is enough, and each parse replaces it.
 ///
@@ -474,7 +474,7 @@ impl AotEngine {
             font_scale.to_string()
         };
         // Shared styles materialized from here on resolve themed colors for this scheme;
-        // mounted trees follow on `UIViewportState::apply_color_scheme`.
+        // mounted trees follow on `AetherHostState::apply_color_scheme`.
         crate::token_resolver::set_color_scheme_dark(color_scheme.eq_ignore_ascii_case("dark"));
         self.state_store.set_state("sys.colorScheme".to_string(), color_scheme);
         self.state_store.set_state("sys.fontScale".to_string(), font_scale_str);
@@ -494,7 +494,7 @@ impl AotEngine {
         publish_media_query_state(&self.state_store);
     }
 
-    pub fn run_state_derivation(&self, viewport_state: std::sync::Arc<UIViewportState>) {
+    pub fn run_state_derivation(&self, viewport_state: std::sync::Arc<AetherHostState>) {
         self.run_state_derivation_internal(&viewport_state);
     }
 
@@ -506,7 +506,7 @@ impl AotEngine {
     /// `evaluate_script*` response.
     pub fn run_state_derivation_and_flush(
         &self,
-        viewport_state: std::sync::Arc<UIViewportState>,
+        viewport_state: std::sync::Arc<AetherHostState>,
     ) -> Vec<u8> {
         self.run_state_derivation_internal(&viewport_state);
         let mut resp = ScriptExecutionResponse::new();
@@ -956,7 +956,7 @@ impl AotEngine {
         self.pending_plugin_calls.lock_recover().extend(calls);
     }
 
-    fn run_state_derivation_internal(&self, viewport_state: &UIViewportState) {
+    fn run_state_derivation_internal(&self, viewport_state: &AetherHostState) {
         let script = viewport_state.get_script_module();
         if script.is_empty() {
             viewport_state.has_state_derivation.store(false, std::sync::atomic::Ordering::Relaxed);

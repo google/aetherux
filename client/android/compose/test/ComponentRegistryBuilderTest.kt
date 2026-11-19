@@ -22,8 +22,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.protocol.ComponentSize
 import com.google.aetherux.protocol.ComponentVariant
@@ -47,13 +46,12 @@ import com.google.aetherux.protocol.PrefetchStrategy
 import com.google.aetherux.protocol.SemanticTag
 import com.google.aetherux.protocol.TargetContext
 import com.google.aetherux.protocol.TextCapitalization
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.RoutePrefetch
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.accentColorVal
-import com.google.aetherux.render.buttonSizeSpecFor
 import com.google.aetherux.render.inputTypeVal
 import com.google.aetherux.render.keyboardCapitalizationFor
 import com.google.aetherux.render.keyboardTypeForInput
@@ -87,7 +85,7 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
     root: com.google.aetherux.protocol.UINode,
     id: String,
   ): Pair<Long, com.google.aetherux.render.UpbNode> {
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     applyTestScreen(viewportState, stateStore, root)
     val vp = viewportState.getRawHandle()
@@ -128,11 +126,6 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
   private fun keyboardCapitalizationFor(cap: TextCapitalization): KeyboardCapitalization =
     com.google.aetherux.render.keyboardCapitalizationFor(
       com.google.aetherux.render.TextCapitalization.forNumber(cap.number)!!
-    )
-
-  private fun buttonSizeSpecFor(size: ComponentSize) =
-    com.google.aetherux.render.buttonSizeSpecFor(
-      com.google.aetherux.render.ComponentSize.forNumber(size.number)!!
     )
 
   @Test
@@ -378,15 +371,9 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
   }
 
   @Test
-  fun buttonSizePresetsMatchAetherComponentsCss() {
-    // core/styles/aether-components.css:110-114
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_XS)?.height).isEqualTo(28.dp)
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_SM)?.height).isEqualTo(32.dp)
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_MD)?.height).isEqualTo(40.dp)
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_LG)?.height).isEqualTo(48.dp)
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_XL)?.height).isEqualTo(56.dp)
-    assertThat(buttonSizeSpecFor(ComponentSize.COMPONENT_SIZE_UNSPECIFIED)).isNull()
-
+  fun typedButtonSizeWithoutAThemeIsThePlatformButton() {
+    // The size scale is the theme's (`.ae-button-<size>` in `styles/theme.css`): without a
+    // stylesheet, a sized button is Material 3's own, whatever its size.
     render(
       uiNode("row", NodeType.NODE_TYPE_STACK) {
         it.addChildren(
@@ -403,8 +390,9 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
         )
       }
     )
-    composeTestRule.onNode(hasClickAction() and hasText("XS")).assertHeightIsEqualTo(28.dp)
-    composeTestRule.onNode(hasClickAction() and hasText("XL")).assertHeightIsEqualTo(56.dp)
+    val xs = composeTestRule.onNode(hasClickAction() and hasText("XS")).getUnclippedBoundsInRoot()
+    val xl = composeTestRule.onNode(hasClickAction() and hasText("XL")).getUnclippedBoundsInRoot()
+    assertThat(xs.bottom - xs.top).isEqualTo(xl.bottom - xl.top)
   }
 
   @Test
@@ -667,7 +655,7 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
             .setCelCondition(celExpr)
         )
       }
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     applyTestScreen(viewportState, stateStore, inputProto)
     val vp = viewportState.getRawHandleOrZero()
@@ -731,7 +719,7 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
           }
         )
       }
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     applyTestScreen(viewportState, stateStore, rootProto)
     val vp = viewportState.getRawHandleOrZero()
@@ -807,7 +795,7 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
         root.addChildren(uiNode("lazy_slot", NodeType.NODE_TYPE_LAZY_VIEW))
       }
 
-    val parentViewport = UiViewportState()
+    val parentViewport = AetherHostState()
     val stateStore = StateStore()
     applyTestScreen(parentViewport, stateStore, rootProto)
     val vp = parentViewport.getRawHandleOrZero()
@@ -826,7 +814,7 @@ class ComponentRegistryBuilderTest : ComponentRegistryTestBase() {
       .isEqualTo(com.google.aetherux.render.ListMarkerStyle.LIST_MARKER_STYLE_SQUARE)
 
     // Mount a lazy sub-viewport and verify later parent style updates reach it.
-    val subViewport = UiViewportState()
+    val subViewport = AetherHostState()
     val lazyNode = upbFindById(vp, "lazy_slot")
     subViewport.inheritTextFrom(parentViewport, lazyNode)
     applyTestScreen(

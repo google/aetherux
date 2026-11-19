@@ -746,7 +746,7 @@ internal fun LazyItemScope.boundsItemModifier(
   vp: Long,
   index: Int,
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   navigationListener: NavigationListener?,
   layoutCache: LayoutCache?,
 ): Modifier {
@@ -787,7 +787,7 @@ internal fun rememberTransitionCompleteDispatcher(
   node: UpbNode,
   vp: Long,
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   navigationListener: NavigationListener?,
   layoutCache: LayoutCache?,
 ): ((String) -> Unit)? {

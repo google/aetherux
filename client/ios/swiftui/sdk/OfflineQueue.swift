@@ -172,8 +172,7 @@ public final class OfflineQueue: @unchecked Sendable {
     }
     // Signed in before the queue was bound: entries of another account go now.
     if resolved { dropEntries { $0.account != account } }
-    let pending = readEntries().count
-    if policy.enabled || pending > 0 { publishPending(stateStore, pending) }
+    if policy.enabled || pendingCount > 0 { publishPending(stateStore) }
     startMonitor()
     Task { await self.flush() }
   }
@@ -309,7 +308,7 @@ public final class OfflineQueue: @unchecked Sendable {
       }
       return false
     }
-    publishPending(stateStore, count)
+    publishPending(stateStore)
     RuntimeEnv.shared.logger.info(
       "[Offline] Queued a \(entry.method, privacy: .public) action")
     return true
@@ -362,9 +361,8 @@ public final class OfflineQueue: @unchecked Sendable {
         updateEntries { $0.filter { $0.id != entry.id } }
       }
     } while locked({ drainAgain }) && isOnline
-    let left = readEntries().count
     locked { draining = false }
-    await MainActor.run { publishPending(store, left) }
+    await MainActor.run { publishPending(store) }
   }
 
   private func replay(_ entry: OfflineQueuedAction, store: StateStore) async -> ReplayOutcome {
@@ -454,30 +452,31 @@ public final class OfflineQueue: @unchecked Sendable {
   }
 
   private func dropEntries(_ predicate: (OfflineQueuedAction) -> Bool) {
-    let (dropped, left, store) = locked {
-      () -> ([OfflineQueuedAction], Int, StateStore?) in
+    let (dropped, store) = locked {
+      () -> ([OfflineQueuedAction], StateStore?) in
       let list = readEntriesLocked()
       let gone = list.filter(predicate)
-      guard !gone.isEmpty else { return ([], list.count, stateStore) }
+      guard !gone.isEmpty else { return ([], stateStore) }
       generation += 1
-      let kept = list.filter { !predicate($0) }
-      _ = writeEntriesLocked(kept)
-      return (gone, kept.count, stateStore)
+      _ = writeEntriesLocked(list.filter { !predicate($0) })
+      return (gone, stateStore)
     }
     guard !dropped.isEmpty, let store else { return }
     store.beginBatch()
     for e in dropped {
       if let rId = e.rollbackId { _ = store.rollbackEntityMutation(rollbackId: rId) }
     }
-    store.setState(key: Self.pendingKey, value: String(left))
+    publishPending(store)
     store.commitBatch()
   }
 
   /// How many actions wait in the queue.
   public var pendingCount: Int { readEntries().count }
 
-  private func publishPending(_ store: StateStore, _ count: Int) {
-    store.setState(key: Self.pendingKey, value: String(count))
+  /// Publishes the queue's length as it is now, not as some caller saw it: a drain that started
+  /// before an action was queued publishes after it, and must not overwrite its count.
+  private func publishPending(_ store: StateStore) {
+    store.setState(key: Self.pendingKey, value: String(pendingCount))
   }
 
   func readEntries() -> [OfflineQueuedAction] { locked { readEntriesLocked() } }

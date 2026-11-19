@@ -1949,27 +1949,36 @@ export default function App() {
 fn test_builtin_package_matching_is_exact() {
     // `expo`, `expo-*`, `expo/...`, `@expo/*` are built in; packages that
     // merely begin with "expo" are not. Of the `react-native-*` libraries
-    // only those the lowering maps are. `native_views` are allowed in any
-    // specifier form.
+    // only those the lowering maps are. Local `native_views` resolve on disk
+    // like any other project path, and registered `@aether/*` packages are
+    // checked by exact package name.
     let main = r##"
 import backoff from 'exponential-backoff';
 import Animated from 'react-native-reanimated';
+import BogusAether from '@aether/nonexistent';
 import * as Haptics from 'expo-haptics';
 import Constants from 'expo/config';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { NativeMapView } from '@aether/maps';
 import { MapView } from '@/native_views/MapView';
 export default function App() {
     return <VStack id="root"><Text id="t">x</Text></VStack>;
 }
 "##;
-    let files = [("/app/main.tsx", main)];
+    let files =
+        [("/app/main.tsx", main), ("/app/src/native_views/MapView/web.html", "<div>map</div>")];
     let (_, diagnostics) = compile_app(&files, CompilerProfile::Permissive);
     let forbidden: Vec<&str> =
         diagnostics.iter().filter(|d| d.code == "AE1004").map(|d| d.message.as_str()).collect();
-    assert_eq!(forbidden.len(), 2, "{diagnostics:?}");
+    assert_eq!(forbidden.len(), 3, "{diagnostics:?}");
     assert!(forbidden.iter().any(|m| m.contains("'exponential-backoff'")), "{forbidden:?}");
     assert!(forbidden.iter().any(|m| m.contains("'react-native-reanimated'")), "{forbidden:?}");
+    assert!(forbidden.iter().any(|m| m.contains("'@aether/nonexistent'")), "{forbidden:?}");
+    assert!(
+        diagnostics.iter().all(|d| d.code != "AE1062"),
+        "existing local native_views/MapView and @aether/maps should resolve cleanly: {diagnostics:?}"
+    );
 }
 
 // Asset re-exports, and the one loader imports and re-exports share.

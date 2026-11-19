@@ -117,9 +117,19 @@ import SwiftUI
   }
 #endif
 
+private let mapsPolicy = NativeViewPolicy(
+  declaredCapabilities: ["network"],
+  untrustedAllow: ["network"],
+  untrustedBlocked: false,
+  networkSchemes: ["https"]
+)
+
 /// Registers `@aether/maps` (`component: "NativeMapView"`). Called by the generated registry.
 public func registerNativeMapView() {
-  NativeViews.register("NativeMapView", allowUntrusted: true) { scope in
+  NativeViews.register("NativeMapView", policy: mapsPolicy) { scope in
+    guard scope.hasCapability("network") else {
+      return scope.fallback()
+    }
     let props = scope.props
     let lat = props.number("latitude") ?? 37.4220
     let lng = props.number("longitude") ?? -122.0841

@@ -16,7 +16,22 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.hapticfeedback.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -39,6 +54,7 @@ fun DeviceIntegrationsScreen() {
 
     val clipboard = LocalClipboardManager.current
     val haptic = LocalHapticFeedback.current
+    val platform = LocalAetherSys.current.platform
     val targetFocus = remember { FocusRequester() }
 
     Column(
@@ -67,7 +83,7 @@ fun DeviceIntegrationsScreen() {
           text =
             buildAnnotatedString {
               append("Running on platform: ")
-              withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(Platform.OS) }
+              withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(platform) }
             },
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
@@ -90,7 +106,9 @@ fun DeviceIntegrationsScreen() {
           text =
             buildAnnotatedString {
               append("Trigger vibrations using Web Standards (")
-              withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append("navigator.vibrate") }
+              withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
+                append("navigator.vibrate")
+              }
               append("), Expo (")
               withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append("Haptics.*") }
               append("), or Aether (")
@@ -107,31 +125,35 @@ fun DeviceIntegrationsScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { haptic("medium") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Vibrate (Web)")
           }
-          Button(
+          FilledTonalButton(
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Heavy Impact (Expo)")
           }
-          Button(
+          FilledTonalButton(
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm) },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Success (Expo)")
           }
-          Button(
+          FilledTonalButton(
             onClick = { haptic.performHapticFeedback(HapticFeedbackType.Reject) },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Error Haptic (Aether)")
           }
@@ -167,44 +189,43 @@ fun DeviceIntegrationsScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { share(title = "Aether UX Web", url = "https://aetherux.dev") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Share Link")
           }
-          Button(
+          FilledTonalButton(
             onClick = {
               clipboard.setText(AnnotatedString("Aether Web Standard Code"))
               haptic.performHapticFeedback(HapticFeedbackType.Confirm)
               clipboardStatus = "✅ Copied \"Aether Web Standard Code\" to clipboard!"
               delayed(2000) { clipboardStatus = "" }
             },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Copy Text (Web)")
           }
-          Button(
+          FilledTonalButton(
             onClick = {
               clipboard.setText(AnnotatedString("Expo Clipboard Text"))
               haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
               clipboardStatus = "✅ Copied \"Expo Clipboard Text\" to clipboard!"
               delayed(2000) { clipboardStatus = "" }
             },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Copy Text (Expo)")
           }
         }
         if (clipboardStatus.isNotEmpty()) {
-          Text(
-            text = clipboardStatus,
-            color = AetherTheme.colors.primary,
-            fontSize = 12.sp,
-          )
+          Text(text = clipboardStatus, color = AetherTheme.colors.primary, fontSize = 12.sp)
         }
       }
 
@@ -235,10 +256,11 @@ fun DeviceIntegrationsScreen() {
                 .weight(1.0f)
                 .flexShrink(1.0f),
           )
-          Button(
+          FilledTonalButton(
             onClick = { targetFocus.requestFocus() },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Focus input")
           }
@@ -257,16 +279,12 @@ fun DeviceIntegrationsScreen() {
           text = "System modal dialog",
           modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
         )
-        Text(
-          text = dialogResult,
-          color = AetherTheme.colors.primary,
-          fontSize = 14.sp,
-        )
+        Text(text = dialogResult, color = AetherTheme.colors.primary, fontSize = 14.sp)
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = {
               confirm(
                 "Do you want to save your progress?",
@@ -279,15 +297,17 @@ fun DeviceIntegrationsScreen() {
                 },
               )
             },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Confirm Dialog (Aether)")
           }
-          Button(
+          FilledTonalButton(
             onClick = { alert("Triggered natively across platforms!", "React Native Alert") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("System Alert (RN)")
           }
@@ -316,20 +336,21 @@ fun DeviceIntegrationsScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { showInpageModal = true },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Open in-page modal")
           }
         }
 
         Dialog(
-          visibleKey = "showInpageModal",
+          open = showInpageModal,
           modal = true,
           ariaModal = true,
-          modifier = Modifier.className("tutorial-dialog").open(showInpageModal),
+          modifier = Modifier.className("tutorial-dialog"),
         ) {
           Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -337,7 +358,7 @@ fun DeviceIntegrationsScreen() {
               Modifier.background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
                 .padding(20.dp)
                 .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
-                .maxWidth(320)
+                .maxWidth(320.dp)
                 .width("90%"),
           ) {
             Text(
@@ -350,10 +371,11 @@ fun DeviceIntegrationsScreen() {
               modifier = Modifier.tutorialBodyMedium().paragraph(),
             )
             Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-              Button(
+              FilledTonalButton(
                 onClick = { showInpageModal = false },
-                variant = ComponentVariant.Secondary,
-                size = ComponentSize.Small,
+                modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Close modal")
               }
@@ -379,7 +401,9 @@ fun DeviceIntegrationsScreen() {
             buildAnnotatedString {
               append("Cross-platform Expo ")
               withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append("<CameraView>") }
-              append(" compiling to native camera surface on mobile and zero-VDOM video stream on Web.")
+              append(
+                " compiling to native camera surface on mobile and zero-VDOM video stream on Web."
+              )
             },
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
@@ -389,18 +413,20 @@ fun DeviceIntegrationsScreen() {
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier.flexWrap("wrap"),
         ) {
-          Button(
+          FilledTonalButton(
             onClick = { showLiveCamera = !showLiveCamera },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text(text = if (showLiveCamera) "Hide camera" else "Show live camera")
           }
           if (showLiveCamera) {
-            Button(
+            FilledTonalButton(
               onClick = { cameraFacing = if (cameraFacing == "back") "front" else "back" },
-              variant = ComponentVariant.Secondary,
-              size = ComponentSize.Small,
+              modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text(text = "Switch to ${if (cameraFacing == "back") "Front" else "Back"} Camera")
             }
@@ -415,16 +441,17 @@ fun DeviceIntegrationsScreen() {
                 .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
           ) {
             CameraView(
-              modifier = Modifier.fillMaxSize().facing(cameraFacing),
+              facing = cameraFacing,
+              modifier = Modifier.fillMaxSize(),
               onBarcodeScanned = { event ->
-                cameraBarcode = event.data ?: "Detected barcode"
+                cameraBarcode = event.data.orEmpty().ifEmpty { "Detected barcode" }
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
               },
             ) {
               Column(
                 modifier =
                   Modifier.padding(8.dp)
-                    .background("rgba(0, 0, 0, 0.6)", RoundedCornerShape(8.dp))
+                    .background(Color(0, 0, 0).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                     .position("absolute")
                     .right(12.dp)
                     .bottom(12.dp)

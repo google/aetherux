@@ -64,7 +64,7 @@ struct TutorialHeader: View {
 struct TutorialCard<Content: View>: View {
   var spacing: CGFloat = 8
   var cornerRadius: CGFloat = 12
-  var backgroundColor: String = AetherTheme.colors.surface
+  var backgroundColor: Color = AetherTheme.colors.surface
   @ViewBuilder let content: () -> Content
 
   var body: some View {

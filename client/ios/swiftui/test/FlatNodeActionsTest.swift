@@ -111,8 +111,8 @@ final class FlatNodeActionsTest: XCTestCase {
     }
   }
 
-  private func apply(_ root: Aetherux_Protocol_UINode) throws -> (UiViewportState, StateStore) {
-    let viewportState = UiViewportState()
+  private func apply(_ root: Aetherux_Protocol_UINode) throws -> (AetherHostState, StateStore) {
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.screenID = "flat_actions"
@@ -149,7 +149,7 @@ final class FlatNodeActionsTest: XCTestCase {
     }
   }
 
-  private func buildScene(_ viewportState: UiViewportState, _ itemID: String) -> FlatScene {
+  private func buildScene(_ viewportState: AetherHostState, _ itemID: String) -> FlatScene {
     let vp = viewportState.getRawPointerOrZero()
     let item = upbFindById(vp: vp, id: itemID)
     XCTAssertTrue(item.isValid)
@@ -380,7 +380,7 @@ final class FlatNodeActionsTest: XCTestCase {
       ]
     }
 
-    let vs = UiViewportState()
+    let vs = AetherHostState()
     defer { withExtendedLifetime(vs) {} }
     let store = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
@@ -492,7 +492,7 @@ final class FlatNodeActionsTest: XCTestCase {
       $0.children = [feed]
     }
 
-    let vs = UiViewportState()
+    let vs = AetherHostState()
     defer { withExtendedLifetime(vs) {} }
     let store = StateStore()
     store.setState(

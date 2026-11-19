@@ -285,7 +285,7 @@ extension RenderInvalidationTests {
       ol.listMarker.reversed = reversed
       return ol
     }
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = box(
       "rev_root", children: [list("rev_ol", reversed: true), list("fwd_ol", reversed: false)])
@@ -393,7 +393,7 @@ extension RenderInvalidationTests {
     paintedCase.style = 2
     styledBox.styleSwitch.cases = [plainCase, paintedCase]
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = styledBox
@@ -446,7 +446,7 @@ extension RenderInvalidationTests {
     buttonNode.actions = [action]
     buttonNode.trackingID = "trk_1"
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = box("root_box", children: [buttonNode])
@@ -486,7 +486,7 @@ extension RenderInvalidationTests {
       node.stateBindings = [binding("text", call("_+_", [ident(key), stringConst("!")]))]
       return node
     }
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "memo_first", value: "Ada")
     stateStore.setState(key: "memo_second", value: "Grace")
@@ -544,7 +544,7 @@ extension RenderInvalidationTests {
     cardBox.layoutStyle.backgroundColor.argb = 0xFF11_2233
     cardBox.children = [innerStack]
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     viewportState.setStateStore(stateStore: stateStore)
     var screen = Aetherux_Protocol_UIScreen()
@@ -588,7 +588,7 @@ extension RenderInvalidationTests {
     parentBox.styleOverrides = [backgroundOverride(ident("card_bg"))]
 
     let tracker = NodeInvalidationTracker()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "card_bg", value: "#112233")
     var screen = Aetherux_Protocol_UIScreen()
@@ -673,7 +673,7 @@ extension RenderInvalidationTests {
       "[" + (0..<n).map { "{\"n\":\($0)}" }.joined(separator: ",") + "]"
     }
     let tracker = NodeInvalidationTracker()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "items", value: items(5))
     var screen = Aetherux_Protocol_UIScreen()
@@ -737,7 +737,7 @@ extension RenderInvalidationTests {
     XCTAssertEqual(appendDelta, 2, "only the two appended rows evaluate; existing rows are skipped")
   }
 
-  /// The canvas's update turn (`UiViewportCanvas.handleDrainedChanges`): the reconcile returns the
+  /// The canvas's update turn (`AetherHost.handleDrainedChanges`): the reconcile returns the
   /// changed handles, and one `invalidate(stateKeys:nodeIds:)` re-renders the patched node and the
   /// key's readers synchronously, each exactly once -- no main-queue hop, nothing to coalesce, and
   /// the same on both `optimizedUpdates` arms.
@@ -763,7 +763,7 @@ extension RenderInvalidationTests {
     tracker.setObservedKeys(["counter"], for: "once_reader")
     tracker.registerStateKeys(["unrelated"], for: "once_bystander")
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "counter", value: "0")
     var screen = Aetherux_Protocol_UIScreen()
@@ -904,7 +904,7 @@ extension RenderInvalidationTests {
     boundText.textValue = "0"
     boundText.stateBindings = [binding("value", ident("counter"))]
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     let layoutCache = LayoutCache()
     stateStore.setState(key: "counter", value: "0")
@@ -962,7 +962,7 @@ extension RenderInvalidationTests {
       t.stateBindings = [binding("value", ident("shared"))]
       return t
     }
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     stateStore.setState(key: "shared", value: "0")
     var screen = Aetherux_Protocol_UIScreen()

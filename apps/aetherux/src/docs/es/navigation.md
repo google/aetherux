@@ -41,16 +41,17 @@ Usa `<Link>` (o elementos `<a>` estándar en JSX) para renderizar enlaces de nav
 \=== "Compose"
 
 ```kotlin
-Link(
-  text = "View product",
-  href = "/products/42"
+Text(
+  buildAnnotatedString {
+    withLink(LinkAnnotation.Url("/products/42")) { append("View product") }
+  }
 )
 ```
 
 \=== "SwiftUI"
 
 ```swift
-Link("View product", destination: "/products/42")
+Link("View product", destination: URL(string: "/products/42")!)
 ```
 
 === "JSX"
@@ -84,15 +85,15 @@ reemplazos:
 
 ```kotlin
 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  Button(onClick = navigate("/products/42", prefetch = "hover")) {
+  Button(onClick = { navigate("/products/42", prefetch = "hover") }) {
     Text("View product")
   }
 
-  Button(onClick = back()) {
+  Button(onClick = { back() }) {
     Text("Go back")
   }
 
-  Button(onClick = navigate("/dashboard", replace = true)) {
+  Button(onClick = { navigate("/dashboard", replace = true) }) {
     Text("Complete sign-in")
   }
 }
@@ -104,12 +105,12 @@ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 import SwiftUI
 
 struct NavigationControls: View {
-  @Environment(\.router) private var router
+  @Environment(\.aetherRouter) private var router
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Button("View product") {
-        router.push("/products/42")
+        router.push("/products/42", ["prefetch": "hover"])
       }
 
       Button("Go back") {
@@ -126,14 +127,12 @@ struct NavigationControls: View {
 
 === "JSX"
 
-```jsx
-import { useRouter } from "aetherux";
-
+```tsx
 export default function NavigationControls() {
   const router = useRouter();
 
   return (
-    <Column style={{ gap: 12 }}>
+    <VStack style={{ gap: 12 }}>
       <Button onClick={() => router.push("/products/42", { prefetch: "hover" })}>
         View product
       </Button>
@@ -145,7 +144,7 @@ export default function NavigationControls() {
       <Button onClick={() => router.replace("/dashboard")}>
         Complete sign-in
       </Button>
-    </Column>
+    </VStack>
   );
 }
 ```
@@ -208,7 +207,7 @@ VStack(alignment: .leading) {
 .padding(16)
 .cornerRadius(12)
 .onTapGesture {
-  Aether.navigate("/checkout", transition: "slide-left")
+  Aether.router.push("/checkout", ["transition": "slide-left"])
 }
 ```
 
@@ -217,7 +216,7 @@ VStack(alignment: .leading) {
 ```jsx
 <Box
   style={{ padding: 16, borderRadius: 12 }}
-  onClick={() => navigate("/checkout", { transition: "slide-left" })}
+  onClick={() => Aether.navigate("/checkout", { transition: "slide-left" })}
 >
   <Text>Proceed to checkout</Text>
 </Box>

@@ -110,7 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 (faces, Vec::new())
             }
         };
-        let info = process_design_tokens(src_path, &scratch, None, true, false, true, &font_faces)?
+        let info = process_design_tokens(src_path, &scratch, None, true, true, &font_faces)?
             .ok_or("the app has no design tokens")?;
         let default = info.default_tokens.as_ref().ok_or("no default tokens")?;
         let android = info.android_tokens.as_ref().unwrap_or(default);
@@ -179,6 +179,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         cli_no_audit,
         cli_audit_viewports_opt,
         distribution,
+        cli_base_path_opt,
+        cli_url_style_opt,
+        runtime_source,
+        runtime_only,
     } = match parse_cli_args(&args)? {
         Some(options) => options,
         None => return Ok(()),
@@ -267,6 +271,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let mut app_config = load_app_config(&src_root_dir);
+    // A misconfigured `web.plugins` or `icons` fails the build, listing every problem.
+    app_config.plan()?;
+    let validated_icons_config = validate_bundler_icons_config(&app_config)?;
     if let Some(prof) = cli_profile_opt {
         app_config.compiler_profile = prof;
     }
@@ -282,7 +289,40 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(avp) = cli_audit_viewports_opt {
         app_config.audit_viewports = Some(avp);
     }
+    if cli_base_path_opt.is_some() || cli_url_style_opt.is_some() {
+        app_config.override_url_base(cli_base_path_opt.as_deref(), cli_url_style_opt.as_deref());
+    }
     let sdk_dir_rel = app_config.web_sdk_dir.clone();
+
+    // The app's own web runtime, from its config: built (or copied from
+    // `--runtime-dir`) before any page renders, since every page loads it.
+    let plan = app_config.plan()?.clone();
+    let app_runtime = bundler_runtime::provide_app_runtime(
+        &plan,
+        &src_root_dir,
+        dist_path,
+        &sdk_dir_rel,
+        &runtime_source,
+    )?;
+    let app_runtime_js =
+        fs::read_to_string(dist_path.join(&sdk_dir_rel).join(&app_runtime.runtime.file))?;
+    println!(
+        "✨ [Bundler] Web runtime {} ({}, {} bytes{}): bundles [{}]; lazy [{}]",
+        app_runtime.runtime.file,
+        app_runtime.mode.as_str(),
+        app_runtime.runtime.bytes,
+        app_runtime.runtime.gz_bytes.map(|g| format!(", {g} gzipped")).unwrap_or_default(),
+        app_runtime.bundled.join(", "),
+        app_runtime.chunks.keys().cloned().collect::<Vec<_>>().join(", ")
+    );
+    for (name, why) in &app_runtime.auto_added {
+        println!("   + {name}: {why}");
+    }
+    if runtime_only {
+        return Ok(());
+    }
+    app_config.web_head.scripts_base = app_runtime.scripts_base.clone();
+    app_config.app_runtime = Some((app_runtime_js.clone(), app_runtime.runtime.hash.clone()));
     let bundles_dir_rel = bundles_dir_opt.unwrap_or_else(|| app_config.bundles_dir.clone());
     let manifests_dir_rel = manifests_dir_opt.unwrap_or_else(|| app_config.manifests_dir.clone());
 
@@ -381,7 +421,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let global_styles_str: Vec<String> =
         app_config.web_global_styles.iter().map(|p| p.to_string_lossy().to_string()).collect();
 
-    let emit_flutter = app_config.has_flutter_target(&target_platform);
     let emit_windows = app_config.has_windows_target(&target_platform);
     // The fonts the app's stylesheets bundle (`@font-face`): listed in the native tokens, and
     // their files shipped next to the native seeds.
@@ -392,7 +431,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         dist_path,
         app_config.tokens_config.as_deref(),
         app_config.framework_styles.tokens,
-        emit_flutter,
         emit_windows,
         &app_font_protos,
     )
@@ -405,15 +443,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let ios_token_hash_str = multi_tokens.as_ref().map(|m| m.ios_hash.clone()).unwrap_or_default();
     let macos_token_hash_str =
         multi_tokens.as_ref().map(|m| m.macos_hash.clone()).unwrap_or_default();
-    let flutter_token_hash_str =
-        multi_tokens.as_ref().map(|m| m.flutter_hash.clone()).unwrap_or_default();
     let windows_token_hash_str =
         multi_tokens.as_ref().map(|m| m.windows_hash.clone()).unwrap_or_default();
     let web_token_hash_str = multi_tokens.as_ref().map(|m| m.web_hash.clone()).unwrap_or_default();
     let tokens_css_ref = multi_tokens.as_ref().map(|m| m.combined_web_css.as_str());
 
-    let is_prod_mode =
-        std::env::var("AETHER_PROD").map(|v| v == "1" || v == "true").unwrap_or(false);
+    let is_prod_mode = is_production_build();
     let comp_mode = if is_prod_mode {
         aether_web_ssr::css::CompilationMode::Production
     } else {
@@ -477,7 +512,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let aether_dict_dir = dist_path.join("_aether/dict");
     fs::create_dir_all(&aether_styles_dir)?;
     fs::create_dir_all(&aether_scripts_dir)?;
-    fs::create_dir_all(&aether_dict_dir)?;
     app_config.web_head.host_functions_script = write_web_host_functions(&src_root_dir, dist_path)?;
     write_web_custom_plugins(
         &src_root_dir,
@@ -559,11 +593,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     app_config.web_head.web_app_manifest = app_config.offline_web.pwa;
-    if let Some(details) = app_config.web_head.plugins.get_mut("notifications") {
-        if details.hash.is_none() && !aether_web_assets::EMBEDDED_NOTIFICATIONS_PLUGIN_JS.is_empty()
-        {
-            details.hash =
-                Some(hash_bytes(aether_web_assets::EMBEDDED_NOTIFICATIONS_PLUGIN_JS.as_bytes()));
+    // Pages import and preload the hashed chunks this build ships.
+    for (name, details) in app_config.web_head.plugins.iter_mut() {
+        if let Some(chunk) = app_runtime.chunks.get(name) {
+            details.hash = Some(chunk.hash.clone());
         }
     }
     if let Some(ref url) = app_config.web_head.host_functions_script {
@@ -596,6 +629,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ("aether-base.web.css", "aether-base.web.css"),
             ("aether-components.web.css", "aether-components.web.css"),
             ("aether-docs.web.css", "aether-docs.web.css"),
+            ("aether-docs-theme.web.css", "aether-docs-theme.web.css"),
             ("reset.css", "reset.css"),
         ] {
             if let Some((content, _)) = aether_web_assets::get_embedded_web_asset(embedded_key) {
@@ -611,6 +645,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "aether-base.web.css",
             "aether-components.web.css",
             "aether-docs.web.css",
+            "aether-docs-theme.web.css",
             "reset.css",
         ] {
             let candidate_css = dir.join("client/web/runtime/src").join(css_name);
@@ -749,10 +784,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "{:016x}",
         fnv1a_hash_bytes(
             format!(
-                "{}:bundle_mocks={}:mcp_apps={}",
+                "{}:bundle_mocks={}:mcp_apps={}:base_path={}:url_style={}",
                 app_config.raw_config_content,
                 app_config.should_bundle_mock_state(),
-                known_mcp_app_uris_key
+                known_mcp_app_uris_key,
+                app_config.base_path,
+                app_config.url_style
             )
             .as_bytes()
         )
@@ -780,7 +817,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &android_token_hash_str,
                 &ios_token_hash_str,
                 &macos_token_hash_str,
-                &flutter_token_hash_str,
                 &windows_token_hash_str,
                 &web_token_hash_str,
             ) {
@@ -809,30 +845,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let frozen_initial =
         initial_atomic_registry.freeze().with_web_styles(style_bundle.proto_stylesheet.as_view());
     let plugin_errors: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let shared_icon_cache = std::sync::Mutex::new((load_icon_cache(dist_path), false));
 
     let newly_compiled: Vec<ProcessedRouteOutput> = dirty_files
         .par_iter()
         .filter_map(|(file_path, rel_route)| {
-            compile_single_layout(
-                file_path,
-                rel_route,
-                &src_root_dir,
-                dist_path,
-                &app_config,
-                &global_css_hash,
-                &global_style_url,
-                &global_css_content,
-                token_hash.as_deref(),
-                multi_tokens.as_ref(),
-                kt_compiler_bin.as_deref(),
-                docs_manifest.as_ref(),
-                docs_sidebar.as_ref(),
-                &frozen_initial,
-                &known_mcp_app_uris,
-                &plugin_errors,
-            )
+            // Each route renders on this rayon worker inside the app's URL base
+            // scope (`base_path` / `url_style`), so its page links and loads
+            // from where the app is hosted.
+            app_config.with_url_base(|| {
+                compile_single_layout_with_icons(
+                    file_path,
+                    rel_route,
+                    &src_root_dir,
+                    dist_path,
+                    &app_config,
+                    &global_css_hash,
+                    &global_style_url,
+                    &global_css_content,
+                    token_hash.as_deref(),
+                    multi_tokens.as_ref(),
+                    kt_compiler_bin.as_deref(),
+                    docs_manifest.as_ref(),
+                    docs_sidebar.as_ref(),
+                    &frozen_initial,
+                    &known_mcp_app_uris,
+                    &plugin_errors,
+                    &validated_icons_config,
+                    &shared_icon_cache,
+                )
+            })
         })
         .collect();
+    if let Ok((ref cache_snapshot, true)) = shared_icon_cache.into_inner() {
+        save_icon_cache(dist_path, cache_snapshot);
+    }
 
     let mut collected_plugin_errors = plugin_errors.into_inner().unwrap_or_default();
     if !collected_plugin_errors.is_empty() {
@@ -928,15 +975,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .into());
     }
-    // The install-time seeds read `styles.latest.pb` and the platform tokens
-    // written above, so they hold exactly what the server sends native clients.
-    let native_seeds = write_native_asset_seeds(
+    // Build the app's hashed `IconBundle` (`_aether/icons/icons.<hash>.{pb,json}` and
+    // `aether_icons.pb`) BEFORE writing the install-time native seeds so `NativeAssetSeed`
+    // embeds the cold-start `IconBundle`, and stamp `icon_bundle_hash` onto each route's `.pb`.
+    let screen_icon_inputs: Vec<(&[u8], Option<&str>)> = all_processed_routes
+        .iter()
+        .map(|item| {
+            let bytes = linked_screens
+                .get(&item.route_key)
+                .map(Vec::as_slice)
+                .unwrap_or(item.pb_bytes.as_slice());
+            (bytes, item.mock_state_json.as_deref())
+        })
+        .collect();
+    let built_icon_bundle = build_and_write_icon_bundle(
+        &src_root_dir,
         dist_path,
-        &aether_styles_dir,
         &bundles_dist_dir,
-        emit_flutter,
-        emit_windows,
-    );
+        &validated_icons_config,
+        multi_tokens.as_ref().and_then(|m| m.default_tokens.as_ref()).map(|t| &t.proto),
+        Some(&app_style_table),
+        &screen_icon_inputs,
+        generate_bundle,
+    )?;
+    let icon_bundle_hash = built_icon_bundle.bundle_hash.clone();
+    for item in &all_processed_routes {
+        let is_md_item = item.doc_public_route.is_some()
+            || Path::new(&item.file_path).extension().and_then(|s| s.to_str()) == Some("md");
+        if !is_md_item {
+            stamp_layout_response_icon_hash(Path::new(&item.target_pb), &icon_bundle_hash);
+        }
+        stamp_html_manifest_icon_hash(Path::new(&item.target_html), &icon_bundle_hash);
+    }
+    manifest_items.push(ExportedItem {
+        route: built_icon_bundle.json_url.clone(),
+        has_mobile_pb: true,
+        has_web_json: true,
+        has_web_html: false,
+        hash_key: format!("{} (Icon Bundle)", icon_bundle_hash),
+    });
+
+    // The install-time seeds read `styles.latest.pb`, `icons.latest.pb`, and the platform tokens
+    // written above, so they hold exactly what the server sends native clients.
+    let native_seeds =
+        write_native_asset_seeds(dist_path, &aether_styles_dir, &bundles_dist_dir, emit_windows);
     write_native_font_files(&bundles_dist_dir, &app_font_faces);
 
     let i18n_catalog = {
@@ -959,7 +1041,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let frozen_final = master_atomic_registry
         .freeze()
-        .with_web_styles(final_style_bundle.proto_stylesheet.as_view());
+        .with_web_styles(final_style_bundle.proto_stylesheet.as_view())
+        .with_icon_bundle(
+            built_icon_bundle.proto.as_view(),
+            multi_tokens
+                .as_ref()
+                .and_then(|m| m.web_tokens.as_ref().or(m.default_tokens.as_ref()))
+                .map(|t| t.proto.as_view()),
+        );
     let mut style_rule_index = aether_styles::RuleIndex::new();
     style_rule_index.add_sheet(final_style_bundle.proto_stylesheet.as_view(), "app");
     let app_style_table_hash =
@@ -1085,6 +1174,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 layout_template.platform_token_hashes_mut().set_macos(mt.macos_hash.clone());
                 layout_template.platform_token_hashes_mut().set_web(mt.web_hash.clone());
             }
+            if !icon_bundle_hash.is_empty() {
+                layout_template.set_icon_bundle_hash(icon_bundle_hash.as_str());
+            }
             let bundle_route_key = if let Some(ref d) = item.doc_public_route {
                 d.trim_start_matches('/')
             } else {
@@ -1108,6 +1200,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !item.web_layout_pb_bytes.is_empty() {
                 if let Ok(mut web_tmpl) = ProtoWebLayoutTemplate::parse(&item.web_layout_pb_bytes) {
                     web_tmpl.set_is_trusted(is_trusted);
+                    if !icon_bundle_hash.is_empty() {
+                        web_tmpl.set_icon_bundle_hash(icon_bundle_hash.as_str());
+                    }
                     for rpc in &app_config.allowed_rpcs {
                         web_tmpl.allowed_rpcs_mut().push(rpc.clone());
                     }
@@ -1130,22 +1225,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         if let Ok(loc_bytes) = screen.serialize() {
                             let loc_bytes_vec = loc_bytes.to_vec();
-                            write_localized_route_artifacts(
-                                locale,
-                                item,
-                                &screen,
-                                &loc_bytes_vec,
-                                dist_path,
-                                &app_config,
-                                &final_global_css_hash,
-                                &global_style_url,
-                                &final_style_bundle.global_css_content,
-                                &app_style_table_hash,
-                                token_hash.as_deref(),
-                                multi_tokens.as_ref(),
-                                &frozen_final,
-                                false,
-                            );
+                            app_config.with_url_base(|| {
+                                write_localized_route_artifacts(
+                                    locale,
+                                    item,
+                                    &screen,
+                                    &loc_bytes_vec,
+                                    dist_path,
+                                    &app_config,
+                                    &final_global_css_hash,
+                                    &global_style_url,
+                                    &final_style_bundle.global_css_content,
+                                    &app_style_table_hash,
+                                    token_hash.as_deref(),
+                                    multi_tokens.as_ref(),
+                                    &frozen_final,
+                                    false,
+                                )
+                            });
                             let mut loc_template = layout_template.clone();
                             loc_template.set_lfh(format!("{}_{locale}", item.hash_key));
                             loc_template.set_visual_tree(loc_bytes_vec);
@@ -1233,22 +1330,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         {
                             loc_screen.root_mut().set_lfh(format!("{base_root_lfh}_{locale}"));
                         }
-                        write_localized_route_artifacts(
-                            locale,
-                            item,
-                            &loc_screen,
-                            &loc_linked_bytes,
-                            dist_path,
-                            &app_config,
-                            &final_global_css_hash,
-                            &global_style_url,
-                            &final_style_bundle.global_css_content,
-                            &app_style_table_hash,
-                            token_hash.as_deref(),
-                            multi_tokens.as_ref(),
-                            &frozen_final,
-                            true,
-                        );
+                        app_config.with_url_base(|| {
+                            write_localized_route_artifacts(
+                                locale,
+                                item,
+                                &loc_screen,
+                                &loc_linked_bytes,
+                                dist_path,
+                                &app_config,
+                                &final_global_css_hash,
+                                &global_style_url,
+                                &final_style_bundle.global_css_content,
+                                &app_style_table_hash,
+                                token_hash.as_deref(),
+                                multi_tokens.as_ref(),
+                                &frozen_final,
+                                true,
+                            )
+                        });
                         let mut loc_template = layout_template.clone();
                         loc_template.set_lfh(format!("{}_{locale}", item.hash_key));
                         loc_template.set_visual_tree(loc_linked_bytes);
@@ -1303,7 +1402,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         android_token_hash: android_token_hash_str.clone(),
         ios_token_hash: ios_token_hash_str.clone(),
         macos_token_hash: macos_token_hash_str.clone(),
-        flutter_token_hash: flutter_token_hash_str.clone(),
         windows_token_hash: windows_token_hash_str.clone(),
         web_token_hash: web_token_hash_str.clone(),
         entries: new_cache_entries,
@@ -1313,7 +1411,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Copy non-template asset directories and root files 1:1 from src to dist (copied early,
     // refreshed here if needed)
     let _ = copy_raw_assets_recursive(&src_root_dir, dist_path);
-    write_static_studio_assets_and_snapshots(&src_root_dir, dist_path, &app_config);
+    if !is_production_build() || app_config.static_studio {
+        let _ = compile_embedded_studio_into_dist(
+            dist_path,
+            &app_config,
+            &final_global_css_hash,
+            &global_style_url,
+            &final_style_bundle.global_css_content,
+            &frozen_final,
+        );
+    }
+    write_static_studio_assets_and_snapshots(
+        &src_root_dir,
+        dist_path,
+        &app_config,
+        is_production_build(),
+    );
+    // `/docs` is fetched as `docs.html` / `docs.pb` (aether_common::route_url),
+    // but a directory route is written as `docs/index.*`.
+    write_directory_route_aliases(dist_path);
 
     if let Some(ref th) = token_hash {
         manifest_items.push(ExportedItem {
@@ -1345,72 +1461,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         hash_key: "aether.latest.css (Global Styles)".to_string(),
     });
 
-    let aether_runtime_js = aether_web_assets::EMBEDDED_AETHER_LATEST_JS;
-    let runtime_hash = hash_bytes(aether_runtime_js.as_bytes());
-    let hashed_runtime_path = dist_path.join(format!("{}/aether.{}.js", sdk_dir_rel, runtime_hash));
+    // The app's runtime (written above): `aether.latest.js` is the unversioned
+    // copy native shells load; the hashed files are what pages reference.
+    let runtime_hash = app_runtime.runtime.hash.clone();
     let latest_runtime_path = dist_path.join(format!("{}/aether.latest.js", sdk_dir_rel));
-    let _ = fs::write(&hashed_runtime_path, aether_runtime_js);
-    let _ = fs::write(&latest_runtime_path, aether_runtime_js);
-
+    let _ = fs::write(&latest_runtime_path, &app_runtime_js);
     manifest_items.push(ExportedItem {
-        route: format!("/{}/aether.{}.js", sdk_dir_rel, runtime_hash),
+        route: format!("/{}/{}", sdk_dir_rel, app_runtime.runtime.file),
         has_mobile_pb: false,
         has_web_json: false,
         has_web_html: true,
-        hash_key: format!("aether.{}.js (Client Runtime)", runtime_hash),
+        hash_key: format!("{} (Client Runtime)", app_runtime.runtime.file),
     });
-
-    let plugins_dist_dir = dist_path.join(format!("{}/plugins", sdk_dir_rel));
-    let _ = fs::create_dir_all(&plugins_dist_dir);
     // The hashed plugin chunks, listed in the web bundle's `shell_assets` so an
     // offline cold start (`/_aether/sw.js`) can serve whichever one a route loads.
     let mut plugin_urls: Vec<String> = Vec::new();
-
-    for (plugin_name, embedded_content) in [
-        ("sandbox", aether_web_assets::EMBEDDED_SANDBOX_PLUGIN_JS),
-        ("react_bridge", aether_web_assets::EMBEDDED_REACT_BRIDGE_PLUGIN_JS),
-        ("overlays", aether_web_assets::EMBEDDED_OVERLAYS_PLUGIN_JS),
-        ("media", aether_web_assets::EMBEDDED_MEDIA_PLUGIN_JS),
-        ("iframe", aether_web_assets::EMBEDDED_IFRAME_PLUGIN_JS),
-        ("gestures", aether_web_assets::EMBEDDED_GESTURES_PLUGIN_JS),
-        ("offline", aether_web_assets::EMBEDDED_OFFLINE_PLUGIN_JS),
-        ("grpc", aether_web_assets::EMBEDDED_GRPC_PLUGIN_JS),
-        ("notifications", aether_web_assets::EMBEDDED_NOTIFICATIONS_PLUGIN_JS),
-        ("webmcp", aether_web_assets::EMBEDDED_WEBMCP_PLUGIN_JS),
-    ] {
-        if !embedded_content.is_empty() {
-            let p_hash = hash_bytes(embedded_content.as_bytes());
-            let hashed_p_path = plugins_dist_dir.join(format!("{}.{}.js", plugin_name, p_hash));
-            let plain_p_path = plugins_dist_dir.join(format!("{}.js", plugin_name));
-            let _ = fs::write(&hashed_p_path, embedded_content);
-            let _ = fs::write(&plain_p_path, embedded_content);
-            plugin_urls.push(format!("/{}/plugins/{}.{}.js", sdk_dir_rel, plugin_name, p_hash));
-            manifest_items.push(ExportedItem {
-                route: format!("/{}/plugins/{}.{}.js", sdk_dir_rel, plugin_name, p_hash),
-                has_mobile_pb: false,
-                has_web_json: false,
-                has_web_html: true,
-                hash_key: format!("{}.{}.js (Plugin: {})", plugin_name, p_hash, plugin_name),
-            });
-        }
+    for (plugin_name, chunk) in &app_runtime.chunks {
+        // Also under its unversioned name (`plugins/<name>.js`), as before, for
+        // hosts and clients that load a chunk without its hash.
+        let sdk_dir = dist_path.join(&sdk_dir_rel);
+        let _ =
+            fs::copy(sdk_dir.join(&chunk.file), sdk_dir.join(format!("plugins/{plugin_name}.js")));
+        let url = format!("/{}/{}", sdk_dir_rel, chunk.file);
+        plugin_urls.push(url.clone());
+        manifest_items.push(ExportedItem {
+            route: url,
+            has_mobile_pb: false,
+            has_web_json: false,
+            has_web_html: true,
+            hash_key: format!("{} (Plugin: {})", chunk.file, plugin_name),
+        });
     }
-
-    // The sandbox frame's runner (a static script, so the frame needs no
-    // inline code under the page's CSP). The runtime loads it from the fixed
-    // /_aether/scripts/ path by its tagged name; the unhashed name is kept for
-    // runtimes built without SANDBOX_RUNNER_URL.
-    let runner_dir = dist_path.join("_aether/scripts");
-    let _ = fs::create_dir_all(&runner_dir);
-    let runner_js = aether_web_assets::EMBEDDED_SANDBOX_RUNNER_JS;
-    let _ = fs::write(runner_dir.join(aether_web_assets::SANDBOX_RUNNER_FILE), runner_js);
-    let _ = fs::write(runner_dir.join("sandbox_runner.js"), runner_js);
-    manifest_items.push(ExportedItem {
-        route: format!("/_aether/scripts/{}", aether_web_assets::SANDBOX_RUNNER_FILE),
-        has_mobile_pb: false,
-        has_web_json: false,
-        has_web_html: true,
-        hash_key: format!("{} (Sandbox Runner)", aether_web_assets::SANDBOX_RUNNER_FILE),
-    });
+    if let Some(runner) = &app_runtime.sandbox_runner {
+        let sdk_dir = dist_path.join(&sdk_dir_rel);
+        let _ = fs::copy(sdk_dir.join(&runner.file), sdk_dir.join("sandbox_runner.js"));
+        manifest_items.push(ExportedItem {
+            route: format!("/{}/{}", sdk_dir_rel, runner.file),
+            has_mobile_pb: false,
+            has_web_json: false,
+            has_web_html: true,
+            hash_key: format!("{} (Sandbox Runner)", runner.file),
+        });
+    }
 
     let sw_path = dist_path.join("_aether/sw.js");
     if (app_config.web_head.notifications_policy_json.is_some()
@@ -1439,7 +1531,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         bundle.stylesheets_mut().insert(&*global_css_hash, stylesheet);
     }
 
-    write_brotli_dictionary(src_path, dist_path, &aether_dict_dir, &mut manifest_items);
+    write_brotli_dictionary(
+        app_config.compression_dictionary,
+        &aether_dict_dir,
+        &mut manifest_items,
+    );
 
     // Add documentation manifest to manifest items
     if let Some(ref manifest) = docs_manifest {
@@ -1462,7 +1558,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
 
-    write_app_icons(src_path, dist_path, &app_config.app_name, &mut manifest_items);
+    write_app_icons(
+        src_path,
+        dist_path,
+        &app_config.app_name,
+        app_config.app_icon_svg.as_deref(),
+        &app_config.platforms,
+        &mut manifest_items,
+    );
     if app_config.offline_web.pwa {
         write_web_app_manifest(
             dist_path,
@@ -1524,9 +1627,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ref mact) = mt.macos_tokens {
                 bundle.tokens_mut().insert(mact.hash.as_str(), mact.proto.clone());
             }
-            if let Some(ref ft) = mt.flutter_tokens {
-                bundle.tokens_mut().insert(ft.hash.as_str(), ft.proto.clone());
-            }
             if let Some(ref wint) = mt.windows_tokens {
                 bundle.tokens_mut().insert(wint.hash.as_str(), wint.proto.clone());
             }
@@ -1534,6 +1634,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 bundle.tokens_mut().insert(wt.hash.as_str(), wt.proto.clone());
             }
         }
+        bundle.set_icon_bundle(built_icon_bundle.proto.clone());
 
         let bundle_bytes = bundle_wire_bytes(&bundle)?;
         let bundle_hash =
@@ -1549,6 +1650,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "routes": routes_manifest,
             "shell_assets": web_shell_assets(
                 &format!("/{}/aether.{}.js", sdk_dir_rel, runtime_hash),
+                app_runtime
+                    .sandbox_runner
+                    .as_ref()
+                    .map(|r| format!("/{}/{}", sdk_dir_rel, r.file))
+                    .as_deref(),
                 &global_style_url,
                 app_config.web_head.host_functions_script.as_deref(),
                 &plugin_urls,
@@ -1575,11 +1681,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut mobile_bundle = bundle.clone();
             mobile_bundle.web_layouts_mut().clear();
             mobile_bundle.tokens_mut().clear();
+            mobile_bundle.clear_icon_bundle();
             if let Some(ref mt) = multi_tokens {
+                // (No Flutter bundle: a Flutter app uses its host OS's
+                // tokens and seed; client/flutter/tools/stage_flutter.py.)
                 let platform_tokens = match *platform {
                     "android" => mt.android_tokens.as_ref(),
                     "macos" => mt.macos_tokens.as_ref().or(mt.ios_tokens.as_ref()),
-                    "flutter" => mt.flutter_tokens.as_ref(),
                     "windows" => mt.windows_tokens.as_ref(),
                     _ => mt.ios_tokens.as_ref(),
                 };
@@ -1693,7 +1801,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 mod bundler_cli;
 mod bundler_compile;
+mod bundler_runtime;
+
 mod bundler_config;
+mod bundler_icons;
 mod bundler_output;
 mod bundler_routes;
 mod bundler_tokens;
@@ -1704,6 +1815,7 @@ mod tests;
 use bundler_cli::*;
 use bundler_compile::*;
 pub use bundler_config::*;
+use bundler_icons::*;
 use bundler_output::*;
 pub use bundler_routes::*;
 pub use bundler_tokens::*;

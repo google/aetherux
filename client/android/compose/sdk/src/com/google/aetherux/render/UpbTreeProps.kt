@@ -46,7 +46,7 @@ data class TypedValidationRule(
 
 fun UpbNode.validationRulesList(
   vp: Long,
-  @Suppress("UNUSED_PARAMETER") viewportState: UiViewportState? = null,
+  @Suppress("UNUSED_PARAMETER") viewportState: AetherHostState? = null,
 ): List<TypedValidationRule> {
   if (!isValid) return emptyList()
   val count = validationRulesCount(vp)
@@ -134,7 +134,7 @@ fun UpbNode.validateInputValue(
   vp: Long,
   text: String,
   stateStore: StateStore? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): String? {
   var checkedMinLength = false
   for (rule in validationRulesList(vp, viewportState)) {

@@ -184,7 +184,7 @@ class StageFlutterTest(unittest.TestCase):
         json.dumps({
             "name": "@aether/sparkline",
             "version": "1.4.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "Sparkline",
             "flutter": {
                 "sources": ["flutter/**/*.dart"],
@@ -215,7 +215,7 @@ class StageFlutterTest(unittest.TestCase):
         json.dumps({
             "name": "@aether/web-badge",
             "version": "1.0.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "WebBadge",
             "web": {"entry": "web/badge.mjs"},
         }),
@@ -266,14 +266,12 @@ class StageFlutterTest(unittest.TestCase):
     _write(os.path.join(dist_dir, "dashboard.pb"), b"DASHBOARD_PB")
     _write(os.path.join(dist_dir, "settings", "profile.pb"), b"PROFILE_PB")
     _write(
-        os.path.join(dist_dir, "_aether", "bundles", "aether_seed.flutter.pb"),
-        b"FLUTTER_SEED",
+        os.path.join(dist_dir, "_aether", "bundles", "aether_seed.android.pb"),
+        b"ANDROID_SEED",
     )
     _write(
-        os.path.join(
-            dist_dir, "_aether", "bundles", "bundle.flutter.latest.pb"
-        ),
-        b"FLUTTER_BUNDLE",
+        os.path.join(dist_dir, "_aether", "bundles", "aether_seed.ios.pb"),
+        b"IOS_SEED",
     )
     _write(
         os.path.join(
@@ -282,8 +280,8 @@ class StageFlutterTest(unittest.TestCase):
         b"ANDROID_BUNDLE",
     )
     _write(
-        os.path.join(dist_dir, "_aether", "styles", "tokens.flutter.latest.pb"),
-        b"FLUTTER_TOKENS",
+        os.path.join(dist_dir, "_aether", "styles", "tokens.web.latest.pb"),
+        b"WEB_TOKENS",
     )
     _write(
         os.path.join(dist_dir, "_aether", "styles", "tokens.ios.latest.pb"),
@@ -367,7 +365,7 @@ class StageFlutterTest(unittest.TestCase):
         stamp,
         {
             "client_version": "v9",
-            "contract": 2,
+            "contract": 3,
             "packages": {
                 "@aether/sparkline": "1.4.0",
                 "local/RatingStars": "1.0.0",
@@ -385,45 +383,24 @@ class StageFlutterTest(unittest.TestCase):
     self.assertEqual(net["default_route"], "/dashboard")
     self.assertEqual(net["mode"], "dev")
 
-    # Verify assets staging & platform isolation.
-    self.assertTrue(
-        os.path.isfile(
-            os.path.join(dest_flutter, "assets", "aether", "seed.pb")
-        )
-    )
-    self.assertTrue(
-        os.path.isfile(
-            os.path.join(
-                dest_flutter,
-                "assets",
-                "_aether",
-                "bundles",
-                "bundle.flutter.latest.pb",
-            )
-        )
-    )
-    self.assertFalse(
-        os.path.exists(
-            os.path.join(
-                dest_flutter,
-                "assets",
-                "_aether",
-                "bundles",
-                "bundle.android.latest.pb",
-            )
-        )
-    )
-    self.assertFalse(
-        os.path.exists(
-            os.path.join(
-                dest_flutter,
-                "assets",
-                "_aether",
-                "styles",
-                "tokens.ios.latest.pb",
-            )
-        )
-    )
+    # Verify assets staging & platform isolation: Flutter ships the seed and
+    # tokens of each OS it runs on (no `.flutter.` set), and no route bundles
+    # or web tokens.
+    assets = os.path.join(dest_flutter, "assets")
+    with open(os.path.join(assets, "aether", "seed.android.pb"), "rb") as f:
+      self.assertEqual(f.read(), b"ANDROID_SEED")
+    with open(os.path.join(assets, "aether", "seed.ios.pb"), "rb") as f:
+      self.assertEqual(f.read(), b"IOS_SEED")
+    self.assertFalse(os.path.exists(os.path.join(assets, "aether", "seed.pb")))
+    with open(
+        os.path.join(assets, "_aether", "styles", "tokens.ios.latest.pb"), "rb"
+    ) as f:
+      self.assertEqual(f.read(), b"IOS_TOKENS")
+    for absent in (
+        ("_aether", "bundles", "bundle.android.latest.pb"),
+        ("_aether", "styles", "tokens.web.latest.pb"),
+    ):
+      self.assertFalse(os.path.exists(os.path.join(assets, *absent)), absent)
     with open(
         os.path.join(dest_flutter, "assets", "routes_manifest.json"),
         encoding="utf-8",

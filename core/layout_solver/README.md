@@ -755,12 +755,12 @@ alone don't identify one), the `LayoutEnv`
 (including `sys.fontScale`, which only keys the cache) and the token
 resolver generation it was solved against.
 
--   **Edits.** `UIViewportState::publish_edits` calls `invalidate_edits` with
-    the batch's `TreeDelta` before it publishes. It drops each entry whose
-    node is an edited node or an ancestor of one, since its solve read the
-    edited node's size. It also drops entries below an edited node, since
-    styles may inherit from it. The screen wrapper is dropped on every edit.
-    Everything else carries over to the new revision.
+-   **Edits.** `AetherHostState::publish_edits` calls `invalidate_edits` with
+    the batch's `TreeDelta` before it publishes. It drops each entry whose node
+    is an edited node or an ancestor of one, since its solve read the edited
+    node's size. It also drops entries below an edited node, since styles may
+    inherit from it. The screen wrapper is dropped on every edit. Everything
+    else carries over to the new revision.
 -   **Starting over.** A new generation (layout load, compaction), a
     different environment or token generation, an edited handle that no
     longer resolves, or a revision the cache never saw clears the cache. A

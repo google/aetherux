@@ -647,23 +647,30 @@ export function applyStateUpdateImmediate(
       } else {
         put(key, value);
         if (key !== rawKey) put(rawKey, value);
-        if (key.startsWith('storage.') && typeof localStorage !== 'undefined') {
+        if (key.startsWith('storage.')) {
           try {
-            if (value === undefined || value === null) {
-              localStorage.removeItem(key);
-            } else {
-              localStorage.setItem(key, JSON.stringify(value));
+            const st: Storage | null =
+              win.Aether?._localStorage ??
+              (typeof localStorage !== 'undefined' ? localStorage : null);
+            if (st) {
+              if (value === undefined || value === null) {
+                st.removeItem(key);
+              } else {
+                st.setItem(key, JSON.stringify(value));
+              }
             }
           } catch (_) {}
-        } else if (
-          key.startsWith('session.') &&
-          typeof sessionStorage !== 'undefined'
-        ) {
+        } else if (key.startsWith('session.')) {
           try {
-            if (value === undefined || value === null) {
-              sessionStorage.removeItem(key);
-            } else {
-              sessionStorage.setItem(key, JSON.stringify(value));
+            const st: Storage | null =
+              win.Aether?._sessionStorage ??
+              (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+            if (st) {
+              if (value === undefined || value === null) {
+                st.removeItem(key);
+              } else {
+                st.setItem(key, JSON.stringify(value));
+              }
             }
           } catch (_) {}
         }

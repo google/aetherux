@@ -64,7 +64,7 @@ Text(
 ```swift
 Text("Order Confirmation #84920")
   .font(.system(size: 18, weight: .bold))
-  .foregroundStyle(Color(hex: 0x0F172A))
+  .foregroundStyle(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
 ```
 
 \=== "JSX"
@@ -114,20 +114,19 @@ const Text(
 \=== "Compose"
 
 ```kotlin
-Paragraph(
+Text(
+  text = buildAnnotatedString {
+    withLink(LinkAnnotation.Url("/u/bob")) {
+      withStyle(SpanStyle(background = Color(0xFFE0E0FF))) { append("@bob") }
+    }
+    withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
+      append(" shared a clip")
+    }
+  },
   maxLines = 2,
-  modifier = Modifier.textTruncation("end-at-word").autoSize("12px 16px"),
-) {
-  Text(
-    text = "@bob",
-    modifier = Modifier
-      .clickable { navigate("/u/bob") }
-      .background(Color(0xFFE0E0FF), RoundedCornerShape(8.dp)),
-  )
-  Text(text = " ")
-  Image(src = "/verified.png", alt = "verified", modifier = Modifier.size(14.dp))
-  Text(text = " shared a clip", modifier = Modifier.textDecorationStyle("dotted"))
-}
+  overflow = TextOverflow.Ellipsis,
+  autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 16.sp),
+)
 ```
 
 \=== "SwiftUI"
@@ -136,12 +135,13 @@ Paragraph(
 HStack(spacing: 4) {
   Text("@bob")
     .padding(.horizontal, 6)
-    .background(Color(hex: 0xE0E0FF))
+    .background(Color(red: 224 / 255, green: 224 / 255, blue: 255 / 255))
     .cornerRadius(8)
     .onTapGesture {
-      Aether.navigate("/u/bob")
+      Aether.router.push("/u/bob")
     }
-  AsyncImage(url: "/verified.png", alt: "verified")
+  AsyncImage(url: URL(string: "/verified.png"))
+    .accessibilityLabel("verified")
     .frame(width: 14, height: 14)
   Text("shared a clip")
     .underline()
@@ -232,9 +232,9 @@ Text.rich(
 
 ```kotlin
 Button(
-  variant = ComponentVariant.Primary,
-  size = ComponentSize.Large,
   onClick = { navigate("/checkout", prefetch = "viewport") },
+  modifier = Modifier.height(ButtonDefaults.MediumContainerHeight),
+  contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
 ) {
   Text("Proceed to Checkout")
 }
@@ -244,7 +244,7 @@ Button(
 
 ```swift
 Button("Proceed to Checkout") {
-  Aether.navigate("/checkout", prefetch: "viewport")
+  Aether.router.push("/checkout", ["prefetch": "viewport"])
 }
 .buttonStyle(.borderedProminent)
 ```
@@ -308,16 +308,20 @@ ElevatedButton(
 
 \=== "Compose"
 
+<!-- snippet: expr
+var email by remember { mutableStateOf("") }
+var notificationsEnabled by remember { mutableStateOf(true) }
+var volume by remember { mutableFloatStateOf(50f) }
+var frequency by remember { mutableStateOf("Weekly") }
+-->
+
 ```kotlin
 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
   OutlinedTextField(
     value = email,
     onValueChange = { email = it },
     placeholder = { Text("Enter email address") },
-    rules = listOf(
-      required("Email is required"),
-      pattern("^[^@]+@[^@]+\\.[^@]+$", "Invalid email format"),
-    ),
+    modifier = Modifier.formField("email", required = true, pattern = "^[^@]+@[^@]+\\.[^@]+$"),
   )
 
   Row(
@@ -331,39 +335,63 @@ Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Slider(
       value = volume,
       onValueChange = { volume = it },
-      min = 0f,
-      max = 100f,
-      step = 5f,
+      valueRange = 0f..100f,
+      steps = 19,
     )
   }
 
-  SegmentedControl(
-    value = frequency,
-    options = listOf("Daily", "Weekly", "Monthly"),
-    onValueChange = { frequency = it },
-  )
+  val frequencies = listOf("Daily", "Weekly", "Monthly")
+  SingleChoiceSegmentedButtonRow {
+    frequencies.forEachIndexed { index, option ->
+      SegmentedButton(
+        selected = frequency == option,
+        onClick = { frequency = option },
+        shape = SegmentedButtonDefaults.itemShape(index = index, count = frequencies.size),
+      ) {
+        Text(option)
+      }
+    }
+  }
 }
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var email = ""
+@State private var notificationsEnabled = true
+@State private var volume = 50.0
+@State private var frequency = "Weekly"
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 16) {
   TextField("Enter email address", text: $email)
+    .required()
+    .pattern("^[^@]+@[^@]+\\.[^@]+$")
 
   HStack(spacing: 16) {
     Toggle("", isOn: $notificationsEnabled)
     Slider(value: $volume, in: 0...100, step: 5)
   }
 
-  SegmentedControl(
-    selection: $frequency,
-    options: ["Daily", "Weekly", "Monthly"]
-  )
+  Picker("Frequency", selection: $frequency) {
+    Text("Daily").tag("Daily")
+    Text("Weekly").tag("Weekly")
+    Text("Monthly").tag("Monthly")
+  }
+  .pickerStyle(.segmented)
 }
 ```
 
 === "JSX"
+
+<!-- snippet: expr
+const [email, setEmail] = useState("");
+const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+const [volume, setVolume] = useState(50);
+const [frequency, setFrequency] = useState("Weekly");
+-->
 
 ```jsx
 <Stack direction="vertical" spacing={16}>
@@ -400,6 +428,13 @@ VStack(alignment: .leading, spacing: 16) {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+String email = '';
+bool notificationsEnabled = true;
+double volume = 50;
+String frequency = 'Weekly';
+-->
 
 ```dart
 Column(
@@ -479,27 +514,28 @@ Column(
 
 ```kotlin
 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  Details(modifier = Modifier.className("tutorial-details-card"), open = true) {
-    Summary {
-      Text("Cluster deployment configuration", fontWeight = FontWeight.Bold)
-    }
-    Box(modifier = Modifier.padding(top = 8.dp)) {
+  var detailsExpanded by remember { mutableStateOf(true) }
+  Column(modifier = Modifier.className("tutorial-details-card")) {
+    Text(
+      "Cluster deployment configuration",
+      fontWeight = FontWeight.Bold,
+      modifier = Modifier.clickable { detailsExpanded = !detailsExpanded },
+    )
+    if (detailsExpanded) {
       Text(
         "3 replicas running across us-central1 with automated failover.",
-        color = AetherTheme.colors.textSecondary,
+        color = AetherTheme.colors.textMuted,
+        modifier = Modifier.padding(top = 8.dp),
       )
     }
   }
 
   LinearProgressIndicator(progress = { 0.65f }, modifier = Modifier.fillMaxWidth())
 
-  Gauge(
-    value = 68.0,
-    min = 0.0,
-    max = 100.0,
-    low = 50.0,
-    high = 80.0,
-    optimum = 20.0,
+  // 68% is past the 50% warning threshold: color the bar for the zone.
+  LinearProgressIndicator(
+    progress = { 0.68f },
+    color = MaterialTheme.colorScheme.tertiary,
     modifier = Modifier.fillMaxWidth(),
   )
 }
@@ -507,19 +543,22 @@ Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var detailsExpanded = true
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 12) {
-  DisclosureGroup("Cluster deployment configuration", isExpanded: true) {
+  DisclosureGroup("Cluster deployment configuration", isExpanded: $detailsExpanded) {
     Text("3 replicas running across us-central1 with automated failover.")
       .foregroundStyle(AetherTheme.colors.textMuted)
       .padding(.top, 8)
   }
-  .className("tutorial-details-card")
 
   ProgressView(value: 65, total: 100)
     .frame(maxWidth: .infinity)
 
-  Gauge(value: 68, in: 0...100)
+  Gauge(value: 68, in: 0...100, low: 50, high: 80, optimum: 20)
     .frame(maxWidth: .infinity)
 }
 ```
@@ -603,11 +642,11 @@ Column(
 @Composable
 fun ActionButton(
   label: String,
-  variant: ComponentVariant = ComponentVariant.Primary,
   modifier: Modifier = Modifier,
+  colors: ButtonColors = ButtonDefaults.buttonColors(),
   onClick: () -> Unit,
 ) {
-  Button(variant = variant, modifier = modifier, onClick = onClick) {
+  Button(onClick = onClick, modifier = modifier, colors = colors) {
     Text(label)
   }
 }
@@ -650,7 +689,7 @@ struct StatusPanel: View {
       Text("Loading...")
     } else if status == "error" {
       Text(error)
-        .foregroundStyle(Color(hex: 0xEF4444))
+        .foregroundStyle(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255))
     } else {
       VStack(alignment: .leading) {
         Text("Ready")
@@ -733,18 +772,30 @@ class StatusPanel extends StatelessWidget {
 
 في JSX، يمكن للخاصية أيضًا قبول مرجع إلى مكوّن وعرضه كوسم JSX (مثل موضع أيقونة):
 
+<!-- snippet: file
+function PlusIcon() { return <Icon name="add" size="sm" />; }
+function StarIcon() { return <Icon name="star" size="sm" />; }
+function CheckIcon() { return <Icon name="check" size="sm" />; }
+-->
+
 ```jsx
-function IconButton({ icon: Icon = PlusIcon, label }) {
+function IconButton({ icon: IconSlot = PlusIcon, label }) {
   return (
     <Button>
-      <Icon size={16} />
+      <IconSlot />
       <Text>{label}</Text>
     </Button>
   );
 }
 
-<IconButton icon={StarIcon} label="Favorite" />
-<IconButton icon={saved ? CheckIcon : PlusIcon} label="Save" />
+export default function Toolbar({ saved }) {
+  return (
+    <HStack style={{ gap: 8 }}>
+      <IconButton icon={StarIcon} label="Favorite" />
+      <IconButton icon={saved ? CheckIcon : PlusIcon} label="Save" />
+    </HStack>
+  );
+}
 ```
 
 للاطّلاع على تفاصيل التوافق مع أغلفة React (مثل `React.memo` و`forwardRef` وقواعد الخطافات مع شروط الحراسة)، راجِع [التوافق مع React وCompose](compatibility).

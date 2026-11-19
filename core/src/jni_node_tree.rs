@@ -569,7 +569,7 @@ pub unsafe extern "system" fn upb_tree_coalesced_text(
 pub const TOPOLOGY_NONEMPTY_BIT: jni::sys::jint = 1 << 30;
 
 /// Fills `out_phases[i]` with the `STYLE_PHASE_*` bits (layout 1, text 2, paint 4) of
-/// `handles[i]` (`UIViewportState::take_dirty_phases`: handles a data update just reported
+/// `handles[i]` (`AetherHostState::take_dirty_phases`: handles a data update just reported
 /// changed; unknown ones read as 7) and forgets them. Returns the number written, 0 on failure
 /// (the caller then treats every handle as all-phase). Plain native: it takes arrays.
 #[no_mangle]
@@ -868,9 +868,10 @@ pub unsafe extern "system" fn upb_eval_svg_display_list(
     pointer_x: jni::sys::jdouble,
     pointer_y: jni::sys::jdouble,
     pointer_down: jboolean,
+    is_trusted: jboolean,
 ) -> jbyteArray {
     let maybe_bytes = crate::jni_bridge::with_viewport(viewport_handle, |viewport| {
-        let bytes = viewport.eval_svg_display_list(
+        let bytes = viewport.eval_svg_display_list_with_trust(
             handle,
             target_width,
             target_height,
@@ -879,6 +880,7 @@ pub unsafe extern "system" fn upb_eval_svg_display_list(
             pointer_x,
             pointer_y,
             pointer_down != 0,
+            is_trusted != 0,
         );
         if bytes.is_empty() {
             None
@@ -1095,7 +1097,7 @@ pub fn tree_accessor_methods() -> Vec<(&'static str, &'static str, *mut std::ffi
         ("nativeSvgAnimationInfo", "(JJ)J", upb_svg_animation_info as *mut std::ffi::c_void),
         (
             "nativeEvalSvgDisplayList",
-            "(JJFFDDDDZ)[B",
+            "(JJFFDDDDZZ)[B",
             upb_eval_svg_display_list as *mut std::ffi::c_void,
         ),
         ("nativeCanvas2DInfo", "(JJ)[B", upb_canvas_2d_info as *mut std::ffi::c_void),

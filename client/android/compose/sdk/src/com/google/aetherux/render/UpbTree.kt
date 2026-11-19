@@ -119,7 +119,7 @@ internal object UpbTreeBridge {
   external fun nativeTreeStyleRef(viewportHandle: Long, handle: Long, mask: Int, facet: Int): Int
 
   /**
-   * `UIViewportState::take_dirty_phases`: fills [outPhases] with the [STYLE_PHASE_LAYOUT] /
+   * `AetherHostState::take_dirty_phases`: fills [outPhases] with the [STYLE_PHASE_LAYOUT] /
    * [STYLE_PHASE_TEXT] / [STYLE_PHASE_PAINT] bits of each of [handles] (handles a data update just
    * reported changed; unknown ones read as [STYLE_PHASE_ALL]) and forgets them. Returns the count
    * written, 0 on failure. Plain native: it takes arrays.
@@ -354,6 +354,7 @@ internal object UpbTreeBridge {
     pointerX: Double,
     pointerY: Double,
     pointerDown: Boolean,
+    isTrusted: Boolean,
   ): ByteArray?
 
   @JvmStatic external fun nativeCanvas2DInfo(viewportHandle: Long, handle: Long): ByteArray?
@@ -706,7 +707,7 @@ internal object UpbBridge {
  *
  * The `Long` is a generation-tagged viewport handle into a native side table, not an address. It
  * keeps the `...Ptr` name only because renaming it would have to touch every `@Composable` that
- * reads it in `UiViewportCanvas.kt`, `ComponentRegistry.kt` and `UpbSliceRenderer.kt`.
+ * reads it in `AetherHost.kt`, `ComponentRegistry.kt` and `UpbSliceRenderer.kt`.
  */
 val LocalViewportHandle = compositionLocalOf { 0L }
 
@@ -778,7 +779,7 @@ fun registerViewportHandle(handle: Long) {
  * Records [handle] as the owner of the tree generation it holds without overwriting
  * [activeViewportHandle].
  *
- * Used when an outgoing screen snapshots its `UpbNodeTree` before the live `UiViewportState`
+ * Used when an outgoing screen snapshots its `UpbNodeTree` before the live `AetherHostState`
  * installs the incoming screen's tree: the incoming load calls [registerViewportHandle] on the live
  * viewport handle (whose eviction loop only removes entries where `entry.value == liveHandle`), so
  * `viewportHandleByTreeGeneration[oldGen]` remains mapped to [handle] until the outgoing screen's
@@ -792,7 +793,7 @@ internal fun registerSnapshotViewportHandle(handle: Long) {
 }
 
 /**
- * Forgets every registration for [handle]. Call from `UiViewportState.close()` before the native
+ * Forgets every registration for [handle]. Call from `AetherHostState.close()` before the native
  * handle is released.
  *
  * Nothing used to clear these, so [activeViewportHandle] went on naming a closed viewport
@@ -1163,6 +1164,7 @@ fun UpbNode.evalSvgDisplayList(
   pointerX: Double = -1.0,
   pointerY: Double = -1.0,
   pointerDown: Boolean = false,
+  isTrusted: Boolean = true,
 ): ByteArray? {
   if (!isValid || vp == 0L) return null
   return UpbTreeBridge.nativeEvalSvgDisplayList(
@@ -1175,6 +1177,7 @@ fun UpbNode.evalSvgDisplayList(
     pointerX,
     pointerY,
     pointerDown,
+    isTrusted,
   )
 }
 

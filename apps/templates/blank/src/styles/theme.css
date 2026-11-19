@@ -1,0 +1,325 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* =========================================================================
+   Aether Default Theme
+
+   The look Aether's templates start from. `aether init` copies this file to
+   `src/styles/theme.css` (and `aether-theme.web.css` to `theme.web.css`); the
+   bundler compiles an app's `styles/theme.css` into the theme layer, above the
+   framework's structural components and below the app's own `global.css`, on
+   Android, iOS, Flutter and the web (`@layer theme`).
+
+   Edit it, replace it, or delete it: without a theme, controls keep their
+   platform's own look (Material 3, SwiftUI) and Aether ships only structure
+   and design tokens. Colors come from the tokens in `styles/tokens.json`; the
+   button, badge and chip colors from their role tokens (`--button-primary-bg`,
+   ...), which fall back to the semantic colors (`--color-primary`, ...).
+   ========================================================================= */
+
+/* 1. Buttons: size scale and press feedback. The variant colors are token roles in the
+   framework (`.ae-button-primary` reads `--button-primary-bg`), so a theme restyles them
+   through tokens. */
+.ae-button-primary:active, .ae-button-filled:active,
+.ae-button-secondary:active, .ae-button-tonal:active,
+.ae-button-outline:active,
+.ae-button-ghost:active, .ae-button-text:active,
+.ae-button-danger:active {
+  transform: scale(0.98);
+}
+
+.ae-button-xs { height: 28px; min-height: 0; padding: 2px 8px; font-size: var(--text-xs); }
+.ae-button-sm { height: 32px; min-height: 0; padding: 4px 12px; font-size: var(--text-xs); }
+.ae-button-md { height: 40px; min-height: 0; padding: 8px 16px; font-size: var(--text-sm); }
+.ae-button-lg { height: 48px; min-height: 0; padding: 12px 24px; font-size: var(--text-base); }
+.ae-button-xl { height: 56px; min-height: 0; padding: 16px 32px; font-size: var(--text-lg); }
+
+/* 2. Form labels and groups */
+label {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  margin: 0 0 var(--space-4) 0;
+}
+
+legend {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  padding: 0 var(--space-2);
+  color: var(--color-text);
+}
+
+output {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+optgroup {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+option {
+  font-weight: normal;
+  color: var(--color-text);
+}
+
+.ae-form-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-text);
+}
+
+/* 3. Fields: Aether's field box, for a field the app sizes (`size`, so `.ae-input-<size>`) or
+   styles as Aether's (`.ae-input`, SwiftUI's `.textFieldStyle(.aether)`). An unsized, unstyled
+   field is the platform's own: Material 3's on Android, SwiftUI's rounded border on iOS. The
+   size rules below override the padding. */
+.ae-input, .ae-select,
+.ae-input-xs, .ae-input-sm, .ae-input-md, .ae-input-lg, .ae-input-xl,
+.ae-select-xs, .ae-select-sm, .ae-select-md, .ae-select-lg, .ae-select-xl {
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* No `width: 100%`: an input fills its column through the stack's default
+   `align-items: stretch`, as on Android and iOS, so `align-self: flex-start`
+   (or a row parent) gives it its intrinsic width on every platform. */
+.ae-input, .ae-select {
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 44px;
+  min-height: 0;
+}
+
+.ae-input-primary { border-color: var(--color-primary); }
+.ae-input-secondary { border-color: var(--color-border); }
+.ae-input-error { border-color: var(--color-error); }
+.ae-input-xs { height: 28px; min-height: 0; padding: 2px 8px; font-size: var(--text-xs); }
+.ae-input-sm { height: 32px; min-height: 0; padding: 4px 10px; font-size: var(--text-xs); }
+.ae-input-md { height: 40px; min-height: 0; padding: 8px 12px; font-size: var(--text-sm); }
+.ae-input-lg { height: 48px; min-height: 0; padding: 12px 16px; font-size: var(--text-base); }
+.ae-input-xl { height: 56px; min-height: 0; padding: 16px 20px; font-size: var(--text-lg); }
+
+.ae-select-primary { border-color: var(--color-primary); }
+.ae-select-secondary { border-color: var(--color-border); }
+.ae-select-xs { height: 28px; min-height: 0; padding: 2px 8px; font-size: var(--text-xs); }
+.ae-select-sm { height: 32px; min-height: 0; padding: 4px 10px; font-size: var(--text-xs); }
+.ae-select-md { height: 40px; min-height: 0; padding: 8px 12px; font-size: var(--text-sm); }
+.ae-select-lg { height: 48px; min-height: 0; padding: 12px 16px; font-size: var(--text-base); }
+.ae-select-xl { height: 56px; min-height: 0; padding: 16px 20px; font-size: var(--text-lg); }
+
+/* A field the app sizes or styles (`.ae-input-*`) keeps the disabled look on every platform. */
+.ae-input.disabled, .ae-select.disabled {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
+/* 4. Checkboxes, radio buttons and sliders */
+.ae-checkbox-label, .ae-radio-label {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+}
+.ae-checkbox {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-border-hover);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  cursor: pointer;
+  position: relative;
+  outline: none;
+  flex-shrink: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+.ae-checkbox.checked, .ae-checkbox:checked {
+  background-color: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.ae-radio {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--color-border-hover);
+  border-radius: var(--radius-full);
+  background-color: var(--color-surface);
+  cursor: pointer;
+  position: relative;
+  outline: none;
+  flex-shrink: 0;
+  margin: 0;
+  box-sizing: border-box;
+}
+.ae-radio.checked, .ae-radio:checked {
+  border-color: var(--color-primary);
+  border-width: 5px;
+}
+
+.ae-slider {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+  outline: none;
+  margin: var(--space-2) 0;
+  box-sizing: border-box;
+}
+.ae-slider-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  border: 2px solid var(--color-surface);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+}
+.ae-slider-thumb:hover {
+  transform: scale(1.15);
+}
+.ae-slider-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-surface-container);
+}
+
+/* 4b. Segmented controls: the track, and each segment's size and colors. The framework raises
+   the selected segment (surface, weight, shadow); the theme colors its label. */
+.ae-segment {
+  background-color: var(--color-surface-container);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 3px;
+  gap: 2px;
+}
+.ae-segment-btn {
+  padding: 6px 14px;
+  min-height: 34px;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+.ae-segment-btn:hover {
+  color: var(--color-text);
+  background-color: var(--color-surface-subtle);
+}
+.ae-segment-btn.selected {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* 5. Dialogs and drawers: the card's frame. Its surface color is the framework's. */
+.ae-dialog-overlay {
+  backdrop-filter: blur(4px);
+  padding: var(--space-4);
+}
+
+.ae-dialog-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  max-width: 500px;
+  box-shadow: var(--shadow-4);
+}
+
+.ae-drawer-content {
+  box-shadow: var(--shadow-4);
+}
+
+/* 6. Badges: shape and size scale. The variant colors are token roles in the framework. */
+.ae-badge {
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  border-width: 1px;
+  border-style: solid;
+}
+
+.ae-badge-xs { padding: 1px 4px; font-size: 10px; }
+.ae-badge-sm { padding: 2px 6px; font-size: var(--text-xs); }
+.ae-badge-md { padding: 3px 8px; font-size: var(--text-xs); }
+.ae-badge-lg { padding: 4px 10px; font-size: var(--text-sm); }
+
+/* 7. Chips: shape and size scale. The variant and selected colors are token roles in the
+   framework. A pressable chip keeps the chip's size and padding (class specificity beats the
+   `button` rule). */
+.ae-chip {
+  gap: var(--space-1);
+  height: auto;
+  min-height: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  border-width: 1px;
+  border-style: solid;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.ae-chip-xs { padding: 1px var(--space-2); font-size: var(--text-xs); }
+.ae-chip-sm { padding: 2px var(--space-2); font-size: var(--text-xs); }
+.ae-chip-md { padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.ae-chip-lg { padding: 6px var(--space-4); font-size: var(--text-sm); }
+.ae-chip-xl { padding: var(--space-2) var(--space-4); font-size: var(--text-base); }
+
+/* 8. Dividers and prose */
+.ae-divider {
+  margin: 16px 0;
+}
+.ae-divider-vertical {
+  margin: 0 var(--space-2);
+}
+hr {
+  margin: 16px 0;
+}
+blockquote {
+  border-left: 4px solid var(--color-primary);
+  padding-left: 16px;
+  margin: 12px 0;
+  color: var(--color-text-muted);
+}
+mark {
+  background-color: var(--color-warning-subtle);
+  color: var(--color-on-warning-subtle);
+}
+kbd {
+  font-family: var(--font-mono);
+  border: 1px solid var(--color-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: var(--text-xs);
+}

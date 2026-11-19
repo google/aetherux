@@ -53,7 +53,7 @@ final class LifecycleScopesTest: XCTestCase {
 
   private func apply(
     _ scopes: [Aetherux_Protocol_LifecycleScope], screenId: String,
-    viewport: UiViewportState, store: StateStore
+    viewport: AetherHostState, store: StateStore
   ) throws {
     var root = Aetherux_Protocol_UINode()
     root.id = "root"
@@ -124,7 +124,7 @@ final class LifecycleScopesTest: XCTestCase {
       ),
     ]
     for (n, (name, scopes, steps)) in vectors.enumerated() {
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       let store = StateStore()
       try apply(
         scopes.map { scope($0.0, $0.1, $0.2) }, screenId: "lifecycle_vector_\(n)",
@@ -147,7 +147,7 @@ final class LifecycleScopesTest: XCTestCase {
   /// writes moved, runs unmount commands when a guard turns false, and on leave runs only
   /// teardown scripts.
   func testSettleRunsScopeActionsInsideTheTransaction() throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [
@@ -203,8 +203,13 @@ final class LifecycleScopesTest: XCTestCase {
     scheduler.startCommandTimer(id: "poll", intervalMs: 5, repeats: true) { first.runs += 1 }
     scheduler.startCommandTimer(id: "poll", intervalMs: 5, repeats: true) { second.runs += 1 }
     try await Task.sleep(nanoseconds: 150_000_000)
+    // A loaded simulator can starve a 5ms timer for the whole 150ms; give it up to two seconds.
+    let deadline = Date().addingTimeInterval(2)
+    while second.runs < 2, Date() < deadline {
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
     XCTAssertEqual(first.runs, 0)
-    XCTAssertGreaterThan(second.runs, 1)
+    XCTAssertGreaterThan(second.runs, 1, "pending timers: \(scheduler.pendingCount)")
 
     scheduler.cancelCommandTimer(id: "poll")
     let stopped = second.runs

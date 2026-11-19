@@ -33,10 +33,10 @@ import com.google.aetherux.adapter.PickedFile
 import com.google.aetherux.protocol.InputType
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.SemanticTag
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.PopoverLightDismiss
 import com.google.aetherux.render.PopoverMode
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.acceptedMediaTypesToMimeTypes
 import com.google.aetherux.render.columnFieldWidthDp
 import com.google.aetherux.render.datalistOptionValues
@@ -59,7 +59,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * HTML form and popover features without a node type of their own (FormExtras.kt): `<datalist>`
  * suggestions, `size` / `cols` widths, `contenteditable`, `<input type=file>`, `<option selected>`
- * and the popover API. Each has an iOS twin in `UiViewportCanvasFormAndRouterTest.swift`.
+ * and the popover API. Each has an iOS twin in `AetherHostFormAndRouterTest.swift`.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -70,7 +70,7 @@ class FormExtrasTest : ComponentRegistryTestBase() {
     root: com.google.aetherux.protocol.UINode,
     id: String,
   ): Pair<Long, com.google.aetherux.render.UpbNode> {
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, StateStore(), root)
     val vp = viewportState.getRawHandle()
     val n = com.google.aetherux.render.upbFindById(vp, id)
@@ -326,7 +326,7 @@ class FormExtrasTest : ComponentRegistryTestBase() {
   @Test
   fun boundPickerWithAStoredValueIgnoresIsSelected() {
     val store = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val root =
       uiNode("pk", NodeType.NODE_TYPE_PICKER) {
         it.setInputStateKey("choice")
@@ -449,5 +449,50 @@ class FormExtrasTest : ComponentRegistryTestBase() {
     val pkBounds = composeTestRule.onNode(hasText("CompactOpt")).getBoundsInRoot()
     assertThat(btnBounds.bottom - btnBounds.top).isAtMost(29.dp)
     assertThat(pkBounds.bottom - pkBounds.top).isAtMost(29.dp)
+  }
+
+  @Test
+  fun unstyledInputWithLabelRendersM3FloatingLabelAndStyledInputDoesNot() {
+    render(
+      uiNode("root", NodeType.NODE_TYPE_STACK) { root ->
+        root.addChildren(
+          uiNode("email_in", NodeType.NODE_TYPE_INPUT) { i ->
+            i.setLabel("Email address")
+            i.setInputPlaceholder("you@example.com")
+            i.setInputStateKey("email")
+          }
+        )
+        root.addChildren(
+          uiNode("styled_in", NodeType.NODE_TYPE_INPUT) { i ->
+            i.setLabel("Styled search")
+            i.setLayoutStyle(
+              com.google.aetherux.protocol.LayoutStyle.newBuilder()
+                .setPadding(
+                  com.google.aetherux.protocol.EdgeInsets.newBuilder()
+                    .setTop(com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(8f))
+                    .setBottom(com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(8f))
+                    .setLeft(com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(12f))
+                    .setRight(com.google.aetherux.protocol.DimensionValue.newBuilder().setDp(12f))
+                )
+                .build()
+            )
+          }
+        )
+      }
+    )
+    // Unstyled field renders its M3 floating label text merged into the editable node, while
+    // hiding placeholder text until focused.
+    composeTestRule.onNode(hasText("Email address")).assertExists()
+    composeTestRule.onNode(hasText("you@example.com")).assertDoesNotExist()
+    composeTestRule.onNode(hasText("Email address")).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNode(hasText("you@example.com")).assertExists()
+
+    // Styled field (`hasOwnBoxDecoration`) keeps its authored box without rendering a visible
+    // M3 floating label Text child, while still exposing `label` as accessible contentDescription.
+    composeTestRule.onNode(hasText("Styled search")).assertDoesNotExist()
+    composeTestRule
+      .onNode(androidx.compose.ui.test.hasContentDescription("Styled search"))
+      .assertExists()
   }
 }

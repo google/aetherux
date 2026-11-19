@@ -337,7 +337,7 @@ fn native_views_catalog_autogenerates_and_lowers_custom_components_to_native_vie
         r#"{
             "name": "@aether/lottie",
             "version": "1.0.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "Lottie",
             "description": "Vector animation view",
             "props": {
@@ -359,7 +359,7 @@ fn native_views_catalog_autogenerates_and_lowers_custom_components_to_native_vie
         r#"{
             "name": "local/NativeMapView",
             "version": "1.0.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "NativeMapView",
             "props": {
                 "lat": { "type": "number" },
@@ -447,12 +447,18 @@ fn native_views_catalog_autogenerates_and_lowers_custom_components_to_native_vie
     assert_eq!(ident_of(url_binding.ast()), "sandbox.a2ui.main.anim.url");
     assert_eq!(lottie.actions().len(), 1);
     assert_eq!(lottie.actions().get(0).unwrap().trigger().to_str().unwrap(), "onLoad");
+    // A native view's only child is its FALLBACK; A2UI's `child` lowers into it.
     assert_eq!(lottie.children().len(), 1);
-    assert_eq!(lottie.children().get(0).unwrap().id().to_str().unwrap(), "fallback-label");
+    let fallback = lottie.children().get(0).unwrap();
+    assert_eq!(fallback.r#type(), NodeType::Fallback);
+    assert_eq!(fallback.id().to_str().unwrap(), "hero-anim__fallback");
+    assert_eq!(fallback.children().len(), 1);
+    assert_eq!(fallback.children().get(0).unwrap().id().to_str().unwrap(), "fallback-label");
 
     let map = find(root, "venue-map").unwrap();
     assert_eq!(map.r#type(), NodeType::NativeView);
     assert_eq!(map.custom_type().to_str().unwrap(), "NativeMapView");
+    assert_eq!(map.children().len(), 0, "no child, no fallback");
     assert_eq!(map.component_props().get("lat").unwrap().double_value(), 37.7749);
     assert_eq!(map.component_props().get("lng").unwrap().double_value(), -122.4194);
     assert_eq!(map.component_props().get("zoom").unwrap().int_value(), 14);
@@ -465,7 +471,7 @@ fn native_views_catalog_autogenerates_and_lowers_custom_components_to_native_vie
     // Verify Web SSR transcoding of the lowered NativeView nodes.
     aether_web_ssr::native_views::register_native_view_template(
         "Lottie",
-        r#"<x-lottie id="${id}" url="${url||}" speed="${speed||1}" ae-on-load="${onLoad||}">${children||}</x-lottie>"#,
+        r#"<x-lottie id="${id}" url="${url||}" speed="${speed||1}" ae-on-load="${onLoad||}">${fallback||}</x-lottie>"#,
         None,
         None,
     );
@@ -515,7 +521,7 @@ fn strict_mode_errors_on_unlisted_component_while_permissive_mode_rescues_native
         r#"{
             "name": "@aether/lottie",
             "version": "1.0.0",
-            "contract": "^2",
+            "contract": "^3",
             "component": "Lottie",
             "props": {
                 "url": { "type": "string" }
@@ -682,7 +688,7 @@ fn write_manifest(dir: &std::path::Path, name: &str, component: &str, extra: &st
     std::fs::write(
         dir.join("aether_native_view.json"),
         format!(
-            r#"{{"name":"{name}","version":"1.0.0","contract":"^2","component":"{component}"{extra}}}"#
+            r#"{{"name":"{name}","version":"1.0.0","contract":"^3","component":"{component}"{extra}}}"#
         ),
     )
     .unwrap();
@@ -692,6 +698,12 @@ fn write_manifest(dir: &std::path::Path, name: &str, component: &str, extra: &st
 fn native_views_catalog_includes_only_packages_the_app_ships() {
     let dir = scratch_dir("cat_resolution");
     write_manifest(&dir.join("native_views/lottie"), "@aether/lottie", "Lottie", "");
+    write_manifest(
+        &dir.join("native_views/mermaid-live"),
+        "@aether/mermaid-live",
+        "MermaidLive",
+        r#","props":{"code":{"type":"string"},"streaming":{"type":"boolean"}}"#,
+    );
     write_manifest(&dir.join("native_views/three-live"), "@aether/three-live", "ThreeLive", "");
     write_manifest(&dir.join("src/native_views/map-view"), "local/map-view", "MapView", "");
     std::fs::create_dir_all(dir.join("src/native_views/Chart")).unwrap();

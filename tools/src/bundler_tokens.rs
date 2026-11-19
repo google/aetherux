@@ -31,13 +31,11 @@ pub struct MultiplatformTokensInfo {
     pub android_tokens: Option<ResolvedPlatformTokens>,
     pub ios_tokens: Option<ResolvedPlatformTokens>,
     pub macos_tokens: Option<ResolvedPlatformTokens>,
-    pub flutter_tokens: Option<ResolvedPlatformTokens>,
     pub windows_tokens: Option<ResolvedPlatformTokens>,
     pub web_tokens: Option<ResolvedPlatformTokens>,
     pub android_hash: String,
     pub ios_hash: String,
     pub macos_hash: String,
-    pub flutter_hash: String,
     pub windows_hash: String,
     pub web_hash: String,
     pub default_hash: String,
@@ -608,7 +606,6 @@ pub(super) fn process_design_tokens(
     dist_path: &Path,
     tokens_config_rel: Option<&Path>,
     include_framework_tokens: bool,
-    emit_flutter: bool,
     emit_windows: bool,
     font_faces: &[FontFace],
 ) -> Result<Option<MultiplatformTokensInfo>, Box<dyn std::error::Error>> {
@@ -794,20 +791,8 @@ pub(super) fn process_design_tokens(
         }
     }
 
-    let mut flutter_tokens = None;
-    let mut flutter_hash = default_hash.clone();
-    if emit_flutter {
-        if let Some(override_val) = load_variant_override("flutter") {
-            let mut merged = base_val.clone();
-            deep_merge_tokens(&mut merged, &override_val);
-            if let Ok(resolved) =
-                build_single_platform_tokens(&merged, Some(&slot_indirections), font_faces)
-            {
-                flutter_hash = resolved.hash.clone();
-                flutter_tokens = Some(resolved);
-            }
-        }
-    }
+    // Flutter has no token set of its own: a Flutter app uses the Android or
+    // iOS / macOS tokens of the OS it runs on (the core's `token_platform`).
 
     let mut windows_tokens = None;
     let mut windows_hash = default_hash.clone();
@@ -939,13 +924,6 @@ pub(super) fn process_design_tokens(
         let _ = fs::write(user_styles_dist.join(format!("{}.macos.pb", base_stem)), &mt.pb_bytes);
     }
 
-    if emit_flutter {
-        if let Some(ref ft) = flutter_tokens {
-            let _ =
-                fs::write(user_styles_dist.join(format!("{}.flutter.pb", base_stem)), &ft.pb_bytes);
-        }
-    }
-
     if emit_windows {
         if let Some(ref wt) = windows_tokens {
             let _ =
@@ -960,9 +938,6 @@ pub(super) fn process_design_tokens(
     // a static layout fetches by the hash in `platform_tokens_hashes`.
     let mut native_token_targets: Vec<(&str, &Option<ResolvedPlatformTokens>)> =
         vec![("android", &android_tokens), ("ios", &ios_tokens), ("macos", &macos_tokens)];
-    if emit_flutter {
-        native_token_targets.push(("flutter", &flutter_tokens));
-    }
     if emit_windows {
         native_token_targets.push(("windows", &windows_tokens));
     }
@@ -1033,13 +1008,11 @@ pub(super) fn process_design_tokens(
         android_tokens,
         ios_tokens,
         macos_tokens,
-        flutter_tokens,
         windows_tokens,
         web_tokens,
         android_hash,
         ios_hash,
         macos_hash,
-        flutter_hash,
         windows_hash,
         web_hash,
         default_hash,

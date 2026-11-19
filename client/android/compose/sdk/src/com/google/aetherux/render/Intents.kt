@@ -115,7 +115,7 @@ object Intents {
     @Suppress("UNUSED_PARAMETER") activity: Activity?,
     intent: Intent?,
     stateStore: StateStore,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
     layoutCache: LayoutCache? = null,
     router: Router? = null,
     navigationListener: NavigationListener? = null,

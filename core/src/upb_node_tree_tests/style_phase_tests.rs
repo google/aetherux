@@ -335,7 +335,7 @@ fn class_reselection_reports_its_phase() {
 }
 
 /// `node` selecting `set`, with a background `StyleOverride` evaluated to `background` laid
-/// over the set's base style the way `UIViewportState::apply_style_overrides` lays it, or
+/// over the set's base style the way `AetherHostState::apply_style_overrides` lays it, or
 /// without an own style for `None` (an unset override value).
 fn with_background_override(node: UINodeView<'_>, set: u32, background: Option<&str>) -> UINode {
     let mut copy = copy_node_shallow(node);

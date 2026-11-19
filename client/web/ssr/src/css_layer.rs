@@ -272,6 +272,87 @@ fn extract_unfallback_var_tokens(value: &str) -> Vec<String> {
     out
 }
 
+/// The button variant classes whose colors are token roles, with their role
+/// (`.ae-button-tonal` is `.ae-button-secondary`'s alias, reading `--button-secondary-*`).
+const BUTTON_VARIANT_ROLES: [(&str, &str); 8] = [
+    ("primary", "primary"),
+    ("filled", "primary"),
+    ("secondary", "secondary"),
+    ("tonal", "secondary"),
+    ("outline", "outline"),
+    ("ghost", "ghost"),
+    ("text", "ghost"),
+    ("danger", "danger"),
+];
+
+/// The button role a selector restyles (`.ae-button-secondary:hover` is `secondary`), if any.
+fn button_variant_role(selector: &str) -> Option<&'static str> {
+    BUTTON_VARIANT_ROLES.iter().find_map(|(class, role)| {
+        let needle = format!(".ae-button-{class}");
+        selector.match_indices(&needle).any(|(at, _)| {
+            let next = selector[at + needle.len()..].chars().next();
+            !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        })
+        .then_some(*role)
+    })
+}
+
+/// AE5009 for an app rule that colors a button variant class directly. Web applies it, but
+/// Android, iOS and Flutter draw a variant from its role tokens, so the rule restyles web only;
+/// the finding names the token (`button.secondary.bg`) that restyles every platform.
+fn report_variant_color_overrides(
+    selector: &str,
+    decl_pairs: &[(String, String)],
+    span: &SourceSpan,
+    file_path: &str,
+    sink: &mut DiagnosticSink,
+    seen: &mut std::collections::HashSet<(String, String)>,
+) {
+    let Some(role) = button_variant_role(selector) else { return };
+    let state = if selector.contains(":hover") {
+        "hover-"
+    } else if selector.contains(":active") {
+        "active-"
+    } else {
+        ""
+    };
+    for (key, value) in decl_pairs {
+        let slot = match key.as_str() {
+            "background" | "background-color" => "bg",
+            "color" => "fg",
+            "border-color" => "border",
+            _ => continue,
+        };
+        // A value read from the role token itself keeps every platform in step.
+        if value.contains("var(--button-") {
+            continue;
+        }
+        if !seen.insert((selector.to_string(), format!("AE5009:{key}"))) {
+            continue;
+        }
+        let token = format!("button.{role}.{state}{slot}");
+        let message = format!(
+            "'{selector}' sets '{key}' on a button variant, which restyles web only: Android, iOS \
+             and Flutter draw the variant from its role tokens. Define '{token}' in tokens.json instead."
+        );
+        sink.push(
+            AetherDiagnostic::from_code(
+                DiagnosticCode::VariantColorOutsideTokenRole,
+                DiagnosticSeverity::Warning,
+                message,
+                file_path,
+            )
+            .with_span(span.clone())
+            .with_explanation(
+                "A button variant's colors are token roles (`.ae-button-secondary` reads `--button-secondary-bg`, falling back to the semantic color). Every platform reads the role tokens; only web reads a CSS rule on the variant class.",
+            )
+            .with_suggested_fix(format!(
+                "Remove '{key}' from '{selector}' and set '{token}' in 'styles/tokens.json'."
+            )),
+        );
+    }
+}
+
 fn closest_known_token<'a>(target: &str, known: &'a HashSet<String>) -> Option<&'a str> {
     let mut best: Option<(&'a str, usize)> = None;
     for cand in known {
@@ -757,6 +838,16 @@ pub(super) fn parse_css_to_layer_in_media(
                     &mut reported_declarations,
                     known_tokens,
                 );
+                if matches!(layer_enum, Layer::Theme | Layer::App) {
+                    report_variant_color_overrides(
+                        &normalized_sel,
+                        &decl_pairs,
+                        &span,
+                        file_path,
+                        sink,
+                        &mut reported_declarations,
+                    );
+                }
             }
 
             if !extracted_class_names.contains(&target_class) {

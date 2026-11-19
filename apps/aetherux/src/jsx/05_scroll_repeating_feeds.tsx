@@ -15,10 +15,23 @@
 import TutorialHeader from './TutorialHeader';
 export const metadata = {
   title: 'Lesson 5: Repeated feeds and lists',
-  description: 'Efficient infinite scrolling, lazy viewport hydration, and virtualized feeds in Aether.',
+  description:
+    'Efficient infinite scrolling, lazy viewport hydration, and virtualized feeds in Aether.',
 };
 
-export default function ScrollRepeatingFeeds(props: any) {
+interface NewsFeedItem {
+  readonly id: string;
+  readonly category?: string;
+  readonly source?: string;
+  readonly time?: string;
+  readonly title?: string;
+  readonly imageUrl?: string;
+}
+
+/** Renders Lesson 5: repeated feeds and lists. */
+export default function ScrollRepeatingFeeds(props: {
+  readonly news_feed?: readonly NewsFeedItem[];
+}) {
   const [searchQuery, setSearchQuery] = useState('');
   return (
     <main>
@@ -49,16 +62,22 @@ export default function ScrollRepeatingFeeds(props: any) {
                 style={{
                   gap: 8,
                 }}>
-                <h1 className="tutorial-title-large">Lesson 5: Repeated feeds and lists</h1>
+                <h1 className="tutorial-title-large">
+                  Lesson 5: Repeated feeds and lists
+                </h1>
                 <p className="tutorial-body-medium">
-                  Learn how to render dynamic lists using the repeat_items layout loop. Type in the field below to filter list items in real time.
+                  Learn how to render dynamic lists using the repeat_items
+                  layout loop. Type in the field below to filter list items in
+                  real time.
                 </p>
               </VStack>
             </div>
 
             {/* Section 1: Server-Side Static Unrolled Feed */}
             <VStack style={{gap: 8}}>
-              <h2 className="tutorial-title-medium">Server-side static feed (unfiltered)</h2>
+              <h2 className="tutorial-title-medium">
+                Server-side static feed (unfiltered)
+              </h2>
               <VStack
                 style={{
                   gap: 12,
@@ -85,8 +104,7 @@ export default function ScrollRepeatingFeeds(props: any) {
                         <div
                           style={{
                             padding: '2px 6px',
-                            backgroundColor:
-                              'var(--color-accent-subtle)',
+                            backgroundColor: 'var(--color-accent-subtle)',
                             borderRadius: 4,
                           }}>
                           <span
@@ -131,7 +149,9 @@ export default function ScrollRepeatingFeeds(props: any) {
 
             {/* Section 2: Client-Side Dynamic Repeater Feed */}
             <VStack style={{gap: 8}}>
-              <h2 className="tutorial-title-medium">Client-side dynamic repeater feed (real-time filter)</h2>
+              <h2 className="tutorial-title-medium">
+                Client-side dynamic repeater feed (real-time filter)
+              </h2>
 
               {/* Filter Input Box */}
               <div style={{padding: 4, width: '100%'}}>
@@ -139,7 +159,7 @@ export default function ScrollRepeatingFeeds(props: any) {
                   type="search"
                   placeholder="Filter feed items"
                   value={searchQuery}
-                  onChange={(e: any) => setSearchQuery(e.target.value)}
+                  onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
 
@@ -163,8 +183,7 @@ export default function ScrollRepeatingFeeds(props: any) {
                       key={item.id}
                       style={{
                         padding: 12,
-                        backgroundColor:
-                          'var(--color-surface-container)',
+                        backgroundColor: 'var(--color-surface-container)',
                         borderRadius: 12,
                         border: '1px solid var(--color-border)',
                       }}>
@@ -181,8 +200,7 @@ export default function ScrollRepeatingFeeds(props: any) {
                           <div
                             style={{
                               padding: '2px 6px',
-                              backgroundColor:
-                                'var(--color-primary-subtle)',
+                              backgroundColor: 'var(--color-primary-subtle)',
                               borderRadius: 4,
                             }}>
                             <span
@@ -244,8 +262,12 @@ export default function ScrollRepeatingFeeds(props: any) {
 
               {/* Scroll-triggered lazy subcomponent */}
               <VStack style={{gap: 8, marginTop: 12}}>
-                <h2 className="tutorial-title-medium">Scroll-triggered lazy subcomponent</h2>
-                <LazyView lazyTargetUrl="lazy_feed_item" style={{minHeight: 140, width: '100%'}}>
+                <h2 className="tutorial-title-medium">
+                  Scroll-triggered lazy subcomponent
+                </h2>
+                <LazyView
+                  lazyTargetUrl="lazy_feed_item"
+                  style={{minHeight: 140, width: '100%'}}>
                   <div
                     className="tutorial-shimmer-card"
                     infiniteAnimation="pulse:1500"

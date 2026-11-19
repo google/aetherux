@@ -14,7 +14,7 @@
 
 use super::*;
 
-impl UIViewportState {
+impl AetherHostState {
     /// Applies a batch of state writes to the rendered tree.
     ///
     /// Writes `updates` into the state store, re-evaluates only the bindings
@@ -269,7 +269,7 @@ impl UIViewportState {
                             },
                             Err(e) => {
                                 aether_warn!(
-                                    "[UIViewportState] AST evaluation error for node={} attr={}: {}",
+                                    "[AetherHostState] AST evaluation error for node={} attr={}: {}",
                                     binding.node_id,
                                     binding.attribute_name,
                                     e
@@ -721,7 +721,7 @@ impl UIViewportState {
     }
 
     /// Whether the published tree has accumulated enough dead weight from
-    /// edits that a host should schedule [`UIViewportState::compact_tree`].
+    /// edits that a host should schedule [`AetherHostState::compact_tree`].
     pub fn tree_needs_compaction(&self) -> bool {
         self.render_tree.load().as_ref().is_some_and(|tree| tree.needs_compaction())
     }
@@ -746,7 +746,7 @@ impl UIViewportState {
     /// Serialized with edit batches so a concurrent [`publish_edits`] cannot
     /// republish a derivation of the tree being swapped out.
     ///
-    /// [`publish_edits`]: UIViewportState::publish_edits
+    /// [`publish_edits`]: AetherHostState::publish_edits
     pub(crate) fn swap_tree(&self, tree: Option<crate::upb_node_tree::UpbNodeTree>) {
         let _serialized = self.tree_edit_lock.lock_recover();
         let tree = tree.map(|t| self.with_inherited_root(t));
@@ -754,7 +754,7 @@ impl UIViewportState {
     }
 
     /// `tree` with this viewport's inherited root text context
-    /// ([`UIViewportState::inherit_text_from`]) applied; `tree` itself when there is none.
+    /// ([`AetherHostState::inherit_text_from`]) applied; `tree` itself when there is none.
     pub(crate) fn with_inherited_root(
         &self,
         tree: crate::upb_node_tree::UpbNodeTree,
@@ -872,7 +872,7 @@ impl UIViewportState {
     }
 }
 
-/// Result of [`UIViewportState::try_rebind_changed_attrs_in_place`].
+/// Result of [`AetherHostState::try_rebind_changed_attrs_in_place`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum InPlaceRebind {
     /// The changed attributes were written; the node is complete.
@@ -883,7 +883,7 @@ pub(crate) enum InPlaceRebind {
     DeclinedAfterWrite,
 }
 
-impl UIViewportState {
+impl AetherHostState {
     /// Rebinds `node` -- a [`crate::upb_node_tree::copy_node_shallow`] of the current node, which
     /// already carries every attribute and override from the previous pass -- by writing only
     /// `changed` (the attributes whose evaluated value changed, with their new values), instead of
@@ -1083,7 +1083,7 @@ impl UIViewportState {
     }
 }
 
-impl UIViewportState {
+impl AetherHostState {
     pub fn remerge_node_classes(
         &self,
         node: layout_rust_proto::UINodeMut<'_>,

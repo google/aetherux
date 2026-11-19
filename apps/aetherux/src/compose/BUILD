@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//compilers/kt:defs.bzl", "aether_bundle_compile")
+load("//compilers/compose:defs.bzl", "aether_bundle_compile")
+load("//tools/build_defs/android:rules.bzl", "android_library")
+load("//tools/build_defs/build_test:build_test.bzl", "build_test")
 
 licenses(["notice"])
 
@@ -208,4 +210,57 @@ aether_bundle_compile(
         "//apps/aetherux/src/styles:global.css",
     ],
     script_class_name = "demo.compose._17_i18n",
+)
+
+# Type-checks the showcase as Kotlin against `com.google.aetherux` and real AndroidX Compose,
+# so every screen is code an Android developer could compile. `com.google.aetherux.styles`
+# is the class-name modifiers the bundler generates from `global.css`
+# (`client/web/ssr/src/css_bundle.rs`).
+genrule(
+    name = "global_css_styles_kt",
+    srcs = ["//apps/aetherux/src/styles:global.css"],
+    outs = ["generated/GlobalCssStyles.kt"],
+    cmd = "(printf 'package com.google.aetherux.styles\\n\\nimport androidx.compose.ui.Modifier\\nimport com.google.aetherux.className\\n\\n'; " +
+          "sed -E 's:/\\*([^*]|\\*+[^*/])*\\*+/::g' $< | grep -oE '\\.[a-z][a-z0-9-]*[a-z0-9]' | sort -u | " +
+          "sed -E 's/^\\.//; h; s/-([a-z0-9])/\\U\\1\\E/g; G; s/^(.*)\\n(.*)$$/fun Modifier.\\1(): Modifier = this.className(\"\\2\")\\n/') > $@",
+)
+
+android_library(
+    name = "showcase_typecheck",
+    srcs = glob(["*.kt"]) + [":global_css_styles_kt"],
+    # Route filenames are numbered (`13_component_gallery.kt`) and this manifestless type-check
+    # library defaults Android Lint's minSdk to 24 rather than the SDK's API 26 (`ListFormatter`).
+    disable_lint_checks = [
+        "NewApi",
+        "PackageName",
+        "TopLevelName",
+        "WildcardImport",
+    ],
+    tags = [
+        "no-android-lint",
+        "no_android_lint",
+    ],
+    deps = [
+        "//compilers/compose:aether_stubs",
+        "//third_party/java/androidx/compose/animation",
+        "//third_party/java/androidx/compose/animation/animation_core",
+        "//third_party/java/androidx/compose/foundation",
+        "//third_party/java/androidx/compose/foundation/layout",
+        "//third_party/java/androidx/compose/material/icons_core",
+        "//third_party/java/androidx/compose/material3",
+        "//third_party/java/androidx/compose/runtime",
+        "//third_party/java/androidx/compose/ui",
+        "//third_party/java/androidx/compose/ui/graphics",
+        "//third_party/java/androidx/compose/ui/text",
+        "//third_party/java/androidx/compose/ui/unit",
+        "//third_party/java/androidx/navigation/common",
+        "//third_party/java/androidx/navigation/compose",
+        "//third_party/java/androidx/navigation/runtime",
+        "//third_party/java/coil3:coil_compose",
+    ],
+)
+
+build_test(
+    name = "showcase_typecheck_test",
+    targets = [":showcase_typecheck"],
 )

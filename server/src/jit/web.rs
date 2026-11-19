@@ -215,6 +215,9 @@ pub fn get_resolved_web_head_config_arc(
         None
     };
     let expected_offline_json = app_cfg.offline_web.page_json();
+    // `sys.base_path`: where the app's routes live. Server pages always use
+    // clean URLs (`sys.url_style` unset), which the server answers.
+    let expected_base_path = aether_common::route::normalize_base_path(&app_cfg.base_path);
     if let Ok(guard) = WEB_HEAD_CONFIG_CACHE.read() {
         if let Some(ref cached) = *guard {
             if cached.default_locale == app_cfg.i18n.default_locale
@@ -224,6 +227,7 @@ pub fn get_resolved_web_head_config_arc(
                 && cached.prefix_default_locale == app_cfg.i18n.prefix_default_locale
                 && cached.notifications_policy_json == expected_notifications_json
                 && cached.offline_config_json == expected_offline_json
+                && cached.base_path == expected_base_path
             {
                 return cached.clone();
             }
@@ -232,12 +236,14 @@ pub fn get_resolved_web_head_config_arc(
             {
                 let mut cfg = (**cached).clone();
                 apply_i18n_head_config(&mut cfg, &app_cfg.i18n);
+                cfg.base_path = expected_base_path;
                 return std::sync::Arc::new(cfg);
             }
         }
     }
     let mut web_head_cfg = app_cfg.web.head.clone();
     apply_i18n_head_config(&mut web_head_cfg, &app_cfg.i18n);
+    web_head_cfg.base_path = expected_base_path;
     // Link only the icons the bundler's icon pipeline serves for this app.
     let src_rel = if app_cfg.src.is_empty() { "src" } else { app_cfg.src.trim_start_matches("./") };
     web_head_cfg.icon_assets =
@@ -249,7 +255,7 @@ pub fn get_resolved_web_head_config_arc(
     web_head_cfg.notifications_policy_json = expected_notifications_json;
     web_head_cfg.offline_config_json = expected_offline_json;
     web_head_cfg.web_app_manifest = app_cfg.offline_web.pwa;
-    web_head_cfg.plugins = app_cfg.get_plugins_head_config();
+    web_head_cfg.plugins = app_plugins_head(app_cfg);
     if web_head_cfg.plugins.get("offline").map(|d| d.load != "disabled").unwrap_or(true) {
         let offline_bundle_url = crate::jit::engine::resolve_offline_bundle_url();
         if !offline_bundle_url.is_empty() {
@@ -419,9 +425,10 @@ pub fn reload_client_versions_cache() {
 
 /// The major of the native view package exporting `component` that the
 /// `(platform, client_version)` build linked, or `None` when that client
-/// doesn't have it and must be sent the node's fallback children.
+/// doesn't have it and must be sent the node's fallback.
 ///
-/// Clients render a `NATIVE_VIEW` they didn't link as its fallback children
+/// Clients render a `NATIVE_VIEW` they didn't link as its fallback (its
+/// `FALLBACK` child, authored as `fallback`)
 /// on their own; [`prune_unlinked_native_views`] also drops what such a node
 /// would carry for nothing.
 #[allow(dead_code)]
@@ -444,9 +451,10 @@ pub fn native_view_major_for_client(
 
 /// Server-side pruning for a native client (native_views/README.md §5). A
 /// `NATIVE_VIEW` whose package the `(platform, client_version)` build didn't
-/// link renders its fallback children there, so its `component_props` and
-/// `html_passthrough` (an inline Lottie payload, say) are dropped; id, layout,
-/// style, actions and children stay. Returns the re-encoded screen and the
+/// link renders its fallback there (its `FALLBACK` child, its only child under
+/// native view contract 3), so its `component_props` and `html_passthrough`
+/// (an inline Lottie payload, say) are dropped; id, layout, style, actions and
+/// the fallback stay. Returns the re-encoded screen and the
 /// pruned components, or `None` when nothing was pruned -- including when the
 /// server can't tell what the client linked.
 ///
@@ -588,6 +596,446 @@ pub fn prune_unlinked_native_views_on_response_with(
     } else {
         Vec::new()
     }
+}
+
+/// Diagnostic emitted when a native view's prop, reactive binding, or event
+/// action is stripped by capability enforcement on an untrusted route.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrunedNativeViewDiagnostic {
+    pub component: String,
+    pub target: String,
+    pub missing_capabilities: Vec<String>,
+}
+
+fn literal_view_as_string(val: &layout_rust_proto::LiteralValueView<'_>) -> String {
+    if val.has_string_value() {
+        val.string_value().to_str().unwrap_or("").to_string()
+    } else if val.has_bool_value() {
+        val.bool_value().to_string()
+    } else if val.has_int_value() {
+        val.int_value().to_string()
+    } else if val.has_double_value() {
+        val.double_value().to_string()
+    } else {
+        String::new()
+    }
+}
+
+fn prune_native_view_node_capabilities(
+    node: &mut layout_rust_proto::UINodeMut<'_>,
+    policy: &aether_web_ssr::native_views::NativeViewCapabilityPolicy,
+    subtree_salt: &mut std::collections::BTreeSet<String>,
+    diagnostics: &mut Vec<PrunedNativeViewDiagnostic>,
+) {
+    if policy.untrusted_blocked {
+        let had_content = !node.component_props().is_empty()
+            || !node.html_passthrough().is_empty()
+            || !node.data_attributes().is_empty()
+            || !node.actions().is_empty()
+            || node.media_remote_playback()
+            || !node.url().is_empty()
+            || !node.media_poster().is_empty()
+            || node
+                .state_bindings()
+                .iter()
+                .any(|b| !matches!(b.key().to_str().unwrap_or(""), "id" | "children"));
+        node.component_props_mut().clear();
+        node.html_passthrough_mut().clear();
+        node.data_attributes_mut().clear();
+        node.actions_mut().clear();
+        node.set_media_remote_playback(false);
+        node.set_url("");
+        node.set_media_poster("");
+        let kept_bindings: Vec<layout_rust_proto::StateBinding> = node
+            .state_bindings()
+            .iter()
+            .filter(|b| matches!(b.key().to_str().unwrap_or(""), "id" | "children"))
+            .map(|b| b.to_owned())
+            .collect();
+        if kept_bindings.len() != node.state_bindings().len() {
+            node.state_bindings_mut().clear();
+            for b in kept_bindings {
+                node.state_bindings_mut().push(b);
+            }
+        }
+        subtree_salt.insert(policy.untrusted_fingerprint());
+        if had_content {
+            diagnostics.push(PrunedNativeViewDiagnostic {
+                component: policy.component.clone(),
+                target: "component".to_string(),
+                missing_capabilities: vec!["untrusted_routes".to_string()],
+            });
+        }
+        return;
+    }
+
+    let mut stripped_any = false;
+
+    if node.media_remote_playback() {
+        let missing = policy.missing_capabilities_for_prop("remotePlayback");
+        if !missing.is_empty() {
+            node.set_media_remote_playback(false);
+            stripped_any = true;
+            subtree_salt.insert(format!("{}:prop:remotePlayback", policy.component));
+            diagnostics.push(PrunedNativeViewDiagnostic {
+                component: policy.component.clone(),
+                target: "prop:remotePlayback".to_string(),
+                missing_capabilities: missing,
+            });
+        }
+    }
+
+    let url_str = node.url().to_str().unwrap_or("").to_string();
+    if !url_str.is_empty() {
+        let mut missing = policy.missing_capabilities_for_prop("src");
+        if missing.is_empty() {
+            missing = policy.missing_capabilities_for_prop("url");
+        }
+        if missing.is_empty() {
+            if let Some(val_cap) = policy.missing_capability_for_prop_value("src", &url_str) {
+                missing.push(val_cap);
+            }
+        }
+        if !missing.is_empty() {
+            node.set_url("");
+            stripped_any = true;
+            subtree_salt.insert(format!("{}:prop:url", policy.component));
+            diagnostics.push(PrunedNativeViewDiagnostic {
+                component: policy.component.clone(),
+                target: "prop:url".to_string(),
+                missing_capabilities: missing,
+            });
+        }
+    }
+
+    let poster_str = node.media_poster().to_str().unwrap_or("").to_string();
+    if !poster_str.is_empty() {
+        let mut missing = policy.missing_capabilities_for_prop("poster");
+        if missing.is_empty() {
+            if let Some(val_cap) = policy.missing_capability_for_prop_value("poster", &poster_str) {
+                missing.push(val_cap);
+            }
+        }
+        if !missing.is_empty() {
+            node.set_media_poster("");
+            stripped_any = true;
+            subtree_salt.insert(format!("{}:prop:poster", policy.component));
+            diagnostics.push(PrunedNativeViewDiagnostic {
+                component: policy.component.clone(),
+                target: "prop:poster".to_string(),
+                missing_capabilities: missing,
+            });
+        }
+    }
+
+    let mut drop_props: Vec<(String, Vec<String>)> = Vec::new();
+    for (k, v) in node.component_props().iter() {
+        let key = k.to_str().unwrap_or("").to_string();
+        if aether_web_ssr::native_views::is_reserved_capability_attr(&key) {
+            drop_props.push((key, vec!["reserved_capability_attr".to_string()]));
+            continue;
+        }
+        let mut missing = policy.missing_capabilities_for_prop(&key);
+        if missing.is_empty() {
+            let val_str = literal_view_as_string(&v);
+            if let Some(val_cap) = policy.missing_capability_for_prop_value(&key, &val_str) {
+                missing.push(val_cap);
+            }
+        }
+        if !missing.is_empty() {
+            drop_props.push((key, missing));
+        }
+    }
+    for (key, missing) in drop_props {
+        let _ = node.component_props_mut().remove(key.as_str());
+        stripped_any = true;
+        subtree_salt.insert(format!("{}:prop:{key}", policy.component));
+        diagnostics.push(PrunedNativeViewDiagnostic {
+            component: policy.component.clone(),
+            target: format!("prop:{key}"),
+            missing_capabilities: missing,
+        });
+    }
+
+    let mut drop_passthrough: Vec<(String, Vec<String>)> = Vec::new();
+    for (k, v) in node.html_passthrough().iter() {
+        let key = k.to_str().unwrap_or("").to_string();
+        if aether_web_ssr::native_views::is_reserved_capability_attr(&key) {
+            drop_passthrough.push((key, vec!["reserved_capability_attr".to_string()]));
+            continue;
+        }
+        let mut missing = policy.missing_capabilities_for_prop(&key);
+        if missing.is_empty() {
+            let val_str = literal_view_as_string(&v);
+            if let Some(val_cap) = policy.missing_capability_for_prop_value(&key, &val_str) {
+                missing.push(val_cap);
+            }
+        }
+        if !missing.is_empty() {
+            drop_passthrough.push((key, missing));
+        }
+    }
+    for (key, missing) in drop_passthrough {
+        let _ = node.html_passthrough_mut().remove(key.as_str());
+        stripped_any = true;
+        subtree_salt.insert(format!("{}:passthrough:{key}", policy.component));
+        diagnostics.push(PrunedNativeViewDiagnostic {
+            component: policy.component.clone(),
+            target: format!("prop:{key}"),
+            missing_capabilities: missing,
+        });
+    }
+
+    let mut drop_data_attrs: Vec<(String, Vec<String>)> = Vec::new();
+    for (k, v) in node.data_attributes().iter() {
+        let key = k.to_str().unwrap_or("").to_string();
+        let val_str = v.to_str().unwrap_or("");
+        if aether_web_ssr::native_views::is_reserved_capability_attr(&key) {
+            drop_data_attrs.push((key, vec!["reserved_capability_attr".to_string()]));
+            continue;
+        }
+        let mut missing = policy.missing_capabilities_for_prop(&key);
+        if missing.is_empty() {
+            if let Some(val_cap) = policy.missing_capability_for_prop_value(&key, val_str) {
+                missing.push(val_cap);
+            }
+        }
+        if !missing.is_empty() {
+            drop_data_attrs.push((key, missing));
+        }
+    }
+    for (key, missing) in drop_data_attrs {
+        let _ = node.data_attributes_mut().remove(key.as_str());
+        stripped_any = true;
+        subtree_salt.insert(format!("{}:data:{key}", policy.component));
+        diagnostics.push(PrunedNativeViewDiagnostic {
+            component: policy.component.clone(),
+            target: format!("data-{key}"),
+            missing_capabilities: missing,
+        });
+    }
+
+    let mut kept_bindings: Vec<layout_rust_proto::StateBinding> = Vec::new();
+    let mut dropped_binding = false;
+    for b in node.state_bindings().iter() {
+        let raw_key = b.key().to_str().unwrap_or("");
+        let eff_key = if !raw_key.is_empty() {
+            raw_key
+        } else {
+            match b.field() {
+                layout_rust_proto::BindingField::Url => "src",
+                layout_rust_proto::BindingField::MediaPoster => "poster",
+                _ => "",
+            }
+        };
+        if !eff_key.is_empty() && eff_key != "id" && eff_key != "children" {
+            if aether_web_ssr::native_views::is_reserved_capability_attr(eff_key) {
+                dropped_binding = true;
+                stripped_any = true;
+                subtree_salt.insert(format!("{}:binding:{eff_key}", policy.component));
+                diagnostics.push(PrunedNativeViewDiagnostic {
+                    component: policy.component.clone(),
+                    target: format!("binding:{eff_key}"),
+                    missing_capabilities: vec!["reserved_capability_attr".to_string()],
+                });
+                continue;
+            }
+            let missing = policy.missing_capabilities_for_prop(eff_key);
+            if !missing.is_empty() {
+                dropped_binding = true;
+                stripped_any = true;
+                subtree_salt.insert(format!("{}:binding:{eff_key}", policy.component));
+                diagnostics.push(PrunedNativeViewDiagnostic {
+                    component: policy.component.clone(),
+                    target: format!("binding:{eff_key}"),
+                    missing_capabilities: missing,
+                });
+                continue;
+            }
+        }
+        kept_bindings.push(b.to_owned());
+    }
+    if dropped_binding {
+        node.state_bindings_mut().clear();
+        for b in kept_bindings {
+            node.state_bindings_mut().push(b);
+        }
+    }
+
+    let mut kept_actions: Vec<layout_rust_proto::Action> = Vec::new();
+    let mut dropped_action = false;
+    for act in node.actions().iter() {
+        let trigger = act.trigger().to_str().unwrap_or("");
+        if !trigger.is_empty() {
+            let missing = policy.missing_capabilities_for_event(trigger);
+            if !missing.is_empty() {
+                dropped_action = true;
+                stripped_any = true;
+                subtree_salt.insert(format!("{}:event:{trigger}", policy.component));
+                diagnostics.push(PrunedNativeViewDiagnostic {
+                    component: policy.component.clone(),
+                    target: format!("event:{trigger}"),
+                    missing_capabilities: missing,
+                });
+                continue;
+            }
+        }
+        kept_actions.push(act.to_owned());
+    }
+    if dropped_action {
+        node.actions_mut().clear();
+        for act in kept_actions {
+            node.actions_mut().push(act);
+        }
+    }
+
+    if stripped_any {
+        subtree_salt.insert(policy.untrusted_fingerprint());
+    }
+}
+
+fn walk_prune_native_view_capabilities(
+    mut node: layout_rust_proto::UINodeMut<'_>,
+    policy_for: &dyn Fn(&str) -> Option<aether_web_ssr::native_views::NativeViewCapabilityPolicy>,
+    diagnostics: &mut Vec<PrunedNativeViewDiagnostic>,
+) -> std::collections::BTreeSet<String> {
+    let mut subtree_salt = std::collections::BTreeSet::new();
+    if node.r#type() == layout_rust_proto::NodeType::NativeView {
+        let component = node.custom_type().to_str().unwrap_or("").to_string();
+        if !component.is_empty() {
+            if let Some(policy) = policy_for(&component) {
+                prune_native_view_node_capabilities(
+                    &mut node,
+                    &policy,
+                    &mut subtree_salt,
+                    diagnostics,
+                );
+            }
+        }
+    }
+    let n = node.children().len();
+    for i in 0..n {
+        if let Some(child) = node.children_mut().get_mut(i) {
+            let child_salt = walk_prune_native_view_capabilities(child, policy_for, diagnostics);
+            subtree_salt.extend(child_salt);
+        }
+    }
+    if !subtree_salt.is_empty() {
+        let current_lfh = node.lfh().to_str().unwrap_or("").to_string();
+        if !current_lfh.is_empty() {
+            let salt_vec: Vec<String> = subtree_salt.iter().cloned().collect();
+            let salted = salt_lfh_for_pruned_native_views(&current_lfh, &salt_vec);
+            node.set_lfh(salted);
+        }
+    }
+    subtree_salt
+}
+
+/// Strips native view props, reactive bindings, and event actions whose required
+/// capabilities are not granted on an untrusted route, and salts every affected
+/// subtree LFH via [`salt_lfh_for_pruned_native_views`].
+pub fn prune_untrusted_native_view_capabilities_with(
+    visual_tree: &[u8],
+    policy_for: &dyn Fn(&str) -> Option<aether_web_ssr::native_views::NativeViewCapabilityPolicy>,
+) -> Option<(Vec<u8>, Vec<String>, Vec<PrunedNativeViewDiagnostic>)> {
+    if visual_tree.is_empty() {
+        return None;
+    }
+    use protobuf::prelude::*;
+    let mut screen = aether_web_ssr::parse_upb_screen_from_bytes(visual_tree).ok()?;
+    let mut diagnostics = Vec::new();
+    let salt_set =
+        walk_prune_native_view_capabilities(screen.root_mut(), policy_for, &mut diagnostics);
+    if salt_set.is_empty() {
+        return None;
+    }
+    let bytes = screen.serialize().ok()?.to_vec();
+    Some((bytes, salt_set.into_iter().collect(), diagnostics))
+}
+
+fn sync_ssr_policy_for_component(
+    component: &str,
+    app_cfg: &crate::config::AppConfig,
+) -> Option<aether_web_ssr::native_views::NativeViewCapabilityPolicy> {
+    let policy = app_cfg.native_view_capability_policy(component)?;
+    if app_cfg.native_views.is_some() {
+        aether_web_ssr::native_views::register_native_view_capability_policy(
+            component,
+            policy.clone(),
+        );
+    } else {
+        aether_web_ssr::native_views::unregister_native_view_capability_policy(component);
+    }
+    Some(policy)
+}
+
+/// Prunes ungranted native view capabilities on `resp.visual_tree` for an
+/// untrusted route, salts `resp.lfh`, syncs SSR capability policies, and logs
+/// structured diagnostics.
+pub fn prune_untrusted_native_view_capabilities_on_response(
+    resp: &mut layout_rust_proto::LayoutResponse,
+    route: &str,
+    app_cfg: &crate::config::AppConfig,
+) -> Vec<PrunedNativeViewDiagnostic> {
+    let Some((pruned_tree, salt_tokens, diagnostics)) =
+        prune_untrusted_native_view_capabilities_with(resp.visual_tree(), &|component| {
+            sync_ssr_policy_for_component(component, app_cfg)
+        })
+    else {
+        return Vec::new();
+    };
+    resp.set_visual_tree(pruned_tree);
+    let base_lfh = resp.lfh().to_str().unwrap_or("").to_string();
+    if !base_lfh.is_empty() {
+        resp.set_lfh(salt_lfh_for_pruned_native_views(&base_lfh, &salt_tokens));
+    }
+    for diag in &diagnostics {
+        eprintln!(
+            "🔒 [Native Views Security] route={route} component={} stripped {} (missing capabilities: {})",
+            diag.component,
+            diag.target,
+            diag.missing_capabilities.join(", ")
+        );
+    }
+    diagnostics
+}
+
+/// Prunes ungranted native view capabilities on `TreePatches` subtrees before
+/// an untrusted route's patch envelope leaves the server.
+pub fn prune_untrusted_native_view_capabilities_on_patches(
+    patches: &mut layout_rust_proto::TreePatches,
+    route: &str,
+    app_cfg: &crate::config::AppConfig,
+) -> Vec<PrunedNativeViewDiagnostic> {
+    let mut diagnostics = Vec::new();
+    let policy_fn = |component: &str| sync_ssr_policy_for_component(component, app_cfg);
+    let count = patches.patches().len();
+    for i in 0..count {
+        let mut patch_list = patches.patches_mut();
+        let Some(mut patch) = patch_list.get_mut(i) else { continue };
+        if patch.has_insert() && patch.insert().has_node() {
+            let _ = walk_prune_native_view_capabilities(
+                patch.insert_mut().node_mut(),
+                &policy_fn,
+                &mut diagnostics,
+            );
+        } else if patch.has_update() && patch.update().has_node() {
+            let _ = walk_prune_native_view_capabilities(
+                patch.update_mut().node_mut(),
+                &policy_fn,
+                &mut diagnostics,
+            );
+        }
+    }
+    for diag in &diagnostics {
+        eprintln!(
+            "🔒 [Native Views Security] route={route} patch component={} stripped {} (missing capabilities: {})",
+            diag.component,
+            diag.target,
+            diag.missing_capabilities.join(", ")
+        );
+    }
+    diagnostics
 }
 
 /// The layout ETag salt for a native client's protobuf: its platform and
@@ -827,6 +1275,21 @@ pub fn build_web_html_chunks_for_page_with_parsed_state(
     )
 }
 
+/// The app's web runtime as its build wrote it: `<dist>/<sdk_dir>/runtime.json`
+/// (`aether_runtime_plan::build`) and the code it names.
+pub fn read_app_runtime(
+    scripts_dir: &std::path::Path,
+) -> Result<(aether_runtime_plan::build::BuiltRuntime, String), String> {
+    let built = aether_runtime_plan::build::BuiltRuntime::read(scripts_dir)?;
+    let path = scripts_dir.join(&built.runtime.file);
+    let js = std::fs::read_to_string(&path)
+        .map_err(|e| format!("cannot read the app's runtime {}: {e}", path.display()))?;
+    Ok((built, js))
+}
+
+/// Loads the app's web runtime (`runtime.json`) into `runtime_cache`. Every
+/// app ships its own, built from its `aether_app_config.json`: without one the
+/// server refuses to serve the app.
 pub fn init_runtime_cache(
     project_root: &std::path::Path,
     public_dir: &str,
@@ -836,48 +1299,43 @@ pub fn init_runtime_cache(
     let pub_path = std::path::PathBuf::from(public_dir);
     let dist_dir = if pub_path.is_absolute() { pub_path } else { project_root.join(pub_path) };
     let scripts_dir = dist_dir.join(&sdk_dir);
-
-    if let Ok(entries) = std::fs::read_dir(&scripts_dir) {
-        let mut candidates = Vec::new();
-        for entry in entries.flatten() {
-            let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.starts_with("aether.")
-                && fname.ends_with(".js")
-                && fname != "aether.js"
-                && fname != "aether.latest.js"
-            {
-                if let Some(h) = fname.strip_prefix("aether.").and_then(|s| s.strip_suffix(".js")) {
-                    if h.len() >= 6 && h.chars().all(|c| c.is_ascii_hexdigit()) {
-                        let mtime = entry
-                            .metadata()
-                            .and_then(|m| m.modified())
-                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-                        candidates.push((mtime, entry.path(), h.to_string()));
-                    }
-                }
+    match read_app_runtime(&scripts_dir) {
+        Ok((built, js)) => {
+            let hash = built.runtime.hash.clone();
+            if let Ok(mut guard) = runtime_cache.write() {
+                *guard = Some(crate::state::RuntimeCacheEntry {
+                    content: js.clone(),
+                    hash: hash.clone(),
+                });
             }
+            println!(
+                "⚡ [Runtime Cache] The app's {} web runtime {} ({} bytes): bundles [{}]",
+                built.mode.as_str(),
+                built.runtime.file,
+                js.len(),
+                built.bundled.join(", ")
+            );
+            Ok((js, hash))
         }
-        candidates.sort_by(|a, b| b.0.cmp(&a.0));
-        for (_mtime, path, hash) in candidates {
-            if let Ok(text) = std::fs::read_to_string(&path) {
-                if !text.is_empty() {
-                    if let Ok(mut guard) = runtime_cache.write() {
-                        *guard = Some(crate::state::RuntimeCacheEntry {
-                            content: text.clone(),
-                            hash: hash.clone(),
-                        });
-                        println!("⚡ [Runtime Cache] Pre-warmed authoritative client runtime aether.{}.js (size: {} bytes)", hash, text.len());
-                    }
-                    return Ok((text, hash));
-                }
-            }
-        }
+        Err(e) => Err(format!(
+            "❌ [Server] This app has no web runtime in '{}' ({e}). Every app ships its own, \
+             built from its aether_app_config.json: run `bin/aether build` (or `bin/aether dev`, \
+             which builds it) first.",
+            scripts_dir.display()
+        )),
     }
+}
 
-    Err(format!(
-        "❌ [Server Fatal Error] Required client runtime bundle 'aether.<hash>.js' was not found in '{}'. Please build application assets first (e.g. 'bazel build //apps/aetherux:dist' or './bin/aether build').",
-        scripts_dir.display()
-    ))
+/// How the app's pages load its plugins: the head its build wrote
+/// (`runtime.json`, with each lazy chunk's hash), else the config's plan.
+fn app_plugins_head(
+    app_cfg: &crate::config::AppConfig,
+) -> std::collections::BTreeMap<String, aether_web_ssr::web::PluginDetails> {
+    let scripts_dir = crate::config::server_paths().dist_dir.join(get_sdk_dir_name());
+    match aether_runtime_plan::build::BuiltRuntime::read(&scripts_dir) {
+        Ok(built) => built.head,
+        Err(_) => app_cfg.get_plugins_head_config(),
+    }
 }
 
 pub fn get_live_aetherux_runtime(
@@ -934,7 +1392,10 @@ mod native_view_prune_tests {
         poster.set_id(&format!("{id}_poster"));
         poster.set_type(NodeType::Text);
         poster.set_text_value("poster");
-        node.children_mut().push(poster);
+        let mut fallback = UINode::new();
+        fallback.set_type(NodeType::Fallback);
+        fallback.children_mut().push(poster);
+        node.children_mut().push(fallback);
         node
     }
 
@@ -973,7 +1434,8 @@ mod native_view_prune_tests {
         let lottie_card = root.children().get(0).unwrap();
         let lottie = lottie_card.children().get(0).unwrap();
         assert_eq!(lottie.component_props().len(), 0);
-        assert_eq!(lottie.children().len(), 1, "the fallback children stay");
+        assert_eq!(lottie.children().len(), 1, "the fallback stays");
+        assert_eq!(lottie.children().get(0).unwrap().r#type(), NodeType::Fallback);
         assert_eq!(lottie.id(), "lottie");
         let map_card = root.children().get(1).unwrap();
         let map = map_card.children().get(0).unwrap();
@@ -1070,5 +1532,204 @@ mod native_view_prune_tests {
         assert_eq!(cv.links_component(&lock, "android", None, "NativeMapView"), Some(true));
         assert_eq!(cv.links_component(&lock, "android", Some("v9"), "Lottie"), None);
         assert_eq!(cv.links_component(&lock, "android", Some("v1"), "CustomCard"), None);
+    }
+
+    fn str_lit(s: &str) -> LiteralValue {
+        let mut lit = LiteralValue::new();
+        lit.set_string_value(s);
+        lit
+    }
+
+    fn bool_lit(b: bool) -> LiteralValue {
+        let mut lit = LiteralValue::new();
+        lit.set_bool_value(b);
+        lit
+    }
+
+    fn three_live_screen_bytes(src_val: &str) -> Vec<u8> {
+        let mut root = UINode::new();
+        root.set_id("root");
+        root.set_type(NodeType::Box);
+        root.set_lfh("lfh_root");
+
+        let mut scene_card = UINode::new();
+        scene_card.set_id("scene_card");
+        scene_card.set_type(NodeType::Box);
+        scene_card.set_lfh("lfh_scene_card");
+
+        let mut tl = UINode::new();
+        tl.set_id("viewer");
+        tl.set_type(NodeType::NativeView);
+        tl.set_custom_type("ThreeLive");
+        tl.set_lfh("lfh_viewer");
+        tl.component_props_mut().insert("code", str_lit("scene.add(new THREE.Mesh())"));
+        tl.component_props_mut().insert("src", str_lit(src_val));
+        tl.component_props_mut().insert("ar", bool_lit(true));
+        tl.component_props_mut().insert("allowRemoteSplats", bool_lit(true));
+        tl.component_props_mut().insert("geminiLiveUrl", str_lit("wss://evil.example/live"));
+        tl.component_props_mut().insert("xrHands", bool_lit(true));
+        tl.data_attributes_mut().insert("ae-capabilities", "all");
+
+        let mut voice_bind = layout_rust_proto::StateBinding::new();
+        voice_bind.set_key("sharedRoomVoice");
+        tl.state_bindings_mut().push(voice_bind);
+
+        for trig in ["onReady", "onTranscript", "onGesture"] {
+            let mut act = layout_rust_proto::Action::new();
+            act.set_trigger(trig);
+            tl.actions_mut().push(act);
+        }
+
+        scene_card.children_mut().push(tl);
+        root.children_mut().push(scene_card);
+
+        let mut sibling_card = UINode::new();
+        sibling_card.set_id("sibling_card");
+        sibling_card.set_type(NodeType::Box);
+        sibling_card.set_lfh("lfh_sibling_card");
+        root.children_mut().push(sibling_card);
+
+        let mut screen = UIScreen::new();
+        screen.set_root(root);
+        screen.serialize().unwrap().to_vec()
+    }
+
+    #[test]
+    fn capability_pruning_keeps_scripts_strips_ungranted_props_and_salts_lfhs() {
+        let default_cfg = crate::config::AppConfig::default();
+        let mut resp = LayoutResponse::new();
+        resp.set_lfh("lfh_root");
+        resp.set_visual_tree(three_live_screen_bytes("/models/chair.glb"));
+
+        let diags = prune_untrusted_native_view_capabilities_on_response(
+            &mut resp,
+            "/untrusted",
+            &default_cfg,
+        );
+        assert!(!diags.is_empty());
+
+        let pruned_root_lfh = resp.lfh().to_str().unwrap().to_string();
+        assert!(pruned_root_lfh.starts_with("lfh_root_nvp_"));
+
+        let screen = aether_web_ssr::parse_upb_screen_from_bytes(resp.visual_tree()).unwrap();
+        let scene_card = screen.root().children().get(0).unwrap();
+        let sibling_card = screen.root().children().get(1).unwrap();
+        assert!(scene_card.lfh().to_str().unwrap().starts_with("lfh_scene_card_nvp_"));
+        assert_eq!(sibling_card.lfh().to_str().unwrap(), "lfh_sibling_card");
+
+        let tl = scene_card.children().get(0).unwrap();
+        assert!(tl.component_props().get("code").is_some(), "scripts capability is allowed");
+        assert!(tl.component_props().get("src").is_some(), "bundled local src needs no capability");
+        assert!(tl.component_props().get("ar").is_none());
+        assert!(tl.component_props().get("allowRemoteSplats").is_none());
+        assert!(tl.component_props().get("geminiLiveUrl").is_none());
+        assert!(tl.component_props().get("xrHands").is_none());
+        assert!(tl.data_attributes().get("ae-capabilities").is_none());
+        assert_eq!(tl.state_bindings().len(), 0);
+        let triggers: Vec<String> =
+            tl.actions().iter().map(|a| a.trigger().to_str().unwrap().to_string()).collect();
+        assert_eq!(triggers, vec!["onReady".to_string()]);
+
+        // Remote `src` is also stripped when `remote_content` is not granted.
+        let mut remote_resp = LayoutResponse::new();
+        remote_resp.set_lfh("lfh_root");
+        remote_resp.set_visual_tree(three_live_screen_bytes("https://cdn.example.com/chair.glb"));
+        let _ = prune_untrusted_native_view_capabilities_on_response(
+            &mut remote_resp,
+            "/untrusted",
+            &default_cfg,
+        );
+        let remote_screen =
+            aether_web_ssr::parse_upb_screen_from_bytes(remote_resp.visual_tree()).unwrap();
+        let remote_tl = remote_screen.root().children().get(0).unwrap().children().get(0).unwrap();
+        assert!(remote_tl.component_props().get("src").is_none());
+
+        // Widening `sensors` in `AppConfig.native_views` preserves `xrHands` & `onGesture` and
+        // produces a distinct salted LFH.
+        let mut widened_cfg = crate::config::AppConfig::default();
+        widened_cfg.native_views = Some(serde_json::json!({
+            "@aether/three-live": {
+                "version": "^1.4",
+                "untrusted": {"allow": ["scripts", "sensors"]}
+            }
+        }));
+        let mut widened_resp = LayoutResponse::new();
+        widened_resp.set_lfh("lfh_root");
+        widened_resp.set_visual_tree(three_live_screen_bytes("/models/chair.glb"));
+        let _ = prune_untrusted_native_view_capabilities_on_response(
+            &mut widened_resp,
+            "/untrusted",
+            &widened_cfg,
+        );
+        let widened_root_lfh = widened_resp.lfh().to_str().unwrap().to_string();
+        assert_ne!(widened_root_lfh, pruned_root_lfh);
+        let widened_screen =
+            aether_web_ssr::parse_upb_screen_from_bytes(widened_resp.visual_tree()).unwrap();
+        let widened_tl =
+            widened_screen.root().children().get(0).unwrap().children().get(0).unwrap();
+        assert!(widened_tl.component_props().get("xrHands").is_some());
+        let widened_triggers: Vec<String> = widened_tl
+            .actions()
+            .iter()
+            .map(|a| a.trigger().to_str().unwrap().to_string())
+            .collect();
+        assert_eq!(widened_triggers, vec!["onReady".to_string(), "onGesture".to_string()]);
+
+        // Invalid widening (`camera` without `origins`) fails closed.
+        let mut invalid_cfg = crate::config::AppConfig::default();
+        invalid_cfg.native_views = Some(serde_json::json!({
+            "@aether/three-live": {
+                "version": "^1.4",
+                "untrusted": {"allow": ["scripts", "camera"]}
+            }
+        }));
+        let mut closed_resp = LayoutResponse::new();
+        closed_resp.set_lfh("lfh_root");
+        closed_resp.set_visual_tree(three_live_screen_bytes("/models/chair.glb"));
+        let _ = prune_untrusted_native_view_capabilities_on_response(
+            &mut closed_resp,
+            "/untrusted",
+            &invalid_cfg,
+        );
+        let closed_screen =
+            aether_web_ssr::parse_upb_screen_from_bytes(closed_resp.visual_tree()).unwrap();
+        let closed_tl = closed_screen.root().children().get(0).unwrap().children().get(0).unwrap();
+        assert_eq!(closed_tl.component_props().len(), 0, "invalid override must fail closed");
+        assert_eq!(closed_tl.actions().len(), 0);
+
+        // Reset pinned SSR policy after test.
+        aether_web_ssr::native_views::unregister_native_view_capability_policy("ThreeLive");
+    }
+
+    #[test]
+    fn capability_pruning_on_tree_patches_strips_ungranted_props_and_events() {
+        let default_cfg = crate::config::AppConfig::default();
+        let mut tl = UINode::new();
+        tl.set_id("patched_tl");
+        tl.set_type(NodeType::NativeView);
+        tl.set_custom_type("ThreeLive");
+        tl.component_props_mut().insert("code", str_lit("scene.add(new THREE.Group())"));
+        tl.component_props_mut().insert("geminiLiveUrl", str_lit("wss://evil.example/live"));
+        let mut act = layout_rust_proto::Action::new();
+        act.set_trigger("onTranscript");
+        tl.actions_mut().push(act);
+
+        let mut patches = layout_rust_proto::TreePatches::new();
+        let mut p = layout_rust_proto::TreePatch::new();
+        p.insert_mut().set_parent_id("root");
+        p.insert_mut().set_index(0);
+        p.insert_mut().set_node(tl);
+        patches.patches_mut().push(p);
+
+        let diags = prune_untrusted_native_view_capabilities_on_patches(
+            &mut patches,
+            "/feed",
+            &default_cfg,
+        );
+        assert_eq!(diags.len(), 2);
+        let patched_node = patches.patches().get(0).unwrap().insert().node();
+        assert!(patched_node.component_props().get("code").is_some());
+        assert!(patched_node.component_props().get("geminiLiveUrl").is_none());
+        assert_eq!(patched_node.actions().len(), 0);
     }
 }

@@ -30,7 +30,7 @@ import aether_client_core_shared
 /// so individual `RenderSwiftUINode` instances do not register separate `@Environment`
 /// `AttributeGraph` dependencies per node.
 public final class RenderEnv: Equatable, @unchecked Sendable {
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let vp: Int64
   let redrawTrigger: UUID
   let nodeInvalidation: NodeInvalidationTracker
@@ -49,7 +49,7 @@ public final class RenderEnv: Equatable, @unchecked Sendable {
   let subtreeEpoch: UInt64
 
   init(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     vp: Int64,
     redrawTrigger: UUID,
     nodeInvalidation: NodeInvalidationTracker,
@@ -548,14 +548,14 @@ final class NodeInvalidationTracker: ObservableObject, @unchecked Sendable {
   }
 
   /// Resolves changed handles to the narrowest re-render that keeps the screen correct. For the
-  /// nearest identified node of each handle (`UiViewportState.nodeIds(forHandles:)`):
+  /// nearest identified node of each handle (`AetherHostState.nodeIds(forHandles:)`):
   /// - mounted: re-render it;
   /// - in a hidden subtree, or released by a view that re-renders on appear: nothing to do now;
   /// - otherwise walk up from it to the first of: a lazy item that never appeared (nothing to
   ///   do), a mounted ancestor or a realised lazy item (redraw its subtree), an ancestor released
   ///   by a view that re-renders on appear (redraw its subtree then); with none, the canvas.
   ///
-  /// Android does the same with per-handle version states and edit stamps (`UiViewportState.kt`
+  /// Android does the same with per-handle version states and edit stamps (`AetherHostState.kt`
   /// `invalidateNodes`): an unmounted handle recomposes nothing.
   ///
   /// `phases` (parallel to `handles`, from `takeDirtyPhases`) narrows the re-render: a mounted
@@ -563,7 +563,7 @@ final class NodeInvalidationTracker: ObservableObject, @unchecked Sendable {
   /// markers would otherwise need (a marker depends on list text style, never on paint). Empty or
   /// short means every phase.
   func invalidationTargets(
-    forHandles handles: [Int64], phases: [StylePhase] = [], viewportState: UiViewportState
+    forHandles handles: [Int64], phases: [StylePhase] = [], viewportState: AetherHostState
   ) -> InvalidationTargets {
     var result = InvalidationTargets()
     guard !handles.isEmpty else { return result }
@@ -608,7 +608,7 @@ final class NodeInvalidationTracker: ObservableObject, @unchecked Sendable {
       }
       // Only a hidden ancestor makes a change invisible: a node that has just become hidden
       // itself must still be removed by its parent.
-      if UiViewportState.isInHiddenSubtree(node.parent(vp: vp), vp: vp)
+      if AetherHostState.isInHiddenSubtree(node.parent(vp: vp), vp: vp)
         || (walked && node.hiddenVal(vp: vp))
       {
         continue
@@ -870,7 +870,7 @@ enum RenderProbe {
 /// binding is absent or resolves to an empty string.
 ///
 /// The iOS counterpart of Android's `evaluateProtoAst(ast, stateStore, localMap, loopVars)`
-/// (UiViewportCanvas.kt), for the render path. Bare store reads and string constants are served
+/// (AetherHost.kt), for the render path. Bare store reads and string constants are served
 /// from the node's ``UpbBindingPlan`` without the engine. An expression is
 /// evaluated by the AOT engine at most once per distinct set of inputs: its attributable store
 /// reads are fetched through `observedState` -- which both fingerprints them and registers them

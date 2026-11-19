@@ -672,32 +672,17 @@ pub(crate) const BUTTON_PADDING_DP: (f32, f32) = (24.0, 8.0);
 /// and draws its container at the measured size, centered.
 pub(crate) const BUTTON_TOUCH_TARGET_DP: f32 = 48.0;
 
-/// `buttonSizeSpecFor` (FormComponents.kt): a typed `size`'s container height and content
-/// padding (vertical, horizontal), in dp.
-pub(crate) fn button_size_spec(size: i32) -> Option<(f32, f32, f32)> {
-    match size {
-        1 => Some((28.0, 2.0, 8.0)),
-        2 => Some((32.0, 4.0, 12.0)),
-        3 => Some((40.0, 8.0, 16.0)),
-        4 => Some((48.0, 12.0, 24.0)),
-        5 => Some((56.0, 16.0, 32.0)),
-        _ => None,
-    }
-}
-
 /// How Compose boxes a button (`RenderButtonNode`, FormComponents.kt). The node's CSS padding
 /// is the button's content padding, inside its container (Compose never pads the button from
-/// outside), so a CSS-padded button adds no padding of its own. Otherwise the typed size's
-/// padding applies (only when no CSS sizes or pads the button), else the M3 content padding. A
-/// CSS-sized button (`height` / `min-height`) has no M3 minimum.
+/// outside), so a CSS-padded button adds no padding of its own; otherwise the M3 content padding
+/// applies. A typed `size` has no geometry of its own: the theme's `.ae-button-<size>` sizes the
+/// button through its style. A CSS-sized button (`height` / `min-height`) has no M3 minimum.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ButtonBox {
     /// Padding added inside the container besides the node's own: horizontal, vertical.
     pub(crate) pad: (f32, f32),
     /// The container's minimum size.
     pub(crate) min: Size<f32>,
-    /// The typed size's exact container height.
-    pub(crate) exact_height: Option<f32>,
 }
 
 /// The box a button's CSS lays out: its border is the container's stroke (`Button(border =)`),
@@ -849,21 +834,9 @@ impl<'a> FlatLayoutCtx<'a> {
         let ls = self.tree.style(handle);
         let css_padded = ls.is_some_and(|l| l.has_padding());
         let css_sized = ls.is_some_and(|l| l.has_height() || l.has_min_height());
-        let spec = if css_padded || css_sized {
-            None
-        } else {
-            self.tree.node(handle).and_then(|n| button_size_spec(i32::from(n.size())))
-        };
-        let min = if css_sized { Size::ZERO } else { BUTTON_MIN_DP };
-        match spec {
-            Some((height, v, h)) => ButtonBox {
-                pad: (h, v),
-                min: Size::new(BUTTON_MIN_DP.width, height),
-                exact_height: Some(height),
-            },
-            None if css_padded => ButtonBox { pad: (0.0, 0.0), min, exact_height: None },
-            None => ButtonBox { pad: BUTTON_PADDING_DP, min, exact_height: None },
-        }
+        let min = if css_sized || css_padded { Size::ZERO } else { BUTTON_MIN_DP };
+        let pad = if css_padded { (0.0, 0.0) } else { BUTTON_PADDING_DP };
+        ButtonBox { pad, min }
     }
 
     /// The labels of a `BUTTON` laid out flat. Compose puts the button's children in a
@@ -873,10 +846,17 @@ impl<'a> FlatLayoutCtx<'a> {
     /// other kinds of children are not drawn.
     pub(crate) fn button_labels(&self, handle: NodeHandle) -> Vec<NodeHandle> {
         let count = self.tree.child_count(handle);
-        let is_text =
-            |h: NodeHandle| self.tree.node(h).is_some_and(|n| n.r#type() == NodeType::Text);
+        let is_label = |h: NodeHandle| {
+            self.tree.node(h).is_some_and(|n| match n.r#type() {
+                NodeType::Text => true,
+                NodeType::Icon => {
+                    self.headless || !is_hybrid_node(self.tree, h, NodeType::Icon, false)
+                }
+                _ => false,
+            })
+        };
         if count == 1 || self.headless {
-            (0..count).map(|i| self.tree.child(handle, i)).filter(|&h| is_text(h)).collect()
+            (0..count).map(|i| self.tree.child(handle, i)).filter(|&h| is_label(h)).collect()
         } else {
             Vec::new()
         }
@@ -936,12 +916,6 @@ impl<'a> FlatLayoutCtx<'a> {
         width: AvailableSpace,
         rtl: bool,
     ) -> Option<(Size<f32>, [f32; 4])> {
-        let Some(ft) = self.env.fast_text_ctx else {
-            if !self.headless {
-                self.fail(FLAT_REASON_CLIENT_TEXT);
-            }
-            return None;
-        };
         let Some(node) = self.tree.node(label) else {
             self.fail(SCENE_FALLBACK_STALE);
             return None;
@@ -955,6 +929,29 @@ impl<'a> FlatLayoutCtx<'a> {
             parent_size: Size::NONE,
             min_size: Size::ZERO,
             sizing_mode: SizingMode::InherentSize,
+        };
+        if node.r#type() == NodeType::Icon {
+            let ls = self.tree.style(label);
+            let token = |k: &str| self.tokens.dimension(k);
+            let point = crate::flat_icon::icon_point_size_dp(node, ls, &token);
+            let name = crate::flat_icon::icon_name(node);
+            let weight = crate::flat_icon::icon_weight(ls);
+            let icon_size = match crate::flat_icon::icon_content_size_dp(&name, weight, point) {
+                Some((w, h)) => Size::new(w, h),
+                None if self.headless => Size::new(point, point),
+                None => {
+                    self.fail(SCENE_FALLBACK_ICON_METRICS);
+                    return None;
+                }
+            };
+            let size = measure_leaf(&style, &input, |_| icon_size);
+            return Some((size, insets(&style, None)));
+        }
+        let Some(ft) = self.env.fast_text_ctx else {
+            if !self.headless {
+                self.fail(FLAT_REASON_CLIENT_TEXT);
+            }
+            return None;
         };
         let mut ok = true;
         let blockers = self.text_blockers();
@@ -1392,13 +1389,23 @@ impl<'a> FlatLayoutCtx<'a> {
             self.measure_button_labels(&labels, gap, AvailableSpace::Definite(cw), rtl)?;
         // A row that does not wrap keeps its width and overflows a narrower button both ways,
         // centered as in the web's `inline-flex` button.
-        let nowrap =
-            !labels.is_empty() && labels.iter().all(|&l| fast_text::text_is_nowrap(self.tree, l));
+        let nowrap = !labels.is_empty()
+            && labels.iter().all(|&l| {
+                self.tree.node(l).is_some_and(|n| n.r#type() == NodeType::Text)
+                    && fast_text::text_is_nowrap(self.tree, l)
+            });
         let (lw, lh) = (if nowrap { size.width } else { size.width.min(cw) }, size.height);
         let visual_w = (lw.min(cw) + cl + cr + 2.0 * pad_h).max(bx.min.width);
-        let visual_h = bx.exact_height.unwrap_or((lh + ct + cb + 2.0 * pad_v).max(bx.min.height));
-        let dx = touch_target_inset(w, visual_w);
-        let dy = touch_target_inset(h, visual_h);
+        let visual_h = (lh + ct + cb + 2.0 * pad_v).max(bx.min.height);
+        // The touch-target margin only pads a container the minimum interactive size enlarged.
+        // A size the author gave the button (`height: 48`) is the container's own, as
+        // `Modifier.height` sizes Compose's `Surface`.
+        let ls = self.tree.style(button);
+        let css_padded = ls.is_some_and(|l| l.has_padding());
+        let author_w = css_padded || ls.is_some_and(|l| l.has_width() || l.has_min_width());
+        let author_h = css_padded || ls.is_some_and(|l| l.has_height() || l.has_min_height());
+        let dx = if author_w { 0.0 } else { touch_target_inset(w, visual_w) };
+        let dy = if author_h { 0.0 } else { touch_target_inset(h, visual_h) };
         // Centered in the container's content area: inside the touch-target margin, the node's
         // padding and border, and the button's own content padding. Each label is centered
         // vertically in the row, as Compose's `Row` centers its children.
@@ -1407,12 +1414,13 @@ impl<'a> FlatLayoutCtx<'a> {
         let row_end = row_start + lw;
         let mut offset = 0.0;
         for (&label, (label_size, label_insets)) in labels.iter().zip(each) {
+            let child_type = self.tree.node(label).map(|n| n.r#type()).unwrap_or(NodeType::Text);
             // A single label narrower than its text is clipped to the row, as before.
             let label_w = if labels.len() == 1 { lw } else { label_size.width };
             let label_x = if rtl { row_end - offset - label_w } else { row_start + offset };
             out.push(LaidOut {
                 handle: label,
-                node_type: NodeType::Text,
+                node_type: child_type,
                 rect: [
                     label_x,
                     y + dy + ct + pad_v + (ch - label_size.height) / 2.0,
@@ -1622,17 +1630,16 @@ impl FlatLayoutHost<'_, '_> {
                 if !ok {
                     return Size::ZERO;
                 }
-                let visual = Size::new(
-                    size.width.max(bx.min.width),
-                    bx.exact_height.unwrap_or(size.height.max(bx.min.height)),
-                );
+                let visual =
+                    Size::new(size.width.max(bx.min.width), size.height.max(bx.min.height));
                 // A definite size is the container's exact size; only an intrinsic axis grows to
-                // the touch target.
-                let laid = button_layout_size(visual);
+                // the touch target. A CSS-padded button uses its authored padding box directly.
+                let css_padded = ctx.tree.style(c.handle).is_some_and(|l| l.has_padding());
+                let laid = if css_padded { visual } else { button_layout_size(visual) };
                 Size::new(known.width.unwrap_or(laid.width), known.height.unwrap_or(laid.height))
             }
             NodeType::Icon
-                if !ctx.headless && !is_hybrid_node(ctx.tree, c.handle, NodeType::Icon, false) =>
+                if ctx.headless || !is_hybrid_node(ctx.tree, c.handle, NodeType::Icon, false) =>
             {
                 // `iconBuilder` / `IconNodeView`: a square of the icon's size, or its SF
                 // Symbol's frame (`flat_icon.rs`). Host-sized on the platform path
@@ -1647,6 +1654,7 @@ impl FlatLayoutHost<'_, '_> {
                 let weight = crate::flat_icon::icon_weight(style);
                 match crate::flat_icon::icon_content_size_dp(&name, weight, point) {
                     Some((w, h)) => Size::new(w, h),
+                    None if ctx.headless => Size::new(point, point),
                     None => {
                         // The symbol's frame is not registered yet: this bind renders through
                         // the platform renderer, which registers it.
@@ -1656,11 +1664,13 @@ impl FlatLayoutHost<'_, '_> {
                 }
             }
             t if is_hybrid(t) || t == NodeType::Icon => {
-                // Material 3 controls with deterministic intrinsic dimensions in Compose:
+                // Platform controls with deterministic intrinsic dimensions:
                 // bare Checkbox/RadioButton (24x24 dp), bare Switch (52x32 dp), Slider (44 dp
-                // height when given a definite width), and Input/Picker/DatePicker (48 dp height
-                // when given an explicit width). Toggle controls and Slider are `tree_sized` in
-                // `layout_ffi.rs`, so their solve remains cacheable.
+                // height when given a definite width), Picker/DatePicker (48 dp height when
+                // given an explicit width), and unstyled single-line Input (`env.platform`:
+                // 56 dp on Android/Flutter, 34 pt on iOS, 48 dp fallback). Toggle controls and
+                // Slider are `tree_sized` in `layout_ffi.rs`, so their solve remains cacheable.
+                let input_h = ctx.env.platform.unstyled_input_height_dp();
                 let m3_intrinsic = match t {
                     NodeType::RadioButton => Some((Size::new(24.0, 24.0), true)),
                     NodeType::Checkbox if node.label().is_empty() => {
@@ -1677,7 +1687,10 @@ impl FlatLayoutHost<'_, '_> {
                         })
                         .filter(|&w| w > 0.0)
                         .map(|w| (Size::new(w, 44.0), true)),
-                    NodeType::Input | NodeType::Picker | NodeType::DatePicker => {
+                    NodeType::Input => {
+                        known.width.filter(|&w| w > 0.0).map(|w| (Size::new(w, input_h), false))
+                    }
+                    NodeType::Picker | NodeType::DatePicker => {
                         known.width.filter(|&w| w > 0.0).map(|w| (Size::new(w, 48.0), false))
                     }
                     _ => None,
@@ -1697,11 +1710,50 @@ impl FlatLayoutHost<'_, '_> {
                         _ => 200.0,
                     };
                     match t {
-                        NodeType::Checkbox | NodeType::RadioButton => Size::new(24.0, 24.0),
-                        NodeType::Switch => Size::new(52.0, 32.0),
+                        NodeType::Checkbox | NodeType::RadioButton => {
+                            let label_len =
+                                node.label().to_str().unwrap_or("").chars().count() as f32;
+                            if label_len > 0.0 {
+                                Size::new((24.0 + 8.0 + label_len * 7.5).min(avail_w), 28.0)
+                            } else {
+                                Size::new(24.0, 24.0)
+                            }
+                        }
+                        NodeType::Switch => {
+                            let label_len =
+                                node.label().to_str().unwrap_or("").chars().count() as f32;
+                            if label_len > 0.0 {
+                                Size::new((52.0 + 8.0 + label_len * 7.5).min(avail_w), 32.0)
+                            } else {
+                                Size::new(52.0, 32.0)
+                            }
+                        }
                         NodeType::Slider => Size::new(avail_w, 44.0),
-                        NodeType::Input | NodeType::Picker | NodeType::DatePicker => {
-                            Size::new(avail_w, 48.0)
+                        NodeType::Input => {
+                            let lines = node.visible_line_count().max(1) as f32;
+                            let h = if node.input_multiline()
+                                || node.semantic_tag() == layout_rust_proto::SemanticTag::Textarea
+                            {
+                                (lines * 20.0 + 16.0).max(input_h)
+                            } else {
+                                input_h
+                            };
+                            measure_leaf(&c.style, input, |_| Size::new(avail_w, h))
+                        }
+                        NodeType::Picker | NodeType::DatePicker => {
+                            let label_len = node
+                                .text_value()
+                                .to_str()
+                                .ok()
+                                .filter(|s| !s.is_empty())
+                                .or_else(|| {
+                                    node.input_placeholder().to_str().ok().filter(|s| !s.is_empty())
+                                })
+                                .map(|s| s.chars().count())
+                                .unwrap_or(10) as f32;
+                            let intrinsic_w =
+                                (label_len * 8.5 + 48.0).clamp(132.0, avail_w.max(132.0));
+                            Size::new(intrinsic_w, 40.0)
                         }
                         NodeType::SegmentedControl => Size::new(avail_w, 40.0),
                         NodeType::Canvas => Size::new(300.0, 150.0),
@@ -1719,6 +1771,15 @@ impl FlatLayoutHost<'_, '_> {
                     }
                 }
                 let [l, t, r, b] = insets(&c.style, input.parent_size.width);
+                if ctx.headless
+                    && (node.semantic_tag() == layout_rust_proto::SemanticTag::Meter
+                        || node
+                            .a11y_role()
+                            .to_str()
+                            .is_ok_and(|role| role.eq_ignore_ascii_case("meter")))
+                {
+                    return Size::new(PROGRESS_DEFAULT_DP.width + l + r, 8.0 + t + b);
+                }
                 Size::new(l + r, t + b)
             }
             _ => {

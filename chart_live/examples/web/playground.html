@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mermaid-Live playground</title>
+  <style>
+    :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+    header { display: flex; gap: .75rem; align-items: center; padding: .5rem 1rem; border-bottom: 1px solid #8884; }
+    header h1 { font-size: 1rem; margin: 0 auto 0 0; }
+    main { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; min-height: 0; }
+    textarea { font: 13px/1.5 ui-monospace, monospace; padding: 1rem; border: 0; border-right: 1px solid #8884; resize: none; background: transparent; color: inherit; }
+    section { overflow: auto; padding: 1rem; }
+    #diagnostics { font: 12px ui-monospace, monospace; margin: .5rem 0 0; padding: 0; list-style: none; }
+    #diagnostics .error { color: #d93025; }
+    #diagnostics .warning { color: #b06000; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; grid-template-rows: 40% 60%; } }
+  </style>
+  <script type="module" src="../../packages/mermaid-live/src/element.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Mermaid-Live playground</h1>
+    <label>Theme <select id="theme"><option>auto</option><option>light</option><option>dark</option></select></label>
+    <button id="share" type="button">Copy share link</button>
+  </header>
+  <main>
+    <textarea id="source" spellcheck="false" aria-label="Mermaid source"></textarea>
+    <section>
+      <mermaid-live id="diagram" pan-zoom></mermaid-live>
+      <ul id="diagnostics" aria-live="polite"></ul>
+    </section>
+  </main>
+  <script type="module">
+    // Share links carry the diagram in the URL fragment, raw-DEFLATE compressed and base64url
+    // encoded (`#code=z:...`, as `mermaid-live link` writes them): no server sees the source.
+    const DEFAULT = 'flowchart LR\n  A([Client]) -->|gRPC| B{Auth}\n  B -->|ok| C[(DB)]\n  B -->|no| D[Login]\n';
+
+    const b64url = {
+      encode(bytes) {
+        let s = '';
+        for (const b of bytes) s += String.fromCharCode(b);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      },
+      decode(text) {
+        const s = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+        return Uint8Array.from(s, (c) => c.charCodeAt(0));
+      },
+    };
+
+    async function pipe(bytes, stream) {
+      return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+    }
+
+    async function encode(code) {
+      const z = await pipe(new TextEncoder().encode(code), new CompressionStream('deflate-raw'));
+      return 'z:' + b64url.encode(z);
+    }
+
+    async function decode(param) {
+      if (!param.startsWith('z:')) return param;
+      const raw = await pipe(b64url.decode(param.slice(2)), new DecompressionStream('deflate-raw'));
+      return new TextDecoder().decode(raw);
+    }
+
+    const source = document.getElementById('source');
+    const diagram = document.getElementById('diagram');
+    const list = document.getElementById('diagnostics');
+    const theme = document.getElementById('theme');
+
+    async function fromHash() {
+      const param = new URLSearchParams(location.hash.slice(1)).get('code');
+      try {
+        return param ? await decode(param) : DEFAULT;
+      } catch {
+        return DEFAULT;
+      }
+    }
+
+    function show(report) {
+      list.replaceChildren(...report.diagnostics.map((d) => {
+        const li = document.createElement('li');
+        li.className = d.severity;
+        li.textContent = `${d.line}:${d.column} ${d.code} ${d.message}` + (d.suggestedFix ? ` (${d.suggestedFix})` : '');
+        return li;
+      }));
+    }
+
+    diagram.addEventListener('render', (e) => show(e.detail.report));
+    diagram.addEventListener('error', (e) => show(e.detail.report));
+    diagram.addEventListener('node-click', (e) => console.log('node-click', e.detail));
+    source.addEventListener('input', () => { diagram.code = source.value; });
+    theme.addEventListener('change', () => diagram.setAttribute('theme', theme.value));
+    document.getElementById('share').addEventListener('click', async () => {
+      const url = new URL(location.href);
+      url.hash = 'code=' + await encode(source.value);
+      history.replaceState(null, '', url);
+      await navigator.clipboard?.writeText(url.href);
+    });
+    window.addEventListener('hashchange', async () => {
+      source.value = await fromHash();
+      diagram.code = source.value;
+    });
+
+    source.value = await fromHash();
+    diagram.code = source.value;
+  </script>
+</body>
+</html>

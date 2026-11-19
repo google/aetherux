@@ -745,6 +745,50 @@ fn build_svg_element_from_json(spec: &Value) -> lp::SvgElement {
     if let Some(vb) = spec.get("view_box").and_then(Value::as_str) {
         el.set_view_box(vb);
     }
+    if let Some(par) = spec.get("preserve_aspect_ratio").and_then(Value::as_str) {
+        el.set_preserve_aspect_ratio(par);
+    }
+    if let Some(regions) = spec.get("hit_regions").and_then(Value::as_array) {
+        for r in regions {
+            let mut hr = lp::SvgHitRegion::new();
+            if let Some(id) = r.get("id").and_then(Value::as_str) {
+                hr.set_id(id);
+            }
+            if let Some(kind) = r.get("kind").and_then(Value::as_str) {
+                hr.set_kind(kind);
+            }
+            if let Some(label) = r.get("label").and_then(Value::as_str) {
+                hr.set_label(label);
+            }
+            if let Some(x) = r.get("x").and_then(Value::as_f64) {
+                hr.set_x(x as f32);
+            }
+            if let Some(y) = r.get("y").and_then(Value::as_f64) {
+                hr.set_y(y as f32);
+            }
+            if let Some(w) = r.get("width").and_then(Value::as_f64) {
+                hr.set_width(w as f32);
+            }
+            if let Some(h) = r.get("height").and_then(Value::as_f64) {
+                hr.set_height(h as f32);
+            }
+            if let Some(cb) = r.get("callback").and_then(Value::as_str) {
+                hr.set_callback(cb);
+            }
+            if let Some(tip) = r.get("tooltip").and_then(Value::as_str) {
+                hr.set_tooltip(tip);
+            }
+            if let Some(points) = r.get("polygon").and_then(Value::as_array) {
+                for v in points.iter().filter_map(Value::as_f64) {
+                    hr.polygon_mut().push(v as f32);
+                }
+            }
+            if let Some(slop) = r.get("stroke_slop").and_then(Value::as_f64) {
+                hr.set_stroke_slop(slop as f32);
+            }
+            el.hit_regions_mut().push(hr);
+        }
+    }
     if let Some(anim) = spec.get("animate").and_then(Value::as_bool) {
         el.set_animate(anim);
     }

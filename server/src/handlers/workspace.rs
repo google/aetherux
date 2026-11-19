@@ -22,6 +22,7 @@ use crate::state::ServerState;
 #[derive(Serialize)]
 pub struct WorkspaceMetadata {
     pub default_path: String,
+    pub base_path: String,
     pub workspace_root: String,
     pub source_root: String,
     pub project_root: String,
@@ -43,10 +44,12 @@ pub async fn handle_workspace_metadata(State(state): State<ServerState>) -> impl
     let workspace_type = "oss".to_string();
 
     let default_path = crate::config::get_default_route();
+    let base_path = crate::config::get_base_path();
     let app_cfg = crate::config::get_cached_app_config();
 
     let meta = WorkspaceMetadata {
         default_path,
+        base_path,
         workspace_root,
         source_root,
         project_root,
@@ -60,6 +63,9 @@ pub async fn handle_workspace_metadata(State(state): State<ServerState>) -> impl
             ".md".to_string(),
             ".html".to_string(),
             ".json".to_string(),
+            ".a2ui".to_string(),
+            ".a2ui.json".to_string(),
+            ".a2ui.jsonl".to_string(),
         ],
         compiler: app_cfg.compiler.clone(),
         scripting: if app_cfg.is_scripting_enabled() {

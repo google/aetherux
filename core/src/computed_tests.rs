@@ -51,6 +51,7 @@ fn typed_builtins_lay_out_like_their_layout_kind() {
         direction: TextDirection::Ltr,
         parent: Some(NodeType::Stack),
         no_shrink: false,
+        block_flow: false,
         scroll_item: None,
     };
     let pairs = [
@@ -117,6 +118,7 @@ fn node_types_map_to_web_primitives() {
         direction: TextDirection::Ltr,
         parent: Some(NodeType::Stack),
         no_shrink: false,
+        block_flow: false,
         scroll_item: None,
     };
     // Below the root, `<main>` is `.ae-block`: a flex column.
@@ -210,6 +212,7 @@ fn flex_factors_and_scroll_children() {
         direction: TextDirection::Ltr,
         parent: Some(NodeType::ScrollView),
         no_shrink: true,
+        block_flow: false,
         scroll_item: None,
     };
     let plain = node("p", NodeType::Box);
@@ -767,4 +770,25 @@ fn dialog_and_drawer_are_excluded_from_parent_flex_flow() {
     assert_eq!(solve.children[0].style.display, Display::Leaf);
     assert_eq!(solve.children[1].style.display, Display::None);
     assert_eq!(solve.children[2].style.display, Display::None);
+}
+
+#[test]
+fn authored_display_block_ignores_child_flex_factors() {
+    let mut parent = node("block_parent", NodeType::Box);
+    parent.set_semantic_tag(SemanticTag::Main);
+    parent.layout_style_mut().set_display(CssDisplay::Block);
+    let mut child = node("child", NodeType::Box);
+    child.layout_style_mut().set_flex_grow(1.0);
+    child.layout_style_mut().set_flex_shrink(1.0);
+    child.layout_style_mut().flex_basis_mut().set_percentage(0.0);
+    parent.children_mut().push(child);
+    let mut root = node("root", NodeType::Stack);
+    root.children_mut().push(parent);
+    let tree = tree_of(root);
+    let block_h = tree.child(tree.root(), 0);
+    let solve = container_solve(&tree, block_h, &env(&NoTokens)).unwrap();
+    let child_style = &solve.children[0].style;
+    assert_eq!(child_style.flex_grow, 0.0);
+    assert_eq!(child_style.flex_shrink, 0.0);
+    assert_eq!(child_style.flex_basis, Dimension::Auto);
 }

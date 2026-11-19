@@ -1,0 +1,49 @@
+{
+  "name": "mermaid-live",
+  "version": "0.1.0",
+  "description": "Mermaid diagrams drawn by one small Rust compiler (WebAssembly): a <mermaid-live> element and a headless render/validate API. Mermaid-compatible; not affiliated with the Mermaid project.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./mermaid-live.d.ts",
+  "exports": {
+    ".": {
+      "types": "./mermaid-live.d.ts",
+      "default": "./src/index.js"
+    },
+    "./element": {
+      "types": "./element.d.ts",
+      "default": "./src/element.js"
+    },
+    "./mermaid_live.wasm": "./src/mermaid_live.wasm",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/*.js",
+    "src/mermaid_live.wasm",
+    "mermaid-live.d.ts",
+    "element.d.ts",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./src/element.js"
+  ],
+  "keywords": [
+    "mermaid",
+    "diagram",
+    "flowchart",
+    "web-component",
+    "wasm"
+  ],
+  "scripts": {
+    "build": "sh ../../scripts/build_web.sh",
+    "pretest": "test -f src/mermaid_live.wasm || npm run build",
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^15.11.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

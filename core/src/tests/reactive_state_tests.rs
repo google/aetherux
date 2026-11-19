@@ -105,7 +105,7 @@ fn test_state_store_polling_pipeline() {
 
 #[test]
 fn test_reactive_state_updates() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     viewport.set_state_store(state_store.clone());
 
@@ -193,7 +193,7 @@ fn test_reactive_state_updates() {
 /// handle intact, report only the bound node, and leave no dead weight.
 #[test]
 fn test_data_updates_keep_every_handle_and_report_only_the_bound_node() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     viewport.set_state_store(state_store.clone());
     let insert = |parent: &str, id: &str, attrs: HashMap<String, String>, bindings| {
@@ -253,7 +253,7 @@ fn test_data_updates_keep_every_handle_and_report_only_the_bound_node() {
 #[test]
 fn test_layout_load_binds_the_viewport_to_its_store() {
     use protobuf::Serialize as _;
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = std::sync::Arc::new(StateStore::new());
     let mut text = layout_rust_proto::UINode::new();
     text.set_id("bound");
@@ -340,7 +340,7 @@ fn in_place_rebind_matches_a_fresh_mount_at_the_final_state() {
     let link = crate::test_link::lock();
     let linked = link.bytes(&screen_bytes());
     let mount = |state: &[(&str, &str)]| {
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = std::sync::Arc::new(StateStore::new());
         for (k, v) in state {
             store.set_state(k.to_string(), v.to_string());
@@ -348,7 +348,7 @@ fn in_place_rebind_matches_a_fresh_mount_at_the_final_state() {
         crate::upb_parser::apply_serialized_layout(&linked, &viewport, store, None).unwrap();
         viewport
     };
-    let facts = |viewport: &UIViewportState| {
+    let facts = |viewport: &AetherHostState| {
         let tree = viewport.render_tree.load_full().unwrap();
         ["badge", "icon", "label"]
             .iter()
@@ -407,7 +407,7 @@ fn in_place_rebind_matches_a_fresh_mount_at_the_final_state() {
 #[test]
 fn test_conditional_render_drives_hidden_both_ways() {
     use protobuf::Serialize as _;
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = std::sync::Arc::new(StateStore::new());
     let guarded = |id: &str, authored_hidden: bool| {
         let mut node = layout_rust_proto::UINode::new();
@@ -474,7 +474,7 @@ fn test_conditional_render_drives_hidden_both_ways() {
 fn test_binding_update_reports_its_compile_time_phases() {
     use crate::token_resolver::{STYLE_PHASE_ALL, STYLE_PHASE_PAINT};
     use protobuf::Serialize as _;
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = std::sync::Arc::new(StateStore::new());
     let bind = |key: &str, state: &str, phases: Option<u8>| {
         let mut binding = layout_rust_proto::StateBinding::new();
@@ -747,11 +747,11 @@ fn screen_derived_cel_bindings_evaluate_on_load_update_and_archetype_reuse() {
     let pb_bytes = screen.serialize().unwrap();
 
     // 1. Initial load evaluates `x = 10` -> `db0 = 20` -> `db1 = 25` -> `db2.label = "val=25"`.
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = std::sync::Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(&pb_bytes, &viewport, store.clone(), None).unwrap();
 
-    let text_of = |vp: &UIViewportState, id: &str| -> String {
+    let text_of = |vp: &AetherHostState, id: &str| -> String {
         let tree = vp.render_tree.load_full().unwrap();
         let h = tree.find_by_id(id);
         tree.node(h).unwrap().text_value().to_string()
@@ -781,7 +781,7 @@ fn screen_derived_cel_bindings_evaluate_on_load_update_and_archetype_reuse() {
 
     // 5. Re-applying the same serialized layout into a second viewport hits `TemplateArchetype`
     //    cache and replays watched dotted paths into derived bindings (`__ae_derived_cel_2.label`).
-    let viewport2 = UIViewportState::new();
+    let viewport2 = AetherHostState::new();
     let store2 = std::sync::Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(&pb_bytes, &viewport2, store2.clone(), None)
         .unwrap();

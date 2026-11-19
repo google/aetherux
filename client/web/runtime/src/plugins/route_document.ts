@@ -27,6 +27,7 @@ import {trustedHTML} from '../trusted_types';
 import {
   AetherLayoutPayload,
   SlotFragment,
+  appBasePath,
   normalizeRouteKey,
   resolveBasePathTarget,
   trustFromResponse,
@@ -43,7 +44,20 @@ export const ROUTE_DOCUMENT_ACCEPT = 'text/html';
 export const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
 export const ATTR_ROUTE_SCRIPT = 'ae-route-script';
 
-/** The URL of `route`'s page: its path, without a legacy extension, resolved against the active base_path. */
+/**
+ * [ROUTE_SCRIPTS_URL_PREFIX] under the app's base path: where this page's
+ * route scripts are served (the SSR's `route_script_url`).
+ */
+export function routeScriptsUrlPrefix(): string {
+  return `${appBasePath()}${ROUTE_SCRIPTS_URL_PREFIX}`;
+}
+
+/**
+ * The URL of `route`'s page: the URL the address bar shows for it
+ * (`resolveBasePathTarget`: under the app's base path, and `<route>.html` on a
+ * plain static host). The page is fetched where it is shown, so a static host
+ * serves the file and the server renders the route.
+ */
 export function routeDocumentUrl(route: string): string {
   const path = (route || '/').split(/[?#]/)[0].replace(/\.(html|json)$/, '');
   const normalized = path.startsWith('/') ? path : `/${path}`;
@@ -51,11 +65,10 @@ export function routeDocumentUrl(route: string): string {
 }
 
 /**
- * Fetches a route document URL and, when a plain static file server (without
- * `aether_server` headers or extensionless clean-URL rewriting) answers `404`,
- * retries `<path>.html` and `<path>/index.html`.
+ * Fetches a route document at `docFetchUrl` ([routeDocumentUrl], one request:
+ * the explicit page URL needs no fallback on a static host).
  */
-export async function fetchRouteDocumentWithStaticFallback(
+export async function fetchRouteDocument(
   fetchFn: (
     url: string,
     init?: RequestInit & {
@@ -73,61 +86,7 @@ export async function fetchRouteDocumentWithStaticFallback(
     retryDelayMs?: number;
   },
 ): Promise<Response> {
-  const res = await fetchFn(docFetchUrl, init);
-  if (
-    !res ||
-    res.status !== 404 ||
-    res.headers?.get(AE.HEADER_TRUST) != null ||
-    res.headers?.get('x-aether-error') != null
-  ) {
-    return res;
-  }
-  const qIdx = docFetchUrl.indexOf('?');
-  const pathPart = qIdx >= 0 ? docFetchUrl.slice(0, qIdx) : docFetchUrl;
-  const querySuffix = qIdx >= 0 ? docFetchUrl.slice(qIdx) : '';
-  if (pathPart.endsWith('.html')) {
-    return res;
-  }
-  const trimmed = pathPart.replace(/\/+$/, '');
-  const candidates: string[] = [];
-  if (qIdx >= 0) {
-    try {
-      const lang = new URLSearchParams(querySuffix.slice(1))
-        .get('lang')
-        ?.trim();
-      if (
-        lang &&
-        lang !== 'en' &&
-        /^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(lang) &&
-        !trimmed.startsWith(`/${lang}/`) &&
-        trimmed !== `/${lang}`
-      ) {
-        const locBase =
-          trimmed === '' ? `/${lang}/index` : `/${lang}${trimmed}`;
-        candidates.push(
-          `${locBase}.html${querySuffix}`,
-          `${locBase}/index.html${querySuffix}`,
-        );
-      }
-    } catch (_) {}
-  }
-  if (trimmed === '') {
-    candidates.push(`/index.html${querySuffix}`);
-  } else {
-    candidates.push(
-      `${trimmed}.html${querySuffix}`,
-      `${trimmed}/index.html${querySuffix}`,
-    );
-  }
-  for (const candidate of candidates) {
-    try {
-      const retryRes = await fetchFn(candidate, init);
-      if (retryRes && retryRes.ok) {
-        return retryRes;
-      }
-    } catch (_) {}
-  }
-  return res;
+  return fetchFn(docFetchUrl, init);
 }
 
 /** Whether `url` is a route script (or route sandbox script) URL. */
@@ -136,7 +95,7 @@ export function isRouteScriptUrl(
 ): url is string {
   return (
     typeof url === 'string' &&
-    url.startsWith(ROUTE_SCRIPTS_URL_PREFIX) &&
+    url.startsWith(routeScriptsUrlPrefix()) &&
     url.endsWith('.js') &&
     !url.includes('..') &&
     !/[?#\\]/.test(url)
@@ -450,21 +409,71 @@ export function isForeignRuntime(payload: AetherLayoutPayload): boolean {
   return Boolean(payload.js_hash && live && payload.js_hash !== live);
 }
 
-/** Records that a route script URL has already been executed in this document. */
-export function markRouteScriptExecuted(url: string | null | undefined): void {
-  if (!isRouteScriptUrl(url)) return;
-  const win = window as any;
+interface RouteScriptWindow {
+  origin?: string;
+  location?: {readonly origin?: string};
+  document?: Document;
+  Aether?: {
+    helpers?: Record<string, unknown>;
+    routeScriptsInFlight?: number;
+    _runDerive?: () => void;
+    registerEntityBindings?: (bindings: unknown[]) => void;
+    loadSandboxRouteScript?: (url: string) => unknown;
+    sandbox?: {derives: boolean; currentRoute: string | null};
+  };
+  __ae_executed_route_scripts?: Set<string>;
+  __ae_landing_derive_adopted?: boolean;
+  __ae_route_derives?: Map<string, unknown>;
+  __ae_route_helpers?: Map<string, Record<string, unknown>>;
+  __ae_route_entity_bindings?: Map<string, unknown[]>;
+  __ae_entity_bindings?: unknown[];
+}
+
+function executedRouteScripts(win: RouteScriptWindow): Set<string> {
   if (!win.__ae_executed_route_scripts) {
     win.__ae_executed_route_scripts = new Set<string>();
   }
-  win.__ae_executed_route_scripts.add(url);
+  return win.__ae_executed_route_scripts;
+}
+
+/** Records that a route script URL has already been executed in this document. */
+export function markRouteScriptExecuted(url: string | null | undefined): void {
+  if (!isRouteScriptUrl(url)) return;
+  if (typeof window === 'undefined') return;
+  executedRouteScripts(window as unknown as RouteScriptWindow).add(url);
 }
 
 /** Whether a route script URL has already been executed in this document. */
 export function isRouteScriptExecuted(url: string | null | undefined): boolean {
   if (!isRouteScriptUrl(url)) return false;
-  const win = window as any;
+  if (typeof window === 'undefined') return false;
+  const win = window as unknown as RouteScriptWindow;
   return Boolean(win.__ae_executed_route_scripts?.has(url));
+}
+
+/**
+ * Preloads a route module via `<link rel="modulepreload">` so the browser
+ * fetches and compiles it alongside the document body without evaluating its
+ * top-level effects before swap time.
+ */
+export function preloadRouteScript(url: string | null | undefined): void {
+  if (!isRouteScriptUrl(url) || isRouteScriptExecuted(url)) return;
+  const win =
+    typeof window !== 'undefined'
+      ? (window as unknown as RouteScriptWindow)
+      : undefined;
+  if (win?.origin === 'null' || win?.location?.origin === 'null') return;
+  const doc =
+    win?.document ?? (typeof document !== 'undefined' ? document : undefined);
+  if (!doc?.head) return;
+  const alreadyPreloaded = Array.from(
+    doc.head.querySelectorAll('link[rel="modulepreload"]'),
+  ).some((l) => l.getAttribute('href') === url);
+  if (alreadyPreloaded) return;
+  const link = doc.createElement('link');
+  link.rel = 'modulepreload';
+  link.href = url;
+  doc.head.appendChild(link);
 }
 
 /**
@@ -476,32 +485,79 @@ export function isRouteScriptExecuted(url: string | null | undefined): boolean {
  * The kernel's `runDerive` runs whatever the helpers hold, so they are made
  * to hold the active route's and nothing else.
  */
-function routeDerives(win: any): Map<string, unknown> {
+function routeDerives(win: RouteScriptWindow): Map<string, unknown> {
   if (!win.__ae_route_derives) win.__ae_route_derives = new Map();
   return win.__ae_route_derives;
 }
 
 /**
- * Credits the derive function the landing page's inline route script left on
- * the helpers to that script's URL, once, before the first navigation
- * replaces it. (A landing page whose script URL is unknown is imported again
- * when revisited, which registers its function anew.)
+ * Each trusted route's published `Aether.helpers` entries (other than
+ * `__ae_derive`), by route script URL. Isolates hoisted canvas callbacks,
+ * mount wrappers, and same-named helper functions across SPA route visits.
  */
-export function adoptLandingDerive(win: any): void {
-  if (win.__ae_landing_derive_adopted || typeof document === 'undefined') {
+function routeHelpers(
+  win: RouteScriptWindow,
+): Map<string, Record<string, unknown>> {
+  if (!win.__ae_route_helpers) win.__ae_route_helpers = new Map();
+  return win.__ae_route_helpers;
+}
+
+function clearCompilerHelpers(win: RouteScriptWindow): void {
+  const helpers = win.Aether?.helpers;
+  if (!helpers) return;
+  for (const key of Object.keys(helpers)) {
+    if (key.startsWith('__ae_')) delete helpers[key];
+  }
+}
+
+function recordRouteHelpers(
+  win: RouteScriptWindow,
+  url: string,
+  before: Record<string, unknown>,
+): void {
+  const helpers = win.Aether?.helpers;
+  const own: Record<string, unknown> = {};
+  if (helpers) {
+    for (const key of Object.keys(helpers)) {
+      if (key === '__ae_derive') continue;
+      if (
+        !Object.prototype.hasOwnProperty.call(before, key) ||
+        helpers[key] !== before[key]
+      ) {
+        own[key] = helpers[key];
+      }
+    }
+  }
+  routeHelpers(win).set(url, own);
+}
+
+/**
+ * Credits the derive function and helpers the landing page's inline route
+ * script left on `Aether.helpers` to that script's URL, once, before the first
+ * navigation replaces them, and marks that script executed so revisiting the
+ * landing route restores its definitions instead of re-importing a cached ES
+ * module no-op.
+ */
+export function adoptLandingDerive(win: unknown): void {
+  const w = win as RouteScriptWindow | null | undefined;
+  if (!w) return;
+  const doc =
+    w.document ?? (typeof document !== 'undefined' ? document : undefined);
+  if (w.__ae_landing_derive_adopted || !doc) {
     return;
   }
-  win.__ae_landing_derive_adopted = true;
-  const landing = document
+  w.__ae_landing_derive_adopted = true;
+  const landing = doc
     .querySelector(`script[${ATTR_ROUTE_SCRIPT}]`)
     ?.getAttribute(ATTR_ROUTE_SCRIPT);
-  const fn = win.Aether?.helpers?.__ae_derive;
-  if (isRouteScriptUrl(landing) && typeof fn === 'function') {
-    routeDerives(win).set(landing, fn);
+  if (!isRouteScriptUrl(landing)) return;
+  executedRouteScripts(w).add(landing);
+  const fn = w.Aether?.helpers?.__ae_derive;
+  if (typeof fn === 'function') {
+    routeDerives(w).set(landing, fn);
   }
-  if (isRouteScriptUrl(landing)) {
-    routeEntityBindings(win).set(landing, entityBindingsOf(win));
-  }
+  recordRouteHelpers(w, landing, {});
+  routeEntityBindings(w).set(landing, entityBindingsOf(w));
 }
 
 /**
@@ -511,7 +567,7 @@ export function adoptLandingDerive(win: any): void {
  * (spa.ts). Without this a revisited route's `entities.<name>` keys stayed
  * cleared and its text kept the values its cached markup was rendered with.
  */
-function routeEntityBindings(win: any): Map<string, unknown[]> {
+function routeEntityBindings(win: RouteScriptWindow): Map<string, unknown[]> {
   if (!win.__ae_route_entity_bindings) {
     win.__ae_route_entity_bindings = new Map();
   }
@@ -519,42 +575,47 @@ function routeEntityBindings(win: any): Map<string, unknown[]> {
 }
 
 /** The entity bindings the last route script published, or none. */
-function entityBindingsOf(win: any): unknown[] {
+function entityBindingsOf(win: RouteScriptWindow): unknown[] {
   return Array.isArray(win.__ae_entity_bindings)
     ? win.__ae_entity_bindings.slice()
     : [];
 }
 
 /** Makes `url`'s entity bindings (or none) the registered ones. */
-function activateRouteEntityBindings(win: any, url: string | null): void {
+function activateRouteEntityBindings(
+  win: RouteScriptWindow,
+  url: string | null,
+): void {
   const bindings = (url && routeEntityBindings(win).get(url)) || [];
   win.__ae_entity_bindings = bindings.slice();
   win.Aether?.registerEntityBindings?.(win.__ae_entity_bindings);
 }
 
-/** Makes `url`'s derive function (or none) the one the helpers hold. */
-function activateRouteDerive(win: any, url: string | null): void {
+/** Makes `url`'s helpers and derive function (or none) the active ones. */
+function activateRouteHelpers(
+  win: RouteScriptWindow,
+  url: string | null,
+): void {
   const helpers = win.Aether?.helpers;
   if (!helpers) return;
+  clearCompilerHelpers(win);
+  const saved = url ? routeHelpers(win).get(url) : undefined;
+  if (saved) {
+    Object.assign(helpers, saved);
+  }
   const fn = url ? routeDerives(win).get(url) : undefined;
   if (typeof fn === 'function') helpers.__ae_derive = fn;
   else delete helpers.__ae_derive;
 }
 
 /**
- * Runs a fetched route's code: imports its route script (expressions and, on
- * a trusted route, the module), and has the sandbox frame load its sandbox
- * script. A module import runs once per URL; the script only defines, so a
- * route visited again already has its definitions. The route's derived state
- * becomes the only one that runs (`activateRouteDerive`), and is brought up
- * to the current state; its entity bindings are registered again
- * (`activateRouteEntityBindings`).
+ * Imports a fetched route's plugin chunks and route script, and makes the
+ * route's helpers, derived state, and entity bindings the active ones.
  */
-export async function runRouteScripts(
+async function importRouteCode(
+  win: RouteScriptWindow,
   payload: AetherLayoutPayload,
 ): Promise<void> {
-  const win = window as any;
-  adoptLandingDerive(win);
   if (payload.plugin_urls?.length) {
     await Promise.all(
       payload.plugin_urls.map((u) =>
@@ -565,21 +626,60 @@ export async function runRouteScripts(
   const routeScript = isRouteScriptUrl(payload.route_script_url)
     ? payload.route_script_url
     : null;
-  if (routeScript && !isRouteScriptExecuted(routeScript)) {
-    // Whatever derive function the helpers hold is another route's.
-    if (win.Aether?.helpers) delete win.Aether.helpers.__ae_derive;
+  if (routeScript && !executedRouteScripts(win).has(routeScript)) {
+    // Strip previous routes' compiler-emitted helpers and derive before import.
+    clearCompilerHelpers(win);
+    const beforeHelpers = {...(win.Aether?.helpers ?? {})};
     try {
       await import(/* @vite-ignore */ routeScript);
-      markRouteScriptExecuted(routeScript);
+      executedRouteScripts(win).add(routeScript);
+      routeDerives(win).set(routeScript, win.Aether?.helpers?.__ae_derive);
+      recordRouteHelpers(win, routeScript, beforeHelpers);
+      routeEntityBindings(win).set(routeScript, entityBindingsOf(win));
     } catch (err) {
       console.error(`❌ [Aether SPA] Route script ${routeScript} failed:`, err);
     }
-    routeDerives(win).set(routeScript, win.Aether?.helpers?.__ae_derive);
-    routeEntityBindings(win).set(routeScript, entityBindingsOf(win));
   }
-  activateRouteDerive(win, routeScript);
+  activateRouteHelpers(win, routeScript);
   activateRouteEntityBindings(win, routeScript);
   win.Aether?._runDerive?.();
+}
+
+/**
+ * Runs a fetched route's code: imports its route script (expressions and, on
+ * a trusted route, the module), and has the sandbox frame load its sandbox
+ * script. A module import runs once per URL; the script only defines, so a
+ * route visited again already has its definitions. The route's helpers and
+ * derived state become the only ones active (`activateRouteHelpers`), and
+ * derived state is brought up to the current state; its entity bindings are
+ * registered again (`activateRouteEntityBindings`).
+ *
+ * `Aether.routeScriptsInFlight` counts the runs between importing the route's
+ * plugin chunks and activating its route script. A lazy plugin chunk hydrates
+ * the page as soon as it lands (aether.ts `hydrateLatePlugin`), before the
+ * route script that defines the page's helpers has run, so a plugin that finds
+ * a helper missing while this is non-zero waits for the hydration that follows
+ * instead of reporting it.
+ */
+export async function runRouteScripts(
+  payload: AetherLayoutPayload,
+): Promise<void> {
+  const win = window as unknown as RouteScriptWindow;
+  adoptLandingDerive(win);
+  const aether = win.Aether;
+  if (aether) {
+    aether.routeScriptsInFlight =
+      (Number(aether.routeScriptsInFlight) || 0) + 1;
+  }
+  try {
+    await importRouteCode(win, payload);
+  } finally {
+    if (aether)
+      aether.routeScriptsInFlight = Math.max(
+        0,
+        (Number(aether.routeScriptsInFlight) || 0) - 1,
+      );
+  }
   // A route without a sandbox script must not have the page's state changes
   // forwarded to the previous route's sandboxed derivation, nor have that
   // route reactivated by a reload after the frame is torn down.

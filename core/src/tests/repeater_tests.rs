@@ -69,9 +69,9 @@ mod repeater_fixtures {
     pub fn load(
         root: layout_rust_proto::UINode,
         store: &std::sync::Arc<StateStore>,
-    ) -> UIViewportState {
+    ) -> AetherHostState {
         use protobuf::Serialize as _;
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let mut screen = layout_rust_proto::UIScreen::new();
         screen.set_root(root);
         crate::upb_parser::apply_serialized_layout(
@@ -85,7 +85,7 @@ mod repeater_fixtures {
     }
 
     /// `(id, text)` of every child of the node `id` names.
-    pub fn rows(viewport: &UIViewportState, id: &str) -> Vec<(String, String)> {
+    pub fn rows(viewport: &AetherHostState, id: &str) -> Vec<(String, String)> {
         let tree = viewport.render_tree.load_full().unwrap();
         let handle = tree.find_by_id(id);
         (0..tree.child_count(handle))
@@ -99,7 +99,7 @@ mod repeater_fixtures {
             .collect()
     }
 
-    pub fn update(viewport: &UIViewportState, key: &str, value: &str) -> DataUpdateOutcome {
+    pub fn update(viewport: &AetherHostState, key: &str, value: &str) -> DataUpdateOutcome {
         viewport
             .apply_data_update_outcome(HashMap::from([(key.to_string(), value.to_string())]))
             .unwrap()
@@ -269,7 +269,7 @@ fn test_unkeyed_repeater_rebinds_instances_in_place_by_position() {
 
 /// Whether every handle in `changed` is `run` or a node under it, and `run` is among them.
 fn changes_within(
-    viewport: &UIViewportState,
+    viewport: &AetherHostState,
     changed: &[crate::upb_node_tree::NodeHandle],
     run: crate::upb_node_tree::NodeHandle,
 ) -> bool {
@@ -288,7 +288,7 @@ fn changes_within(
 }
 
 /// The handles of every child of the node `id` names, in order.
-fn child_handles(viewport: &UIViewportState, id: &str) -> Vec<crate::upb_node_tree::NodeHandle> {
+fn child_handles(viewport: &AetherHostState, id: &str) -> Vec<crate::upb_node_tree::NodeHandle> {
     let tree = viewport.render_tree.load_full().unwrap();
     let handle = tree.find_by_id(id);
     (0..tree.child_count(handle)).map(|n| tree.child(handle, n)).collect()
@@ -373,9 +373,9 @@ fn load_windowed(
     root: layout_rust_proto::UINode,
     store: &std::sync::Arc<StateStore>,
     window: usize,
-) -> UIViewportState {
+) -> AetherHostState {
     use protobuf::Serialize as _;
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     viewport.set_repeater_window(window);
     let mut screen = layout_rust_proto::UIScreen::new();
     screen.set_root(root);
@@ -415,7 +415,7 @@ fn test_windowed_repeater_mounts_a_prefix_and_materializes_on_demand() {
     let root = container("scroll", layout_rust_proto::NodeType::ScrollView, vec![feed]);
     let viewport = load_windowed(root, &store, 3);
     let each_handle = viewport.render_tree.load_full().unwrap().find_by_id("feed_each");
-    let texts = |v: &UIViewportState| -> Vec<String> {
+    let texts = |v: &AetherHostState| -> Vec<String> {
         rows(v, "feed_each").into_iter().map(|(_, text)| text).collect()
     };
 
@@ -586,7 +586,7 @@ fn test_keyed_repeater_reorders_and_removes_by_key() {
         each("feed_each", "feed", "item", "", vec![bound_text("row", select("item", "t"))]);
     feed.repeater_mut().set_key(select("item", "id"));
     let viewport = load(feed, &store);
-    let ids = |v: &UIViewportState| -> Vec<String> {
+    let ids = |v: &AetherHostState| -> Vec<String> {
         rows(v, "feed_each").into_iter().map(|(id, _)| id).collect()
     };
     assert_eq!(ids(&viewport), vec!["feed_each:ka:row", "feed_each:kb:row", "feed_each:kc:row"]);
@@ -665,7 +665,7 @@ fn test_nested_repeater_rebuilds_in_its_outer_scope() {
 #[test]
 fn test_tree_patches_edit_in_place_and_track_registrations() {
     use protobuf::Serialize as _;
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("label".to_string(), "from state".to_string());
     viewport.set_state_store(state_store.clone());
@@ -780,7 +780,7 @@ fn test_tree_patches_edit_in_place_and_track_registrations() {
 #[test]
 fn test_subtree_append_and_suspense_replace_via_layout_and_action_envelopes() {
     use protobuf::Serialize as _;
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("skeleton_msg".to_string(), "Loading...".to_string());
     state_store.set_state("header_title".to_string(), "Feed v1".to_string());
@@ -1005,7 +1005,7 @@ fn test_subtree_append_and_suspense_replace_via_layout_and_action_envelopes() {
 #[test]
 fn test_json_server_action_and_sse_push_tree_patches_proto() {
     use protobuf::Serialize as _;
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     viewport.set_state_store(state_store.clone());
 

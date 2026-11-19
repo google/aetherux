@@ -899,7 +899,7 @@ private struct ScrollableStackRegistration: View {
   let proxy: ProxyBox
   let scroll: UpbNode
   let vp: Int64
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let nodeId: String
   let scrollKey: String
   let viewportId: String
@@ -1299,7 +1299,7 @@ internal func resolveBoxZStackAlignment(alignItems: String?, justifyItems: Strin
 /// A list item's marker (`::marker`), in the item's typography, which the core resolves (own or
 /// inherited) into its style: color, font size, weight, style and family, and letter-spacing.
 private func listMarkerText(
-  _ marker: String, node: UpbNode, vp: Int64, viewportState: UiViewportState
+  _ marker: String, node: UpbNode, vp: Int64, viewportState: AetherHostState
 ) -> Text {
   let size = node.fontSizeVal(vp: vp, viewportState: viewportState)?.resolved(fontSize: 17.0)
   let weight = node.fontWeightVal(vp: vp)

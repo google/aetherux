@@ -440,9 +440,24 @@ extension NodeRenderer {
     let crBottomLeading = crBottomStart ?? (isRtl ? crPhysBottomRight : crPhysBottomLeft)
     let crBottomTrailing = crBottomEnd ?? (isRtl ? crPhysBottomLeft : crPhysBottomRight)
 
+    // Percentage corners (`border-radius: 50%`): a corner is a length or a fraction, never both.
+    let fPhysTopLeft = usesBaseCorners ? baseCorners?.topLeftFraction : nil
+    let fPhysTopRight = usesBaseCorners ? baseCorners?.topRightFraction : nil
+    let fPhysBottomLeft = usesBaseCorners ? baseCorners?.bottomLeftFraction : nil
+    let fPhysBottomRight = usesBaseCorners ? baseCorners?.bottomRightFraction : nil
+    let fTopStart = usesBaseCorners ? baseCorners?.topStartFraction : nil
+    let fTopEnd = usesBaseCorners ? baseCorners?.topEndFraction : nil
+    let fBottomStart = usesBaseCorners ? baseCorners?.bottomStartFraction : nil
+    let fBottomEnd = usesBaseCorners ? baseCorners?.bottomEndFraction : nil
+    let hasCornerFractions =
+      [
+        fPhysTopLeft, fPhysTopRight, fPhysBottomLeft, fPhysBottomRight, fTopStart, fTopEnd,
+        fBottomStart, fBottomEnd,
+      ].contains { $0 != nil }
+
     let hasNonUniformCorners =
       crTopLeading != nil || crTopTrailing != nil || crBottomLeading != nil
-      || crBottomTrailing != nil
+      || crBottomTrailing != nil || hasCornerFractions
 
     // Every typed shadow renders, in proto order, on the node's corner shape.
     let baseBoxShadows =
@@ -480,6 +495,10 @@ extension NodeRenderer {
     let activeRotationDeg = (triggeredRotationDeg ?? 0.0) + (typedTransform?.rotateDeg ?? 0.0)
     let activeTranslationX = (triggeredTranslationX ?? 0.0) + (typedTransform?.translateX ?? 0.0)
     let activeTranslationY = (triggeredTranslationY ?? 0.0) + (typedTransform?.translateY ?? 0.0)
+    // A percentage `translate` (fractions of the view's own size), resolved at layout.
+    let activeTranslationFraction = CGSize(
+      width: typedTransform?.translateXFraction ?? 0.0,
+      height: typedTransform?.translateYFraction ?? 0.0)
     let activeSkewXDeg = typedTransform?.skewXDeg ?? 0.0
     let activeSkewYDeg = typedTransform?.skewYDeg ?? 0.0
     let activeTransformOrigin = node.transformOrigin(vp: vp) ?? .center
@@ -600,15 +619,37 @@ extension NodeRenderer {
       ? node.effectiveInsetRightCgFloat(
         vp: vp, viewportState: viewportState, layoutDirection: effectiveLayoutDirection) : nil
 
-    let physTL = (isRtl ? crTopEnd : crTopStart) ?? crPhysTopLeft ?? cornerRadius
-    let physTR = (isRtl ? crTopStart : crTopEnd) ?? crPhysTopRight ?? cornerRadius
-    let physBR = (isRtl ? crBottomStart : crBottomEnd) ?? crPhysBottomRight ?? cornerRadius
-    let physBL = (isRtl ? crBottomEnd : crBottomStart) ?? crPhysBottomLeft ?? cornerRadius
+    // Each physical corner takes its logical corner (RTL-mapped), else its physical one, else the
+    // uniform radius; whichever wins is a length or a percentage.
+    func physicalCorner(
+      _ logical: (CGFloat?, CGFloat?), _ physical: (CGFloat?, CGFloat?)
+    ) -> (length: CGFloat, fraction: CGFloat) {
+      if logical.0 != nil || logical.1 != nil { return (logical.0 ?? 0, logical.1 ?? 0) }
+      if physical.0 != nil || physical.1 != nil { return (physical.0 ?? 0, physical.1 ?? 0) }
+      return (cornerRadius, 0)
+    }
+    let cornerTL = physicalCorner(
+      isRtl ? (crTopEnd, fTopEnd) : (crTopStart, fTopStart), (crPhysTopLeft, fPhysTopLeft))
+    let cornerTR = physicalCorner(
+      isRtl ? (crTopStart, fTopStart) : (crTopEnd, fTopEnd), (crPhysTopRight, fPhysTopRight))
+    let cornerBR = physicalCorner(
+      isRtl ? (crBottomStart, fBottomStart) : (crBottomEnd, fBottomEnd),
+      (crPhysBottomRight, fPhysBottomRight))
+    let cornerBL = physicalCorner(
+      isRtl ? (crBottomEnd, fBottomEnd) : (crBottomStart, fBottomStart),
+      (crPhysBottomLeft, fPhysBottomLeft))
+    let physTL = cornerTL.length
+    let physTR = cornerTR.length
+    let physBR = cornerBR.length
+    let physBL = cornerBL.length
+    let cornerFractions = CornerFractions(
+      tl: cornerTL.fraction, tr: cornerTR.fraction, br: cornerBR.fraction, bl: cornerBL.fraction)
 
     let shape: AnyShape = {
       if hasNonUniformCorners || cornerRadius > 0.0 {
         return AnyShape(
-          RoundedRectShape(tl: physTL, tr: physTR, br: physBR, bl: physBL))
+          RoundedRectShape(
+            tl: physTL, tr: physTR, br: physBR, bl: physBL, fractions: cornerFractions))
       }
       return zeroCornerShape
     }()
@@ -617,7 +658,8 @@ extension NodeRenderer {
       guard let b = borderInfo, b.width > 0.0 else { return shape }
       return AnyShape(
         RoundedRectShape(
-          tl: physTL, tr: physTR, br: physBR, bl: physBL, insetBy: b.width / 2.0))
+          tl: physTL, tr: physTR, br: physBR, bl: physBL, insetBy: b.width / 2.0,
+          fractions: cornerFractions))
     }()
 
     let outline: NodeOutline? = {
@@ -631,7 +673,9 @@ extension NodeRenderer {
           tl: grown(physTL),
           tr: grown(physTR),
           br: grown(physBR),
-          bl: grown(physBL)
+          bl: grown(physBL),
+          fractions: cornerFractions,
+          grow: expand
         ))
       return NodeOutline(
         shape: outlineShape, color: ol.color,
@@ -892,6 +936,9 @@ extension NodeRenderer {
     let staticRotationDeg = txProps.contains(.rotation) ? 0.0 : activeRotationDeg
     let staticTranslationX = txProps.contains(.translationX) ? 0.0 : activeTranslationX
     let staticTranslationY = txProps.contains(.translationY) ? 0.0 : activeTranslationY
+    let staticTranslationFraction = CGSize(
+      width: txProps.contains(.translationX) ? 0.0 : activeTranslationFraction.width,
+      height: txProps.contains(.translationY) ? 0.0 : activeTranslationFraction.height)
     let onTransitionComplete: ((String) -> Void)? = {
       guard !transitionTracks.isEmpty || bgTransition != nil,
         (flags & RENDER_FLAG_HAS_ACTIONS) != 0,
@@ -929,6 +976,7 @@ extension NodeRenderer {
       hasAnimTracks || hasInteractionStyles || transitionAnimation != nil || renderedOpacity != 1.0
       || activeScaleX != 1.0 || activeScaleY != 1.0 || activeRotationDeg != 0.0
       || activeTranslationX != 0.0 || activeTranslationY != 0.0
+      || activeTranslationFraction != .zero
       || activeSkewXDeg != 0.0 || activeSkewYDeg != 0.0
 
     let fuseOuterMargin =
@@ -975,7 +1023,8 @@ extension NodeRenderer {
         usesPaint,
         // Inset shadows go on first so the background (added behind them) stays below.
         InsetShadowsModifier(
-          shadows: boxShadows.filter { $0.inset }, tl: physTL, tr: physTR, br: physBR, bl: physBL
+          shadows: boxShadows.filter { $0.inset }, tl: physTL, tr: physTR, br: physBR, bl: physBL,
+          fractions: cornerFractions
         )
         .concat(
           NodeBackgroundModifier(
@@ -1022,7 +1071,8 @@ extension NodeRenderer {
         .concat(
           ShadowsModifier(
             shadows: boxShadows.filter { !$0.inset }, shape: shape, tl: physTL, tr: physTR,
-            br: physBR, bl: physBL, keepMountedWhenEmpty: hasInteractionStyles)
+            br: physBR, bl: physBL, fractions: cornerFractions,
+            keepMountedWhenEmpty: hasInteractionStyles)
         )
         // A background-color change transition (§17.3): colors have no presented value to
         // drive, so the change itself animates with the track's timing.
@@ -1044,7 +1094,8 @@ extension NodeRenderer {
           skewYDeg: activeSkewYDeg,
           anchor: activeTransformOrigin.unit,
           anchorOffset: activeTransformOrigin.offset,
-          canElideIdentityTransform: !hasAnimTracks && !hasInteractionStyles
+          canElideIdentityTransform: !hasAnimTracks && !hasInteractionStyles,
+          translationFraction: staticTranslationFraction
         )
         .concat(TransitionAnimationModifier(animation: transitionAnimation, value: activeOpacity))
         .concat(TransitionAnimationModifier(animation: transitionAnimation, value: activeScaleX))
@@ -1190,8 +1241,11 @@ extension NodeRenderer {
 
     let isNativeButton =
       nodeTypeVal == .button && !ComponentRegistry.shared.hasHostOverride(for: .button)
+    let isHitRegionSvg =
+      nodeTypeVal == .svg && !ComponentRegistry.shared.hasHostOverride(for: .svg)
+      && node.svgElementHitRegionsCount(vp: vp) > 0
     let hasTapHandler =
-      !isNativeButton
+      !isNativeButton && !isHitRegionSvg
       && (hasTapAction || (attrNav != nil && !attrNav!.isEmpty) || linkNav != nil
         || (prefetchTarget != nil && prefetchStrategy == .hover))
 
@@ -1467,7 +1521,7 @@ extension NodeRenderer {
       )
   }
 
-  /// Accessibility is typed-only, mirroring Android (`UiViewportCanvas.kt`
+  /// Accessibility is typed-only, mirroring Android (`AetherHost.kt`
   /// L2059-2144), which reads exactly these fields off the node:
   ///  - `a11y_label`         -> aria-label       -> accessibilityLabel
   ///  - `node_title`         -> title="..."      -> accessibilityLabel, only when `a11y_label` is unset
@@ -1770,7 +1824,7 @@ func resolvedAetherInteractionText(
   _ interaction: InteractionText?,
   for node: UpbNode,
   vp: Int64,
-  viewportState: UiViewportState? = nil
+  viewportState: AetherHostState? = nil
 ) -> InteractionText? {
   guard let interaction, !interaction.isEmpty else { return nil }
   let owner = interaction.ownerHandle
@@ -1806,11 +1860,7 @@ func resolvedAetherInteractionText(
   }
   let fontSize = interaction.fontSize.flatMap { val in
     aetherNodeTakesInheritedProperty(node: node, ownerHandle: owner, vp: vp) { n in
-      if let sz = n.resolvedFontSizeVal(vp: vp, viewportState: viewportState) { return sz }
-      if n.nodeType(vp: vp) == .button, let spec = buttonSizeSpecFor(n.sizeVal(vp: vp)) {
-        return .points(spec.fontSize)
-      }
-      return nil
+      n.resolvedFontSizeVal(vp: vp, viewportState: viewportState)
     } ? val : nil
   }
   let lineHeight = interaction.lineHeight.flatMap { val in
@@ -1876,7 +1926,7 @@ func applyAetherInteractionTypography(
   typoHi: UInt64,
   letterSpacingSp: Float = .nan,
   defaultFontSize: CGFloat = 14.0,
-  viewportState: UiViewportState? = nil
+  viewportState: AetherHostState? = nil
 ) -> (typoLo: UInt64, typoHi: UInt64, letterSpacingSp: Float) {
   guard
     let resolved = resolvedAetherInteractionText(

@@ -651,6 +651,13 @@ message EdgeInsets {
 // square there. Readers land in i18n plan M2.1 to M2.3, and writers
 // (`rounded-s-*`, `borderStartStartRadius`, `RoundedCornerShape(topStart =
 // ...)`) in M2.5 and M2.6.
+//
+// A `percentage` corner (`border-radius: 50%`) is a fraction of the node's
+// box. Web and Flutter resolve it as CSS does (elliptical corners on a
+// non-square box). Android, iOS and the flat scene draw circular corners, so
+// they resolve it against the box's shorter side, as Compose
+// `CornerSize(percent)` does. On a square both give the same result, so `50%`
+// is a circle everywhere.
 message BorderRadiusInfo {
   // Top-left corner radius dimension.
   DimensionValue top_left = 1;
@@ -973,6 +980,8 @@ enum PositionType {
 // `translate() rotate() scale() skew(skew_x_deg, skew_y_deg)`, i.e.
 // M = T·R·S·K. A single `skew()` is the simultaneous shear
 // [[1, tan(skew_x)], [tan(skew_y), 1]]. A zero `scale_*` means unset (1).
+// A `percentage` translate is a fraction of the node's own border box (CSS
+// `translate(-50%, -50%)`), resolved after layout on every client.
 message TransformInfo {
   DimensionValue translate_x = 1;
   DimensionValue translate_y = 2;
@@ -994,6 +1003,7 @@ enum Platform {
   PLATFORM_MACOS = 4;
   PLATFORM_LINUX = 5;
   PLATFORM_WINDOWS = 6;
+  PLATFORM_FLUTTER = 7;
 }
 
 // `UINode.icon_fill`: which variant of an icon's glyph is drawn. The name
@@ -1207,11 +1217,19 @@ enum BoxSizing {
   BOX_SIZING_CONTENT_BOX = 1;
 }
 
+// Cascade layers, lowest precedence first: COMPONENTS < THEME < APP < ATOMIC.
+// The value numbers are wire ids, not the cascade order.
 enum Layer {
   LAYER_UNSPECIFIED = 0;
+  // The framework's structural stylesheets (`aether-base.css`,
+  // `aether-components.css`).
   LAYER_COMPONENTS = 1;
+  // The app's global stylesheets (`styles/global.css`).
   LAYER_APP = 2;
   LAYER_ATOMIC = 3;
+  // The app's theme (`styles/theme.css`): above the framework's structure,
+  // below the app's own rules.
+  LAYER_THEME = 4;
 }
 
 message StyleClass {
@@ -1297,6 +1315,53 @@ enum SvgCalcMode {
   SVG_CALC_MODE_DISCRETE = 2;
   SVG_CALC_MODE_PACED = 3;
   SVG_CALC_MODE_SPLINE = 4;
+}
+
+// Interactive hit region in the root `<svg>` element's `view_box` coordinate
+// space (or 1:1 user units when `view_box` is unset; see STATE_SEMANTICS.md
+// §10, §16.1): a bounding rectangle, optionally refined by an exact outline
+// (`polygon`, or an open polyline with `stroke_slop`).
+//
+// When `SvgElement.hit_regions` is non-empty on a `NODE_TYPE_SVG` node, a tap
+// (or assistive activation of a region) resolves the smallest-area containing
+// region (preferring `kind != "subgraph"` over `"subgraph"`, then the later
+// region) and dispatches the node's `onTap` / `onClick` / `onPress` action
+// with `$event` bound to `{id, kind, label, callback, tooltip, x, y}`. Taps
+// outside all hit regions do not fire `onTap`.
+message SvgHitRegion {
+  // Logical target identifier (for example, `"Client"`).
+  string id = 1;
+
+  // Semantic category (for example, `"node"`, `"subgraph"`, `"participant"`,
+  // `"state"`, `"class"`, `"entity"`, `"slice"`, `"bar"`, or `"point"`).
+  string kind = 2;
+
+  // Human-readable label announced by assistive technologies (falls back to
+  // `id` when empty).
+  string label = 3;
+
+  // Bounding rectangle in root SVG `view_box` coordinates.
+  float x = 4;
+  float y = 5;
+  float width = 6;
+  float height = 7;
+
+  // Optional callback identifier surfaced as `$event.callback`.
+  string callback = 8;
+
+  // Optional hover or accessibility hint surfaced as `$event.tooltip`.
+  string tooltip = 9;
+
+  // Optional exact outline `[x0, y0, x1, y1, ...]` in the same coordinates,
+  // inside the bounding rectangle (which stays the accessibility frame). With
+  // `stroke_slop == 0` and 3+ vertices it is a closed polygon (even-odd rule);
+  // with `stroke_slop > 0` and 2+ vertices an open polyline that hits within
+  // `stroke_slop`. Empty (or malformed: odd length, too few vertices) means
+  // the rectangle is the shape.
+  repeated float polygon = 10;
+
+  // When positive, `polygon` is an open polyline hit within this distance.
+  float stroke_slop = 11;
 }
 
 message SvgElement {
@@ -1407,6 +1472,10 @@ message SvgElement {
   google.api.expr.v1alpha1.Expr progress_start = 62;
   google.api.expr.v1alpha1.Expr progress_end = 63;
   google.api.expr.v1alpha1.Expr playback_state = 64;
+
+  // Interactive rectangular hit targets in root `view_box` coordinates
+  // (STATE_SEMANTICS.md §16.1). Honored when `type == SVG_ELEMENT_TYPE_SVG`.
+  repeated SvgHitRegion hit_regions = 65;
 }
 
 enum CommandType {
@@ -3784,6 +3853,48 @@ message DesignTokens {
   repeated FontFace font_faces = 3;
 }
 
+// One vector path in an `IconGlyph`.
+message IconPath {
+  // SVG path data in `IconGlyph.view_box` coordinates.
+  string d = 1;
+  // Non-zero fill rule (`false`, default) vs. even-odd fill rule (`true`).
+  bool even_odd = 2;
+  // Packed `0xAARRGGBB` fill color (`0` = `currentColor`, i.e., the icon's
+  // tint).
+  uint32 argb = 3;
+  // Path opacity in `(0, 1]`; `0` means `1.0`.
+  float opacity = 4;
+}
+
+// One pre-instanced vector icon glyph in an `IconBundle`.
+message IconGlyph {
+  // Canonical icon key: `"material:<name>"`, a custom icon name
+  // (`"brand_mark"`), or a catalog semantic/Material name (styled variant or
+  // platform override).
+  string name = 1;
+  // Fill variant this glyph draws; `ICON_FILL_UNSPECIFIED` matches any fill
+  // when only one variant is emitted.
+  IconFill fill = 2;
+  // Snapped font weight (`100`..`700`); `0` matches the app default weight.
+  int32 weight = 3;
+  // ViewBox `"min_x min_y width height"` (`"0 0 24 24"` when empty).
+  string view_box = 4;
+  repeated IconPath paths = 5;
+  // Mirror horizontally in right-to-left layouts.
+  bool mirror_rtl = 6;
+  // Restricts an icon override to specific target platforms; empty applies on
+  // all platforms.
+  repeated Platform platforms = 7;
+}
+
+// Per-app vector icon bundle carrying Material Symbols instances, styled
+// catalog glyphs, and normalized custom SVG icons
+// (`_aether/icons/icons.<hash>.pb`).
+message IconBundle {
+  string bundle_hash = 1;
+  repeated IconGlyph glyphs = 2;
+}
+
 message StyleLayer {
   // Layer enum identifier.
   Layer layer = 1;
@@ -4922,6 +5033,31 @@ message LayoutResponse {
   // In a later frame of that stream: the ids of the `SUSPENSE`s whose content
   // this frame's `tree_patches` deliver. They settle once the patches apply.
   repeated string settled_suspense_ids = 20;
+
+  // The path the app's routes live under (`base_path` in
+  // `aether_app_config.json`, normalized: a leading `/`, no trailing `/`,
+  // empty at the root), on its server or a static host. The value of
+  // `sys.base_path`: typed here because native clients don't read the `sys`
+  // JSON in `dynamic_state` (the core copies it, like `locale`). The bundler
+  // stamps it into every static `<route>.pb`, so a page fetched from a CDN
+  // without a shipped bundle still tells the client where the app's other
+  // routes and assets are (`aether_common::route_url`). Empty from a server or
+  // bundler that predates the field; clients then keep the shipped bundle's
+  // `RepositoryBundle.base_path`.
+  string base_path = 21;
+
+  // How a web client shows routes in its address bar: "clean" (`/studio`) or
+  // "html" (`/studio.html`, a plain static host). The value of
+  // `sys.url_style`. It never changes what a client fetches: every client
+  // always requests `<route>.html` / `<route>.pb`. Empty means "clean".
+  string url_style = 22;
+
+  // Native only: serialized `IconBundle`. Present only when the client's
+  // `X-Aether-Icons-Hash` differs from `icon_bundle_hash`.
+  optional bytes icon_bundle = 23;
+  // Hash of the app's `IconBundle`
+  // (`_aether/icons/icons.<icon_bundle_hash>.pb`).
+  string icon_bundle_hash = 24;
 }
 
 // Inserts `node` (and its subtree) under `parent_id`.

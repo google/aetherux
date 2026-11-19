@@ -31,6 +31,11 @@ pub trait FileResolver: Send + Sync {
     fn is_known_mcp_app_uri(&self, _uri: &str) -> bool {
         false
     }
+
+    /// Optional app `icons` configuration (`aether_app_config.json`) provided by the host/bundler.
+    fn icons_config(&self) -> Option<&aether_common::icons_config::IconsConfig> {
+        None
+    }
 }
 
 /// Standard disk file resolver.
@@ -43,15 +48,24 @@ impl FileResolver for DiskFileResolver {
 }
 
 /// Wraps a [`FileResolver`] with the set of same-app `ui://` URIs exported via
-/// `export const mcpApp = { uri: 'ui://...' }`.
+/// `export const mcpApp = { uri: 'ui://...' }` and optional pre-parsed [`IconsConfig`].
 pub struct KnownMcpAppsResolver<'a, R: FileResolver + ?Sized> {
     inner: &'a R,
     known_uris: &'a std::collections::BTreeSet<String>,
+    icons_config: Option<&'a aether_common::icons_config::IconsConfig>,
 }
 
 impl<'a, R: FileResolver + ?Sized> KnownMcpAppsResolver<'a, R> {
     pub fn new(inner: &'a R, known_uris: &'a std::collections::BTreeSet<String>) -> Self {
-        Self { inner, known_uris }
+        Self { inner, known_uris, icons_config: None }
+    }
+
+    pub fn with_icons_config(
+        mut self,
+        icons_config: Option<&'a aether_common::icons_config::IconsConfig>,
+    ) -> Self {
+        self.icons_config = icons_config;
+        self
     }
 }
 
@@ -63,6 +77,10 @@ impl<R: FileResolver + ?Sized> FileResolver for KnownMcpAppsResolver<'_, R> {
     fn is_known_mcp_app_uri(&self, uri: &str) -> bool {
         self.known_uris.contains(uri)
     }
+
+    fn icons_config(&self) -> Option<&aether_common::icons_config::IconsConfig> {
+        self.icons_config.or_else(|| self.inner.icons_config())
+    }
 }
 
 /// In-memory file resolver for fast virtual dependency resolution. Lookup is
@@ -71,11 +89,12 @@ impl<R: FileResolver + ?Sized> FileResolver for KnownMcpAppsResolver<'_, R> {
 pub struct MemoryFileResolver {
     files: HashMap<PathBuf, String>,
     known_mcp_app_uris: std::collections::HashSet<String>,
+    icons_config: Option<aether_common::icons_config::IconsConfig>,
 }
 
 impl MemoryFileResolver {
     pub fn new(files: HashMap<PathBuf, String>) -> Self {
-        Self { files, known_mcp_app_uris: std::collections::HashSet::new() }
+        Self { files, known_mcp_app_uris: std::collections::HashSet::new(), icons_config: None }
     }
 
     pub fn with_known_mcp_app_uris<I, S>(mut self, uris: I) -> Self
@@ -84,6 +103,14 @@ impl MemoryFileResolver {
         S: Into<String>,
     {
         self.known_mcp_app_uris = uris.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn with_icons_config(
+        mut self,
+        icons_config: aether_common::icons_config::IconsConfig,
+    ) -> Self {
+        self.icons_config = Some(icons_config);
         self
     }
 }
@@ -101,6 +128,56 @@ impl FileResolver for MemoryFileResolver {
     fn is_known_mcp_app_uri(&self, uri: &str) -> bool {
         self.known_mcp_app_uris.contains(uri)
     }
+
+    fn icons_config(&self) -> Option<&aether_common::icons_config::IconsConfig> {
+        self.icons_config.as_ref()
+    }
+}
+
+/// Resolves the app's [`IconsConfig`] from `resolver.icons_config()` first, falling back to
+/// reading `aether_app_config.json` from `resolve_dir` (or its immediate parent when `resolve_dir`
+/// is an app's `src/` directory). Reads `aether_app_config.json` directly from disk rather than
+/// through `resolver.read_to_string` so import-confinement trackers on `FileResolver` see only
+/// module imports inside `resolve_dir`.
+pub fn load_icons_config_from_resolve_dir(
+    resolve_dir: Option<&Path>,
+    resolver: Option<&dyn FileResolver>,
+) -> aether_common::icons_config::IconsConfig {
+    if let Some(res) = resolver {
+        if let Some(cfg) = res.icons_config() {
+            return cfg.clone();
+        }
+    }
+    let Some(rdir) = resolve_dir else {
+        return aether_common::icons_config::IconsConfig::default();
+    };
+    let base = if rdir.is_file() { rdir.parent() } else { Some(rdir) };
+    let Some(dir) = base else {
+        return aether_common::icons_config::IconsConfig::default();
+    };
+    let mut candidates = vec![dir.join("aether_app_config.json")];
+    if dir.file_name().and_then(|n| n.to_str()) == Some("src") {
+        if let Some(parent) = dir.parent() {
+            candidates.push(parent.join("aether_app_config.json"));
+        }
+    }
+    for cand in candidates {
+        let Ok(text) = std::fs::read_to_string(&cand) else {
+            continue;
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        if let Ok(mut ic) = aether_common::icons_config::IconsConfig::from_app_config(&json) {
+            if let Some(app_dir) = cand.parent() {
+                if app_dir.is_dir() {
+                    let _ = ic.discover_dir_entries(app_dir);
+                }
+            }
+            return ic;
+        }
+    }
+    aether_common::icons_config::IconsConfig::default()
 }
 
 /// `path` with `.` segments dropped and `..` segments folded onto the segment
@@ -237,6 +314,55 @@ pub(crate) fn confined_candidates(requested: &Path, root: &Path) -> Vec<PathBuf>
         .collect()
 }
 
+/// Confined on-disk marker files for a local native view package directory or
+/// single-file HTML template (`src/native_views/<View>/...`), matching
+/// `tools/native_view_packages.py` (`MANIFEST_NAME` and `infer_implicit_manifest`).
+pub(crate) fn confined_native_view_candidates(requested: &Path, root: &Path) -> Vec<PathBuf> {
+    if requested.extension().is_some() {
+        return Vec::new();
+    }
+    let Some(view) = requested.file_name().and_then(|n| n.to_str()).filter(|s| !s.is_empty())
+    else {
+        return Vec::new();
+    };
+    let rels: [String; 22] = [
+        "aether_native_view.json".to_owned(),
+        "index.d.ts".to_owned(),
+        "web.mjs".to_owned(),
+        "web.js".to_owned(),
+        "web.html".to_owned(),
+        "web/web.html".to_owned(),
+        "fallback.tsx".to_owned(),
+        "android.kt".to_owned(),
+        format!("{view}.kt"),
+        format!("android/{view}.kt"),
+        "android/android.kt".to_owned(),
+        "ios.swift".to_owned(),
+        format!("{view}.swift"),
+        format!("ios/{view}.swift"),
+        "ios/ios.swift".to_owned(),
+        "macos.swift".to_owned(),
+        format!("macos/{view}.swift"),
+        "macos/macos.swift".to_owned(),
+        "flutter.dart".to_owned(),
+        format!("{view}.dart"),
+        format!("flutter/{view}.dart"),
+        "flutter/flutter.dart".to_owned(),
+    ];
+    let mut out = Vec::with_capacity(rels.len() + 1);
+    for rel in rels {
+        let candidate = normalize_lexically(&requested.join(rel));
+        if is_within(&candidate, root) {
+            out.push(candidate);
+        }
+    }
+    let single_html = normalize_lexically(&requested.with_extension("html"));
+    if is_within(&single_html, root) {
+        out.push(single_html);
+    }
+    out
+}
+
 /// React Native libraries outside `react-native` itself whose components the
 /// lowering maps onto native nodes (`SafeAreaView`, `Svg` in
 /// `lower_host_element`). Any other `react-native-*` package is a
@@ -254,32 +380,42 @@ pub(crate) fn is_expo_module(src_path_str: &str) -> bool {
         || src_path_str.starts_with("@expo/")
 }
 
-/// Whether `src_path_str` names a built-in framework or runtime module that the
-/// Aether client shell provides directly without local file resolution.
+/// Whether `src_path_str` names a built-in framework/runtime module or a
+/// registered native view package (`@aether/*` or configured package) that the
+/// Aether client shell provides without local file resolution.
 pub(crate) fn is_builtin_allowed_module(src_path_str: &str) -> bool {
-    src_path_str == "aether"
-        || src_path_str == "Aether"
-        || src_path_str == "aetherux"
-        || src_path_str == "react"
-        || src_path_str == "react/jsx-runtime"
-        || src_path_str == "react-dom"
-        || src_path_str == "react-dom/client"
-        || src_path_str.starts_with("@aether/")
-        || src_path_str.starts_with("@aetherux/")
-        || src_path_str == "react-native"
-        || ALLOWED_REACT_NATIVE_LIBRARIES.contains(&src_path_str)
+    matches!(
+        src_path_str,
+        "aether"
+            | "Aether"
+            | "aetherux"
+            | "aether/host"
+            | "@aether/client"
+            | "@aether/ui"
+            | "@aetherux/client"
+            | "@aetherux/react"
+            | "@aetherux/react-bridge"
+            | "react"
+            | "react/jsx-runtime"
+            | "react/jsx-dev-runtime"
+            | "react-dom"
+            | "react-dom/client"
+            | "react-error-boundary"
+            | "react-native"
+            | "react-router"
+            | "react-router-dom"
+            | "clsx"
+            | "clsx/lite"
+            | "classnames"
+            | "react-i18next"
+            | "i18next"
+            | "@stylexjs/stylex"
+            | "stylex"
+            | "lucide-react"
+            | "lucide-react-native"
+    ) || ALLOWED_REACT_NATIVE_LIBRARIES.contains(&src_path_str)
         || is_expo_module(src_path_str)
-        || src_path_str == "react-router"
-        || src_path_str == "react-router-dom"
-        || src_path_str == "clsx"
-        || src_path_str == "clsx/lite"
-        || src_path_str == "classnames"
-        || src_path_str == "react-i18next"
-        || src_path_str == "i18next"
-        || src_path_str == "@stylexjs/stylex"
-        || src_path_str == "stylex"
-        || src_path_str == "lucide-react"
-        || src_path_str == "lucide-react-native"
+        || aether_web_ssr::native_views::is_registered_native_view_package(src_path_str)
 }
 
 /// Whether `import_decl` is purely a TypeScript type-only import
@@ -488,8 +624,9 @@ fn strip_jsonc(input: &str) -> String {
 /// as the compiler resolves them, candidates are probed in the compiler's
 /// order ([`confined_candidates`]), `.json` imports are loaded (the compiler
 /// seeds state from them), `tsconfig.json` is loaded only once a
-/// non-relative specifier needs it, type-only imports, built-in modules,
-/// `native_views` and non-script files are skipped, and nothing outside
+/// non-relative specifier needs it, type-only imports, built-in modules and
+/// non-script files are skipped, local native view directories inside
+/// `resolve_dir` record their first readable marker file, and nothing outside
 /// `resolve_dir` -- or the entry file's directory without one -- is read,
 /// because the compiler refuses such an import (AE1061) and loading it would
 /// only widen what the process touches. A module that cannot be read is
@@ -513,7 +650,7 @@ pub fn preload_dependencies(
         files.insert(path.clone(), content);
         let dir = path.parent().unwrap_or_else(|| Path::new(""));
         for source in imports {
-            if source.contains("native_views") || is_builtin_allowed_module(&source) {
+            if is_builtin_allowed_module(&source) {
                 continue;
             }
             let base_requests: Vec<PathBuf> = if source.starts_with('.') {
@@ -582,16 +719,44 @@ pub fn preload_dependencies(
                     continue;
                 }
                 let mut loaded = false;
-                for candidate in confined_candidates(&requested, &root) {
-                    if files.contains_key(&candidate) || SourceType::from_path(&candidate).is_err()
-                    {
-                        loaded = files.contains_key(&candidate);
-                        break;
+                if requested.extension().is_none() {
+                    let manifest_cand =
+                        normalize_lexically(&requested.join("aether_native_view.json"));
+                    if is_within(&manifest_cand, &root) {
+                        if files.contains_key(&manifest_cand) {
+                            loaded = true;
+                        } else if let Ok(text) = std::fs::read_to_string(&manifest_cand) {
+                            files.insert(manifest_cand, text);
+                            loaded = true;
+                        }
                     }
-                    if let Ok(text) = std::fs::read_to_string(&candidate) {
-                        pending.push((candidate, text));
-                        loaded = true;
-                        break;
+                }
+                if !loaded {
+                    for candidate in confined_candidates(&requested, &root) {
+                        if files.contains_key(&candidate)
+                            || SourceType::from_path(&candidate).is_err()
+                        {
+                            loaded = files.contains_key(&candidate);
+                            break;
+                        }
+                        if let Ok(text) = std::fs::read_to_string(&candidate) {
+                            pending.push((candidate, text));
+                            loaded = true;
+                            break;
+                        }
+                    }
+                }
+                if !loaded {
+                    for nv_cand in confined_native_view_candidates(&requested, &root) {
+                        if files.contains_key(&nv_cand) {
+                            loaded = true;
+                            break;
+                        }
+                        if let Ok(text) = std::fs::read_to_string(&nv_cand) {
+                            files.insert(nv_cand, text);
+                            loaded = true;
+                            break;
+                        }
                     }
                 }
                 if loaded {
@@ -917,8 +1082,16 @@ mod tests {
         for allowed in [
             "aether",
             "aetherux",
+            "aether/host",
             "@aether/client",
+            "@aether/ui",
+            "@aether/lottie",
+            "@aether/maps",
+            "@aether/media-player",
+            "@aether/three-live",
             "@aetherux/client",
+            "@aetherux/react",
+            "@aetherux/react-bridge",
             "expo",
             "expo-haptics",
             "expo/config",
@@ -930,6 +1103,8 @@ mod tests {
             assert!(is_builtin_allowed_module(allowed), "{allowed}");
         }
         for forbidden in [
+            "@aether/nonexistent",
+            "@aetherux/nonexistent",
             "exponential-backoff",
             "expose-loader",
             "expound",

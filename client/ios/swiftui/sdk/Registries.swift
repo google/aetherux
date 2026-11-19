@@ -172,9 +172,9 @@ public final class FormRegistry: @unchecked Sendable {
 public final class ViewportRegistry: @unchecked Sendable {
   public static let shared = ViewportRegistry()
   private let lock = NSLock()
-  private let entries = NSMapTable<StateStore, UiViewportState>.weakToWeakObjects()
+  private let entries = NSMapTable<StateStore, AetherHostState>.weakToWeakObjects()
 
-  public func register(_ viewportState: UiViewportState, for stateStore: StateStore) {
+  public func register(_ viewportState: AetherHostState, for stateStore: StateStore) {
     lock.lock()
     entries.setObject(viewportState, forKey: stateStore)
     lock.unlock()
@@ -182,7 +182,7 @@ public final class ViewportRegistry: @unchecked Sendable {
 
   /// Removes the mapping only while it still points at `viewportState`, so a nested canvas that
   /// shares its host's store cannot drop the host's registration on the way out.
-  public func unregister(_ viewportState: UiViewportState, for stateStore: StateStore) {
+  public func unregister(_ viewportState: AetherHostState, for stateStore: StateStore) {
     lock.lock()
     if entries.object(forKey: stateStore) === viewportState {
       entries.removeObject(forKey: stateStore)
@@ -190,7 +190,7 @@ public final class ViewportRegistry: @unchecked Sendable {
     lock.unlock()
   }
 
-  public func viewportState(for stateStore: StateStore) -> UiViewportState? {
+  public func viewportState(for stateStore: StateStore) -> AetherHostState? {
     lock.lock()
     defer { lock.unlock() }
     return entries.object(forKey: stateStore)
@@ -638,7 +638,7 @@ public enum NativeAssetSessions {
   public static var activeScope: UInt64 { lock.withLock { _activeScope } }
 
   /// Begins a session's scope and returns its id, to tag the session's viewports with
-  /// (`UiViewportState.setNativeAssetScope(scope:)`) and pass to `NativeAssetFetcher`. 0 means it
+  /// (`AetherHostState.setNativeAssetScope(scope:)`) and pass to `NativeAssetFetcher`. 0 means it
   /// failed and the session must not open.
   public static func begin() -> UInt64 {
     let scope = aetherNativeAssetsBeginSession()

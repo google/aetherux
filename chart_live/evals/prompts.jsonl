@@ -1,0 +1,12 @@
+{"id": "login-flow", "prompt": "A flowchart of a login: the user enters credentials, the server checks them, on success shows the dashboard, on failure shows an error and returns to the login form.", "kind": "flowchart", "mustHave": ["Dashboard"]}
+{"id": "ci-pipeline", "prompt": "A left-to-right flowchart of a CI pipeline: commit, build, test, then deploy to staging and production, with a subgraph named Deploy around the two deploy steps.", "kind": "flowchart", "mustHave": ["Build", "Test"]}
+{"id": "three-tier", "prompt": "An architecture diagram: Browser talks to a CDN and an API; the API reads a Cache and a Database (draw the database as a cylinder).", "kind": "flowchart", "mustHave": ["API", "Database"]}
+{"id": "oauth", "prompt": "A sequence diagram of OAuth authorization code flow between User, App, AuthServer and API.", "kind": "sequence", "mustHave": ["User", "App", "AuthServer", "API"]}
+{"id": "retry-loop", "prompt": "A sequence diagram where a Client calls a Server in a loop with up to three retries, with an alt block for success and failure.", "kind": "sequence", "mustHave": ["Client", "Server"]}
+{"id": "traffic-light", "prompt": "A state diagram of a traffic light: Red, Green, Yellow, cycling, starting at Red.", "kind": "state", "mustHave": ["Red", "Green", "Yellow"]}
+{"id": "order-states", "prompt": "A state diagram for an order: Pending, Paid, Shipped, Delivered, and Cancelled (reachable from Pending and Paid).", "kind": "state", "mustHave": ["Pending", "Paid", "Shipped", "Delivered", "Cancelled"]}
+{"id": "shapes", "prompt": "A class diagram: Shape with an area() method, and Circle and Square inheriting from it.", "kind": "class", "mustHave": ["Shape", "Circle", "Square"]}
+{"id": "blog-er", "prompt": "An ER diagram for a blog: User writes many Post, Post has many Comment, User writes many Comment.", "kind": "er", "mustHave": ["USER", "POST", "COMMENT"]}
+{"id": "browser-share", "prompt": "A pie chart of browser share: Chrome 65, Safari 19, Edge 5, Firefox 3, Other 8.", "kind": "pie", "mustHave": ["Chrome", "Safari"]}
+{"id": "quarterly-revenue", "prompt": "An XY chart of quarterly revenue Q1..Q4 as bars: 10, 14, 9, 20.", "kind": "xychart", "mustHave": []}
+{"id": "punctuation-labels", "prompt": "A flowchart whose node labels contain punctuation: 'Load (cached)', 'Save & exit', 'Done?'.", "kind": "flowchart", "mustHave": []}

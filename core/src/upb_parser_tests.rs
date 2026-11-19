@@ -78,7 +78,7 @@ mod tests {
         let apply = |resp: &ProtoLayoutResponse| {
             apply_serialized_layout(
                 &resp.serialize().unwrap_or_default(),
-                &UIViewportState::new(),
+                &AetherHostState::new(),
                 Arc::new(StateStore::new()),
                 None,
             )
@@ -131,7 +131,7 @@ mod tests {
         resp.set_styles(".hero-card { opacity: 0.85; }");
         resp.set_initial_entities(init_delta.serialize().unwrap_or_default());
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         state_store.set_state("isLoggedIn".to_string(), "false".to_string());
 
@@ -198,7 +198,7 @@ mod tests {
         res.set_id("items");
         res.set_fetch_url_expr(fetch_url_expr);
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         state_store.set_state("category".to_string(), "books".to_string());
         viewport.resource_manager.register_from_proto(res.as_view());
@@ -317,7 +317,7 @@ mod tests {
         init_lv.set_list_value(list);
         screen.initial_state_mut().insert("feed.items", init_lv);
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
 
         apply_serialized_layout(
@@ -443,7 +443,7 @@ mod tests {
             row.actions_mut().push(change);
         }
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         apply_serialized_layout(
             &screen.serialize().unwrap_or_default(),
@@ -531,7 +531,7 @@ mod tests {
             row.actions_mut().push(tap_cond);
         }
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         apply_serialized_layout(
             &screen.serialize().unwrap_or_default(),
@@ -583,7 +583,7 @@ mod tests {
         res.set_cursor_key("feed.cursor");
         screen.resources_mut().push(res);
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
 
         apply_serialized_layout(
@@ -690,7 +690,7 @@ mod tests {
         resp.set_visual_tree(screen.serialize().unwrap_or_default());
         resp.set_initial_entities(init_delta.serialize().unwrap_or_default());
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         apply_serialized_layout(
             &resp.serialize().unwrap_or_default(),
@@ -762,7 +762,7 @@ mod tests {
         res.set_entity_type("product");
         screen.resources_mut().push(res);
 
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let state_store = Arc::new(StateStore::new());
         apply_serialized_layout(
             &screen.serialize().unwrap_or_default(),
@@ -1427,7 +1427,7 @@ mod tests {
             resp.set_visual_tree(screen.serialize().unwrap_or_default());
             resp.set_state_delta(delta);
 
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             apply_serialized_layout(
                 &resp.serialize().unwrap_or_default(),
@@ -1452,7 +1452,7 @@ mod tests {
             resp.set_locale("ar-EG");
             resp.set_layout_direction(layout_proto::LayoutDirection::Rtl);
 
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             store.set_state("sys.deviceLocale".to_string(), "en-US".to_string());
 
@@ -1470,13 +1470,53 @@ mod tests {
         }
 
         #[test]
+        fn layout_response_populates_sys_base_path_and_url_style() {
+            let screen = make_repeater_screen("feed.items");
+            let mut resp = ProtoLayoutResponse::new();
+            resp.set_visual_tree(screen.serialize().unwrap_or_default());
+            resp.set_base_path("/apps/site/");
+            resp.set_url_style("html");
+            let bytes = resp.serialize().unwrap_or_default().to_vec();
+
+            let viewport = AetherHostState::new();
+            let store = Arc::new(StateStore::new());
+            apply_serialized_layout(&bytes, &viewport, store.clone(), None).expect("applies");
+            assert_eq!(store.get_state("sys.base_path".to_string()).as_deref(), Some("/apps/site"));
+            assert_eq!(store.get_state("sys.url_style".to_string()).as_deref(), Some("html"));
+            assert_eq!(crate::aetherux_client_layout_base_path(bytes.clone()), "/apps/site");
+            assert_eq!(
+                crate::aetherux_client_route_url("/studio".to_string(), "/apps/site".to_string()),
+                "/apps/site/studio.pb"
+            );
+
+            // The same layout applied again (from the template archetype cache) keeps them.
+            let store2 = Arc::new(StateStore::new());
+            apply_serialized_layout(&bytes, &viewport, store2.clone(), None).expect("applies");
+            assert_eq!(
+                store2.get_state("sys.base_path".to_string()).as_deref(),
+                Some("/apps/site")
+            );
+
+            // A layout without them leaves what the client holds.
+            let mut plain = ProtoLayoutResponse::new();
+            plain.set_visual_tree(screen.serialize().unwrap_or_default());
+            let plain_bytes = plain.serialize().unwrap_or_default().to_vec();
+            let store3 = Arc::new(StateStore::new());
+            store3.set_state("sys.base_path".to_string(), "/bundle".to_string());
+            apply_serialized_layout(&plain_bytes, &viewport, store3.clone(), None)
+                .expect("applies");
+            assert_eq!(store3.get_state("sys.base_path".to_string()).as_deref(), Some("/bundle"));
+            assert_eq!(crate::aetherux_client_layout_base_path(plain_bytes), "");
+        }
+
+        #[test]
         fn layout_response_without_locale_preserves_existing_fallback() {
             let mut screen = make_repeater_screen("feed.items");
             screen.set_layout_direction(layout_proto::LayoutDirection::Rtl);
             let mut resp = ProtoLayoutResponse::new();
             resp.set_visual_tree(screen.serialize().unwrap_or_default());
 
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             store.set_state("sys.locale".to_string(), "de-DE".to_string());
             store.set_state("sys.deviceLocale".to_string(), "de-DE".to_string());
@@ -1506,7 +1546,7 @@ mod tests {
                 aether_literal_json::json_to_literal_value(&serde_json::json!("dark")),
             );
 
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             store.set_state("sys.locale".to_string(), "en-US".to_string());
 
@@ -1556,7 +1596,7 @@ mod tests {
             resp.set_tokens(tokens.serialize().unwrap_or_default());
             let resp_bytes: Vec<u8> = (&*resp.serialize().unwrap_or_default()).to_vec();
 
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             let store = Arc::new(StateStore::new());
             apply_serialized_layout(&resp_bytes, &viewport, store.clone(), None)
                 .expect("first LayoutResponse applies");
@@ -1597,7 +1637,7 @@ mod tests {
 
             // Mount first viewport (populates TemplateArchetype cache with initial window 48)
             // and widen its repeater window by 48 (to 96).
-            let vp1 = UIViewportState::new();
+            let vp1 = AetherHostState::new();
             vp1.set_repeater_window(48);
             let store1 = Arc::new(StateStore::new());
             apply_serialized_layout(&bytes, &vp1, store1, None).expect("first mount");
@@ -1610,7 +1650,7 @@ mod tests {
             // Mount second viewport from identical bytes (hits TemplateArchetype cache):
             // its repeater window must still start at 48 so widening by 48 materializes items
             // 48..96.
-            let vp2 = UIViewportState::new();
+            let vp2 = AetherHostState::new();
             vp2.set_repeater_window(48);
             let store2 = Arc::new(StateStore::new());
             apply_serialized_layout(&bytes, &vp2, store2, None)
@@ -1653,7 +1693,7 @@ mod tests {
             let resp_bytes: Vec<u8> = (&*resp.serialize().unwrap_or_default()).to_vec();
 
             // First mount populates TemplateArchetype cache and ingests initial_entities.
-            let vp1 = UIViewportState::new();
+            let vp1 = AetherHostState::new();
             let store1 = Arc::new(StateStore::new());
             apply_serialized_layout(&resp_bytes, &vp1, store1, None).expect("first mount");
             let epoch_after_first =
@@ -1661,7 +1701,7 @@ mod tests {
 
             // Back-to-back second mount hits TemplateArchetype cache and skips redundant
             // initial_entities ingestion (mutation_epoch does not advance).
-            let vp2 = UIViewportState::new();
+            let vp2 = AetherHostState::new();
             let store2 = Arc::new(StateStore::new());
             apply_serialized_layout(&resp_bytes, &vp2, store2, None)
                 .expect("second mount from archetype");
@@ -1696,7 +1736,7 @@ mod tests {
                 Some("Mutated Row 1")
             );
 
-            let vp3 = UIViewportState::new();
+            let vp3 = AetherHostState::new();
             let store3 = Arc::new(StateStore::new());
             apply_serialized_layout(&resp_bytes, &vp3, store3, None)
                 .expect("third mount after mutation");
@@ -1801,7 +1841,7 @@ mod tests {
         );
 
         clear_template_archetype_cache();
-        let vp = UIViewportState::new();
+        let vp = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         apply_serialized_layout(&linked_bytes, &vp, Arc::clone(&store), None).unwrap();
 
@@ -1957,7 +1997,7 @@ mod tests {
         resp.set_initial_entities(init_delta.serialize().unwrap_or_default());
 
         let store = Arc::new(StateStore::new());
-        let vp = UIViewportState::new();
+        let vp = AetherHostState::new();
         apply_serialized_layout(
             &resp.serialize().unwrap_or_default(),
             &vp,
@@ -2034,7 +2074,7 @@ mod tests {
         screen.initial_state_mut().insert("tracks", tracks_lv);
 
         let store = Arc::new(StateStore::new());
-        let vp = UIViewportState::new();
+        let vp = AetherHostState::new();
         apply_serialized_layout(
             &screen.serialize().unwrap_or_default(),
             &vp,
@@ -2115,7 +2155,7 @@ mod tests {
 
     #[test]
     fn a_layout_apply_seeds_the_suspenses_whose_content_holds_a_source_the_host_loads() {
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         // A source registered earlier (another viewport) is kept.
         store.set_state(SUSPENSE_SOURCES_KEY.to_string(), "other|lv:1:2".to_string());
@@ -2136,7 +2176,7 @@ mod tests {
 
     #[test]
     fn a_host_that_names_no_loaders_seeds_nothing() {
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         let store = Arc::new(StateStore::new());
         apply_serialized_layout(&seed_screen(), &viewport, store.clone(), None).unwrap();
         assert_eq!(store.get_state(SUSPENSE_SOURCES_KEY.to_string()), None);
@@ -2190,7 +2230,7 @@ mod tests {
         let bytes = screen.serialize().unwrap_or_default();
 
         // When only `lazy_view` is enabled, URL-less MCP App LazyView slots do NOT seed suspense.
-        let vp_lazy = UIViewportState::new();
+        let vp_lazy = AetherHostState::new();
         let store_lazy = Arc::new(StateStore::new());
         store_lazy.set_state(SUSPENSE_LOADERS_KEY.to_string(), "lazy_view".to_string());
         apply_serialized_layout(&bytes, &vp_lazy, store_lazy.clone(), None).unwrap();
@@ -2198,7 +2238,7 @@ mod tests {
 
         // When `mcp_app` is enabled, both `s_pb` (`format="aether"`) and `s_auto` (`format="auto"`)
         // seed once each without duplicating `s_auto`.
-        let vp_mcp = UIViewportState::new();
+        let vp_mcp = AetherHostState::new();
         let store_mcp = Arc::new(StateStore::new());
         store_mcp.set_state(SUSPENSE_LOADERS_KEY.to_string(), "mcp_app".to_string());
         store_mcp.set_state(SUSPENSE_SEED_OWNER_KEY.to_string(), "9".to_string());

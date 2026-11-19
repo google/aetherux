@@ -91,13 +91,20 @@ struct InternationalizationScreen: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-              Text(String(localized: "i18n_demo.language.active", language: locale.identifier))
+              Text(
+                String(
+                  localized: "i18n_demo.language.active", values: ["language": locale.identifier])
+              )
                 .tutorialBodySmall()
               Text(
-                String(localized: "i18n_demo.language.deviceLocale", tag: Locale.current.identifier)
+                String(
+                  localized: "i18n_demo.language.deviceLocale",
+                  values: ["tag": Locale.current.identifier])
               )
               .tutorialBodySmall()
-              Text(String(localized: "i18n_demo.language.direction", dir: layoutDirection))
+              Text(
+                String(localized: "i18n_demo.language.direction", values: ["dir": layoutDirection])
+              )
                 .tutorialBodySmall()
             }
           }
@@ -156,7 +163,10 @@ struct InternationalizationScreen: View {
               .buttonStyle(.bordered)
               .controlSize(.small)
 
-              Text(String(localized: "i18n_demo.ordinal.place", count: place, ordinal: true))
+              Text(
+                String(
+                  localized: "i18n_demo.ordinal.place", count: place, values: ["ordinal": true])
+              )
                 .tutorialBodyMedium()
             }
 
@@ -183,7 +193,7 @@ struct InternationalizationScreen: View {
               .controlSize(.small)
             }
 
-            Text(String(localized: "i18n_demo.context.invite", context: gender))
+            Text(String(localized: "i18n_demo.context.invite", values: ["context": gender]))
               .tutorialBodyMedium()
           }
           .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,7 +205,9 @@ struct InternationalizationScreen: View {
             Text(String(localized: "i18n_demo.format.heading"))
               .accessibilityHeading(.h3)
 
-            Text(String(localized: "i18n_demo.format.body", tag: Locale.current.identifier))
+            Text(
+              String(localized: "i18n_demo.format.body", values: ["tag": Locale.current.identifier])
+            )
               .tutorialBodySmall()
 
             VStack(alignment: .leading, spacing: 4) {
@@ -255,7 +267,10 @@ struct InternationalizationScreen: View {
                 Text(String(localized: "i18n_demo.format.relative"))
                   .tutorialBodySmall()
                 Spacer(minLength: 0)
-                Text(Duration.days(-1).formatted(.relative(presentation: .named)))
+                Text(
+                  Calendar.current.date(byAdding: .day, value: -1, to: .now)!
+                    .formatted(.relative(presentation: .named))
+                )
                   .tutorialBodySmall()
               }
               .frame(maxWidth: .infinity)
@@ -267,10 +282,12 @@ struct InternationalizationScreen: View {
                   .tutorialBodySmall()
               }
               .frame(maxWidth: .infinity)
-              Text(String(localized: "i18n_demo.format.due", days: 3))
+              Text(String(localized: "i18n_demo.format.due", values: ["days": 3]))
                 .tutorialBodySmall()
               Text(
-                String(localized: "i18n_demo.format.basket", items: "[\"tea\",\"milk\",\"bread\"]")
+                String(
+                  localized: "i18n_demo.format.basket",
+                  values: ["items": "[\"tea\",\"milk\",\"bread\"]"])
               )
               .tutorialBodySmall()
               Text(String(localized: "i18n_demo.format.nested"))

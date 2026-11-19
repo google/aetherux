@@ -1671,6 +1671,7 @@ pub fn seed_all_d2c_tasks(base_dir: &Path) -> Result<usize, String> {
             background_argb: Some(0xFFFF_FFFF),
             assets_dir: None,
             initial_state_json: None,
+            ..RenderOptions::default()
         };
         let mut session = RenderSession::from_pb_bytes(&pb_bytes, render_opts)?;
         session.run_steps_script(spec.steps, &mocks_dir, None, None)?;

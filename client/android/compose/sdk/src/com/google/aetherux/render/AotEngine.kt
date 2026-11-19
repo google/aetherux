@@ -271,7 +271,7 @@ class AotEngine(
   }
 
   /** Executes the state derivation process inside the native engine. */
-  fun runStateDerivation(viewportState: UiViewportState) {
+  fun runStateDerivation(viewportState: AetherHostState) {
     val handle = getRawHandle()
     try {
       nativeRunStateDerivation(handle, viewportState.getRawHandle())

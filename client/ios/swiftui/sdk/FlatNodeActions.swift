@@ -27,7 +27,7 @@ import aether_client_core_shared
 /// execute node taps, long-presses, button clicks, styled-run actions, and press-start route
 /// prefetches with the exact same semantics as ``RenderSwiftUINode`` and ``renderAetherButtonNode``.
 internal final class FlatActionEnv: @unchecked Sendable {
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   var stateStore: StateStore
   var layoutCache: LayoutCache?
   var navigationListener: NavigationListener?
@@ -39,7 +39,7 @@ internal final class FlatActionEnv: @unchecked Sendable {
   var renderEnv: RenderEnv?
 
   init(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     layoutCache: LayoutCache? = nil,
     navigationListener: NavigationListener? = nil,

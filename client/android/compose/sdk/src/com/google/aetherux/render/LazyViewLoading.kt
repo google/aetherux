@@ -143,14 +143,14 @@ internal fun hidingSuspenseId(pending: String?, candidates: List<String>): Strin
 
 /**
  * Reports whether the `FALLBACK` [node] of a `SUSPENSE` is near the viewport into
- * [UiViewportState.suspenseFallbackNear], for the lazy views its suspense hides. [node]'s parent
+ * [AetherHostState.suspenseFallbackNear], for the lazy views its suspense hides. [node]'s parent
  * decides the key; anything but a `SUSPENSE`'s `FALLBACK` returns [modifier] unchanged.
  */
 @Composable
 internal fun suspenseFallbackProbe(
   vp: Long,
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   modifier: Modifier,
 ): Modifier {
   val parent = UpbNode(UpbTreeBridge.nativeTreeParent(vp, node.handle))

@@ -32,7 +32,7 @@ final class NativeViewProps {
     required this.children,
   });
 
-  /// Live native `UIViewportState` pointer for reading typed `UpbNode` fields.
+  /// Live native `AetherHostState` pointer for reading typed `UpbNode` fields.
   final int viewportPtr;
 
   /// Arena handle of the `NODE_TYPE_NATIVE_VIEW` or `NODE_TYPE_CUSTOM` node.
@@ -53,7 +53,8 @@ final class NativeViewProps {
   /// Whether the enclosing screen is trusted.
   final bool isTrustedRoute;
 
-  /// Rendered fallback or slot children of this node.
+  /// The node's per-instance fallback: its `FALLBACK` child, authored as
+  /// `fallback` (native view contract 3). Empty when it has none.
   final List<Widget> children;
 
   /// Writes [value] to [key] gated under [StateWriteSource.layoutCommand].

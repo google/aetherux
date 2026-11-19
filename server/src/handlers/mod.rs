@@ -65,6 +65,8 @@ pub fn build_router(state: ServerState) -> Router {
         .route("/docs/llms.txt", get(handle_docs_llms_txt_request))
         .route("/llms.txt", get(handle_docs_llms_txt_request))
         .route("/_aether/styles/{*css_hash}", get(handle_static_css_request))
+        .route("/_aether/icons/{*icon_file}", get(handle_static_icon_bundle_request))
+        .route("/_aether/studio", get(studio::serve_studio_root))
         .route("/_aether/studio/{*asset_path}", get(studio::serve_studio_asset))
         .route("/_aether/sw.js", get(push::handle_service_worker))
         .route("/_aether/api/v1/client_versions", get(handle_client_versions_request))

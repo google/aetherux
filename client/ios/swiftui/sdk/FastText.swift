@@ -562,7 +562,7 @@ internal func resolveFastTextTypography(
   vp: Int64,
   typoLo: UInt64,
   typoHi: UInt64,
-  viewportState: UiViewportState
+  viewportState: AetherHostState
 ) -> (UInt64, UInt64) {
   let fsKind = (typoHi >> TYPO_HI_FONT_SIZE_KIND_SHIFT) & TYPO_HI_FONT_SIZE_KIND_MASK
   let colorKind = (typoHi >> TYPO_HI_COLOR_KIND_SHIFT) & TYPO_HI_COLOR_KIND_MASK
@@ -874,7 +874,7 @@ internal final class FastTextState: @unchecked Sendable {
   let maxLines: Int32
   let letterSpacingSp: Float
   let isRtl: Bool
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let interaction: InteractionText?
   let prebuiltFallbackModel: RichTextModel?
 
@@ -897,7 +897,7 @@ internal final class FastTextState: @unchecked Sendable {
     maxLines: Int32,
     letterSpacingSp: Float,
     isRtl: Bool,
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     interaction: InteractionText? = nil,
     prebuiltFallbackModel: RichTextModel? = nil
   ) {
@@ -1500,7 +1500,7 @@ internal struct RenderFastTextNode: View {
   let letterSpacingSp: Float
   let isHeadingOnly: Bool
   let layoutDirection: LayoutDirection
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let mayBeInvalidated: Bool
   let revision: Int64
   let runDispatch: ((UInt32, [String]) -> Bool)?

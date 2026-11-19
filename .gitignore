@@ -2,12 +2,10 @@
 # tools/release_to_oss.py, which stages a release without them and copies
 # this file to the release root.
 #
-# Piper has no ignore file: a CitC client stores whatever is written into it,
-# and `g4` opens it for add. So inside a client these directories must not be
-# written at all -- run the builders with an output directory outside the
-# client (`build_app.py --dist`), or `g4 revert` what a tool wrote before
-# uploading. `G4NOTHAVEFILTER` (see `g4 help env`) keeps `g4` from opening
-# them in your own shell, but Critique and Cider do not read it.
+# Not every version control client reads this file, and some keep whatever is
+# written into the working copy. There, run the builders with an output
+# directory outside the working copy (`build_app.py --dist`), or revert what a
+# tool wrote before committing.
 dist/
 build/
 target/

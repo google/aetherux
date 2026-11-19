@@ -810,3 +810,114 @@ fn test_bound_border_whose_style_changes_stays_one_border_binding() {
     assert!(keys.contains(&"border".to_string()), "expected one border override: {keys:?}");
     assert!(!keys.contains(&"borderStyle".to_string()), "unexpected borderStyle: {keys:?}");
 }
+
+/// React semantics for optional style props and multi-case style helpers: spreading a `style`
+/// prop the caller did not pass adds nothing (it is `undefined`), and a helper whose `switch`
+/// returns a style per case binds each key to a ternary over all the cases.
+#[test]
+fn unpassed_style_props_and_switch_style_helpers_lower() {
+    let tsx = r##"
+            function Card({ title, style }) {
+                return <Box id={title} style={{ padding: 12, backgroundColor: '#eeeeff', ...style }}><Text>{title}</Text></Box>;
+            }
+            export default function Screen() {
+                const [items, setItems] = useState([{ id: 'x', status: 'In Stock' }]);
+                const badge = (status) => {
+                    switch (status) {
+                        case 'In Stock':
+                            return { backgroundColor: '#ECFDF5', color: '#065F46' };
+                        case 'Low Stock':
+                            return { backgroundColor: '#FFFBEB', color: '#92400E' };
+                        default:
+                            return { backgroundColor: '#F1F5F9', color: '#475569' };
+                    }
+                };
+                return (
+                    <Box id="root">
+                        <Card title="plain" />
+                        <Card title="tinted" style={{ backgroundColor: '#fde68a' }} />
+                        {items.map((item) => {
+                            const s = badge(item.status);
+                            return <Text key={item.id} id="badge" style={{ padding: 4, ...s }}>{item.status}</Text>;
+                        })}
+                    </Box>
+                );
+            }
+        "##;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let result = compile_tsx_with_sink_and_profile(
+        tsx,
+        Path::new("styles.tsx"),
+        &mut sink,
+        CompilerProfile::Parity,
+    );
+    let errors: Vec<_> = sink.diagnostics().iter().filter(|d| d.code == "AE1058").collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(result.is_ok(), "{:?}", sink.diagnostics());
+}
+
+/// A `.map` callback that reads its index after a runtime `.filter` over a constant array is
+/// left to the runtime repeater (which numbers the rows that remain) instead of refused.
+#[test]
+fn index_after_runtime_filter_uses_the_runtime_repeater() {
+    let tsx = r##"
+            const ITEMS = [{ title: 'Rust' }, { title: 'Dart' }, { title: 'Swift' }];
+            export default function Feed() {
+                const [q, setQ] = useState('');
+                return (
+                    <Box id="root">
+                        {ITEMS.filter((it) => it.title.includes(q)).map((it, i) => (
+                            <Text key={it.title}>{(i + 1) + '. ' + it.title}</Text>
+                        ))}
+                    </Box>
+                );
+            }
+        "##;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let result = compile_tsx_with_sink_and_profile(
+        tsx,
+        Path::new("feed.tsx"),
+        &mut sink,
+        CompilerProfile::Parity,
+    );
+    assert!(!sink.diagnostics().iter().any(|d| d.code == "AE1058"), "{:?}", sink.diagnostics());
+    assert!(result.is_ok(), "{:?}", sink.diagnostics());
+}
+
+#[test]
+fn test_a_style_operand_is_only_the_entry_it_names() {
+    // A table of stylesheet entries by name alone used to answer both:
+    // `other.row` (no such entry) took `styles.row`, and so did a local
+    // object that happens to be called `row`.
+    let tsx = r#"
+            const styles = StyleSheet.create({ row: { padding: 4 } });
+            const other = StyleSheet.create({ box: { margin: 2 } });
+            export default function App() {
+                const row = { opacity: 0.5 };
+                return (
+                    <VStack id="root">
+                        <Text id="named" style={styles.row}>a</Text>
+                        <Text id="local" style={row}>b</Text>
+                        <Text id="missing" style={other.row}>c</Text>
+                    </VStack>
+                );
+            }
+        "#;
+    let mut sink = DiagnosticSink::new();
+    let pb = compile_tsx_with_sink_and_profile(
+        tsx,
+        Path::new("styles.tsx"),
+        &mut sink,
+        CompilerProfile::Permissive,
+    )
+    .unwrap_or_else(|_| panic!("{:?}", sink.diagnostics()));
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let root = screen.root();
+    let padding = |i: usize| root.children().get(i).unwrap().layout_style().padding().top().dp();
+    assert_eq!((padding(0), padding(1), padding(2)), (4.0, 0.0, 0.0));
+    assert!(
+        sink.diagnostics().iter().any(|d| d.code == "AE1058" && d.message.contains("other.row")),
+        "{:#?}",
+        sink.diagnostics()
+    );
+}

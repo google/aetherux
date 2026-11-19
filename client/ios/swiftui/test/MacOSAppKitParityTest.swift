@@ -88,7 +88,7 @@ import aether_client_core_shared
       screen.root = textNode
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -165,7 +165,7 @@ import aether_client_core_shared
       screen.root = textNode
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -237,7 +237,7 @@ import aether_client_core_shared
       screen.root = textNode
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),

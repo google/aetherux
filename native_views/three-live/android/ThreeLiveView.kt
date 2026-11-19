@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewScope
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.isRobolectric
@@ -73,6 +74,8 @@ import com.google.threelive.SynthAudio
 import com.google.threelive.ThreeCompiler
 import com.google.threelive.ThreeLiveCameraChange
 import com.google.threelive.ThreeLiveCameraOptions
+import com.google.threelive.ThreeLiveCapabilities
+import com.google.threelive.ThreeLiveCapability
 import com.google.threelive.ThreeLiveDetections
 import com.google.threelive.ThreeLiveObjectDetectors
 import com.google.threelive.ThreeLiveRenderer
@@ -236,11 +239,61 @@ data class ThreeLiveConfig(
       )
 }
 
+private val THREE_LIVE_POLICY =
+  NativeViewPolicy(
+    declaredCapabilities =
+      setOf(
+        "scripts",
+        "network",
+        "remote_content",
+        "camera",
+        "microphone",
+        "sensors",
+        "storage",
+        "ai",
+        "external_handoff",
+      ),
+    untrustedAllow = setOf("scripts"),
+    untrustedBlocked = false,
+    networkSchemes = setOf("https", "wss"),
+    gatedProps =
+      mapOf(
+        "code" to setOf("scripts"),
+        "scriptSrc" to setOf("scripts"),
+        "geminiLiveUrl" to setOf("network", "microphone"),
+        "sharedRoom" to setOf("network"),
+        "allowRemoteSplats" to setOf("remote_content"),
+        "environmentImage" to setOf("remote_content"),
+        "skyboxImage" to setOf("remote_content"),
+        "ar" to setOf("camera"),
+        "objectDetection" to setOf("camera"),
+        "geminiStreamFrames" to setOf("camera"),
+        "sharedRoomVoice" to setOf("microphone"),
+        "xrHands" to setOf("sensors"),
+        "persistentAnchors" to setOf("storage"),
+        "persistUrlHash" to setOf("storage"),
+        "arModes" to setOf("external_handoff"),
+      ),
+    gatedEvents =
+      mapOf(
+        "onPeerJoin" to setOf("network"),
+        "onPeerLeave" to setOf("network"),
+        "onPeerSync" to setOf("network"),
+        "onPeerRtcSignal" to setOf("network"),
+        "onTranscript" to setOf("microphone"),
+        "onHoldToAsk" to setOf("microphone"),
+        "onGesture" to setOf("sensors"),
+        "onAnchorsRestored" to setOf("storage"),
+      ),
+  )
+
 /** Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry. */
 fun registerThreeLive() {
-  // Untrusted routes render the fallback: `code` / `scriptSrc` run scene scripts.
-  NativeViews.register("ThreeLive", allowUntrusted = false) { modifier ->
+  installHostedThreeCompilerBackend()
+  NativeViews.register("ThreeLive", policy = THREE_LIVE_POLICY) { modifier ->
+    AetherThreeCompilerBackend.rememberApplicationContext(LocalContext.current)
     val attrs = props.raw
+    val tlCaps = ThreeLiveCapabilities.parse(capabilitySpec())
     val src = attrs["src"] ?: ""
     val config =
       ThreeLiveConfig(
@@ -364,16 +417,21 @@ fun registerThreeLive() {
       Fallback(Modifier.fillMaxSize())
       SimOverlay(config, simUi.value, simInput, Modifier.fillMaxSize())
 
-      if (config.ar) {
+      if (config.ar && tlCaps.camera) {
         ArButton(
           active = isInlineARActive,
           modifier = Modifier.align(Alignment.BottomEnd),
           onClick = {
             if (config.prefersSceneViewerModal && !isInlineARActive) {
-              if (!launchSceneViewer(androidContext, config)) {
-                isInlineARActive = true
+              if (
+                !tlCaps.check(ThreeLiveCapability.EXTERNAL_HANDOFF, "SceneViewer") ||
+                  !launchSceneViewer(androidContext, config)
+              ) {
+                if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
+                  isInlineARActive = true
+                }
               }
-            } else {
+            } else if (tlCaps.check(ThreeLiveCapability.CAMERA, "ar")) {
               isInlineARActive = !isInlineARActive
             }
           },
@@ -398,6 +456,8 @@ private fun ThreeLiveRendererViewport(
 ) {
   val context = LocalContext.current
   val scopeRef by rememberUpdatedState(scope)
+  val tlCaps =
+    remember(scope.capabilitySpec()) { ThreeLiveCapabilities.parse(scope.capabilitySpec()) }
   val renderer = remember { createRenderer(context) }
   val runtime = remember { ViewRuntime(context, simUi, simInput) { scopeRef } }
   DisposableEffect(renderer) {
@@ -435,21 +495,21 @@ private fun ThreeLiveRendererViewport(
   LaunchedEffect(renderer, config.backgroundRgba) {
     renderer.setClearColor(config.backgroundRgba?.toFloatArray())
   }
-  LaunchedEffect(renderer, isInlineARActive) {
-    renderer.setArSurfacePreviewEnabled(isInlineARActive)
+  LaunchedEffect(renderer, isInlineARActive, tlCaps.camera) {
+    renderer.setArSurfacePreviewEnabled(isInlineARActive && tlCaps.camera)
   }
-  LaunchedEffect(config) { runtime.configure(config) }
-  LaunchedEffect(renderer, config.code, config.sceneUrl) {
+  LaunchedEffect(config, tlCaps) { runtime.configure(config, tlCaps) }
+  LaunchedEffect(renderer, config.code, config.sceneUrl, tlCaps) {
     runtime.clear(renderer)
     val bytes =
       try {
-        withContext(Dispatchers.IO) { loadGlbBytes(config) }
+        withContext(Dispatchers.IO) { loadGlbBytes(config, tlCaps) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         null
       }
-    runtime.attach(renderer, bytes, isInlineARActive)
+    runtime.attach(renderer, bytes, isInlineARActive && tlCaps.camera, tlCaps)
   }
   LaunchedEffect(config.detections) { runtime.setDetections(config.detections) }
   AndroidView(factory = { ctx -> renderer.createView(ctx) }, modifier = Modifier.fillMaxSize())
@@ -470,6 +530,7 @@ private class ViewRuntime(
   private var binding: ThreeLiveRuntimeBinding? = null
   private var features: XRSpatialFeatures? = null
   private var config = ThreeLiveConfig()
+  private var capabilities: ThreeLiveCapabilities = ThreeLiveCapabilities.NONE
   private var gemini: XRGeminiLiveController? = null
   private var renderer: ThreeLiveRenderer? = null
   private var frameSource: RendererFrameSource? = null
@@ -486,18 +547,21 @@ private class ViewRuntime(
     pendingCamera = null
   }
 
-  fun configure(next: ThreeLiveConfig) {
+  fun configure(next: ThreeLiveConfig, nextCaps: ThreeLiveCapabilities) {
     val geminiChanged =
       next.geminiLiveUrl != config.geminiLiveUrl ||
         next.geminiLiveSetup != config.geminiLiveSetup ||
         next.geminiStreamFrames != config.geminiStreamFrames ||
         next.geminiFrameIntervalMs != config.geminiFrameIntervalMs ||
-        next.geminiDetectObjects != config.geminiDetectObjects
+        next.geminiDetectObjects != config.geminiDetectObjects ||
+        nextCaps != capabilities
     val resetSim = next.scenarioResetKey != config.scenarioResetKey
     config = next
+    capabilities = nextCaps
     renderer?.let { applyRendererPostProcess(it, next) }
     binding?.let { b ->
-      b.handsEnabled = next.handsEnabled
+      b.capabilities = nextCaps
+      b.handsEnabled = next.handsEnabled && nextCaps.sensors
       renderer?.let { r -> applyVariantIfNeeded(b, r, next.variantName) }
     }
     features?.let { applyFeatureConfig(it, next) }
@@ -517,7 +581,12 @@ private class ViewRuntime(
   private fun syncOnDeviceDetection() {
     val r = renderer
     val detector = ThreeLiveObjectDetectors.current()
-    if (config.objectDetection != "on-device" || r == null || detector == null) {
+    if (
+      config.objectDetection != "on-device" ||
+        r == null ||
+        detector == null ||
+        !capabilities.check(ThreeLiveCapability.CAMERA, "objectDetection")
+    ) {
       detectionLoop?.stop()
       detectionLoop = null
       return
@@ -584,8 +653,14 @@ private class ViewRuntime(
     renderer.clear()
   }
 
-  fun attach(renderer: ThreeLiveRenderer, bytes: ByteArray?, isInlineARActive: Boolean) {
+  fun attach(
+    renderer: ThreeLiveRenderer,
+    bytes: ByteArray?,
+    isInlineARActive: Boolean,
+    caps: ThreeLiveCapabilities,
+  ) {
     clear(renderer)
+    capabilities = caps
     applyRendererPostProcess(renderer, config)
     syncOnDeviceDetection()
     if (bytes == null) return
@@ -596,7 +671,8 @@ private class ViewRuntime(
       renderer.load(glb)
       renderer.setArSurfacePreviewEnabled(isInlineARActive)
       val b = ThreeLiveRuntimeBinding(renderer, glb)
-      b.handsEnabled = config.handsEnabled
+      b.capabilities = caps
+      b.handsEnabled = config.handsEnabled && caps.sensors
       b.callbacks = callbacks
       binding = b
       if (config.variantName.isNotEmpty()) {
@@ -607,12 +683,13 @@ private class ViewRuntime(
             b,
             renderer,
             baseUrl = config.sceneUrl.ifEmpty { null },
-            allowRemoteSplats = config.allowRemoteSplats,
+            allowRemoteSplats = config.allowRemoteSplats && caps.remoteContent,
+            capabilities = caps,
           )
           .also {
             it.listener = featureListener
             applyFeatureConfig(it, config)
-            if (config.persistentAnchors.isNotEmpty()) {
+            if (config.persistentAnchors.isNotEmpty() && caps.storage) {
               it.restorePersistedAnchors()
             }
           }
@@ -620,7 +697,7 @@ private class ViewRuntime(
       // Like web, detections are located again for every loaded scene.
       scheduleDetections()
     } catch (e: IllegalArgumentException) {
-      // Not a valid GLB: keep showing the fallback children.
+      // Not a valid GLB: keep showing the fallback.
     }
   }
 
@@ -947,7 +1024,8 @@ private class ViewRuntime(
     f.explodeScale = cfg.explodeScale.toDouble().coerceIn(0.0, 10.0)
     f.sectionPlaneSpec = cfg.sectionPlane.ifEmpty { "none" }
     f.setExplode(cfg.explode.toDouble())
-    f.persistentAnchorsNamespace = cfg.persistentAnchors.ifEmpty { null }
+    f.persistentAnchorsNamespace =
+      if (capabilities.storage) cfg.persistentAnchors.ifEmpty { null } else null
     val loc = cfg.locomotion.trim().lowercase()
     f.locomotionEnabled = loc.isNotEmpty() && loc != "none" && loc != "false"
     f.snapTurnDeg = cfg.snapTurnDeg.toDouble().coerceIn(15.0, 90.0)
@@ -1148,10 +1226,16 @@ private class ViewRuntime(
       return it
     }
     val url = config.geminiLiveUrl
+    if (url.isBlank()) return null
+    if (!capabilities.check(ThreeLiveCapability.NETWORK, "geminiLiveUrl", url)) return null
+    if (!capabilities.check(ThreeLiveCapability.MICROPHONE, "geminiLiveUrl")) return null
     if (!GeminiLiveEndpoints.isAllowedLiveUrl(url)) return null
+    val canStreamFrames =
+      config.geminiStreamFrames &&
+        capabilities.check(ThreeLiveCapability.CAMERA, "geminiStreamFrames")
     val frames =
       renderer
-        ?.takeIf { config.geminiStreamFrames }
+        ?.takeIf { canStreamFrames }
         ?.let { r -> RendererFrameSource(r).also { it.paused = paused } }
     frameSource = frames
     val controller =
@@ -1218,12 +1302,17 @@ private fun createRenderer(context: Context): ThreeLiveRenderer? {
 }
 
 /** Compiles `code` or downloads the `sceneSrc` GLB (https only, no redirects, size-capped). */
-private suspend fun loadGlbBytes(config: ThreeLiveConfig): ByteArray? {
+private suspend fun loadGlbBytes(
+  config: ThreeLiveConfig,
+  capabilities: ThreeLiveCapabilities,
+): ByteArray? {
   if (config.code.isNotEmpty()) {
-    return ThreeCompiler.compile(config.code).use { it.toByteArray() }
+    if (!capabilities.check(ThreeLiveCapability.SCRIPTS, "code")) return null
+    return ThreeCompiler.compile(config.code, capabilities = capabilities).use { it.toByteArray() }
   }
   val url = config.sceneUrl
   if (url.isEmpty()) return null
+  if (!capabilities.check(ThreeLiveCapability.REMOTE_CONTENT, "src", url)) return null
   val conn = URL(url).openConnection() as HttpURLConnection
   conn.connectTimeout = NETWORK_TIMEOUT_MS
   conn.readTimeout = NETWORK_TIMEOUT_MS

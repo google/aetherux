@@ -81,7 +81,7 @@ flowchart TB
     ReqState["Per-Request State JSON"] --> Splice
     Splice --> Assemble["build_aether_html_chunks_from_artifacts_with_options (src/web.rs)"]
     Cache["ArtifactsRenderCache (OnceLock Digests &amp; Tags)"] --> Assemble
-    PluginOrder["plugin_order.txt (Deterministic Modulepreload)"] --> Assemble
+    PluginOrder["plugins.json (Deterministic Modulepreload)"] --> Assemble
     Assemble --> Chunks["HtmlPageChunks (head, shell, deferred, tail)"]
     Assemble --> CSP["SHA-256 Content-Security-Policy (src/csp.rs)"]
   end
@@ -517,8 +517,8 @@ struct with 8-character hex FNV-1a content hashes:
     the cached ES module in parallel.
 *   **Deterministic Plugin Preload Order**:
     [`format_plugins_head_tags`](src/web.rs) sorts `<link rel="modulepreload">`
-    tags for lazy plugins using [`plugin_order_rank`](src/web.rs) (compiled from
-    `client/web/runtime/plugin_order.txt` via `AETHER_PLUGIN_ORDER_PATH`),
+    tags for lazy plugins using [`plugin_order_rank`](src/web_chunks.rs) (the
+    order of `client/web/runtime/plugins.json`, via `aether_runtime_plan`),
     matching the exact registration order of bundled plugins.
 *   **Boot Barrier (`#__AE_BOOT__`)**: Every standalone page ends with `<script
     type="module" id="__AE_BOOT__">window.Aether.boot();</script>`. Because ES

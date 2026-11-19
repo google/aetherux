@@ -23,6 +23,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// The design tokens Flutter renders with: those of the OS it runs on.
+final String _hostTokenPlatform = Platform.isIOS
+    ? 'ios'
+    : Platform.isMacOS
+    ? 'macos'
+    : 'android';
+
 void main() {
   group('M3 SSE parser (WHATWG Server-Sent Events)', () {
     test('parses multi-byte UTF-8 boundary splits, CRLF/CR/LF, BOM, comments, '
@@ -220,7 +227,8 @@ void main() {
                 return;
               }
 
-              if (path == '/_aether/styles/tokens.flutter.th_m3_test.pb') {
+              if (path ==
+                  '/_aether/styles/tokens.$_hostTokenPlatform.th_m3_test.pb') {
                 req.response.statusCode = HttpStatus.ok;
                 req.response.headers.set(
                   'content-type',
@@ -308,23 +316,27 @@ void main() {
 
           expect(firstFetch.fromCache, isFalse);
           // A streamed layout preferred (STATE_SEMANTICS.md §27 rule 6).
-          expect(recordedHeaders['/index']?['accept'], LayoutStream.accept);
-          expect(recordedHeaders['/index']?['x-aether-platform'], 'flutter');
-          expect(recordedHeaders['/index']?['x-aether-client-version'], '7');
-          expect(recordedHeaders['/index']?['x-aether-protocol-epoch'], '2');
+          expect(recordedHeaders['/index.pb']?['accept'], LayoutStream.accept);
+          // Flutter renders with the design tokens of the OS it runs on.
+          expect(
+            recordedHeaders['/index.pb']?['x-aether-platform'],
+            _hostTokenPlatform,
+          );
+          expect(recordedHeaders['/index.pb']?['x-aether-client-version'], '7');
+          expect(recordedHeaders['/index.pb']?['x-aether-protocol-epoch'], '2');
           expect(
             requestedPaths,
             containsAll(<String>[
-              '/index',
+              '/index.pb',
               '/_aether/styles/styles.sh_m3_test.pb',
-              '/_aether/styles/tokens.flutter.th_m3_test.pb',
+              '/_aether/styles/tokens.$_hostTokenPlatform.th_m3_test.pb',
             ]),
           );
 
           await tester.pumpWidget(
             Directionality(
               textDirection: TextDirection.ltr,
-              child: UiViewportCanvas(controller: controller),
+              child: AetherHost(controller: controller),
             ),
           );
           await tester.pump();
@@ -337,13 +349,13 @@ void main() {
             cachedFetch = await client.fetchRoute('/index');
           });
           expect(cachedFetch.fromCache, isTrue);
-          expect(recordedHeaders['/index']?['if-none-match'], '"etag-v1"');
+          expect(recordedHeaders['/index.pb']?['if-none-match'], '"etag-v1"');
           expect(
-            recordedHeaders['/index']?['x-aether-styles-hash'],
+            recordedHeaders['/index.pb']?['x-aether-styles-hash'],
             'sh_m3_test',
           );
           expect(
-            recordedHeaders['/index']?['x-aether-tokens-hash'],
+            recordedHeaders['/index.pb']?['x-aether-tokens-hash'],
             'th_m3_test',
           );
 
@@ -463,177 +475,166 @@ void main() {
   );
 
   group('M3 Brownfield StateBridge & WebViewport', () {
-    testWidgets(
-      'synchronizes two-way ValueListenable state and host functions with '
-      'mounted UiViewportCanvas and detaches cleanly on dispose',
-      (tester) async {
-        final layoutBytes = FlutterDevtools.buildLayoutResponse(
-          <String, Object?>{
-            'screen_id': 'brownfield_screen',
-            'initial_state': <String, Object?>{
-              'counter': 1,
-              'enabled': true,
-              'greeting': 'Hello Host',
-            },
-            'root': <String, Object?>{
-              'id': 'root_stack',
-              'type': 'STACK',
-              'style': <String, Object?>{
-                'flexDirection': 'column',
-                'width': '320px',
-                'height': '240px',
-              },
-              'children': <Object?>[
-                <String, Object?>{
-                  'id': 'greeting_label',
-                  'type': 'TEXT',
-                  'text_value': 'Hello Host',
-                  'bindings': <Object?>[
-                    <String, Object?>{
-                      'field': 'VALUE',
-                      'key': 'greeting',
-                      'ast': <String, Object?>{'ident': 'greeting'},
-                    },
-                  ],
-                  'style': <String, Object?>{'height': '32px'},
-                },
-                <String, Object?>{
-                  'id': 'inc_button',
-                  'type': 'BUTTON',
-                  'label': 'Increment in Aether',
-                  'style': <String, Object?>{
-                    'width': '200px',
-                    'height': '44px',
-                  },
-                  'actions': <Object?>[
-                    <String, Object?>{
-                      'trigger': 'onTap',
-                      'commands': <Object?>[
-                        <String, Object?>{
-                          'kind': 'set_state',
-                          'key': 'counter',
-                          'value': 2,
-                        },
-                      ],
-                    },
-                  ],
-                },
-              ],
-            },
+    testWidgets('synchronizes two-way ValueListenable state and host functions with '
+        'mounted AetherHost and detaches cleanly on dispose', (tester) async {
+      final layoutBytes = FlutterDevtools.buildLayoutResponse(<String, Object?>{
+        'screen_id': 'brownfield_screen',
+        'initial_state': <String, Object?>{
+          'counter': 1,
+          'enabled': true,
+          'greeting': 'Hello Host',
+        },
+        'root': <String, Object?>{
+          'id': 'root_stack',
+          'type': 'STACK',
+          'style': <String, Object?>{
+            'flexDirection': 'column',
+            'width': '320px',
+            'height': '240px',
           },
-        );
-
-        final controller = RuntimeController()
-          ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
-          ..loadLayoutBytes(layoutBytes);
-        final bridge = StateBridge.fromController(controller);
-        addTearDown(() {
-          bridge.dispose();
-          controller.dispose();
-        });
-
-        final counterListenable = bridge.watchInt('counter');
-        final enabledListenable = bridge.watchBool('enabled');
-        final greetingListenable = bridge.watchString('greeting');
-        final profileJsonListenable = bridge.watchJson<Map<String, Object?>>(
-          'profile',
-          (decoded) => decoded is Map<String, Object?>
-              ? decoded
-              : const <String, Object?>{'tier': 'free'},
-        );
-
-        expect(counterListenable.value, 1);
-        expect(enabledListenable.value, isTrue);
-        expect(greetingListenable.value, 'Hello Host');
-        expect(profileJsonListenable.value, <String, Object?>{'tier': 'free'});
-
-        String? invokedHostArg;
-        bridge.registerHostFunction('host.sync', (
-          instanceId,
-          evaluatedArgs,
-          payload,
-          payloadType,
-        ) async {
-          invokedHostArg = evaluatedArgs['source'] ?? instanceId;
-          return FlutterDevtools.encodeStateDelta(<Object?>[
+          'children': <Object?>[
             <String, Object?>{
-              'op': 'replace',
-              'path': 'greeting',
-              'value': 'Synced from Host Function',
-            },
-          ]);
-        });
-
-        await tester.pumpWidget(
-          Directionality(
-            textDirection: TextDirection.ltr,
-            child: Column(
-              children: <Widget>[
-                ValueListenableBuilder<int>(
-                  valueListenable: counterListenable,
-                  builder: (context, count, _) => Text('Host count: $count'),
-                ),
-                Expanded(child: UiViewportCanvas(controller: controller)),
+              'id': 'greeting_label',
+              'type': 'TEXT',
+              'text_value': 'Hello Host',
+              'bindings': <Object?>[
+                <String, Object?>{
+                  'field': 'VALUE',
+                  'key': 'greeting',
+                  'ast': <String, Object?>{'ident': 'greeting'},
+                },
               ],
-            ),
-          ),
-        );
-        await tester.pump();
+              'style': <String, Object?>{'height': '32px'},
+            },
+            <String, Object?>{
+              'id': 'inc_button',
+              'type': 'BUTTON',
+              'label': 'Increment in Aether',
+              'style': <String, Object?>{'width': '200px', 'height': '44px'},
+              'actions': <Object?>[
+                <String, Object?>{
+                  'trigger': 'onTap',
+                  'commands': <Object?>[
+                    <String, Object?>{
+                      'kind': 'set_state',
+                      'key': 'counter',
+                      'value': 2,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      });
 
-        expect(find.text('Host count: 1'), findsOneWidget);
-        expect(find.text('Hello Host', findRichText: true), findsOneWidget);
-
-        // Aether -> Host: tap the Aether button to update `counter` to 2.
-        await tester.tap(find.text('Increment in Aether', findRichText: true));
-        await tester.pump();
-        expect(counterListenable.value, 2);
-        expect(find.text('Host count: 2'), findsOneWidget);
-
-        // Host -> Aether: mutate state via StateBridge.batch.
-        bridge.batch(() {
-          bridge
-            ..setInt('counter', 42)
-            ..setString('greeting', 'Updated by Host')
-            ..setJson('profile', <String, Object?>{'tier': 'pro'});
-        });
-        await tester.pump();
-        expect(find.text('Host count: 42'), findsOneWidget);
-        expect(
-          find.text('Updated by Host', findRichText: true),
-          findsOneWidget,
-        );
-        expect(profileJsonListenable.value, <String, Object?>{'tier': 'pro'});
-
-        // Invoke registered host function and verify returned StateDelta applies.
-        await controller.actionDispatcher.dispatchCommand(
-          ClientCommand(
-            commandType: 20,
-            payloadTag: 20,
-            payload: InvokeHostFunctionCommandPayload(
-              functionId: 'host.sync',
-              instanceId: 'inst-1',
-              args: const <String, ClientExpr>{},
-              payload: Uint8List(0),
-              payloadType: '',
-              passEvent: false,
-            ),
-            once: false,
-          ),
-        );
-        await tester.pump();
-        expect(invokedHostArg, 'inst-1');
-        expect(greetingListenable.value, 'Synced from Host Function');
-        expect(
-          find.text('Synced from Host Function', findRichText: true),
-          findsOneWidget,
-        );
-
-        // Disposing the bridge stops forwarding subsequent state updates.
+      final controller = RuntimeController()
+        ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
+        ..loadLayoutBytes(layoutBytes);
+      final bridge = StateBridge.fromController(controller);
+      addTearDown(() {
         bridge.dispose();
-        controller.stateStore.setString('greeting', 'After Dispose');
-        expect(greetingListenable.value, 'Synced from Host Function');
-      },
-    );
+        controller.dispose();
+      });
+
+      final counterListenable = bridge.watchInt('counter');
+      final enabledListenable = bridge.watchBool('enabled');
+      final greetingListenable = bridge.watchString('greeting');
+      final profileJsonListenable = bridge.watchJson<Map<String, Object?>>(
+        'profile',
+        (decoded) => decoded is Map<String, Object?>
+            ? decoded
+            : const <String, Object?>{'tier': 'free'},
+      );
+
+      expect(counterListenable.value, 1);
+      expect(enabledListenable.value, isTrue);
+      expect(greetingListenable.value, 'Hello Host');
+      expect(profileJsonListenable.value, <String, Object?>{'tier': 'free'});
+
+      String? invokedHostArg;
+      bridge.registerHostFunction('host.sync', (
+        instanceId,
+        evaluatedArgs,
+        payload,
+        payloadType,
+      ) async {
+        invokedHostArg = evaluatedArgs['source'] ?? instanceId;
+        return FlutterDevtools.encodeStateDelta(<Object?>[
+          <String, Object?>{
+            'op': 'replace',
+            'path': 'greeting',
+            'value': 'Synced from Host Function',
+          },
+        ]);
+      });
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              ValueListenableBuilder<int>(
+                valueListenable: counterListenable,
+                builder: (context, count, _) => Text('Host count: $count'),
+              ),
+              Expanded(child: AetherHost(controller: controller)),
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Host count: 1'), findsOneWidget);
+      expect(find.text('Hello Host', findRichText: true), findsOneWidget);
+
+      // Aether -> Host: tap the Aether button to update `counter` to 2.
+      await tester.tap(find.text('Increment in Aether', findRichText: true));
+      await tester.pump();
+      expect(counterListenable.value, 2);
+      expect(find.text('Host count: 2'), findsOneWidget);
+
+      // Host -> Aether: mutate state via StateBridge.batch.
+      bridge.batch(() {
+        bridge
+          ..setInt('counter', 42)
+          ..setString('greeting', 'Updated by Host')
+          ..setJson('profile', <String, Object?>{'tier': 'pro'});
+      });
+      await tester.pump();
+      expect(find.text('Host count: 42'), findsOneWidget);
+      expect(find.text('Updated by Host', findRichText: true), findsOneWidget);
+      expect(profileJsonListenable.value, <String, Object?>{'tier': 'pro'});
+
+      // Invoke registered host function and verify returned StateDelta applies.
+      await controller.actionDispatcher.dispatchCommand(
+        ClientCommand(
+          commandType: 20,
+          payloadTag: 20,
+          payload: InvokeHostFunctionCommandPayload(
+            functionId: 'host.sync',
+            instanceId: 'inst-1',
+            args: const <String, ClientExpr>{},
+            payload: Uint8List(0),
+            payloadType: '',
+            passEvent: false,
+          ),
+          once: false,
+        ),
+      );
+      await tester.pump();
+      expect(invokedHostArg, 'inst-1');
+      expect(greetingListenable.value, 'Synced from Host Function');
+      expect(
+        find.text('Synced from Host Function', findRichText: true),
+        findsOneWidget,
+      );
+
+      // Disposing the bridge stops forwarding subsequent state updates.
+      bridge.dispose();
+      controller.stateStore.setString('greeting', 'After Dispose');
+      expect(greetingListenable.value, 'Synced from Host Function');
+    });
 
     testWidgets(
       'resolves WebViewport URLs and renders non-Web fallback cleanly',
@@ -751,7 +752,7 @@ void main() {
       // 1. First fetch sends Accept-Language: fr-CA and /apps/portal/home.
       final first = await tester.runAsync(() => client.fetchRoute('/home'));
       expect(first, isNotNull);
-      expect(seenPaths.last, '/apps/portal/home');
+      expect(seenPaths.last, '/apps/portal/home.pb');
       expect(seenAcceptLangs.last, 'fr-CA');
       expect(seenLfhs.last, isEmpty);
       expect(client.lfhCache.headerValue, 'lfh_negotiated_v1');
@@ -775,8 +776,8 @@ void main() {
       final third = await tester.runAsync(() => client.fetchRoute('/uncached'));
       expect(third, isNotNull);
       expect(seenPaths.sublist(seenPaths.length - 2), <String>[
-        '/apps/portal/uncached',
-        '/apps/portal/uncached',
+        '/apps/portal/uncached.pb',
+        '/apps/portal/uncached.pb',
       ]);
       expect(seenLfhs.last, isEmpty);
     });

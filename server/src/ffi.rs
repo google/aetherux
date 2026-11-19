@@ -187,7 +187,7 @@ impl LayoutProvider for CLayoutProvider {
         if bytes.is_empty() {
             return None;
         }
-        Some(ProvidedLayout { screen_bytes: bytes, cache_key })
+        Some(ProvidedLayout::new(bytes, cache_key))
     }
 }
 

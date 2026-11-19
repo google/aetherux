@@ -81,6 +81,9 @@ exports_files([
     # `:agent_tools_conformance_test` and replayed across Rust Core, Web
     # Runtime, Android, iOS, and Flutter.
     "testdata/agent_tools_corpus.json",
+    # Shared per-list frame budget and cost-weighted accounting corpus run by
+    # `core/src/canvas2d_tests.rs` and `client/web/runtime/test/specs/canvas2d_spec.ts`.
+    "testdata/canvas_budget_corpus.json",
 ])
 
 filegroup(
@@ -127,6 +130,8 @@ rust_test(
         "testdata/flex_layout_corpus.json",
         "testdata/test_fonts.css",
         "//apps/aetherux/src/styles:global.css",
+        "//apps/aetherux/src/styles:theme.css",
+        "//apps/aetherux/src/styles:theme.web.css",
         "//apps/aetherux/src/styles:tokens.json",
         "//core:styles/tokens.json",
     ],
@@ -178,6 +183,8 @@ rust_test(
     srcs = ["web_atomic_parity_test.rs"],
     compile_data = [
         "//apps/aetherux/src/styles:global.css",
+        "//apps/aetherux/src/styles:theme.css",
+        "//apps/aetherux/src/styles:theme.web.css",
         "//apps/aetherux/src/styles:tokens.json",
         "//core:styles/tokens.json",
     ],
@@ -324,11 +331,11 @@ rust_test(
     },
     deps = [
         "//common:aether_common",
-        "//compilers/dart:aether_dart_compiler",
+        "//compilers/compose:aether_compose_compiler",
+        "//compilers/flutter:aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
-        "//compilers/kt:aether_compose_compiler",
         "//compilers/md:aether_md_compiler",
-        "//compilers/swift:aether_swift_compiler",
+        "//compilers/swiftui:aether_swift_compiler",
         "//protocol:layout_rust_proto",
         "@protobuf//rust:protobuf",
         "@crate_index//:serde_json",

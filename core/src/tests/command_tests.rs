@@ -396,7 +396,7 @@ fn router_pushes_a_resolved_layout_and_pops_back_to_the_seeded_root() {
 }
 
 /// Same contract, but read back the way the native clients actually read:
-/// through a `UiViewportState` and the generated C-ABI accessors. This is
+/// through a `AetherHostState` and the generated C-ABI accessors. This is
 /// the path iOS/Android share, so a break in the arena round-trip or in the
 /// nested-field accessors shows up here and not only in a simulator run.
 #[test]
@@ -416,7 +416,7 @@ fn test_typed_layout_style_survives_the_viewport_arena_round_trip() {
     let linked = crate::test_link::lock();
     let screen = linked.root(root).serialize().expect("serialize screen");
 
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     apply_serialized_layout(screen, viewport.clone(), std::sync::Arc::new(StateStore::new()))
         .expect("apply_serialized_layout");
 
@@ -902,7 +902,7 @@ fn state_value_reads_a_computed_key_and_never_runs_script_keys() {
     // A computed key (`stateValue(selected_key)`) subscribes to the key it
     // dynamically resolved to at mount, and re-subscribes when the selector
     // changes to name a different key.
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(store.clone());
     let mut screen = layout_proto::UIScreen::new();
     screen.root_mut().set_id("label");
@@ -1028,7 +1028,7 @@ fn test_ingested_bundle_template_state_delta_hydrates_offline_route_and_splices_
     let resolved =
         cache.resolve_route("jsx/05_scroll_repeating_feeds").expect("route resolves from cache");
     let store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(store.clone());
     upb_parser::apply_serialized_layout(
         &resolved.layout_bytes,
@@ -1071,7 +1071,7 @@ fn test_ingested_bundle_template_state_delta_hydrates_offline_route_and_splices_
         cache.resolve_route("jsx/05_scroll_repeating_feeds").expect("route still resolves");
     assert_eq!(re_resolved.layout_bytes, resolved.layout_bytes);
     let store2 = std::sync::Arc::new(StateStore::new());
-    let viewport2 = UIViewportState::new();
+    let viewport2 = AetherHostState::new();
     *viewport2.state_store.lock().unwrap() = Some(store2.clone());
     upb_parser::apply_serialized_layout(
         &re_resolved.layout_bytes,

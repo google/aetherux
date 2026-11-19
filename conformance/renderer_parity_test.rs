@@ -904,6 +904,8 @@ fn parse_c_node_accessors() -> Vec<AccessorEntry> {
                             | "key_times"
                             | "values"
                             | "styled_runs"
+                            | "hit_regions"
+                            | "polygon"
                     ) {
                         *last = stripped.to_string();
                         is_count = true;

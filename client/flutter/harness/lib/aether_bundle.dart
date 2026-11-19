@@ -23,6 +23,20 @@ import 'package:flutter/widgets.dart';
 import 'host/app_host_functions.dart';
 import 'native/native_views_registry.dart';
 
+/// The native platform whose seed and design tokens this app uses: the OS it
+/// runs on (`ios`, `macos`, otherwise `android`), as the core's
+/// `token_platform` picks for Flutter.
+String _hostTokenPlatform() {
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.iOS:
+      return 'ios';
+    case TargetPlatform.macOS:
+      return 'macos';
+    default:
+      return 'android';
+  }
+}
+
 /// Staged network configuration from `assets/aether_network_config.json`.
 final class NetworkConfig {
   /// Creates an immutable network configuration.
@@ -226,7 +240,11 @@ final class AppBundle {
 
       final netConfig = await loadNetworkConfig(assetBundle: bundle);
 
-      final seedBytes = await _tryLoadBytes(bundle, 'assets/aether/seed.pb');
+      // Flutter has no seed or tokens of its own: those of the OS it runs on.
+      final os = _hostTokenPlatform();
+      final seedBytes =
+          await _tryLoadBytes(bundle, 'assets/aether/seed.$os.pb') ??
+          await _tryLoadBytes(bundle, 'assets/aether/seed.pb');
       if (seedBytes != null && seedBytes.isNotEmpty) {
         controller.loadSeedBytes(seedBytes);
       } else {
@@ -239,10 +257,17 @@ final class AppBundle {
         }
         final tokensBytes = await _tryLoadBytes(
           bundle,
-          'assets/_aether/styles/tokens.flutter.latest.pb',
+          'assets/_aether/styles/tokens.$os.latest.pb',
         );
         if (tokensBytes != null && tokensBytes.isNotEmpty) {
           controller.loadTokensBytes(tokensBytes);
+        }
+        final iconsBytes = await _tryLoadBytes(
+          bundle,
+          'assets/_aether/bundles/aether_icons.pb',
+        );
+        if (iconsBytes != null && iconsBytes.isNotEmpty) {
+          controller.loadIconBundleBytes(iconsBytes);
         }
       }
 
@@ -473,6 +498,6 @@ final class _AppScreenState extends State<AppScreen> {
       }
       return const SizedBox.shrink();
     }
-    return UiViewportCanvas(controller: activeController);
+    return AetherHost(controller: activeController);
   }
 }

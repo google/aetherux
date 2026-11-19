@@ -19,7 +19,7 @@ import aether_client_core_shared
 @testable import aether_client_ios_sdk
 
 /// The iOS offline action queue (STATE_SEMANTICS.md §6a).
-extension UiViewportCanvasTests {
+extension AetherHostTests {
 
   /// Requests the fake server saw: method, path, `Idempotency-Key`, body.
   private final class OfflineServer: @unchecked Sendable {
@@ -54,6 +54,9 @@ extension UiViewportCanvasTests {
     }
 
     func handle(_ request: URLRequest) throws -> (HTTPURLResponse, Data) {
+      // `MockURLProtocol.requestHandler` is process-wide: a route prefetch a previous test left in
+      // flight (`GET /<route>.pb`) can land here. Only the app's actions count as seen.
+      guard request.url?.path.hasPrefix("/api/") == true else { throw URLError(.cancelled) }
       lock.lock()
       defer { lock.unlock() }
       if _offline { throw URLError(.notConnectedToInternet) }
@@ -141,7 +144,9 @@ extension UiViewportCanvasTests {
     XCTAssertEqual(OfflineQueue.shared.pendingCount, 0)
     XCTAssertEqual(store.getState(key: "sys.offline.pending"), "0")
     XCTAssertEqual(store.getState(key: "saved"), "yes")
-    XCTAssertEqual(server.seen.count, 1)
+    XCTAssertEqual(
+      server.seen.count, 1,
+      "requests: \(server.seen.map { "\($0.0) \($0.1) key=\($0.2 ?? "-")" }), entry \(entry.id)")
     XCTAssertEqual(server.seen[0].0, "POST")
     XCTAssertEqual(server.seen[0].1, "/api/todos")
     XCTAssertEqual(server.seen[0].2, entry.id)

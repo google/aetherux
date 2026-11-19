@@ -469,6 +469,42 @@ def run_doctor(quiet: bool = False, fix: bool = False) -> int:
       "fix": f"chmod +x {gradlew_path}",
   })
 
+  # Native renderers for `aether fit --render-cmd` (tools/fit/harnesses/). Optional:
+  # nothing else needs them. The React adapter needs Node + Playwright; the SwiftUI
+  # adapter needs Xcode on macOS (`xcrun`); Compose and Flutter reuse the SDKs above.
+  playwright_path = shutil.which("playwright")
+  node_found = shutil.which("node") is not None
+  playwright_found = playwright_path is not None or (
+      node_found
+      and subprocess.run(
+          ["node", "-e", "require.resolve('playwright')"],
+          stdout=subprocess.DEVNULL,
+          stderr=subprocess.DEVNULL,
+          check=False,
+      ).returncode
+      == 0
+  )
+  tools.append({
+      "name": "Playwright (aether fit --render-cmd, React)",
+      "required": False,
+      "found": playwright_found,
+      "path": playwright_path,
+      "version": "Playwright detected" if playwright_found else None,
+      "fix": (
+          "npm install -D playwright esbuild && npx playwright install chromium"
+      ),
+  })
+  xcrun_path = shutil.which("xcrun")
+  if os_type == "macos":
+    tools.append({
+        "name": "Xcode (aether fit --render-cmd, SwiftUI)",
+        "required": False,
+        "found": xcrun_path is not None,
+        "path": xcrun_path,
+        "version": "xcrun detected" if xcrun_path else None,
+        "fix": "xcode-select --install  (or install Xcode from the App Store)",
+    })
+
   missing_required = [t for t in tools if t["required"] and not t["found"]]
 
   if quiet:

@@ -426,11 +426,61 @@ pub fn find_proto_input_binding_key(expr: &ProtoExprView<'_>) -> Option<String> 
     find_all_proto_input_binding_keys(expr).into_iter().next()
 }
 
+/// Whether `expr` certainly evaluates to a string: a string literal, a `+`
+/// with such an operand (a string join), a conditional whose branches both
+/// are, or a call that returns a string. Conservative: anything unknown is
+/// not, so it is evaluated as a whole rather than split.
+pub(crate) fn is_provably_string_proto(expr: &ProtoExprView<'_>) -> bool {
+    if expr.has_const_expr() {
+        return expr.const_expr().has_string_value();
+    }
+    if !expr.has_call_expr() {
+        return false;
+    }
+    let call = expr.call_expr();
+    let func = call.function().to_str().unwrap_or("");
+    match func {
+        "+" | "_+_" => call.args().iter().any(|a| is_provably_string_proto(&a)),
+        "_?_:_" if call.args().len() == 3 => {
+            matches!(
+                (call.args().get(1), call.args().get(2)),
+                (Some(t), Some(e)) if is_provably_string_proto(&t) && is_provably_string_proto(&e)
+            )
+        }
+        "String"
+        | "string"
+        | "encodeURIComponent"
+        | "jsonStringify"
+        | "trim"
+        | "trimStart"
+        | "trimEnd"
+        | "toUpperCase"
+        | "toLowerCase"
+        | "substring"
+        | "formatNumber"
+        | "format_number"
+        | "formatDateTime"
+        | "format_datetime"
+        | "formatRelativeTime"
+        | "format_relative_time"
+        | "formatList"
+        | "format_list"
+        | "formatMessage"
+        | "format_message" => true,
+        _ => false,
+    }
+}
+
+/// The segments of a string join, in order: `"Hi " + name + "!"` is
+/// `["Hi ", name, "!"]`. Only a `+` that joins strings
+/// ([`is_provably_string_proto`]) is split, as JavaScript evaluates it: in
+/// `"LEVEL " + (level + 1)` the inner `+` adds numbers and stays one segment,
+/// and in `level + 1 + " items"` the leading numeric `+` does too.
 pub fn flatten_proto_concat_ast<'a>(expr: ProtoExprView<'a>, list: &mut Vec<ProtoExprView<'a>>) {
     if expr.has_call_expr() {
         let call = expr.call_expr();
         let func = call.function().to_str().unwrap_or("");
-        if func == "+" || func == "_+_" {
+        if (func == "+" || func == "_+_") && is_provably_string_proto(&expr) {
             for arg in call.args().iter() {
                 flatten_proto_concat_ast(arg, list);
             }

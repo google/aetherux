@@ -95,7 +95,7 @@ object PerfFlags {
   /**
    * Uses precomputed `renderFlags` bitfields (`RENDER_FLAG_HAS_ABSOLUTE_CHILD`, fine-grained
    * sizing/stack/text flags) and $O(1)$ `UpbNode.indexInParent(vp)` to skip redundant JNI calls and
-   * $O(N)$ sibling scans across `LazyScroll`, `ComponentRegistry`, and `UiViewportCanvas`.
+   * $O(N)$ sibling scans across `LazyScroll`, `ComponentRegistry`, and `AetherHost`.
    */
   @JvmField @Volatile var precomputedTreeAndAbi: Boolean = true
 

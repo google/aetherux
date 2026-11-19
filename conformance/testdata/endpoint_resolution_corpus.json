@@ -1,5 +1,5 @@
 {
-  "description": "Server action endpoint resolution (`endpoints` in aether_app_config.json). Run by common/src/endpoints.rs (JSX compiler) and compilers/kt EndpointsResolverTest (Kotlin compiler); both must agree. A case either lists `resolve` checks for a valid `config`, or names the `expect_error` kind the config must be rejected with. An optional `app_auth` is the top-level `auth` mode, which URLs inherit when neither their rule nor `default` names `auth`.",
+  "description": "Server action endpoint resolution (`endpoints` in aether_app_config.json). Run by common/src/endpoints.rs (JSX compiler) and compilers/compose EndpointsResolverTest (Kotlin compiler); both must agree. A case either lists `resolve` checks for a valid `config`, or names the `expect_error` kind the config must be rejected with. An optional `app_auth` is the top-level `auth` mode, which URLs inherit when neither their rule nor `default` names `auth`.",
   "cases": [
     {
       "name": "missing endpoints is http everywhere",

@@ -75,7 +75,7 @@ import '../widgets/html_renderer.dart';
 import '../widgets/node_renderer.dart'
     show NodeWidget, buildAetherFlexContainer;
 import '../widgets/node_style.dart' show RenderFlags;
-import '../widgets/ui_viewport_canvas.dart';
+import '../widgets/runtime_controller.dart';
 
 /// Reserved state prefix for MCP App slot state (`STATE_SEMANTICS.md` §26).
 const String mcpAppsStatePrefix = 'mcp_apps.';

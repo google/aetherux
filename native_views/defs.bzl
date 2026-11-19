@@ -17,20 +17,27 @@
 load("//tools/build_defs/android:rules.bzl", "android_library")
 load("//tools/build_defs/apple:ios.bzl", "ios_build_test")
 load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load(":providers.bzl", "AetherNativeViewVendorInfo")
 
 _AETHER = "//aether_ux"
 _ANDROID_SDK = _AETHER + "/client/android/compose:aether_client_android_sdk"
 _IOS_SDK = _AETHER + "/client/ios/swiftui:aether_client_ios_sdk_lib"
-_IOS_SDK_MODULE = "experimental_users_binghamj_aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib"
+_IOS_SDK_MODULE = "aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib"
 
 def aether_native_view(
         name,
         package_dir,
         android_srcs = [],
         android_deps = [],
+        android_assets = [],
+        android_assets_dir = None,
+        android_manifest = None,
         ios_srcs = [],
         ios_deps = [],
+        ios_data = [],
         ios_module_aliases = {},
+        package_name = "",
+        web_vendor = {},
         **kwargs):
     """Declares a native view package's targets.
 
@@ -49,8 +56,22 @@ def aether_native_view(
       ios_srcs: Swift sources (the manifest's `ios.sources`).
       ios_deps: The manifest's `ios.bazel_deps`.
       ios_module_aliases: Extra `-module-alias` pairs (`{"Lottie": "<module>"}`).
+      package_name: The manifest's `name` (`@aether/three-live`); required with
+        `web_vendor`.
+      web_vendor: The manifest's `web.vendor` files Bazel builds: staged path ->
+        single-file target. Produces `:<name>_web_vendor`, which
+        `aether_app_dist` stages ahead of the manifest's candidate paths.
       **kwargs: Passed to every target (e.g. `tags`).
     """
+    if web_vendor:
+        if not package_name:
+            fail("aether_native_view(%s): web_vendor needs package_name" % name)
+        aether_native_view_vendor(
+            name = name + "_web_vendor",
+            package = package_name,
+            files = {label: staged for staged, label in web_vendor.items()},
+            **kwargs
+        )
     native.filegroup(
         name = name + "_manifest",
         srcs = [package_dir + "/aether_native_view.json"],
@@ -62,11 +83,17 @@ def aether_native_view(
         **kwargs
     )
     if android_srcs:
+        android_kwargs = dict(kwargs)
+        if android_assets:
+            android_kwargs["assets"] = android_assets
+            android_kwargs["assets_dir"] = android_assets_dir
+        if android_manifest:
+            android_kwargs["manifest"] = android_manifest
         android_library(
             name = name + "_android",
             srcs = android_srcs,
             deps = [_ANDROID_SDK] + android_deps,
-            **kwargs
+            **android_kwargs
         )
     if ios_srcs:
         aliases = dict({"AetherUXSdk": _IOS_SDK_MODULE}, **ios_module_aliases)
@@ -78,6 +105,7 @@ def aether_native_view(
             name = name + "_ios",
             srcs = ios_srcs,
             copts = copts,
+            data = ios_data,
             # Builds only for Apple platforms (through the build test below).
             tags = tags + ["manual"],
             deps = [_IOS_SDK] + ios_deps,
@@ -89,3 +117,27 @@ def aether_native_view(
             tags = tags,
             targets = [":" + name + "_ios"],
         )
+
+def _aether_native_view_vendor_impl(ctx):
+    files = {}
+    for target, staged in ctx.attr.files.items():
+        outs = target.files.to_list()
+        if len(outs) != 1:
+            fail("%s: web_vendor %s must be a single file, got %d" % (ctx.label, staged, len(outs)))
+        files[staged] = outs[0]
+    return [
+        DefaultInfo(files = depset(files.values())),
+        AetherNativeViewVendorInfo(package = ctx.attr.package, files = files),
+    ]
+
+aether_native_view_vendor = rule(
+    implementation = _aether_native_view_vendor_impl,
+    attrs = {
+        "package": attr.string(mandatory = True, doc = "The manifest's `name`."),
+        "files": attr.label_keyed_string_dict(
+            allow_files = True,
+            doc = "Single-file target -> staged path (the manifest's `web.vendor` key).",
+        ),
+    },
+    doc = "A native view package's `web.vendor` files, built by Bazel (AetherNativeViewVendorInfo).",
+)

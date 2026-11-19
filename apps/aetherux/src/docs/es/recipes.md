@@ -139,6 +139,10 @@ Row(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var count = 0
+-->
+
 ```swift
 HStack(spacing: 8) {
   Text("Count: \(count)")
@@ -283,10 +287,9 @@ Button(
 
 ```swift
 Button("Go to dashboard") {
-  Aether.navigate(
+  Aether.router.push(
     "04_navigation_routing",
-    prefetch: "hover",
-    transition: "slide-left"
+    ["prefetch": "hover", "transition": "slide-left"]
   )
 }
 ```
@@ -331,23 +334,38 @@ Renderiza colecciones repetitivas y desplazables a partir de arreglos de estado:
 
 \=== "Compose"
 
+<!-- snippet: expr
+// The screen parameter `newsFeed` carries the route data `news_feed`.
+val newsFeed = listOf(mapOf<String, Any?>("id" to "1", "title" to "Aether 1.0 ships", "source" to "Blog"))
+-->
+
 ```kotlin
-LazyColumn(modifier = Modifier.weight(1.0f)) {
-  items("news_feed", key = { it.id }) { item ->
+LazyColumn(modifier = Modifier.fillMaxWidth()) {
+  items(newsFeed, key = { it["id"] as String }) { item ->
     Column(
       verticalArrangement = Arrangement.spacedBy(4.dp),
       modifier = Modifier
         .padding(12.dp)
         .borderBottom(1.dp, AetherTheme.colors.border),
     ) {
-      Text(item.title, fontWeight = FontWeight.Bold)
-      Text(item.source, color = AetherTheme.colors.textMuted)
+      Text(item["title"] as String, fontWeight = FontWeight.Bold)
+      Text(item["source"] as String, color = AetherTheme.colors.textMuted)
     }
   }
 }
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+struct NewsItem {
+  let id: String
+  let title: String
+  let source: String
+}
+---
+let newsFeed = [NewsItem(id: "1", title: "Aether 1.0 ships", source: "Blog")]
+-->
 
 ```swift
 ScrollView {
@@ -388,6 +406,12 @@ ScrollView {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+final List<Map<String, dynamic>> newsFeed = const [
+  {'id': '1', 'title': 'Aether 1.0 ships', 'source': 'Blog'},
+];
+-->
 
 ```dart
 Expanded(
@@ -454,6 +478,11 @@ Box(
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+@State private var dragX: CGFloat = 0
+@State private var liked = false
+-->
 
 ```swift
 VStack {
@@ -532,7 +561,7 @@ Canvas(
 \=== "SwiftUI"
 
 ```swift
-Canvas(
+ScriptCanvas(
   animate: true,
   targetFps: 60,
   onDraw: """
@@ -650,24 +679,28 @@ NativeMapView(
   longitude: "-122.0841",
   zoom: "14"
 ) {
-  Fallback {
-    VStack {
-      Text("Map isn't available on this client.")
-    }
-    .padding(24)
+  VStack {
+    Text("Map isn't available on this client.")
   }
+  .padding(24)
 }
-.frame(maxWidth: .infinity, height: 180)
+.frame(height: 180)
+.frame(maxWidth: .infinity)
 .cornerRadius(8)
 ```
 
 === "JSX"
 
+<!-- snippet: expr
+import { NativeMapView } from "@aether/maps";
+---
+-->
+
 ```jsx
 <NativeMapView
-  latitude="37.4220"
-  longitude="-122.0841"
-  zoom="14"
+  latitude={37.4220}
+  longitude={-122.0841}
+  zoom={14}
   style={{ width: "100%", height: 180, borderRadius: 8 }}
   fallback={
     <Box style={{ padding: 24 }}>
@@ -724,6 +757,10 @@ Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+@State private var username = ""
+-->
 
 ```swift
 VStack(alignment: .leading, spacing: 8) {
@@ -834,7 +871,7 @@ Box(modifier = Modifier.id("pricing").padding(24.dp)) {
 ```swift
 VStack(alignment: .leading, spacing: 12) {
   Button("Jump to Pricing") {
-    Aether.navigate("#pricing")
+    Aether.router.push("#pricing")
   }
 
   VStack(alignment: .leading) {
@@ -894,6 +931,11 @@ Envuelve subárboles lentos o propensos a fallos en `Suspense` y `ErrorBoundary`
 
 \=== "Compose"
 
+<!-- snippet: expr
+@Composable fun FeedContent() { Text("FeedContent") }
+---
+-->
+
 ```kotlin
 ErrorBoundary {
   Fallback {
@@ -913,12 +955,19 @@ ErrorBoundary {
 ```swift
 ErrorBoundary(fallback: { Text("Failed to load user feed.") }) {
   Suspense(fallback: { ProgressView().frame(height: 100) }) {
-    LazyView(src: "/feed/content")
+    LazyView(src: "/feed/content") {
+      EmptyView()
+    }
   }
 }
 ```
 
 \=== "JSX"
+
+<!-- snippet: expr
+function FeedContent() { return <Text>Feed</Text>; }
+---
+-->
 
 ```jsx
 <ErrorBoundary fallback={<Text>Failed to load user feed.</Text>}>
@@ -929,6 +978,16 @@ ErrorBoundary(fallback: { Text("Failed to load user feed.") }) {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+class FeedContent extends StatelessWidget {
+  const FeedContent({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Feed');
+}
+---
+final Future<List<Map<String, dynamic>>> feedFuture = Future.value(const []);
+-->
 
 ```dart
 FutureBuilder<List<Map<String, dynamic>>>(
@@ -980,6 +1039,10 @@ struct OfflineScreen: View {
 ```
 
 \=== "JSX"
+
+<!-- snippet: file
+async function fetchStories() { return []; }
+-->
 
 ```jsx
 export const metadata = {
@@ -1038,7 +1101,7 @@ Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   }
   Button(
     onClick = {
-      updateProduct("price" to "$69.99", rollbackId = "save_1")
+      updateProduct(mapOf("price" to "$69.99"), rollbackId = "save_1")
     }
   ) {
     Text("Discount $10")
@@ -1067,10 +1130,10 @@ struct InventoryScreen: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
       Button("Reload") {
-        Aether.fetchResource("inventory_items", ["force": true])
+        $inventory.reload(force: true)
       }
       Button("Discount $10") {
-        updateProduct(["price": "$69.99"])
+        $product.update(["price": "$69.99"], rollbackId: "save_1")
       }
     }
   }
@@ -1242,6 +1305,13 @@ Da formato a monedas, porcentajes, recuentos compactos y marcas de tiempo con `f
 
 \=== "Compose"
 
+<!-- snippet: expr
+val price = 79.99
+val discountRate = 0.15
+val followerCount = 12500
+val updatedAt = System.currentTimeMillis() - 3_600_000
+-->
+
 ```kotlin
 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Text(formatNumber(price, "currency:USD"))
@@ -1249,22 +1319,29 @@ Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
   Text(formatNumber(followerCount, "compact"))
   Text(
     NumberFormat.getCurrencyInstance()
-      .apply { currency = Currency.getInstance("EUR") }
+      .apply { setCurrency(Currency.getInstance("EUR")) }
       .format(price)
   )
-  Text(DateUtils.getRelativeTimeSpanString(updatedAt))
+  Text(DateUtils.getRelativeTimeSpanString(updatedAt).toString())
 }
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+let price = 79.99
+let discountRate = 0.15
+let followerCount = 12500
+let updatedAt = Date().addingTimeInterval(-3600)
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 8) {
-  Text(formatNumber(price, "currency:USD"))
-  Text(formatNumber(discountRate, "percent"))
-  Text(formatNumber(followerCount, "compact"))
+  Text(price.formatted(.currency(code: "USD")))
+  Text(discountRate.formatted(.percent))
+  Text(followerCount.formatted(.number.notation(.compactName)))
   Text(price.formatted(.currency(code: "EUR")))
-  Text(formatDateTime(updatedAt, "relative"))
+  Text(updatedAt.formatted(.relative(presentation: .named)))
 }
 ```
 
@@ -1287,15 +1364,21 @@ VStack(alignment: .leading, spacing: 8) {
 
 \=== "Flutter"
 
+<!-- snippet: expr
+final double price = 79.99;
+final double discountRate = 0.15;
+final int followerCount = 12500;
+-->
+
 ```dart
 Column(
   spacing: 8,
   children: [
-    Text(formatNumber(price, 'currency:USD')),
-    Text(formatNumber(discountRate, 'percent')),
-    Text(formatNumber(followerCount, 'compact')),
-    Text(formatNumber(price, 'currency:EUR')),
-    Text(formatDateTime(updatedAt, 'relative')),
+    Text(NumberFormat.simpleCurrency(name: 'USD').format(price)),
+    Text(NumberFormat.percentPattern().format(discountRate)),
+    Text(NumberFormat.compact().format(followerCount)),
+    Text(NumberFormat.simpleCurrency(name: 'EUR').format(price)),
+    Text(RelativeTimeFormat().format(-1, RelativeTimeUnit.hour)),
   ],
 )
 ```
@@ -1306,18 +1389,22 @@ Carga mensajes localizados desde `locales/<locale>.json` con `t()` o `stringReso
 
 \=== "Compose"
 
+<!-- snippet: expr
+var unread by remember { mutableIntStateOf(3) }
+-->
+
 ```kotlin
 Row(
   modifier = Modifier.padding(start = 16.dp),
   horizontalArrangement = Arrangement.spacedBy(8.dp),
   verticalAlignment = Alignment.CenterVertically,
 ) {
-  Image(
-    src = "/icons/arrow_back.svg",
-    alt = stringResource(Res.string.nav_back),
-    autoMirror = true,
+  AsyncImage(
+    model = "/icons/arrow_back.svg",
+    contentDescription = stringResource("nav_back"),
+    modifier = Modifier.autoMirror(),
   )
-  Text(pluralStringResource(Res.plurals.inbox_unread, unread))
+  Text(pluralStringResource("inbox_unread", unread))
   Button(
     onClick = {
       AppCompatDelegate.setApplicationLocales(
@@ -1325,20 +1412,26 @@ Row(
       )
     }
   ) {
-    Text(stringResource(Res.string.settings_switch_language))
+    Text(stringResource("settings_switch_language"))
   }
 }
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@Environment(\.aetherI18n) private var l10n
+@State private var unread = 3
+-->
+
 ```swift
 HStack(spacing: 8) {
-  AsyncImage(url: "/icons/arrow_back.svg", alt: String(localized: "nav.back"))
-    .className("rtl:-scale-x-100")
+  AsyncImage(url: URL(string: "/icons/arrow_back.svg"))
+    .accessibilityLabel(String(localized: "nav.back"))
+    .flipsForRightToLeftLayoutDirection(true)
   Text(String(localized: "inbox.unread", count: unread))
   Button(String(localized: "settings.switch_language")) {
-    i18n.changeLanguage("ar")
+    l10n.changeLocale("ar")
   }
 }
 .padding(.leading, 16)
@@ -1368,6 +1461,17 @@ const { t, i18n } = useTranslation();
 
 \=== "Flutter"
 
+<!-- snippet: expr
+extension DocL10n on AppLocalizations {
+  String get navBack => 'Back';
+  String inboxUnread(int count) => '$count';
+  String get settingsSwitchLanguage => 'Switch';
+}
+---
+int unread = 3;
+final l10n = AppLocalizations.of(context)!;
+-->
+
 ```dart
 Padding(
   padding: const EdgeInsetsDirectional.only(start: 16),
@@ -1375,9 +1479,9 @@ Padding(
     spacing: 8,
     crossAxisAlignment: CrossAxisAlignment.center,
     children: [
-      Image.network(
+      SvgPicture.network(
         '/icons/arrow_back.svg',
-        semanticLabel: l10n.navBack,
+        semanticsLabel: l10n.navBack,
         matchTextDirection: true,
       ),
       Text(l10n.inboxUnread(unread)),

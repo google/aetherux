@@ -37,12 +37,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use aether_common::native_assets::{
-    style_table_file_name, tokens_file_name, LATEST, PLATFORM_HEADER, PROTOCOL_EPOCH_HEADER,
-    STYLES_DIR, STYLES_HASH_HEADER, STYLE_RULES_FILE, TOKENS_HASH_HEADER,
+    icons_bundle_file_name, style_table_file_name, tokens_file_name, ICONS_DIR, ICONS_HASH_HEADER,
+    LATEST, PLATFORM_HEADER, PROTOCOL_EPOCH_HEADER, STYLES_DIR, STYLES_HASH_HEADER,
+    STYLE_RULES_FILE, TOKENS_HASH_HEADER,
 };
 use aether_common::PROTOCOL_EPOCH;
 use aether_web_ssr::ProtoParse as _;
-use layout_rust_proto::{DesignTokens, LayoutResponse, StyleSheet, StyleTable};
+use layout_rust_proto::{DesignTokens, IconBundle, LayoutResponse, StyleSheet, StyleTable};
 
 use crate::state::ServerState;
 
@@ -53,6 +54,7 @@ pub struct NativeAssetRequest {
     pub platform: Option<String>,
     pub styles_hash: Option<String>,
     pub tokens_hash: Option<String>,
+    pub icons_hash: Option<String>,
     /// The wire protocol epoch the client reported, `None` when it sent none.
     pub protocol_epoch: Option<u32>,
 }
@@ -77,6 +79,7 @@ impl NativeAssetRequest {
             platform,
             styles_hash: header(STYLES_HASH_HEADER),
             tokens_hash: header(TOKENS_HASH_HEADER),
+            icons_hash: header(ICONS_HASH_HEADER),
             protocol_epoch: header(PROTOCOL_EPOCH_HEADER).map(|e| e.parse().unwrap_or(u32::MAX)),
         }
     }
@@ -132,6 +135,7 @@ static FILE_CACHE: LazyLock<Mutex<Vec<CachedFile>>> = LazyLock::new(|| Mutex::ne
 enum AssetKind {
     StyleTable,
     Tokens,
+    IconBundle,
 }
 
 /// The hash `bytes` embeds; `None` if they don't parse or name no hash.
@@ -139,6 +143,7 @@ fn embedded_hash(kind: AssetKind, bytes: &[u8]) -> Option<String> {
     let hash = match kind {
         AssetKind::StyleTable => StyleTable::parse(bytes).ok()?.styles_hash().to_string(),
         AssetKind::Tokens => DesignTokens::parse(bytes).ok()?.token_hash().to_string(),
+        AssetKind::IconBundle => IconBundle::parse(bytes).ok()?.bundle_hash().to_string(),
     };
     (!hash.is_empty()).then_some(hash)
 }
@@ -180,6 +185,11 @@ pub fn tokens_path(dist_root: &Path, platform: &str) -> PathBuf {
     dist_root.join(STYLES_DIR).join(tokens_file_name(platform, LATEST))
 }
 
+/// `dist/_aether/icons/icons.latest.pb`.
+pub fn icons_bundle_path(dist_root: &Path) -> PathBuf {
+    dist_root.join(ICONS_DIR).join(icons_bundle_file_name(LATEST))
+}
+
 /// The assets the server currently serves to a native `platform` client.
 pub fn current_assets(
     dist_root: &Path,
@@ -196,17 +206,24 @@ pub fn current_assets(
     (style_table, tokens)
 }
 
-/// Whether the client's copy of either asset is stale, i.e. whether a 304
-/// would leave it rendering with outdated styles or tokens.
+/// The active `IconBundle` (`dist/_aether/icons/icons.latest.pb`), if built.
+pub fn current_icon_bundle(dist_root: &Path) -> Option<NativeAsset> {
+    load_asset(&icons_bundle_path(dist_root), AssetKind::IconBundle)
+}
+
+/// Whether the client's copy of any native asset is stale, i.e. whether a 304
+/// would leave it rendering with outdated styles, tokens, or icons.
 pub fn client_assets_stale(state: &ServerState, request: &NativeAssetRequest) -> bool {
     let dist_root = state.project_root.join(&state.config.routing.dist_dir);
     let (style_table, tokens) = current_assets(&dist_root, request.platform.as_deref());
+    let icon_bundle = current_icon_bundle(&dist_root);
     let stale = |asset: &Option<NativeAsset>, reported: &Option<String>| {
         asset.as_ref().is_some_and(|a| reported.as_deref() != Some(a.hash.as_str()))
     };
     request.epoch_mismatch()
         || stale(&style_table, &request.styles_hash)
         || stale(&tokens, &request.tokens_hash)
+        || stale(&icon_bundle, &request.icons_hash)
 }
 
 /// Shapes `resp` for a native client: no CSS, the current hashes always, and
@@ -217,6 +234,7 @@ pub fn finalize_native_response(
     dist_root: &Path,
 ) {
     let (style_table, tokens) = current_assets(dist_root, request.platform.as_deref());
+    let icon_bundle = current_icon_bundle(dist_root);
     if !resp.visual_tree().is_empty() {
         link_unlinked_screen(resp, style_table.as_ref(), dist_root);
         if !screen_is_linked(resp.visual_tree()) {
@@ -231,7 +249,13 @@ pub fn finalize_native_response(
         resp.set_visual_tree(stripped);
     }
     link_and_strip_tree_patches(resp, style_table.as_ref(), dist_root);
-    apply_assets(resp, request, style_table.as_ref(), tokens.as_ref());
+    apply_assets_with_icons(
+        resp,
+        request,
+        style_table.as_ref(),
+        tokens.as_ref(),
+        icon_bundle.as_ref(),
+    );
 }
 
 /// Links any unlinked `InsertNode.node` / `UpdateNode.node` subtrees in `resp.tree_patches`
@@ -420,10 +444,22 @@ pub fn apply_assets(
     style_table: Option<&NativeAsset>,
     tokens: Option<&NativeAsset>,
 ) {
+    apply_assets_with_icons(resp, request, style_table, tokens, None);
+}
+
+/// [`apply_assets`] including an optional `IconBundle` OTA payload.
+pub fn apply_assets_with_icons(
+    resp: &mut LayoutResponse,
+    request: &NativeAssetRequest,
+    style_table: Option<&NativeAsset>,
+    tokens: Option<&NativeAsset>,
+    icon_bundle: Option<&NativeAsset>,
+) {
     resp.set_styles("");
     resp.set_protocol_epoch(PROTOCOL_EPOCH);
     resp.clear_style_table();
     resp.clear_tokens();
+    resp.clear_icon_bundle();
     // Negotiated: `tokens_hash` names this platform's tokens.
     resp.clear_platform_tokens_hashes();
     match style_table {
@@ -453,6 +489,17 @@ pub fn apply_assets(
             );
         }
     }
+    match icon_bundle {
+        Some(asset) => {
+            resp.set_icon_bundle_hash(asset.hash.as_str());
+            if request.icons_hash.as_deref() != Some(asset.hash.as_str()) {
+                resp.set_icon_bundle(&*asset.bytes);
+            }
+        }
+        None => {
+            resp.set_icon_bundle_hash("");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -469,8 +516,25 @@ mod tests {
             platform: Some("android".to_string()),
             styles_hash: styles.map(str::to_string),
             tokens_hash: tokens.map(str::to_string),
+            icons_hash: None,
             protocol_epoch: Some(PROTOCOL_EPOCH),
         }
+    }
+
+    #[test]
+    fn icon_bundle_is_attached_only_when_icons_hash_differs() {
+        let icons = asset("ico12345", b"\x0a\x08ico12345");
+        let mut req_missing = request(None, None);
+        let mut resp1 = LayoutResponse::new();
+        apply_assets_with_icons(&mut resp1, &req_missing, None, None, Some(&icons));
+        assert_eq!(resp1.icon_bundle_hash().to_str().unwrap(), "ico12345");
+        assert!(resp1.has_icon_bundle());
+
+        req_missing.icons_hash = Some("ico12345".to_string());
+        let mut resp2 = LayoutResponse::new();
+        apply_assets_with_icons(&mut resp2, &req_missing, None, None, Some(&icons));
+        assert_eq!(resp2.icon_bundle_hash().to_str().unwrap(), "ico12345");
+        assert!(!resp2.has_icon_bundle());
     }
 
     #[test]

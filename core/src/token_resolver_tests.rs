@@ -227,7 +227,7 @@ pub(crate) mod style_table_tests {
     }
 
     #[test]
-    fn style_switch_includes_builtin_base_and_size_classes() {
+    fn style_switch_includes_builtin_size_classes() {
         let core =
             table(vec![(vec![opacity(0.1)], 0), (vec![opacity(0.2)], 0), (vec![opacity(0.3)], 0)]);
         // A sized Button (`size: Sm`, `.ae-doc-hamburger`) whose StyleSwitch keys include the
@@ -251,12 +251,13 @@ pub(crate) mod style_table_tests {
         assert!(core.apply_style_to_node(btn.as_mut()));
         assert_eq!(btn.style(), 2);
 
-        // A sized Picker (`size: Sm`, `.ae-doc-lang-picker`) whose StyleSwitch keys include both
-        // `ae-select` (base class) and `ae-select-sm` (size class).
+        // A sized Picker (`size: Sm`, `.ae-doc-lang-picker`) whose StyleSwitch keys include its
+        // size class `ae-select-sm` but not web's base `ae-select` (an unsized field is the
+        // platform's own).
         let mut picker_switch = StyleSwitch::new();
         for (key, id) in [
-            ("ae-doc-lang-picker ae-select ae-select-sm|", 2),
-            ("__ae_m1 ae-doc-lang-picker ae-select ae-select-sm|", 3),
+            ("ae-doc-lang-picker ae-select-sm|", 2),
+            ("__ae_m1 ae-doc-lang-picker ae-select-sm|", 3),
         ] {
             let mut c = StyleCase::new();
             c.set_key(key);
@@ -584,6 +585,41 @@ pub(crate) mod style_table_tests {
         resolve_layout_style_tokens_in_place(unknown.as_mut());
         assert!(!unknown.text_style().has_font_size());
         assert_eq!(unknown.text_style().font_weight(), 0);
+    }
+
+    /// A role token with no value (`var(--badge-primary-bg, var(--color-primary))`) takes its
+    /// fallback token in every theme, as CSS does, rather than one theme's color baked for all.
+    #[test]
+    fn unknown_role_token_takes_its_themed_fallback_token_per_theme() {
+        let _guard = crate::token_resolver::NATIVE_ASSETS_TEST_LOCK.lock().unwrap();
+        let mut bundle = DesignTokens::new();
+        bundle.set_token_hash("role_fallback_tokens");
+        for (key, hex) in [("zz-brand", "#2563eb"), ("zz-brand.dark", "#93c5fd")] {
+            let mut t = DesignToken::new();
+            t.set_key(key);
+            t.set_type("color");
+            t.set_string_val(hex);
+            bundle.tokens_mut().push(t);
+        }
+        assert!(aether_load_tokens_bytes(bundle.serialize().unwrap().to_vec()));
+        let styled = || {
+            let mut ls = LayoutStyle::new();
+            ls.set_background_color(
+                aether_style_kv::parse_color_value("var(--zz-role-bg, var(--zz-brand))").unwrap(),
+            );
+            ls
+        };
+        let mut light = styled();
+        assert!(resolve_style_tokens(light.as_mut(), &[], ThemeBake::Theme(TokenTheme::LIGHT)));
+        assert_eq!(light.background_color().argb(), 0xFF2563EB);
+        let mut dark = styled();
+        resolve_style_tokens(dark.as_mut(), &[], ThemeBake::Theme(TokenTheme::DARK));
+        assert_eq!(dark.background_color().argb(), 0xFF93C5FD);
+        // A node's own style keeps the fallback's themed token for the per-theme bake.
+        let mut own = styled();
+        resolve_style_tokens(own.as_mut(), &[], ThemeBake::KeepThemed);
+        assert_eq!(own.background_color().token_key(), "zz-brand");
+        assert!(!own.background_color().has_fallback());
     }
 
     #[test]
@@ -1175,12 +1211,12 @@ mod native_asset_tests {
                 NativeAssetFetch {
                     kind: "style_table".to_string(),
                     hash: "css-new-card".to_string(),
-                    path: "_aether/styles/styles.css-new-card.pb".to_string(),
+                    path: "/_aether/styles/styles.css-new-card.pb".to_string(),
                 },
                 NativeAssetFetch {
                     kind: "tokens".to_string(),
                     hash: "tok-#222222".to_string(),
-                    path: "_aether/styles/tokens.android.tok-#222222.pb".to_string(),
+                    path: "/_aether/styles/tokens.android.tok-#222222.pb".to_string(),
                 },
             ]
         );
@@ -1209,7 +1245,7 @@ mod native_asset_tests {
             vec![NativeAssetFetch {
                 kind: "tokens".to_string(),
                 hash: "tok-macos".to_string(),
-                path: "_aether/styles/tokens.macos.tok-macos.pb".to_string(),
+                path: "/_aether/styles/tokens.macos.tok-macos.pb".to_string(),
             }]
         );
         let macos_fallback_resp = static_response("css-seed-card", "tok-android");
@@ -1218,7 +1254,7 @@ mod native_asset_tests {
             vec![NativeAssetFetch {
                 kind: "tokens".to_string(),
                 hash: "tok-ios".to_string(),
-                path: "_aether/styles/tokens.macos.tok-ios.pb".to_string(),
+                path: "/_aether/styles/tokens.macos.tok-ios.pb".to_string(),
             }]
         );
         assert!(load_native_seed(&seed_bytes(&seed_sheet, &seed_tokens), None));
@@ -1272,8 +1308,8 @@ mod native_asset_tests {
         assert_eq!(
             *requested.borrow(),
             vec![
-                "_aether/styles/styles.css-fetched-card.pb".to_string(),
-                "_aether/styles/tokens.android.tok-#333333.pb".to_string(),
+                "/_aether/styles/styles.css-fetched-card.pb".to_string(),
+                "/_aether/styles/tokens.android.tok-#333333.pb".to_string(),
             ]
         );
         assert!(class_loaded("fetched-card"));
@@ -1468,4 +1504,202 @@ fn nested_style_table_read_does_not_wait_for_a_queued_writer() {
     drop(nested);
     wrote_rx.recv_timeout(std::time::Duration::from_secs(10)).expect("writer ran");
     writer.join().expect("writer thread");
+}
+
+#[test]
+fn icon_bundle_resolution_precedence_ota_and_session_scopes() {
+    let _guard = NATIVE_ASSETS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    aether_clear_icon_bundle();
+    let _ = load_native_seed(&[], None);
+
+    let make_glyph = |name: &str,
+                      fill: proto::IconFill,
+                      weight: i32,
+                      d: &str,
+                      argb: u32,
+                      vb: &str,
+                      platforms: &[proto::Platform]| {
+        let mut g = proto::IconGlyph::new();
+        g.set_name(name);
+        g.set_fill(fill);
+        if weight > 0 {
+            g.set_weight(weight);
+        }
+        if !vb.is_empty() {
+            g.set_view_box(vb);
+        }
+        for p in platforms {
+            g.platforms_mut().push(*p);
+        }
+        let mut ip = proto::IconPath::new();
+        ip.set_d(d);
+        if argb != 0 {
+            ip.set_argb(argb);
+        }
+        g.paths_mut().push(ip);
+        g
+    };
+
+    let mut bundle = proto::IconBundle::new();
+    bundle.set_bundle_hash("icon1111");
+    // 1. Non-iOS override for `search` (Android + Flutter only).
+    bundle.glyphs_mut().push(make_glyph(
+        "search",
+        proto::IconFill::Unspecified,
+        0,
+        "M0 0L10 10",
+        0,
+        "",
+        &[proto::Platform::Android, proto::Platform::Flutter],
+    ));
+    // 2. Explicit iOS override for `share`.
+    bundle.glyphs_mut().push(make_glyph(
+        "share",
+        proto::IconFill::Unspecified,
+        0,
+        "M1 1L11 11",
+        0,
+        "",
+        &[proto::Platform::Ios, proto::Platform::Android],
+    ));
+    // 3. Catalog `home` (outline + filled at default weight, plus 600 weight).
+    bundle.glyphs_mut().push(make_glyph(
+        "home",
+        proto::IconFill::Outline,
+        0,
+        "M2 2L12 12",
+        0,
+        "",
+        &[],
+    ));
+    bundle.glyphs_mut().push(make_glyph(
+        "home",
+        proto::IconFill::Filled,
+        0,
+        "M3 3L13 13",
+        0,
+        "",
+        &[],
+    ));
+    bundle.glyphs_mut().push(make_glyph(
+        "home",
+        proto::IconFill::Filled,
+        600,
+        "M4 4L14 14",
+        0,
+        "",
+        &[],
+    ));
+    // 4. Custom multi-color SVG `brand_mark`.
+    bundle.glyphs_mut().push(make_glyph(
+        "brand_mark",
+        proto::IconFill::Unspecified,
+        0,
+        "M5 5L15 15",
+        0xFF4285F4,
+        "0 0 32 32",
+        &[],
+    ));
+    // 5. `material:rocket_launch`.
+    bundle.glyphs_mut().push(make_glyph(
+        "material:rocket_launch",
+        proto::IconFill::Filled,
+        0,
+        "M6 6L16 16",
+        0,
+        "",
+        &[],
+    ));
+    let bundle_bytes = bundle.serialize().unwrap().to_vec();
+
+    // Seed load populates active hash & `X-Aether-Icons-Hash` header.
+    let mut seed = crate::repository_bundle_rust_proto::NativeAssetSeed::new();
+    seed.set_platform("android");
+    seed.set_protocol_epoch(aether_common::PROTOCOL_EPOCH);
+    seed.set_icon_bundle(bundle_bytes.as_slice());
+    assert!(load_native_seed(&seed.serialize().unwrap(), None));
+    assert_eq!(active_native_asset_hash(NativeAssetKind::IconBundle), "icon1111");
+    assert_eq!(
+        aether_native_asset_headers()
+            .get(aether_common::native_assets::ICONS_HASH_HEADER)
+            .map(String::as_str),
+        Some("icon1111")
+    );
+
+    let p_ios = i32::from(proto::Platform::Ios);
+    let p_and = i32::from(proto::Platform::Android);
+    let p_flt = i32::from(proto::Platform::Flutter);
+
+    // Decision 4: `search` override excludes iOS (returns None so iOS draws SF Symbol),
+    // while Android & Flutter receive the override!
+    assert!(aether_resolve_icon_glyph("search".into(), 0, 0, p_ios).is_none());
+    assert_eq!(
+        aether_resolve_icon_glyph("search".into(), 0, 0, p_and).unwrap().paths[0].d,
+        "M0 0L10 10"
+    );
+    assert_eq!(
+        aether_resolve_icon_glyph("search".into(), 0, 0, p_flt).unwrap().paths[0].d,
+        "M0 0L10 10"
+    );
+    // `share` explicitly lists `ios` -> iOS gets the override!
+    assert_eq!(
+        aether_resolve_icon_glyph("share".into(), 0, 0, p_ios).unwrap().paths[0].d,
+        "M1 1L11 11"
+    );
+
+    // Decision 3: Catalog `home` returns None on iOS (SF Symbol `house`), styled glyph on
+    // Android/Flutter, snapping weight 580 -> 600!
+    assert!(aether_resolve_icon_glyph("home".into(), 0, 0, p_ios).is_none());
+    assert_eq!(
+        aether_resolve_icon_glyph("home".into(), 1, 0, p_and).unwrap().paths[0].d,
+        "M2 2L12 12"
+    );
+    assert_eq!(
+        aether_resolve_icon_glyph("home".into(), 0, 580, p_flt).unwrap().paths[0].d,
+        "M4 4L14 14"
+    );
+    // Explicit `material:home` DOES draw on iOS!
+    assert_eq!(
+        aether_resolve_icon_glyph("material:home".into(), 0, 0, p_ios).unwrap().paths[0].d,
+        "M3 3L13 13"
+    );
+
+    // Custom `brand_mark` and `app:brand_mark` draw on ALL platforms including iOS!
+    for key in ["brand_mark", "app:brand_mark"] {
+        let g = aether_resolve_icon_glyph(key.into(), 0, 0, p_ios).unwrap();
+        assert_eq!(g.view_box, "0 0 32 32");
+        assert_eq!(g.paths[0].argb, 0xFF4285F4);
+        let raw_pb = aether_icon_glyph(key.into(), 0, 0, p_and);
+        let parsed = proto::IconGlyph::parse(&raw_pb).unwrap();
+        assert_eq!(parsed.paths().get(0).unwrap().argb(), 0xFF4285F4);
+    }
+
+    // `material:rocket_launch` draws on iOS, Android, and Flutter!
+    for plat in [p_ios, p_and, p_flt] {
+        assert_eq!(
+            aether_resolve_icon_glyph("material:rocket_launch".into(), 0, 0, plat).unwrap().paths
+                [0]
+            .d,
+            "M6 6L16 16"
+        );
+    }
+
+    // `native_assets_to_fetch` requests `_aether/icons/icons.icon2222.pb` when stale and
+    // unattached.
+    let mut stale_resp = proto::LayoutResponse::new();
+    stale_resp.set_icon_bundle_hash("icon2222");
+    let fetches = native_assets_to_fetch(&stale_resp);
+    assert_eq!(fetches.len(), 1);
+    assert_eq!(fetches[0].kind, "icon_bundle");
+    assert_eq!(fetches[0].path, "/_aether/icons/icons.icon2222.pb");
+
+    // Session scopes isolate `GLOBAL_ICON_BUNDLE` and restore host bundle on `end_session`.
+    let scope_id = aether_native_assets_begin_session();
+    assert!(scope_id > 0);
+    assert!(aether_resolve_icon_glyph("brand_mark".into(), 0, 0, p_ios).is_none());
+    assert!(aether_native_assets_end_session());
+    assert!(aether_resolve_icon_glyph("brand_mark".into(), 0, 0, p_ios).is_some());
+
+    aether_clear_icon_bundle();
+    let _ = load_native_seed(&[], None);
 }

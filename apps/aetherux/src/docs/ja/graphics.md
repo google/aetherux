@@ -18,7 +18,11 @@ layout: "default"
 
 Aether は、WebView を使用せずに Android、iOS、ウェブでネイティブにレンダリングされる 2 つの 2D グラフィックス プリミティブを提供します。
 
-* **`<svg>` / `Svg()`** は宣言型です。アイコン、イラスト、ゲージ、および `<animate>` や `<animateTransform>` を伴うベクター グラフィックスに使用します。クライアントサイドのスクリプト実行は必要ありません。
+*   **`<svg>`** は宣言型です。アイコン、イラスト、ゲージ、および `<animate>` や `<animateTransform>`
+    を伴うベクター グラフィックスに使用します（Compose では `Canvas` +
+    `rememberInfiniteTransition`、SwiftUI では `TimelineView(.animation)` +
+    `Canvas`、JSX では `<svg>`、Flutter では `CustomPaint` + `AnimationController`
+    で記述します）。クライアントサイドのスクリプト実行は必要ありません。
 * **`<canvas>` / `Canvas()`** はイミディエイト モードです。毎フレームでサーフェスを再描画する `onDraw` 関数を記述します。チャート、シミュレーション、スクラバー、プロシージャル描画に使用します。
 
 視覚デザインを表現できる場合は `<svg>` を優先してください。ランタイムのオーバーヘッドが低く、スクリプトが無効な場合でも動作し、ウェブではブラウザのネイティブ SMIL アニメーションを使用します。
@@ -30,27 +34,47 @@ Aether は、WebView を使用せずに Android、iOS、ウェブでネイティ
 \=== "Compose"
 
 ```kotlin
-Svg(viewBox = "0 0 300 80", modifier = Modifier.width("100%").height("100%")) {
-  Circle(cx = 150, cy = 40, r = 8, fill = "#3b82f6") {
-    Animate(attributeName = "r", values = "8;22;8", dur = "1.5s", repeatCount = "indefinite")
-  }
+// 反復する InfiniteTransition が半径を駆動し、ktc が SVG <animate> に変換します。
+val transition = rememberInfiniteTransition(label = "pulse")
+val radius by
+  transition.animateFloat(
+    initialValue = 8f,
+    targetValue = 22f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 750),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "r",
+  )
+
+Canvas(modifier = Modifier.size(300.dp, 80.dp)) {
+  drawCircle(
+    color = Color(0xFF3B82F6),
+    radius = radius,
+    center = Offset(150f, 40f),
+  )
 }
 ```
 
 \=== "SwiftUI"
 
 ```swift
-Svg(viewBox: "0 0 300 80") {
-  Circle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") {
-    Animate(
-      attributeName: "r",
-      values: "8;22;8",
-      dur: "1.5s",
-      repeatCount: "indefinite"
-    )
+// TimelineView が毎フレーム Canvas を再描画し、swc が 1 周期分の半径をサンプリングして SVG <animate> に変換します。
+TimelineView(.animation) { timeline in
+  Canvas { context, size in
+    let phase =
+      timeline.date.timeIntervalSinceReferenceDate
+        .truncatingRemainder(dividingBy: 1.5) / 1.5
+    let radius = 8 + 14 * (1 - abs(1 - 2 * phase))
+    context.fill(
+      Path(
+        ellipseIn: CGRect(
+          x: 150 - radius, y: 40 - radius, width: radius * 2, height: radius * 2)),
+      with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)))
   }
 }
-.frame(maxWidth: .infinity, maxHeight: .infinity)
+.frame(width: 300, height: 80)
 ```
 
 === "JSX"
@@ -134,7 +158,7 @@ Canvas(
 \=== "SwiftUI"
 
 ```swift
-Canvas(
+ScriptCanvas(
   animate: true,
   targetFps: 120,
   onDraw: """
@@ -331,7 +355,7 @@ Compose では、`Canvas { ... }` の末尾ラムダ内で標準の `DrawScope` 
 
 * `getImageData`、`putImageData`、`createImageData`
 * `drawImage`、`createPattern`
-* `isPointInPath`、`isPointInStroke`
+*   `isPointInStroke`
 * `toDataURL`、`toBlob`
 * `ctx.filter`
 

@@ -157,7 +157,7 @@ pub fn aether_json_state_updates(
 )]
 pub fn apply_serialized_layout(
     bytes: Vec<u8>,
-    viewport_state: std::sync::Arc<UIViewportState>,
+    viewport_state: std::sync::Arc<AetherHostState>,
     state_store: std::sync::Arc<StateStore>,
 ) -> Result<(), AetherError> {
     let mut clean_bytes = bytes;
@@ -853,7 +853,7 @@ pub extern "C" fn aether_set_scripting_enabled(enabled: bool) {
     uniffi::export
 )]
 pub fn load_pre_derived_layout(
-    viewport_state: std::sync::Arc<UIViewportState>,
+    viewport_state: std::sync::Arc<AetherHostState>,
     path: String,
 ) -> Result<bool, AetherError> {
     if let Some(pre_derived) = global_pre_derived_cache().get(&path) {
@@ -964,7 +964,7 @@ pub fn pre_derive_layout(
     }
 
     // 3. Evaluate the template using the UPB parser to resolve the UPB arena tree
-    let dummy_viewport = std::sync::Arc::new(UIViewportState::new());
+    let dummy_viewport = std::sync::Arc::new(AetherHostState::new());
     upb_parser::apply_serialized_layout(
         &layout_bytes,
         &dummy_viewport,
@@ -1099,7 +1099,7 @@ fn extract_route_from_url(url_str: &str) -> String {
     uniffi::export
 )]
 pub fn aetherux_viewport_load_page(
-    viewport: std::sync::Arc<UIViewportState>,
+    viewport: std::sync::Arc<AetherHostState>,
     request_url: String,
     client_id: String,
     extra_headers: Option<HashMap<String, String>>, // Accepts dynamic per-request UI headers!
@@ -1239,7 +1239,11 @@ pub fn aetherux_viewport_load_page(
                     let origin = url_origin(&request_url);
                     crate::token_resolver::prepare_native_assets(&response.body, &|path| {
                         let fetched =
-                            delegate.fetch_url(format!("{origin}/{path}"), HashMap::new());
+                            // `path` is rooted, under the layout's base path.
+                            delegate.fetch_url(
+                                format!("{origin}/{}", path.trim_start_matches('/')),
+                                HashMap::new(),
+                            );
                         (fetched.status_code == 200 && !fetched.body.is_empty())
                             .then_some(fetched.body)
                     });
@@ -1596,6 +1600,12 @@ pub fn aetherux_client_ingest_delta_bundle(
             crate::token_resolver::ingest_native_asset(
                 crate::token_resolver::NativeAssetKind::Tokens,
                 seed.tokens(),
+            );
+        }
+        if !seed.icon_bundle().is_empty() {
+            crate::token_resolver::ingest_native_asset(
+                crate::token_resolver::NativeAssetKind::IconBundle,
+                seed.icon_bundle(),
             );
         }
     }
@@ -1996,6 +2006,48 @@ pub fn aetherux_client_base_path(bundle_bytes: Vec<u8>) -> String {
 )]
 pub fn aetherux_client_apply_base_path(route: String, base_path: String) -> String {
     aether_common::route::apply_base_path(&route, &base_path)
+}
+
+/// The URL path of `route`'s native page under `base_path`
+/// (`aether_common::route_url::route_url`, `RouteFormat::Pb`):
+/// `/site/studio.pb` for `/studio` under `/site`, `/site/index.pb` for `/`.
+/// Clients always fetch this explicit file: a static host serves it as is,
+/// and `aether_server` strips the extension and renders the route. Absolute
+/// URLs, `#anchor`s and query-only targets are returned as they are.
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aetherux_client_route_url(route: String, base_path: String) -> String {
+    aether_common::route_url::route_url(
+        &route,
+        &base_path,
+        aether_common::route_url::RouteFormat::Pb,
+    )
+}
+
+/// The `base_path` (`sys.base_path`) stamped into a serialized
+/// `LayoutResponse`, normalized; empty when there is none or the bytes are
+/// not a `LayoutResponse`. A page fetched from a static host names where the
+/// app's other routes and assets are with it; hosts prefer it over the shipped
+/// bundle's ([`aetherux_client_base_path`]) when it is non-empty.
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg_attr(
+    all(
+        feature = "uniffi_bindings",
+        any(target_os = "ios", target_os = "android", target_os = "macos", target_os = "linux")
+    ),
+    uniffi::export
+)]
+pub fn aetherux_client_layout_base_path(layout_bytes: Vec<u8>) -> String {
+    crate::upb_parser::parse_layout_envelope(&layout_bytes)
+        .map(|resp| {
+            aether_common::route::normalize_base_path(resp.base_path().to_str().unwrap_or(""))
+        })
+        .unwrap_or_default()
 }
 
 /// How an app with `policy` may open `url`. Anything but an http(s) URL with a host is refused.
@@ -2585,7 +2637,7 @@ impl AetherServingEngine {
         }
 
         // 2. Parse layout into a dummy viewport to resolve dynamic bindings
-        let dummy_viewport = std::sync::Arc::new(UIViewportState::new());
+        let dummy_viewport = std::sync::Arc::new(AetherHostState::new());
         upb_parser::apply_serialized_layout(
             &layout_bytes,
             &dummy_viewport,

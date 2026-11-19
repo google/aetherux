@@ -35,20 +35,20 @@ runtime), and **Flutter** (Dart + Rust FFI, opt-in).
 Before generating or modifying UI code, load the matching skill under
 [`skills/`](skills/):
 
-Task                                                              | Recommended Skill                                                                            | Key Rule
-:---------------------------------------------------------------- | :------------------------------------------------------------------------------------------- | :-------
-**Prompt-to-UI in Compose** (functional prompt, no pixel mock)    | [`skills/aether_kt_genui/SKILL.md`](skills/aether_kt_genui/SKILL.md)                         | Use idiomatic Jetpack Compose Material 3 (`Column`, `Row`, `Box`, `Card`, `Text`, `Button`, `Slider`, `Canvas`, `Modifier`, `remember { mutableStateOf(...) }`, `mutableStateListOf(...)`).
-**Prompt-to-UI in SwiftUI** (functional prompt, no pixel mock)    | [`skills/aether_swift_genui/SKILL.md`](skills/aether_swift_genui/SKILL.md)                   | Use idiomatic SwiftUI (`struct Name: View`, `@State`, `@Binding`, `@AppStorage`, `@SceneStorage`, `VStack`, `HStack`, `ZStack`, `ForEach`, `Canvas`, postfix `.padding(...)` / `.background(...)` modifiers).
-**Prompt-to-UI in JSX** (functional prompt, no pixel mock)        | [`skills/aether_jsx_genui/SKILL.md`](skills/aether_jsx_genui/SKILL.md)                       | Use standard HTML/JSX (`<div>`, `<button>`, `<span>`, `<svg>`) or `<VStack>`, `<HStack>`, `<Box>` with inline flexbox `style={{...}}`; use `useWindowDimensions()` / `useMedia(...)` for responsive layouts; declare helper subcomponents with `function` or `const` (never `let`/`var`, `AE1047`).
-**Prompt-to-UI in Flutter** (functional prompt, no pixel mock)    | [`skills/aether_dart_genui/SKILL.md`](skills/aether_dart_genui/SKILL.md)                     | Use `StatelessWidget` or `StatefulWidget` + `State<T>` fields, `setState(() { ... })`, and expression-bodied `.map((item) => ...).toList()` in widget trees.
-**Design-to-Code in Compose** (matching a screenshot or mock PNG) | [`skills/aether_kt_design_to_code/SKILL.md`](skills/aether_kt_design_to_code/SKILL.md)       | Run `bin/aether inspect <mock.png>` first; use Compose `Modifier` chains (`padding`, `size`, `background`, `clip(RoundedCornerShape(...))`, `weight`) and `Color(0xFFRRGGBB)`.
-**Design-to-Code in SwiftUI** (matching a screenshot or mock PNG) | [`skills/aether_swift_design_to_code/SKILL.md`](skills/aether_swift_design_to_code/SKILL.md) | Run `bin/aether inspect <mock.png>` first; respect inside-out SwiftUI modifier ordering (`.padding` before `.background` and `.clipShape`) and `Color(hex: 0xFFRRGGBB)`.
-**Design-to-Code in JSX** (matching a screenshot or mock PNG)     | [`skills/aether_jsx_design_to_code/SKILL.md`](skills/aether_jsx_design_to_code/SKILL.md)     | Run `bin/aether inspect <mock.png>` first for Markdown layout/color calibration and annotated PNG overlays; apply exact measured `style={{...}}` dimensions/colors; verify with `aether_render` / `aether_fit`.
-**Design-to-Code in Flutter** (matching a screenshot or mock PNG) | [`skills/aether_dart_design_to_code/SKILL.md`](skills/aether_dart_design_to_code/SKILL.md)   | Run `bin/aether inspect <mock.png>` first; use standard Flutter layout widgets (`Container`, `Row`, `Column`, `Expanded`, `CustomPaint`) and `Color(0xFFRRGGBB)`.
-**Migrate Jetpack Compose to Aether**                             | [`skills/aether_kt_migrate/SKILL.md`](skills/aether_kt_migrate/SKILL.md)                     | Migrate standard `androidx.compose.*` screens to Aether Compose (`.kt`) or Aether JSX (`.tsx`).
-**Migrate SwiftUI to Aether**                                     | [`skills/aether_swift_migrate/SKILL.md`](skills/aether_swift_migrate/SKILL.md)               | Migrate standard Apple SwiftUI `.swift` views to Aether SwiftUI or transpile to `.tsx` via `swift_compiler --emit-tsx`.
-**Migrate Flutter to Aether**                                     | [`skills/aether_dart_migrate/SKILL.md`](skills/aether_dart_migrate/SKILL.md)                 | Migrate standard Flutter `.dart` screens to Aether Flutter or transpile to `.tsx` via `dartc --emit-tsx`.
-**Live Agent Streaming (A2UI / A2UI Express)**                    | [`skills/aether_a2ui/SKILL.md`](skills/aether_a2ui/SKILL.md)                                 | Author compact `~data` + `~view` `.a2ui` payloads or `.a2ui.jsonl` envelopes compiled by `aether_a2ui_compiler`.
+Task                                                              | Recommended Skill                                                                                | Key Rule
+:---------------------------------------------------------------- | :----------------------------------------------------------------------------------------------- | :-------
+**Prompt-to-UI in Compose** (functional prompt, no pixel mock)    | [`skills/aether_compose_genui/SKILL.md`](skills/aether_compose_genui/SKILL.md)                   | Use idiomatic Jetpack Compose Material 3 (`Column`, `Row`, `Box`, `Card`, `Text`, `Button`, `Slider`, `Canvas`, `Modifier`, `remember { mutableStateOf(...) }`, `mutableStateListOf(...)`).
+**Prompt-to-UI in SwiftUI** (functional prompt, no pixel mock)    | [`skills/aether_swiftui_genui/SKILL.md`](skills/aether_swiftui_genui/SKILL.md)                   | Use idiomatic SwiftUI (`struct Name: View`, `@State`, `@Binding`, `@AppStorage`, `@SceneStorage`, `VStack`, `HStack`, `ZStack`, `ForEach`, `Canvas`, postfix `.padding(...)` / `.background(...)` modifiers).
+**Prompt-to-UI in JSX** (functional prompt, no pixel mock)        | [`skills/aether_jsx_genui/SKILL.md`](skills/aether_jsx_genui/SKILL.md)                           | Use standard HTML/JSX (`<div>`, `<button>`, `<span>`, `<svg>`) or `<VStack>`, `<HStack>`, `<Box>` with inline flexbox `style={{...}}`; use `useWindowDimensions()` / `useMedia(...)` for responsive layouts; declare helper subcomponents with `function` or `const` (never `let`/`var`, `AE1047`).
+**Prompt-to-UI in Flutter** (functional prompt, no pixel mock)    | [`skills/aether_flutter_genui/SKILL.md`](skills/aether_flutter_genui/SKILL.md)                   | Use `StatelessWidget` or `StatefulWidget` + `State<T>` fields, `setState(() { ... })`, and expression-bodied `.map((item) => ...).toList()` in widget trees.
+**Design-to-Code in Compose** (matching a screenshot or mock PNG) | [`skills/aether_compose_design_to_code/SKILL.md`](skills/aether_compose_design_to_code/SKILL.md) | Run `bin/aether inspect <mock.png>` first; use Compose `Modifier` chains (`padding`, `size`, `background`, `clip(RoundedCornerShape(...))`, `weight`) and `Color(0xFFRRGGBB)`.
+**Design-to-Code in SwiftUI** (matching a screenshot or mock PNG) | [`skills/aether_swiftui_design_to_code/SKILL.md`](skills/aether_swiftui_design_to_code/SKILL.md) | Run `bin/aether inspect <mock.png>` first; respect inside-out SwiftUI modifier ordering (`.padding` before `.background` and `.clipShape`) and stock `Color(red: R / 255, green: G / 255, blue: B / 255)`.
+**Design-to-Code in JSX** (matching a screenshot or mock PNG)     | [`skills/aether_jsx_design_to_code/SKILL.md`](skills/aether_jsx_design_to_code/SKILL.md)         | Run `bin/aether inspect <mock.png>` first for Markdown layout/color calibration and annotated PNG overlays; apply exact measured `style={{...}}` dimensions/colors; verify with `aether_render` / `aether_fit`.
+**Design-to-Code in Flutter** (matching a screenshot or mock PNG) | [`skills/aether_flutter_design_to_code/SKILL.md`](skills/aether_flutter_design_to_code/SKILL.md) | Run `bin/aether inspect <mock.png>` first; use standard Flutter layout widgets (`Container`, `Row`, `Column`, `Expanded`, `CustomPaint`) and `Color(0xFFRRGGBB)`.
+**Migrate Jetpack Compose to Aether**                             | [`skills/aether_compose_migrate/SKILL.md`](skills/aether_compose_migrate/SKILL.md)               | Migrate standard `androidx.compose.*` screens to Aether Compose (`.kt`) or Aether JSX (`.tsx`).
+**Migrate SwiftUI to Aether**                                     | [`skills/aether_swiftui_migrate/SKILL.md`](skills/aether_swiftui_migrate/SKILL.md)               | Migrate standard Apple SwiftUI `.swift` views to Aether SwiftUI or transpile to `.tsx` via `swift_compiler --emit-tsx`.
+**Migrate Flutter to Aether**                                     | [`skills/aether_flutter_migrate/SKILL.md`](skills/aether_flutter_migrate/SKILL.md)               | Migrate standard Flutter `.dart` screens to Aether Flutter or transpile to `.tsx` via `dartc --emit-tsx`.
+**Live Agent Streaming (A2UI / A2UI Express)**                    | [`skills/aether_a2ui/SKILL.md`](skills/aether_a2ui/SKILL.md)                                     | Author compact `~data` + `~view` `.a2ui` payloads or `.a2ui.jsonl` envelopes compiled by `aether_a2ui_compiler`.
 
 For a single-file compact reference of all components, props, hooks, and
 compiler diagnostics, read [`llms.txt`](llms.txt).
@@ -75,13 +75,13 @@ compiler diagnostics, read [`llms.txt`](llms.txt).
     documentation (`src/docs/`).
 -   **`apps/templates/blank/`**: Canonical starter template used by
     `bin/aether init <app_name>`.
--   **`compilers/kt/`**: Pure-Rust Compose compiler (`aether_compose_compiler` /
-    `aether_kt_compiler`).
--   **`compilers/swift/`**: Pure-Rust SwiftUI compiler (`aether_swift_compiler`
-    / `swift_compiler`).
+-   **`compilers/compose/`**: Pure-Rust Compose compiler
+    (`aether_compose_compiler`).
+-   **`compilers/swiftui/`**: Pure-Rust SwiftUI compiler
+    (`aether_swift_compiler` / `swift_compiler`).
 -   **`compilers/jsx/`**: Rust OXC-based JSX/TSX compiler (`aether_compiler`).
--   **`compilers/dart/`**: Pure-Rust Flutter / Dart compiler
-    (`aether_dart_compiler`).
+-   **`compilers/flutter/`**: Pure-Rust Flutter / Dart compiler
+    (`aether_flutter_compiler`).
 -   **`compilers/a2ui/`**: A2UI v0.8, v0.9, v1.0 JSON/JSONL, and A2UI Express
     (`.a2ui`) compiler (`aether_a2ui_compiler`).
 -   **`compilers/md/`**: Markdown documentation compiler (`aether_md_compiler`).

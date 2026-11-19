@@ -50,6 +50,7 @@ import com.google.aetherux.render.MediaRegistry
 import com.google.aetherux.render.MediaSessionInfo
 import com.google.aetherux.render.MediaSessionSnapshot
 import com.google.aetherux.render.MediaSessions
+import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewScope
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.RegistryMediaSessionPlayer
@@ -59,16 +60,33 @@ import com.google.aetherux.render.mediaSessionCaps
 import com.google.aetherux.render.mediaSessionInfo
 import kotlinx.coroutines.delay
 
+private val MEDIA_PLAYER_POLICY =
+  NativeViewPolicy(
+    declaredCapabilities = setOf("network"),
+    untrustedAllow = setOf("network"),
+    untrustedBlocked = false,
+    networkSchemes = setOf("https"),
+    gatedProps =
+      mapOf(
+        "src" to setOf("network"),
+        "drmLicenseUrl" to setOf("network"),
+        "subtitles" to setOf("network"),
+        "remotePlayback" to setOf("network"),
+      ),
+  )
+
 /**
  * Registers `@aether/media-player` (`component: "MediaPlayer"`). Called by the generated registry.
  */
 fun registerMediaPlayer() {
-  NativeViews.register("MediaPlayer", allowUntrusted = true) { modifier -> ExoPlayerView(modifier) }
+  NativeViews.register("MediaPlayer", policy = MEDIA_PLAYER_POLICY) { modifier ->
+    ExoPlayerView(modifier)
+  }
 }
 
 @Composable
 private fun NativeViewScope.ExoPlayerView(modifier: Modifier) {
-  val src = props.string("src")?.takeIf { isTrusted || it.startsWith("https://") }
+  val src = props.string("src")?.takeIf { isNetworkUrlAllowed(it) }
   if (src.isNullOrEmpty()) {
     Fallback(modifier)
     return
@@ -119,7 +137,11 @@ private fun NativeViewScope.ExoPlayerView(modifier: Modifier) {
         }
       }
     }
-    if (!drmLicenseUrl.isNullOrEmpty() && drmScheme.lowercase() == "widevine") {
+    if (
+      !drmLicenseUrl.isNullOrEmpty() &&
+        drmScheme.lowercase() == "widevine" &&
+        isNetworkUrlAllowed(drmLicenseUrl)
+    ) {
       builder.setDrmConfiguration(
         MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID).setLicenseUri(drmLicenseUrl).build()
       )
@@ -129,8 +151,7 @@ private fun NativeViewScope.ExoPlayerView(modifier: Modifier) {
         // `NativeViewProps.list` yields parsed JSON: each track is a `Map`.
         val map = item as? Map<*, *> ?: return@mapNotNull null
         val trackSrc =
-          (map["src"] as? String)?.takeIf { isTrusted || it.startsWith("https://") }
-            ?: return@mapNotNull null
+          (map["src"] as? String)?.takeIf { isNetworkUrlAllowed(it) } ?: return@mapNotNull null
         val mime =
           if (
             trackSrc.endsWith(".ttml", ignoreCase = true) ||
@@ -342,7 +363,7 @@ private fun NativeViewScope.ExoPlayerView(modifier: Modifier) {
         onRequestRemotePlayback = {
           RemotePlayback.request(
             context,
-            clampedCaps.remotePlayback,
+            clampedCaps.remotePlayback && hasCapability("network"),
             RemotePlaybackRequest(
               nodeId = nodeId,
               src = src,

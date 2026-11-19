@@ -109,12 +109,16 @@ extension NodeRenderer {
       ? CGPoint(x: CGFloat(actX ?? 0), y: CGFloat(actY ?? 0))
       : nil
 
+    let isHitRegionSvg =
+      ClientNodeType.fromProtoType(node.type(vp: vp)) == .svg
+      && node.svgElementHitRegionsCount(vp: vp) > 0
+
     return NodeAccessibilityModifier(
       label: a11yLabel,
       stateText: stateText,
       traits: traitsSet,
       isHidden: isHidden,
-      isContainer: a11yIsContainer || isListContainer || tagRole.isContainer,
+      isContainer: a11yIsContainer || isListContainer || tagRole.isContainer || isHitRegionSvg,
       announcesOnAppear: a11yLive != nil,
       isInert: isInert || a11yDisabled == true,
       testId: testId,

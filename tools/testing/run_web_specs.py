@@ -20,8 +20,8 @@ Three steps, each a hard failure:
   1. `tsc --noEmit -p client/web/runtime/tsconfig.test.json` -- the runtime
      sources and the specs under `strict`. esbuild only strips types, so this
      is the only place a type error is ever reported.
-  2. esbuild bundles the runtime exactly like the build does
-     (gen_aether_entry.py + the same flags) and bundles the specs for node.
+  2. esbuild bundles the runtime exactly like the build does (the entry from
+     `aether_runtime_builder`, the same flags) and bundles the specs for node.
   3. node client/web/runtime/test/run_specs.js runs jasmine over the spec
      bundle: the DOM-free tier and, under jsdom, real SSR golden pages booted
      with the bundle from step 2.
@@ -45,13 +45,14 @@ _RUNTIME_DIR = os.path.join(_PROJECT_ROOT, "client", "web", "runtime")
 # read-only or network checkout where `npm install` cannot write next to the
 # sources); its `.bin` and `@types` are used exactly like the in-tree ones.
 _NODE_MODULES = os.environ.get("AETHER_WEB_NODE_MODULES") or os.path.join(_RUNTIME_DIR, "node_modules")
-_APP_CONFIG = os.path.join(_PROJECT_ROOT, "apps", "aetherux", "aether_app_config.json")
+# The preview runtime's config: the full runtime the SSR goldens render with.
+_APP_CONFIG = os.path.join(_RUNTIME_DIR, "preview_app_config.json")
 _SSR_GOLDENS = os.path.join(_PROJECT_ROOT, "client", "web", "ssr", "testdata", "golden")
 _TESTDATA = os.path.join(_PROJECT_ROOT, "tools", "testing", "testdata")
 # The cross-platform conformance corpora (state_semantics_corpus.json).
 _CONFORMANCE_TESTDATA = os.path.join(_PROJECT_ROOT, "conformance", "testdata")
 
-# Mirrors the `compile_aether_ts` genrule in client/web/runtime/BUILD.
+# Mirrors the `compile_preview_runtime` genrule in client/web/runtime/BUILD.
 _RUNTIME_ESBUILD_FLAGS = [
     "--bundle", "--preserve-symlinks", "--loader:.ts=ts", "--loader:.tsx=tsx",
     "--minify", "--define:IS_DEV=true", "--target=es2020",
@@ -79,6 +80,27 @@ def _tool(name, env_var=None):
     )
 
 
+def _runtime_builder():
+  """Finds aether_runtime_builder: $AETHER_RUNTIME_BUILDER, or the build output."""
+  if os.environ.get("AETHER_RUNTIME_BUILDER"):
+    return os.environ["AETHER_RUNTIME_BUILDER"]
+  out_roots = [
+      os.environ.get("AETHER_OUT_ROOT"),
+      os.path.join(_PROJECT_ROOT, "bazel-bin"),
+  ]
+  for root in filter(None, out_roots):
+    path = os.path.join(
+        root, "client", "web", "runtime", "plan", "aether_runtime_builder"
+    )
+    if os.access(path, os.X_OK):
+      return path
+  raise SystemExit(
+      "❌ `aether_runtime_builder` not found. Build"
+      " //client/web/runtime/plan:aether_runtime_builder (bin/aether does), or"
+      " set $AETHER_RUNTIME_BUILDER."
+  )
+
+
 def _run(label, cmd, **kwargs):
     print(f"▶ {label}: {' '.join(os.path.basename(c) if i == 0 else c for i, c in enumerate(cmd))}")
     proc = subprocess.run(cmd, **kwargs)
@@ -104,7 +126,7 @@ def main(argv):
   _run("tsc --noEmit (strict, sources + specs)", tsc_cmd, cwd=_RUNTIME_DIR)
 
   with tempfile.TemporaryDirectory(prefix="aether_web_specs_") as tmp:
-    # 2. Bundles. The entry is generated in `tmp` (gen_aether_entry.py emits
+    # 2. Bundles. The entry is generated in `tmp` (aether_runtime_builder emits
     # relative imports back to _RUNTIME_DIR/src) so the source tree stays clean.
     entry = os.path.join(tmp, "_spec_entry_aether.ts")
     runtime_js = os.path.join(tmp, "aether.latest.js")
@@ -116,9 +138,13 @@ def main(argv):
         )
     specs_js = os.path.join(tmp, "specs.bundle.js")
     try:
-      _run("generate runtime entry",
-                 [sys.executable, os.path.join(_RUNTIME_DIR, "gen_aether_entry.py"),
-                  _APP_CONFIG, os.path.join(_RUNTIME_DIR, "src", "aether.ts"), entry])
+      _run(
+          "generate runtime entry",
+          [
+              _runtime_builder(), "entry", "--config", _APP_CONFIG,
+              "--src", os.path.join(_RUNTIME_DIR, "src"), "--out", entry,
+          ],
+      )
       _run("esbuild runtime bundle",
                  [esbuild, entry] + _RUNTIME_ESBUILD_FLAGS + [f"--outfile={runtime_js}", "--log-level=warning"],
                  cwd=_RUNTIME_DIR)

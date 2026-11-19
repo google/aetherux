@@ -62,7 +62,29 @@ data class ColorScheme(
   val success: Color = Color(0xFF16A34A),
   val warning: Color = Color(0xFFD97706),
   val scrim: Color = Color(0xFF000000),
-)
+  /** `--color-text`: the label color of the secondary and ghost button roles. */
+  val text: Color = Color(0xFF0F172A),
+  /** `--color-border`: the stroke of the secondary and outline button roles. */
+  val border: Color = Color(0xFFE2E8F0),
+  /**
+   * The button role tokens the app defines (`button.secondary.bg` in `tokens.json`, so
+   * `--button-secondary-bg`), by `"<variant>-<slot>"` (`"secondary-bg"`). A role the app leaves
+   * out falls back to the semantic color above, as the web's `var(--button-secondary-bg,
+   * var(--color-surface-container))` does.
+   */
+  val buttonRoles: Map<String, Color> = emptyMap(),
+) {
+  /** The app's `--button-<variant>-<slot>` color, or null when it defines none. */
+  fun buttonRole(variant: String?, slot: String): Color? =
+    variant?.let { buttonRoles["$it-$slot"] }
+
+  companion object {
+    /** The button variants with role tokens, by their web class (`.ae-button-danger`). */
+    val BUTTON_ROLE_VARIANTS = listOf("primary", "secondary", "outline", "ghost", "danger")
+    /** The role slots a button variant reads. */
+    val BUTTON_ROLE_SLOTS = listOf("bg", "fg", "border")
+  }
+}
 
 /** Design-system agnostic shape corner definitions populated from Aether design tokens. */
 @androidx.compose.runtime.Immutable

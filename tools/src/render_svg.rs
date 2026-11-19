@@ -625,5 +625,354 @@ pub(super) fn decode_svg_asset(bytes: &[u8]) -> Option<DecodedAssetImage> {
 }
 
 // ---------------------------------------------------------------------------
+// Multiplatform App Launcher & Web Favicon Generator (`app_icon`)
+// ---------------------------------------------------------------------------
+
+fn rasterize_normalized_glyph_pixmap(
+    glyph: &aether_material_icons::NormalizedSvgGlyph,
+    min_x: f32,
+    min_y: f32,
+    vb_w: f32,
+    vb_h: f32,
+    width: u32,
+    height: u32,
+    padding_pct: f32,
+    round_mask: bool,
+    opaque_white: bool,
+) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(width, height)?;
+    if opaque_white {
+        pixmap.fill(Color::WHITE);
+    }
+    let w_f = width as f32;
+    let h_f = height as f32;
+    let inset = (1.0 - padding_pct * 2.0).clamp(0.1, 1.0);
+    let inner_w = w_f * inset;
+    let inner_h = h_f * inset;
+    let scale = (inner_w / vb_w).min(inner_h / vb_h);
+    let drawn_w = vb_w * scale;
+    let drawn_h = vb_h * scale;
+    let ox = (w_f - drawn_w) * 0.5 - min_x * scale;
+    let oy = (h_f - drawn_h) * 0.5 - min_y * scale;
+
+    let clip_mask = if round_mask {
+        let mut mask = Mask::new(width, height)?;
+        let r = w_f.min(h_f) * 0.5;
+        if let Some(circle) = build_rrect_path([0.0, 0.0, w_f, h_f], [r, r, r, r]) {
+            mask.fill_path(&circle, FillRule::Winding, true, Transform::identity());
+        }
+        Some(mask)
+    } else {
+        None
+    };
+
+    for p in &glyph.paths {
+        let fill_argb = if p.argb == 0 { 0xFF00_0000 } else { p.argb };
+        let opacity = if p.opacity > 0.0 { p.opacity } else { 1.0 };
+        if let Some(path) =
+            parse_svg_path_transformed(&p.d, |x, y| (ox + x * scale, oy + y * scale))
+        {
+            let mut paint = Paint::default();
+            paint.set_color(argb_to_color(fill_argb, opacity));
+            paint.anti_alias = true;
+            let rule = if p.even_odd { FillRule::EvenOdd } else { FillRule::Winding };
+            pixmap.fill_path(&path, &paint, rule, Transform::identity(), clip_mask.as_ref());
+        }
+    }
+    Some(pixmap)
+}
+
+fn pixmap_to_rgba8(pixmap: &Pixmap) -> Vec<u8> {
+    let mut out = Vec::with_capacity((pixmap.width() * pixmap.height() * 4) as usize);
+    for px in pixmap.pixels() {
+        let c = px.demultiply();
+        out.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    }
+    out
+}
+
+fn pixmap_to_rgb8(pixmap: &Pixmap) -> Vec<u8> {
+    let mut out = Vec::with_capacity((pixmap.width() * pixmap.height() * 3) as usize);
+    for px in pixmap.pixels() {
+        let c = px.demultiply();
+        out.extend_from_slice(&[c.red(), c.green(), c.blue()]);
+    }
+    out
+}
+
+fn write_png_file(dest: &Path, pixmap: &Pixmap, opaque_rgb24: bool) -> bool {
+    use image::codecs::png::PngEncoder;
+    use image::{ExtendedColorType, ImageEncoder};
+
+    if let Some(parent) = dest.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut buf = Vec::new();
+    let res = if opaque_rgb24 {
+        let rgb = pixmap_to_rgb8(pixmap);
+        PngEncoder::new(&mut buf).write_image(
+            &rgb,
+            pixmap.width(),
+            pixmap.height(),
+            ExtendedColorType::Rgb8,
+        )
+    } else {
+        let rgba = pixmap_to_rgba8(pixmap);
+        PngEncoder::new(&mut buf).write_image(
+            &rgba,
+            pixmap.width(),
+            pixmap.height(),
+            ExtendedColorType::Rgba8,
+        )
+    };
+    res.is_ok() && std::fs::write(dest, buf).is_ok()
+}
+
+/// Generates Web favicons/PWA icons, Android adaptive + density `mipmap-*` launcher
+/// resources, and iOS `Assets.xcassets/AppIcon.appiconset` (opaque 24-bit RGB PNGs +
+/// `Contents.json`) directly from `src_svg` into `dist_dir` in pure Rust.
+pub fn generate_app_icon_assets(
+    src_svg: &Path,
+    dist_dir: &Path,
+    app_name: &str,
+    active_platforms: &[String],
+) -> bool {
+    use image::codecs::ico::{IcoEncoder, IcoFrame};
+    use image::ExtendedColorType;
+
+    let Ok(svg_text) = std::fs::read_to_string(src_svg) else {
+        return false;
+    };
+    let Ok(glyph) = aether_material_icons::normalize_custom_svg(
+        &svg_text,
+        aether_common::icons_config::IconTintMode::Original,
+        None,
+    ) else {
+        return false;
+    };
+    let Ok([min_x, min_y, vb_w, vb_h]) =
+        aether_common::icons_config::parse_view_box_numbers(&glyph.view_box)
+    else {
+        return false;
+    };
+    if vb_w <= 0.0 || vb_h <= 0.0 {
+        return false;
+    }
+
+    let has_platform = |name: &str| -> bool {
+        active_platforms.is_empty() || active_platforms.iter().any(|p| p.eq_ignore_ascii_case(name))
+    };
+
+    let _ = std::fs::create_dir_all(dist_dir);
+
+    // 1. Web vector + raster favicons, PWA icons, and site.webmanifest
+    if has_platform("web") {
+        let _ = std::fs::write(dist_dir.join("favicon.svg"), svg_text.as_bytes());
+        let _ = std::fs::write(dist_dir.join("icon.svg"), svg_text.as_bytes());
+
+        for (filename, sz) in [
+            ("apple-touch-icon.png", 180_u32),
+            ("icon-192.png", 192_u32),
+            ("icon-512.png", 512_u32),
+        ] {
+            if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                &glyph, min_x, min_y, vb_w, vb_h, sz, sz, 0.0, false, false,
+            ) {
+                let _ = write_png_file(&dist_dir.join(filename), &pm, false);
+            }
+        }
+
+        let mut ico_rgba_layers: Vec<(u32, Vec<u8>)> = Vec::new();
+        for sz in [16_u32, 32_u32, 48_u32] {
+            if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                &glyph, min_x, min_y, vb_w, vb_h, sz, sz, 0.0, false, false,
+            ) {
+                ico_rgba_layers.push((sz, pixmap_to_rgba8(&pm)));
+            }
+        }
+        let ico_frames: Vec<IcoFrame<'_>> = ico_rgba_layers
+            .iter()
+            .filter_map(|(sz, rgba)| {
+                IcoFrame::as_png(rgba, *sz, *sz, ExtendedColorType::Rgba8).ok()
+            })
+            .collect();
+        if !ico_frames.is_empty() {
+            let mut ico_bytes = Vec::new();
+            if IcoEncoder::new(&mut ico_bytes).encode_images(&ico_frames).is_ok() {
+                let _ = std::fs::write(dist_dir.join("favicon.ico"), ico_bytes);
+            }
+        }
+
+        let manifest_path = dist_dir.join("site.webmanifest");
+        if !manifest_path.exists() {
+            let display_name = if app_name.trim().is_empty() { "Aether App" } else { app_name };
+            let webmanifest = serde_json::json!({
+                "name": display_name,
+                "short_name": display_name,
+                "icons": [
+                    {
+                        "src": "/favicon.svg",
+                        "sizes": "any",
+                        "type": "image/svg+xml",
+                        "purpose": "any"
+                    },
+                    {
+                        "src": "/icon-192.png",
+                        "sizes": "192x192",
+                        "type": "image/png",
+                        "purpose": "any maskable"
+                    },
+                    {
+                        "src": "/icon-512.png",
+                        "sizes": "512x512",
+                        "type": "image/png",
+                        "purpose": "any maskable"
+                    }
+                ],
+                "theme_color": "#000000",
+                "background_color": "#ffffff",
+                "display": "standalone"
+            });
+            if let Ok(text) = serde_json::to_string_pretty(&webmanifest) {
+                let _ = std::fs::write(manifest_path, text);
+            }
+        }
+    }
+
+    // 2. Android standard, round, adaptive mipmap-* + drawable XML + Play Store 512px icon
+    if has_platform("android") {
+        let android_root = dist_dir.join("android");
+        let res_dir = android_root.join("res");
+        for (bucket, launcher_sz, fg_sz) in [
+            ("mipmap-mdpi", 48_u32, 108_u32),
+            ("mipmap-hdpi", 72_u32, 162_u32),
+            ("mipmap-xhdpi", 96_u32, 216_u32),
+            ("mipmap-xxhdpi", 144_u32, 324_u32),
+            ("mipmap-xxxhdpi", 192_u32, 432_u32),
+        ] {
+            let bucket_dir = res_dir.join(bucket);
+            if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                &glyph,
+                min_x,
+                min_y,
+                vb_w,
+                vb_h,
+                launcher_sz,
+                launcher_sz,
+                0.0,
+                false,
+                false,
+            ) {
+                let _ = write_png_file(&bucket_dir.join("ic_launcher.png"), &pm, false);
+            }
+            if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                &glyph,
+                min_x,
+                min_y,
+                vb_w,
+                vb_h,
+                launcher_sz,
+                launcher_sz,
+                0.0,
+                true,
+                false,
+            ) {
+                let _ = write_png_file(&bucket_dir.join("ic_launcher_round.png"), &pm, false);
+            }
+            if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                &glyph, min_x, min_y, vb_w, vb_h, fg_sz, fg_sz, 0.166, false, false,
+            ) {
+                let _ = write_png_file(&bucket_dir.join("ic_launcher_foreground.png"), &pm, false);
+            }
+        }
+
+        let drawable_dir = res_dir.join("drawable");
+        let anydpi_dir = res_dir.join("mipmap-anydpi-v26");
+        let _ = std::fs::create_dir_all(&drawable_dir);
+        let _ = std::fs::create_dir_all(&anydpi_dir);
+        let bg_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<vector xmlns:android=\"http://schemas.android.com/apk/res/android\"\n\
+    android:width=\"108dp\"\n\
+    android:height=\"108dp\"\n\
+    android:viewportWidth=\"108\"\n\
+    android:viewportHeight=\"108\">\n\
+    <path\n\
+        android:fillColor=\"#202124\"\n\
+        android:pathData=\"M0,0h108v108h-108z\" />\n\
+</vector>\n";
+        let _ = std::fs::write(drawable_dir.join("ic_launcher_background.xml"), bg_xml);
+
+        let adaptive_xml = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n\
+<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n\
+    <background android:drawable=\"@drawable/ic_launcher_background\" />\n\
+    <foreground android:drawable=\"@mipmap/ic_launcher_foreground\" />\n\
+</adaptive-icon>\n";
+        let _ = std::fs::write(anydpi_dir.join("ic_launcher.xml"), adaptive_xml);
+        let _ = std::fs::write(anydpi_dir.join("ic_launcher_round.xml"), adaptive_xml);
+
+        if let Some(pm) = rasterize_normalized_glyph_pixmap(
+            &glyph, min_x, min_y, vb_w, vb_h, 512, 512, 0.0, false, false,
+        ) {
+            let _ = write_png_file(&android_root.join("playstore-icon.png"), &pm, false);
+        }
+    }
+
+    // 3. iOS Assets.xcassets/AppIcon.appiconset (opaque RGB24 PNGs + Contents.json)
+    if has_platform("ios") {
+        let appicon_dir = dist_dir.join("ios").join("Assets.xcassets").join("AppIcon.appiconset");
+        let _ = std::fs::create_dir_all(&appicon_dir);
+        let ios_specs: [(&str, &str, &str, u32, &str); 18] = [
+            ("iphone", "20x20", "2x", 40, "icon-40.png"),
+            ("iphone", "20x20", "3x", 60, "icon-60.png"),
+            ("iphone", "29x29", "2x", 58, "icon-58.png"),
+            ("iphone", "29x29", "3x", 87, "icon-87.png"),
+            ("iphone", "40x40", "2x", 80, "icon-80.png"),
+            ("iphone", "40x40", "3x", 120, "icon-120.png"),
+            ("iphone", "60x60", "2x", 120, "icon-120.png"),
+            ("iphone", "60x60", "3x", 180, "icon-180.png"),
+            ("ipad", "20x20", "1x", 20, "icon-20.png"),
+            ("ipad", "20x20", "2x", 40, "icon-40.png"),
+            ("ipad", "29x29", "1x", 29, "icon-29.png"),
+            ("ipad", "29x29", "2x", 58, "icon-58.png"),
+            ("ipad", "40x40", "1x", 40, "icon-40.png"),
+            ("ipad", "40x40", "2x", 80, "icon-80.png"),
+            ("ipad", "76x76", "1x", 76, "icon-76.png"),
+            ("ipad", "76x76", "2x", 152, "icon-152.png"),
+            ("ipad", "83.5x83.5", "2x", 167, "icon-167.png"),
+            ("ios-marketing", "1024x1024", "1x", 1024, "icon-1024.png"),
+        ];
+        let mut rendered = std::collections::HashSet::new();
+        let mut images_json = Vec::with_capacity(ios_specs.len());
+        for (idiom, size_pt, scale, px_dim, filename) in ios_specs {
+            if rendered.insert(filename) {
+                if let Some(pm) = rasterize_normalized_glyph_pixmap(
+                    &glyph, min_x, min_y, vb_w, vb_h, px_dim, px_dim, 0.0, false, true,
+                ) {
+                    let _ = write_png_file(&appicon_dir.join(filename), &pm, true);
+                }
+            }
+            images_json.push(serde_json::json!({
+                "size": size_pt,
+                "idiom": idiom,
+                "filename": filename,
+                "scale": scale,
+            }));
+        }
+        let contents = serde_json::json!({
+            "images": images_json,
+            "info": {
+                "version": 1,
+                "author": "aether"
+            }
+        });
+        if let Ok(text) = serde_json::to_string_pretty(&contents) {
+            let _ = std::fs::write(appicon_dir.join("Contents.json"), text);
+        }
+    }
+
+    true
+}
+
+// ---------------------------------------------------------------------------
 // Golden image comparison & diff PNG output
 // ---------------------------------------------------------------------------

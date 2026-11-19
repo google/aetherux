@@ -1,0 +1,12 @@
+{"id": "login-flow", "output": "```mermaid\nflowchart TD\n  Login[Login form] --> Check{Valid?}\n  Check -->|yes| Dashboard\n  Check -->|no| Error[Show error]\n  Error --> Login\n```"}
+{"id": "ci-pipeline", "output": "```mermaid\nflowchart LR\n  Commit --> Build --> Test\n  subgraph Deploy\n    Staging --> Production\n  end\n  Test --> Staging\n```"}
+{"id": "three-tier", "output": "```mermaid\nflowchart LR\n  Browser --> CDN\n  Browser --> API\n  API --> Cache\n  API --> Database[(Database)]\n```"}
+{"id": "oauth", "output": "```mermaid\nsequenceDiagram\n  participant User\n  participant App\n  participant AuthServer\n  participant API\n  User->>App: open\n  App->>AuthServer: authorize\n  AuthServer-->>User: consent\n  User->>AuthServer: approve\n  AuthServer-->>App: code\n  App->>AuthServer: exchange code\n  AuthServer-->>App: token\n  App->>API: call with token\n  API-->>App: data\n```"}
+{"id": "retry-loop", "output": "```mermaid\nsequenceDiagram\n  participant Client\n  participant Server\n  loop up to 3 times\n    Client->>Server: request\n    alt success\n      Server-->>Client: 200\n    else failure\n      Server-->>Client: 503\n    end\n  end\n```"}
+{"id": "traffic-light", "output": "```mermaid\nstateDiagram-v2\n  [*] --> Red\n  Red --> Green\n  Green --> Yellow\n  Yellow --> Red\n```"}
+{"id": "order-states", "output": "```mermaid\nstateDiagram-v2\n  [*] --> Pending\n  Pending --> Paid\n  Paid --> Shipped\n  Shipped --> Delivered\n  Pending --> Cancelled\n  Paid --> Cancelled\n  Delivered --> [*]\n```"}
+{"id": "shapes", "output": "```mermaid\nclassDiagram\n  class Shape {\n    +area() float\n  }\n  Shape <|-- Circle\n  Shape <|-- Square\n```"}
+{"id": "blog-er", "output": "```mermaid\nerDiagram\n  USER ||--o{ POST : writes\n  POST ||--o{ COMMENT : has\n  USER ||--o{ COMMENT : writes\n```"}
+{"id": "browser-share", "output": "```mermaid\npie title Browser share\n  \"Chrome\" : 65\n  \"Safari\" : 19\n  \"Edge\" : 5\n  \"Firefox\" : 3\n  \"Other\" : 8\n```"}
+{"id": "quarterly-revenue", "output": "```mermaid\nxychart-beta\n  title \"Revenue\"\n  x-axis [Q1, Q2, Q3, Q4]\n  bar [10, 14, 9, 20]\n```"}
+{"id": "punctuation-labels", "output": "```mermaid\nflowchart LR\n  A[\"Load (cached)\"] --> B[\"Save & exit\"] --> C{\"Done?\"}\n```"}

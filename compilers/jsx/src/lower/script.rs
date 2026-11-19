@@ -248,13 +248,12 @@ impl<'a> Lowerer<'a> {
         // try { Object.assign(__ae_g.Aether.helpers, {a, b, __ae_mount_1}); } catch (e) {}
         //
         // One publish for every name something outside the module reaches
-        // (`promoted_names`, chosen by the caller) and every mount-effect
-        // wrapper. Only `Aether.helpers`: every executor resolves a helper
-        // there (the web runtime, the sandbox frame, Boa), so the module
-        // installs nothing on the global object -- where a developer's `C`
-        // or `N` would clobber a page global -- except a canvas draw
-        // function, which Boa's and the web's draw registries may also look
-        // up by name on the global object.
+        // (`promoted_names`, chosen by the caller) and every mount-effect or
+        // hoisted canvas-draw wrapper. Only `Aether.helpers`: every executor
+        // resolves helpers and canvas draw callbacks there (the web runtime,
+        // the sandbox frame, Boa), so the module installs nothing on the
+        // global object -- where a developer's `C` or `N` would clobber a
+        // page global and hoisted names would leak across routes.
         let helpers =
             || sh.member(sh.member(sh.ident("__ae_g"), "Aether", false), "helpers", false);
         // A name the block does not visibly declare at its top level (a
@@ -279,16 +278,6 @@ impl<'a> Lowerer<'a> {
         for name in undeclared {
             let publish = sh.assign_computed(helpers(), sh.str_lit(name), sh.ident(name));
             block.push(sh.try_swallow(sh.vec_from([sh.expr_stmt(publish)])));
-        }
-        let canvas_draws: Vec<&str> = mount_names
-            .iter()
-            .filter(|name| name.starts_with("__ae_canvas_draw_"))
-            .map(String::as_str)
-            .collect();
-        for name in canvas_draws {
-            // try { __ae_g["__ae_canvas_draw_1"] = __ae_canvas_draw_1; } catch (e) {}
-            let install = sh.assign_computed(sh.ident("__ae_g"), sh.str_lit(name), sh.ident(name));
-            block.push(sh.try_swallow(sh.vec_from([sh.expr_stmt(install)])));
         }
         for stmt in state_init_statements {
             block.push(stmt);
@@ -1060,16 +1049,17 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Hoists an inline `<canvas draw={(ctx, frame, state, props) => ...} />`
-    /// callback into the script module as `__ae_canvas_draw_N` and returns its
-    /// published name.
+    /// callback into the script module as `__ae_canvas_draw_<salt>_<N>` (salted
+    /// by the root route module's source hash so distinct routes never share a
+    /// draw symbol, without touching `file_path`) and returns its published name.
     pub(super) fn hoist_canvas_draw_fn(&mut self, expr: &'a Expression<'a>) -> String {
-        self.demand_reads(self.walk.module, true, |reads| {
-            oxc_ast_visit::Visit::visit_expression(reads, expr);
-        });
+        self.demand_derived_reads_in(expr, self.scope.view, 0);
         let folded = self.module_expression(expr);
         self.helpers.mount_count += 1;
         let n = self.helpers.mount_count;
-        let name = format!("__ae_canvas_draw_{n}");
+        let salt =
+            aether_common::hash62_32(self.graph.modules[ModuleId::ROUTE.index()].source.as_bytes());
+        let name = format!("__ae_canvas_draw_{salt}_{n}");
         let sh = Shapes::new(self.allocator);
         let stmt = sh.const_named(&name, folded);
         self.helpers.mount_statements.push(stmt);

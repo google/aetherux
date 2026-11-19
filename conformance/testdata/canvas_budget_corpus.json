@@ -1,0 +1,86 @@
+{
+  "schema": 1,
+  "description": "Shared per-list frame budget and cost-weighted accounting corpus for core/src/canvas2d.rs and client/web/runtime/src/canvas2d_codec.ts.",
+  "cases": [
+    {
+      "name": "basic_shapes_curves_astral_glyphs_and_gradients",
+      "limits": {"commands": 100, "bytes": 65536, "cost": 100},
+      "ops": [
+        {"op": "beginPath"},
+        {"op": "moveTo", "args": [10, 10]},
+        {"op": "lineTo", "args": [50, 10]},
+        {"op": "quadraticCurveTo", "args": [60, 20, 50, 30]},
+        {"op": "bezierCurveTo", "args": [40, 40, 20, 40, 10, 30]},
+        {"op": "arc", "args": [30, 30, 10, 0, 3.14, false]},
+        {"op": "closePath"},
+        {"op": "fill", "args": ["nonzero"]},
+        {"op": "fillText", "args": ["hé🎉", 5, 15]},
+        {
+          "op": "linearGradient",
+          "coords": [0, 0, 100, 0],
+          "stops": [[0.0, "#ff0000"], [0.5, "#00ff00"], [1.0, "#0000ff"]]
+        }
+      ],
+      "expect": {"keptCommands": 10, "cost": 22, "truncated": false}
+    },
+    {
+      "name": "exact_cost_boundary_fits_without_truncation",
+      "limits": {"commands": 100, "bytes": 65536, "cost": 10},
+      "ops": [
+        {"op": "fillRect", "args": [0, 0, 10, 10]},
+        {"op": "arc", "args": [5, 5, 4, 0, 6.28, false]},
+        {"op": "fillText", "args": ["abcd", 0, 0]}
+      ],
+      "expect": {"keptCommands": 3, "cost": 10, "truncated": false}
+    },
+    {
+      "name": "glyph_cost_caps_stickily_even_when_strings_repeat",
+      "limits": {"commands": 100, "bytes": 65536, "cost": 25},
+      "ops": [
+        {"op": "fillText", "args": ["0123456789", 0, 10]},
+        {"op": "fillText", "args": ["0123456789", 0, 20]},
+        {"op": "fillText", "args": ["0123456789", 0, 30]},
+        {"op": "fillRect", "args": [0, 0, 1, 1]}
+      ],
+      "expect": {"keptCommands": 2, "cost": 22, "truncated": true}
+    },
+    {
+      "name": "curve_segment_weights_cap_before_command_limit",
+      "limits": {"commands": 10, "bytes": 65536, "cost": 8},
+      "ops": [
+        {"op": "beginPath"},
+        {"op": "moveTo", "args": [0, 0]},
+        {"op": "bezierCurveTo", "args": [1, 2, 3, 4, 5, 6]},
+        {"op": "bezierCurveTo", "args": [7, 8, 9, 10, 11, 12]},
+        {"op": "stroke"}
+      ],
+      "expect": {"keptCommands": 4, "cost": 8, "truncated": true}
+    },
+    {
+      "name": "gradient_stops_count_toward_cost_and_clamp_at_32",
+      "limits": {"commands": 100, "bytes": 65536, "cost": 35},
+      "ops": [
+        {
+          "op": "radialGradient",
+          "coords": [0, 0, 1, 10, 10, 20],
+          "repeatStops": 40
+        },
+        {"op": "fillRect", "args": [0, 0, 10, 10]},
+        {"op": "moveTo", "args": [0, 0]},
+        {"op": "lineTo", "args": [5, 5]}
+      ],
+      "expect": {"keptCommands": 3, "cost": 35, "truncated": true}
+    },
+    {
+      "name": "command_count_cap_with_ample_cost",
+      "limits": {"commands": 3, "bytes": 65536, "cost": 65536},
+      "ops": [
+        {"op": "save"},
+        {"op": "translate", "args": [4, 5]},
+        {"op": "restore"},
+        {"op": "fillRect", "args": [0, 0, 2, 2]}
+      ],
+      "expect": {"keptCommands": 3, "cost": 3, "truncated": true}
+    }
+  ]
+}

@@ -104,6 +104,7 @@ pub(super) fn is_framework_supplied_name(name: &str) -> bool {
             | "useRef"
             | "useDialog"
             | "useMedia"
+            | "useMediaQuery"
             | "useAudio"
             | "useVideo"
             | "useId"
@@ -1479,28 +1480,37 @@ impl<'a> Lowerer<'a> {
         match unwrapped {
             Expression::Identifier(ident) => {
                 let name = ident.name.as_str();
-                if matches!(
-                    name,
-                    "document"
-                        | "window"
-                        | "localStorage"
-                        | "sessionStorage"
-                        | "indexedDB"
-                        | "customElements"
-                        | "MutationObserver"
-                        | "IntersectionObserver"
-                        | "ResizeObserver"
-                        | "PerformanceObserver"
-                        | "XMLHttpRequest"
-                        | "WebSocket"
-                        | "Worker"
-                        | "ServiceWorker"
-                        | "SharedWorker"
-                        | "EventSource"
-                        | "Notification"
-                        | "process"
-                        | "global"
-                ) {
+                let developer_bound = match self.classify_identifier(ident) {
+                    ExprBinding::ModuleBinding
+                    | ExprBinding::ComponentLocal
+                    | ExprBinding::ImportBinding => true,
+                    ExprBinding::Unresolved => false,
+                    ExprBinding::Unknown => self.audit.declared_names.contains(name),
+                };
+                if !developer_bound
+                    && matches!(
+                        name,
+                        "document"
+                            | "window"
+                            | "localStorage"
+                            | "sessionStorage"
+                            | "indexedDB"
+                            | "customElements"
+                            | "MutationObserver"
+                            | "IntersectionObserver"
+                            | "ResizeObserver"
+                            | "PerformanceObserver"
+                            | "XMLHttpRequest"
+                            | "WebSocket"
+                            | "Worker"
+                            | "ServiceWorker"
+                            | "SharedWorker"
+                            | "EventSource"
+                            | "Notification"
+                            | "process"
+                            | "global"
+                    )
+                {
                     let span = self.resolve_source_span(
                         ident.span.start as usize,
                         (ident.span.end.saturating_sub(ident.span.start)) as usize,
@@ -1553,17 +1563,6 @@ impl<'a> Lowerer<'a> {
                 // function still gets an error for a genuinely bare `camera`
                 // in another.
                 if let Some(replacement) = legacy_bare_global_replacement(name) {
-                    let developer_bound = match self.classify_identifier(ident) {
-                        ExprBinding::ModuleBinding
-                        | ExprBinding::ComponentLocal
-                        | ExprBinding::ImportBinding => true,
-                        // No binding resolves, so this really is the global.
-                        ExprBinding::Unresolved => false,
-                        // No scope tables. Fall back to the name-only set,
-                        // which over-suppresses rather than inventing a
-                        // finding against a name the developer declared.
-                        ExprBinding::Unknown => self.audit.declared_names.contains(name),
-                    };
                     if !developer_bound {
                         let span = self.resolve_source_span(
                             ident.span.start as usize,

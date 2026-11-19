@@ -99,7 +99,7 @@ class Router(
    * runs under. A template registered without trust (or by the core itself) runs untrusted.
    */
   private val registeredTrust =
-    java.util.concurrent.ConcurrentHashMap<String, UiViewportState.RouteTrust>()
+    java.util.concurrent.ConcurrentHashMap<String, AetherHostState.RouteTrust>()
 
   /**
    * Registers a pre-compiled layout template for a path, with the [trust] a screen pushed from it
@@ -109,7 +109,7 @@ class Router(
   fun registerRoute(
     path: String,
     layoutBytes: ByteArray,
-    trust: UiViewportState.RouteTrust? = null,
+    trust: AetherHostState.RouteTrust? = null,
   ) {
     val handle = getRawHandle()
     try {
@@ -122,7 +122,7 @@ class Router(
   }
 
   /** The trust [registerRoute] gave [path]'s template, or null (untrusted). */
-  internal fun registeredTrust(path: String): UiViewportState.RouteTrust? = registeredTrust[path]
+  internal fun registeredTrust(path: String): AetherHostState.RouteTrust? = registeredTrust[path]
 
   /**
    * Pushes a new route onto the backstack.
@@ -236,7 +236,7 @@ class Router(
     layoutBytes: ByteArray,
     transition: ScreenTransition = ScreenTransition.SCREEN_TRANSITION_UNSPECIFIED,
     replace: Boolean = false,
-    trust: UiViewportState.RouteTrust? = null,
+    trust: AetherHostState.RouteTrust? = null,
   ): Boolean {
     val handle = getRawHandle()
     try {
@@ -337,8 +337,8 @@ class Router(
 }
 
 /**
- * Maps the typed [ScreenTransition] onto the token string the animation selector in
- * `UiViewportCanvas` compares against.
+ * Maps the typed [ScreenTransition] onto the token string the animation selector in `AetherHost`
+ * compares against.
  *
  * Returns `null` for UNSPECIFIED, which is how `ShellNavigationCommand` has always spelled "let the
  * platform pick a direction-inferred transition".

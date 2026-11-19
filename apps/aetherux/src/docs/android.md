@@ -16,11 +16,112 @@ title: "Android integration"
 layout: "default"
 ---
 
-Aether provides a configuration-driven Android client pipeline built on Jetpack Compose, with offline asset bundling and live Server-Sent Events (SSE) hot reload.
+Aether's Android SDK (`com.google.aetherux.render`) renders precompiled binary
+UI layouts and live [A2UI](a2ui) agent surfaces directly through Jetpack
+Compose—with no `WebView` and no JavaScript bridge on declarative routes. You
+can embed `AetherHost` inside a single card, bottom sheet, or route of an
+existing Android app, or build and ship a standalone Android app from the CLI.
 
-## Scaffold and build
+## Embed `AetherHost` in an existing Android app
 
-You can build and run the Android client harness (`client/android/harness`) or scaffold new Android projects with the CLI without manually editing Gradle or `AndroidManifest.xml` files:
+Mount `AetherHost` inside any existing Jetpack Compose screen, modal
+bottom sheet, or `LazyColumn` item to render an over-the-air server-driven route
+or an untrusted A2UI agent card alongside your existing Compose UI:
+
+<!-- snippet: host -->
+
+```kotlin
+package com.example.shop.checkout
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.google.aetherux.render.HostFunctionRegistry
+import com.google.aetherux.render.LayoutCache
+import com.google.aetherux.render.RouteResolver
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
+import com.google.aetherux.render.applyResolvedRoute
+
+@Composable
+fun CheckoutPromoSection(
+  cartTotalCents: Int,
+  onApplyCoupon: (String) -> Unit,
+) {
+  val context = LocalContext.current.applicationContext
+  val stateStore = remember { StateStore() }
+  val viewportState = remember { AetherHostState() }
+  val layoutCache = remember { LayoutCache().apply { initialize(context) } }
+
+  // Sync host state into the embedded Aether surface
+  LaunchedEffect(cartTotalCents) {
+    stateStore.setState("cart.total_cents", cartTotalCents.toString())
+  }
+
+  // Register a host callback and resolve the initial bundled or cached route
+  DisposableEffect(Unit) {
+    HostFunctionRegistry.register("shop.applyCoupon") { call ->
+      call.args["code"]?.let(onApplyCoupon)
+      null
+    }
+    RouteResolver.resolveLocal("/promo-banner", layoutCache)?.let { route ->
+      applyResolvedRoute(route, viewportState, stateStore, layoutCache)
+    }
+
+    onDispose {
+      HostFunctionRegistry.unregister("shop.applyCoupon")
+      viewportState.close()
+      stateStore.close()
+      layoutCache.close()
+    }
+  }
+
+  Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Text("Recommended offer", style = MaterialTheme.typography.titleMedium)
+    AetherHost(
+      viewportState = viewportState,
+      stateStore = stateStore,
+      layoutCache = layoutCache,
+      modifier = Modifier.fillMaxWidth(),
+    )
+  }
+}
+```
+
+Key integration points when embedding in an existing Android app:
+
+*   **Bidirectional state (`StateStore`)**: Push host state into the surface
+    with `stateStore.setState(key, value)` and observe surface changes
+    reactively in Compose with `stateStore.observeState(key)`.
+*   **Host callbacks (`HostFunctionRegistry`)**: Expose Kotlin callbacks (such
+    as opening native checkout sheets, analytics, or navigation) to
+    `Aether.host("...")` actions. Untrusted routes can't invoke a host function
+    unless you explicitly pass `allowUntrusted = true`. See
+    [Host functions](host_functions).
+*   **Custom native views**: Wrap existing Jetpack Compose widgets (such as
+    maps, media players, or Lottie animations) as version-governed packages so
+    server-driven layouts can compose them with automatic fallback rendering on
+    older APKs. See [Native views](native_views).
+*   **Deterministic disposal**: Both `AetherHostState` and `StateStore`
+    implement `AutoCloseable` and release their native Rust arena handles
+    immediately in `onDispose` or `Activity.onDestroy()`.
+
+## Build and release a greenfield Android app
+
+If you're building a greenfield multiplatform app across Android, iOS, Web, and
+Flutter—or spinning up a dedicated host harness to preview embedded surfaces—you
+can scaffold and build the Android client (`client/android/harness`) directly
+from the CLI without manually editing Gradle or `AndroidManifest.xml` files:
 
 ```bash
 # 1. Compile layouts and build the Android debug APK
@@ -33,7 +134,7 @@ make run-android
 make sync
 ```
 
-During the build, the toolchain performs the following steps automatically:
+During the build, the toolchain performs six steps automatically:
 
 1.  Compiles Compose, SwiftUI, JSX, and Flutter screens into precompiled binary
     UI layouts.
@@ -43,9 +144,15 @@ During the build, the toolchain performs the following steps automatically:
 5. Resolves the app's native view packages, validates them against `client_versions.json`, and generates `NativeViewsRegistry.kt` from the package manifests.
 6. Invokes Gradle to assemble `app-debug.apk`.
 
-## Viewport canvas
+### Mount `AetherHost` in a standalone `MainActivity`
 
-The host activity (`MainActivity.kt`) mounts `UiViewportCanvas` to render compiled layouts with Jetpack Compose and cleans up resources on activity destruction:
+In a standalone app, `MainActivity.kt` mounts `AetherHost` as the root
+Compose view and closes native arenas when the activity finishes:
+
+<!-- snippet: host
+object NativeViewsRegistry { fun registerAll() {} }
+fun loadBundledAssets() {}
+-->
 
 ```kotlin
 package com.google.aetherux.app
@@ -55,15 +162,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
-import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.LayoutCache
 import com.google.aetherux.app.native.NativeViewsRegistry
+import com.google.aetherux.render.LayoutCache
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 
 class MainActivity : ComponentActivity() {
   private val stateStore = StateStore()
-  private val viewportState = UiViewportState()
+  private val viewportState = AetherHostState()
   private val layoutCache = LayoutCache()
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,9 +184,10 @@ class MainActivity : ComponentActivity() {
     loadBundledAssets()
 
     setContent {
-      UiViewportCanvas(
+      AetherHost(
         viewportState = viewportState,
         stateStore = stateStore,
+        layoutCache = layoutCache,
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -94,7 +202,7 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
-## Boot lifecycle
+### Boot lifecycle
 
 The following diagram illustrates how the Android client initializes on launch:
 
@@ -104,7 +212,7 @@ The following diagram illustrates how the Android client initializes on launch:
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│ 2. Load local bundled assets (AetherBundle.load())     │
+│ 2. Load local bundled assets                           │
 │    Render initial frame locally                        │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
@@ -117,25 +225,28 @@ The following diagram illustrates how the Android client initializes on launch:
 1. **Offline cold start**: When launched, `MainActivity` reads bundled layouts directly from APK assets and renders the first frame locally without waiting for a network round-trip.
 2. **Live update stream (SSE)**: In development mode, the app connects to `/_aether/api/v1/subscribe?platform=android` to receive real-time UI subtree updates and state deltas as you edit files.
 
-## Networking and branding
+### Configure networking and branding
 
 The Android build pipeline reads your project's network and branding settings directly from `aether_app_config.json`:
 
-* **Network configuration**: You configure the host and port in the `server` block of `aether_app_config.json`. The build script translates localhost endpoints for the Android emulator automatically:
+*   **Network configuration**: Configure the host and port in the `server` block
+    of `aether_app_config.json`. The build script translates `localhost`
+    endpoints to the Android emulator loopback address (`10.0.2.2`)
+    automatically:
 
-  ```json
-  {
+    ```json
+    {
     "host": "10.0.2.2",
     "port": 8080,
     "subscribe_path": "/_aether/api/v1/subscribe",
     "default_route": "/index",
     "client_version": "v1"
-  }
-  ```
+    }
+    ```
 
 * **App branding**: The build script populates the app label in `res/values/strings.xml` (`@string/app_name`) from the `"name"` property in `aether_app_config.json`.
 
-## Development workflow
+## Run during development
 
 ### Start the development server
 
@@ -144,9 +255,6 @@ To enable live SSE hot reloading while developing, start the Aether development 
 ```bash
 bin/aether dev --app=my-app
 ```
-
-> [!NOTE]
-> The Android emulator communicates with your host machine's `localhost` through the `10.0.2.2` loopback address, which the build toolchain automatically writes to `assets/aether_network_config.json`.
 
 ### Run from Android Studio
 
@@ -166,11 +274,13 @@ You can also install and launch the debug APK from your terminal using Gradle an
 adb shell am start -n dev.aetherux.app/com.google.aetherux.app.MainActivity
 ```
 
-## Production release
+## Ship a production release
 
 ### Set the application ID and version
 
 In `apps/my-app/android/app/build.gradle.kts`, set your application ID and version numbers:
+
+<!-- snippet: skip -->
 
 ```kotlin
 android {
@@ -197,6 +307,8 @@ keytool -genkey -v -keystore release.keystore -alias my-release-key -keyalg RSA 
 ### Configure Gradle signing
 
 Update `apps/my-app/android/app/build.gradle.kts` to reference your release keystore:
+
+<!-- snippet: skip -->
 
 ```kotlin
 android {
@@ -232,21 +344,24 @@ bin/aether build --mode=production --app=my-app
 ```
 
 For a developer host (`"app_kind": "dev_host"`) headed to Google Play, add
-`--distribution store` to step 1 so the bundle carries
-`sandbox.external_routes.store.allow` instead of `allow`.
-
-Gradle writes the output bundle to `apps/my-app/android/app/build/outputs/bundle/release/app-release.aab`.
+`--distribution store` to step one so the bundle carries
+`sandbox.external_routes.store.allow` instead of `allow`. Gradle writes the
+output bundle to
+`apps/my-app/android/app/build/outputs/bundle/release/app-release.aab`.
 
 ### Upload to Google Play
 
 1. Open the [Google Play Console](https://play.google.com/console) and create or select your application.
 2. Complete the store listing details (title, description, screenshots, icon, and privacy policy URL).
-3. Under **Release** > **Production** (or **Internal testing**), create a new release and upload `app-release.aab`.
+3.  Under **Release** > **Production** (or **Internal testing**), create a
+    release and upload `app-release.aab`.
 4. Review the release summary and roll out your application.
 
-## Runtime error reporting and logs
+## Inspect runtime errors and logs
 
 During development, the Android SDK captures unhandled exceptions and Compose rendering errors and forwards them to the development server:
 
 * **Crash reporting**: Captures unhandled exceptions, layout attachment errors, and networking failures on connected emulators or physical devices.
-* **Unified logs**: Captured Android errors appear in the Studio **Console** tab and can be inspected from your terminal with `bin/aether logs --source android` without running `adb logcat`.
+*   **Unified logs**: Captured Android errors appear in the Studio **Console**
+    tab and can be queried from your terminal with
+    `bin/aether logs --source android` without running `adb logcat`.

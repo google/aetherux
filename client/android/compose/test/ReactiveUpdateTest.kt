@@ -50,13 +50,13 @@ import com.google.aetherux.protocol.TreePatches
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.protocol.UIScreen
 import com.google.aetherux.protocol.UpdateNode
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LocalRecompositionProbe
 import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.TypedEdge
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.classSelectors
 import com.google.aetherux.render.id
@@ -123,7 +123,7 @@ class ReactiveUpdateTest {
   private val compositions = ConcurrentHashMap<String, Int>()
 
   private lateinit var stateStore: StateStore
-  private lateinit var viewportState: UiViewportState
+  private lateinit var viewportState: AetherHostState
 
   // --- Fixtures ---------------------------------------------------------------
 
@@ -193,7 +193,7 @@ class ReactiveUpdateTest {
    */
   private fun load(root: UINode, initialState: Map<String, String> = emptyMap()) {
     stateStore = StateStore()
-    viewportState = UiViewportState()
+    viewportState = AetherHostState()
     for ((key, value) in initialState) stateStore.setState(key, value)
     val screen = UIScreen.newBuilder().setScreenId("reactive_test").setRoot(root).build()
     applySerializedLayout(TestLinker.linked(screen), viewportState, stateStore)
@@ -751,14 +751,14 @@ class ReactiveUpdateTest {
   }
 
   @Test
-  fun mainThreadFastPathUpdatesPureCelScreenInUiViewportCanvas() {
+  fun mainThreadFastPathUpdatesPureCelScreenInAetherHost() {
     load(largeScreen(), initialState = mapOf(BOUND_KEY to "0"))
     assertThat(viewportState.getScriptModule()).isEmpty()
     composeTestRule.setContent {
       CompositionLocalProvider(
         LocalRecompositionProbe provides { node -> compositions.merge(node.id, 1, Int::plus) }
       ) {
-        com.google.aetherux.render.UiViewportCanvas(
+        com.google.aetherux.render.AetherHost(
           viewportState = viewportState,
           stateStore = stateStore,
         )
@@ -817,10 +817,7 @@ class ReactiveUpdateTest {
     assertThat(viewportState.canApplyKeysInline(listOf("items"))).isFalse()
     assertThat(viewportState.canApplyKeysInline(listOf("unbound_key"))).isTrue()
     composeTestRule.setContent {
-      com.google.aetherux.render.UiViewportCanvas(
-        viewportState = viewportState,
-        stateStore = stateStore,
-      )
+      com.google.aetherux.render.AetherHost(viewportState = viewportState, stateStore = stateStore)
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("item 2").assertExists()
@@ -863,10 +860,7 @@ class ReactiveUpdateTest {
     val routeB = stack("root_route_b", listOf(text("title_b", "Route B Content")))
     load(routeA)
     composeTestRule.setContent {
-      com.google.aetherux.render.UiViewportCanvas(
-        viewportState = viewportState,
-        stateStore = stateStore,
-      )
+      com.google.aetherux.render.AetherHost(viewportState = viewportState, stateStore = stateStore)
     }
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Route A Content").assertExists()

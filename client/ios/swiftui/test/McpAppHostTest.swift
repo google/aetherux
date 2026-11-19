@@ -179,7 +179,7 @@ final class McpAppHostTest: XCTestCase {
     _ embeds: [Aetherux_Protocol_McpAppEmbed],
     slots: [(String, Aetherux_Protocol_McpAppSlotRole)] = [],
     boundary: Bool = false,
-    viewport: UiViewportState, store: StateStore
+    viewport: AetherHostState, store: StateStore
   ) throws {
     var root = Aetherux_Protocol_UINode()
     root.id = boundary ? "eb" : "root"
@@ -210,7 +210,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   private func session(
-    _ id: String, viewport: UiViewportState, store: StateStore, recorder: Recorder,
+    _ id: String, viewport: AetherHostState, store: StateStore, recorder: Recorder,
     boundaryId: String? = nil, fetch: @escaping McpAppHost.Fetch,
     handshakeTimeout: TimeInterval = 10
   ) -> McpAppSession {
@@ -246,7 +246,7 @@ final class McpAppHostTest: XCTestCase {
   // MARK: Buffers
 
   func testDecodesTheCoreBuffers() throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather", triggers: ["onLoad"]), embed("map", displayMode: .pip)],
@@ -350,7 +350,7 @@ final class McpAppHostTest: XCTestCase {
     XCTAssertEqual(McpAppHost.slot(embedId: "w", role: 3), .content(embedId: "w"))
     XCTAssertEqual(McpAppHost.slot(embedId: "w", role: 4), .hidden)
 
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather")],
@@ -380,7 +380,7 @@ final class McpAppHostTest: XCTestCase {
   // MARK: Session
 
   func testResolvesLoadsAndRunsOnLoad() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather", triggers: ["onLoad", "onError"])], viewport: viewport, store: store)
@@ -422,7 +422,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testOnLoadRunsThroughTheActionDispatcher() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather", triggers: ["onLoad"])], viewport: viewport, store: store)
     let trust = RouteTrust(isTrusted: true)
@@ -444,7 +444,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testResolverFailureWritesErrorRunsOnErrorAndTriggersTheBoundary() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather", triggers: ["onLoad", "onError"])], slots: [("weather", .sole)],
@@ -468,7 +468,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testAnAbsentOrForeignUriFailsWithoutARequest() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather", uriKey: "app_uri")], viewport: viewport, store: store)
     let requests = Requests()
@@ -496,7 +496,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testAUriChangeDropsTheStaleResolutionAndTearsDownTheReadyApp() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather", uriKey: "app_uri")], viewport: viewport, store: store)
     store.setState(key: "app_uri", value: "ui://weather/a")
@@ -531,7 +531,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testBridgeOutcomesAreApplied() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather", inputKey: "args", triggers: ["onToolCall"])], viewport: viewport,
@@ -607,7 +607,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testNoHandshakeFailsAndAHandshakeKeepsTheEmbed() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply(
       [embed("weather", triggers: ["onError"]), embed("map")], viewport: viewport, store: store)
@@ -636,7 +636,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testAGoneWebContentProcessFailsAsCrashed() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather")], viewport: viewport, store: store)
     let recorder = Recorder()
@@ -652,7 +652,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testARefusedUrlFailsAsPolicy() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather")], viewport: viewport, store: store)
     let recorder = Recorder()
@@ -668,7 +668,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testTheReadResourceHostFunctionResolvesUntrusted() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather")], viewport: viewport, store: store)
     let args = Args()
@@ -699,7 +699,7 @@ final class McpAppHostTest: XCTestCase {
   // MARK: Web view
 
   func testWebViewConfigurationAndNavigationPolicy() throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather")], viewport: viewport, store: store)
     let s = session(
@@ -767,7 +767,7 @@ final class McpAppHostTest: XCTestCase {
   }
 
   func testOnlyTheCurrentDocumentsTokenSpeaks() async throws {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     try apply([embed("weather")], viewport: viewport, store: store)
     let s = session(
@@ -933,7 +933,7 @@ final class McpAppHostTest: XCTestCase {
     parentScreen.agentTools = [hostTool]
     parentScreen.mcpAppEmbeds = [e]
 
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     store.setState(key: "tool_input", value: "UA42")
     store.setState(key: "tool_result", value: "ON_TIME")
@@ -1066,7 +1066,7 @@ final class McpAppHostTest: XCTestCase {
     var e = embed("seat_map", uriKey: "active_uri")
     e.acceptedFormats = [.aetherPb, .html]
 
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let store = StateStore()
     store.setState(key: "active_uri", value: "ui://flights/html-first")
     try apply([e], viewport: viewport, store: store)

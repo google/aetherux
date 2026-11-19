@@ -802,7 +802,7 @@ private struct ScrollTargetRegistration: View {
   let proxy: ProxyBox
   let scroll: UpbNode
   let vp: Int64
-  let viewportState: UiViewportState
+  let viewportState: AetherHostState
   let stateStore: StateStore
   let nodeId: String
   let scrollKey: String

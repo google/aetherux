@@ -376,7 +376,13 @@ void main() {
           final v = readCursorStr();
           headers[k] = v;
         }
-        expect(headers['X-Aether-Platform'], equals('flutter'));
+        // Flutter renders with the design tokens of the OS it runs on.
+        final hostTokenPlatform = Platform.isIOS
+            ? 'ios'
+            : Platform.isMacOS
+            ? 'macos'
+            : 'android';
+        expect(headers['X-Aether-Platform'], equals(hostTokenPlatform));
 
         // Wire-encoded `LayoutResponse { visual_tree: UIScreen { root: UINode {} }, tokens_hash: "deadbeef" }`.
         final layoutResp = Uint8List.fromList(<int>[
@@ -396,7 +402,10 @@ void main() {
           ),
         );
         final decoded = utf8.decode(fetchBytes);
-        expect(decoded, contains('_aether/styles/tokens.flutter.deadbeef.pb'));
+        expect(
+          decoded,
+          contains('/_aether/styles/tokens.$hostTokenPlatform.deadbeef.pb'),
+        );
       } finally {
         c_aether_set_native_platform(ffi.nullptr, 0);
       }

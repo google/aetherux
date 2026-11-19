@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.isRobolectric
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -53,9 +54,21 @@ import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MarkerOptions
 
+private val MAPS_POLICY =
+  NativeViewPolicy(
+    declaredCapabilities = setOf("network"),
+    untrustedAllow = setOf("network"),
+    untrustedBlocked = false,
+    networkSchemes = setOf("https"),
+  )
+
 /** Registers `@aether/maps` (`component: "NativeMapView"`). Called by the generated registry. */
 fun registerNativeMapView() {
-  NativeViews.register("NativeMapView", allowUntrusted = true) { modifier ->
+  NativeViews.register("NativeMapView", policy = MAPS_POLICY) { modifier ->
+    if (!hasCapability("network")) {
+      Fallback(modifier)
+      return@register
+    }
     val lat = props.number("latitude") ?: 37.4220
     val lng = props.number("longitude") ?: -122.0841
     val zoom = props.number("zoom")?.toFloat() ?: 14f

@@ -398,7 +398,7 @@ class StateStoreTest {
   fun viewportCloseDoesNotWaitForTheNativeFree() {
     assertThat(NativeReaper.drain()).isTrue()
     val store = StateStore()
-    val viewport = UiViewportState()
+    val viewport = AetherHostState()
     try {
       viewport.setStateStore(store)
       assertThat(viewport.getRawHandleOrZero()).isNotEqualTo(0L)

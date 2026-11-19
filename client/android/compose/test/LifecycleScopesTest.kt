@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
-class LifecycleScopesTest : UiViewportCanvasTestBase() {
+class LifecycleScopesTest : AetherHostTestBase() {
 
   private sealed interface Guard {
     object Always : Guard
@@ -84,7 +84,7 @@ class LifecycleScopesTest : UiViewportCanvasTestBase() {
   }
 
   private fun applyScreen(
-    viewportState: com.google.aetherux.render.UiViewportState,
+    viewportState: com.google.aetherux.render.AetherHostState,
     stateStore: StateStore,
     screenId: String,
     scopes: List<com.google.aetherux.protocol.LifecycleScope>,

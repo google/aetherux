@@ -204,8 +204,16 @@ fn high_contrast_modes_bundle_to_hc_tokens_and_contrast_css() {
     assert!(!hc_dark.contains("--color-split"), "{hc_dark}");
 }
 
+fn enabled_plugins(cfg: &serde_json::Value) -> HashSet<String> {
+    runtime_plan_for(cfg, "aether_app_config.json")
+        .unwrap_or_else(|e| panic!("{e}"))
+        .enabled()
+        .into_iter()
+        .collect()
+}
+
 #[test]
-fn parse_enabled_web_plugins_handles_bool_lazy_and_object_settings() {
+fn runtime_plan_handles_bool_lazy_and_object_settings() {
     let cfg = serde_json::json!({
         "web": {
             "plugins": {
@@ -218,12 +226,11 @@ fn parse_enabled_web_plugins_handles_bool_lazy_and_object_settings() {
             }
         }
     });
-    let (configured, enabled) = parse_enabled_web_plugins(&cfg);
-    assert!(configured);
+    let enabled = enabled_plugins(&cfg);
     assert!(enabled.contains("state"));
     assert!(enabled.contains("media"));
     assert!(enabled.contains("react_bridge"));
-    // sandbox defaults to enabled when omitted from web.plugins
+    // The app has untrusted routes, so the sandbox is always there.
     assert!(enabled.contains("sandbox"));
     assert!(!enabled.contains("range_patching"));
     assert!(!enabled.contains("gestures"));
@@ -231,7 +238,7 @@ fn parse_enabled_web_plugins_handles_bool_lazy_and_object_settings() {
 }
 
 #[test]
-fn parse_enabled_web_plugins_enables_grpc_for_web_grpc_endpoints() {
+fn runtime_plan_enables_grpc_for_web_grpc_endpoints() {
     let with = |extra: serde_json::Value| {
         let mut cfg = serde_json::json!({
             "web": { "plugins": { "state": true } },
@@ -240,16 +247,17 @@ fn parse_enabled_web_plugins_enables_grpc_for_web_grpc_endpoints() {
         if let Some(grpc) = extra.get("grpc") {
             cfg["web"]["plugins"]["grpc"] = grpc.clone();
         }
-        parse_enabled_web_plugins(&cfg).1
+        runtime_plan_for(&cfg, "aether_app_config.json")
     };
-    assert!(with(serde_json::json!({})).contains("grpc"));
-    assert!(!with(serde_json::json!({ "grpc": false })).contains("grpc"));
+    assert!(with(serde_json::json!({})).unwrap().has("grpc"));
+    let err = with(serde_json::json!({ "grpc": false })).unwrap_err().to_string();
+    assert!(err.contains("web.plugins.grpc is false, but an endpoint uses"), "{err}");
 
     let mobile_only = serde_json::json!({
         "web": { "plugins": { "state": true } },
         "endpoints": { "default": { "mobile": "grpc" } }
     });
-    assert!(!parse_enabled_web_plugins(&mobile_only).1.contains("grpc"));
+    assert!(!enabled_plugins(&mobile_only).contains("grpc"));
 }
 
 #[test]
@@ -297,6 +305,52 @@ fn validate_route_web_plugins_enforces_every_feature_row() {
     assert!(validate_route_web_plugins(
         "/overview",
         "<!--ae-attr:n1:sys.theme:src:e_1--><img id=\"n1\" ae-bind=\"sys.theme\" ae-expr=\"e_1\" src=\"/a.svg\">",
+        "",
+        &empty,
+        true,
+        &empty,
+    )
+    .is_ok());
+
+    // 2b. Text over several keys (`ae-td`) -> state; a single-key slot is kernel-only.
+    let multi_key = "<span><!--ae-td:n1:last--><!--ae-s:n1:first-->A B<!--/ae-s:n1--></span>";
+    let err = validate_route_web_plugins("/name", multi_key, "", &empty, true, &empty).unwrap_err();
+    assert!(err.contains("route '/name'"), "{err}");
+    assert!(err.contains("several state keys"), "{err}");
+    assert!(err.contains("web.plugins.state"), "{err}");
+    assert!(
+        validate_route_web_plugins("/name", multi_key, "", &empty, true, &set(&["state"])).is_ok()
+    );
+    assert!(validate_route_web_plugins(
+        "/name",
+        "<span><!--ae-s:n1:first-->A<!--/ae-s:n1--></span>",
+        "",
+        &empty,
+        true,
+        &empty,
+    )
+    .is_ok());
+
+    // 2c. `stateDelta` / `mutateResource` commands -> actions + state; the word
+    // in the page's text is not a command.
+    let mutate = "<button ae-click=\"{&quot;type&quot;:&quot;mutateResource&quot;,&quot;op&quot;:&quot;append&quot;}\">Add</button>";
+    let err = validate_route_web_plugins("/todos", mutate, "", &empty, true, &set(&["actions"]))
+        .unwrap_err();
+    assert!(err.contains("list mutations"), "{err}");
+    assert!(err.contains("web.plugins.state"), "{err}");
+    assert!(!err.contains("web.plugins.actions"), "{err}");
+    assert!(validate_route_web_plugins(
+        "/todos",
+        mutate,
+        "",
+        &empty,
+        true,
+        &set(&["actions", "state"])
+    )
+    .is_ok());
+    assert!(validate_route_web_plugins(
+        "/docs/server",
+        "<p>Return a stateDelta or mutateResource.</p><button ae-click=\"a_1\">Go</button>",
         "",
         &empty,
         true,
@@ -549,6 +603,7 @@ fn web_shell_assets_list_hashed_framework_files_and_icons() {
     ];
     let shell = web_shell_assets(
         "/_aether/scripts/aether.0badf00d.js",
+        Some("/_aether/scripts/sandbox_runner.5555.js"),
         "/_aether/styles/aether.805dc77a.css",
         Some("/_aether/scripts/host_functions.33333333.js"),
         &plugins,
@@ -557,10 +612,7 @@ fn web_shell_assets_list_hashed_framework_files_and_icons() {
     assert_eq!(shell["runtime_js"], "/_aether/scripts/aether.0badf00d.js");
     assert_eq!(shell["global_css"], "/_aether/styles/aether.805dc77a.css");
     assert_eq!(shell["host_functions_js"], "/_aether/scripts/host_functions.33333333.js");
-    assert_eq!(
-        shell["sandbox_runner_js"],
-        format!("/_aether/scripts/{}", aether_web_assets::SANDBOX_RUNNER_FILE)
-    );
+    assert_eq!(shell["sandbox_runner_js"], "/_aether/scripts/sandbox_runner.5555.js");
     assert_eq!(
         shell["plugins"],
         serde_json::json!([
@@ -574,8 +626,10 @@ fn web_shell_assets_list_hashed_framework_files_and_icons() {
         serde_json::json!(["/favicon.svg", "/icon-192.png", "/site.webmanifest"])
     );
 
-    let no_host = web_shell_assets("/r.js", "/g.css", None, &[], &[]);
+    let no_host = web_shell_assets("/r.js", None, "/g.css", None, &[], &[]);
     assert!(no_host.get("host_functions_js").is_none());
+    // A fully trusted app ships no sandbox runner.
+    assert!(no_host.get("sandbox_runner_js").is_none());
 }
 
 #[test]
@@ -653,8 +707,8 @@ fn process_design_tokens_falls_back_to_framework_tokens_when_enabled() {
 
     // With `include_framework_tokens: true`, an app without `src/styles/tokens.json` still
     // receives the embedded `core/styles/tokens.json` bundle.
-    let with_framework = process_design_tokens(&src_dir, &dist_dir, None, true, false, false, &[])
-        .expect("tokens ok");
+    let with_framework =
+        process_design_tokens(&src_dir, &dist_dir, None, true, false, &[]).expect("tokens ok");
     let info = with_framework.expect("framework tokens produced");
     assert!(info.combined_web_css.contains("--color-primary:"), "{}", info.combined_web_css);
     assert!(info.combined_web_css.contains("--leading-none:"), "{}", info.combined_web_css);
@@ -669,88 +723,77 @@ fn process_design_tokens_falls_back_to_framework_tokens_when_enabled() {
 
     // With `include_framework_tokens: false` and no app tokens.json, returns `Ok(None)`.
     let without_framework =
-        process_design_tokens(&src_dir, &dist_dir, None, false, false, false, &[])
-            .expect("tokens ok");
+        process_design_tokens(&src_dir, &dist_dir, None, false, false, &[]).expect("tokens ok");
     assert!(without_framework.is_none());
 
     let _ = fs::remove_dir_all(&tmp);
 }
 
 #[test]
-fn flutter_tokens_and_seeds_are_emitted_only_when_configured() {
+fn the_brotli_dictionary_is_written_only_when_configured() {
+    let tmp = std::env::temp_dir().join(format!("aether_bundler_dict_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let dict_dir = tmp.join("_aether/dict");
+    let mut items = Vec::new();
+
+    write_brotli_dictionary(true, &dict_dir, &mut items);
+    let written = fs::read(dict_dir.join("aether_v1.dict")).expect("dictionary written");
+    assert!(!written.is_empty());
+    assert!(dict_dir.join("aether.latest.dict").exists());
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].route, "/_aether/dict/aether_v1.dict");
+
+    // Turned off: the dictionary a previous build wrote is removed.
+    items.clear();
+    write_brotli_dictionary(false, &dict_dir, &mut items);
+    assert!(!dict_dir.exists());
+    assert!(items.is_empty());
+
+    // Off unless the app config sets it.
+    let cfg =
+        |json: &str| compression_dictionary_setting(&serde_json::from_str(json).expect("json"));
+    assert_eq!(cfg(r#"{}"#), None);
+    assert_eq!(cfg(r#"{"server":{"compression_dictionary":true}}"#), Some(true));
+    assert_eq!(cfg(r#"{"compression":{"dictionary":false}}"#), Some(false));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn flutter_apps_get_no_token_set_or_seed_of_their_own() {
     let tmp = std::env::temp_dir()
-        .join(format!("aether_bundler_flutter_gate_test_{}", std::process::id()));
+        .join(format!("aether_bundler_flutter_tokens_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let src_dir = tmp.join("src");
-    let dist_default = tmp.join("dist_default");
-    let dist_flutter = tmp.join("dist_flutter");
+    let dist = tmp.join("dist");
     fs::create_dir_all(src_dir.join("styles")).expect("create src/styles");
     fs::write(
         src_dir.join("styles/tokens.json"),
         r##"{"color":{"primary":{"$value":"#112233","$type":"color"}}}"##,
     )
     .unwrap();
+    // A leftover `tokens.flutter.json` override is not read: Flutter uses the
+    // Android or iOS / macOS tokens of the OS it runs on.
     fs::write(
         src_dir.join("styles/tokens.flutter.json"),
         r##"{"color":{"primary":{"$value":"#445566","$type":"color"}}}"##,
     )
     .unwrap();
 
-    // 1. Default app (`emit_flutter = false`): zero `.flutter.` token or seed files.
-    let info_default =
-        process_design_tokens(&src_dir, &dist_default, None, false, false, false, &[])
-            .expect("default tokens ok")
-            .expect("tokens resolved");
-    assert!(info_default.flutter_tokens.is_none());
-    assert!(!dist_default.join("styles/tokens.flutter.pb").exists());
-    assert!(!dist_default.join("_aether/styles/tokens.flutter.latest.pb").exists());
-    let styles_default = dist_default.join("_aether/styles");
-    let bundles_default = dist_default.join("_aether/bundles");
-    fs::write(styles_default.join("styles.latest.pb"), b"table").unwrap();
-    let seeds_default =
-        write_native_asset_seeds(&dist_default, &styles_default, &bundles_default, false, false);
-    assert_eq!(
-        seeds_default.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
-        vec!["android", "ios", "macos"]
-    );
-    assert!(bundles_default.join("aether_seed.macos.pb").exists());
-    assert!(!bundles_default.join("aether_seed.flutter.pb").exists());
-
-    // 2. Flutter app (`emit_flutter = true`): resolves `tokens.flutter.json` override and writes
-    //    `tokens.flutter.<hash>.pb`, `tokens.flutter.latest.pb`, and `aether_seed.flutter.pb`.
-    let info_flutter =
-        process_design_tokens(&src_dir, &dist_flutter, None, false, true, false, &[])
-            .expect("flutter tokens ok")
-            .expect("tokens resolved");
-    assert!(info_flutter.flutter_tokens.is_some());
-    assert_ne!(info_flutter.flutter_hash, info_flutter.default_hash);
-    assert!(dist_flutter.join("styles/tokens.flutter.pb").exists());
-    assert!(dist_flutter.join("_aether/styles/tokens.flutter.latest.pb").exists());
-    assert!(dist_flutter
-        .join(format!("_aether/styles/tokens.flutter.{}.pb", info_flutter.flutter_hash))
-        .exists());
-    let styles_flutter = dist_flutter.join("_aether/styles");
-    let bundles_flutter = dist_flutter.join("_aether/bundles");
-    fs::write(styles_flutter.join("styles.latest.pb"), b"table").unwrap();
-    let seeds_flutter =
-        write_native_asset_seeds(&dist_flutter, &styles_flutter, &bundles_flutter, true, false);
-    assert_eq!(
-        seeds_flutter.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
-        vec!["android", "ios", "macos", "flutter"]
-    );
-    assert!(bundles_flutter.join("aether_seed.flutter.pb").exists());
-
-    // 3. `load_app_config` + `has_flutter_target` gate.
-    fs::write(tmp.join("aether_app_config.json"), r#"{"name":"f","platforms":["flutter","web"]}"#)
-        .unwrap();
-    let cfg = load_app_config(&src_dir);
-    assert!(cfg.has_flutter_target("all"));
-    assert!(cfg.has_flutter_target("web"));
-
-    fs::write(tmp.join("aether_app_config.json"), r#"{"name":"def"}"#).unwrap();
-    let cfg_def = load_app_config(&src_dir);
-    assert!(!cfg_def.has_flutter_target("all"));
-    assert!(cfg_def.has_flutter_target("flutter"));
+    process_design_tokens(&src_dir, &dist, None, false, false, &[])
+        .expect("tokens ok")
+        .expect("tokens resolved");
+    assert!(!dist.join("styles/tokens.flutter.pb").exists());
+    assert!(!dist.join("_aether/styles/tokens.flutter.latest.pb").exists());
+    for platform in ["android", "ios", "macos"] {
+        assert!(dist.join(format!("_aether/styles/tokens.{platform}.latest.pb")).exists());
+    }
+    let styles = dist.join("_aether/styles");
+    let bundles = dist.join("_aether/bundles");
+    fs::write(styles.join("styles.latest.pb"), b"table").unwrap();
+    let seeds = write_native_asset_seeds(&dist, &styles, &bundles, false);
+    assert_eq!(seeds.iter().map(|(p, _)| *p).collect::<Vec<_>>(), vec!["android", "ios", "macos"]);
+    assert!(!bundles.join("aether_seed.flutter.pb").exists());
 
     let _ = fs::remove_dir_all(&tmp);
 }
@@ -776,10 +819,9 @@ fn windows_tokens_and_seeds_are_emitted_only_when_configured() {
     .unwrap();
 
     // 1. Default app (`emit_windows = false`): zero `.windows.` token or seed files.
-    let info_default =
-        process_design_tokens(&src_dir, &dist_default, None, false, false, false, &[])
-            .expect("default tokens ok")
-            .expect("tokens resolved");
+    let info_default = process_design_tokens(&src_dir, &dist_default, None, false, false, &[])
+        .expect("default tokens ok")
+        .expect("tokens resolved");
     assert!(info_default.windows_tokens.is_none());
     assert!(!dist_default.join("styles/tokens.windows.pb").exists());
     assert!(!dist_default.join("_aether/styles/tokens.windows.latest.pb").exists());
@@ -787,7 +829,7 @@ fn windows_tokens_and_seeds_are_emitted_only_when_configured() {
     let bundles_default = dist_default.join("_aether/bundles");
     fs::write(styles_default.join("styles.latest.pb"), b"table").unwrap();
     let seeds_default =
-        write_native_asset_seeds(&dist_default, &styles_default, &bundles_default, false, false);
+        write_native_asset_seeds(&dist_default, &styles_default, &bundles_default, false);
     assert_eq!(
         seeds_default.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
         vec!["android", "ios", "macos"]
@@ -797,10 +839,9 @@ fn windows_tokens_and_seeds_are_emitted_only_when_configured() {
     // 2. Windows platform target (`emit_windows = true`): resolves `tokens.windows.json` override
     //    and writes `tokens.windows.<hash>.pb`, `tokens.windows.latest.pb`, and
     //    `aether_seed.windows.pb`.
-    let info_windows =
-        process_design_tokens(&src_dir, &dist_windows, None, false, false, true, &[])
-            .expect("windows tokens ok")
-            .expect("tokens resolved");
+    let info_windows = process_design_tokens(&src_dir, &dist_windows, None, false, true, &[])
+        .expect("windows tokens ok")
+        .expect("tokens resolved");
     assert!(info_windows.windows_tokens.is_some());
     assert_ne!(info_windows.windows_hash, info_windows.default_hash);
     assert!(dist_windows.join("styles/tokens.windows.pb").exists());
@@ -812,7 +853,7 @@ fn windows_tokens_and_seeds_are_emitted_only_when_configured() {
     let bundles_windows = dist_windows.join("_aether/bundles");
     fs::write(styles_windows.join("styles.latest.pb"), b"table").unwrap();
     let seeds_windows =
-        write_native_asset_seeds(&dist_windows, &styles_windows, &bundles_windows, false, true);
+        write_native_asset_seeds(&dist_windows, &styles_windows, &bundles_windows, true);
     assert_eq!(
         seeds_windows.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
         vec!["android", "ios", "macos", "windows"]
@@ -1068,7 +1109,7 @@ fn load_app_policy_populates_notifications_and_auto_enables_web_plugin() {
         },
         "web": {
             "plugins": {
-                "state": "eager"
+                "state": true
             }
         }
     }"#;
@@ -1095,11 +1136,9 @@ fn load_app_policy_populates_notifications_and_auto_enables_web_plugin() {
         p2.auth_origins().iter().filter_map(|s| s.to_str().ok()).collect();
     assert_eq!(auth_origins, vec!["https://push.example.com"]);
 
-    // `parse_enabled_web_plugins` automatically enables `"notifications"` when not explicitly
-    // disabled.
+    // An enabled `notifications` block brings the lazy `notifications` plugin.
     let parsed_val: serde_json::Value = serde_json::from_str(full_cfg).unwrap();
-    let (configured, enabled) = parse_enabled_web_plugins(&parsed_val);
-    assert!(configured);
+    let enabled = enabled_plugins(&parsed_val);
     assert!(enabled.contains("notifications"), "{enabled:?}");
 
     // 3. Developer host (`"app_kind": "dev_host"`) cannot enable `notifications`.
@@ -1359,6 +1398,7 @@ fn markdown_mounts_use_canonical_unprefixed_routes_with_base_path() {
         r#"{
   "name": "md_canonical_app",
   "base_path": "/_aether",
+  "web": {"plugins": {"range_patching": true, "state": true, "forms": true, "overlays": "lazy"}},
   "markdown_mounts": [
     {
       "dir": "guides",
@@ -1471,6 +1511,7 @@ fn static_cdn_outputs_nojekyll_locale_prefix_and_localized_route_artifacts() {
     "url_strategy": "prefix",
     "prefix_default_locale": false
   },
+  "web": {"plugins": {"range_patching": true, "state": true, "forms": true, "overlays": "lazy"}},
   "markdown_mounts": [
     {
       "dir": "docs",
@@ -1588,16 +1629,16 @@ fn static_cdn_outputs_nojekyll_locale_prefix_and_localized_route_artifacts() {
 }
 
 #[test]
-fn static_studio_assets_and_snapshots_emitted_when_studio_dir_exists() {
+fn static_studio_assets_and_snapshots_emitted_for_a_static_studio() {
     let tmp = std::env::temp_dir()
         .join(format!("aether_bundler_static_studio_test_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let src_dir = tmp.join("src");
     let dist_dir = tmp.join("dist");
-    fs::create_dir_all(src_dir.join("studio/components")).unwrap();
     fs::create_dir_all(src_dir.join("jsx")).unwrap();
-    fs::create_dir_all(dist_dir.join("studio/components")).unwrap();
+    fs::create_dir_all(dist_dir.join("_aether/studio")).unwrap();
     fs::create_dir_all(dist_dir.join("docs")).unwrap();
+    fs::write(tmp.join("aether_app_config.json"), r#"{"studio": {"static": true}}"#).unwrap();
 
     fs::write(src_dir.join("index.tsx"), "export default function Home() { return <div />; }\n")
         .unwrap();
@@ -1606,27 +1647,29 @@ fn static_studio_assets_and_snapshots_emitted_when_studio_dir_exists() {
         "export default function Lesson1() { return <div />; }\n",
     )
     .unwrap();
+    fs::write(src_dir.join("hello.a2ui"), "root = Text(\"Hello A2UI\")\n").unwrap();
+    // What `compile_embedded_studio_into_dist` writes.
     fs::write(
-        dist_dir.join("studio/index.html"),
+        dist_dir.join("_aether/studio/index.html"),
         r#"<!DOCTYPE html><html lang="en"><head></head><body><iframe id="simulator_viewport_iframe" src="/_aether/index.tsx"></iframe></body></html>"#,
     )
     .unwrap();
-    fs::write(dist_dir.join("studio/components/editor.html"), "<html>editor</html>").unwrap();
     fs::write(dist_dir.join("docs/index.html"), "<html>docs</html>").unwrap();
 
     let app_config = load_app_config(&src_dir);
-    write_static_studio_assets_and_snapshots(&src_dir, &dist_dir, &app_config);
+    assert!(app_config.static_studio);
+    write_static_studio_assets_and_snapshots(&src_dir, &dist_dir, &app_config, true);
 
     // 1. Embedded Studio vendor/images/scripts written to dist/_aether/studio/
     assert!(dist_dir.join("_aether/studio/vendor/codemirror/codemirror.js").is_file());
+    assert!(dist_dir.join("_aether/studio/vendor/codemirror/swift.js").is_file());
+    assert!(dist_dir.join("_aether/studio/vendor/codemirror/dart.js").is_file());
     assert!(dist_dir.join("_aether/studio/images/favicon.ico").is_file());
 
-    // 2. Compiled Studio HTML has data-ae-static-studio="true" and simulator src="/index.html", and
-    //    is mirrored to dist/_aether/studio/index.html.
-    let patched_studio = fs::read_to_string(dist_dir.join("studio/index.html")).unwrap();
+    // 2. The static Studio page has data-ae-static-studio="true" and simulator src="/index.html".
+    let patched_studio = fs::read_to_string(dist_dir.join("_aether/studio/index.html")).unwrap();
     assert!(patched_studio.contains(r#"data-ae-static-studio="true""#), "{patched_studio}");
     assert!(patched_studio.contains(r#"src="/index.html""#), "{patched_studio}");
-    assert!(dist_dir.join("_aether/studio/index.html").is_file());
     assert!(dist_dir.join("_aether/studio/components/editor.html").is_file());
     assert!(dist_dir.join("_aether/docs/index.html").is_file());
 
@@ -1654,6 +1697,7 @@ fn static_studio_assets_and_snapshots_emitted_when_studio_dir_exists() {
         .as_str()
         .unwrap()
         .contains("function Lesson1"));
+    assert!(files["sources"]["hello.a2ui"].as_str().unwrap().contains("Hello A2UI"));
     assert!(files["directories"][""]
         .as_array()
         .unwrap()
@@ -1677,7 +1721,6 @@ fn static_cdn_http_server_end_to_end_verification() {
     fs::create_dir_all(src_dir.join(".well-known")).unwrap();
     fs::create_dir_all(src_dir.join("jsx")).unwrap();
     fs::create_dir_all(src_dir.join("docs/es")).unwrap();
-    fs::create_dir_all(src_dir.join("studio/components")).unwrap();
     fs::create_dir_all(&dist_dir).unwrap();
     fs::create_dir_all(&locales_dir).unwrap();
 
@@ -1697,6 +1740,7 @@ fn static_cdn_http_server_end_to_end_verification() {
         r#"{
           "name": "AetherUX Static CDN E2E",
           "site_url": "https://aetherux.dev",
+          "studio": {"static": true},
           "sandbox": {
             "trusted_routes": ["*"]
           },
@@ -1707,6 +1751,7 @@ fn static_cdn_http_server_end_to_end_verification() {
             "url_strategy": "prefix",
             "prefix_default_locale": false
           },
+          "web": {"plugins": {"range_patching": true, "state": true, "forms": true, "overlays": "lazy"}},
           "markdown_mounts": [
             { "dir": "docs", "route": "/docs", "home_route": "/index" }
           ]
@@ -1730,11 +1775,6 @@ fn static_cdn_http_server_end_to_end_verification() {
     fs::write(&docs_index_md, "# Documentation Hub\n\nWelcome to Docs.\n").unwrap();
     fs::write(&docs_qs_md, "# Quickstart\n\nEnglish guide.\n").unwrap();
     fs::write(&docs_es_qs_md, "# Inicio Rápido\n\nGuía en español.\n").unwrap();
-    fs::write(
-        src_dir.join("studio/components/editor.html"),
-        "<!DOCTYPE html><html><body>Editor</body></html>",
-    )
-    .unwrap();
 
     let app_config = load_app_config(&src_dir);
     let styles_hash = "12345678";
@@ -1788,15 +1828,10 @@ fn static_cdn_http_server_end_to_end_verification() {
     let linked_styles_hash = app_style_table.styles_hash().to_str().unwrap_or_default().to_string();
 
     // Write Studio index stub & emit static Studio assets/snapshots + localized files + SEO files.
-    fs::create_dir_all(dist_dir.join("studio/components")).unwrap();
+    fs::create_dir_all(dist_dir.join("_aether/studio")).unwrap();
     fs::write(
-        dist_dir.join("studio/index.html"),
+        dist_dir.join("_aether/studio/index.html"),
         r#"<!DOCTYPE html><html lang="en"><head></head><body><iframe id="simulator_viewport_iframe" src="/_aether/index.tsx"></iframe></body></html>"#,
-    )
-    .unwrap();
-    fs::copy(
-        src_dir.join("studio/components/editor.html"),
-        dist_dir.join("studio/components/editor.html"),
     )
     .unwrap();
 
@@ -1848,7 +1883,7 @@ fn static_cdn_http_server_end_to_end_verification() {
     let mut manifest_items = Vec::new();
     copy_raw_assets_recursive(&src_dir, &dist_dir).unwrap();
     write_sitemap_and_robots(&app_config.site_url, &dist_dir, &mut manifest_items);
-    write_static_studio_assets_and_snapshots(&src_dir, &dist_dir, &app_config);
+    write_static_studio_assets_and_snapshots(&src_dir, &dist_dir, &app_config, true);
 
     // Spawn a minimal pure-static HTTP server (zero `aether_server` handlers, no `X-Aether-Trust`
     // headers, serving directory `index.html` for directory requests and 404 for extensionless
@@ -1977,9 +2012,15 @@ fn static_cdn_http_server_end_to_end_verification() {
     assert_eq!(status, 200);
     let files: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(files["static_snapshot"], true);
-    let (status, _, body) = http_get("/_aether/studio/vendor/codemirror/codemirror.js");
-    assert_eq!(status, 200);
-    assert!(!body.is_empty());
+    for vendor_asset in [
+        "/_aether/studio/vendor/codemirror/codemirror.js",
+        "/_aether/studio/vendor/codemirror/swift.js",
+        "/_aether/studio/vendor/codemirror/dart.js",
+    ] {
+        let (status, _, body) = http_get(vendor_asset);
+        assert_eq!(status, 200, "expected 200 for {vendor_asset}");
+        assert!(!body.is_empty(), "expected non-empty body for {vendor_asset}");
+    }
 
     // 5. M1: Mobile static CDN .pb fallback + embedded LayoutResponse.is_trusted + styles.<hash>.pb
     // Case A: Extensionless `/jsx/01_hello_world?platform=android` returns 404 -> fallback to `.pb`
@@ -2207,7 +2248,11 @@ fn same_app_mcp_app_producer_uri_auto_promotes_consumer_embed() {
     fs::create_dir_all(&src).unwrap();
     fs::create_dir_all(&dist).unwrap();
 
-    fs::write(tmp.join("aether_app_config.json"), r#"{"name": "mcp_promote_app"}"#).unwrap();
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        r#"{"name": "mcp_promote_app", "web": {"plugins": {"iframe": true}}}"#,
+    )
+    .unwrap();
     let producer_tsx = src.join("seat_map.tsx");
     fs::write(
         &producer_tsx,
@@ -2458,4 +2503,678 @@ fn swiftui_and_flutter_compile_findings_reach_studio_diagnostics() {
     );
     assert!(empty_payload.is_empty());
     assert!(empty_summary.is_none());
+}
+
+/// A canvas route in a static build loads the lazy `canvas2d` chunk: the page's
+/// import map and preload name the hashed file the build writes, whether
+/// `web.plugins.canvas2d` is `true` (a lazy chunk, never in the main bundle)
+/// or `"lazy"`.
+#[test]
+fn static_builds_load_lazy_plugin_chunks() {
+    for setting in ["true", "\"lazy\""] {
+        let tmp = std::env::temp_dir().join(format!(
+            "aether_lazy_plugins_test_{}_{}",
+            std::process::id(),
+            setting.len()
+        ));
+        let _ = fs::remove_dir_all(&tmp);
+        let src_dir = tmp.join("src");
+        let dist_dir = tmp.join("dist");
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::create_dir_all(&dist_dir).unwrap();
+        fs::write(
+            tmp.join("aether_app_config.json"),
+            format!(
+                r#"{{"name": "Canvas", "sandbox": {{"trusted_routes": ["*"]}},
+                    "web": {{"plugins": {{"canvas2d": {setting}, "svg_motion": "lazy"}}}}}}"#
+            ),
+        )
+        .unwrap();
+        let index_tsx = src_dir.join("index.tsx");
+        fs::write(
+            &index_tsx,
+            r#"export default function Home() {
+  return <canvas width={480} height={320} onDraw={(ctx) => ctx.fillRect(0, 0, 100, 100)} />;
+}
+"#,
+        )
+        .unwrap();
+
+        let mut app_config = load_app_config(&src_dir);
+        let canvas = app_config.web_head.plugins.get("canvas2d").expect("canvas2d head entry");
+        assert_eq!(canvas.load, "lazy", "{setting}");
+        assert!(!app_config.web_head.plugins.contains_key("sandbox"), "all routes trusted");
+        // The app's runtime build hashes the chunks it ships (what `bundle` does).
+        let plan = app_config.plan().unwrap().clone();
+        assert_eq!(plan.lazy, ["canvas2d", "svg_motion"]);
+        let hash = "c0ffee00".to_string();
+        app_config.web_head.plugins.get_mut("canvas2d").unwrap().hash = Some(hash.clone());
+        let chunk = format!("/_aether/scripts/plugins/canvas2d.{hash}.js");
+
+        let initial_atomic = aether_web_ssr::css::AtomicStyleRegistry::new(
+            aether_web_ssr::css::CompilationMode::Development,
+        )
+        .freeze();
+        let plugin_errors = std::sync::Mutex::new(Vec::new());
+        compile_single_layout(
+            &index_tsx,
+            "index.tsx",
+            &src_dir,
+            &dist_dir,
+            &app_config,
+            "12345678",
+            "/_aether/styles/aether.12345678.css",
+            ".box { display: flex; }",
+            None,
+            None,
+            None,
+            None,
+            None,
+            &initial_atomic,
+            &std::collections::BTreeSet::new(),
+            &plugin_errors,
+        )
+        .expect("index.tsx compiles");
+        let html = fs::read_to_string(dist_dir.join("index.html")).unwrap();
+        assert!(html.contains(&format!(r#""aether/plugins/canvas2d":"{chunk}""#)), "{html}");
+        assert!(html.contains(&format!(r#"<link rel="modulepreload" href="{chunk}">"#)), "{html}");
+        // svg_motion is mapped, but this page doesn't use it.
+        assert!(html.contains(r#""aether/plugins/svg_motion""#), "{html}");
+        assert!(!html.contains(r#"modulepreload" href="/_aether/scripts/plugins/svg_motion"#));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+/// A static build for a sub-path host (`base_path`, `url_style: "html"`): pages
+/// link routes as `<base>/<route>.html`, load assets under the base path, carry
+/// `sys.base_path` / `sys.url_style`, keep `ae-to` canonical, stamp the static
+/// `<route>.pb` for native clients, and get a `<dir>.html` alias for a
+/// directory route.
+#[test]
+fn static_builds_link_and_stamp_under_the_base_path() {
+    let tmp =
+        std::env::temp_dir().join(format!("aether_static_base_path_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let src_dir = tmp.join("src");
+    let dist_dir = tmp.join("dist");
+    fs::create_dir_all(src_dir.join("docs")).unwrap();
+    fs::create_dir_all(src_dir.join("images")).unwrap();
+    fs::create_dir_all(&dist_dir).unwrap();
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        r#"{
+          "name": "Static Sub-path",
+          "base_path": "/apps/site/",
+          "url_style": "html",
+          "sandbox": { "trusted_routes": ["*"] }
+        }"#,
+    )
+    .unwrap();
+    fs::write(src_dir.join("images/logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"/>")
+        .unwrap();
+    let index_tsx = src_dir.join("index.tsx");
+    fs::write(
+        &index_tsx,
+        r#"import { useRouter } from 'aether';
+export default function Home() {
+  const router = useRouter();
+  return (
+    <div>
+      <a href="/studio">Studio link</a>
+      <button onClick={() => router.push('/studio')}>Open Studio</button>
+      <img src="/images/logo.svg" alt="Logo" />
+    </div>
+  );
+}
+"#,
+    )
+    .unwrap();
+    let studio_tsx = src_dir.join("studio.tsx");
+    fs::write(&studio_tsx, "export default function Studio() { return <div>Studio</div>; }\n")
+        .unwrap();
+    let docs_tsx = src_dir.join("docs/index.tsx");
+    fs::write(&docs_tsx, "export default function Docs() { return <div>Docs</div>; }\n").unwrap();
+
+    let app_config = load_app_config(&src_dir);
+    assert_eq!(app_config.base_path, "/apps/site");
+    assert_eq!(app_config.url_style, "html");
+    assert_eq!(app_config.web_head.base_path, "/apps/site");
+    assert_eq!(app_config.web_head.url_style, "html");
+
+    let initial_atomic = aether_web_ssr::css::AtomicStyleRegistry::new(
+        aether_web_ssr::css::CompilationMode::Development,
+    )
+    .freeze();
+    let plugin_errors = std::sync::Mutex::new(Vec::new());
+    let mut outputs = Vec::new();
+    for (file_path, rel_path) in
+        [(&index_tsx, "index.tsx"), (&studio_tsx, "studio.tsx"), (&docs_tsx, "docs/index.tsx")]
+    {
+        let out = app_config
+            .with_url_base(|| {
+                compile_single_layout(
+                    file_path,
+                    rel_path,
+                    &src_dir,
+                    &dist_dir,
+                    &app_config,
+                    "12345678",
+                    "/_aether/styles/aether.12345678.css",
+                    ".box { display: flex; }",
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    &initial_atomic,
+                    &std::collections::BTreeSet::new(),
+                    &plugin_errors,
+                )
+            })
+            .unwrap_or_else(|| panic!("expected {rel_path} to compile"));
+        outputs.push(out);
+    }
+    write_directory_route_aliases(&dist_dir);
+
+    let html = fs::read_to_string(dist_dir.join("index.html")).unwrap();
+    assert!(html.contains(r#"href="/apps/site/studio.html""#), "page link: {html}");
+    assert!(!html.contains(r#"href="/studio""#), "unresolved page link left: {html}");
+    assert!(html.contains(r#"ae-to="/studio""#), "ae-to stays canonical: {html}");
+    assert!(html.contains(r#"src="/apps/site/images/logo.svg""#), "asset: {html}");
+    assert!(html.contains(r#""base_path":"/apps/site""#), "sys.base_path: {html}");
+    assert!(html.contains(r#""url_style":"html""#), "sys.url_style: {html}");
+    assert!(
+        !html.contains(r#"href="/_aether/"#) && !html.contains(r#"src="/_aether/"#),
+        "framework URL outside the base path: {html}"
+    );
+    for out in &outputs {
+        if !out.route_script_url.is_empty() {
+            assert!(
+                out.route_script_url.starts_with("/apps/site/_aether/scripts/routes/"),
+                "route script URL: {}",
+                out.route_script_url
+            );
+        }
+    }
+
+    let pb = fs::read(dist_dir.join("index.pb")).unwrap();
+    let resp = LayoutResponse::parse(&pb).expect("valid LayoutResponse");
+    assert_eq!(resp.base_path().to_str().unwrap(), "/apps/site");
+    assert_eq!(resp.url_style().to_str().unwrap(), "html");
+
+    // `/docs` is fetched as `docs.html` / `docs.pb`.
+    assert!(dist_dir.join("docs/index.html").is_file());
+    assert_eq!(
+        fs::read(dist_dir.join("docs.html")).unwrap(),
+        fs::read(dist_dir.join("docs/index.html")).unwrap()
+    );
+    assert!(dist_dir.join("docs.pb").is_file());
+    // Framework asset directories never get aliases.
+    assert!(!dist_dir.join("_aether/scripts.html").exists());
+    // An incremental build refreshes its own aliases, and drops one whose
+    // directory route is gone.
+    fs::write(dist_dir.join("docs/index.html"), "updated").unwrap();
+    write_directory_route_aliases(&dist_dir);
+    assert_eq!(fs::read_to_string(dist_dir.join("docs.html")).unwrap(), "updated");
+    fs::remove_dir_all(dist_dir.join("docs")).unwrap();
+    write_directory_route_aliases(&dist_dir);
+    assert!(!dist_dir.join("docs.html").exists());
+    assert!(!dist_dir.join("docs.pb").exists());
+
+    // Outside a scope (the server, tools), pages keep canonical URLs.
+    let mut clean = load_app_config(&src_dir);
+    clean.override_url_base(Some(""), Some("clean"));
+    assert_eq!(clean.base_path, "");
+    assert_eq!(clean.web_head.url_style, "clean");
+    let mut unstamped = LayoutResponse::new();
+    clean.stamp_url_base(&mut unstamped);
+    assert_eq!(unstamped.base_path().to_str().unwrap(), "");
+    assert_eq!(unstamped.url_style().to_str().unwrap(), "");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn base_path_and_url_style_flags_are_parsed() {
+    let args: Vec<String> = ["aether_bundler", "--base-path", "/a/b", "--url-style=html"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let opts = parse_cli_args(&args).unwrap().unwrap();
+    assert_eq!(opts.cli_base_path_opt.as_deref(), Some("/a/b"));
+    assert_eq!(opts.cli_url_style_opt.as_deref(), Some("html"));
+    let missing: Vec<String> =
+        ["aether_bundler", "--base-path"].iter().map(|s| s.to_string()).collect();
+    assert!(parse_cli_args(&missing).is_err());
+}
+
+/// Aether Studio compiles with its own runtime and config, whatever the app's: its page loads
+/// `/_aether/studio/scripts/aether.<hash>.js`, the files are written next to it, and every
+/// plugin its pages use is in `server/studio/aether_app_config.json`.
+#[test]
+fn embedded_studio_uses_its_own_runtime() {
+    let tmp = std::env::temp_dir().join(format!("aether_studio_runtime_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let src_dir = tmp.join("src");
+    let dist_dir = tmp.join("dist");
+    fs::create_dir_all(&src_dir).unwrap();
+    // A core-only app: Studio must not depend on the app's runtime.
+    fs::write(tmp.join("aether_app_config.json"), r#"{"sandbox": {"trusted_routes": ["*"]}}"#)
+        .unwrap();
+    let app_config = load_app_config(&src_dir);
+    let registry = aether_web_ssr::css::AtomicStyleRegistry::new(
+        aether_web_ssr::css::CompilationMode::Development,
+    )
+    .freeze();
+    compile_embedded_studio_into_dist(&dist_dir, &app_config, "", "", "", &registry)
+        .expect("Studio compiles and its config covers its pages");
+    let runtime = studio_runtime().expect("the bundler embeds Studio's runtime");
+    assert_eq!(runtime.scripts_base, "/_aether/studio/scripts");
+    let scripts = dist_dir.join("_aether/studio/scripts");
+    assert!(scripts.join("runtime.json").is_file());
+    assert!(scripts.join(&runtime.runtime.file).is_file());
+    for chunk in runtime.chunks.values() {
+        assert!(scripts.join(&chunk.file).is_file(), "{}", chunk.file);
+    }
+    let html = fs::read_to_string(dist_dir.join("_aether/studio/index.html")).unwrap();
+    assert!(html.contains(&format!("/_aether/studio/scripts/{}", runtime.runtime.file)), "{html}");
+    assert!(!html.contains("\"/_aether/scripts/aether."), "Studio loads the app's runtime");
+    assert!(
+        html.contains(r#"src="/_aether/studio/components/editor.html""#),
+        "Studio CodeMirror iframe must point at /_aether/studio/components/editor.html"
+    );
+    assert!(
+        !html.contains(r#"src="/components/editor.html""#),
+        "Studio CodeMirror iframe must not resolve relative to /studio root"
+    );
+    assert!(runtime.bundled.iter().any(|p| p == "sse"), "Studio subscribes to the dev server");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+/// A prebuilt runtime (`--runtime-dir`) is used only when it is this app's, for this build's
+/// mode: anything else fails the build with what differs, never ships a stranger's runtime.
+#[test]
+fn prebuilt_runtime_must_match_the_app_and_mode() {
+    let tmp = std::env::temp_dir().join(format!("aether_prebuilt_runtime_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let prebuilt = tmp.join("runtime");
+    let dist = tmp.join("dist");
+    fs::create_dir_all(&prebuilt).unwrap();
+    let cfg = serde_json::json!({"sandbox": {"trusted_routes": ["*"]}, "web": {"plugins": {"spa": true}}});
+    let plan =
+        aether_runtime_plan::resolve(&cfg, aether_runtime_plan::Mode::Production, "t").unwrap();
+    let built = aether_runtime_plan::build::BuiltRuntime {
+        mode: aether_runtime_plan::Mode::Production,
+        scripts_base: "/_aether/scripts".to_string(),
+        runtime: aether_runtime_plan::build::BuiltFile {
+            file: "aether.00c0ffee.js".to_string(),
+            hash: "00c0ffee".to_string(),
+            bytes: 3,
+            gz_bytes: None,
+        },
+        chunks: Default::default(),
+        sandbox_runner: None,
+        bundled: plan.bundled.clone(),
+        head: plan.head.clone(),
+        auto_added: Default::default(),
+        modules: Vec::new(),
+        duplicated_modules: Default::default(),
+    };
+    fs::write(prebuilt.join("runtime.json"), serde_json::to_string(&built).unwrap()).unwrap();
+    fs::write(prebuilt.join("aether.00c0ffee.js"), "1;\n").unwrap();
+    let source = bundler_runtime::RuntimeSource {
+        prebuilt_dir: Some(prebuilt.clone()),
+        ..Default::default()
+    };
+    let got = bundler_runtime::provide_app_runtime(&plan, &tmp, &dist, "_aether/scripts", &source)
+        .unwrap();
+    assert_eq!(got, built);
+    assert!(dist.join("_aether/scripts/aether.00c0ffee.js").is_file());
+
+    // A development build of the same app, or another plan, refuses it.
+    let dev =
+        aether_runtime_plan::resolve(&cfg, aether_runtime_plan::Mode::Development, "t").unwrap();
+    let err = bundler_runtime::provide_app_runtime(&dev, &tmp, &dist, "_aether/scripts", &source)
+        .unwrap_err();
+    assert!(err.contains("holds a production runtime"), "{err}");
+    assert!(err.contains("development build"), "{err}");
+    // A different scripts directory refuses it too.
+    let err =
+        bundler_runtime::provide_app_runtime(&plan, &tmp, &dist, "static/js", &source).unwrap_err();
+    assert!(err.contains("serves its scripts at /static/js"), "{err}");
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn icon_bundle_pipeline_scans_screens_styles_custom_svgs_and_seeds() {
+    let tmp = std::env::temp_dir().join(format!("aether_bundler_icons_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let src_dir = tmp.join("src");
+    let icons_dir = src_dir.join("icons");
+    let dist = tmp.join("dist");
+    let styles_dir = dist.join("_aether/styles");
+    let bundles_dir = dist.join("_aether/bundles");
+    fs::create_dir_all(&icons_dir).unwrap();
+    fs::create_dir_all(&styles_dir).unwrap();
+    fs::create_dir_all(&bundles_dir).unwrap();
+
+    fs::write(
+        icons_dir.join("brand_mark.svg"),
+        r##"<svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+            <rect x="2" y="2" width="12" height="12" fill="#4285F4"/>
+            <circle cx="22" cy="22" r="8" fill="#34A853"/>
+        </svg>"##,
+    )
+    .unwrap();
+    fs::write(
+        icons_dir.join("home_brand.svg"),
+        r##"<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 3L3 11h3v9h12v-9h3z" fill="#000"/>
+        </svg>"##,
+    )
+    .unwrap();
+
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        serde_json::json!({
+            "app_name": "IconTest",
+            "icons": {
+                "material": {
+                    "weight": 400,
+                    "grade": 0,
+                    "include": ["psychology"]
+                },
+                "custom": {
+                    "entries": {
+                        "brand_mark": { "src": "icons/brand_mark.svg", "tint": "original" }
+                    },
+                    "overrides": {
+                        "home": { "src": "icons/home_brand.svg", "platforms": ["android", "web", "flutter"] }
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let app_cfg = load_app_config(&src_dir);
+    let validated_icons = validate_bundler_icons_config(&app_cfg).expect("valid icons config");
+
+    // Compile a TSX screen with static `material:`, custom `brand_mark`, explicit weight 600,
+    // conditional literal branches, and static lookup map.
+    let tsx = r#"
+        const STATUS_ICONS: Record<string, string> = {
+            ok: "material:verified_user",
+            warn: "warning",
+        };
+        export default function Screen() {
+            const [active] = useState(false);
+            const [status] = useState("ok");
+            return (
+                <VStack>
+                    <Icon name="material:rocket_launch" style={{ fontWeight: "600" }} />
+                    <Icon name="brand_mark" />
+                    <Icon name={active ? "favorite" : "material:trending_up"} />
+                    <Icon name={STATUS_ICONS[status] ?? "info"} />
+                    <Icon name="var(--sys-icon-back)" />
+                </VStack>
+            );
+        }
+    "#;
+    let resolver = aether_compiler::MemoryFileResolver::new(std::collections::HashMap::new())
+        .with_icons_config(validated_icons.clone());
+    let mut jsx_sink = DiagnosticSink::new();
+    let compiled = aether_compiler::compile_screen(
+        aether_compiler::Source::Text { text: tsx, path: Path::new("screen.tsx") },
+        &resolver,
+        &aether_compiler::CompileOptions {
+            profile: CompilerProfile::Strict,
+            scripting: true,
+            trust: aether_compiler::Trust::Trusted,
+            resolve_dir: None,
+            initial_state: None,
+            component_libraries: &[],
+        },
+        &mut jsx_sink,
+    )
+    .expect("TSX screen compiles cleanly in Strict mode");
+
+    // Design tokens setting `icon-style.family = rounded` and `sys.icon.back = material:west`.
+    let mut dt = DesignTokens::new();
+    let mut t_fam = DesignToken::new();
+    t_fam.set_key("icon-style-family");
+    t_fam.set_string_val("rounded");
+    dt.tokens_mut().push(t_fam);
+    let mut t_back = DesignToken::new();
+    t_back.set_key("sys-icon-back");
+    t_back.set_string_val("material:west");
+    dt.tokens_mut().push(t_back);
+
+    let built = build_and_write_icon_bundle(
+        &src_dir,
+        &dist,
+        &bundles_dir,
+        &validated_icons,
+        Some(&dt),
+        None,
+        &[(&compiled.bytes, None)],
+        true,
+    )
+    .expect("build_and_write_icon_bundle succeeds");
+
+    assert_eq!(built.bundle_hash.len(), 8);
+    assert!(dist.join(format!("_aether/icons/icons.{}.pb", built.bundle_hash)).is_file());
+    assert!(dist.join("_aether/icons/icons.latest.pb").is_file());
+    assert!(dist.join(format!("_aether/icons/icons.{}.json", built.bundle_hash)).is_file());
+    assert!(bundles_dir.join("aether_icons.pb").is_file());
+    assert!(dist.join(".aether_icon_cache.json").is_file());
+
+    let names: std::collections::HashSet<(String, i32)> = built
+        .proto
+        .glyphs()
+        .iter()
+        .map(|g| (g.name().to_str().unwrap().to_string(), g.weight()))
+        .collect();
+    // Explicit 600-weight `material:rocket_launch`, conditional `material:trending_up`,
+    // map-lookup `material:verified_user`, `include` `material:psychology`, token `material:west`,
+    // custom `brand_mark` (2 multi-color paths, viewBox 0 0 32 32), and override `home`.
+    assert!(names.contains(&("material:rocket_launch".to_string(), 600)), "{names:?}");
+    assert!(names.iter().any(|(n, _)| n == "material:trending_up"));
+    assert!(names.iter().any(|(n, _)| n == "material:verified_user"));
+    assert!(names.iter().any(|(n, _)| n == "material:psychology"));
+    assert!(names.iter().any(|(n, _)| n == "material:west"));
+
+    let brand = built
+        .proto
+        .glyphs()
+        .iter()
+        .find(|g| g.name().to_str() == Ok("brand_mark"))
+        .expect("brand_mark glyph");
+    assert_eq!(brand.view_box().to_str().unwrap(), "0 0 32 32");
+    assert_eq!(brand.paths().len(), 2);
+    assert_ne!(brand.paths().get(0).unwrap().argb(), 0, "tint: original preserves ARGB");
+
+    let home_override = built
+        .proto
+        .glyphs()
+        .iter()
+        .find(|g| g.name().to_str() == Ok("home") && !g.platforms().is_empty())
+        .expect("home override glyph");
+    assert!(!home_override.platforms().iter().any(|p| p == layout_rust_proto::Platform::Ios));
+    assert!(home_override.platforms().iter().any(|p| p == layout_rust_proto::Platform::Android));
+    assert!(home_override.platforms().iter().any(|p| p == layout_rust_proto::Platform::Flutter));
+
+    // Second run hits `.aether_icon_cache.json` and produces byte-identical bundle_hash.
+    let built2 = build_and_write_icon_bundle(
+        &src_dir,
+        &dist,
+        &bundles_dir,
+        &validated_icons,
+        Some(&dt),
+        None,
+        &[(&compiled.bytes, None)],
+        true,
+    )
+    .expect("cached rebuild succeeds");
+    assert_eq!(built.bundle_hash, built2.bundle_hash);
+    assert_eq!(built.pb_bytes, built2.pb_bytes);
+
+    // NativeAssetSeed embeds `icons.latest.pb` and `stamp_layout_response_icon_hash` stamps `.pb`.
+    fs::write(styles_dir.join("styles.latest.pb"), b"s").unwrap();
+    fs::write(styles_dir.join("tokens.android.latest.pb"), b"t").unwrap();
+    let seeds = write_native_asset_seeds(&dist, &styles_dir, &bundles_dir, false);
+    let (_, android_seed) = seeds.iter().find(|(p, _)| *p == "android").unwrap();
+    assert_eq!(android_seed.icon_bundle(), built.pb_bytes.as_slice());
+
+    let route_pb = dist.join("index.pb");
+    let mut lr = LayoutResponse::new();
+    lr.set_lfh("test_lfh");
+    fs::write(&route_pb, &*lr.serialize().unwrap()).unwrap();
+    stamp_layout_response_icon_hash(&route_pb, &built.bundle_hash);
+    let stamped = LayoutResponse::parse(&fs::read(&route_pb).unwrap()).unwrap();
+    assert_eq!(stamped.icon_bundle_hash().to_str().unwrap(), built.bundle_hash);
+
+    // Prerendered HTML sprite + `__AE_MANIFEST__` icon_bundle_hash stamping.
+    fs::write(
+        src_dir.join("index.tsx"),
+        r#"
+        export default function Screen() {
+            return (
+                <VStack>
+                    <Icon name="material:rocket_launch" style={{ fontWeight: "600" }} />
+                    <Icon name="brand_mark" />
+                    <Icon name="home" />
+                </VStack>
+            );
+        }
+        "#,
+    )
+    .unwrap();
+    let frozen_reg = aether_web_ssr::css::AtomicStyleRegistry::new(
+        aether_web_ssr::css::CompilationMode::Development,
+    )
+    .freeze();
+    let plugin_errors = std::sync::Mutex::new(Vec::new());
+    let shared_icon_cache = std::sync::Mutex::new((load_icon_cache(&dist), false));
+    let known_mcp = std::collections::BTreeSet::new();
+    let compiled_html_route = compile_single_layout_with_icons(
+        &src_dir.join("index.tsx"),
+        "index.tsx",
+        &src_dir,
+        &dist,
+        &app_cfg,
+        "csshash",
+        "/_aether/styles/styles.csshash.css",
+        "",
+        None,
+        None,
+        None,
+        None,
+        None,
+        &frozen_reg,
+        &known_mcp,
+        &plugin_errors,
+        &validated_icons,
+        &shared_icon_cache,
+    )
+    .expect("prerendered route output");
+    assert_eq!(compiled_html_route.route_key_clean, "/index");
+    let prerendered_html_path = dist.join("index.html");
+    stamp_html_manifest_icon_hash(&prerendered_html_path, &built.bundle_hash);
+    let prerendered_html = fs::read_to_string(&prerendered_html_path).unwrap();
+    assert!(prerendered_html.contains("id=\"ae-icon-sprite\""), "{prerendered_html}");
+    assert!(prerendered_html.contains("id=\"ae-i-brand_mark\""), "{prerendered_html}");
+    assert!(prerendered_html.contains("id=\"ae-i-rocket_launch-w600\""), "{prerendered_html}");
+    assert!(prerendered_html.contains("id=\"ae-i-home-ov\""), "{prerendered_html}");
+    assert!(
+        prerendered_html.contains(&format!("\"icon_bundle_hash\":\"{}\"", built.bundle_hash)),
+        "{prerendered_html}"
+    );
+
+    // Custom icon colliding with a Material Symbol (`rocket_launch`) fails validation.
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        serde_json::json!({
+            "icons": {
+                "custom": {
+                    "entries": {
+                        "rocket_launch": "icons/brand_mark.svg"
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let bad_cfg = load_app_config(&src_dir);
+    let collision_err = validate_bundler_icons_config(&bad_cfg).unwrap_err();
+    assert!(collision_err.contains("rocket_launch"), "{collision_err}");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn write_app_icons_generates_web_android_and_ios_launcher_assets_in_pure_rust() {
+    let tmp = std::env::temp_dir()
+        .join(format!("aether_bundler_app_icons_rust_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let src_dir = tmp.join("src");
+    let custom_logo_dir = src_dir.join("brand");
+    let dist = tmp.join("dist");
+    fs::create_dir_all(&custom_logo_dir).unwrap();
+    fs::create_dir_all(&dist).unwrap();
+
+    fs::write(
+        custom_logo_dir.join("logo.svg"),
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <path d="M16 2L30 28H2Z" fill="#686058"/>
+  <circle cx="16" cy="20" r="5" fill="#000000"/>
+</svg>"##,
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("aether_app_config.json"),
+        serde_json::json!({
+            "name": "MobileBrandTest",
+            "app_icon": "src/brand/logo.svg"
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let cfg = load_app_config(&src_dir);
+    assert!(cfg.app_icon_svg.as_ref().is_some_and(|p| p.ends_with("src/brand/logo.svg")));
+
+    let mut manifest_items = Vec::new();
+    write_app_icons(
+        &src_dir,
+        &dist,
+        &cfg.app_name,
+        cfg.app_icon_svg.as_deref(),
+        &cfg.platforms,
+        &mut manifest_items,
+    );
+
+    assert!(dist.join("favicon.svg").is_file());
+    assert!(dist.join("favicon.ico").is_file());
+    assert!(dist.join("apple-touch-icon.png").is_file());
+    assert!(dist.join("icon-192.png").is_file());
+    assert!(dist.join("icon-512.png").is_file());
+    assert!(dist.join("site.webmanifest").is_file());
+
+    assert!(dist.join("android/res/mipmap-anydpi-v26/ic_launcher.xml").is_file());
+    assert!(dist.join("android/res/drawable/ic_launcher_background.xml").is_file());
+    assert!(dist.join("android/res/mipmap-xxxhdpi/ic_launcher.png").is_file());
+    assert!(dist.join("android/res/mipmap-xxxhdpi/ic_launcher_round.png").is_file());
+    assert!(dist.join("android/res/mipmap-xxxhdpi/ic_launcher_foreground.png").is_file());
+    assert!(dist.join("android/playstore-icon.png").is_file());
+
+    let ios_appicon = dist.join("ios/Assets.xcassets/AppIcon.appiconset");
+    assert!(ios_appicon.join("Contents.json").is_file());
+    let ios_1024 = fs::read(ios_appicon.join("icon-1024.png")).unwrap();
+    assert_eq!(&ios_1024[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(ios_1024[25], 2, "iOS AppIcon PNG must be opaque RGB24 (color_type=2)");
+
+    let _ = fs::remove_dir_all(&tmp);
 }

@@ -17,13 +17,14 @@ import {initScrollViews, scrollToItem} from '../scroll_views';
 import {settleSuspense, suspendSuspense, suspenseSourceId} from '../suspense';
 import {
   activeAppLocale,
+  effectiveOrigin,
   LAZY_LOAD_VIEWPORT_MARGIN,
   observeViewport,
   unobserveViewport,
   verifyRouteResponse,
 } from './common';
 import {
-  fetchRouteDocumentWithStaticFallback,
+  fetchRouteDocument,
   parseInertFragment,
   readRouteDocument,
   ROUTE_DOCUMENT_ACCEPT,
@@ -117,10 +118,10 @@ function isSameOriginTarget(targetUrl: string): boolean {
   if (NON_ROUTE_SCHEME.test(targetUrl)) return false;
   if (!targetUrl.includes('://') && !targetUrl.startsWith('//')) return true;
   if (typeof window === 'undefined' || !window.location) return false;
+  const origin = effectiveOrigin();
+  if (!origin) return false;
   try {
-    return (
-      new URL(targetUrl, window.location.href).origin === window.location.origin
-    );
+    return new URL(targetUrl, window.location.href).origin === origin;
   } catch (_) {
     return false;
   }
@@ -233,7 +234,7 @@ function loadLazyView(
       if (!isSameOriginTarget(targetUrl)) {
         throw new Error('lazy view target is not a same-origin route URL');
       }
-      return fetchRouteDocumentWithStaticFallback(fetch, fetchUrl, {
+      return fetchRouteDocument(fetch, fetchUrl, {
         headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
         ...(controller ? {signal: controller.signal} : {}),
       });

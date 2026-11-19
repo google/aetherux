@@ -1,0 +1,12 @@
+# ProGuard settings for the device benchmark apps.
+#
+# Bazel compiles an APK's merged baseline profile into assets/dexopt/baseline.prof
+# (and writes <name>_primary.prof) only for binaries with proguard_specs. The
+# benchmark measures the code as built, so ProGuard changes nothing here: no
+# shrinking, optimization or renaming, and the instrumentation runner still finds
+# the test classes by name.
+-dontshrink
+-dontoptimize
+-dontobfuscate
+-dontwarn **
+-keepattributes *

@@ -18,8 +18,9 @@
 //! The corpus is what the bundler would compile: every `.tsx` under an
 //! application's `src/`, outside the directories the bundler skips
 //! (`components`, `images`, `styles`, ...). For the reference application that
-//! is the shell (`index`, `debug`, `error`, `dev_menu`), every `jsx/*` tutorial
-//! route and the studio; for the blank template its three shell routes. Each
+//! is the shell (`index`, `debug`, `error`, `dev_menu`) and every `jsx/*`
+//! tutorial route; for the blank template its three shell routes; for Aether
+//! Studio (`server/studio`, whose sources are under `app/`) its page. Each
 //! is compiled the way the bundler compiles it -- `DiskFileResolver`,
 //! `resolve_dir` set to the application's `src` root, the `parity` profile,
 //! scripting on -- and trusted: a route's trust only caps the commands one
@@ -115,6 +116,8 @@ fn locate(env_var: &str, cargo_relative: &str, marker: &str) -> Option<PathBuf> 
 struct App {
     label: &'static str,
     root: PathBuf,
+    /// The source directory under `root` (`src`; Aether Studio's is `app`).
+    src: &'static str,
     min_routes: usize,
 }
 
@@ -124,15 +127,25 @@ fn apps() -> Vec<App> {
             label: "aetherux",
             root: locate("AETHER_APP_ROOT", "../../apps/aetherux", "aether_app_config.json")
                 .expect("apps/aetherux is not in runfiles; is the `corpus_sources` data dep present?"),
-            // 4 shell routes, 19 under jsx/, the studio.
+            src: "src",
+            // 4 shell routes, 19 under jsx/.
             min_routes: 20,
         },
         App {
             label: "blank",
             root: locate("AETHER_TEMPLATE_ROOT", "../../apps/templates/blank", "aether_app_config.json")
                 .expect("apps/templates/blank is not in runfiles; is the `template_sources` data dep present?"),
+            src: "src",
             // index, debug, error.
             min_routes: 3,
+        },
+        App {
+            label: "studio",
+            root: locate("AETHER_STUDIO_ROOT", "../../server/studio", "aether_app_config.json")
+                .expect("server/studio is not in runfiles; is the `studio_app_sources` data dep present?"),
+            src: "app",
+            // index.
+            min_routes: 1,
         },
     ]
 }
@@ -177,6 +190,8 @@ struct Route {
     app: &'static str,
     /// The application's `src` root: the file's `resolve_dir`.
     src_root: PathBuf,
+    /// That root's directory name under the application (`src`, `app`).
+    src: &'static str,
     /// The source file's path under `src_root` (`jsx/09_todomvc.tsx`).
     rel: PathBuf,
 }
@@ -189,7 +204,7 @@ impl Route {
 
     /// The same route in a copy of the application rooted elsewhere.
     fn relocated(&self, app_root: &Path) -> Route {
-        Route { app: self.app, src_root: app_root.join("src"), rel: self.rel.clone() }
+        Route { app: self.app, src_root: app_root.join(self.src), src: self.src, rel: self.rel.clone() }
     }
 
     /// The route's name: its path under `src/` without the extension, with
@@ -244,7 +259,7 @@ fn collect_tsx(dir: &Path, out: &mut Vec<PathBuf>) {
 fn corpus() -> Vec<Route> {
     let mut routes = Vec::new();
     for app in apps() {
-        let src_root = app.root.join("src");
+        let src_root = app.root.join(app.src);
         let mut paths = Vec::new();
         collect_tsx(&src_root, &mut paths);
         assert!(
@@ -256,7 +271,7 @@ fn corpus() -> Vec<Route> {
         );
         for path in paths {
             let rel = path.strip_prefix(&src_root).expect("collected under src_root").to_path_buf();
-            routes.push(Route { app: app.label, src_root: src_root.clone(), rel });
+            routes.push(Route { app: app.label, src_root: src_root.clone(), src: app.src, rel });
         }
     }
     routes.sort_by_key(|r| r.label());

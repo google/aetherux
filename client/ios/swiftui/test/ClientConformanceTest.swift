@@ -167,7 +167,7 @@ final class ClientConformanceTest: XCTestCase {
       return
     }
 
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     let trust = RouteTrust(isTrusted: testCase.is_trusted, allowedRpc: testCase.allowed_rpc ?? [])
     RouteTrustRegistry.shared.register(trust, for: stateStore)

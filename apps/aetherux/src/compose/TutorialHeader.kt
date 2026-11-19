@@ -16,7 +16,16 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Composable
@@ -35,11 +44,10 @@ fun TutorialHeader(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     // Tutorial Hub button
-    Button(
+    TextButton(
       onClick = { navigate(homePath, prefetch = "hover", transition = "fade") },
-      variant = ComponentVariant.Ghost,
-      size = ComponentSize.Sm,
-      modifier = Modifier.tutorialNavPill(),
+      modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+      contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
     ) {
       Text(text = homeLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
@@ -51,11 +59,11 @@ fun TutorialHeader(
     ) {
       // Previous button
       if (prevPath != null) {
-        Button(
+        TextButton(
           onClick = { navigate(prevPath, prefetch = "hover", transition = "slide-right") },
-          variant = ComponentVariant.Ghost,
-          size = ComponentSize.Sm,
-          modifier = Modifier.tutorialNavPill(),
+          modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+          contentPadding =
+            ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
         ) {
           Text(text = prevLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
@@ -63,11 +71,11 @@ fun TutorialHeader(
 
       // Next button
       if (nextPath != null) {
-        Button(
+        TextButton(
           onClick = { navigate(nextPath, prefetch = "eager", transition = "slide-left") },
-          variant = ComponentVariant.Ghost,
-          size = ComponentSize.Sm,
-          modifier = Modifier.tutorialNavPill(),
+          modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+          contentPadding =
+            ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
         ) {
           Text(text = nextLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }

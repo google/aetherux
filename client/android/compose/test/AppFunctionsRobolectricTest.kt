@@ -26,11 +26,11 @@ import androidx.appfunctions.ExecuteAppFunctionResponse
 import androidx.appfunctions.testing.AppFunctionTestRule
 import androidx.test.core.app.ApplicationProvider
 import com.google.aetherux.generated.AetherAppFunctionAvailability
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.AgentToolSession
 import com.google.aetherux.render.AgentTools
 import com.google.aetherux.render.ClientAction
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w360dp-h640dp-xxhdpi")
-class AppFunctionsRobolectricTest : UiViewportCanvasTestBase() {
+class AppFunctionsRobolectricTest : AetherHostTestBase() {
 
   private val context: Context = ApplicationProvider.getApplicationContext()
 
@@ -101,7 +101,7 @@ class AppFunctionsRobolectricTest : UiViewportCanvasTestBase() {
       .build()
 
   private class Attached(
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val store: StateStore,
     val dispatched: MutableList<Pair<ClientAction, String>>,
     val session: AgentToolSession,

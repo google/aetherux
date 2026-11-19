@@ -53,7 +53,7 @@ object LayoutStream {
 class LayoutStreamReader(
   private val input: InputStream,
   private val onClose: () -> Unit = {},
-  private val headerOf: (ByteArray) -> Long = { UiViewportState.layoutStreamFrameHeader(it) },
+  private val headerOf: (ByteArray) -> Long = { AetherHostState.layoutStreamFrameHeader(it) },
 ) : Closeable {
   private var buf = ByteArray(16 * 1024)
   private var len = 0
@@ -137,7 +137,7 @@ internal object LayoutStreams {
    * (where the suspension sources register too), until the stream ends or the viewport shows
    * another layout.
    */
-  fun drain(reader: LayoutStreamReader, viewportState: UiViewportState) {
+  fun drain(reader: LayoutStreamReader, viewportState: AetherHostState) {
     val handle = viewportState.getRawHandleOrZero()
     if (handle == 0L) {
       reader.close()

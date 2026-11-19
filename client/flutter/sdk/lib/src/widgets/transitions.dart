@@ -23,7 +23,7 @@ import '../protocol/client_protocol.dart';
 import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
 import 'node_style.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// Pure CSS cubic-bezier easing, timing inheritance, and batch settlement math
 /// matching `core/src/transitions.rs` and `conformance/testdata/transition_vectors.json`.
@@ -191,7 +191,7 @@ abstract final class TransitionMath {
       hasExitTo;
 }
 
-/// Inherited scope identifying the coordinate root (`UiViewportCanvas` or nearest
+/// Inherited scope identifying the coordinate root (`AetherHost` or nearest
 /// `SCROLL_VIEW`) for `BoundsOrigin.root` FLIP bounds transitions.
 final class BoundsRootScope extends InheritedWidget {
   /// Creates a bounds root scope anchored to [rootKey].

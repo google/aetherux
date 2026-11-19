@@ -194,14 +194,14 @@ private let aotEngineLock = NSLock()
 
 /// The one `AotEngine` for `stateStore`, shared by the canvas, the ROUTER bootstrap, typed
 /// command evaluation and the Boa script fallback. Android holds a single engine per canvas
-/// (`UiViewportCanvas.kt`); this cache is the iOS equivalent.
+/// (`AetherHost.kt`); this cache is the iOS equivalent.
 ///
 /// Which router is the source of truth for what:
 /// - `engine.getRouter()` (the Rust `Router` owned by this engine) owns ROUTER-component
 ///   navigation: `registerRoutesAndBootstrap` registers the routes on it; script `navigate()`,
 ///   the typed NAVIGATE command (for screens the host fetches - an in-page ROUTE only moves
 ///   `sys.active_route`, see `isKnownInPageRoute`), the native swipe-back pop, `router.reload`
-///   and `system.refresh` queue commands on it, and `UiViewportCanvas.drainRouterCommands()`
+///   and `system.refresh` queue commands on it, and `AetherHost.drainRouterCommands()`
 ///   applies those to the SwiftUI `NavigationStack`.
 ///   Before this cache every call site built its own engine, so routes were registered on one
 ///   router, scripts navigated on another and the canvas drained a third that was always empty.
@@ -212,7 +212,7 @@ private let aotEngineLock = NSLock()
 ///
 /// `layoutCache` only takes effect for the caller that creates the engine (first wins): the
 /// UniFFI surface of `AotEngine` has no `setLayoutCache` (the Rust method of that name is on
-/// `UIViewportState`), so a later caller passing a different cache keeps the first one. The cache
+/// `AetherHostState`), so a later caller passing a different cache keeps the first one. The cache
 /// is only consulted by Boa script execution and `loadJsPackageFromCache`, and every canvas call
 /// site passes the same `layoutCache` the ROUTER bootstrap sees through the environment, so in
 /// practice only callers that pass `nil` (typed command evaluation, tests) can lose.
@@ -238,7 +238,7 @@ public func removeAotEngine(for stateStore: StateStore) {
 }
 
 /// Wakes every canvas draining a shared engine, the iOS counterpart of Android's
-/// `onStateChanged?.invoke()` after a script run or `system.refresh` (UiViewportCanvas.kt,
+/// `onStateChanged?.invoke()` after a script run or `system.refresh` (AetherHost.kt,
 /// 5350). A router command queued by a script `navigate()` or by `refreshViewport()` moves no
 /// state, so without this nothing would poll the queue until some unrelated state change.
 func wakeCanvasDrain() {
@@ -294,7 +294,7 @@ func runScriptPayload(
       namespaceId: namespace,
       isTrusted: trust.isTrusted,
       allowedRpc: trust.allowedRpc)
-    // Android wakes its drain right after the script returns (UiViewportCanvas.kt).
+    // Android wakes its drain right after the script returns (AetherHost.kt).
     wakeCanvasDrain()
     McpAppGuestRegistry.shared.notifyOutbox(for: stateStore)
 
@@ -911,7 +911,7 @@ public func handleProtoCommand(
       }
       // `#anchor` targets scroll within the current screen and never touch history; every other
       // target purges the untrusted-route sandbox before leaving. Both mirror Android's typed path
-      // (UiViewportCanvas.kt). This is the only navigation path on iOS: typed links
+      // (AetherHost.kt). This is the only navigation path on iOS: typed links
       // (`performTypedNavigation`) come through here too, and the JSON `navigate` interpreter that
       // used to duplicate these checks is gone.
       if targetScreen.hasPrefix("#") {
@@ -927,7 +927,7 @@ public func handleProtoCommand(
       }
       // Host-driven history is recorded for both branches below, as Android records its
       // NavigationHistoryStack push/replace before deciding which kind of route this is
-      // (UiViewportCanvas.kt).
+      // (AetherHost.kt).
       if params.replace {
         router.replaceLast(with: targetScreen)
       } else {
@@ -935,7 +935,7 @@ public func handleProtoCommand(
       }
       // An in-page route - one a ROUTER on the current layout declared - only moves
       // `sys.active_route`; the ROUTER re-renders that route in place (`RouterInPlaceView`) and
-      // the host is never asked to fetch anything (Android UiViewportCanvas.kt). The write
+      // the host is never asked to fetch anything (Android AetherHost.kt). The write
       // itself reaches the canvas through `StateChangeDrain`, which invalidates the ROUTER scope.
       if isKnownInPageRoute(stateStore: stateStore, targetScreen) {
         stateStore.setState(key: "sys.active_route", value: targetScreen)
@@ -953,7 +953,7 @@ public func handleProtoCommand(
       }()
       ScreenTransitionRegistry.shared.setActiveTransition(transitionToken, for: stateStore)
       // Anything else is a screen the host fetches. Best-effort push/replace on the shared Rust
-      // router first, exactly as Android does (UiViewportCanvas.kt): when the host has
+      // router first, exactly as Android does (AetherHost.kt): when the host has
       // already registered this route (the `router.push` plugin's fetch -> `registerRoute`), the
       // canvas drain mounts it; when it has not, the router throws "Route path not found" and the
       // listener call below is the whole navigation.
@@ -1402,7 +1402,7 @@ public func handleProtoCommand(
       let selectAll = params.selectAll
       if !targetNodeID.isEmpty {
         // Canonical focus contract, shared with Rust core (`lib.rs:1043-1045`)
-        // and Android (`UiViewportCanvas.kt`).
+        // and Android (`AetherHost.kt`).
         //
         // iOS previously wrote `sys.focus.node_id` / `sys.blur.node_id`, which
         // nothing in the tree reads -- while this platform's own TextField
@@ -1426,7 +1426,7 @@ public func handleProtoCommand(
     if case .blurNodeParams(let params)? = cmd.payload {
       let targetNodeID = evalTargetId(params.targetNodeIdExpr, params.targetNodeID)
       if !targetNodeID.isEmpty {
-        // Mirrors Android (`UiViewportCanvas.kt`): clear the focus
+        // Mirrors Android (`AetherHost.kt`): clear the focus
         // keys only when they still name the node being blurred, so a blur of a
         // stale target cannot clobber a focus that has already moved on.
         stateStore.setState(key: "sys.blur_target_id", value: targetNodeID)

@@ -425,7 +425,7 @@ public final class VisibilityGroups {
   }
 
   /// The canvas of `stateStore` went away: its members leave silently (§15), as Android's
-  /// `UiViewportState.close` does.
+  /// `AetherHostState.close` does.
   func removeCanvas(_ stateStore: AnyObject) {
     let prefix = "\(ObjectIdentifier(stateStore)):"
     let gone = entries.keys.filter { $0.hasPrefix(prefix) }

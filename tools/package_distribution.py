@@ -23,14 +23,22 @@ Builds self-contained standalone distribution archives (.tar.gz) for:
 The generated archive contains:
   ~/.aether/
   ├── bin/
-  │   ├── aether             # Master CLI driver
-  │   ├── aether_server      # Stripped Rust HTTP/SSE & Studio server binary
-  │   └── aether_bundler     # Stripped Rust layout compiler & IR bundler
+  │   ├── aether               # Master CLI driver
+  │   ├── aether_server        # Stripped Rust HTTP/SSE & Studio server binary
+  │   ├── aether_bundler       # Stripped Rust layout compiler & IR bundler
+  │   ├── aether_render        # Stripped Rust headless PNG renderer, simulator & MCP server
+  │   ├── aether_compiler_cli  # Stripped Rust single-file template compiler
+  │   ├── aether_inspect       # Stripped Rust design mockup pixel inspector
+  │   ├── aether_fit_cli       # Stripped Rust numeric style literal tuner
+  │   ├── aether_fix_cli       # Stripped Rust automated compiler autofix CLI
+  │   └── aether_i18n          # Stripped Rust i18n catalog extractor & linter
   ├── lib/
-  │   ├── tools/             # scaffolder, dev_runner, doctor, build_common, etc.
-  │   ├── templates/blank/   # Unified blank starter template (JSX + Kotlin DSL)
-  │   └── assets/            # Studio assets
-  └── version.json           # Release metadata & checksums
+  │   ├── tools/               # scaffolder, dev_runner, doctor, build_common, etc.
+  │   ├── templates/blank/     # Unified blank starter template
+  │   ├── runtime/             # Web runtime sources + canonical .d.ts & tsconfig.json
+  │   ├── skills/              # Agent skills staged by `aether init`
+  │   └── assets/              # Studio assets & canonical design tokens
+  └── version.json             # Release metadata & checksums
 """
 
 from __future__ import annotations
@@ -91,22 +99,58 @@ def find_bazel_root(start_dir: str) -> str | None:
   return None
 
 
-def locate_binary(name: str, build_if_missing: bool = True) -> str | None:
-  """Locates a precompiled release binary from Bazel outputs."""
-  subdir = "server" if "server" in name else "tools"
+BINARY_SUBDIRS = {
+    "aether_server": "server",
+    "aether_compiler_cli": "compilers/jsx",
+}
+
+REQUIRED_CLI_BINARIES = (
+    "aether_server",
+    "aether_bundler",
+    "aether_render",
+    "aether_compiler_cli",
+    "aether_inspect",
+    "aether_fit_cli",
+    "aether_fix_cli",
+    "aether_i18n",
+)
+
+
+def locate_binary(
+    name: str,
+    build_if_missing: bool = True,
+    target: str | None = None,
+) -> str | None:
+  """Locates a precompiled release binary from Bazel or Cargo outputs."""
+  subdir = BINARY_SUBDIRS.get(name, "tools")
   out_root = os.environ.get(
       "AETHER_OUT_ROOT", os.path.join(PROJECT_ROOT, "bazel-bin")
   )
-  candidates = [
-      os.path.join(out_root, subdir, name),
-  ]
   ws_root = find_bazel_root(PROJECT_ROOT)
-  if ws_root:
-    rel_path = os.path.relpath(PROJECT_ROOT, ws_root)
+  rel_path = (
+      os.path.relpath(PROJECT_ROOT, ws_root)
+      if ws_root and ws_root != PROJECT_ROOT
+      else ""
+  )
+
+  binary_filenames = [name]
+  if target == "darwin-arm64":
+    binary_filenames.insert(0, f"{name}.darwin_arm64")
+
+  candidates = []
+  for fname in binary_filenames:
+    candidates.append(os.path.join(out_root, subdir, fname))
+    if ws_root:
+      if rel_path and rel_path != ".":
+        candidates.append(
+            os.path.join(ws_root, "bazel-bin", rel_path, subdir, fname)
+        )
+      else:
+        candidates.append(os.path.join(ws_root, "bazel-bin", subdir, fname))
+    candidates.append(os.path.join(PROJECT_ROOT, subdir, fname))
     candidates.append(
-        os.path.join(ws_root, "bazel-bin", rel_path, subdir, name)
+        os.path.join(PROJECT_ROOT, "target", "release", fname)
     )
-  candidates.append(os.path.join(PROJECT_ROOT, subdir, name))
 
   for cand in candidates:
     if os.path.isfile(cand) and os.access(cand, os.X_OK):
@@ -118,6 +162,24 @@ def locate_binary(name: str, build_if_missing: bool = True) -> str | None:
     return which_bin
 
   if build_if_missing:
+    bazel_cmd = shutil.which("bazelisk") or shutil.which("bazel")
+    if ws_root and bazel_cmd:
+      bazel_pkg = (
+          f"//{rel_path}/{subdir}:{name}"
+          if rel_path and rel_path != "."
+          else f"//{subdir}:{name}"
+      )
+      print(f"🔨 Binary '{name}' not found. Building {bazel_pkg} via Bazel...")
+      res = subprocess.run(
+          [bazel_cmd, "build", "-c", "opt", bazel_pkg],
+          cwd=ws_root,
+          check=False,
+      )
+      if res.returncode == 0:
+        found = locate_binary(name, build_if_missing=False, target=target)
+        if found:
+          return found
+
     print(f"🔨 Binary '{name}' not found. Attempting to build with Cargo...")
     try:
       pkg_name = f"aether_{name}" if not name.startswith("aether_") else name
@@ -126,7 +188,7 @@ def locate_binary(name: str, build_if_missing: bool = True) -> str | None:
           cwd=PROJECT_ROOT,
           check=True,
       )
-      return locate_binary(name, build_if_missing=False)
+      return locate_binary(name, build_if_missing=False, target=target)
     except Exception as e:
       print(f"❌ Failed to build '{name}' with Cargo: {e}")
 
@@ -232,67 +294,36 @@ def package_distribution(
     return None
   copy_file(cli_src, cli_dest, make_executable=True)
 
-  # 3. Stage Server Binary
-  print("2️⃣  Locating and staging aether_server binary...")
-  server_src = locate_binary("aether_server", build_if_missing=not skip_build)
-  if not server_src:
-    print("❌ Error: aether_server binary could not be found or built.")
-    return None
-  server_dest = os.path.join(staging_root, "bin", "aether_server")
-  copy_file(server_src, server_dest, make_executable=True)
-  strip_binary_if_possible(server_dest)
-  server_size_mb = os.path.getsize(server_dest) / (1024 * 1024)
-  print(f"   ✓ Staged aether_server ({server_size_mb:.1f} MB) from {server_src}")
-
-  # 4. Stage Bundler Binary
-  print("3️⃣  Locating and staging aether_bundler binary...")
-  bundler_src = locate_binary("aether_bundler", build_if_missing=not skip_build)
-  if not bundler_src:
-    print("❌ Error: aether_bundler binary could not be found or built.")
-    return None
-  bundler_dest = os.path.join(staging_root, "bin", "aether_bundler")
-  copy_file(bundler_src, bundler_dest, make_executable=True)
-  strip_binary_if_possible(bundler_dest)
-  bundler_size_mb = os.path.getsize(bundler_dest) / (1024 * 1024)
-  print(f"   ✓ Staged aether_bundler ({bundler_size_mb:.1f} MB) from {bundler_src}")
-
-  # 4b. Stage the headless renderer & MCP server (`aether render`/`aether mcp`).
-  render_src = locate_binary("aether_render", build_if_missing=False)
-  if render_src:
-    render_dest = os.path.join(staging_root, "lib", "tools", "aether_render")
-    copy_file(render_src, render_dest, make_executable=True)
-    strip_binary_if_possible(render_dest)
-    print(f"   ✓ Staged aether_render from {render_src}")
-  else:
-    print(
-        "   ⚠ aether_render binary not found; `aether render` / `aether mcp`"
-        " will build it on demand."
+  # 3. Stage All Prebuilt Rust CLI & Server Binaries
+  print("2️⃣  Locating and staging prebuilt Rust CLI binaries...")
+  for bin_name in REQUIRED_CLI_BINARIES:
+    bin_src = locate_binary(
+        bin_name, build_if_missing=not skip_build, target=target
     )
+    if not bin_src:
+      print(f"❌ Error: {bin_name} binary could not be found or built.")
+      return None
+    bin_dest = os.path.join(staging_root, "bin", bin_name)
+    copy_file(bin_src, bin_dest, make_executable=True)
+    strip_binary_if_possible(bin_dest)
+    bin_size_mb = os.path.getsize(bin_dest) / (1024 * 1024)
+    print(f"   ✓ Staged {bin_name} ({bin_size_mb:.1f} MB) from {bin_src}")
 
-  # 4c. Stage the mock inspector (`aether inspect`).
-  inspect_src = locate_binary("aether_inspect", build_if_missing=False)
-  if inspect_src:
-    inspect_dest = os.path.join(staging_root, "lib", "tools", "aether_inspect")
-    copy_file(inspect_src, inspect_dest, make_executable=True)
-    strip_binary_if_possible(inspect_dest)
-    print(f"   ✓ Staged aether_inspect from {inspect_src}")
-  else:
-    print(
-        "   ⚠ aether_inspect binary not found; `aether inspect` will build it"
-        " on demand."
-    )
-
-  # 5. Stage Python Developer Tools
-  print("4️⃣  Staging developer helper tools...")
+  # 4. Stage Python Developer Tools
+  print("3️⃣  Staging developer helper tools...")
   tools_to_copy = [
       "aether_logs.py",
+      "agent_tools_codegen.py",
+      "build_app.py",
       "build_common.py",
-      "scaffolder.py",
+      "developer_sync.py",
       "dev_runner.py",
       "doctor.py",
-      "terminal_qr.py",
-      "build_app.py",
       "icon_generator.py",
+      "image_optimizer.py",
+      "native_view_packages.py",
+      "scaffolder.py",
+      "terminal_qr.py",
   ]
   tools_dest_dir = os.path.join(staging_root, "lib", "tools")
   os.makedirs(tools_dest_dir, exist_ok=True)
@@ -302,24 +333,57 @@ def package_distribution(
       copy_file(tool_src, os.path.join(tools_dest_dir, tool_name), make_executable=True)
   print(f"   ✓ Staged {len(tools_to_copy)} helper tools in lib/tools/")
 
-  # 6. Stage Templates
-  print("5️⃣  Staging starter application template (blank)...")
+  # 5. Stage Templates & Agent Skills
+  print("4️⃣  Staging starter application template (blank) & AI agent skills...")
   template_src = os.path.join(PROJECT_ROOT, "apps", "templates", "blank")
   template_dest = os.path.join(staging_root, "lib", "templates", "blank")
   copy_dir_filtered(template_src, template_dest)
-  print("   ✓ Staged blank template (JSX + Kotlin Compose DSL) in lib/templates/blank/")
+  print("   ✓ Staged blank template in lib/templates/blank/")
 
-  # 7. Stage Runtime Assets
-  print("6️⃣  Staging styling runtime assets...")
+  skills_src = os.path.join(PROJECT_ROOT, "skills")
+  if os.path.isdir(skills_src):
+    copy_dir_filtered(skills_src, os.path.join(staging_root, "lib", "skills"))
+    print("   ✓ Staged AI agent skills in lib/skills/")
+
+  # 6. Stage Runtime Assets, Canonical Types & Design Tokens
+  print("5️⃣  Staging runtime sources, type definitions & design tokens...")
   assets_dest_dir = os.path.join(staging_root, "lib", "assets")
   os.makedirs(assets_dest_dir, exist_ok=True)
+
+  # The web runtime's sources and canonical TypeScript declarations (`aether init`
+  # and `aether build` require both).
+  runtime_dir = os.path.join(PROJECT_ROOT, "client", "web", "runtime")
+  runtime_src = os.path.join(runtime_dir, "src")
+  if os.path.isdir(runtime_src):
+    copy_dir_filtered(
+        runtime_src, os.path.join(staging_root, "lib", "runtime", "src")
+    )
+    for canonical_name in ("aether.d.ts", "ambient.d.ts", "tsconfig.json"):
+      canonical_src = os.path.join(runtime_dir, canonical_name)
+      if os.path.isfile(canonical_src):
+        copy_file(
+            canonical_src,
+            os.path.join(staging_root, "lib", "runtime", canonical_name),
+        )
+    print("   ✓ Staged web runtime sources & canonical .d.ts files in lib/runtime/")
+
+  styles_src = os.path.join(PROJECT_ROOT, "core", "styles")
+  if os.path.isdir(styles_src):
+    for token_name in ("tokens.json", "tokens.map.json"):
+      token_src = os.path.join(styles_src, token_name)
+      if os.path.isfile(token_src):
+        copy_file(
+            token_src,
+            os.path.join(assets_dest_dir, "styles", token_name),
+        )
+    print("   ✓ Staged canonical design tokens in lib/assets/styles/")
 
   studio_dist_src = os.path.join(PROJECT_ROOT, "server", "studio", "dist")
   if os.path.exists(studio_dist_src):
     copy_dir_filtered(studio_dist_src, os.path.join(assets_dest_dir, "studio"))
     print("   ✓ Staged prebuilt Aether Studio workbench distribution")
 
-  # 8. Write version.json
+  # 7. Write version.json
   tarball_name = f"aether-v{version}-{target}.tar.gz"
   version_info = {
       "version": version,
@@ -327,6 +391,7 @@ def package_distribution(
       "build_timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
       "tarball": tarball_name,
       "download_url": f"{release_base_url}/{tarball_name}",
+      "binaries": list(REQUIRED_CLI_BINARIES),
       "tools": tools_to_copy,
   }
   version_file = os.path.join(staging_root, "version.json")

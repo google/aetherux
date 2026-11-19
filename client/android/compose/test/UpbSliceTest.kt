@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ENTITY_DESCRIPTOR_BYTES
 import com.google.aetherux.render.ENTITY_DESCRIPTOR_OFFSET_FIELD_COUNT
 import com.google.aetherux.render.ENTITY_DESCRIPTOR_OFFSET_FLAGS
@@ -30,7 +31,6 @@ import com.google.aetherux.render.ENTITY_DESCRIPTOR_OFFSET_VERSION
 import com.google.aetherux.render.EntityDescriptorSlab
 import com.google.aetherux.render.RenderUpbTree
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.child
@@ -75,8 +75,8 @@ class UpbSliceTest {
   @get:Rule(order = 1) val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
   /** Parses the checked-in sample layout into a viewport. */
-  private fun loadDashboard(): UiViewportState {
-    val viewportState = UiViewportState()
+  private fun loadDashboard(): AetherHostState {
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
 
     applySerializedLayout(

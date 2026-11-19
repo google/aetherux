@@ -227,6 +227,60 @@ pub(super) async fn handle_static_css_request(
         .into_response()
 }
 
+pub(super) async fn handle_static_icon_bundle_request(
+    State(state): State<ServerState>,
+    Path(icon_file): Path<String>,
+) -> impl IntoResponse {
+    let clean = icon_file.trim_matches('/');
+    if clean.is_empty() || clean.contains("..") || clean.contains('/') || clean.contains('\\') {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    }
+    let is_dev = state.mode == "development";
+    let icons_dir = get_dist_dir(&state).join(aether_common::native_assets::ICONS_DIR);
+    let candidate = icons_dir.join(clean);
+    let fallback = if !candidate.is_file() && clean.starts_with("icons.") {
+        if clean.ends_with(".json") {
+            Some(icons_dir.join("icons.latest.json"))
+        } else if clean.ends_with(".pb") {
+            Some(icons_dir.join("icons.latest.pb"))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let (target, is_fallback) = if candidate.is_file() {
+        (candidate, false)
+    } else if let Some(fb) = fallback.filter(|p| p.is_file()) {
+        (fb, true)
+    } else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(bytes) = std::fs::read(&target) else {
+        return axum::http::StatusCode::NOT_FOUND.into_response();
+    };
+    let content_type = if clean.ends_with(".json") {
+        "application/json; charset=utf-8"
+    } else {
+        "application/x-protobuf"
+    };
+    let cache_val = if is_dev || is_fallback || clean.contains(".latest.") {
+        "no-cache, must-revalidate"
+    } else {
+        "public, max-age=31536000, immutable"
+    };
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        axum::http::header::CONTENT_TYPE,
+        axum::http::header::HeaderValue::from_static(content_type),
+    );
+    headers.insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::header::HeaderValue::from_static(cache_val),
+    );
+    (axum::http::StatusCode::OK, headers, bytes).into_response()
+}
+
 pub(super) async fn handle_client_versions_request(
     State(_state): State<ServerState>,
 ) -> impl IntoResponse {

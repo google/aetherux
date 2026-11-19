@@ -13,10 +13,16 @@
 // limitations under the License.
 
 (function() {
-// The SSR placeholder <ae-three-live> shows the fallback children until this
+// The SSR placeholder <ae-three-live> shows the `fallback` until this
 // script creates the real <three-live> or <xr-live> element, so no viewer
 // (and no WebGL context or scene fetch) is created and then thrown away.
-const BASE = '/native_views/ThreeLive/';
+// The package root, from this script's own URL
+// (`<root>/web/three_live_view.js`), so the view's assets load when the app is
+// hosted under a sub-path.
+const BASE = (() => {
+  const src = document.currentScript && document.currentScript.src;
+  return src ? new URL('../', src).pathname : '/native_views/ThreeLive/';
+})();
 const BOOL_ATTRS = [
   'ar',
   'camera-controls',
@@ -251,7 +257,39 @@ const REACTIVE_ATTRS = {
   scenarioresetkey: 'data-scenario-reset-key',
 };
 const BOOL_SET = new Set(BOOL_ATTRS);
+const XR_SET = new Set(XR_ATTRS);
+// Reactive (lowercased) names of the props that need <xr-live>.
+const XR_REACTIVE = new Set(
+    Object.keys(REACTIVE_ATTRS).filter((k) => XR_SET.has(REACTIVE_ATTRS[k])));
 const MAX_FIELD_CHARS = 4096;
+const ATTR_CAPABILITY_GATES = {
+  'code': ['scripts'],
+  'script-src': ['scripts'],
+  'data-gemini-live-url': ['network', 'microphone'],
+  'shared-room': ['network'],
+  'shared-room-voice': ['network', 'microphone'],
+  'allow-remote-splats': ['remote_content'],
+  'environment-image': ['remote_content'],
+  'skybox-image': ['remote_content'],
+  'ar': ['camera'],
+  'data-gemini-stream-frames': ['camera'],
+  'xr-hands': ['sensors'],
+  'persistent-anchors': ['storage'],
+  'persist-url-hash': ['storage'],
+  'ai-endpoint': ['ai', 'network'],
+  'data-ai-endpoint': ['ai', 'network'],
+  'ar-modes': ['external_handoff'],
+};
+const EVENT_CAPABILITY_GATES = {
+  'peer-join': ['network'],
+  'peer-leave': ['network'],
+  'peer-sync': ['network'],
+  'peer-rtc-signal': ['network'],
+  'transcript': ['microphone'],
+  'hold-to-ask': ['microphone'],
+  'gesture': ['sensors'],
+  'anchors-restored': ['storage'],
+};
 
 function clean(node) {
   if (!node.getAttribute('class')) {
@@ -286,6 +324,36 @@ function hasAny(node, names) {
   return names.some((a) => node.hasAttribute(a));
 }
 
+/**
+ * Whether an XR prop is bound to state on this placeholder. A bound prop can
+ * start at its "off" value (`sectionPlane={mode === 'section' ? 'x:0' :
+ * 'none'}`), which clean() strips, so this runs before clean(). The binding
+ * shows as the lowercased attribute the runtime keeps live (`sectionplane`),
+ * or, before the runtime has applied it, as the SSR binding comment
+ * `<!--ae-attr:ID:KEY:ATTR:EXPR-->` for this element.
+ */
+function hasXrBinding(placeholder) {
+  for (const name of XR_REACTIVE) {
+    // `explode`, `locomotion`, ... are their own reactive names, so the
+    // template's default value looks the same; only the comment tells.
+    if (name !== REACTIVE_ATTRS[name] && placeholder.hasAttribute(name)) {
+      return true;
+    }
+  }
+  const id = placeholder.getAttribute('id');
+  if (!id || typeof document.createTreeWalker !== 'function') return false;
+  const prefix = 'ae-attr:' + id + ':';
+  const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
+  for (let c = walker.nextNode(); c; c = walker.nextNode()) {
+    const text = (c.nodeValue || '').trim();
+    if (!text.startsWith(prefix)) continue;
+    if (XR_REACTIVE.has(text.slice(prefix.length).split(':')[1])) return true;
+  }
+  return false;
+}
+
+let warnedXrOnThreeLive = false;
+
 function clip(v) {
   return String(v ?? '').slice(0, MAX_FIELD_CHARS);
 }
@@ -296,6 +364,11 @@ function finite(v) {
 
 /** Runs the node's Aether action for `trigger` with `$event` fields. */
 function dispatch(node, trigger, event) {
+  const reqCaps = EVENT_CAPABILITY_GATES[trigger];
+  if (reqCaps &&
+      !hasAllCaps(node.getAttribute('capabilities') || 'all', reqCaps)) {
+    return;
+  }
   const hash = node.getAttribute('ae-on-' + trigger);
   const aether = window.Aether;
   if (hash && aether && typeof aether.executeAction === 'function') {
@@ -578,16 +651,44 @@ function forwardReactiveProps(node) {
     const v = node.getAttribute(lower);
     if (v === null) return;
     const target = REACTIVE_ATTRS[lower];
+    // `explode`, `objectives`, ... are their own reactive names: writing the
+    // same attribute queues another mutation, so write only real changes, and
+    // treat an empty boolean as already normalized ("on").
+    const sameName = target === lower;
+    let next;  // null removes the attribute
     if (target === 'spatial-measure' &&
         (v === 'none' || v === 'false' || v === 'off')) {
-      node.setAttribute(target, 'none');
+      next = 'none';
+    } else if (BOOL_SET.has(target)) {
+      next = v === 'false' || (v === '' && !sameName) ? null : '';
+    } else if (v === '' || (target in OFF_VALUES && v === OFF_VALUES[target])) {
+      next = null;
+    } else {
+      next = v;
+    }
+    if (next === null) {
+      if (node.hasAttribute(target)) node.removeAttribute(target);
       return;
     }
-    if (v === '' || (BOOL_SET.has(target) && v === 'false') ||
-        (target in OFF_VALUES && v === OFF_VALUES[target])) {
-      node.removeAttribute(target);
-    } else {
-      node.setAttribute(target, BOOL_SET.has(target) ? '' : v);
+    const capsSpec = node.getAttribute('capabilities') || 'none';
+    const reqCaps = ATTR_CAPABILITY_GATES[target];
+    if ((reqCaps && !hasAllCaps(capsSpec, reqCaps)) ||
+        (target === 'xr-mode' && next === 'ar' &&
+         !hasCap(capsSpec, 'camera'))) {
+      if (node.hasAttribute(target)) node.removeAttribute(target);
+      return;
+    }
+    if (node.getAttribute(target) !== next) node.setAttribute(target, next);
+    // <three-live> has none of the spatial plugins: say so rather than
+    // ignore the change silently. (bootOne picks <xr-live> for bound XR
+    // props, so this means the prop reached the element another way.)
+    if (XR_SET.has(target) && next !== 'none' &&
+        node.localName === 'three-live' && !warnedXrOnThreeLive) {
+      warnedXrOnThreeLive = true;
+      console.warn(
+          '[ThreeLive] ' + target + ' needs <xr-live>, but this view ' +
+          'booted as <three-live>; bind the prop (or give it a value) ' +
+          'when the view first renders.');
     }
   };
   const keys = Object.keys(REACTIVE_ATTRS);
@@ -609,6 +710,11 @@ function forwardReactiveProps(node) {
         const nextCode = node.getAttribute('code');
         if (nextCode === lastCode) continue;
         lastCode = nextCode;
+        const capsSpec = node.getAttribute('capabilities') || 'none';
+        if (!hasCap(capsSpec, 'scripts')) {
+          node.removeAttribute('allow-client-scripts');
+          continue;
+        }
         if (nextCode && typeof node.executeScript === 'function') {
           node.setAttribute('allow-client-scripts', '');
           node.executeScript(nextCode);
@@ -708,28 +814,164 @@ function materialize(placeholder, tag) {
   return el;
 }
 
+const bundlePromises = new Map();
+
+function ensureTrustedScriptUrl(u) {
+  let p = window.__aeTrustedTypesPolicy;
+  if (
+    p === undefined &&
+    typeof window.trustedTypes !== 'undefined' &&
+    window.trustedTypes &&
+    typeof window.trustedTypes.createPolicy === 'function'
+  ) {
+    try {
+      p = window.trustedTypes.createPolicy('aether', {
+        createHTML: (s) => s,
+        createScriptURL: (urlStr) => {
+          const base = document.baseURI || location.href || 'http://aether.invalid/';
+          const baseUrl = new URL(base);
+          const parsed = new URL(urlStr, base);
+          if (baseUrl.protocol === 'file:' && parsed.protocol === 'file:') {
+            return urlStr;
+          }
+          const origin =
+            location.origin && location.origin !== 'null'
+              ? location.origin
+              : baseUrl.origin;
+          if (
+            (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') ||
+            parsed.origin !== origin
+          ) {
+            throw new TypeError('[Aether] Refusing cross-origin script URL: ' + urlStr);
+          }
+          return urlStr;
+        },
+      });
+    } catch (_) {
+      p = null;
+    }
+    try {
+      Object.defineProperty(window, '__aeTrustedTypesPolicy', {
+        value: p,
+        configurable: true,
+        writable: false,
+        enumerable: false,
+      });
+    } catch (_) {
+      window.__aeTrustedTypesPolicy = p;
+    }
+  }
+  return p && typeof p.createScriptURL === 'function'
+    ? p.createScriptURL(u)
+    : u;
+}
+
+function loadBundleScript(url, isXr) {
+  const getGlobal = () =>
+    isXr
+      ? window.XRLiveFull || window.ThreeLiveBundle
+      : window.ThreeLiveBundle || window.XRLiveFull;
+  const existing = getGlobal();
+  if (existing && existing.ThreeLiveElement) {
+    return Promise.resolve(existing);
+  }
+  if (bundlePromises.has(url)) return bundlePromises.get(url);
+  const p = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.async = true;
+    s.src = ensureTrustedScriptUrl(url);
+    s.onload = () => {
+      const mod = getGlobal();
+      if (mod) resolve(mod);
+      else reject(new Error('Bundle did not register global: ' + url));
+    };
+    s.onerror = () => reject(new Error('Failed to load bundle script: ' + url));
+    document.head.appendChild(s);
+  }).catch((err) => {
+    bundlePromises.delete(url);
+    return import(url).catch(() => {
+      throw err;
+    });
+  });
+  bundlePromises.set(url, p);
+  return p;
+}
+
+function hasCap(capsSpec, name) {
+  const target = String(name || '').toLowerCase().replace(/-/g, '_');
+  const tokens = String(capsSpec || '').trim().split(/\s+/);
+  let granted = false;
+  for (const raw of tokens) {
+    if (!raw) continue;
+    const neg = raw.length > 1 && raw.charAt(0) === '-';
+    const tok = neg ? raw.slice(1) : raw;
+    const head =
+        tok.split('@')[0].split(':')[0].toLowerCase().replace(/-/g, '_');
+    if (head === 'none' && !neg) {
+      granted = false;
+    } else if (head === 'all' || head === '*') {
+      granted = !neg;
+    } else if (
+        head === 'viewer' &&
+        (target === 'network' || target === 'remote_content' ||
+         target === 'camera' || target === 'external_handoff')) {
+      granted = !neg;
+    } else if (head === target) {
+      granted = !neg;
+    }
+  }
+  return granted;
+}
+
+function hasAllCaps(capsSpec, caps) {
+  return caps.every((c) => hasCap(capsSpec, c));
+}
+
 async function bootOne(placeholder) {
   placeholder.setAttribute('data-ae-booted', '');
+  const aether = window.Aether;
+  const fallbackCaps = aether &&
+          typeof aether.isCurrentRouteTrusted === 'function' &&
+          aether.isCurrentRouteTrusted() ?
+      'all' :
+      'scripts';
+  const rawCapsAttr = placeholder.getAttribute('data-ae-capabilities');
+  const capsSpec =
+      (rawCapsAttr !== null ? rawCapsAttr : fallbackCaps).trim() || 'none';
+  placeholder.removeAttribute('data-ae-capabilities');
+  // Before clean() strips "off" values: a bound XR prop needs <xr-live> even
+  // while its initial value is off, or later updates would reach an element
+  // without the spatial plugins.
+  const xrBound = hasXrBinding(placeholder);
   clean(placeholder);
+  for (const [attr, reqCaps] of Object.entries(ATTR_CAPABILITY_GATES)) {
+    if (placeholder.hasAttribute(attr) && !hasAllCaps(capsSpec, reqCaps)) {
+      placeholder.removeAttribute(attr);
+    }
+  }
+  if (placeholder.getAttribute('xr-mode') === 'ar' &&
+      !hasCap(capsSpec, 'camera')) {
+    placeholder.removeAttribute('xr-mode');
+  }
+  const xrWanted = xrBound || hasAny(placeholder, XR_ATTRS);
   // One XR-capable bundle serves both elements, so once any instance on the
   // page has loaded it, every later instance reuses it (one copy of the
   // engine, one set of plugin objects).
-  let xr =
-      hasAny(placeholder, XR_ATTRS) || Boolean(customElements.get('xr-live'));
+  let xr = xrWanted || Boolean(customElements.get('xr-live'));
   let loaded = null;
   try {
     // xr-live-full bundles and registers the spatial plugins (hold-to-ask,
-    // handles, paint, ...) before any element connects, so one import suffices.
-    loaded =
-        await import(BASE + (xr ? 'xr-live-full.js' : 'three-live-full.js'));
+    // handles, paint, ...) before any element connects, so one script load suffices.
+    loaded = await loadBundleScript(
+        BASE + (xr ? 'xr-live-full.js' : 'three-live-full.js'), xr);
   } catch (err) {
     console.warn(
         '[ThreeLive] spatial bundles unavailable; using <three-live>.', err);
     xr = false;
     try {
-      loaded = await import(BASE + 'three-live-full.js');
+      loaded = await loadBundleScript(BASE + 'three-live-full.js', false);
     } catch (err2) {
-      // Keep the placeholder and its fallback children.
+      // Keep the placeholder and its fallback.
       console.warn('[ThreeLive] three-live bundle unavailable.', err2);
       return;
     }
@@ -741,15 +983,16 @@ async function bootOne(placeholder) {
   const ThreeLiveCtor =
       (mod && mod.ThreeLiveElement) || customElements.get('three-live');
   if (ThreeLiveCtor) {
+    const baseHref = document.baseURI || window.location.href;
     ThreeLiveCtor.sandboxEngineSrc =
         new URL(
             BASE + (xr ? 'xr-live-full.js' : 'three-live-full.js'),
-            window.location.href,
+            baseHref,
             )
             .href;
     ThreeLiveCtor.sandboxIframeSrc = new URL(
                                          BASE + 'web/three-live-sandbox.html',
-                                         window.location.href,
+                                         baseHref,
                                          )
                                          .href;
   }
@@ -759,15 +1002,20 @@ async function bootOne(placeholder) {
   if (typeof window.trustedTypes !== 'undefined' && window.trustedTypes) {
     placeholder.setAttribute('sandbox', 'iframe');
   }
-  if (placeholder.hasAttribute('code')) {
+  placeholder.setAttribute('capabilities', capsSpec);
+  if (placeholder.hasAttribute('code') && hasCap(capsSpec, 'scripts')) {
     placeholder.setAttribute('allow-client-scripts', '');
+  } else {
+    placeholder.removeAttribute('allow-client-scripts');
   }
-  // The AR button is shown when `ar` is present. <xr-live> adds it when absent,
-  // so remember the author's choice; spatial modes need it to enter XR.
+  // The AR button is shown when `ar` is present and `camera` capability is
+  // granted. <xr-live> adds it when absent, so remember the author's choice;
+  // spatial modes need it to enter XR.
   const xrMode = placeholder.getAttribute('xr-mode');
-  const arWanted = placeholder.hasAttribute('ar') || xrMode === 'ar' ||
-      xrMode === 'vr' || xrMode === 'auto';
-  const tag = xr && hasAny(placeholder, XR_ATTRS) ? 'xr-live' : 'three-live';
+  const arWanted = (placeholder.hasAttribute('ar') || xrMode === 'ar' ||
+                    xrMode === 'vr' || xrMode === 'auto') &&
+      (xrMode === 'vr' || hasCap(capsSpec, 'camera'));
+  const tag = xr && xrWanted ? 'xr-live' : 'three-live';
   const el = materialize(placeholder, tag);
   wireEvents(el);
   forwardReactiveProps(el);
@@ -780,13 +1028,20 @@ async function bootOne(placeholder) {
     el.removeAttribute('ar');
 
   const inlineCode = el.getAttribute('code');
-  if (inlineCode && typeof el.executeScript === 'function') {
+  if (inlineCode && hasCap(capsSpec, 'scripts') &&
+      typeof el.executeScript === 'function') {
     el.executeScript(inlineCode);
   }
-  armGeminiLive(el, blocks);
+  if (hasCap(capsSpec, 'network') && hasCap(capsSpec, 'microphone')) {
+    armGeminiLive(el, blocks);
+  }
 }
 
 function bootAll() {
+  if (typeof document === 'undefined' || !document ||
+      typeof document.querySelectorAll !== 'function') {
+    return;
+  }
   for (const p of Array.from(
            document.querySelectorAll('ae-three-live:not([data-ae-booted])'))) {
     bootOne(p);

@@ -148,9 +148,9 @@ final class LazyScrollTests: XCTestCase {
   }
 
   private func apply(_ root: Aetherux_Protocol_UINode, stateStore: StateStore) throws
-    -> UiViewportState
+    -> AetherHostState
   {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
     try applySerializedLayout(
@@ -164,7 +164,7 @@ final class LazyScrollTests: XCTestCase {
     _ root: Aetherux_Protocol_UINode, scrollId: String = "page",
     stateStore: StateStore = StateStore(), isVirtualized: Bool = false, isNested: Bool = false,
     wasUnwrapped: Bool = false
-  ) throws -> (outcome: LazyScrollOutcome, viewport: UiViewportState) {
+  ) throws -> (outcome: LazyScrollOutcome, viewport: AetherHostState) {
     let viewport = try apply(root, stateStore: stateStore)
     let vp = viewport.getRawPointerOrZero()
     let scrollNode = try XCTUnwrap(viewport.findNodeById(scrollId))
@@ -667,7 +667,7 @@ final class LazyScrollTests: XCTestCase {
           ?? TestLinker.goldenRoute("core/test/\(route).pb")
       else { continue }
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: routeData, viewportState: viewport, stateStore: stateStore)
@@ -842,7 +842,7 @@ final class LazyScrollTests: XCTestCase {
     #endif
 
     init(
-      root: UpbNode, viewport: UiViewportState, stateStore: StateStore,
+      root: UpbNode, viewport: AetherHostState, stateStore: StateStore,
       tracker: NodeInvalidationTracker
     ) {
       let rootView = AnyView(
@@ -998,7 +998,7 @@ final class LazyScrollTests: XCTestCase {
   /// handles the reconcile returns plus the readers of the written keys, in the same turn.
   @MainActor
   private struct Mounted {
-    let viewport: UiViewportState
+    let viewport: AetherHostState
     let stateStore: StateStore
     let tracker: NodeInvalidationTracker
     let host: Host
@@ -1024,7 +1024,7 @@ final class LazyScrollTests: XCTestCase {
     throws -> Mounted
   {
     let tracker = NodeInvalidationTracker()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
     try applySerializedLayout(
@@ -1110,11 +1110,10 @@ final class LazyScrollTests: XCTestCase {
     let eagerProxy = try XCTUnwrap(ScrollProxyRegistry.shared.proxy(for: "page"))
     eagerProxy.scrollTo("item_40", anchor: .top)
     eager.host.settle(0.5)
-    #if canImport(UIKit)
-      XCTAssertEqual(eager.host.offset, lazyOffset, accuracy: 1)
-    #else
-      XCTAssertEqual(eager.host.offset, lazyOffset, accuracy: 16)
-    #endif
+    // SwiftUI places a jump to a `LazyVStack` row it has not measured from its size estimates:
+    // on UIKit as on AppKit, item_40 can land one spacing (16pt) past where the eager stack puts
+    // it (item_10 / 39 / 41 land exactly), and a later jump may or may not correct it.
+    XCTAssertEqual(eager.host.offset, lazyOffset, accuracy: 16)
     eagerProxy.scrollTo("wrapper", anchor: .top)
     eager.host.settle(0.5)
     XCTAssertEqual(eager.host.offset, 0, accuracy: 1)

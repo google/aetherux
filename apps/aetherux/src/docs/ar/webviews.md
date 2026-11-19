@@ -53,27 +53,46 @@ layout: "default"
 
 ## ترميز HTML السطري وعناوين URL البعيدة
 
-استخدم `srcDoc` (أو `sourceHTML` في Compose) لعرض ترميز HTML معزول، أو `src` لتضمين عنوان URL خارجي:
+استخدم `srcDoc` (أو `WebView.loadDataWithBaseURL` داخل `AndroidView` في Compose)
+لعرض ترميز HTML معزول، أو `src` (`WebView.loadUrl`) لتضمين عنوان URL خارجي:
 
 \=== "Compose"
 
 ```kotlin
-HTML(
-  sourceHTML =
-    "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+AndroidView(
+  factory = { context ->
+    WebView(context).apply {
+      contentDescription = "Status widget"
+      loadDataWithBaseURL(
+        null,
+        "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
+        "text/html",
+        "UTF-8",
+        null,
+      )
+    }
+  },
   modifier = Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(8.dp)),
 )
 ```
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var page = WebPage()
+-->
+
 ```swift
-Html(
-  srcDoc: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>",
-  title: "Status widget"
-)
-.frame(maxWidth: .infinity, height: 120)
-.cornerRadius(8)
+// import WebKit; @State private var page = WebPage()
+WebView(page)
+  .accessibilityLabel("Status widget")
+  .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
+  .clipShape(RoundedRectangle(cornerRadius: 8))
+  .onAppear {
+    page.load(
+      html: "<div style='padding:16px;background:#1e293b;color:#38bdf8;'><h3>Sandboxed Embed</h3></div>"
+    )
+  }
 ```
 
 === "JSX"
@@ -114,11 +133,15 @@ Semantics(
 1. **من المضيف إلى الضيف (`params`)**: عند ربط `params` على `<HTML>` أو `<iframe>`، تخزّن بيئة التشغيل التحديثات مؤقتًا حتى ينتهي الإطار الضيف من التحميل (أو يرسل `{ type: "aether:ready" }`)، ثم ترسل `{ type: "aether:params", params }` إلى كائن `window` الخاص بالإطار كلما تغيّر كائن JSON المتسلسل.
 2. **من الضيف إلى المضيف (`onMessage`)**: عندما يستدعي الكود داخل الإطار الضيف `window.parent.postMessage({ type: "aether:message", data: payload }, "*")`، يرسل Aether الإجراء `onMessage` على عنصر `<HTML>` / `<iframe>` المالك مع `$event.data` و`$event.origin`.
 
+<!-- snippet: expr
+const [selectedPoint, setSelectedPoint] = useState("");
+-->
+
 ```jsx
 <iframe
   title="Interactive chart"
   src="/widgets/chart.html"
-  params={{ theme: sys.theme, series: state.metrics }}
+  params={{ theme: Aether.sys.theme, series: state.metrics }}
   onMessage={(e) => setSelectedPoint(e.data)}
   style={{ width: "100%", height: 240, borderRadius: 12 }}
 />

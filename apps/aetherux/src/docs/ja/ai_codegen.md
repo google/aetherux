@@ -17,80 +17,78 @@ sidebar_title: "AI コード生成"
 layout: "default"
 ---
 
-Aether は AI 支援による UI エンジニアリングとライブ生成 UI のために設計されています。イディオマティックな
-**Compose**（`.kt`、デフォルト言語）、**SwiftUI**（`.swift`）、**JSX**（`.tsx`）、**Flutter**（`.dart`）、および
-**A2UI**（`.a2ui`、`.a2ui.json`、`.a2ui.jsonl`）を純粋な Rust
-でサブミリ秒のうちにコンパクトなマルチプラットフォーム UI バンドルへコンパイルするため、LLM
-はクライアント固有のグルーコードを記述することなく、Android、iOS、Web、Windows、Flutter でネイティブに描画される画面を生成できます。
+Aether は、**Android、iOS、Web、Flutter** 全体での AI 支援 UI エンジニアリングとライブ生成 UI
+のために構築されています。
 
-## コード生成モードの選択
+イディオマティックな **Compose**（`.kt`）、**SwiftUI**（`.swift`）、インポート不要の
+**JSX**（`.tsx`）、**Flutter**（`.dart`）、および
+**A2UI**（`.a2ui`、`.a2ui.json`）を高速にコンパイルするため、コーディング エージェントは UI
+サーフェスの検証、自動修復、ピクセルフィット、シミュレーションを実行できます。これは、既存アプリ内にライブ
+サーフェスを埋め込む場合でも、グリーンフィールドでマルチプラットフォーム アプリを構築する場合でも同様です。
 
-入力形式とレイテンシ要件に合わせてワークフローを選択してください（プロジェクトのオーサリング言語である
-**Compose**、**SwiftUI**、**JSX**、または **Flutter** を使用します。新規プロジェクトのデフォルトは
-**Compose** です）。
+## 生成ワークフローの選択
 
-| モード                  | 入力                     | 対応言語                                             | 用途                                                    |
-| :------------------- | :--------------------- | :----------------------------------------------- | :---------------------------------------------------- |
-| **1.                 | テキスト プロンプトまたは機能仕様      | スタイル指定なしの Aether                                 | 出力トークンを約 36%                                          |
-: Prompt-to-UI（CSS     :                        : Compose（`.kt`）、SwiftUI（`.swift`）、JSX（`.tsx`）、または : 削減し、テーマに自動適応するインタラクティブなフォーム、ダッシュボード、カード、画面フローを生成する場合。 :
-: 不要のセマンティック生成 UI）**   :                        : Flutter（`.dart`）                                 :                                                       :
-| **2.                 | スクリーンショット、PNG モック、または  | トークンでスタイル設定された Aether                            | 特定のビジュアル レイアウト、カラーパレット、余白階層を                          |
-: Design-to-Code（モックから : Figma エクスポート           : Compose（`.kt`）、SwiftUI（`.swift`）、JSX（`.tsx`）、または : Android、iOS、Web、Windows、Flutter 全体で忠実に再現する場合。         :
-: UI へ）**              :                        : Flutter（`.dart`）                                 :                                                       :
-| **3. ライブ A2UI        | エージェントのツール出力またはストリーミング | A2UI（`.a2ui`、`.a2ui.json`、`.a2ui.jsonl`）         | SSE や WebSocket を介してエージェントから軽量で宣言的な UI                |
-: ストリーミング**            : LLM 応答                 :                                                  : カードやフォームを直接ストリーミングする場合。詳しくは [A2UI による生成 UI](a2ui)     :
-:                      :                        :                                                  : をご覧ください。                                              :
+次の表に、Aether の 3 つの AI UI ワークフローの比較を示します。
+
+| ワークフロー                   | 入力                     | オーサリング形式                                         | 用途                                                              |
+| :----------------------- | :--------------------- | :----------------------------------------------- | :-------------------------------------------------------------- |
+| **Prompt-to-UI（セマンティック生成 | テキスト プロンプトまたは機能仕様      | Compose（`.kt`）、SwiftUI（`.swift`）、JSX（`.tsx`）、または | 出力トークンを約 36%                                                    |
+: UI）**                    :                        : Flutter（`.dart`）                                 : 削減し、ライトテーマとダークテーマに自動適応するインタラクティブなフォーム、ダッシュボード、カード、画面フローを生成する場合。 :
+| **Design-to-Code（モックから   | スクリーンショット、PNG モック、または  | Compose（`.kt`）、SwiftUI（`.swift`）、JSX（`.tsx`）、または | [`bin/aether mcp`](mcp) を介して、**Android、iOS、Web、Flutter**        |
+: UI へ）**                  : Figma エクスポート           : Flutter（`.dart`）                                 : 全体で正確な境界、タイポグラフィ、カラーパレット、余白階層を再現する場合。                           :
+| **ライブ A2UI ストリーミング**     | エージェントのツール出力またはストリーミング | A2UI（`.a2ui`、`.a2ui.json`、`.a2ui.jsonl`）         | バックエンド エージェントから `AetherHost` へ宣言的な UI  |
+:                          : LLM レスポンス              :                                                  : カード、フォーム、モーダルを直接ストリーミングする場合。[A2UI とライブ エージェント                   :
+:                          :                        :                                                  : ストリーミング](a2ui)をご覧ください。                                          :
 
 ## プリインストールされたエージェント スキルと `llms.txt`
 
-`bin/aether init <app_name>` で作成されたすべてのプロジェクトには、以下が含まれています。
+`bin/aether init <app_name>` で作成されたすべてのプロジェクト（および [`bin/aether mcp`](mcp)
+に接続されたすべてのセッション）には、以下が含まれています。
 
-* **`AGENTS.md`**: AI コーディング エージェント向けのワークスペース レベルの指示書。
-* **`.agents/skills/`**: プロジェクトの言語に合わせて調整されたタスク別スキル。
-    *   `aether_kt_genui` / `aether_swift_genui` / `aether_jsx_genui` /
-        `aether_dart_genui`: Prompt-to-UI のセマンティック オーサリング ルール。
-    *   `aether_kt_design_to_code` / `aether_swift_design_to_code` /
-        `aether_jsx_design_to_code` / `aether_dart_design_to_code`: ビジュアル
-        モックの検査とクローズドループ調整。
-    *   `aether_kt_migrate` / `aether_swift_migrate` / `aether_dart_migrate`:
-        Jetpack Compose、SwiftUI、および Flutter からの自動・ガイド付きマイグレーション。
-    * `aether_a2ui`: [A2UI](https://a2ui.org) 生成 UI のワークフローとオーサリング
-      ルール。
-* **`llms.txt`**: リポジトリ ルート（`llms.txt`）および `/docs/llms.txt` に配置された単一ファイルのコンパクトなリファレンス。外部の
-  LLM プロンプトにそのまま貼り付けて利用できます。
+*   **`AGENTS.md`**: コーディング エージェント向けのワークスペース指示書。
+*   **`.agents/skills/`**: 使用する言語に合わせたタスク別スキル。
+    *   `aether_compose_genui`、`aether_swiftui_genui`、`aether_jsx_genui`、`aether_flutter_genui`:
+        セマンティックな Prompt-to-UI オーサリング ルール。
+    *   `aether_compose_design_to_code`、`aether_swiftui_design_to_code`、`aether_jsx_design_to_code`、`aether_flutter_design_to_code`:
+        モックのキャリブレーション、レイアウト監査、およびクローズドループの数値スタイル フィット。
+    *   `aether_compose_migrate`、`aether_swiftui_migrate`、`aether_flutter_migrate`:
+        ネイティブ フレームワークと Aether ルート間のガイド付きマイグレーション。
+    *   `aether_a2ui`: **A2UI** ストリーミング構文ルール。
+*   **`llms.txt`**: リポジトリ ルート（`llms.txt`）および `/docs/llms.txt`
+    に配置された単一ファイルのコンパクトなリファレンス。任意の LLM プロンプトにそのまま貼り付けて利用できます。
 
-## Prompt-to-UI: CSS 不要のセマンティック オーサリング
+## Prompt-to-UI: セマンティック オーサリング
 
-テキスト プロンプトから（ピクセル単位のモックアップなしで）UI を生成する場合は、**インラインの
-`style={{...}}` や `className` 属性を省略**し、Aether のセマンティック HTML/JSX
-プリミティブ（`<Screen>`、`<VStack>`、`<HStack>`、`<fieldset>`、`<legend>`、`<h1>`〜`<h6>`、`<p>`、`<label>`、`<Input>`、`<SegmentedControl>`、`<Picker>`、`<DatePicker>`、`<Chip>`、`<Badge>`、`<Button>`、`<Dialog>`）を組み合わせて画面を構築するようモデルに指示します。
+ピクセル モックアップなしで機能プロンプトから UI を生成する際は、冗長なインライン CSS
+を記述する代わりに、Compose（`androidx.compose.*`）、SwiftUI（`SwiftUI`）、Flutter（`package:flutter/material.dart`）では標準のプラットフォーム
+インポートを使用し、JSX ではインポート不要のアンビエント フックとタグを使用してセマンティック コンポーネントから画面を構成するようモデルに指示します。
 
-`aether-components.css` と Compose、SwiftUI、Flutter のネイティブ トークン リゾルバが
-`tokens.json` からセマンティック コンポーネントを自動的にスタイリングするため、CSS 不要の Aether JSX
-では次のメリットが得られます。
-
-* 手動でスタイル付けされた JSX と比較して、**出力トークンを約 36% 削減**、**コード行数を約
-  46% 削減**。
-*   Android、iOS、Web、Flutter 全体で **ライトモードとダークモードに自動適応**。
-* **インポートのボイラープレートが不要**: すべてのプリミティブ、セマンティック コンポーネント、フックは
-  `ambient.d.ts` でアンビエント宣言されています。
+*   手動でスタイル指定したレイアウトと比較して、**出力トークンを約 36% 削減**し、**コード行数を約 46% 削減**できます。
+*   **Android、iOS、Web、Flutter** 全体で **ライトモードとダークモードに自動適応**します。
+*   仮想 DOM を介さず、プラットフォームの UI プリミティブを通じて**直接ネイティブ レンダリング**を行います。
 
 \=== "Compose"
 
 ```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-@Screen(title = "Submit Expense Claim")
 @Composable
 fun ExpenseClaimScreen() {
   var title by remember { mutableStateOf("") }
   var amount by remember { mutableStateOf("") }
   var category by remember { mutableStateOf("Travel") }
-  var date by remember { mutableStateOf("2026-05-01") }
 
-  Card {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Text(
         "Submit Expense Claim",
         fontSize = 20.sp,
@@ -101,38 +99,24 @@ fun ExpenseClaimScreen() {
         onValueChange = { title = it },
         label = { Text("Description") },
         placeholder = { Text("Client dinner or flight") },
-        rules = listOf(required("Description is required")),
       )
       OutlinedTextField(
         value = amount,
         onValueChange = { amount = it },
         label = { Text("Amount (USD)") },
-        type = "number",
-        rules = listOf(required("Amount is required")),
       )
-      Text("Category", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-      SegmentedControl(
-        value = category,
-        options = listOf("Travel", "Meals", "Lodging"),
-        onValueChange = { category = it },
-      )
-      Text("Receipt Date", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-      DatePicker(
-        value = date,
-        min = "2026-01-01",
-        max = "2026-12-31",
-        onValueChange = { date = it },
-      )
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Travel", "Meals", "Lodging").forEach { item ->
+          FilterChip(
+            selected = category == item,
+            onClick = { category = item },
+            label = { Text(item) },
+          )
+        }
+      }
       Button(
-        variant = ComponentVariant.Primary,
         enabled = title.isNotEmpty() && amount.isNotEmpty(),
-        onClick = Aether.host(
-          "submit_expense",
-          "title" to title,
-          "amount" to amount,
-          "category" to category,
-          "date" to date,
-        ),
+        onClick = { title = ""; amount = "" },
       ) {
         Text("Submit Claim")
       }
@@ -146,44 +130,31 @@ fun ExpenseClaimScreen() {
 ```swift
 import SwiftUI
 
-@Screen(title: "Submit Expense Claim")
 struct ExpenseClaimScreen: View {
   @State private var title = ""
   @State private var amount = ""
   @State private var category = "Travel"
-  @State private var date = "2026-05-01"
 
   var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Submit Expense Claim")
-          .font(.title2.bold())
-        Text("Description")
-        TextField("Client dinner or flight", text: $title)
-        Text("Amount (USD)")
-        TextField("0.00", text: $amount)
-        Text("Category")
-        SegmentedControl(
-          selection: $category,
-          options: ["Travel", "Meals", "Lodging"]
-        )
-        Text("Receipt Date")
-        DatePicker("Receipt Date", selection: $date)
-        Button("Submit Claim") {
-          Aether.host(
-            "submit_expense",
-            [
-              "title": title,
-              "amount": amount,
-              "category": category,
-              "date": date,
-            ]
-          )
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(title.isEmpty || amount.isEmpty)
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Submit Expense Claim")
+        .font(.title2.bold())
+      TextField("Client dinner or flight", text: $title)
+      TextField("Amount (USD)", text: $amount)
+      Picker("Category", selection: $category) {
+        Text("Travel").tag("Travel")
+        Text("Meals").tag("Meals")
+        Text("Lodging").tag("Lodging")
       }
+      .pickerStyle(.segmented)
+      Button("Submit Claim") {
+        title = ""
+        amount = ""
+      }
+      .buttonStyle(.borderedProminent)
+      .disabled(title.isEmpty || amount.isEmpty)
     }
+    .padding(16)
   }
 }
 ```
@@ -192,66 +163,50 @@ struct ExpenseClaimScreen: View {
 
 ```tsx
 export default function ExpenseClaimScreen() {
-  const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Travel");
-  const [date, setDate] = useState("2026-05-01");
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState('Travel');
 
   return (
-    <Screen title="Submit Expense Claim">
-      <fieldset>
-        <legend>Expense Details</legend>
-        <VStack>
-          <h2>Submit Expense Claim</h2>
-          <label>
-            Description
-            <Input
-              placeholder="Client dinner or flight"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required="Description is required"
-            />
-          </label>
-          <label>
-            Amount (USD)
-            <Input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required="Amount is required"
-              min={1}
-              max={10000}
-            />
-          </label>
-          <label>
-            Category
-            <SegmentedControl
-              options={["Travel", "Meals", "Lodging"]}
-              selected={category}
-              onChange={(e) => setCategory(e.target.value)}
-            />
-          </label>
-          <label>
-            Receipt Date
-            <DatePicker
-              value={date}
-              min="2026-01-01"
-              max="2026-12-31"
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <Button
-            variant="primary"
-            disabled={!title || !amount}
-            onClick={() =>
-              Aether.host("submit_expense", { title, amount, category, date })
-            }
-          >
-            Submit Claim
-          </Button>
-        </VStack>
-      </fieldset>
-    </Screen>
+    <fieldset>
+      <legend>Expense Details</legend>
+      <h2>Submit Expense Claim</h2>
+      <label>
+        Description
+        <input
+          placeholder="Client dinner or flight"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Amount (USD)
+        <input
+          type="number"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Category
+        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="Travel">Travel</option>
+          <option value="Meals">Meals</option>
+          <option value="Lodging">Lodging</option>
+        </select>
+      </label>
+      <button
+        disabled={!title || !amount}
+        onClick={() => {
+          setTitle('');
+          setAmount('');
+        }}
+      >
+        Submit Claim
+      </button>
+    </fieldset>
   );
 }
 ```
@@ -260,10 +215,7 @@ export default function ExpenseClaimScreen() {
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:aether_flutter/aether_flutter.dart';
 
-@Screen(title: 'Submit Expense Claim')
 class ExpenseClaimScreen extends StatefulWidget {
   const ExpenseClaimScreen({super.key});
 
@@ -275,97 +227,124 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
   String title = '';
   String amount = '';
   String category = 'Travel';
-  String date = '2026-05-01';
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Column(
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Submit Expense Claim', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          TextField(
-            decoration: const InputDecoration(
-              labelText: 'Description',
-              hintText: 'Client dinner or flight',
+      margin: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          spacing: 12,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Submit Expense Claim',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            onChanged: (v) => setState(() => title = v),
-          ),
-          TextField(
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Amount (USD)'),
-            onChanged: (v) => setState(() => amount = v),
-          ),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'Travel', label: Text('Travel')),
-              ButtonSegment(value: 'Meals', label: Text('Meals')),
-              ButtonSegment(value: 'Lodging', label: Text('Lodging')),
-            ],
-            selected: {category},
-            onSelectionChanged: (selection) => setState(() => category = selection.first),
-          ),
-          InputDatePickerFormField(
-            initialDate: DateTime.parse(date),
-            firstDate: DateTime(2026),
-            lastDate: DateTime(2026, 12, 31),
-            onDateSubmitted: (picked) => setState(
-              () => date = picked.toIso8601String().substring(0, 10),
+            TextField(
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'Client dinner or flight',
+              ),
+              onChanged: (v) => setState(() => title = v),
             ),
-          ),
-          ElevatedButton(
-            onPressed: (title.isEmpty || amount.isEmpty)
-                ? null
-                : () => const MethodChannel('aether/host').invokeMethod('submit_expense', {
-                      'title': title,
-                      'amount': amount,
-                      'category': category,
-                      'date': date,
-                    }),
-            child: const Text('Submit Claim'),
-          ),
-        ],
+            TextField(
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Amount (USD)'),
+              onChanged: (v) => setState(() => amount = v),
+            ),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'Travel', label: Text('Travel')),
+                ButtonSegment(value: 'Meals', label: Text('Meals')),
+                ButtonSegment(value: 'Lodging', label: Text('Lodging')),
+              ],
+              selected: {category},
+              onSelectionChanged: (s) => setState(() => category = s.first),
+            ),
+            ElevatedButton(
+              onPressed: (title.isEmpty || amount.isEmpty)
+                  ? null
+                  : () => setState(() {
+                        title = '';
+                        amount = '';
+                      }),
+              child: const Text('Submit Claim'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 ```
 
-## Design-to-Code: モックアップやスクリーンショットの変換
+## Design-to-Code: 4 段階のクローズドループ パイプライン
 
-ビジュアル モックアップや Figma のスクリーンショットを Aether コードに変換する際は、目視でピクセル寸法を推測するのではなく、Aether
-のビジュアル検査ツールを使用します。
+高コストなビジョンモデルの再試行を繰り返して LLM にピクセル座標を推測させる代わりに、Aether は**決定論的な AST および数値最適化**（LLM
+トークン消費ゼロ）と**セマンティックなレイアウト オーサリング**を分離します。
 
-### 1. レイアウトと色構造の抽出（`bin/aether inspect`）
-
-リファレンス PNG に対して `bin/aether inspect` を実行し、測定された背景色・前景色の
-HEX カラー、パディング、ギャップ、アスペクト比を含む階層的なバウンディング ボックス ツリーに画像をセグメント化します。
-
-```bash
-bin/aether inspect path/to/mockup.png
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    M["1. モックの検査<br/>(aether inspect)"] --> G["0-shot コード生成<br/>(.kt、.swift、.tsx、.dart)"]
+    G --> X["2. AST 自動修正<br/>(aether fix, 0 トークン)"]
+    X --> F["3. 座標降下法フィット<br/>(aether fit, 0 トークン)"]
+    F --> R["4. 監査とシミュレーション<br/>(aether_render / aether_sim)"]
 ```
 
-デフォルトでは、インスペクタは標準出力に Markdown 形式のレイアウト・カラー キャリブレーション表を出力し、`./<mockup>.inspect/`
-に注釈付きのビジュアル オーバーレイ（`<frame>.annotated.png`、`<frame>.annotated.layout.png`）を書き出します。以下の情報を含む
-`MockIR` JSON も出力したい場合は、`--emit md,json,overlay` を指定します。
+### ステージ 1: 境界と色のキャリブレーション（`bin/aether inspect`）
 
-* **`bbox`**: 検出された各領域のピクセル単位の `[x, y, width, height]`。
-* **`bg` と `fg`**: 主要なサーフェス色と前景色の HEX カラー（`#RRGGBB`）。
-* **`padding` と `gap`**: 測定された内側パディングと隣接要素間の余白。
-* **`children`**: 上から下、左から右の順に並んだネストされた子領域。
+コードを生成する前に、ターゲットの PNG または Figma エクスポートに対して `bin/aether inspect` を実行します。
 
-### 2. 共通の色と余白を `tokens.json` にマッピングする
+```bash
+bin/aether inspect designs/checkout_mock.png
+```
 
-モックアップの主要パレットとサーフェス トークンを `src/styles/tokens.json` に配置し、`var(--color-surface)`、`var(--color-primary)`、`var(--color-text-muted)`（Compose
-では `AetherTheme.colors.*`）で参照します。
+デフォルトでは、インスペクタはトークン予算内に収めた Markdown 形式のレイアウト・カラー
+キャリブレーション表（`[x, y, width, height]` 領域、主要なサーフェス色およびテキストの HEX
+カラー、測定されたパディング、隣接要素間のギャップ）を標準出力に出力し、注釈付きのビジュアル オーバーレイ（`<frame>.annotated.png` と
+`<frame>.annotated.layout.png`）を `./designs/checkout_mock.png.inspect/`
+に書き出します。生の `MockIR` JSON も必要な場合は `--emit md,json,overlay` を指定します。
 
-### 3. クローズドループ コンパイルとランタイム デバッグ
+### ステージ 2: トークン消費ゼロの AST 自動修正（`bin/aether fix`）
 
-1. **機械可読なコンパイラ診断**: `bin/aether build --diagnostic-format json`
-   を実行すると、コーディング エージェントが構造化されたエラーコード（`AE1xxx`〜`AE2xxx`）、ソース範囲、修正案（`suggested_fix`）を解析できます。
-2. **AI 向けに整形されたランタイムログ**: `bin/aether logs --format=ai`（または
-   `bin/aether logs -e`）を実行すると、LLM のコンテキスト ウィンドウに最適化されたコンパクトな単一行形式でランタイム
-   エラー、404、クラッシュを検査できます。
-3. **反復的なビジュアル検証**: レンダリングされたスクリーンショットに対して `bin/aether inspect`
-   を再実行し、測定されたバウンディング ボックス、余白、サーフェス カラーをリファレンス モックアップと比較します。
+コンパイル エラーの修正に LLM のターンを費やす前に、`bin/aether fix`（または `aether_fix` MCP ツール）を実行します。4
+つの言語すべてにわたって決定論的な編集が適用されます。
+
+*   **Compose、SwiftUI、および Flutter**: 非ポータブルなアイコン バリアントをクロスプラットフォーム
+    カタログのグリフに正規化し（`AE1093`）、未使用のプラットフォーム専用インポートを削除します（`AE2002`）。
+*   **JSX および TSX**: JSX テキスト内の生の `<`、`>`、`}` および TeX 数式の波括弧をエスケープし（`AE1001` および
+    `AE1101`）、不足しているローカル コンポーネントのインポートを挿入し（`AE1047`）、無効な `attr="default"`
+    属性を除去します（`AE1066`）。
+
+```bash
+bin/aether fix --input src/CheckoutScreen.kt
+```
+
+### ステージ 3: 数値スタイル リテラルのピクセルフィット（`bin/aether fit`）
+
+LLM が生成するフォントサイズ、パディング、ギャップ、角丸半径には、通常数ピクセルの誤差が生じます。`bin/aether fit`（および MCP の
+`aether_fit`）は、AST
+の数値リテラル（`fontSize`、`padding`、`gap`、`borderRadius`、`width`、`height`）に対して直接決定論的な座標降下法を実行し、候補ステップごとにメモリ内で再レンダリングを行って、**LLM
+トークンを一切消費せずに**ターゲット モック PNG との SSIM を最大化します。
+
+```bash
+bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
+```
+
+### ステージ 4: ヘッドレス レイアウト監査とインタラクティブ シミュレーションの実行
+
+コミットする前に、レイアウトの健全性とインタラクティブな動作を検証します。
+
+*   **外観とレイアウトの監査（`AE4001`〜`AE4008`）**: `aether_inspect` と `aether_render` は、2×2
+    のマルチビューポート コンタクト
+    シート（`320x568`、`390x844`、`768x1024`、`1280x800`）全体で、テキストのクリッピング、隣接要素の重なり、ビューポートのはみ出し、小さすぎるタップ
+    ターゲット、およびコントラスト不足の前景色・背景色の組み合わせを検出します。
+*   **インタラクティブ フィルムストリップ（`aether_sim`）**:
+    ユーザー操作（`click`、`input`、`submit`、`navigate`）をスクリプト化し、各ステップ後の状態差分とあわせてレンダリングされた水平フィルムストリップ
+    PNG を確認できます。
+*   **ベンチマーク ハーネス（`evals/`）**: `evals/README.md` に記載されている Aether の 50
+    タスク・マルチ言語ベンチマーク（`0-Shot` → `+ Fix` → `+ Fit` →
+    `+ Repair`）を使用して、モデルやプロンプトの精度を測定できます。

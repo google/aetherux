@@ -28,7 +28,7 @@ import aether_client_core_shared
 /// Proves the Swift `@_silgen_name` declarations actually bind to the Rust
 /// `extern "C"` symbols, and that data crosses the boundary intact.
 ///
-/// This is deliberately a separate target from `UiViewportCanvasTest`. A
+/// This is deliberately a separate target from `AetherHostTest`. A
 /// `swift_library` only *compiles*: an unresolved `@_silgen_name` is invisible
 /// until something links, so `aether_client_ios_sdk_lib` building green proves
 /// nothing about symbol resolution. `ios_unit_test` does link, which makes this
@@ -51,10 +51,10 @@ class UpbBridgeLinkTest: XCTestCase {
   /// A viewport with the sample layout applied, plus its retained pointer.
   ///
   /// The pointer comes from `getRawPointerOrZero()`, so it is owned by the
-  /// `UpbTreeRef` attached to the returned `UiViewportState` and stays valid
+  /// `UpbTreeRef` attached to the returned `AetherHostState` and stays valid
   /// for exactly as long as that object does.
-  private func makePopulatedViewport() throws -> (UiViewportState, Int64) {
-    let viewportState = UiViewportState()
+  private func makePopulatedViewport() throws -> (AetherHostState, Int64) {
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     let data = try loadSampleLayout()
     try applySerializedLayout(
@@ -167,7 +167,7 @@ class UpbBridgeLinkTest: XCTestCase {
   /// owner, and a handle whose owner is gone resolves to nothing instead of
   /// dereferencing freed memory.
   func testRetainedPointerOutlivesReadsAndFailsClosedAfterRelease() throws {
-    var viewport: UiViewportState? = UiViewportState()
+    var viewport: AetherHostState? = AetherHostState()
     let stateStore = StateStore()
     try applySerializedLayout(
       bytes: try loadSampleLayout(), viewportState: viewport!, stateStore: stateStore)
@@ -316,8 +316,8 @@ class UpbBridgeLinkTest: XCTestCase {
 
   /// A viewport whose root holds `rows` text nodes `row_<i>`, row `i` bound to
   /// `keys[i % keys.count]`, built through the UniFFI patch adapter (no layout proto needed).
-  private func makeBoundRowsViewport(rows: Int, keys: [String]) -> (UiViewportState, StateStore) {
-    let viewportState = UiViewportState()
+  private func makeBoundRowsViewport(rows: Int, keys: [String]) -> (AetherHostState, StateStore) {
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     for key in keys { stateStore.setState(key: key, value: "0") }
     viewportState.setStateStore(stateStore: stateStore)

@@ -408,6 +408,7 @@ pub(super) fn url_decode(s: &str) -> String {
 pub(super) fn is_content_hashed_path(path: &str) -> bool {
     if path.starts_with("/_aether/scripts/")
         || path.starts_with("/_aether/styles/")
+        || path.starts_with("/_aether/icons/")
         || path.starts_with("/_aether/dict/")
     {
         return true;

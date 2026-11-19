@@ -171,7 +171,7 @@ final class GoldenRouteHost {
   /// Mounts `root` rendered from `viewport`, with `tracker` as the canvas's invalidation tracker,
   /// and renders it to a stable, committed state (see `renderUntilStable`). The root view's type
   /// is the same for every call, so SwiftUI diffs a new root against the previous one exactly as
-  /// `UiViewportCanvas` does when it swaps routes in place.
+  /// `AetherHost` does when it swaps routes in place.
   ///
   /// `ignoresSafeArea` lays the canvas out from the window's top-left corner instead of below the
   /// simulator's safe-area inset, as `FlexLayoutBoundsTest` does, so rasters line up with the
@@ -179,7 +179,7 @@ final class GoldenRouteHost {
   @discardableResult
   func mount(
     root: UpbNode,
-    viewport: UiViewportState,
+    viewport: AetherHostState,
     stateStore: StateStore,
     tracker: NodeInvalidationTracker,
     ignoresSafeArea: Bool = false

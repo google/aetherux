@@ -1103,7 +1103,9 @@ globalThis.input = new Proxy({}, {
     createImageData: unsupported('createImageData'),
     drawImage: unsupported('drawImage'),
     createPattern: unsupported('createPattern'),
-    isPointInPath: unsupported('isPointInPath'),
+    isPointInPath: function(x, y, fillRule) {
+      return OP(49, +x, +y, typeof fillRule === 'string' ? fillRule : 'nonzero');
+    },
     isPointInStroke: unsupported('isPointInStroke'),
     toDataURL: unsupported('toDataURL'),
     toBlob: unsupported('toBlob')

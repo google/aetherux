@@ -372,6 +372,8 @@ struct Settings {
     resolve_dir: Option<PathBuf>,
     /// [`CompileOptions::component_libraries`].
     component_libraries: Vec<String>,
+    /// App `icons` configuration (`material` & `custom`).
+    icons_config: aether_common::icons_config::IconsConfig,
 }
 
 /// Where the walk is.
@@ -682,6 +684,10 @@ impl<'a> Lowerer<'a> {
                 scripting: opts.scripting,
                 resolve_dir: opts.resolve_dir.map(Path::to_path_buf),
                 component_libraries: opts.component_libraries.to_vec(),
+                icons_config: crate::resolver::load_icons_config_from_resolve_dir(
+                    opts.resolve_dir,
+                    Some(resolver),
+                ),
             },
             graph: ModuleGraph {
                 resolver,
@@ -738,6 +744,7 @@ impl<'a> Lowerer<'a> {
             state: StateSeeds {
                 initial,
                 media_queries: std::collections::BTreeMap::new(),
+                custom_media_hooks: HashMap::new(),
                 entity_bindings: std::collections::BTreeMap::new(),
                 repeater_scoped: HashMap::new(),
                 mount_defaults: HashMap::new(),
@@ -1184,7 +1191,7 @@ impl<'a> Lowerer<'a> {
             // A local stand-in for an ambient hook (`const useWindowDimensions = () => {..}`,
             // often with `window` resize listeners) is dead code: calls resolve to the ambient
             // hook by name (`hooks::parse_hook`), so it is neither validated nor emitted.
-            if declares_ambient_hook_stand_in(stmt) {
+            if declares_ambient_hook_stand_in(stmt) || self.try_register_custom_media_hook(stmt) {
                 continue;
             }
             match stmt {
@@ -1262,10 +1269,12 @@ impl<'a> Lowerer<'a> {
                                     }
                                 } else if id.name == "revalidate" {
                                     is_metadata_or_revalidate = true;
-                                    if let Some(Expression::NumericLiteral(n)) =
-                                        decl.init.as_ref().map(|e| e.without_parentheses())
+                                    if let Some(seconds) = decl
+                                        .init
+                                        .as_ref()
+                                        .and_then(|e| hooks::revalidate_seconds_literal(e))
                                     {
-                                        self.screen.set_revalidate_seconds(n.value as i32);
+                                        self.screen.set_revalidate_seconds(seconds);
                                     }
                                 }
                             }
@@ -1677,6 +1686,33 @@ impl<'a> Lowerer<'a> {
             eb.set_entity_type(&entity_type);
             eb.set_entity_id_expr(entity_id_expr);
             self.screen.entity_bindings_mut().push(eb);
+        }
+
+        if !self.styles.inline_css.is_empty() {
+            let combined_css = self.styles.inline_css.join("\n");
+            self.screen.set_css_passthrough(&combined_css);
+            if self.screen.has_root() {
+                let (style_layer, ..) = aether_web_ssr::css::parse_css_to_layer_with_profile(
+                    aether_web_ssr::Layer::App,
+                    "app",
+                    &combined_css,
+                    CompilerProfile::Permissive,
+                );
+                let mut rule_index = aether_styles::RuleIndex::new();
+                let _ = rule_index.add_layer(style_layer.as_view(), "<inline>");
+                let mut table_builder = aether_styles::TableBuilder::new();
+                let _ = aether_styles::link_tree(
+                    self.screen.root_mut(),
+                    &rule_index,
+                    &aether_styles::LinkOptions::CSS,
+                    &mut table_builder,
+                );
+                aether_styles::register_media_queries(&mut self.screen, &rule_index);
+                let route_table = table_builder.finish();
+                let hash = route_table.styles_hash().to_str().unwrap_or_default().to_string();
+                self.screen.set_route_styles(route_table);
+                self.screen.set_style_table_hash(&hash);
+            }
         }
 
         self.finalize_i18n_framework_keys();
@@ -2551,6 +2587,10 @@ use tree::*;
 mod hooks;
 use hooks::*;
 
+/// Custom hook inlining (`try_inline_custom_hook`), in
+/// `lower/custom_hooks.rs`; split out of `lower/hooks.rs`.
+mod custom_hooks;
+
 /// Mount effects (`useEffect(fn, [])` to the component's lifecycle scope, or
 /// inside a repeater row to the row node's `onAppear` / `onDisappear`
 /// actions) and AE2107 for the hook calls not lowered, in `lower/mount.rs`; a
@@ -2631,19 +2671,16 @@ mod tabs;
 /// How call arguments become command fields or findings (`lower/command_args.rs`).
 mod command_args;
 
-/// Media controls lowered to `MEDIA_CONTROL` (`lower/media.rs`).
-mod media;
-
+/// Agent tools (`useTool`) and MCP App embeds (`<McpApp>`), in `lower/agents.rs`.
+mod agents;
+/// Declarative CEL `DerivedBinding` materialization (`lower/derived_cel.rs`).
+mod derived_cel;
 /// Normalized entity mutations (`lower/entities.rs`).
 mod entities;
-
-/// Declarative CEL `DerivedBinding` materialization and wire-depth diagnostics
-/// (`lower/derived_cel.rs`).
-mod derived_cel;
-
-/// Agent tools (`useTool`), MCP App embeds (`<McpApp>`) and producer metadata
-/// (`export const mcpApp`), in `lower/agents.rs`.
-mod agents;
+/// Media controls lowered to `MEDIA_CONTROL` (`lower/media.rs`).
+mod media;
+/// `<MermaidLive>` Tier-1 SVG lowering (`lower/mermaid_live.rs`).
+mod mermaid_live;
 
 /// Compile-time i18n message catalog and `useTranslation` scope (`lower/i18n.rs`, M5.5).
 pub mod i18n;
@@ -2651,9 +2688,10 @@ pub use i18n::ExtractedI18nUsage;
 pub(crate) use i18n::*;
 
 /// Whether `stmt` declares a function named after an ambient hook the compiler supplies
-/// (`useWindowDimensions`): a model's "mock" of a built-in that calls already bypass.
+/// (`useWindowDimensions`, `useMedia`, `useMediaQuery`): a model's "mock" of a built-in that
+/// calls already bypass.
 fn declares_ambient_hook_stand_in(stmt: &Statement<'_>) -> bool {
-    const AMBIENT: &[&str] = &["useWindowDimensions"];
+    const AMBIENT: &[&str] = &["useWindowDimensions", "useMedia", "useMediaQuery"];
     match stmt {
         Statement::FunctionDeclaration(func) => {
             func.id.as_ref().is_some_and(|id| AMBIENT.contains(&id.name.as_str()))
@@ -2673,5 +2711,98 @@ fn declares_ambient_hook_stand_in(stmt: &Statement<'_>) -> bool {
                 })
         }
         _ => false,
+    }
+}
+
+impl<'a> Lowerer<'a> {
+    fn try_register_custom_media_hook(&mut self, stmt: &'a Statement<'a>) -> bool {
+        fn inspect_callable<'a>(
+            name: &str,
+            params: &FormalParameters<'a>,
+            body_span: Span,
+            source: &str,
+        ) -> Option<(String, CustomMediaHookSpec)> {
+            if !Lowerer::is_custom_hook_name(name) {
+                return None;
+            }
+            let start = body_span.start as usize;
+            let end = (body_span.end as usize).min(source.len());
+            if start >= end {
+                return None;
+            }
+            let body_src = &source[start..end];
+            let has_state_and_effect = body_src.contains("useState")
+                && (body_src.contains("useEffect") || body_src.contains("useLayoutEffect"));
+            let has_viewport_check =
+                body_src.contains("matchMedia") || body_src.contains("innerWidth");
+            if !has_state_and_effect || !has_viewport_check {
+                return None;
+            }
+            let feature = if body_src.contains("max-width")
+                || body_src.contains("innerWidth <")
+                || body_src.contains("innerWidth<")
+            {
+                "max-width"
+            } else {
+                "min-width"
+            };
+            let mut default_px = None;
+            let mut default_query = None;
+            if let Some(first_param) = params.items.first() {
+                if let Some(init) = first_param.initializer.as_deref() {
+                    match init.without_parentheses() {
+                        Expression::NumericLiteral(n) => default_px = Some(n.value as i64),
+                        Expression::StringLiteral(s) => {
+                            default_query = Some(s.value.to_string());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Some((name.to_string(), CustomMediaHookSpec { feature, default_px, default_query }))
+        }
+
+        let source = self.graph.route_source;
+        match stmt {
+            Statement::FunctionDeclaration(func) => {
+                let (Some(id), Some(body)) = (&func.id, &func.body) else {
+                    return false;
+                };
+                if let Some((name, spec)) =
+                    inspect_callable(id.name.as_str(), &func.params, body.span, source)
+                {
+                    self.state.custom_media_hooks.insert(name, spec);
+                    return true;
+                }
+                false
+            }
+            Statement::VariableDeclaration(decl) if decl.declarations.len() == 1 => {
+                let d = &decl.declarations[0];
+                let BindingPattern::BindingIdentifier(id) = &d.id else {
+                    return false;
+                };
+                let Some(init) = d.init.as_ref().map(|e| e.get_inner_expression()) else {
+                    return false;
+                };
+                let (params, body_span) = match init {
+                    Expression::ArrowFunctionExpression(arrow) => {
+                        (&arrow.params, arrow.body.span())
+                    }
+                    Expression::FunctionExpression(func) => {
+                        let Some(body) = &func.body else { return false };
+                        (&func.params, body.span)
+                    }
+                    _ => return false,
+                };
+                if let Some((name, spec)) =
+                    inspect_callable(id.name.as_str(), params, body_span, source)
+                {
+                    self.state.custom_media_hooks.insert(name, spec);
+                    return true;
+                }
+                false
+            }
+            _ => false,
+        }
     }
 }

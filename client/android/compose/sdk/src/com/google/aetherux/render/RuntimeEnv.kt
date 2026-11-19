@@ -80,7 +80,7 @@ object RuntimeEnv {
    * The base URL to resolve relative URLs against, or `null` if there is none.
    *
    * [configured] is the host application's own setting (for instance
-   * `UiViewportState.serverBaseUrl`) and always wins. The emulator loopback is the fallback, and
+   * `AetherHostState.serverBaseUrl`) and always wins. The emulator loopback is the fallback, and
    * only on a debuggable build.
    */
   fun baseUrlOrNull(configured: String? = null): String? {
@@ -104,12 +104,27 @@ object RuntimeEnv {
   }
 
   /**
-   * Resolves the app route or lazy view layout [route] like [resolve], after putting it under
-   * [basePath] (`aether_common::route::apply_base_path`: absolute URLs and routes already under it
-   * are left as they are). Static assets and resources are not mounted under it; use [resolve].
+   * Resolves the app route or lazy view layout [route] like [resolve], as the URL of its native
+   * page: `<basePath>/<route>.pb` ([LayoutCache.routeUrl], the shared `aether_common::route_url`
+   * rules: `/` is `index.pb`, absolute URLs and `#anchor`s are left as they are, and a target
+   * already under [basePath] is not prefixed again). A static host serves that file as it is;
+   * `aether_server` strips the extension and renders the route. Static assets and resources are not
+   * mounted under it; use [resolve].
    */
-  fun resolveRoute(route: String, configured: String? = null): String? =
-    resolve(LayoutCache.applyBasePath(route, basePath), configured)
+  fun resolveRoute(route: String, configured: String? = null): String? {
+    if (route.startsWith("http://") || route.startsWith("https://")) return route
+    return resolve(LayoutCache.routeUrl(route, basePath), configured)
+  }
+
+  /**
+   * Adopts the `base_path` a fetched layout ([layoutBytes], a serialized `LayoutResponse`) carries,
+   * when it carries one: a page fetched from a static host names where the app's other routes and
+   * assets are. A layout without one leaves [basePath] as it is (the shipped bundle's).
+   */
+  fun adoptBasePathFrom(layoutBytes: ByteArray) {
+    val layoutBasePath = LayoutCache.layoutBasePathOf(layoutBytes)
+    if (layoutBasePath.isNotEmpty()) basePath = layoutBasePath
+  }
 
   /**
    * Says once that there is nowhere to send the request.

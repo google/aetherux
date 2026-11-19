@@ -164,6 +164,38 @@ function scopeOrigin(sw: OfflineSwScope): string {
   }
 }
 
+const WORKER_SCRIPT_PATH = '/_aether/sw.js';
+
+/**
+ * The app's base path, read from this worker's own URL
+ * (`<base>/_aether/sw.js`, sw_url.ts): `''` for a worker at the root.
+ */
+export function workerBasePath(href: string): string {
+  try {
+    const path = new URL(href).pathname;
+    return path.endsWith(WORKER_SCRIPT_PATH)
+      ? path.slice(0, -WORKER_SCRIPT_PATH.length)
+      : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * `pathname` relative to the app's base path (`/x` for `<base>/x`), or null
+ * for a path outside it.
+ */
+export function appPathOf(pathname: string, base: string): string | null {
+  if (!base) return pathname;
+  if (pathname === base) return '/';
+  return pathname.startsWith(`${base}/`) ? pathname.slice(base.length) : null;
+}
+
+/** Aether Studio (`/_aether/studio`), which is not part of any app. */
+export function isStudioPath(pathname: string): boolean {
+  return pathname === '/_aether/studio' || pathname.startsWith('/_aether/studio/');
+}
+
 /** A content-hashed framework file: never changes under one URL. */
 export function isImmutableAssetPath(pathname: string): boolean {
   return (
@@ -272,7 +304,11 @@ async function runLimited<T>(
 export function installOfflineCaching(
   sw: OfflineSwScope,
 ): InstalledOfflineWorker {
-  const stateKey = `${scopeOrigin(sw) || 'https://aether.local'}${OFFLINE_STATE_PATH}`;
+  // Paths are matched relative to the app's base path, so an app hosted
+  // under a sub-path keeps the same framework asset rules.
+  const base = workerBasePath(sw.location.href);
+  const appPath = (url: URL): string => appPathOf(url.pathname, base) ?? '';
+  const stateKey = `${scopeOrigin(sw) || 'https://aether.local'}${base}${OFFLINE_STATE_PATH}`;
 
   async function keepPage(key: string, res: Response): Promise<void> {
     const copy = await keepablePage(res);
@@ -318,7 +354,7 @@ export function installOfflineCaching(
   ): Promise<Response> {
     const key = url.href;
     const cache = await sw.caches.open(OFFLINE_ASSETS_CACHE);
-    if (isImmutableAssetPath(url.pathname)) {
+    if (isImmutableAssetPath(appPath(url))) {
       const cached = await cache.match(key);
       if (cached) return cached;
       const res = await sw.fetch(event.request);
@@ -344,11 +380,14 @@ export function installOfflineCaching(
   async function sync(message: OfflineSyncMessage): Promise<void> {
     const assets = (Array.isArray(message.assets) ? message.assets : [])
       .map((a) => sameOriginUrl(sw, a))
-      .filter((u): u is URL => u !== null && isKeepableAssetPath(u.pathname));
+      .filter((u): u is URL => u !== null && isKeepableAssetPath(appPath(u)));
     const pages = (Array.isArray(message.pages) ? message.pages : [])
       .map((p) => sameOriginUrl(sw, p))
       .filter(
-        (u): u is URL => u !== null && !u.pathname.startsWith('/_aether/'),
+        (u): u is URL =>
+          u !== null &&
+          appPathOf(u.pathname, base) !== null &&
+          !appPath(u).startsWith('/_aether/'),
       );
     const bundleHash =
       typeof message.bundleHash === 'string' ? message.bundleHash : '';
@@ -356,7 +395,7 @@ export function installOfflineCaching(
     const assetCache = await sw.caches.open(OFFLINE_ASSETS_CACHE);
     await runLimited(assets, SYNC_CONCURRENCY, async (url) => {
       const key = url.href;
-      if (isImmutableAssetPath(url.pathname) && (await assetCache.match(key))) {
+      if (isImmutableAssetPath(appPath(url)) && (await assetCache.match(key))) {
         return;
       }
       const res = await sw.fetch(key, {credentials: 'same-origin'});
@@ -415,12 +454,15 @@ export function installOfflineCaching(
       return;
     }
     if (url.origin !== scopeOrigin(sw)) return;
+    // Aether Studio is a development tool with its own runtime, never part of
+    // the app this worker keeps offline: its pages pass straight through.
+    if (isStudioPath(url.pathname)) return;
     if (req.mode === 'navigate') {
       event.respondWith(handleNavigation(event, url));
       return;
     }
     if (url.searchParams.has('format')) return;
-    if (isKeepableAssetPath(url.pathname)) {
+    if (isKeepableAssetPath(appPath(url))) {
       event.respondWith(handleAsset(event, url));
     }
   });

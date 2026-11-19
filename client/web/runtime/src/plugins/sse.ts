@@ -1,4 +1,6 @@
+import {appAssetUrl} from '../app_base';
 import {AE} from '../constants';
+import {effectiveOrigin} from './common';
 
 declare const IS_DEV: boolean;
 // Copyright 2026 Google LLC
@@ -145,8 +147,13 @@ export function subscribe(
     };
   }
 
-  const baseEndpoint = options.endpoint || '/_aether/api/v1/subscribe';
-  const url = new URL(baseEndpoint, window.location.origin);
+  const baseEndpoint = appAssetUrl(
+    options.endpoint || '/_aether/api/v1/subscribe',
+  );
+  const url = new URL(
+    baseEndpoint,
+    effectiveOrigin() || window.location.href,
+  );
   url.searchParams.set('channels', channelList.join(','));
   url.searchParams.set('platform', 'web');
   url.searchParams.set('route', window.location.pathname);
@@ -247,7 +254,7 @@ export function subscribe(
       const cid = getSseClientId();
       const route = encodeURIComponent(window.location.pathname || '/');
       const res = await fetch(
-        `/_aether/api/dev/workspace/changes?since_version=${lastKnownWorkspaceVersion}&client_id=${cid}&platform=web&route=${route}&_t=${Date.now()}`,
+        `${appAssetUrl('/_aether/api/dev/workspace/changes')}?since_version=${lastKnownWorkspaceVersion}&client_id=${cid}&platform=web&route=${route}&_t=${Date.now()}`,
         {cache: 'no-store'},
       );
       if (!res.ok) {
@@ -520,8 +527,9 @@ function handlePushMessage(
       if (payload.event === 'layout_update' || payload.reload) {
         const pathname = window.location.pathname || '/';
         const isStudioShell =
-          pathname === '/studio' || pathname.startsWith('/studio/');
-        if (!isStudioShell || payload.route === '/studio') {
+          pathname === '/_aether/studio' ||
+          pathname.startsWith('/_aether/studio/');
+        if (!isStudioShell || payload.route === '/_aether/studio') {
           // Hot reload notification in dev mode
           if (typeof win.AetherPlugins?.spa?.navigate === 'function') {
             win.AetherPlugins.spa.navigate(pathname, {reload: true});

@@ -1,0 +1,20 @@
+{
+  "name": "aether_studio",
+  "sandbox": {
+    "trusted_routes": ["*"]
+  },
+  "web": {
+    "plugins": {
+      "common": true,
+      "storage": true,
+      "range_patching": true,
+      "state": true,
+      "forms": true,
+      "actions": true,
+      "sse": true,
+      "overlays": "lazy",
+      "iframe": "lazy",
+      "hooks": true
+    }
+  }
+}

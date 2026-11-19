@@ -800,7 +800,7 @@ internal inline fun RenderTextNode(
   vp: Long,
   renderFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   env: LeanRenderEnv? = null,
 ) {
   val lean = PerfFlags.leanComposeNode

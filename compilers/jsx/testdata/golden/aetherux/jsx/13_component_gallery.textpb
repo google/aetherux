@@ -1498,7 +1498,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_OUTLINE
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
                 layout_style {
                   max_width {

@@ -16,13 +16,23 @@ title: "البدء السريع"
 layout: "default"
 ---
 
-ابدأ استخدام Aether في أقل من خمس دقائق. يوضّح لك هذا الدليل كيفية التحقق من بيئتك، وإنشاء هيكل مشروع، وتشغيل خادم التطوير، ومعاينة التخطيطات المباشرة على Android وiOS والويب.
+يمكنك اعتماد Aether لإضافة واجهات مستخدم توليدية وتحديثات يقودها الخادم إلى
+تطبيق قائم، أو لتطوير تطبيق جديد متعدد المنصات:
 
-## إعداد بيئتك
+*   **[تضمين أسطح مباشرة في تطبيق قائم](#embed-live-surfaces-in-an-existing-app)**:
+    ركِّب `AetherHost` داخل تطبيق قائم على **Android
+    وiOS والويب وFlutter** لبث واجهات وكلاء [A2UI](a2ui) أو إطلاق أسطح يقودها
+    الخادم عبر الهواء.
+*   **[إنشاء هيكل تطبيق متعدد المنصات جديد بالكامل (greenfield)](#scaffold-a-greenfield-multiplatform-app)**:
+    ألِّف الشاشات المشتركة مرة واحدة وعاينها عبر المنصات مع إعادة التحميل الفوري
+    المباشر والمعاينة على الهاتف.
 
-### تثبيت واجهة سطر الأوامر المستقلة (CLI)
+وفي أيٍّ من مسارَي العمل، اربط [`aether mcp`](mcp) بوكيل برمجة للتحقق السريع بلا
+واجهة رسومية.
 
-ثبّت الملفات الثنائية المُجمّعة مسبقًا لواجهة سطر الأوامر وبيئة تشغيل AetherUX
+## تثبيت أداة Aether CLI
+
+ثبِّت الملفات الثنائية المُجمَّعة مسبقًا لواجهة سطر الأوامر وبيئة تشغيل AetherUX
 مباشرةً من GitHub:
 
 ```bash
@@ -30,72 +40,156 @@ curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh
 sh install.sh
 ```
 
-### أو البناء من الكود المصدري
-
-استنسخ المستودع وشغّل أمر التشخيص المدمج للتحقق من تثبيت المترجمات وبيئات التشغيل المطلوبة على جهازك:
+وللبناء من الكود المصدري بدلاً من ذلك، استنسخ المستودع وشغِّل `make doctor`
+و`make setup`:
 
 ```bash
 git clone https://github.com/google/aetherux.git
 cd aetherux
 make doctor
-```
-
-يتحقق الأمر `make doctor` من الأدوات التالية:
-
-* **Python 3.9+**: تجميع الأصول وأدوات واجهة سطر الأوامر (CLI).
-* **Rust وCargo 1.75+**: المترجمات الأساسية، ومحرك التخطيط، والخادم.
-* **Node.js 18+ أو `esbuild`**: حازم TypeScript وبيئة تشغيل الويب.
-*   **Java 17+ JDK** *(اختياري)*: مطلوب فقط لبناء حِزم APK لنظام Android؛ أما
-    شاشات Compose فتُترجَم بلغة Rust خالصة دون JVM.
-* **Swift 5.9+ وAndroid SDK** *(اختياري)*: بيئات تشغيل الجوال الأصلية.
-
-إذا كانت إحدى الأدوات مفقودة، يطبع `make doctor` أوامر التثبيت الخاصة بنظام التشغيل لديك.
-
-### تثبيت الاعتماديات المحلية
-
-شغّل هدف الإعداد لتثبيت الاعتماديات المحلية وتكوين أغلفة CLI:
-
-```bash
 make setup
 ```
 
-## بدء تشغيل خادم التطوير
+يتحقق الأمر `make doctor` من الأدوات المحلية التالية:
 
-ابدأ تشغيل الخادم المحلي مع تفعيل إعادة التحميل الفوري (Hot Reload):
+*   **Python 3.9+**: تجميع الأصول وتنسيق أوامر CLI.
+*   **Rust وCargo 1.75+**: المترجمات المكتوبة بلغة Rust خالصة، ومحرك العرض بلا
+    واجهة رسومية، وخادم HTTP/2.
+*   **Node.js 18+ أو `esbuild`**: تجميع TypeScript وبيئة تشغيل الويب.
+*   **Java 17+ JDK وAndroid SDK وSwift 5.9+ وFlutter SDK** *(اختياري)*: مطلوبة
+    فقط عند بناء الملفات الثنائية الأصلية للمضيف؛ أما شاشات Compose وSwiftUI
+    وJSX وFlutter فتُترجَم بلغة Rust خالصة.
 
-```bash
-make dev
+### ربط `aether mcp` بوكيل البرمجة لديك (اختياري)
+
+أضف `aether mcp` إلى إعدادات MCP الخاصة بوكيل البرمجة لديك (على سبيل المثال،
+`.mcp.json` أو `~/.gemini/settings.json`) حتى يتمكن وكيلك من التحقق من شاشات
+Aether وإصلاحها تلقائيًا (`aether fix`) ومطابقتها على مستوى البكسل
+(`aether fit`) ومحاكاتها:
+
+```json
+{
+  "mcpServers": {
+    "aether": {
+      "command": "aether",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
-افتح `http://localhost:8080/_aether` في متصفحك لتشغيل **Aether Studio**، وهي بيئة العمل التفاعلية التي تتضمن:
+راجع [خادم MCP والتحقق عبر CLI](mcp) للاطلاع على مرجع الأدوات الكامل.
 
-*   معاينات متعددة المنصات لأنظمة Android وiOS والويب وWindows وFlutter.
-* محرر كود مباشر مع إعادة تحميل فوري.
-* فاحص رموز التصميم والجدول الزمني للشبكة.
+## تضمين أسطح مباشرة في تطبيق قائم {#embed-live-surfaces-in-an-existing-app}
 
-### المعاينة على هاتفك (رمز QR)
+ركِّب سطح مضيف Aether داخل أي شاشة أو بطاقة أو لوحة سفلية قائمة لعرض واجهات
+مستخدم يقودها الخادم عبر الهواء أو بث استجابات وكلاء [A2UI](a2ui) المباشرة:
 
-لاختبار تطبيقك على هاتف فعلي قبل بناء تطبيق جوال مستقل، امسح رمز QR المطبوع في
-الطرفية بواسطة `make dev` (أو `bin/aether dev`) باستخدام تطبيق **AetherUX**
-المصاحب على Android أو iOS. يفتح التطبيق المصاحب مشروعك في جلسة تطوير معزولة
-ويعرض واجهات Jetpack Compose وSwiftUI أصلية مع إعادة التحميل الفوري دون الحاجة
-إلى تثبيت Xcode أو Android Studio.
+\=== "Android"
 
-لبدء تشغيل الخادم في وضع الإنتاج بدون مراقبات التطوير، شغّل الأمر التالي:
+<!-- snippet: host -->
 
-```bash
-make server
+```kotlin
+import androidx.compose.runtime.*
+import com.google.aetherux.render.LayoutCache
+import com.google.aetherux.render.RouteResolver
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
+import com.google.aetherux.render.applyResolvedRoute
+
+@Composable
+fun PromoCardSlot(layoutCache: LayoutCache) {
+  val viewport = remember { AetherHostState() }
+  val stateStore = remember { StateStore() }
+
+  DisposableEffect(Unit) {
+    RouteResolver.resolveLocal("/promo_card", layoutCache)?.let { route ->
+      applyResolvedRoute(route, viewport, stateStore, layoutCache)
+    }
+    onDispose {
+      viewport.close()
+      stateStore.close()
+    }
+  }
+
+  AetherHost(
+    viewportState = viewport,
+    stateStore = stateStore,
+    layoutCache = layoutCache,
+  )
+}
 ```
 
-## إنشاء هيكل مشروع
+\=== "iOS"
 
-أنشئ تطبيقًا جديدًا من القالب القياسي (تُعدّ **Compose** عبر `--dialect=compose`
-الصيغة الافتراضية؛ مرِّر `--dialect=swiftui` أو `--dialect=jsx` أو
-`--dialect=flutter` لصيغ SwiftUI أو JSX أو Flutter):
+<!-- snippet: host -->
+
+```swift
+import AetherUXSdk
+import SwiftUI
+import aether_client_core_shared
+
+struct PromoCardSlot: View {
+  @State private var viewport = AetherHostState()
+  @State private var stateStore = StateStore()
+
+  var body: some View {
+    AetherHost(
+      viewportState: viewport,
+      stateStore: stateStore,
+      trust: .hostOwned
+    )
+  }
+}
+```
+
+\=== "Web"
+
+<!-- snippet: host -->
+
+```tsx
+import { AetherHost } from '@aetherux/react';
+
+export function PromoCardSlot() {
+  return <AetherHost serverUrl="https://ui.example.com" route="/promo_card" />;
+}
+```
+
+\=== "Flutter"
+
+<!-- snippet: host -->
+
+```dart
+import 'package:aether_flutter/aether_flutter.dart';
+import 'package:flutter/material.dart';
+
+class PromoCardSlot extends StatelessWidget {
+  const PromoCardSlot({super.key, required this.controller});
+  final RuntimeController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return AetherHost(controller: controller);
+  }
+}
+```
+
+راجع أدلة التكامل الكاملة لأنظمة [Android](android) و[iOS](ios) و[الويب](web)
+و[Flutter](flutter) لربط حالة المضيف ثنائية الاتجاه (`StateStore`
+و`StateBridge`)، ودوال رد النداء في `HostFunctionRegistry`، والعروض الأصلية.
+
+## إنشاء هيكل تطبيق متعدد المنصات جديد بالكامل (greenfield) {#scaffold-a-greenfield-multiplatform-app}
+
+استخدم `bin/aether init` لإنشاء هيكل تطبيق متعدد المنصات جديد بالكامل
+(greenfield)—أو بيئة تأليف محلية للمسارات التي تقدمها داخل تطبيق مضيف قائم—مع
+الخيار `--dialect=compose` أو `--dialect=swiftui` أو `--dialect=jsx` أو
+`--dialect=flutter`:
 
 ```bash
-bin/aether init my-app
+bin/aether init my-app --dialect=compose
 cd my-app
+bin/aether dev
 ```
 
 ينشئ هذا الأمر تخطيط المشروع التالي:
@@ -103,25 +197,41 @@ cd my-app
 ```text
 my-app/
 ├── aether_app_config.json   # Application configuration and route mappings
+├── AGENTS.md                # Preconfigured AI agent rules and .agents/skills/
 ├── src/
-│   ├── index.kt             # Default landing screen (or index.swift / index.tsx / index.dart)
+│   ├── index.kt             # Landing screen (.kt, .swift, .tsx, or .dart)
 │   ├── components/          # Reusable UI components
 │   └── styles/              # Design tokens (tokens.json, tokens.map.json)
-└── dist/                    # Compiled routes, CSS, and Kotlin/Swift artifacts
+└── dist/                    # Compiled routes, CSS, and client bundles
 ```
 
-## إنشاء شاشتك الأولى
+افتح `http://localhost:8080/_aether` في متصفحك لتشغيل **Aether Studio**، الذي
+يضم معاينات جنبًا إلى جنب لأنظمة **Android وiOS والويب وFlutter**، ومحرر Monaco
+مباشرًا، وفاحصًا لرموز التصميم، وجدولاً زمنيًا للشبكة. وللمعاينة على هاتف فعلي
+دون الحاجة إلى Android Studio أو Xcode، امسح رمز QR الظاهر في الطرفية باستخدام
+تطبيق **AetherUX** المصاحب على Android أو iOS.
 
-عدّل `src/index.kt` (أو `src/index.swift` أو `src/index.tsx` أو
-`src/index.dart`) لبناء شاشة عدّاد تفاعلية:
+## تعديل شاشتك الأولى
+
+افتح `src/index.kt` (أو `src/index.swift` أو `src/index.tsx` أو
+`src/index.dart`) لبناء شاشة عدّاد تفاعلية. تستخدم صيغ Compose وSwiftUI وFlutter
+استيرادات المنصات القياسية، بينما تستخدم JSX الخطاف المحيط `useState` دون عبارات
+استيراد:
 
 \=== "Compose"
 
 ```kotlin
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-@Screen(title = "Home")
 @Composable
 fun HomeScreen() {
   var likes by remember { mutableStateOf(0) }
@@ -147,10 +257,7 @@ fun HomeScreen() {
         fontSize = 16.sp,
         color = Color(0xFF64748B),
       )
-      Button(
-        variant = ComponentVariant.Primary,
-        onClick = { likes += 1 },
-      ) {
+      Button(onClick = { likes += 1 }) {
         Text("Like Screen")
       }
     }
@@ -163,7 +270,6 @@ fun HomeScreen() {
 ```swift
 import SwiftUI
 
-@Screen(title: "Home")
 struct HomeScreen: View {
   @State private var likes = 0
 
@@ -171,10 +277,10 @@ struct HomeScreen: View {
     VStack(spacing: 16) {
       Text("Hello Aether!")
         .font(.system(size: 24, weight: .bold))
-        .foregroundStyle(Color(hex: 0x0F172A))
+        .foregroundStyle(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
       Text("Likes: \(likes)")
         .font(.system(size: 16))
-        .foregroundStyle(Color(hex: 0x64748B))
+        .foregroundStyle(Color(red: 100 / 255, green: 116 / 255, blue: 139 / 255))
       Button("Like Screen") {
         likes += 1
       }
@@ -182,36 +288,36 @@ struct HomeScreen: View {
     }
     .padding(24)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(hex: 0xF8FAFC))
+    .background(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
   }
 }
 ```
 
 \=== "JSX"
 
-```jsx
-import { Box, Stack, Text, Button, useState } from 'aetherux';
-
+```tsx
 export default function HomeScreen() {
   const [likes, setLikes] = useState(0);
 
   return (
-    <Box style={{ backgroundColor: "#F8FAFC", padding: 24, minHeight: "100%" }}>
-      <Stack direction="vertical" spacing={16} alignment="center">
-        <Text style={{ fontSize: 24, fontWeight: "bold", color: "#0F172A" }}>
+    <div style={{ backgroundColor: '#F8FAFC', padding: 24, minHeight: '100%' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 16,
+        }}
+      >
+        <h1 style={{ fontSize: 24, fontWeight: 'bold', color: '#0F172A', margin: 0 }}>
           Hello Aether!
-        </Text>
-        <Text style={{ fontSize: 16, color: "#64748B" }}>
+        </h1>
+        <p style={{ fontSize: 16, color: '#64748B', margin: 0 }}>
           Likes: {likes}
-        </Text>
-        <Button
-          variant="primary"
-          onClick={() => setLikes(likes + 1)}
-        >
-          Like Screen
-        </Button>
-      </Stack>
-    </Box>
+        </p>
+        <button onClick={() => setLikes((n) => n + 1)}>Like Screen</button>
+      </div>
+    </div>
   );
 }
 ```
@@ -220,9 +326,7 @@ export default function HomeScreen() {
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:aether_flutter/aether_flutter.dart';
 
-@Screen(title: 'Home')
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -265,28 +369,37 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 ```
 
-احفظ الملف. ستُعاد قراءة تغييراتك تلقائيًا في المتصفح ومحاكي الأجهزة المحمولة المتصل.
+احفظ الملف لإعادة تحميل تغييراتك فوريًا عبر Aether Studio والتطبيق المصاحب على
+الجوال والمحاكيات المتصلة.
 
-## البناء للأجهزة المحمولة
+## بناء حِزم مستقلة لتطبيق جديد بالكامل (greenfield)
 
-استخدم الأوامر التالية لبناء مشروعك وتشغيله على محاكي Android أو محاكي iOS:
+شغِّل الأوامر التالية لبناء وتشغيل حِزم مستقلة لتطبيق جديد بالكامل (greenfield):
 
 === "Android"
 
 ```bash
-# 1. Compile layouts and build the Android debug APK
 make build-android
-
-# 2. Launch on an Android emulator or connected device with hot reload
 make run-android
 ```
 
 === "iOS"
 
 ```bash
-# 1. Compile layouts and build the iOS SwiftUI harness
 make build-ios
-
-# 2. Launch on the iOS Simulator with hot reload
 make run-ios
+```
+
+\=== "Web"
+
+```bash
+bin/aether build --platform=web
+make server
+```
+
+\=== "Flutter"
+
+```bash
+bin/aether build --platform=flutter
+cd flutter && flutter run
 ```

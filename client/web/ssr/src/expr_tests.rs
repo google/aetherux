@@ -867,3 +867,46 @@ fn ssr_evaluates_arithmetic_and_keeps_computed_template_slots_unsplit() {
         "expected .findLast(...) in emitted JS, got: {find_last_js}"
     );
 }
+
+/// A text slot splits only string joins: a numeric `+` inside one
+/// (`"LEVEL " + (level + 1)`, a template literal's `${level + 1}`) is
+/// evaluated whole, as JavaScript does, rather than rendered as the state value
+/// followed by a literal `1` (`LEVEL 01`).
+#[test]
+fn text_slots_split_only_string_joins() {
+    let state = json!({"level": 0, "name": "Ada"});
+    let segments = |e: &ProtoExpr| {
+        let mut out = Vec::new();
+        flatten_proto_concat_ast(e.as_view(), &mut out);
+        out.len()
+    };
+    let add = |a: ProtoExpr, b: ProtoExpr| call("_+_", None, vec![a, b]);
+
+    let level_plus_one = add(string("LEVEL "), add(ident("level"), int(1)));
+    assert_eq!(segments(&level_plus_one), 2);
+    assert!(!is_direct_proto_text_slot(Some(&level_plus_one.as_view())));
+    let (prefix, key, value, suffix) = extract_proto_text_slot_and_affixes_with_scope(
+        Some(&level_plus_one.as_view()),
+        None,
+        Some(&state),
+        None,
+    );
+    assert_eq!(format!("{prefix}{value}{suffix}"), "LEVEL 1", "{key:?}");
+
+    // `level + 1 + " items"`: the leading numeric `+` stays whole.
+    let items = add(add(ident("level"), int(1)), string(" items"));
+    assert_eq!(segments(&items), 2);
+    assert!(!is_direct_proto_text_slot(Some(&items.as_view())));
+
+    // `"L" + level + 1` joins left to right, so it is "L01" in JavaScript too.
+    let left_join = add(add(string("L"), ident("level")), int(1));
+    assert_eq!(segments(&left_join), 3);
+
+    // A plain join still splits around its one state slot.
+    let greeting = add(add(string("Hi "), ident("name")), string("!"));
+    assert_eq!(segments(&greeting), 3);
+    assert!(is_direct_proto_text_slot(Some(&greeting.as_view())));
+
+    // A numeric `+` alone is one segment.
+    assert_eq!(segments(&add(ident("level"), int(1))), 1);
+}

@@ -23,8 +23,10 @@
 use crate::ast_evaluator::{eval_expr_with_frame, CelFrameContext, EvaluatedValue};
 use crate::constants::{
     CANVAS_MAX_DASH_ENTRIES, CANVAS_MAX_GRADIENT_STOPS, SECURITY_CANVAS_MAX_BYTES,
-    SECURITY_CANVAS_MAX_COMMANDS, SECURITY_CANVAS_MAX_GRADIENTS, SECURITY_CANVAS_MAX_SAVE_DEPTH,
-    SECURITY_SVG_MAX_ANIMATIONS, SECURITY_SVG_MAX_DEPTH,
+    SECURITY_CANVAS_MAX_COMMANDS, SECURITY_CANVAS_MAX_COST, SECURITY_CANVAS_MAX_GRADIENTS,
+    SECURITY_CANVAS_MAX_SAVE_DEPTH, SECURITY_SVG_MAX_ANIMATIONS, SECURITY_SVG_MAX_DEPTH,
+    SECURITY_SVG_MAX_SCENE_CHUNKS, SECURITY_SVG_MAX_SCENE_CHUNKS_UNTRUSTED,
+    SECURITY_SVG_MAX_SCENE_COST,
 };
 use crate::layout_rust_proto::{
     SvgCalcMode, SvgElementType, SvgElementView, SvgStrokeLinecap, SvgStrokeLinejoin,
@@ -218,6 +220,46 @@ pub struct Canvas2DEncoder {
     pub(crate) path_curr: Option<[f32; 2]>,
     pub(crate) animation_flags: u16,
     pub frame_measure_misses: u32,
+    /// Raster cost of the list so far (see [`ListLimits`]).
+    pub(crate) cost: u64,
+    pub(crate) limits: ListLimits,
+    /// Current path in canvas backing-store coordinates (post-CTM), backing
+    /// `ctx.isPointInPath`.
+    pub(crate) path_segs: Vec<crate::kernels_2d::PathSeg>,
+}
+
+/// Per-list caps. A command costs 1, plus 3 for an arc (flattened to
+/// curves), 1 per glyph of text and 1 per gradient stop, so a list's cost is
+/// never more than its byte size: the cost cap bounds raster work without
+/// tightening what the byte cap already allows. `canvas2d_codec.ts` counts the
+/// same way (`conformance/testdata/canvas_budget_corpus.json`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListLimits {
+    pub commands: u32,
+    pub bytes: usize,
+    pub cost: u64,
+}
+
+impl ListLimits {
+    /// Today's per-list caps, for immediate surfaces and each retained chunk.
+    pub const DEFAULT: ListLimits = ListLimits {
+        commands: SECURITY_CANVAS_MAX_COMMANDS,
+        bytes: SECURITY_CANVAS_MAX_BYTES,
+        cost: SECURITY_CANVAS_MAX_COST,
+    };
+}
+
+/// A point to roll an encoder back to ([`Canvas2DEncoder::mark`]).
+#[derive(Debug, Clone)]
+pub(crate) struct EncoderMark {
+    buf_len: usize,
+    command_count: u32,
+    cost: u64,
+    state: SavedCanvasState,
+    stack_len: usize,
+    dropped_saves: u32,
+    gradients_len: usize,
+    path_segs_len: usize,
 }
 
 impl Default for Canvas2DEncoder {
@@ -247,7 +289,62 @@ impl Canvas2DEncoder {
             path_curr: None,
             animation_flags: 0,
             frame_measure_misses: 0,
+            cost: 0,
+            limits: ListLimits::DEFAULT,
+            path_segs: Vec::new(),
         }
+    }
+
+    /// An encoder with caps other than [`ListLimits::DEFAULT`] (each clamped
+    /// to the default; a retained chunk reserves room to close its groups).
+    pub fn with_limits(limits: ListLimits) -> Self {
+        let mut enc = Self::new();
+        enc.limits = ListLimits {
+            commands: limits.commands.min(SECURITY_CANVAS_MAX_COMMANDS),
+            bytes: limits.bytes.min(SECURITY_CANVAS_MAX_BYTES),
+            cost: limits.cost.min(SECURITY_CANVAS_MAX_COST),
+        };
+        enc
+    }
+
+    /// Raster cost so far.
+    #[inline]
+    pub fn cost(&self) -> u64 {
+        self.cost
+    }
+
+    pub(crate) fn mark(&self) -> EncoderMark {
+        EncoderMark {
+            buf_len: self.buf.len(),
+            command_count: self.command_count,
+            cost: self.cost,
+            state: self.state.clone(),
+            stack_len: self.state_stack.len(),
+            dropped_saves: self.dropped_saves,
+            gradients_len: self.gradients.len(),
+            path_segs_len: self.path_segs.len(),
+        }
+    }
+
+    /// Drops everything emitted since `mark` and clears the cap. Only valid
+    /// when no `restore` since `mark` popped below `mark`'s save depth.
+    pub(crate) fn rollback(&mut self, mark: &EncoderMark) {
+        self.buf.truncate(mark.buf_len);
+        self.command_count = mark.command_count;
+        self.cost = mark.cost;
+        self.state = mark.state.clone();
+        self.state_stack.truncate(mark.stack_len);
+        self.dropped_saves = mark.dropped_saves;
+        self.gradients.truncate(mark.gradients_len);
+        self.path_segs.truncate(mark.path_segs_len);
+        self.capped = false;
+    }
+
+    /// Raises the caps back to the defaults, so a chunk that reserved room can
+    /// close its open groups after it filled.
+    pub(crate) fn release_reserve(&mut self) {
+        self.limits = ListLimits::DEFAULT;
+        self.capped = false;
     }
 
     /// Resets the encoder in-place while reusing the underlying `Vec<u8>` capacity.
@@ -269,6 +366,8 @@ impl Canvas2DEncoder {
         self.path_curr = None;
         self.animation_flags = 0;
         self.frame_measure_misses = 0;
+        self.cost = 0;
+        self.path_segs.clear();
     }
 
     /// Records the `<svg>` playback status into the `AE2D` header `flags` field.
@@ -356,15 +455,25 @@ impl Canvas2DEncoder {
 
     #[inline]
     pub(crate) fn can_append(&mut self, payload_bytes: usize) -> bool {
+        self.can_append_cost(payload_bytes, 0)
+    }
+
+    /// [`Self::can_append`] for a command that costs `extra_cost` more than 1
+    /// (see [`ListLimits`]); charges the cost when it fits.
+    #[inline]
+    pub(crate) fn can_append_cost(&mut self, payload_bytes: usize, extra_cost: u64) -> bool {
         if self.capped {
             return false;
         }
-        if self.command_count >= SECURITY_CANVAS_MAX_COMMANDS
-            || self.buf.len().saturating_add(1 + payload_bytes) > SECURITY_CANVAS_MAX_BYTES
+        let cost = self.cost.saturating_add(1 + extra_cost);
+        if self.command_count >= self.limits.commands
+            || self.buf.len().saturating_add(1 + payload_bytes) > self.limits.bytes
+            || cost > self.limits.cost
         {
             self.capped = true;
             return false;
         }
+        self.cost = cost;
         true
     }
 
@@ -635,7 +744,7 @@ impl Canvas2DEncoder {
         stops: &[(f32, u32)],
     ) {
         let count = stops.len().min(CANVAS_MAX_GRADIENT_STOPS);
-        if !self.can_append(17 + count * 8) {
+        if !self.can_append_cost(17 + count * 8, count as u64) {
             return;
         }
         self.push_op(OP_SET_FILL_LINEAR_GRADIENT);
@@ -662,7 +771,7 @@ impl Canvas2DEncoder {
         stops: &[(f32, u32)],
     ) {
         let count = stops.len().min(CANVAS_MAX_GRADIENT_STOPS);
-        if !self.can_append(25 + count * 8) {
+        if !self.can_append_cost(25 + count * 8, count as u64) {
             return;
         }
         self.push_op(OP_SET_FILL_RADIAL_GRADIENT);
@@ -850,11 +959,32 @@ impl Canvas2DEncoder {
         });
     }
 
+    #[inline]
+    fn ctm_pt(&self, x: f32, y: f32) -> (f64, f64) {
+        let m = &self.state.ctm;
+        let (xf, yf) = (f64::from(x), f64::from(y));
+        (m[0] * xf + m[2] * yf + m[4], m[1] * xf + m[3] * yf + m[5])
+    }
+
+    #[inline]
+    fn push_seg(&mut self, seg: crate::kernels_2d::PathSeg) {
+        if self.path_segs.len() < (SECURITY_CANVAS_MAX_COMMANDS as usize) * 4 {
+            self.path_segs.push(seg);
+        }
+    }
+
+    /// Tests `(x, y)` (in untransformed canvas coordinates) against the
+    /// current path, matching HTML Canvas `ctx.isPointInPath`.
+    pub fn is_point_in_path(&self, x: f64, y: f64, evenodd: bool) -> bool {
+        crate::kernels_2d::point_in_path(&self.path_segs, x, y, evenodd)
+    }
+
     pub fn begin_path(&mut self) {
         self.path_bounds = None;
         self.path_length = 0.0;
         self.path_start = None;
         self.path_curr = None;
+        self.path_segs.clear();
         if !self.can_append(0) {
             return;
         }
@@ -868,6 +998,8 @@ impl Canvas2DEncoder {
         self.note_point(x, y);
         self.path_start = Some([x, y]);
         self.path_curr = Some([x, y]);
+        let (tx, ty) = self.ctm_pt(x, y);
+        self.push_seg(crate::kernels_2d::PathSeg::MoveTo(tx, ty));
         if !self.can_append(8) {
             return;
         }
@@ -881,12 +1013,19 @@ impl Canvas2DEncoder {
             return;
         }
         self.note_point(x, y);
+        let had_curr = self.path_curr.is_some();
         if let Some([cx, cy]) = self.path_curr {
             self.path_length += (x - cx).hypot(y - cy);
         } else {
             self.path_start = Some([x, y]);
         }
         self.path_curr = Some([x, y]);
+        let (tx, ty) = self.ctm_pt(x, y);
+        if had_curr {
+            self.push_seg(crate::kernels_2d::PathSeg::LineTo(tx, ty));
+        } else {
+            self.push_seg(crate::kernels_2d::PathSeg::MoveTo(tx, ty));
+        }
         if !self.can_append(8) {
             return;
         }
@@ -906,10 +1045,15 @@ impl Canvas2DEncoder {
             let net = (cpx - cx).hypot(cpy - cy) + (x - cpx).hypot(y - cpy);
             self.path_length += 0.5 * (chord + net);
         } else {
-            self.path_start = Some([x, y]);
+            self.path_start = Some([cpx, cpy]);
+            let (sx, sy) = self.ctm_pt(cpx, cpy);
+            self.push_seg(crate::kernels_2d::PathSeg::MoveTo(sx, sy));
         }
         self.path_curr = Some([x, y]);
-        if !self.can_append(16) {
+        let (tcx, tcy) = self.ctm_pt(cpx, cpy);
+        let (tx, ty) = self.ctm_pt(x, y);
+        self.push_seg(crate::kernels_2d::PathSeg::QuadTo(tcx, tcy, tx, ty));
+        if !self.can_append_cost(16, 1) {
             return;
         }
         self.push_op(OP_QUAD_TO);
@@ -934,10 +1078,16 @@ impl Canvas2DEncoder {
                 + (x - cp2x).hypot(y - cp2y);
             self.path_length += 0.5 * (chord + net);
         } else {
-            self.path_start = Some([x, y]);
+            self.path_start = Some([cp1x, cp1y]);
+            let (sx, sy) = self.ctm_pt(cp1x, cp1y);
+            self.push_seg(crate::kernels_2d::PathSeg::MoveTo(sx, sy));
         }
         self.path_curr = Some([x, y]);
-        if !self.can_append(24) {
+        let (tc1x, tc1y) = self.ctm_pt(cp1x, cp1y);
+        let (tc2x, tc2y) = self.ctm_pt(cp2x, cp2y);
+        let (tx, ty) = self.ctm_pt(x, y);
+        self.push_seg(crate::kernels_2d::PathSeg::CubicTo(tc1x, tc1y, tc2x, tc2y, tx, ty));
+        if !self.can_append_cost(24, 2) {
             return;
         }
         self.push_op(OP_CUBIC_TO);
@@ -968,11 +1118,15 @@ impl Canvas2DEncoder {
         self.path_length += r * (end_angle - start_angle).abs();
         let ex = cx + r * end_angle.cos();
         let ey = cy + r * end_angle.sin();
+        let had_curr = self.path_curr.is_some();
+        let sx = cx + r * start_angle.cos();
+        let sy = cy + r * start_angle.sin();
         if self.path_start.is_none() {
-            self.path_start = Some([cx + r * start_angle.cos(), cy + r * start_angle.sin()]);
+            self.path_start = Some([sx, sy]);
         }
         self.path_curr = Some([ex, ey]);
-        if !self.can_append(21) {
+        self.record_arc_segs(cx, cy, r, start_angle, end_angle, ccw, had_curr);
+        if !self.can_append_cost(21, 3) {
             return;
         }
         self.push_op(OP_ARC);
@@ -984,10 +1138,77 @@ impl Canvas2DEncoder {
         self.buf.push(u8::from(ccw));
     }
 
+    fn record_arc_segs(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        r: f32,
+        start_angle: f32,
+        end_angle: f32,
+        ccw: bool,
+        had_curr: bool,
+    ) {
+        let tau = std::f64::consts::TAU;
+        let a0 = f64::from(start_angle);
+        let a1 = f64::from(end_angle);
+        let mut d = a1 - a0;
+        let sweep = if !ccw {
+            if d >= tau {
+                tau
+            } else {
+                d %= tau;
+                if d < 0.0 {
+                    d + tau
+                } else {
+                    d
+                }
+            }
+        } else if -d >= tau {
+            -tau
+        } else {
+            d %= tau;
+            if d > 0.0 {
+                d - tau
+            } else {
+                d
+            }
+        };
+        let (cxf, cyf, rf) = (f64::from(cx), f64::from(cy), f64::from(r));
+        let p0 = self.ctm_pt((cxf + rf * a0.cos()) as f32, (cyf + rf * a0.sin()) as f32);
+        if had_curr {
+            self.push_seg(crate::kernels_2d::PathSeg::LineTo(p0.0, p0.1));
+        } else {
+            self.push_seg(crate::kernels_2d::PathSeg::MoveTo(p0.0, p0.1));
+        }
+        if rf == 0.0 || sweep == 0.0 {
+            return;
+        }
+        let n = ((sweep.abs() / std::f64::consts::FRAC_PI_2 - 1e-9).ceil() as usize).max(1);
+        let step = sweep / (n as f64);
+        let k = (4.0 / 3.0) * (step * 0.25).tan();
+        for i in 0..n {
+            let s_ang = a0 + step * (i as f64);
+            let e_ang = s_ang + step;
+            let psx = cxf + rf * s_ang.cos();
+            let psy = cyf + rf * s_ang.sin();
+            let pex = cxf + rf * e_ang.cos();
+            let pey = cyf + rf * e_ang.sin();
+            let tsx = -rf * s_ang.sin() * k;
+            let tsy = rf * s_ang.cos() * k;
+            let tex = -rf * e_ang.sin() * k;
+            let tey = rf * e_ang.cos() * k;
+            let c1 = self.ctm_pt((psx + tsx) as f32, (psy + tsy) as f32);
+            let c2 = self.ctm_pt((pex - tex) as f32, (pey - tey) as f32);
+            let pe = self.ctm_pt(pex as f32, pey as f32);
+            self.push_seg(crate::kernels_2d::PathSeg::CubicTo(c1.0, c1.1, c2.0, c2.1, pe.0, pe.1));
+        }
+    }
+
     pub fn close_path(&mut self) {
         if let (Some([sx, sy]), Some([cx, cy])) = (self.path_start, self.path_curr) {
             self.path_length += (sx - cx).hypot(sy - cy);
             self.path_curr = Some([sx, sy]);
+            self.push_seg(crate::kernels_2d::PathSeg::ClosePath);
         }
         if !self.can_append(0) {
             return;
@@ -1110,7 +1331,8 @@ impl Canvas2DEncoder {
             byte_len -= 1;
         }
         let text_bytes = &text.as_bytes()[..byte_len];
-        if !self.can_append(17 + byte_len) {
+        let glyphs = text[..byte_len].chars().count() as u64;
+        if !self.can_append_cost(17 + byte_len, glyphs) {
             return;
         }
         self.push_op(OP_FILL_TEXT);
@@ -1792,10 +2014,16 @@ pub(crate) fn hsl_to_rgb(h_deg: f32, s: f32, l: f32) -> (u8, u8, u8) {
     )
 }
 
+#[path = "canvas2d_retained.rs"]
+mod canvas2d_retained;
+#[path = "canvas2d_scene.rs"]
+mod canvas2d_scene;
 #[path = "canvas2d_svg.rs"]
 mod canvas2d_svg;
 #[cfg(test)]
 #[path = "canvas2d_tests.rs"]
 mod canvas2d_tests;
 
+pub use canvas2d_retained::*;
+pub use canvas2d_scene::*;
 pub use canvas2d_svg::*;

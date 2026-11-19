@@ -49,6 +49,13 @@ pub struct RouteScripts {
 /// is [`RouteScripts::page_path`] / [`RouteScripts::sandbox_path`].
 pub const ROUTE_SCRIPTS_URL_PREFIX: &str = "/_aether/scripts/routes/";
 
+/// The URL a page names a route script by: `rel` (a [`RouteScripts::page_path`]
+/// / [`RouteScripts::sandbox_path`]) under [`ROUTE_SCRIPTS_URL_PREFIX`], and,
+/// inside a static build's `url_base` scope, under the app's base path.
+pub fn route_script_url(rel: &str) -> String {
+    crate::url_base::asset_url(&format!("{ROUTE_SCRIPTS_URL_PREFIX}{rel}")).into_owned()
+}
+
 /// On a page's inline route script: the URL of the same script, for a
 /// client that fetched the page and imports its code rather than running
 /// inline text (the SPA).

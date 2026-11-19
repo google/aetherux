@@ -39,7 +39,7 @@ import aether_client_core_shared
 /// redraw or a targeted invalidation still reaches every node it always did.
 struct RenderSwiftUINode: View, Equatable {
   var node: UpbNode
-  var viewportState: UiViewportState
+  var viewportState: AetherHostState
   var stateStore: StateStore
   weak var navigationListener: NavigationListener?
   var parentType: ClientNodeType? = nil
@@ -186,7 +186,7 @@ private struct EnvBootstrapNode: View {
   @Environment(\.layoutDirection) var layoutDirection
 
   var node: UpbNode
-  var viewportState: UiViewportState
+  var viewportState: AetherHostState
   var stateStore: StateStore
   weak var navigationListener: NavigationListener?
   var parentType: ClientNodeType?
@@ -490,7 +490,7 @@ struct NodeRenderer {
   var setContinuousAnimPhase: ((Bool) -> Void)? = nil
   var onUnmountFinished: (() -> Void)? = nil
 
-  var viewportState: UiViewportState { env.viewportState }
+  var viewportState: AetherHostState { env.viewportState }
   var vp: Int64 { env.vp }
   var nodeInvalidation: NodeInvalidationTracker { env.nodeInvalidation }
   var activeNamespace: String { env.activeNamespace }
@@ -827,7 +827,7 @@ struct NodeRenderer {
 
   /// Whether an `hr` node is painted -- a background, a border or a border side -- and so drawn by
   /// its box rather than as the UA's native rule. Android uses the same test
-  /// (`UiViewportCanvas.kt`'s `paintedRule`). Size alone paints nothing, so a sized but unpainted
+  /// (`AetherHost.kt`'s `paintedRule`). Size alone paints nothing, so a sized but unpainted
   /// rule keeps the native line, inside its box.
   private var hrIsPainted: Bool {
     node.backgroundColorVal(vp: vp, viewportState: viewportState) != nil
@@ -1005,12 +1005,12 @@ public final class LegacyComponentRegistry {
 }
 
 public struct RenderingContext: @unchecked Sendable {
-  public let viewportState: UiViewportState
+  public let viewportState: AetherHostState
   public let stateStore: StateStore
   public weak var navigationListener: NavigationListener?
 
   public init(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     navigationListener: NavigationListener? = nil
   ) {

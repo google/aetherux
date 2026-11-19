@@ -172,8 +172,8 @@ pub struct RepeaterBinding {
     /// How many (filtered) items are mounted: a prefix of the list, so a long
     /// list under a host-virtualized scroll mounts only what the host is about
     /// to show. `usize::MAX` mounts every item. Shared by every clone of the
-    /// binding, so [`UIViewportState::materialize_repeater`] widens it for all
-    /// of them. See [`UIViewportState::set_repeater_window`].
+    /// binding, so [`AetherHostState::materialize_repeater`] widens it for all
+    /// of them. See [`AetherHostState::set_repeater_window`].
     pub window: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// Lazily compiled template metadata and expression plans for non-`Fallback`
     /// children, shared across clones of this binding.
@@ -231,7 +231,7 @@ impl RepeaterBinding {
 // Windowed repeaters (`RepeaterBinding::window`). Not exported through uniffi:
 // the Android host reaches them through JNI (`jni_bridge.rs`) and the iOS host
 // through the C ABI (`c_node_tree.rs`).
-impl UIViewportState {
+impl AetherHostState {
     /// Sets how many items a repeater the host may virtualize mounts at
     /// first; 0 (the default) mounts every item of every repeater.
     ///
@@ -699,7 +699,7 @@ impl ResourceManager {
     derive(uniffi::Object)
 )]
 #[derive(Default)]
-pub struct UIViewportState {
+pub struct AetherHostState {
     pub stream_id: Mutex<String>,
     pub root_node_id: Mutex<Option<String>>,
     pub reactive_ast_bindings: Mutex<HashMap<String, Vec<ReactiveBinding>>>,
@@ -793,7 +793,7 @@ pub struct UIViewportState {
     pub(crate) svg_playbacks: Mutex<HashMap<String, crate::canvas2d::SvgPlayback>>,
 }
 
-/// `UIViewportState::dirty_phases`: per changed handle, the union of the `STYLE_PHASE_*` bits of
+/// `AetherHostState::dirty_phases`: per changed handle, the union of the `STYLE_PHASE_*` bits of
 /// every publish that reported it since the host last took it, for one tree generation.
 #[derive(Default)]
 pub(crate) struct DirtyPhases {
@@ -805,13 +805,13 @@ pub(crate) struct DirtyPhases {
 /// `STYLE_PHASE_ALL`, which is always safe.
 pub(crate) const DIRTY_PHASES_CAP: usize = 1 << 16;
 
-/// Source of `UIViewportState::canvas_scope`.
+/// Source of `AetherHostState::canvas_scope`.
 pub(crate) static NEXT_CANVAS_SCOPE: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
-impl std::fmt::Debug for UIViewportState {
+impl std::fmt::Debug for AetherHostState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UIViewportState")
+        f.debug_struct("AetherHostState")
             .field("stream_id", &self.stream_id)
             .field("root_node_id", &self.root_node_id)
             .field("reactive_ast_bindings", &self.reactive_ast_bindings)
@@ -822,7 +822,7 @@ impl std::fmt::Debug for UIViewportState {
 }
 
 /// UI-thread cost checks; plain Rust (slice arguments, associated consts are not UniFFI types).
-impl UIViewportState {
+impl AetherHostState {
     /// Materializes the deferred `TemplateArchetype` binding/style maps into this viewport's
     /// mutable maps on the first reactive update or tree patch.
     #[inline]
@@ -968,8 +968,8 @@ impl UIViewportState {
         (is_anim, svg.target_fps())
     }
 
-    /// Compiles an `<svg>` node at `handle` into an `AE2D` binary display list for the given
-    /// frame time and pointer state.
+    /// Compiles an `<svg>` node at `handle` into an `AE2D` (or `AE2S` chunked) binary display
+    /// list for the given frame time and pointer state, under a trusted route budget.
     #[cfg(not(target_arch = "wasm32"))]
     #[allow(clippy::too_many_arguments)]
     pub fn eval_svg_display_list(
@@ -982,6 +982,35 @@ impl UIViewportState {
         pointer_x: f64,
         pointer_y: f64,
         pointer_down: bool,
+    ) -> Vec<u8> {
+        self.eval_svg_display_list_with_trust(
+            handle,
+            target_width,
+            target_height,
+            t_sec,
+            dt_sec,
+            pointer_x,
+            pointer_y,
+            pointer_down,
+            true,
+        )
+    }
+
+    /// As [`Self::eval_svg_display_list`], choosing [`crate::canvas2d::SceneBudget`] by
+    /// `is_trusted`.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_svg_display_list_with_trust(
+        &self,
+        handle: i64,
+        target_width: f32,
+        target_height: f32,
+        t_sec: f64,
+        dt_sec: f64,
+        pointer_x: f64,
+        pointer_y: f64,
+        pointer_down: bool,
+        is_trusted: bool,
     ) -> Vec<u8> {
         let tree_guard = self.render_tree.load();
         let Some(tree) = tree_guard.as_ref() else {
@@ -1060,7 +1089,7 @@ impl UIViewportState {
             playbacks.clear();
         }
         let playback = playbacks.entry(node_id).or_default();
-        crate::canvas2d::compile_svg_with_playback_and_color_to_ae2d(
+        crate::canvas2d::compile_svg_scene(
             node.svg_element(),
             &extra_children,
             &store,
@@ -1069,7 +1098,9 @@ impl UIViewportState {
             target_height,
             Some(playback),
             current_color,
+            crate::canvas2d::SceneBudget::for_route(is_trusted),
         )
+        .into_bytes()
     }
 
     /// Returns `(width, height, animate, target_fps)` for a `<canvas>` node at `handle`.
@@ -1268,7 +1299,7 @@ pub(crate) fn claim_canvas_module_load(script: &str, is_trusted: bool) -> bool {
     ),
     uniffi::export
 )]
-impl UIViewportState {
+impl AetherHostState {
     #[cfg_attr(
         all(
             feature = "uniffi_bindings",
@@ -1414,7 +1445,7 @@ impl UIViewportState {
     ),
     uniffi::export
 )]
-impl UIViewportState {
+impl AetherHostState {
     pub fn set_layout_cache(&self, cache: std::sync::Arc<LayoutCache>) {
         let mut slot = self.layout_cache.lock_recover();
         *slot = Some(cache);
@@ -1488,7 +1519,7 @@ impl UIViewportState {
             .map_err(|details| AetherError::ParseError { details })
     }
 
-    /// Stringly adapter over [`UIViewportState::apply_tree_patches`] for
+    /// Stringly adapter over [`AetherHostState::apply_tree_patches`] for
     /// hosts that build test fixtures from attribute maps: `operation` 0
     /// inserts (appends) a node lowered from `attributes`, 1 re-lowers
     /// `attributes` onto the existing node, 2 removes it.
@@ -1521,7 +1552,7 @@ impl UIViewportState {
             1 => {
                 let Some(mut node) = self.get_node_proto(&node_id) else {
                     aether_warn!(
-                        "[UIViewportState] apply_patch_instruction: no node '{}'",
+                        "[AetherHostState] apply_patch_instruction: no node '{}'",
                         node_id
                     );
                     return;
@@ -1544,7 +1575,7 @@ impl UIViewportState {
         let mut patches = ProtoTreePatches::new();
         patches.patches_mut().push(patch);
         if let Err(e) = self.apply_tree_patches(patches.serialize().unwrap_or_default()) {
-            aether_warn!("[UIViewportState] apply_patch_instruction failed: {:?}", e);
+            aether_warn!("[AetherHostState] apply_patch_instruction failed: {:?}", e);
         }
     }
 
@@ -1602,7 +1633,7 @@ impl UIViewportState {
     /// after the layout is applied). Returns the handles of the nodes whose style changed.
     pub fn inherit_text_from(
         &self,
-        parent: std::sync::Arc<UIViewportState>,
+        parent: std::sync::Arc<AetherHostState>,
         node_handle: i64,
     ) -> Vec<i64> {
         let context = parent
@@ -1628,7 +1659,7 @@ impl UIViewportState {
     }
 }
 
-impl UIViewportState {
+impl AetherHostState {
     /// Returns the currently published [`crate::upb_node_tree::UpbNodeTree`], if any.
     pub fn current_render_tree(&self) -> Option<std::sync::Arc<crate::upb_node_tree::UpbNodeTree>> {
         self.render_tree.load_full()

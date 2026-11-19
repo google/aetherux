@@ -18,39 +18,69 @@ layout: "default"
 
 Aether provides two 2D graphics primitives that render natively across Android, iOS, Web, Windows, and Flutter without WebViews:
 
-* **`<svg>` / `Svg()`** is declarative. Use it for icons, illustrations, gauges, and vector graphics with `<animate>` and `<animateTransform>`. It doesn't require client-side scripting.
-* **`<canvas>` / `Canvas()`** is immediate-mode. You write a `DrawScope` block in Compose, a `Canvas` closure in SwiftUI, or an `onDraw` function in JSX that redraws the surface each frame. Use it for charts, simulations, scrubbers, and procedural drawing.
+*   **`<svg>`** is declarative. Use it for icons, illustrations, gauges, and
+    vector graphics with `<animate>` and `<animateTransform>` (authored via
+    declarative `Canvas` + `rememberInfiniteTransition` in Compose, stock
+    `TimelineView(.animation)` + `Canvas { context, size in ... }` in SwiftUI,
+    `<svg>` in JSX, or `CustomPaint` + `AnimationController` in Flutter). It
+    doesn't require client-side scripting.
+*   **`<canvas>` / `Canvas()`** is immediate-mode. You write a procedural
+    `DrawScope` block in Compose, or a JavaScript `onDraw` function in SwiftUI
+    (Aether's `ScriptCanvas`) or JSX, that redraws the surface each frame. Use
+    it for charts, simulations, scrubbers, and procedural drawing.
 
 Prefer `<svg>` when it can express your visual design: it has lower runtime overhead, works when scripting is disabled, and uses native browser SMIL animation on the web.
 
 ## Animated `<svg>`
 
-Write SMIL animations as child elements inside `<svg>`:
+Write SMIL animations inside `<svg>` (or bind `rememberInfiniteTransition`
+inside Compose's `Canvas`, or redraw SwiftUI's `Canvas` from a
+`TimelineView(.animation)`):
 
 \=== "Compose"
 
 ```kotlin
-Svg(viewBox = "0 0 300 80", modifier = Modifier.width("100%").height("100%")) {
-  Circle(cx = 150, cy = 40, r = 8, fill = "#3b82f6") {
-    Animate(attributeName = "r", values = "8;22;8", dur = "1.5s", repeatCount = "indefinite")
-  }
+// A repeating InfiniteTransition drives the radius: ktc lowers it to SVG <animate>.
+val transition = rememberInfiniteTransition(label = "pulse")
+val radius by
+  transition.animateFloat(
+    initialValue = 8f,
+    targetValue = 22f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 750),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "r",
+  )
+
+Canvas(modifier = Modifier.size(300.dp, 80.dp)) {
+  drawCircle(
+    color = Color(0xFF3B82F6),
+    radius = radius,
+    center = Offset(150f, 40f),
+  )
 }
 ```
 
 \=== "SwiftUI"
 
 ```swift
-Svg(viewBox: "0 0 300 80") {
-  Circle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") {
-    Animate(
-      attributeName: "r",
-      values: "8;22;8",
-      dur: "1.5s",
-      repeatCount: "indefinite"
-    )
+// TimelineView redraws the Canvas every frame: swc samples the radius over one period into SVG <animate>.
+TimelineView(.animation) { timeline in
+  Canvas { context, size in
+    let phase =
+      timeline.date.timeIntervalSinceReferenceDate
+        .truncatingRemainder(dividingBy: 1.5) / 1.5
+    let radius = 8 + 14 * (1 - abs(1 - 2 * phase))
+    context.fill(
+      Path(
+        ellipseIn: CGRect(
+          x: 150 - radius, y: 40 - radius, width: radius * 2, height: radius * 2)),
+      with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)))
   }
 }
-.frame(maxWidth: .infinity, maxHeight: .infinity)
+.frame(width: 300, height: 80)
 ```
 
 === "JSX"
@@ -108,7 +138,10 @@ Animated `<svg>` behaves as follows across platforms:
 
 ## Procedural 2D drawing (`Canvas`)
 
-Use `Canvas(...)` (`DrawScope`) in Compose, `Canvas(...)` in SwiftUI, `<canvas>` with `onDraw` in JSX, or `CustomPaint` with a `CustomPainter` in Flutter to draw procedural 2D graphics (Flutter drawings compile to static vectors):
+Use `Canvas(...)` (`DrawScope`) in Compose, `ScriptCanvas(onDraw:)` in SwiftUI
+(stock `Canvas { context, size in ... }` compiles to static vectors), `<canvas>`
+with `onDraw` in JSX, or `CustomPaint` with a `CustomPainter` in Flutter to draw
+procedural 2D graphics (Flutter drawings compile to static vectors):
 
 \=== "Compose"
 
@@ -133,7 +166,7 @@ Canvas(
 \=== "SwiftUI"
 
 ```swift
-Canvas(
+ScriptCanvas(
   animate: true,
   targetFps: 120,
   onDraw: """
@@ -330,7 +363,7 @@ APIs that read pixels back, load external resources, or enable fingerprinting ar
 
 * `getImageData`, `putImageData`, `createImageData`
 * `drawImage`, `createPattern`
-* `isPointInPath`, `isPointInStroke`
+*   `isPointInStroke`
 * `toDataURL`, `toBlob`
 * `ctx.filter`
 

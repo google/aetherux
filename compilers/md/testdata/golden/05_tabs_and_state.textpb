@@ -29,7 +29,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         a11y_label: "Toggle navigation menu"
         class_selectors: "ae-doc-hamburger"
       }
@@ -90,7 +89,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         select_options {
           label: "🌐 EN"
           value: "en"
@@ -309,7 +307,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Copy Markdown URL"
         a11y_label: "Copy Markdown URL"
         class_selectors: "ae-doc-copy-btn"
@@ -508,7 +505,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Toggle color theme"
         a11y_label: "Toggle color theme"
         class_selectors: "ae-doc-search-btn"
@@ -611,7 +607,6 @@ root {
           }
         }
         variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
         node_title: "Search"
         a11y_label: "Search documentation"
         class_selectors: "ae-doc-search-btn"
@@ -912,9 +907,9 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_SECONDARY
-                size: COMPONENT_SIZE_XS
                 a11y_role: "tab"
                 a11y_selected: true
+                class_selectors: "ae-doc-tab-btn"
                 style_overrides {
                   field: STYLE_FIELD_BACKGROUND
                   value {
@@ -1106,9 +1101,9 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_GHOST
-                size: COMPONENT_SIZE_XS
                 a11y_role: "tab"
                 a11y_selected: false
+                class_selectors: "ae-doc-tab-btn"
                 style_overrides {
                   field: STYLE_FIELD_BACKGROUND
                   value {
@@ -1225,9 +1220,9 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_GHOST
-                size: COMPONENT_SIZE_XS
                 a11y_role: "tab"
                 a11y_selected: false
+                class_selectors: "ae-doc-tab-btn"
                 style_overrides {
                   field: STYLE_FIELD_BACKGROUND
                   value {
@@ -1601,7 +1596,6 @@ root {
                 }
               }
               variant: COMPONENT_VARIANT_GHOST
-              size: COMPONENT_SIZE_XS
               node_title: "Copy to clipboard"
               a11y_label: "Copy code"
               class_selectors: "ae-doc-copy-btn"
@@ -1848,7 +1842,6 @@ root {
                 }
               }
               variant: COMPONENT_VARIANT_GHOST
-              size: COMPONENT_SIZE_XS
               node_title: "Copy to clipboard"
               a11y_label: "Copy code"
               class_selectors: "ae-doc-copy-btn"
@@ -2095,7 +2088,6 @@ root {
                 }
               }
               variant: COMPONENT_VARIANT_GHOST
-              size: COMPONENT_SIZE_XS
               node_title: "Copy to clipboard"
               a11y_label: "Copy code"
               class_selectors: "ae-doc-copy-btn"
@@ -2478,9 +2470,9 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_SECONDARY
-                size: COMPONENT_SIZE_XS
                 a11y_role: "tab"
                 a11y_selected: true
+                class_selectors: "ae-doc-tab-btn"
                 style_overrides {
                   field: STYLE_FIELD_BACKGROUND
                   value {
@@ -2612,9 +2604,9 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_GHOST
-                size: COMPONENT_SIZE_XS
                 a11y_role: "tab"
                 a11y_selected: false
+                class_selectors: "ae-doc-tab-btn"
                 style_overrides {
                   field: STYLE_FIELD_BACKGROUND
                   value {
@@ -2968,7 +2960,6 @@ root {
                 }
               }
               variant: COMPONENT_VARIANT_GHOST
-              size: COMPONENT_SIZE_XS
               node_title: "Copy to clipboard"
               a11y_label: "Copy code"
               class_selectors: "ae-doc-copy-btn"
@@ -3215,7 +3206,6 @@ root {
                 }
               }
               variant: COMPONENT_VARIANT_GHOST
-              size: COMPONENT_SIZE_XS
               node_title: "Copy to clipboard"
               a11y_label: "Copy code"
               class_selectors: "ae-doc-copy-btn"
@@ -3721,7 +3711,7 @@ root {
         a11y_role: "button"
         class_selectors: "ae-button"
         class_selectors: "ae-button-ghost"
-        class_selectors: "ae-button-xs"
+        class_selectors: "ae-doc-back-top"
       }
       semantic_tag: SEMANTIC_TAG_ASIDE
       hidden: true

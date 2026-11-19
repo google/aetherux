@@ -97,13 +97,8 @@ pub async fn handle_web_layout_request(
     } else {
         normalized.trim_start_matches('/').to_string()
     };
-    let is_studio_route_initial = {
-        let trimmed = clean_route_stem.trim_start_matches('/');
-        trimmed == "studio"
-            || trimmed.starts_with("studio/")
-            || trimmed == "_aether/studio"
-            || trimmed.starts_with("_aether/studio/")
-    };
+    let is_studio_route_initial =
+        aether_common::route::is_studio_framework_route(&clean_route_stem);
     let mut auth_status_override: Option<axum::http::StatusCode> = None;
     let auth_seed_opt: Option<crate::auth::AuthStateSeed> = if !is_studio_route_initial {
         if let Some(authenticator) = crate::auth::resolve_authenticator(&state, &app_cfg) {
@@ -150,13 +145,7 @@ pub async fn handle_web_layout_request(
         None
     };
     let route_clean = clean_route_stem.as_str();
-    let is_studio_route = {
-        let trimmed = route_clean.trim_start_matches('/');
-        trimmed == "studio"
-            || trimmed.starts_with("studio/")
-            || trimmed == "_aether/studio"
-            || trimmed.starts_with("_aether/studio/")
-    };
+    let is_studio_route = aether_common::route::is_studio_framework_route(route_clean);
     let is_unlocalized_route = {
         let trimmed = route_clean.trim_start_matches('/');
         if is_studio_route
@@ -365,8 +354,11 @@ pub async fn handle_web_layout_request(
     if let Some(req) = native_assets_req.as_ref().filter(|r| r.epoch_mismatch()) {
         return crate::handlers::native_assets::epoch_mismatch_response(req);
     }
-    let advertise_dict =
-        state.config.server.compression_dictionary && !is_native && state.mode != "development";
+    // Only a dictionary the server loaded (and so serves) is advertised.
+    let advertise_dict = state.config.server.compression_dictionary
+        && state.compression_dict.is_some()
+        && !is_native
+        && state.mode != "development";
     let wants_pb = wants_protobuf(query.format.as_deref(), &query.route, &headers);
 
     let cache_control_hdr =
@@ -504,12 +496,16 @@ pub async fn handle_web_layout_request(
     // For web HTML requests (`!wants_pb`), never strip `visual_tree` when a full
     // HTML transcode is required (`is_no_cache`, `force_recompile`, or when
     // `SCREEN_CACHE` does not hold precomputed artifacts for this route).
-    let can_strip_visual_tree = wants_pb
-        || (!is_no_cache
-            && !is_force_recompile
-            && in_screen_cache
-            && auth_seed_opt.is_none()
-            && state.layout_provider.is_none());
+    let preliminary_route_trusted = app_cfg.is_route_trusted(route_clean);
+    let can_strip_visual_tree =
+        (wants_pb && preliminary_route_trusted && state.layout_provider.is_none())
+            || (!wants_pb
+                && preliminary_route_trusted
+                && !is_no_cache
+                && !is_force_recompile
+                && in_screen_cache
+                && auth_seed_opt.is_none()
+                && state.layout_provider.is_none());
     let resolve_client_lfh = if native_view_platform.is_some() || !can_strip_visual_tree {
         None
     } else {
@@ -553,6 +549,34 @@ pub async fn handle_web_layout_request(
                 .as_ref()
                 .is_some_and(|r| crate::handlers::native_assets::client_assets_stale(&state, r));
 
+            // One trust & provenance decision per request (§4.2–4.3): runtime-supplied
+            // layouts carrying executable scripts never run trusted in production, and
+            // untrusted routes strip ungranted native-view capabilities before LFH dedup.
+            let provenance = match sub_tier.as_deref() {
+                Some("LayoutProvider") => crate::script_provenance::ScriptProvenance::Runtime,
+                _ => crate::script_provenance::ScriptProvenance::CheckedInSource,
+            };
+            let route_trusted_by_cfg = matches!(source_type, LayoutSourceType::Markdown)
+                || app_cfg.is_route_trusted(route_clean);
+            let is_route_trusted = crate::script_provenance::effective_trust_for_layout(
+                &state.mode,
+                route_trusted_by_cfg,
+                provenance,
+                None,
+                layout_resp.visual_tree(),
+                &app_cfg,
+            );
+            let cap_pruned = if !is_route_trusted {
+                crate::jit::web::prune_untrusted_native_view_capabilities_on_response(
+                    &mut layout_resp,
+                    route_clean,
+                    &app_cfg,
+                )
+            } else {
+                Vec::new()
+            };
+            let had_cap_pruning = !cap_pruned.is_empty();
+
             if let Some(ref platform) = native_view_platform {
                 let pruned = crate::jit::web::prune_unlinked_native_views_on_response(
                     &mut layout_resp,
@@ -567,6 +591,18 @@ pub async fn handle_web_layout_request(
                         pruned
                     );
                 }
+                let dedup_lfh = if !is_force_recompile && !is_no_cache && !native_assets_stale {
+                    unlocalized_client_lfh.as_deref()
+                } else {
+                    None
+                };
+                crate::jit::apply_lfh_deduplication_and_indexing(
+                    &mut layout_resp,
+                    route_clean,
+                    dedup_lfh,
+                    &state,
+                );
+            } else if wants_pb && (!preliminary_route_trusted || state.layout_provider.is_some()) {
                 let dedup_lfh = if !is_force_recompile && !is_no_cache && !native_assets_stale {
                     unlocalized_client_lfh.as_deref()
                 } else {
@@ -611,11 +647,6 @@ pub async fn handle_web_layout_request(
             let etag_quoted = layout_etag(&etag_raw_str, &etag_salt);
 
             let is_if_none_match = if_none_match_hits(&headers, &etag_quoted);
-
-            // One decision per request, from configuration or Markdown source
-            // type; every render and every response header below derives from it.
-            let is_route_trusted = matches!(source_type, LayoutSourceType::Markdown)
-                || app_cfg.is_route_trusted(route_clean);
 
             let is_root_match = layout_resp.visual_tree().is_empty()
                 || client_cached_lfh
@@ -696,7 +727,10 @@ pub async fn handle_web_layout_request(
             }
             let mut cached_artifacts_opt = None;
             let mut cached_visual_tree: Option<Vec<u8>> = None;
-            if sub_tier.as_deref() != Some("LayoutProvider") {
+            if !sub_tier.as_deref().is_some_and(|s| s.starts_with("LayoutProvider"))
+                && !had_cap_pruning
+                && (is_route_trusted || app_cfg.native_views.is_none())
+            {
                 if let Ok(guard) = crate::jit::SCREEN_CACHE.read() {
                     if let Some(ref map) = *guard {
                         if let Some(cached_entry) =
@@ -1216,21 +1250,10 @@ pub async fn handle_web_layout_request(
                         page_locales,
                     );
                 let chunk1 = if is_studio_route {
-                    let mut c = chunk1.replace(
+                    chunk1.replace(
                         r#"<link rel="icon" href="/favicon.svg" type="image/svg+xml">"#,
                         r#"<link rel="icon" type="image/x-icon" href="/_aether/studio/images/favicon.ico">"#,
-                    );
-                    let base_path = crate::config::get_base_path();
-                    let base_path = base_path.trim_end_matches('/');
-                    if !base_path.is_empty() {
-                        c = c
-                            .replace(r#"src="/studio/"#, &format!(r#"src="{}/studio/"#, base_path))
-                            .replace(
-                                r#"data-ae-src="/studio/"#,
-                                &format!(r#"data-ae-src="{}/studio/"#, base_path),
-                            );
-                    }
-                    c
+                    )
                 } else {
                     chunk1
                 };

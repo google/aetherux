@@ -131,7 +131,7 @@ pub fn populate_kotlin_screen_messages(
 }
 
 /// Compiles a Kotlin Compose (`.kt` / `.kts`) layout in-process using
-/// `aether_compose_compiler` (`compilers/kt`), populating any referenced
+/// `aether_compose_compiler` (`compilers/compose`), populating any referenced
 /// i18n catalog messages on the resulting `UIScreen`.
 pub fn compile_kotlin_in_process(
     code: &str,

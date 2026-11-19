@@ -81,8 +81,16 @@ const SMOKE_FIXTURES: Record<string, Record<Dialect, string>> = {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun FlightBoardingPassCard() {
@@ -283,16 +291,16 @@ struct FlightBoardingPassCard: View {
             HStack {
                 Text("AETHER AIRLINES")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF38BDF8))
+                    .foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 Spacer()
                 HStack {
                     Text("AE 742")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFF8FAFC))
+                        .foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .frame(width: 340, height: 32)
@@ -301,73 +309,73 @@ struct FlightBoardingPassCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("SFO")
                         .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFFFFFFF))
+                        .foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                     Text("San Francisco")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color(hex: 0xFF94A3B8))
+                        .foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
                 }
                 Spacer()
                 Text("SFO -> NRT")
                     .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF38BDF8))
+                    .foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("NRT")
                         .font(.system(size: 32, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFFFFFFF))
+                        .foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                     Text("Tokyo Narita")
                         .font(.system(size: 12))
-                        .foregroundStyle(Color(hex: 0xFF94A3B8))
+                        .foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
                 }
             }
             .frame(width: 340, height: 76)
 
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("BOARDING").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("10:45 AM").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("BOARDING").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("10:45 AM").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("GATE").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("G9").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("GATE").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("G9").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("SEAT").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("14A").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: 0xFF38BDF8))
+                    Text("SEAT").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("14A").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 }
                 Spacer()
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ZONE").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("Group 1").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: 0xFF10B981))
+                    Text("ZONE").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("Group 1").font(.system(size: 15, weight: .bold)).foregroundStyle(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                 }
             }
             .padding(12)
             .frame(width: 340, height: 64)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             Rectangle()
-                .fill(Color(hex: 0xFF334155))
+                .fill(Color(red: 51 / 255, green: 65 / 255, blue: 85 / 255))
                 .frame(width: 340, height: 2)
 
             VStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 4)
-                    .fill(Color(hex: 0xFFF8FAFC))
+                    .fill(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                     .frame(width: 280, height: 36)
                 Text("PNR-884K")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF94A3B8))
+                    .foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
             }
             .padding(12)
             .frame(width: 340, height: 96)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(20)
         .frame(width: 380, height: 420)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
@@ -409,8 +417,16 @@ struct FlightBoardingPassCard: View {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun EvChargingCard() {
@@ -605,16 +621,16 @@ struct EvChargingCard: View {
             HStack {
                 Text("BAY 04 • SUPERCHARGER")
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    .foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
                 HStack {
                     Text("248 kW PEAK")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFF34D399))
+                        .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)
-                .background(Color(hex: 0xFF064E3B))
+                .background(Color(red: 6 / 255, green: 78 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 13))
             }
             .frame(width: 340, height: 32)
@@ -622,56 +638,56 @@ struct EvChargingCard: View {
             HStack(alignment: .bottom, spacing: 10) {
                 Text("82%")
                     .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF38BDF8))
+                    .foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 Text("264 mi range • 11 min to 90%")
                     .font(.system(size: 15))
-                    .foregroundStyle(Color(hex: 0xFF94A3B8))
+                    .foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
             }
             .frame(width: 340, height: 48, alignment: .leading)
 
             HStack(spacing: 0) {
                 RoundedRectangle(cornerRadius: 7)
-                    .fill(Color(hex: 0xFF10B981))
+                    .fill(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                     .frame(width: 278, height: 14)
                 Spacer(minLength: 0)
             }
             .frame(width: 340, height: 14)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 7))
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading) {
-                    Text("DELIVERED").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("44.8 kWh").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("DELIVERED").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("44.8 kWh").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 .padding(10)
                 .frame(width: 106, height: 64, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading) {
-                    Text("BATTERY TEMP").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("98°F OPT").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("BATTERY TEMP").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("98°F OPT").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 .padding(10)
                 .frame(width: 106, height: 64, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading) {
-                    Text("SESSION FEE").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("$14.30").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(hex: 0xFF34D399))
+                    Text("SESSION FEE").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("$14.30").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
                 }
                 .padding(10)
                 .frame(width: 106, height: 64, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .frame(width: 340, height: 64)
         }
         .padding(20)
         .frame(width: 380, height: 240)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
@@ -715,8 +731,16 @@ struct EvChargingCard: View {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun GitPullRequestReviewCard() {
@@ -876,11 +900,11 @@ struct GitPullRequestReviewCard: View {
                 HStack {
                     Text("Merged")
                         .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFFFFFFF))
+                        .foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)
-                .background(Color(hex: 0xFF8B5CF6))
+                .background(Color(red: 139 / 255, green: 92 / 255, blue: 246 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 13))
 
                 Spacer()
@@ -888,60 +912,60 @@ struct GitPullRequestReviewCard: View {
                 HStack(spacing: 8) {
                     Text("+184")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFF10B981))
+                        .foregroundStyle(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                     Text("-42")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Color(hex: 0xFFEF4444))
+                        .foregroundStyle(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255))
                 }
             }
             .frame(width: 364, height: 30)
 
             Text("feat(layout): subpixel flex solver #1408")
                 .font(.system(size: 16, weight: .bold))
-                .foregroundStyle(Color(hex: 0xFFF8FAFC))
+                .foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
 
             VStack(spacing: 8) {
                 HStack {
-                    Text("core/src/flex_solver.rs").font(.system(size: 13)).foregroundStyle(Color(hex: 0xFFE2E8F0))
+                    Text("core/src/flex_solver.rs").font(.system(size: 13)).foregroundStyle(Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255))
                     Spacer()
-                    Text("+112 / -18").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFF10B981))
+                    Text("+112 / -18").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                 }
                 .padding(.horizontal, 12)
                 .frame(width: 364, height: 42)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 HStack {
-                    Text("core/src/text_measure.rs").font(.system(size: 13)).foregroundStyle(Color(hex: 0xFFE2E8F0))
+                    Text("core/src/text_measure.rs").font(.system(size: 13)).foregroundStyle(Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255))
                     Spacer()
-                    Text("+48 / -14").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFF10B981))
+                    Text("+48 / -14").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                 }
                 .padding(.horizontal, 12)
                 .frame(width: 364, height: 42)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 HStack {
-                    Text("tools/src/render_audit.rs").font(.system(size: 13)).foregroundStyle(Color(hex: 0xFFE2E8F0))
+                    Text("tools/src/render_audit.rs").font(.system(size: 13)).foregroundStyle(Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255))
                     Spacer()
-                    Text("+24 / -10").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFF10B981))
+                    Text("+24 / -10").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                 }
                 .padding(.horizontal, 12)
                 .frame(width: 364, height: 42)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
 
             HStack(spacing: 10) {
-                Text("LGTM").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFF34D399))
-                Text("Approved").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFF38BDF8))
-                Text("CI Green").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFFA78BFA))
+                Text("LGTM").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
+                Text("Approved").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
+                Text("CI Green").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255))
             }
             .frame(width: 364, height: 34, alignment: .leading)
         }
         .padding(18)
         .frame(width: 400, height: 360)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
@@ -997,8 +1021,16 @@ struct GitPullRequestReviewCard: View {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun CloudClusterTelemetryCard() {
@@ -1040,8 +1072,16 @@ fun CloudClusterTelemetryCard() {
         Text("0.02%", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF8FAFC))
       }
     }
-    Svg(width = 364.dp, height = 68.dp, viewBox = "0 0 364 68") {
-      Polyline(points = "8,54 68,42 128,48 188,26 248,32 308,18 356,22", stroke = Color(0xFF38BDF8), strokeWidth = 3f)
+    Canvas(modifier = Modifier.width(364.dp).height(68.dp)) {
+      val path = Path()
+      path.moveTo(8f, 54f)
+      path.lineTo(68f, 42f)
+      path.lineTo(128f, 48f)
+      path.lineTo(188f, 26f)
+      path.lineTo(248f, 32f)
+      path.lineTo(308f, 18f)
+      path.lineTo(356f, 22f)
+      drawPath(path, color = Color(0xFF38BDF8), style = Stroke(width = 3f))
     }
   }
 }
@@ -1160,60 +1200,60 @@ struct CloudClusterTelemetryCard: View {
             HStack {
                 Text("us-west4-prod-01")
                     .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    .foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
                 Text("HEALTHY")
                     .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF34D399))
+                    .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
             }
             .frame(width: 364, height: 30)
 
             HStack(spacing: 8) {
-                Text("arm64").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                Text("nvme-tier").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                Text("spot-pool").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                Text("istio-mesh").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
+                Text("arm64").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                Text("nvme-tier").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                Text("spot-pool").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                Text("istio-mesh").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
             }
             .frame(width: 364, alignment: .leading)
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading) {
-                    Text("CPU").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("64%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(hex: 0xFF38BDF8))
+                    Text("CPU").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("64%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 }
                 .padding(12)
                 .frame(width: 177, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading) {
-                    Text("MEMORY").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("71%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(hex: 0xFFA78BFA))
+                    Text("MEMORY").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("71%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(red: 167 / 255, green: 139 / 255, blue: 250 / 255))
                 }
                 .padding(12)
                 .frame(width: 177, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .frame(width: 364)
 
             HStack(spacing: 10) {
                 VStack(alignment: .leading) {
-                    Text("P99 LATENCY").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("11.4ms").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(hex: 0xFF34D399))
+                    Text("P99 LATENCY").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("11.4ms").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
                 }
                 .padding(12)
                 .frame(width: 177, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading) {
-                    Text("ERROR RATE").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                    Text("0.02%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("ERROR RATE").font(.system(size: 11)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                    Text("0.02%").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 }
                 .padding(12)
                 .frame(width: 177, alignment: .leading)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .frame(width: 364)
@@ -1221,23 +1261,21 @@ struct CloudClusterTelemetryCard: View {
             HStack {
                 Text("Throughput: 14.2k req/s")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF38BDF8))
+                    .foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
             }
             .frame(width: 364, height: 54)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         .padding(18)
         .frame(width: 400, height: 400)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
   },
   p2c_06: {
-    jsx: `import { useState } from 'react';
-
-export default function SmartThermostatController() {
+    jsx: `export default function SmartThermostatController() {
   const [temp, setTemp] = useState(70);
   const [mode, setMode] = useState('Cool');
   const accent = mode === 'Heat' ? '#F97316' : mode === 'Cool' ? '#38BDF8' : '#10B981';
@@ -1272,8 +1310,16 @@ export default function SmartThermostatController() {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun SmartThermostatController() {
@@ -1431,26 +1477,26 @@ struct SmartThermostatController: View {
         VStack {
             HStack(spacing: 10) {
                 HStack {
-                    Text("Heat").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("Heat").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 106, height: 52)
-                .background(mode == "Heat" ? Color(hex: 0xFFEA580C) : Color(hex: 0xFF1E293B))
+                .background(mode == "Heat" ? Color(red: 234 / 255, green: 88 / 255, blue: 12 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .onTapGesture { mode = "Heat" }
 
                 HStack {
-                    Text("Cool").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("Cool").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 106, height: 52)
-                .background(mode == "Cool" ? Color(hex: 0xFF0284C7) : Color(hex: 0xFF1E293B))
+                .background(mode == "Cool" ? Color(red: 2 / 255, green: 132 / 255, blue: 199 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .onTapGesture { mode = "Cool" }
 
                 HStack {
-                    Text("Eco").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("Eco").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 106, height: 52)
-                .background(mode == "Eco" ? Color(hex: 0xFF059669) : Color(hex: 0xFF1E293B))
+                .background(mode == "Eco" ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .onTapGesture { mode = "Eco" }
             }
@@ -1461,31 +1507,31 @@ struct SmartThermostatController: View {
             VStack(spacing: 8) {
                 Text("\\(mode) Mode • 46% Humidity")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF38BDF8))
+                    .foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 Text("\\(temp)°F")
                     .font(.system(size: 48, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    .foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
             }
             .frame(width: 340, height: 180)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 16))
 
             Spacer()
 
             HStack(spacing: 48) {
                 HStack {
-                    Text("-").font(.system(size: 24, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("-").font(.system(size: 24, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 96, height: 56)
-                .background(Color(hex: 0xFF334155))
+                .background(Color(red: 51 / 255, green: 65 / 255, blue: 85 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { temp -= 1 }
 
                 HStack {
-                    Text("+").font(.system(size: 24, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("+").font(.system(size: 24, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 96, height: 56)
-                .background(Color(hex: 0xFF2563EB))
+                .background(Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { temp += 1 }
             }
@@ -1493,15 +1539,13 @@ struct SmartThermostatController: View {
         }
         .padding(20)
         .frame(width: 380, height: 440)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
   },
   p2c_09: {
-    jsx: `import { useState } from 'react';
-
-export default function IncidentTriageBoard() {
+    jsx: `export default function IncidentTriageBoard() {
   const [filter, setFilter] = useState('All');
   const [acked, setAcked] = useState(false);
   return (
@@ -1543,8 +1587,16 @@ export default function IncidentTriageBoard() {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun IncidentTriageBoard() {
@@ -1700,38 +1752,38 @@ struct IncidentTriageBoard: View {
             HStack {
                 Text("ON-CALL INCIDENTS")
                     .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    .foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
                 Text(acked ? "0 OPEN • \\(filter)" : "2 OPEN • \\(filter)")
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(acked ? Color(hex: 0xFF10B981) : Color(hex: 0xFFF87171))
+                    .foregroundStyle(acked ? Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255) : Color(red: 248 / 255, green: 113 / 255, blue: 113 / 255))
             }
             .frame(width: 368, height: 34)
 
             Spacer()
 
             HStack(spacing: 8) {
-                HStack { Text("All").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("All").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 86, height: 48)
-                    .background(filter == "All" ? Color(hex: 0xFF2563EB) : Color(hex: 0xFF1E293B))
+                    .background(filter == "All" ? Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { filter = "All" }
 
-                HStack { Text("P0").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("P0").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 86, height: 48)
-                    .background(filter == "P0" ? Color(hex: 0xFFDC2626) : Color(hex: 0xFF1E293B))
+                    .background(filter == "P0" ? Color(red: 220 / 255, green: 38 / 255, blue: 38 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { filter = "P0" }
 
-                HStack { Text("P1").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("P1").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 86, height: 48)
-                    .background(filter == "P1" ? Color(hex: 0xFFD97706) : Color(hex: 0xFF1E293B))
+                    .background(filter == "P1" ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { filter = "P1" }
 
-                HStack { Text("P2").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("P2").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 86, height: 48)
-                    .background(filter == "P2" ? Color(hex: 0xFF4F46E5) : Color(hex: 0xFF1E293B))
+                    .background(filter == "P2" ? Color(red: 79 / 255, green: 70 / 255, blue: 229 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { filter = "P2" }
             }
@@ -1741,23 +1793,23 @@ struct IncidentTriageBoard: View {
 
             VStack(spacing: 10) {
                 HStack {
-                    Text("P0: Edge Gateway 502 Spike").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("P0: Edge Gateway 502 Spike").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                     Spacer()
-                    Text(acked ? "ACKED" : "FIRING").font(.system(size: 12, weight: .bold)).foregroundStyle(acked ? Color(hex: 0xFF10B981) : Color(hex: 0xFFEF4444))
+                    Text(acked ? "ACKED" : "FIRING").font(.system(size: 12, weight: .bold)).foregroundStyle(acked ? Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255) : Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255))
                 }
                 .padding(.horizontal, 14)
                 .frame(width: 368, height: 64)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 HStack {
-                    Text("P1: Replica Lag > 400ms").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                    Text("P1: Replica Lag > 400ms").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                     Spacer()
-                    Text(acked ? "ACKED" : "FIRING").font(.system(size: 12, weight: .bold)).foregroundStyle(acked ? Color(hex: 0xFF10B981) : Color(hex: 0xFFF59E0B))
+                    Text(acked ? "ACKED" : "FIRING").font(.system(size: 12, weight: .bold)).foregroundStyle(acked ? Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255) : Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255))
                 }
                 .padding(.horizontal, 14)
                 .frame(width: 368, height: 64)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
 
@@ -1766,16 +1818,16 @@ struct IncidentTriageBoard: View {
             HStack {
                 Text(acked ? "All Incidents Acknowledged" : "Acknowledge All")
                     .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    .foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
             }
             .frame(width: 368, height: 52)
-            .background(acked ? Color(hex: 0xFF059669) : Color(hex: 0xFF2563EB))
+            .background(acked ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .onTapGesture { acked = true }
         }
         .padding(16)
         .frame(width: 400, height: 460)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
@@ -1810,8 +1862,16 @@ struct IncidentTriageBoard: View {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun PodcastEpisodeCard() {
@@ -1941,17 +2001,17 @@ struct PodcastEpisodeCard: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 VStack {
-                    Text("EP 84").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                    Text("SYSTEMS").font(.system(size: 11)).foregroundStyle(Color(hex: 0xFFE0E7FF))
+                    Text("EP 84").font(.system(size: 22, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                    Text("SYSTEMS").font(.system(size: 11)).foregroundStyle(Color(red: 224 / 255, green: 231 / 255, blue: 255 / 255))
                 }
                 .frame(width: 88, height: 88)
-                .background(Color(hex: 0xFF6366F1))
+                .background(Color(red: 99 / 255, green: 102 / 255, blue: 241 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 14))
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("COMPILER WEEKLY • 42 MIN").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFFA5B4FC))
-                    Text("Zero-Copy UI Layout Engines").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFFAFAFA))
-                    Text("Sub-millisecond arena trees & glyph shaping").font(.system(size: 13)).foregroundStyle(Color(hex: 0xFFA1A1AA))
+                    Text("COMPILER WEEKLY • 42 MIN").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 165 / 255, green: 180 / 255, blue: 252 / 255))
+                    Text("Zero-Copy UI Layout Engines").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 250 / 255, green: 250 / 255, blue: 250 / 255))
+                    Text("Sub-millisecond arena trees & glyph shaping").font(.system(size: 13)).foregroundStyle(Color(red: 161 / 255, green: 161 / 255, blue: 170 / 255))
                 }
                 .frame(width: 262, height: 88, alignment: .leading)
             }
@@ -1959,25 +2019,25 @@ struct PodcastEpisodeCard: View {
 
             HStack {
                 HStack(spacing: 8) {
-                    Circle().fill(Color(hex: 0xFF22C55E)).frame(width: 12, height: 12)
-                    Text("Playing • 18:24 / 42:10").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(hex: 0xFFF4F4F5))
+                    Circle().fill(Color(red: 34 / 255, green: 197 / 255, blue: 94 / 255)).frame(width: 12, height: 12)
+                    Text("Playing • 18:24 / 42:10").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 244 / 255, green: 244 / 255, blue: 245 / 255))
                 }
                 Spacer()
                 HStack {
-                    Text("1.5x SPEED").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
+                    Text("1.5x SPEED").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
                 }
                 .frame(width: 92, height: 32)
-                .background(Color(hex: 0xFF4F46E5))
+                .background(Color(red: 79 / 255, green: 70 / 255, blue: 229 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .padding(.horizontal, 14)
             .frame(width: 364, height: 50)
-            .background(Color(hex: 0xFF27272A))
+            .background(Color(red: 39 / 255, green: 39 / 255, blue: 42 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(18)
         .frame(width: 400, height: 200)
-        .background(Color(hex: 0xFF18181B))
+        .background(Color(red: 24 / 255, green: 24 / 255, blue: 27 / 255))
     }
 }
 `,
@@ -2007,8 +2067,16 @@ struct PodcastEpisodeCard: View {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun NeobankVirtualCard() {
@@ -2106,14 +2174,14 @@ struct NeobankVirtualCard: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("AETHER TITANIUM").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                Text("AETHER TITANIUM").font(.system(size: 16, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
                 HStack {
-                    Text("VIRTUAL • ACTIVE").font(.system(size: 11, weight: .bold)).foregroundStyle(Color(hex: 0xFF38BDF8))
+                    Text("VIRTUAL • ACTIVE").font(.system(size: 11, weight: .bold)).foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)
-                .background(Color(hex: 0xFF1E293B))
+                .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 13))
             }
             .frame(width: 336, height: 34)
@@ -2121,35 +2189,33 @@ struct NeobankVirtualCard: View {
             Spacer()
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("AVAILABLE BALANCE").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFF94A3B8))
-                Text("$18,420.50").font(.system(size: 32, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                Text("•••• •••• •••• 4819   EXP 09/29").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFCBD5E1))
+                Text("AVAILABLE BALANCE").font(.system(size: 12)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
+                Text("$18,420.50").font(.system(size: 32, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                Text("•••• •••• •••• 4819   EXP 09/29").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
             }
             .frame(width: 336, alignment: .leading)
 
             Spacer()
 
             HStack {
-                Text("MONTHLY LIMIT").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFF94A3B8))
+                Text("MONTHLY LIMIT").font(.system(size: 12)).foregroundStyle(Color(red: 148 / 255, green: 163 / 255, blue: 184 / 255))
                 Spacer()
-                Text("$3,200 / $10,000 USED").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(hex: 0xFF34D399))
+                Text("$3,200 / $10,000 USED").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
             }
             .padding(.horizontal, 12)
             .frame(width: 336, height: 36)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .padding(22)
         .frame(width: 380, height: 230)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
   },
   d2c_06: {
-    jsx: `import { useState } from 'react';
-
-export default function EspressoCustomizer() {
+    jsx: `export default function EspressoCustomizer() {
   const [shots, setShots] = useState(1);
   const [milk, setMilk] = useState('Whole');
   return (
@@ -2196,8 +2262,16 @@ export default function EspressoCustomizer() {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun EspressoCustomizer() {
@@ -2331,55 +2405,55 @@ struct EspressoCustomizer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("CORTADO RESERVE").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(hex: 0xFFFAFAF9))
+                Text("CORTADO RESERVE").font(.system(size: 20, weight: .bold)).foregroundStyle(Color(red: 250 / 255, green: 250 / 255, blue: 249 / 255))
                 Spacer()
                 Text(shots == 1 ? "$4.50" : (shots == 2 ? "$5.25" : "$6.00"))
                     .font(.system(size: 18, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFF59E0B))
+                    .foregroundStyle(Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255))
             }
             .frame(width: 340, height: 36)
 
-            Text("ESPRESSO SHOTS").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFFA8A29E))
+            Text("ESPRESSO SHOTS").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 168 / 255, green: 162 / 255, blue: 158 / 255))
 
             HStack(spacing: 10) {
-                HStack { Text("Single (1)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Single (1)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(shots == 1 ? Color(hex: 0xFFD97706) : Color(hex: 0xFF292524))
+                    .background(shots == 1 ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { shots = 1 }
 
-                HStack { Text("Double (2)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Double (2)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(shots == 2 ? Color(hex: 0xFFD97706) : Color(hex: 0xFF292524))
+                    .background(shots == 2 ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { shots = 2 }
 
-                HStack { Text("Triple (3)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Triple (3)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(shots == 3 ? Color(hex: 0xFFD97706) : Color(hex: 0xFF292524))
+                    .background(shots == 3 ? Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { shots = 3 }
             }
             .frame(width: 340, height: 48)
 
-            Text("STEAMED MILK").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0xFFA8A29E))
+            Text("STEAMED MILK").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(red: 168 / 255, green: 162 / 255, blue: 158 / 255))
 
             HStack(spacing: 10) {
-                HStack { Text("Whole").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Whole").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(milk == "Whole" ? Color(hex: 0xFF059669) : Color(hex: 0xFF292524))
+                    .background(milk == "Whole" ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { milk = "Whole" }
 
-                HStack { Text("Oat").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Oat").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(milk == "Oat" ? Color(hex: 0xFF059669) : Color(hex: 0xFF292524))
+                    .background(milk == "Oat" ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { milk = "Oat" }
 
-                HStack { Text("Almond").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF)) }
+                HStack { Text("Almond").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255)) }
                     .frame(width: 106, height: 48)
-                    .background(milk == "Almond" ? Color(hex: 0xFF059669) : Color(hex: 0xFF292524))
+                    .background(milk == "Almond" ? Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255) : Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .onTapGesture { milk = "Almond" }
             }
@@ -2388,28 +2462,26 @@ struct EspressoCustomizer: View {
             HStack {
                 Text(shots == 1 ? "75mg Caffeine" : (shots == 2 ? "150mg Caffeine" : "225mg Caffeine"))
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFFF5F5F4))
+                    .foregroundStyle(Color(red: 245 / 255, green: 245 / 255, blue: 244 / 255))
                 Spacer()
                 Text("\\(milk) Milk Selected")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Color(hex: 0xFF34D399))
+                    .foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
             }
             .padding(.horizontal, 14)
             .frame(width: 340, height: 52)
-            .background(Color(hex: 0xFF292524))
+            .background(Color(red: 41 / 255, green: 37 / 255, blue: 36 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(20)
         .frame(width: 380, height: 320)
-        .background(Color(hex: 0xFF1C1917))
+        .background(Color(red: 28 / 255, green: 25 / 255, blue: 23 / 255))
     }
 }
 `,
   },
   d2c_07: {
-    jsx: `import { useState } from 'react';
-
-export default function CabinSeatPicker() {
+    jsx: `export default function CabinSeatPicker() {
   const [seat, setSeat] = useState('1A');
   return (
     <div style={{ display: 'flex', flexDirection: 'column', width: 380, height: 340, padding: 20, gap: 14, backgroundColor: '#0F172A' }}>
@@ -2447,8 +2519,16 @@ export default function CabinSeatPicker() {
 `,
     kt: `package com.example.evals
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
 
 @Composable
 fun CabinSeatPicker() {
@@ -2576,28 +2656,28 @@ struct CabinSeatPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("A350 BUSINESS CABIN").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                Text("A350 BUSINESS CABIN").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
-                Text("SEAT \\(seat)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFF38BDF8))
+                Text("SEAT \\(seat)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 56 / 255, green: 189 / 255, blue: 248 / 255))
             }
             .frame(width: 340, height: 36)
 
             HStack(spacing: 16) {
                 VStack {
-                    Text("1A • WINDOW").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                    Text("Row 1 Port").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFFCBD5E1))
+                    Text("1A • WINDOW").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                    Text("Row 1 Port").font(.system(size: 12)).foregroundStyle(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
                 }
                 .frame(width: 160, height: 68)
-                .background(seat == "1A" ? Color(hex: 0xFF2563EB) : Color(hex: 0xFF1E293B))
+                .background(seat == "1A" ? Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { seat = "1A" }
 
                 VStack {
-                    Text("1B • AISLE").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                    Text("Row 1 Starboard").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFFCBD5E1))
+                    Text("1B • AISLE").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                    Text("Row 1 Starboard").font(.system(size: 12)).foregroundStyle(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
                 }
                 .frame(width: 160, height: 68)
-                .background(seat == "1B" ? Color(hex: 0xFF2563EB) : Color(hex: 0xFF1E293B))
+                .background(seat == "1B" ? Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { seat = "1B" }
             }
@@ -2605,49 +2685,118 @@ struct CabinSeatPicker: View {
 
             HStack(spacing: 16) {
                 VStack {
-                    Text("2A • WINDOW").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                    Text("Row 2 Quiet Zone").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFFCBD5E1))
+                    Text("2A • WINDOW").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                    Text("Row 2 Quiet Zone").font(.system(size: 12)).foregroundStyle(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
                 }
                 .frame(width: 160, height: 68)
-                .background(seat == "2A" ? Color(hex: 0xFF2563EB) : Color(hex: 0xFF1E293B))
+                .background(seat == "2A" ? Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { seat = "2A" }
 
                 VStack {
-                    Text("2B • AISLE").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(hex: 0xFFFFFFFF))
-                    Text("Row 2 Extra Storage").font(.system(size: 12)).foregroundStyle(Color(hex: 0xFFCBD5E1))
+                    Text("2B • AISLE").font(.system(size: 18, weight: .bold)).foregroundStyle(Color(red: 255 / 255, green: 255 / 255, blue: 255 / 255))
+                    Text("Row 2 Extra Storage").font(.system(size: 12)).foregroundStyle(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
                 }
                 .frame(width: 160, height: 68)
-                .background(seat == "2B" ? Color(hex: 0xFF2563EB) : Color(hex: 0xFF1E293B))
+                .background(seat == "2B" ? Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255) : Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .onTapGesture { seat = "2B" }
             }
             .frame(width: 340, height: 68)
 
             HStack {
-                Text("Selected Suite: \\(seat)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFFF8FAFC))
+                Text("Selected Suite: \\(seat)").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
                 Spacer()
-                Text("Direct Aisle Access").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0xFF34D399))
+                Text("Direct Aisle Access").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255))
             }
             .padding(.horizontal, 16)
             .frame(width: 340, height: 56)
-            .background(Color(hex: 0xFF1E293B))
+            .background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 12))
         }
         .padding(20)
         .frame(width: 380, height: 340)
-        .background(Color(hex: 0xFF0F172A))
+        .background(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
     }
 }
 `,
   },
 };
 
+const TUTORIAL_CANONICAL_STEMS: Record<string, string> = {
+  '00_home': 'index',
+  '01_hub': '00_overview_hub',
+  '02_layout': '01_layout_fundamentals',
+  '03_state': '02_interactive_states',
+  '04_tokens': '03_design_tokens_theming',
+  '05_routing': '04_navigation_routing',
+  '06_feeds': '05_scroll_repeating_feeds',
+  '07_gestures': '06_gestures_animations',
+  '08_canvas': '07_vector_canvas',
+  '09_native': '08_rich_third_party_views',
+  '10_todomvc': '09_todomvc',
+  '11_device': '10_device_integrations',
+  '12_inpage': '11_inpage_navigation',
+  '13_ssr': '12_streaming_ssr',
+  '14_gallery': '13_component_gallery',
+  '15_offline': '14_offline',
+  '16_async': '15_async_resources',
+  '17_entities': '16_entities',
+  '18_i18n': '17_i18n',
+};
+
+export function resolveTutorialCanonicalStem(
+  taskId: string,
+  canonicalStem?: string,
+): string | undefined {
+  if (canonicalStem) return canonicalStem;
+  if (!taskId.startsWith('tut_')) return undefined;
+  const suffix = taskId.replace(/^tut_(?:p2c|d2c)_/, '');
+  return TUTORIAL_CANONICAL_STEMS[suffix];
+}
+
 export function getSmokeCode(
   repoRoot: string,
   taskId: string,
   dialect: Dialect,
+  canonicalStem?: string,
 ): string {
+  const tutStem = resolveTutorialCanonicalStem(taskId, canonicalStem);
+  if (tutStem) {
+    // Decision 1: `index.tsx` is the canonical smoke source for all 4 dialects on `tut_*_00_home`.
+    if (tutStem === 'index') {
+      const indexTsx = path.join(
+        repoRoot,
+        'apps',
+        'aetherux',
+        'src',
+        'index.tsx',
+      );
+      if (fs.existsSync(indexTsx)) {
+        return fs.readFileSync(indexTsx, 'utf8');
+      }
+    }
+    const dialectDir =
+      dialect === 'jsx'
+        ? 'jsx'
+        : dialect === 'kt'
+          ? 'compose'
+          : dialect === 'dart'
+            ? 'flutter'
+            : 'swiftui';
+    const ext = dialect === 'jsx' ? 'tsx' : dialect;
+    const srcFile = path.join(
+      repoRoot,
+      'apps',
+      'aetherux',
+      'src',
+      dialectDir,
+      `${tutStem}.${ext}`,
+    );
+    if (fs.existsSync(srcFile)) {
+      return fs.readFileSync(srcFile, 'utf8');
+    }
+  }
   const diskOverride = path.join(
     repoRoot,
     'evals',

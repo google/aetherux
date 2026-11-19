@@ -323,9 +323,10 @@ async fn m1_2_negotiation_precedence_and_protobuf_fields() {
     let resp = layout_rust_proto::LayoutResponse::parse(&body).unwrap();
     assert_eq!(resp.locale().to_str().unwrap(), "fr");
 
-    // 6. Studio, home (`index`), and English-only tutorial routes (`00_`..`16_`) stay in default
-    //    locale (`en`, `Ltr`) even when `ae_locale=ar` cookie or `?lang=ar` is present.
-    for unlocalized in ["studio", "index", "jsx/16_entities"] {
+    // 6. Aether Studio (`_aether/studio`), home (`index`), and English-only tutorial routes
+    //    (`00_`..`16_`) stay in default locale (`en`, `Ltr`) even when `ae_locale=ar` cookie or
+    //    `?lang=ar` is present. An app's own `studio` route is localized like any other.
+    for unlocalized in ["_aether/studio", "index", "jsx/16_entities"] {
         cache_test_screen(unlocalized, None, None, false);
         let (_, _, body_unloc) = run_layout_req(
             unlocalized,

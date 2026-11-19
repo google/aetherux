@@ -267,102 +267,108 @@ root {
           }
           children {
             id: "n_rFgOuF"
-            type: NODE_TYPE_STACK
-            children {
-              id: "n_namAI4"
-              type: NODE_TYPE_BUTTON
-              children {
-                id: "n_JkFkDB"
-                type: NODE_TYPE_TEXT
-                text_value: "Compose ➔"
+            type: NODE_TYPE_SEGMENTED_CONTROL
+            state_bindings {
+              ast {
+                ident_expr {
+                  name: "storage.tutorialLanguage"
+                }
               }
-              actions {
-                trigger: "onClick"
-                commands {
-                  type: COMMAND_TYPE_NAVIGATE
-                  navigate_params {
-                    screen_id: "/compose/00_overview_hub"
+              field: BINDING_FIELD_VALUE
+            }
+            actions {
+              trigger: "onChange"
+              commands {
+                set_state_params {
+                  key: "storage.tutorialLanguage"
+                  value_expr {
+                    ident_expr {
+                      name: "$event.value"
+                    }
                   }
                 }
               }
-              variant: COMPONENT_VARIANT_PRIMARY
-              size: COMPONENT_SIZE_MD
-              a11y_role: "button"
             }
+            select_options {
+              label: "JSX"
+              value: "jsx"
+            }
+            select_options {
+              label: "Compose"
+              value: "compose"
+            }
+            select_options {
+              label: "SwiftUI"
+              value: "swiftui"
+            }
+            select_options {
+              label: "Flutter"
+              value: "flutter"
+            }
+            a11y_label: "Tutorial authoring language"
+            class_selectors: "tutorial-lang-segment"
+          }
+          children {
+            id: "n_namAI4"
+            type: NODE_TYPE_BUTTON
             children {
-              id: "n_wab2hg"
-              type: NODE_TYPE_BUTTON
-              children {
-                id: "n_SktMcN"
-                type: NODE_TYPE_TEXT
-                text_value: "SwiftUI"
-              }
-              actions {
-                trigger: "onClick"
-                commands {
-                  type: COMMAND_TYPE_NAVIGATE
-                  navigate_params {
-                    screen_id: "/swiftui/00_overview_hub"
+              id: "n_JkFkDB"
+              type: NODE_TYPE_TEXT
+              text_value: "Start tutorial ➔"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id_expr {
+                    call_expr {
+                      function: "_+_"
+                      args {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            const_expr {
+                              string_value: "/"
+                            }
+                          }
+                          args {
+                            call_expr {
+                              function: "_?_:_"
+                              args {
+                                ident_expr {
+                                  name: "storage.tutorialLanguage"
+                                }
+                              }
+                              args {
+                                ident_expr {
+                                  name: "storage.tutorialLanguage"
+                                }
+                              }
+                              args {
+                                const_expr {
+                                  string_value: "jsx"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "/00_overview_hub"
+                        }
+                      }
+                    }
                   }
                 }
               }
-              variant: COMPONENT_VARIANT_SECONDARY
-              size: COMPONENT_SIZE_MD
-              a11y_role: "button"
             }
-            children {
-              id: "n_CgNqLX"
-              type: NODE_TYPE_BUTTON
-              children {
-                id: "n_g6uGQq"
-                type: NODE_TYPE_TEXT
-                text_value: "JSX"
-              }
-              actions {
-                trigger: "onClick"
-                commands {
-                  type: COMMAND_TYPE_NAVIGATE
-                  navigate_params {
-                    screen_id: "/jsx/00_overview_hub"
-                  }
-                }
-              }
-              variant: COMPONENT_VARIANT_SECONDARY
-              size: COMPONENT_SIZE_MD
-              a11y_role: "button"
-            }
-            children {
-              id: "n_TWbWUT"
-              type: NODE_TYPE_BUTTON
-              children {
-                id: "n_xLTcZm"
-                type: NODE_TYPE_TEXT
-                text_value: "Flutter"
-              }
-              actions {
-                trigger: "onClick"
-                commands {
-                  type: COMMAND_TYPE_NAVIGATE
-                  navigate_params {
-                    screen_id: "/flutter/00_overview_hub"
-                  }
-                }
-              }
-              variant: COMPONENT_VARIANT_SECONDARY
-              size: COMPONENT_SIZE_MD
-              a11y_role: "button"
-            }
+            variant: COMPONENT_VARIANT_PRIMARY
+            size: COMPONENT_SIZE_MD
+            a11y_role: "button"
             layout_style {
-              gap {
-                dp: 8.0
-              }
-              flex_wrap: true
-              margin {
-                top {
-                  dp: 4.0
-                }
-              }
-              direction: STACK_DIRECTION_HORIZONTAL
+              align_self: CSS_ALIGN_FLEX_START
             }
           }
           layout_style {
@@ -374,20 +380,20 @@ root {
           class_selectors: "tutorial-card-surface"
         }
         children {
-          id: "n_bBAt3P"
+          id: "n_wab2hg"
           type: NODE_TYPE_STACK
           children {
-            id: "n_PrhJ8i"
+            id: "n_SktMcN"
             type: NODE_TYPE_STACK
             children {
-              id: "n_tgYZcL"
+              id: "n_CgNqLX"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Documentation and guides"
               a11y_heading_level: 3
             }
             children {
-              id: "n_76Gfhe"
+              id: "n_g6uGQq"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Practical guides for embedding in Android and iOS apps and integrating server-driven UI."
@@ -427,10 +433,10 @@ root {
             }
           }
           children {
-            id: "n_KWnvlH"
+            id: "n_TWbWUT"
             type: NODE_TYPE_BUTTON
             children {
-              id: "n_oM4Lqa"
+              id: "n_xLTcZm"
               type: NODE_TYPE_TEXT
               text_value: "Explore docs ➔"
             }
@@ -464,14 +470,14 @@ root {
           class_selectors: "tutorial-card-surface"
         }
         children {
-          id: "n_TEQRM0"
+          id: "n_bBAt3P"
           children {
-            id: "n_fP9BHx"
+            id: "n_PrhJ8i"
             type: NODE_TYPE_STACK
             children {
-              id: "n_BZslD4"
+              id: "n_tgYZcL"
               children {
-                id: "n_Y9L5yB"
+                id: "n_76Gfhe"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "📷"
@@ -525,17 +531,17 @@ root {
               }
             }
             children {
-              id: "n_sZDU3S"
+              id: "n_KWnvlH"
               type: NODE_TYPE_STACK
               children {
-                id: "n_P9WDZp"
+                id: "n_oM4Lqa"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_H3
                 text_value: "Scan QR code"
                 a11y_heading_level: 3
               }
               children {
-                id: "n_bkfnUW"
+                id: "n_TEQRM0"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_P
                 text_value: "Aether Studio or Terminal: bin/aether dev"
@@ -579,7 +585,7 @@ root {
               }
             }
             children {
-              id: "n_xuy7Qt"
+              id: "n_fP9BHx"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_SPAN
               text_value: "➔"
@@ -1016,19 +1022,19 @@ root {
           class_selectors: "tutorial-card-filled"
         }
         children {
-          id: "n_2kqWlK"
+          id: "n_BZslD4"
           type: NODE_TYPE_STACK
           children {
-            id: "n_ouJGhh"
+            id: "n_Y9L5yB"
             type: NODE_TYPE_TEXT
             semantic_tag: SEMANTIC_TAG_H3
             text_value: "Load layout or app URL"
             a11y_heading_level: 3
           }
           children {
-            id: "n_pMdtZV"
+            id: "n_sZDU3S"
             children {
-              id: "n_3BUK4o"
+              id: "n_P9WDZp"
               type: NODE_TYPE_STACK
               children {
                 id: "target_url_input"
@@ -1095,10 +1101,10 @@ root {
                 }
               }
               children {
-                id: "n_LWwdVs"
+                id: "n_xuy7Qt"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_QrqrI3"
+                  id: "n_2kqWlK"
                   type: NODE_TYPE_TEXT
                   text_value: "Launch ➔"
                 }
@@ -1534,23 +1540,23 @@ root {
           class_selectors: "tutorial-card-surface"
         }
         children {
-          id: "n_uh7HMw"
+          id: "n_ouJGhh"
           type: NODE_TYPE_STACK
           children {
-            id: "n_yM1Vz7"
+            id: "n_pMdtZV"
             type: NODE_TYPE_STACK
             children {
-              id: "n_cBJbDA"
+              id: "n_3BUK4o"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Recent layouts"
               a11y_heading_level: 3
             }
             children {
-              id: "n_yrNyzF"
+              id: "n_86OXQZ"
               type: NODE_TYPE_BUTTON
               children {
-                id: "n_chuOE8"
+                id: "n_LWwdVs"
                 type: NODE_TYPE_TEXT
                 text_value: "Clear"
               }
@@ -1607,18 +1613,18 @@ root {
             }
           }
           children {
-            id: "n_VTA6dQ"
+            id: "n_QrqrI3"
             type: NODE_TYPE_STACK
             children {
-              id: "n_i3SQ9n"
+              id: "n_uh7HMw"
               type: NODE_TYPE_EACH
               children {
-                id: "n_dyYCmM"
+                id: "n_yM1Vz7"
                 children {
-                  id: "n_zJhmij"
+                  id: "n_cBJbDA"
                   type: NODE_TYPE_STACK
                   children {
-                    id: "n_ven8vI"
+                    id: "n_yrNyzF"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     text_value: "🌐"
@@ -1631,10 +1637,10 @@ root {
                     }
                   }
                   children {
-                    id: "n_RoFSrf"
+                    id: "n_chuOE8"
                     type: NODE_TYPE_STACK
                     children {
-                      id: "n_MTLEEE"
+                      id: "n_VTA6dQ"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_SPAN
                       state_bindings {
@@ -1655,7 +1661,7 @@ root {
                       }
                     }
                     children {
-                      id: "n_944oAb"
+                      id: "n_i3SQ9n"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_SPAN
                       state_bindings {
@@ -1687,7 +1693,7 @@ root {
                     }
                   }
                   children {
-                    id: "n_Ne01E6"
+                    id: "n_dyYCmM"
                     type: NODE_TYPE_TEXT
                     semantic_tag: SEMANTIC_TAG_SPAN
                     state_bindings {
@@ -1858,13 +1864,13 @@ root {
           class_selectors: "tutorial-card-surface"
         }
         children {
-          id: "n_9oiLzD"
+          id: "n_zJhmij"
           type: NODE_TYPE_DIALOG
           children {
-            id: "n_s0WIrL"
+            id: "n_ven8vI"
             type: NODE_TYPE_STACK
             children {
-              id: "n_5QDYwe"
+              id: "n_RoFSrf"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_SPAN
               text_value: "📷"
@@ -1877,14 +1883,14 @@ root {
               }
             }
             children {
-              id: "n_JGleAH"
+              id: "n_MTLEEE"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Camera unavailable"
               a11y_heading_level: 3
             }
             children {
-              id: "n_nw2uFa"
+              id: "n_944oAb"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "No camera was found, permission was denied, or QR detection isn\'t supported on this browser. Try again or enter a layout URL."
@@ -1917,13 +1923,13 @@ root {
               }
             }
             children {
-              id: "n_SG9G9T"
+              id: "n_Ne01E6"
               type: NODE_TYPE_STACK
               children {
-                id: "n_wvQWem"
+                id: "n_9oiLzD"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_alyciP"
+                  id: "n_s0WIrL"
                   type: NODE_TYPE_TEXT
                   text_value: "Enter URL"
                 }
@@ -1946,10 +1952,10 @@ root {
                 }
               }
               children {
-                id: "n_Obfsni"
+                id: "n_5QDYwe"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_jlmDS1"
+                  id: "n_JGleAH"
                   type: NODE_TYPE_TEXT
                   text_value: "Close"
                 }
@@ -2145,6 +2151,12 @@ initial_state {
   value {
     list_value {
     }
+  }
+}
+initial_state {
+  key: "storage.tutorialLanguage"
+  value {
+    string_value: "jsx"
   }
 }
 initial_state {

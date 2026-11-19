@@ -36,11 +36,13 @@ pub mod lazy_scroll;
 pub mod manifest_lift;
 pub mod native_views;
 pub mod route;
+pub mod url_base;
 pub mod web;
 
 pub use constants::*;
 pub use diagnostic::*;
 pub use dictionary::*;
+pub use html::icon::WebIconBundle;
 pub use image_metadata::*;
 pub use route::*;
 
@@ -273,7 +275,9 @@ pub use html::prepass::{compute_upb_screen_node_metrics, ScreenPrepassMeta};
 pub use html::proto_util::{
     literal_value_to_string, parse_upb_screen_from_bytes, with_zero_copy_screen_view,
 };
-pub use html::route_scripts::{route_script_stem, RouteScripts, ROUTE_SCRIPTS_URL_PREFIX};
+pub use html::route_scripts::{
+    route_script_stem, route_script_url, RouteScripts, ROUTE_SCRIPTS_URL_PREFIX,
+};
 pub use html::tags::{is_block_layout_tag, is_plain_block_div};
 pub use lazy_scroll::{is_crawler_or_no_js_request, SsrRenderOptions};
 pub use web::{
@@ -405,11 +409,13 @@ const CORE_RESET_CSS: &str = include_str!(env!("AETHER_RESET_CSS_PATH"));
 const AETHER_BASE_CSS: &str = include_str!(env!("AETHER_BASE_CSS_PATH"));
 const AETHER_COMPONENTS_CSS: &str = include_str!(env!("AETHER_COMPONENTS_CSS_PATH"));
 const AETHER_DOCS_CSS: &str = include_str!(env!("AETHER_DOCS_CSS_PATH"));
+const AETHER_DOCS_THEME_CSS: &str = include_str!(env!("AETHER_DOCS_THEME_CSS_PATH"));
 const AETHER_COLOR_SCHEME_JS: &str = include_str!(env!("AETHER_COLOR_SCHEME_JS_PATH"));
 const AETHER_MEDIA_QUERY_JS: &str = include_str!(env!("AETHER_MEDIA_QUERY_JS_PATH"));
 const AETHER_BASE_WEB_CSS: &str = include_str!(env!("AETHER_BASE_WEB_CSS_PATH"));
 const AETHER_COMPONENTS_WEB_CSS: &str = include_str!(env!("AETHER_COMPONENTS_WEB_CSS_PATH"));
 const AETHER_DOCS_WEB_CSS: &str = include_str!(env!("AETHER_DOCS_WEB_CSS_PATH"));
+const AETHER_DOCS_THEME_WEB_CSS: &str = include_str!(env!("AETHER_DOCS_THEME_WEB_CSS_PATH"));
 const AETHER_CAMERA_CSS: &str = include_str!(env!("AETHER_CAMERA_CSS_PATH"));
 const AETHER_LIGHTBOX_CSS: &str = include_str!(env!("AETHER_LIGHTBOX_CSS_PATH"));
 const AETHER_TOKENS_JSON: &str = include_str!(env!("AETHER_TOKENS_JSON_PATH"));
@@ -430,10 +436,17 @@ pub fn get_aether_components_css() -> &'static str {
     AETHER_COMPONENTS_CSS
 }
 
-/// The documentation shell's cross-platform styles (`core/styles/aether-docs.css`),
-/// for an app that mounts markdown (`FrameworkStylesConfig::docs`).
+/// The documentation shell's cross-platform structure (`core/styles/aether-docs.css`),
+/// for an app that mounts markdown (`FrameworkStylesConfig::docs`). It compiles into the
+/// components layer.
 pub fn get_aether_docs_css() -> &'static str {
     AETHER_DOCS_CSS
+}
+
+/// The documentation shell's cross-platform look (`core/styles/aether-docs-theme.css`), for an
+/// app that mounts markdown. It compiles into the theme layer, after the app's `theme.css`.
+pub fn get_aether_docs_theme_css() -> &'static str {
+    AETHER_DOCS_THEME_CSS
 }
 
 pub fn get_aether_color_scheme_js() -> &'static str {
@@ -452,10 +465,16 @@ pub fn get_aether_components_web_css() -> &'static str {
     AETHER_COMPONENTS_WEB_CSS
 }
 
-/// The documentation shell's web-only companion styles (`aether-docs.web.css`),
-/// for an app that mounts markdown (`FrameworkStylesConfig::docs`).
+/// The documentation shell's web-only structure (`aether-docs.web.css`), for an app that
+/// mounts markdown (`FrameworkStylesConfig::docs`). It ships in `@layer components`.
 pub fn get_aether_docs_web_css() -> &'static str {
     AETHER_DOCS_WEB_CSS
+}
+
+/// The documentation shell's web-only look (`aether-docs-theme.web.css`), for an app that
+/// mounts markdown. It ships in `@layer theme`, after `aether-docs-theme.css`.
+pub fn get_aether_docs_theme_web_css() -> &'static str {
+    AETHER_DOCS_THEME_WEB_CSS
 }
 
 pub fn get_core_camera_css() -> &'static str {

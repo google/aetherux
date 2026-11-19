@@ -1270,9 +1270,7 @@ void main() {
         ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
         ..loadLayoutBytes(layoutBytes);
 
-      await tester.pumpWidget(
-        _wrapViewport(UiViewportCanvas(controller: ctrl)),
-      );
+      await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
       await tester.pumpAndSettle();
 
       expect(
@@ -1452,9 +1450,7 @@ void main() {
           ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
           ..loadLayoutBytes(layoutBytes);
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pumpAndSettle();
 
         expect(attempts, 1);
@@ -1538,9 +1534,7 @@ void main() {
         expect(ctrl.stateStore.getString('sys.suspense_pending'), 's');
         expect(ctrl.stateStore.getString('sys.suspense_sources'), 's|seed:$vp');
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
 
         // Once McpAppHtmlSlot mounts, it claims the suspense source as `s|mcp:<vp>:app`,
@@ -1856,9 +1850,7 @@ void main() {
           ..loadLayoutBytes(layoutBytes);
         expect(ctrl.stateStore.getString('mcp_apps.seat_map.format'), 'aether');
 
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pumpAndSettle();
 
         expect(resolveCalls, 1);
@@ -2176,9 +2168,7 @@ void main() {
         ctrl
           ..loadStyleTableBytes(FlutterDevtools.styleTableBytes())
           ..loadLayoutBytes(screen('NODE_TYPE_LAZY_VIEW'));
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pumpAndSettle();
         expect(resolveCalls, 1);
         expect(ctrl.stateStore.getString('mcp_apps.app.format'), 'html');
@@ -2272,9 +2262,7 @@ void main() {
               },
             }),
           );
-        await tester.pumpWidget(
-          _wrapViewport(UiViewportCanvas(controller: ctrl)),
-        );
+        await tester.pumpWidget(_wrapViewport(AetherHost(controller: ctrl)));
         await tester.pump();
         expect(ctrl.stateStore.getString('sys.suspense_pending'), 's');
         expect(

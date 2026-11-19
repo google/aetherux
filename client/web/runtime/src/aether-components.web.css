@@ -20,6 +20,55 @@
    dialog/drawer mechanics. Companion to `core/styles/aether-components.css`.
    ========================================================================= */
 
+/* Unstyled controls on web. Android and iOS draw an unstyled button, field, progress
+   bar and video with the platform's own controls (Material 3, SwiftUI). A web `button` is
+   laid out like theirs (a centered, non-wrapping row); its size, weight and shape are the
+   theme's (`styles/theme.web.css`). These rules sit in `@layer components` with the rest of
+   this file, so any theme or app stylesheet rule overrides them. */
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  font-family: var(--font-sans);
+  min-height: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input, textarea, select {
+  box-sizing: border-box;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  outline: none;
+}
+
+input:focus, textarea:focus, select:focus,
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  border-color: var(--color-border-focus);
+  box-shadow: 0 0 0 1px var(--color-border-focus);
+  outline: none;
+}
+
+input:disabled, textarea:disabled, select:disabled {
+  background-color: var(--color-surface-subtle);
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
+}
+
 /* Button browser states */
 button.disabled {
   opacity: 0.45;
@@ -47,28 +96,6 @@ button.disabled {
   }
 }
 
-/* Transitions. Android and iOS take a literal duration (`150ms`), not
-   `var(--transition-fast)`, so these animate on web only. */
-button,
-.ae-segment-btn,
-.ae-checkbox,
-.ae-radio {
-  transition: all var(--transition-fast);
-}
-
-input,
-textarea,
-select {
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
-}
-
-/* `.ae-input { height: 44px }` (and the size classes) is a single-line
-   field's box. A textarea with `rows` is as tall as its rows, as on Android
-   and iOS, which give it no `ae-input` class (`aether_styles::builtin`). */
-textarea.ae-input[rows] {
-  height: auto;
-}
-
 .ae-switch {
   transition: background-color var(--transition-fast);
 }
@@ -76,32 +103,6 @@ textarea.ae-input[rows] {
 .ae-switch-thumb,
 .ae-slider-thumb {
   transition: transform var(--transition-fast);
-}
-
-.ae-segment-btn {
-  border-radius: calc(var(--radius-md) - 2px);
-}
-
-/* Native form controls */
-input[type="checkbox"],
-input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-  padding: 0;
-  accent-color: var(--color-primary);
-}
-
-input[type="range"] {
-  padding: 0;
-  cursor: pointer;
-  accent-color: var(--color-primary);
-}
-
-/* Form input browser states & placeholders */
-input::placeholder,
-textarea::placeholder {
-  color: var(--color-text-subtle);
 }
 
 /* Toggle Switch browser states */
@@ -124,7 +125,6 @@ textarea::placeholder {
 .ae-segment-btn[aria-checked="true"],
 .ae-segment-btn[data-selected="true"] {
   background-color: var(--color-surface);
-  color: var(--color-text);
   font-weight: 600;
   box-shadow: var(--shadow-1);
 }
@@ -134,75 +134,17 @@ textarea::placeholder {
    plain one aria-selected. Same declarations as `.ae-chip:selected`. */
 .ae-chip[aria-pressed="true"],
 .ae-chip[aria-selected="true"] {
-  background-color: var(--color-primary-subtle);
-  color: var(--color-primary);
-  border-color: var(--color-primary);
-}
-
-/* Range Slider Vendor Prefixes */
-.ae-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-full);
-  background: var(--color-primary);
-  border: 2px solid var(--color-surface);
-  box-shadow: var(--shadow-1);
-  cursor: pointer;
-  transition: transform var(--transition-fast);
-}
-
-.ae-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-}
-
-.ae-slider::-moz-range-track {
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--color-surface-container);
-}
-
-/* HTML5 Progress Web Vendor Normalization */
-progress {
-  appearance: none;
-  -webkit-appearance: none;
-  border: none;
-  background-color: var(--color-surface-container);
-  accent-color: var(--color-primary);
-}
-
-progress::-webkit-progress-bar {
-  background-color: var(--color-surface-container);
-  border-radius: inherit;
-}
-
-progress::-webkit-progress-value {
-  background-color: var(--color-primary);
-  border-radius: inherit;
-  transition: width 200ms ease;
-}
-
-progress::-moz-progress-bar {
-  background-color: var(--color-primary);
-  border-radius: inherit;
-}
-
-progress:indeterminate::-webkit-progress-bar {
-  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-primary) 50%, var(--color-surface-container) 75%);
-  background-size: 200% 100%;
-  animation: ae-shimmer 1.5s infinite linear;
-}
-
-progress:indeterminate::-moz-progress-bar {
-  background: linear-gradient(90deg, var(--color-surface-container) 25%, var(--color-primary) 50%, var(--color-surface-container) 75%);
-  background-size: 200% 100%;
-  animation: ae-shimmer 1.5s infinite linear;
+  background-color: var(--chip-selected-bg, var(--color-primary-subtle));
+  color: var(--chip-selected-fg, var(--color-primary));
+  border-color: var(--chip-selected-border, var(--color-primary));
 }
 
 /* `<ActivityIndicator>` (`progress_style` CIRCULAR): the `<progress>` drawn as a ring, Android's
    CircularProgressIndicator and iOS's circular ProgressView. Sizes match `spinnerDiameter`. */
 progress.ae-spinner {
+  appearance: none;
+  -webkit-appearance: none;
+  border: none;
   flex: none;
   align-self: flex-start;
   width: 28px;
@@ -241,51 +183,6 @@ progress.ae-spinner-xs { width: 16px; height: 16px; --ae-spinner-stroke: 2px; }
 progress.ae-spinner-sm { width: 20px; height: 20px; --ae-spinner-stroke: 2px; }
 progress.ae-spinner-lg { width: 36px; height: 36px; --ae-spinner-stroke: 4px; }
 progress.ae-spinner-xl { width: 48px; height: 48px; --ae-spinner-stroke: 5px; }
-
-/* HTML5 Meter Web Vendor Normalization */
-meter {
-  appearance: none;
-  -webkit-appearance: none;
-  border: none;
-  background: var(--color-surface-container);
-}
-
-meter::-webkit-meter-bar {
-  background: var(--color-surface-container);
-  border: none;
-  border-radius: inherit;
-}
-
-meter::-webkit-meter-optimum-value {
-  background: var(--color-success);
-  border-radius: inherit;
-}
-
-meter::-webkit-meter-suboptimum-value {
-  background: var(--color-warning);
-  border-radius: inherit;
-}
-
-meter::-webkit-meter-even-less-good-value {
-  background: var(--color-error);
-  border-radius: inherit;
-}
-
-meter::-moz-meter-bar {
-  border-radius: inherit;
-}
-
-:-moz-meter-optimum::-moz-meter-bar {
-  background: var(--color-success);
-}
-
-:-moz-meter-sub-optimum::-moz-meter-bar {
-  background: var(--color-warning);
-}
-
-:-moz-meter-sub-sub-optimum::-moz-meter-bar {
-  background: var(--color-error);
-}
 
 /* Web-native <dialog> state & viewport constraints */
 dialog[open] {
@@ -426,30 +323,4 @@ dialog.ae-sheet[open]::before {
 @keyframes ae-drawer-slide-in-bottom {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
-}
-
-/* Cells of an unclassed table (`.ae-table`, `aether-components.css` section 13) */
-.ae-table th {
-  font-weight: 600;
-  text-align: left;
-  vertical-align: bottom;
-  padding: 12px 16px;
-  border-bottom: 2px solid var(--color-border);
-  box-sizing: border-box;
-}
-
-.ae-table td {
-  vertical-align: top;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border);
-  box-sizing: border-box;
-}
-
-.ae-table caption {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  margin-bottom: 8px;
-  text-align: left;
-  font-weight: 500;
-  box-sizing: border-box;
 }

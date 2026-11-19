@@ -20,6 +20,7 @@
  * It also hosts MCP App embeds (`<McpApp>`): see "MCP App embeds" below.
  */
 
+import {appAssetUrl} from '../app_base';
 import {AE, SECURITY_SAFE_URL} from '../constants';
 import {settleSuspense, suspendSuspense, suspenseSourceId} from '../suspense';
 import {trustedAttrValue} from '../trusted_types';
@@ -725,7 +726,8 @@ export class McpAppHost {
       const query = new URLSearchParams({uri});
       if (c.spec.s) query.set('server', c.spec.s);
       query.set('accept', 'html');
-      const url = `${this.deps.origin()}${MCP_APP_RESOLVE_PATH}?${query.toString()}`;
+      // Under the app's base path, like every other app endpoint.
+      const url = `${this.deps.origin()}${appAssetUrl(MCP_APP_RESOLVE_PATH)}?${query.toString()}`;
       pending = this.deps
         .fetch(url, {
           headers: {Accept: 'application/json'},
@@ -1111,6 +1113,7 @@ export interface IframeState {
   isReady: boolean;
   pendingParams: any | null;
   lastSentParamsJson: string | null;
+  lastStorageResetEpoch?: number;
   /** Whether the frame is an MCP App embed's (`data-ae-mcp-app`). */
   isMcpApp: boolean;
   /** The embed id of an MCP App frame; empty otherwise. */
@@ -1185,12 +1188,33 @@ function syncStaticSimulatorViewportParams(
     const win = iframe.contentWindow as
       | (Window & {
           __AE_HOST_BRIDGE_ACTIVE__?: boolean;
-          Aether?: {state?: Record<string, unknown>};
+          Aether?: {
+            state?: Record<string, unknown>;
+            clearStorage?: () => void;
+            clearSession?: () => void;
+          };
         })
       | null;
     if (!doc || !doc.documentElement) return;
     // If host_bridge.js is already active in the guest, it handles aether:params itself.
     if (win?.__AE_HOST_BRIDGE_ACTIVE__) return;
+
+    const frameState = getOrCreateIframeState(iframe);
+    const rawResetEpoch = params['storageResetEpoch'];
+    if (typeof rawResetEpoch === 'number' && Number.isFinite(rawResetEpoch)) {
+      const prevResetEpoch = frameState.lastStorageResetEpoch;
+      frameState.lastStorageResetEpoch = rawResetEpoch;
+      if (prevResetEpoch !== undefined && rawResetEpoch > prevResetEpoch) {
+        try {
+          win?.Aether?.clearStorage?.();
+          win?.Aether?.clearSession?.();
+        } catch (_) {}
+        try {
+          win?.location?.reload();
+        } catch (_) {}
+        return;
+      }
+    }
 
     const htmlEl = doc.documentElement;
     if (params['theme']) {
@@ -1284,7 +1308,7 @@ function ensureStudioStaticFetchShim(
             typeof data.directories === 'object'
           ) {
             detectedStaticStudio = true;
-            const parsedUrl = new URL(urlStr, window.location.origin);
+            const parsedUrl = new URL(urlStr, window.location.href);
             const reqPath = (parsedUrl.searchParams.get('path') || '').replace(
               /^\/+|\/+$/g,
               '',

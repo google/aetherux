@@ -110,13 +110,11 @@ export default function InteractiveStates() {
                   }}>
                   <Button
                     variant="secondary"
-                    size="md"
                     onClick={() => setCount((c: number) => c - 1)}>
                     Decrement
                   </Button>
                   <Button
                     variant="secondary"
-                    size="md"
                     onClick={() => setCount((c: number) => c + 1)}>
                     Increment
                   </Button>

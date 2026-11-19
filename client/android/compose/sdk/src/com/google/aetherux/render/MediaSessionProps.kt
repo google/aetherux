@@ -96,7 +96,7 @@ fun UpbNode.mediaSessionCaps(
  */
 class RegistryMediaSessionPlayer(
   private val nodeId: String,
-  private val viewportState: UiViewportState?,
+  private val viewportState: AetherHostState?,
   private val onTrigger: (trigger: String, fields: Array<Pair<String, Any?>>) -> Unit,
   private val writeState: (key: String, value: String) -> Unit,
   override val pipSurface: (@Composable () -> Unit)? = null,

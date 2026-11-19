@@ -54,6 +54,48 @@ pub(super) fn ieee_global(name: &str) -> Option<ProtoExpr> {
     Some(call("_/_", vec![cel_double(numerator), cel_double(0.0)]))
 }
 
+/// Projects `name` out of a lowered `struct_expr` or a `_?_:_` ternary of
+/// `struct_expr`s, falling back to `object["name"]` (`index_by_name`).
+pub(super) fn index_or_project_by_name(object: ProtoExpr, name: &str) -> ProtoExpr {
+    project_struct_field(&object, name).unwrap_or_else(|| index_by_name(object, name))
+}
+
+/// [`index_or_project_by_name`] except when `obj_ast` is an inline object
+/// literal (`({ a: 1 }).a`), which keeps its `_[_]` AST structure.
+pub(super) fn index_member_object<'a>(
+    obj_ast: &Expression<'a>,
+    object: ProtoExpr,
+    name: &str,
+) -> ProtoExpr {
+    if matches!(obj_ast.get_inner_expression(), Expression::ObjectExpression(_)) {
+        index_by_name(object, name)
+    } else {
+        index_or_project_by_name(object, name)
+    }
+}
+
+fn project_struct_field(expr: &ProtoExpr, name: &str) -> Option<ProtoExpr> {
+    if expr.has_struct_expr() {
+        let mut found = None;
+        for entry in expr.struct_expr().entries() {
+            if entry.field_key().to_str() == Ok(name) && entry.has_value() {
+                found = Some(entry.value().to_owned());
+            }
+        }
+        return found;
+    }
+    if expr.has_call_expr()
+        && expr.call_expr().function().to_str() == Ok("_?_:_")
+        && expr.call_expr().args().len() == 3
+    {
+        let cond = expr.call_expr().args().get(0)?.to_owned();
+        let then_val = project_struct_field(&expr.call_expr().args().get(1)?.to_owned(), name)?;
+        let else_val = project_struct_field(&expr.call_expr().args().get(2)?.to_owned(), name)?;
+        return Some(cel_ternary(cond, then_val, else_val));
+    }
+    None
+}
+
 /// Whether `e` spells JavaScript's absent value: `null`, `undefined`, or
 /// `void` of a literal (`void 0`).
 fn is_nullish_literal(e: &Expression<'_>) -> bool {

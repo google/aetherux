@@ -210,7 +210,7 @@ private constructor(
 
   /**
    * Applies the delta for [items] to [store]; returns whether anything changed (the caller then
-   * notifies the viewport of [setId], e.g. via `UiViewportState.applyChangedKeys`).
+   * notifies the viewport of [setId], e.g. via `AetherHostState.applyChangedKeys`).
    */
   fun sync(store: StateStore, items: List<T>): Boolean {
     val bytes = diffInternal(items, recordStats = false) ?: return false

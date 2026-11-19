@@ -13,7 +13,7 @@
 # limitations under the License.
 
 name: aether_app_bundle
-description: Staged AetherUX Flutter client bundle for greenfield and brownfield apps.
+description: Staged AetherUX Flutter client bundle for existing and greenfield apps.
 version: 0.1.0
 publish_to: none
 

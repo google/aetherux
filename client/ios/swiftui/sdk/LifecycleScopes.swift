@@ -41,7 +41,7 @@ public enum LifecycleScopes {
     public var isMount: Bool { kind == LifecycleScopes.kindMount }
   }
 
-  /// Decodes a buffer of `UiViewportState.lifecyclePass(store:)` / `lifecycleLeave()`. A malformed
+  /// Decodes a buffer of `AetherHostState.lifecyclePass(store:)` / `lifecycleLeave()`. A malformed
   /// buffer decodes to the transitions read before the fault.
   public static func decode(_ data: Data) -> [Transition] {
     guard !data.isEmpty else { return [] }
@@ -64,7 +64,7 @@ public enum LifecycleScopes {
   /// mounted or unmounted. Logs when `maxPasses` passes did not settle.
   @discardableResult
   public static func settle(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     dispatch: (ClientAction, String) -> Void,
     derive: () -> Void
@@ -87,7 +87,7 @@ public enum LifecycleScopes {
   /// The screen is leaving: runs the live scopes' teardowns (deepest first) through `dispatch`.
   /// Call before the store is reset for the next screen.
   public static func leave(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     dispatch: (ClientAction, String) -> Void
   ) {
     guard viewportState.lifecycleHasScopes() else { return }
@@ -139,7 +139,7 @@ public enum LifecycleScopes {
   /// `settle` with the shared engine for `stateStore` deriving, when the screen has a module.
   @discardableResult
   public static func settle(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     navigationListener: NavigationListener?,
     layoutCache: LayoutCache?,
@@ -166,7 +166,7 @@ public enum LifecycleScopes {
 
   /// `leave` with the same dispatch as `settle(viewportState:stateStore:navigationListener:...)`.
   public static func leave(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     navigationListener: NavigationListener?,
     layoutCache: LayoutCache?,

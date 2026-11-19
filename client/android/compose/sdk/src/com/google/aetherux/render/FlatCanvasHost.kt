@@ -431,7 +431,7 @@ internal class FlatHostCounts {
 open class FlatRecyclerView
 @JvmOverloads
 constructor(context: Context, val state: FlatListState = FlatListState()) : RecyclerView(context) {
-  private var directViewportState: UiViewportState? = null
+  private var directViewportState: AetherHostState? = null
   private var directNodeId: String = ""
   private var directLazyTarget: LazyScrollTarget? = null
 
@@ -487,7 +487,7 @@ constructor(context: Context, val state: FlatListState = FlatListState()) : Recy
    */
   @JvmOverloads
   fun bindViewport(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -504,7 +504,7 @@ constructor(context: Context, val state: FlatListState = FlatListState()) : Recy
   }
 
   internal fun bindViewport(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     nodeId: String = "",
     layoutCache: LayoutCache? = null,
@@ -522,6 +522,9 @@ constructor(context: Context, val state: FlatListState = FlatListState()) : Recy
     if (state.view == null) state.view = this
     val vp = viewportState.getRawHandleOrZero()
     if (vp == 0L) return
+    if (stateStore.getState("sys.platform").isNullOrEmpty()) {
+      stateStore.setState("sys.platform", "android")
+    }
     val node =
       prebuilt?.node
         ?: if (nodeId.isNotEmpty()) upbFindById(vp, nodeId)
@@ -847,7 +850,7 @@ internal class FlatPlanAdapter(
   /** Renders hybrid mounts. Null keeps items with hybrid mounts on Compose. */
   private var hybridContent: FlatHybridContent? = null
   private var layoutCache: LayoutCache? = null
-  private var viewportState: UiViewportState? = null
+  private var viewportState: AetherHostState? = null
   @Volatile private var density = 1f
   @Volatile private var fontScale = 1f
   @Volatile private var isRtl = false
@@ -944,7 +947,7 @@ internal class FlatPlanAdapter(
    * rebinds the items, since their scenes depend on it.
    */
   fun setEnvironment(
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     density: Float,
     fontScale: Float,
     isRtl: Boolean,
@@ -1788,7 +1791,7 @@ internal fun FlatRecyclerList(
   itemContent: FlatListItemContent,
   actionEnv: FlatActionEnv? = null,
   hybridContent: FlatHybridContent? = null,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
   layoutCache: LayoutCache? = null,
   overscanRows: Int = 0,
 ) {

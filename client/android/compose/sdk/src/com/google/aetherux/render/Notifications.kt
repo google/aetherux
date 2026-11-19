@@ -182,7 +182,7 @@ object Notifications : NotificationsCommandBridge.Handler {
   @Volatile private var boundActivityRef: WeakReference<Activity>? = null
   @Volatile private var boundStateStore: StateStore? = null
   @Volatile private var boundLayoutCache: LayoutCache? = null
-  @Volatile private var boundViewportState: UiViewportState? = null
+  @Volatile private var boundViewportState: AetherHostState? = null
   @Volatile private var boundNavigationListener: NavigationListener? = null
   @Volatile private var boundOnStateChanged: (() -> Unit)? = null
   @Volatile private var configuredAppVersion: String = ""
@@ -211,7 +211,7 @@ object Notifications : NotificationsCommandBridge.Handler {
     policy: NotificationsPolicy,
     stateStore: StateStore? = null,
     layoutCache: LayoutCache? = null,
-    viewportState: UiViewportState? = null,
+    viewportState: AetherHostState? = null,
     navigationListener: NavigationListener? = null,
     appVersion: String = "",
     onStateChanged: (() -> Unit)? = null,
@@ -459,7 +459,7 @@ object Notifications : NotificationsCommandBridge.Handler {
   fun onForegroundPush(
     payloadJson: String,
     stateStore: StateStore? = boundStateStore,
-    viewportState: UiViewportState? = boundViewportState,
+    viewportState: AetherHostState? = boundViewportState,
     layoutCache: LayoutCache? = boundLayoutCache,
     navigationListener: NavigationListener? = boundNavigationListener,
     context: Context? = boundActivityRef?.get() ?: boundContext,

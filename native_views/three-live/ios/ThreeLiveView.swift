@@ -16,9 +16,9 @@ import AetherUXSdk
 import Combine
 import SwiftUI
 
-#if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveCompiler)
+#if canImport(UIKit) && canImport(RealityKit) && canImport(ThreeLiveRuntime)
   import RealityKit
-  import ThreeLiveCompiler
+  import ThreeLiveRuntime
   import UIKit
 
   /// Complete cross-platform configuration model for ThreeLive Native Views on iOS.
@@ -349,7 +349,11 @@ import SwiftUI
 
     /// Applies spatial plugin options to an active `XRSpatialRealityKitFeatures` instance.
     @MainActor
-    public func apply(to features: XRSpatialRealityKitFeatures) {
+    public func apply(
+      to features: XRSpatialRealityKitFeatures,
+      capabilities: ThreeLiveCapabilities = .all
+    ) {
+      features.capabilities = capabilities
       features.paintColor = paintColor
       let sm = spatialMeasure.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       features.measureBoundsEnabled = (sm == "bounds" || sm == "true" || sm == "both")
@@ -365,7 +369,8 @@ import SwiftUI
       features.explodeScale = Float(max(0, min(10, explodeScale)))
       features.sectionPlaneSpec = sectionPlane.isEmpty ? "none" : sectionPlane
       features.setExplode(Float(explode))
-      features.persistentAnchorsNamespace = persistentAnchors.isEmpty ? nil : persistentAnchors
+      features.persistentAnchorsNamespace =
+        (capabilities.storage && !persistentAnchors.isEmpty) ? persistentAnchors : nil
       let loc = locomotion.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       features.locomotionEnabled = (!loc.isEmpty && loc != "none" && loc != "false")
       features.snapTurnDeg = Float(max(15, min(90, snapTurnDeg)))
@@ -673,6 +678,7 @@ import SwiftUI
 
   public struct ThreeLiveRepresentable: UIViewRepresentable {
     public var config: ThreeLiveConfig
+    public var capabilities: ThreeLiveCapabilities
     public var isInlineARActive: Bool
     public var events: ThreeLiveEventSink
     /// Overlay state for `xr-live-sim` scenes (joystick input and HUD), or nil.
@@ -680,11 +686,13 @@ import SwiftUI
 
     public init(
       config: ThreeLiveConfig,
+      capabilities: ThreeLiveCapabilities = .all,
       isInlineARActive: Bool = false,
       events: ThreeLiveEventSink = ThreeLiveEventSink(),
       sim: ThreeLiveSimController? = nil
     ) {
       self.config = config
+      self.capabilities = capabilities
       self.isInlineARActive = isInlineARActive
       self.events = events
       self.sim = sim
@@ -695,6 +703,7 @@ import SwiftUI
     public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
       var events: ThreeLiveEventSink
       var config = ThreeLiveConfig()
+      var capabilities: ThreeLiveCapabilities = .none
       var isAR = false
       var loadedKey: String?
       var live: XRLiveRealityKitSession?
@@ -1008,7 +1017,10 @@ import SwiftUI
 
       /// Starts or stops the ~2 Hz on-device `XRObjectDetectionLoop` (`objectDetection == "on-device"`).
       func syncOnDeviceDetection() {
-        guard config.objectDetection == "on-device", let arView = arView else {
+        guard config.objectDetection == "on-device",
+          let arView = arView,
+          capabilities.check(.camera, feature: "objectDetection")
+        else {
           detectionLoop?.stop()
           detectionLoop = nil
           detectionFrames = nil
@@ -1153,19 +1165,25 @@ import SwiftUI
       func ensureGemini() -> XRGeminiLiveController? {
         let key =
           config.geminiLiveUrl + "\n" + config.geminiLiveSetup + "\n\(config.geminiStreamFrames)"
-          + "\n\(config.geminiFrameIntervalMs)\n\(config.geminiDetectObjects)"
+          + "\n\(config.geminiFrameIntervalMs)\n\(config.geminiDetectObjects)\n\(capabilities)"
         if let g = gemini, key == geminiKey { return g }
         holdToAsk?.cancel()
         holdToAsk = nil
         gemini?.disconnect()
         gemini = nil
         geminiKey = key
-        guard GeminiLiveEndpoints.isAllowedLiveURL(config.geminiLiveUrl),
+        guard !config.geminiLiveUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+          capabilities.check(.network, feature: "geminiLiveUrl", url: config.geminiLiveUrl),
+          capabilities.check(.microphone, feature: "geminiLiveUrl"),
+          GeminiLiveEndpoints.isAllowedLiveURL(config.geminiLiveUrl),
           let url = URL(string: config.geminiLiveUrl),
           let transport = URLSessionLiveTransport(url: url)
         else { return nil }
         var provider: XRGeminiLiveController.FrameProvider?
-        if config.geminiStreamFrames, let arView = arView {
+        if config.geminiStreamFrames,
+          capabilities.check(.camera, feature: "geminiStreamFrames"),
+          let arView = arView
+        {
           let source = ARViewFrameSource(arView: arView) { [weak self] in
             self?.orbit.fieldOfViewDeg ?? 45
           }
@@ -1197,8 +1215,9 @@ import SwiftUI
 
     public func makeUIView(context: Context) -> ARView {
       // Non-AR mode (and Simulator fallback) renders through the coordinator's orbit camera;
-      // device AR mode uses the hardware camera feed.
-      let useCameraAR = isInlineARActive && QuickLookHelper.isARPlacementSupported
+      // device AR mode uses the hardware camera feed when `camera` capability is granted.
+      let useCameraAR =
+        isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported
       let arView = ARView(
         frame: .zero, cameraMode: useCameraAR ? .ar : .nonAR, automaticallyConfigureSession: true)
       arView.environment.background =
@@ -1210,6 +1229,7 @@ import SwiftUI
       coordinator.arView = arView
       coordinator.isAR = useCameraAR
       coordinator.config = config
+      coordinator.capabilities = capabilities
       coordinator.simController = sim
       if !useCameraAR { arView.scene.addAnchor(coordinator.cameraAnchor) }
       let tap = UITapGestureRecognizer(
@@ -1233,22 +1253,26 @@ import SwiftUI
     public func updateUIView(_ arView: ARView, context: Context) {
       let coordinator = context.coordinator
       coordinator.events = events
-      let useCameraAR = isInlineARActive && QuickLookHelper.isARPlacementSupported
+      let useCameraAR =
+        isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported
       let cameraChanged = coordinator.config.cameraOptions != config.cameraOptions
       if !useCameraAR, coordinator.config.backgroundColor != config.backgroundColor {
         arView.environment.background = .color(config.backgroundColor ?? .black)
       }
       let previousResetKey = coordinator.config.scenarioResetKey
       coordinator.config = config
+      coordinator.capabilities = capabilities
       coordinator.simController = sim
       coordinator.updateSim(previousResetKey: previousResetKey)
-      coordinator.live?.handsEnabled = config.handsEnabled
-      coordinator.live?.setArSurfacePreviewEnabled(isInlineARActive && !useCameraAR)
+      coordinator.live?.capabilities = capabilities
+      coordinator.live?.handsEnabled = config.handsEnabled && capabilities.sensors
+      coordinator.live?.setArSurfacePreviewEnabled(
+        isInlineARActive && capabilities.camera && !useCameraAR)
       if let live = coordinator.live {
         coordinator.applyVariantIfNeeded(live: live)
       }
       if let features = coordinator.features {
-        config.apply(to: features)
+        config.apply(to: features, capabilities: capabilities)
         features.selectedNodeIndex =
           config.selectedMesh.isEmpty
           ? -1 : (coordinator.live?.session.nodeIndex(named: config.selectedMesh) ?? -1)
@@ -1280,7 +1304,9 @@ import SwiftUI
         !config.iosSrc.isEmpty
         ? config.iosSrc
         : (!config.sceneSrc.isEmpty ? config.sceneSrc : config.src)
-      let key = code.isEmpty ? "url:\(activeUrl)" : "code:\(code.hashValue)"
+      let key =
+        (code.isEmpty ? "url:\(activeUrl)" : "code:\(code.hashValue)")
+        + "|caps:\(capabilities.scripts):\(capabilities.remoteContent):\(capabilities.network)"
       guard coordinator.loadedKey != key else { return false }
       coordinator.loadedKey = key
       coordinator.loadTask?.cancel()
@@ -1297,18 +1323,21 @@ import SwiftUI
       for anchor in stale { arView.scene.removeAnchor(anchor) }
       coordinator.pivot.children.removeAll()
 
+      let activeCaps = capabilities
       coordinator.loadTask = Task { @MainActor in
         // Keep the GLB bytes when available so behaviors and XR traits can run.
         var glbData: Data?
         let entity: Entity?
         if !code.isEmpty {
-          glbData = try? await ThreeCompiler.compileGLB(code)
+          if activeCaps.check(.scripts, feature: "code") {
+            glbData = try? await ThreeCompiler.compileGLB(code, capabilities: activeCaps)
+          }
           if let glb = glbData {
             entity = try? await RealityKitHelper.loadEntity(fromGLB: glb)
           } else {
             entity = nil
           }
-        } else if let data = await loadSceneData(from: activeUrl) {
+        } else if let data = await loadSceneData(from: activeUrl, capabilities: activeCaps) {
           if activeUrl.lowercased().hasSuffix(".usdz") {
             entity = try? await RealityKitHelper.loadEntity(fromUSDZ: data)
           } else {
@@ -1353,8 +1382,9 @@ import SwiftUI
             coordinator.orbit.setBounds(center: sb.center, radius: sb.radius)
             live.installStudioLights(exposure: Float(coordinator.config.exposure))
           }
+          live.capabilities = coordinator.capabilities
           // Read the latest sink each time: updateUIView refreshes it per render.
-          live.handsEnabled = coordinator.config.handsEnabled
+          live.handsEnabled = coordinator.config.handsEnabled && coordinator.capabilities.sensors
           live.onInteractivityEvent = { [weak coordinator] id, payload in
             coordinator?.events.interactivityEvent(id, payload)
           }
@@ -1368,7 +1398,9 @@ import SwiftUI
           live.installInputTargets()
           live.start()
           live.startUpdates(in: arView.scene)
-          if isInlineARActive && !QuickLookHelper.isARPlacementSupported {
+          if isInlineARActive && coordinator.capabilities.camera
+            && !QuickLookHelper.isARPlacementSupported
+          {
             live.setArSurfacePreviewEnabled(true)
           }
           coordinator.live = live
@@ -1379,7 +1411,9 @@ import SwiftUI
           let features = XRSpatialRealityKitFeatures(
             live: live,
             baseURL: activeUrl.isEmpty ? nil : activeUrl,
-            allowRemoteSplats: coordinator.config.allowRemoteSplats)
+            allowRemoteSplats: coordinator.config.allowRemoteSplats
+              && coordinator.capabilities.remoteContent)
+          features.capabilities = coordinator.capabilities
           features.cameraTransformProvider = { [weak arView] in arView?.cameraTransform.matrix }
           let nodeLabel: (Int?) -> String = { [weak live] idx in
             guard let idx = idx, idx >= 0 else { return "" }
@@ -1431,11 +1465,11 @@ import SwiftUI
                 sdpMLineIndex ?? -1)
             }
           }
-          coordinator.config.apply(to: features)
+          coordinator.config.apply(to: features, capabilities: coordinator.capabilities)
           features.selectedNodeIndex =
             coordinator.config.selectedMesh.isEmpty
             ? -1 : (live.session.nodeIndex(named: coordinator.config.selectedMesh) ?? -1)
-          if !coordinator.config.persistentAnchors.isEmpty {
+          if !coordinator.config.persistentAnchors.isEmpty && coordinator.capabilities.storage {
             features.restorePersistedAnchors()
           }
           coordinator.features = features
@@ -1451,9 +1485,21 @@ import SwiftUI
   /// Fetches the bytes of a scene asset without blocking the calling thread. `http(s)` sources and
   /// server-relative paths are resolved against `RuntimeEnv.shared.baseURL` and fetched
   /// with `URLSession`; `file:` URLs are read on a background task.
-  private func loadSceneData(from source: String) async -> Data? {
+  private func loadSceneData(
+    from source: String,
+    capabilities: ThreeLiveCapabilities = .all
+  ) async -> Data? {
     let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
+
+    let isLocalBundledPath =
+      (trimmed.hasPrefix("/") && !trimmed.hasPrefix("//"))
+      || ThreeLiveCapabilities.isNonNetworkURL(trimmed)
+    if !isLocalBundledPath && (trimmed.contains("://") || trimmed.hasPrefix("//")) {
+      guard capabilities.check(.remoteContent, feature: "src", url: trimmed) else {
+        return nil
+      }
+    }
 
     if let remote = RuntimeEnv.shared.resolve(trimmed) {
       guard let result = try? await URLSession.shared.data(from: remote) else {
@@ -1476,6 +1522,7 @@ import SwiftUI
   private struct ThreeLiveContainerView: View {
     let config: ThreeLiveConfig
     let scope: NativeViewScope
+    let capabilities: ThreeLiveCapabilities
     @State private var isInlineARActive: Bool = false
     @StateObject private var sim = ThreeLiveSimController()
 
@@ -1483,6 +1530,7 @@ import SwiftUI
       ZStack(alignment: .bottomTrailing) {
         ThreeLiveRepresentable(
           config: config,
+          capabilities: capabilities,
           isInlineARActive: isInlineARActive,
           events: ThreeLiveEventSink(
             meshClick: { index, name in
@@ -1662,15 +1710,15 @@ import SwiftUI
           sim: sim
         )
         // Rebuild the ARView when switching camera modes on a device with AR placement support.
-        .id(isInlineARActive && QuickLookHelper.isARPlacementSupported)
+        .id(isInlineARActive && capabilities.camera && QuickLookHelper.isARPlacementSupported)
 
         // Declarative Aether overlay children (live in both 3D mode AND inline AR mode)
         scope.fallback()
 
         ThreeLiveSimOverlay(config: config, sim: sim)
 
-        // Built-in AR Launch Button when ar="true"
-        if config.ar {
+        // Built-in AR Launch Button when ar="true" and `camera` capability is granted.
+        if config.ar && capabilities.camera {
           Button(action: handleARLaunch) {
             HStack(spacing: 6) {
               Image(systemName: isInlineARActive ? "xmark.circle.fill" : "arkit")
@@ -1690,7 +1738,10 @@ import SwiftUI
     }
 
     private func handleARLaunch() {
-      if config.prefersQuickLookModal && QuickLookHelper.isARPlacementSupported {
+      if config.prefersQuickLookModal
+        && QuickLookHelper.isARPlacementSupported
+        && capabilities.check(.externalHandoff, feature: "QuickLook")
+      {
         // Option A: Launch external Apple AR Quick Look system modal (QLPreviewController)
         guard
           let rootVC = UIApplication.shared.connectedScenes
@@ -1701,14 +1752,17 @@ import SwiftUI
 
         let code = config.code
         let targetUrlString = !config.iosSrc.isEmpty ? config.iosSrc : config.sceneSrc
+        let activeCaps = capabilities
         Task { @MainActor in
           if !code.isEmpty {
+            guard activeCaps.check(.scripts, feature: "code") else { return }
             try? await QuickLookHelper.presentAR(from: rootVC, script: code)
-          } else if let data = await loadSceneData(from: targetUrlString) {
+          } else if let data = await loadSceneData(from: targetUrlString, capabilities: activeCaps)
+          {
             try? await QuickLookHelper.presentAR(from: rootVC, usdzData: data)
           }
         }
-      } else {
+      } else if capabilities.check(.camera, feature: "ar") {
         // Option B: Toggle in-app RealityKit ARView camera mode or AR surface preview.
         isInlineARActive.toggle()
       }
@@ -1811,11 +1865,56 @@ import SwiftUI
     }
   }
 
+  private let threeLivePolicy = NativeViewPolicy(
+    declaredCapabilities: [
+      "scripts",
+      "network",
+      "remote_content",
+      "camera",
+      "microphone",
+      "sensors",
+      "storage",
+      "ai",
+      "external_handoff",
+    ],
+    untrustedAllow: ["scripts"],
+    untrustedBlocked: false,
+    networkSchemes: ["https", "wss"],
+    gatedProps: [
+      "code": ["scripts"],
+      "scriptSrc": ["scripts"],
+      "geminiLiveUrl": ["network", "microphone"],
+      "sharedRoom": ["network"],
+      "allowRemoteSplats": ["remote_content"],
+      "environmentImage": ["remote_content"],
+      "skyboxImage": ["remote_content"],
+      "ar": ["camera"],
+      "objectDetection": ["camera"],
+      "geminiStreamFrames": ["camera"],
+      "sharedRoomVoice": ["microphone"],
+      "xrHands": ["sensors"],
+      "persistentAnchors": ["storage"],
+      "persistUrlHash": ["storage"],
+      "arModes": ["external_handoff"],
+    ],
+    gatedEvents: [
+      "onPeerJoin": ["network"],
+      "onPeerLeave": ["network"],
+      "onPeerSync": ["network"],
+      "onPeerRtcSignal": ["network"],
+      "onTranscript": ["microphone"],
+      "onHoldToAsk": ["microphone"],
+      "onGesture": ["sensors"],
+      "onAnchorsRestored": ["storage"],
+    ]
+  )
+
   /// Registers `@aether/three-live` (`component: "ThreeLive"`). Called by the generated registry.
   public func registerThreeLive() {
-    // Untrusted routes render the fallback: `code` / `scriptSrc` run scene scripts.
-    NativeViews.register("ThreeLive", allowUntrusted: false) { scope in
+    installHostedThreeCompilerBackend()
+    NativeViews.register("ThreeLive", policy: threeLivePolicy) { scope in
       let attrs = scope.props.raw
+      let tlCaps = ThreeLiveCapabilities.parse(scope.capabilitySpec())
       let src = attrs["src"] ?? ""
       let sceneSrc = attrs["sceneSrc"] ?? attrs["scene-src"] ?? src
       let cameraOrbit =
@@ -1932,7 +2031,7 @@ import SwiftUI
         backgroundColor: scope.backgroundColor.map { UIColor($0) }
       )
 
-      return AnyView(ThreeLiveContainerView(config: config, scope: scope))
+      return AnyView(ThreeLiveContainerView(config: config, scope: scope, capabilities: tlCaps))
     }
   }
 #else

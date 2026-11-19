@@ -272,6 +272,15 @@ pub mod constants {
     pub const ATTR_SVG_START: &str = "ae-svg-start";
     pub const ATTR_SVG_END: &str = "ae-svg-end";
     pub const ATTR_SVG_STATE: &str = "ae-svg-state";
+    /// SVG hit regions (STATE_SEMANTICS.md §16.1).
+    pub const ATTR_SVG_HITS: &str = "data-ae-svg-hits";
+    pub const ATTR_HIT_ID: &str = "data-ae-hit-id";
+    pub const ATTR_HIT_KIND: &str = "data-ae-hit-kind";
+    pub const ATTR_HIT_LABEL: &str = "data-ae-hit-label";
+    pub const ATTR_HIT_CALLBACK: &str = "data-ae-hit-callback";
+    pub const ATTR_HIT_TOOLTIP: &str = "data-ae-hit-tooltip";
+    /// On a `<polyline>` hit target: its `stroke_slop`.
+    pub const ATTR_HIT_SLOP: &str = "data-ae-hit-slop";
     /// Declarative transition descriptor (STATE_SEMANTICS.md §17): compact JSON
     /// of the node's transition tracks, read by the runtime's transitions
     /// chunk. Distinct from `ATTR_TRANSITION` (navigation view transitions).
@@ -297,6 +306,7 @@ pub mod constants {
     pub const CLASS_SCREEN: &str = "ae-screen";
     pub const CLASS_CANVAS: &str = "ae-canvas";
     pub const CANVAS_SCRATCH_BYTES: usize = 16384;
+    pub const SECURITY_CANVAS_MAX_COST: usize = 65536;
     pub const CLASS_SCROLL: &str = "ae-scroll";
     /// Marks the element the SPA should treat as a screen's scroll container.
     ///
@@ -484,6 +494,19 @@ pub mod constants {
     /// equals web `<html dir>` and `LayoutResponse.layout_direction`. Consumed
     /// from i18n plan M1.
     pub const KEY_SYS_DIR: &str = "sys.dir";
+    /// The path the app's routes live under (`base_path` in
+    /// `aether_app_config.json`, normalized: a leading `/`, no trailing `/`,
+    /// `""` at the root), on its server or on a static host. Every route and
+    /// asset URL a client builds goes under it (`aether_common::route_url`).
+    /// The bundler stamps it into each page: web reads it from `__AE_SYSTEM__`
+    /// / `dynamic_state`, native clients from `LayoutResponse.base_path`, which
+    /// the core copies here.
+    pub const KEY_SYS_BASE_PATH: &str = "sys.base_path";
+    /// How the web address bar shows a route: `"clean"` (`/studio`, a server)
+    /// or `"html"` (`/studio.html`, a plain static host). Never changes what a
+    /// client fetches (always `<route>.html` / `<route>.pb`). Stamped next to
+    /// [`KEY_SYS_BASE_PATH`], and `LayoutResponse.url_style` for native.
+    pub const KEY_SYS_URL_STYLE: &str = "sys.url_style";
     /// The device locale (Decision 11): the browser's or device's first
     /// language, whether or not the app supports it. Each client sets it. Web
     /// uses `navigator.language` and refreshes it on `languagechange`. Android

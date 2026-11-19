@@ -128,7 +128,7 @@ private val composeDropTargetsByVp =
 internal fun rememberDragDropModifiers(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -407,7 +407,7 @@ internal fun classifySwipeDirection(
 internal fun Modifier.applyNodeGesturesAndInert(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,

@@ -179,7 +179,7 @@ pub(super) fn init_doc_desktop_toc(desktop_toc: &mut UINodeMut<'_>, headings: &[
         "ae_doc_back_top",
         NodeType::Text,
         SemanticTag::A,
-        &[CLASS_BUTTON, CLASS_BUTTON_GHOST, CLASS_BUTTON_XS],
+        &[CLASS_BUTTON, CLASS_BUTTON_GHOST, "ae-doc-back-top"],
     );
     back_top_link.set_text_value("⬆ Back to top");
     back_top_link.set_url("#");

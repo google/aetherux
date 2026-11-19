@@ -114,6 +114,11 @@ interface ManagedCanvas {
    * loading); redraw when the next route script lands.
    */
   awaitingRoute: boolean;
+  /**
+   * The page did not have the draw function yet (a lazy chunk hydrated the
+   * page before the route script defining it ran); scanRoot draws again.
+   */
+  awaitingDrawFn: boolean;
   /** Consecutive frames that ran past the ceiling. */
   overruns: number;
   degraded: boolean;
@@ -513,13 +518,19 @@ const PAINT_ATTRS = new Set([
       w,
     );
     if (!fn) {
-      warnOnce(
-        mc,
-        'missing',
-        'Canvas draw function ' + mc.drawFnName + ' is not defined',
-      );
+      mc.awaitingDrawFn = true;
+      // While a route script is still loading this is expected, not a bug:
+      // the hydration that follows it draws the canvas again (scanRoot).
+      if (!(Number(Aether.routeScriptsInFlight) > 0)) {
+        warnOnce(
+          mc,
+          'missing',
+          'Canvas draw function ' + mc.drawFnName + ' is not defined',
+        );
+      }
       return;
     }
+    mc.awaitingDrawFn = false;
     const frame = makeFrame({
       t: tSec,
       dt: dtSec,
@@ -1166,6 +1177,7 @@ const PAINT_ATTRS = new Set([
       sandboxWaits: 0,
       stateRetries: 0,
       awaitingRoute: false,
+      awaitingDrawFn: false,
       overruns: 0,
       degraded: false,
       paused: false,
@@ -1256,6 +1268,11 @@ const PAINT_ATTRS = new Set([
       if (!el.isConnected) releaseCanvas(el, mc);
     for (const [el, ms] of managedSvgs.entries())
       if (!el.isConnected) releaseSvg(el, ms);
+    // A canvas hydrated before its draw function existed (hydrateCanvas skips
+    // a managed canvas) is drawn now; a static one is never ticked again.
+    const t = nowMs();
+    for (const mc of managedCanvases.values())
+      if (mc.awaitingDrawFn && !mc.sandboxed) drawCanvasFrame(mc, t);
     if (typeof root.getElementsByTagName === 'function') {
       const canvases = root.getElementsByTagName('canvas');
       for (let i = 0; i < canvases.length; i++) {

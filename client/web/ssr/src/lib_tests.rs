@@ -1490,8 +1490,9 @@ fn test_semantic_icon_web_ssr_rendering() {
         html.contains("class=\"ae-icon\"")
             && html.contains("data-icon=\"more_horiz\"")
             && html.contains("aria-hidden=\"true\"")
-            && html.contains(">⋯</span>"),
-        "Overflow icon must render ae-icon span with more_horiz and aria-hidden, got: {html}"
+            && html.contains("<use href=\"#ae-i-more_horiz\"/>")
+            && html.contains("<symbol id=\"ae-i-more_horiz\" viewBox=\"0 0 24 24\">"),
+        "Overflow icon must render ae-icon span with more_horiz symbol reference, got: {html}"
     );
     assert!(
         html.contains("data-icon=\"arrow_back\"")
@@ -1560,7 +1561,13 @@ fn test_icon_names_resolve_through_the_shared_table_and_carry_fill() {
         s.contains("data-icon=\"arrow_back\"") && s.contains("data-rtl-mirror=\"true\""),
         "{s}"
     );
-    assert!(s.ends_with(">←"), "{s}");
+    // Catalog icons reference their deduplicated `<symbol>` in `#ae-icon-sprite`.
+    assert!(
+        s.contains("><svg ")
+            && s.contains("<use href=\"#ae-i-arrow_back\"/>")
+            && s.ends_with("</svg>"),
+        "{s}"
+    );
     assert!(!s.contains("data-icon-fill"), "{s}");
     let s = span("outline");
     assert!(
@@ -1568,12 +1575,13 @@ fn test_icon_names_resolve_through_the_shared_table_and_carry_fill() {
         "{s}"
     );
     let s = span("filled");
-    assert!(s.contains("data-icon-fill=\"filled\"") && s.ends_with(">★"), "{s}");
+    assert!(s.contains("data-icon-fill=\"filled\"") && s.ends_with("</svg>"), "{s}");
     assert!(span("undo").contains("data-rtl-mirror=\"true\""));
     // `sf:` draws nothing on the web; `material:` names the glyph directly.
     let s = span("raw-sf");
     assert!(s.contains("data-icon=\"\"") && s.ends_with('>'), "{s}");
-    assert!(span("raw-material").contains("data-icon=\"auto_awesome\""));
+    let s = span("raw-material");
+    assert!(s.contains("data-icon=\"auto_awesome\"") && s.ends_with("</svg>"), "{s}");
     let s = span("unknown");
     assert!(s.contains("data-icon=\"not_an_icon\"") && s.ends_with(">not_an_icon"), "{s}");
     assert!(!s.contains("data-rtl-mirror"), "{s}");
@@ -1583,9 +1591,125 @@ fn test_icon_names_resolve_through_the_shared_table_and_carry_fill() {
         s.contains("data-icon=\"favorite\"") && s.contains("data-icon-fill=\"outline\""),
         "{s}"
     );
-    assert!(span("alias-filled").contains("data-icon-fill=\"filled\""));
+    let use_ref = |s: &str| s[s.find("<use ").unwrap()..].to_string();
+    let alias_filled = span("alias-filled");
+    assert!(alias_filled.contains("data-icon-fill=\"filled\""), "{alias_filled}");
+    // The outline alias shares `#ae-i-favorite-o` with `outline`; a fill override uses
+    // `#ae-i-favorite`.
+    assert_eq!(use_ref(s), use_ref(span("outline")));
+    assert_ne!(use_ref(s), use_ref(alias_filled));
+    assert!(
+        html.contains("<symbol id=\"ae-i-favorite-o\" viewBox=\"0 0 24 24\"><path d=\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("<symbol id=\"ae-i-favorite\" viewBox=\"0 0 24 24\"><path d=\""),
+        "{html}"
+    );
     let s = span("sf-chevron");
     assert!(s.contains("data-icon=\"chevron_left\"") && s.contains("data-rtl-mirror"), "{s}");
+}
+
+#[test]
+fn test_web_ssr_icon_bundle_sprite_deduplication_and_reactive_bindings() {
+    use crate::expr_rust_proto::{Constant, Expr};
+    use crate::layout_rust_proto::{
+        BindingField, IconBundle, IconFill, IconGlyph, IconPath, NodeType, StateBinding, UINode,
+        UIScreen,
+    };
+    use protobuf::prelude::*;
+
+    let mut bundle = IconBundle::new();
+    bundle.set_bundle_hash("b889900a");
+
+    let mut rocket = IconGlyph::new();
+    rocket.set_name("material:rocket_launch");
+    rocket.set_fill(IconFill::Filled);
+    let mut rp = IconPath::new();
+    rp.set_d("M2 2L22 12L2 22Z");
+    rocket.paths_mut().push(rp);
+    bundle.glyphs_mut().push(rocket);
+
+    let mut brand = IconGlyph::new();
+    brand.set_name("brand_mark");
+    brand.set_view_box("0 0 32 32");
+    let mut bp = IconPath::new();
+    bp.set_d("M0 0H16V16H0Z");
+    bp.set_even_odd(true);
+    bp.set_argb(0xFF4285F4);
+    brand.paths_mut().push(bp);
+    bundle.glyphs_mut().push(brand);
+
+    let mut screen = UIScreen::new();
+    let mut root = UINode::new();
+    root.set_id("root");
+    root.set_type(NodeType::Stack);
+
+    // Two static `material:rocket_launch` nodes -> deduplicated to ONE `<symbol>`!
+    for id in ["r1", "r2"] {
+        let mut n = UINode::new();
+        n.set_id(id);
+        n.set_type(NodeType::Icon);
+        n.set_text_value("material:rocket_launch");
+        root.children_mut().push(n);
+    }
+
+    // Conditional icon: `liked ? "app:brand_mark" : "favorite_border"` with `liked = false` on
+    // initial paint — BOTH `#ae-i-brand_mark` AND `#ae-i-favorite-o` must be pre-inlined in the
+    // page sprite!
+    let mut dyn_icon = UINode::new();
+    dyn_icon.set_id("dyn");
+    dyn_icon.set_type(NodeType::Icon);
+    let mut ternary = Expr::new();
+    let mut call = ternary.call_expr_mut();
+    call.set_function("_?_:_");
+    let mut cond = Expr::new();
+    cond.ident_expr_mut().set_name("liked");
+    let mut t_branch = Expr::new();
+    let mut c1 = Constant::new();
+    c1.set_string_value("app:brand_mark");
+    t_branch.set_const_expr(c1);
+    let mut f_branch = Expr::new();
+    let mut c2 = Constant::new();
+    c2.set_string_value("favorite_border");
+    f_branch.set_const_expr(c2);
+    call.args_mut().push(cond);
+    call.args_mut().push(t_branch);
+    call.args_mut().push(f_branch);
+    let mut sb = StateBinding::new();
+    sb.set_field(BindingField::FormFieldName);
+    sb.set_ast(ternary);
+    dyn_icon.state_bindings_mut().push(sb);
+    root.children_mut().push(dyn_icon);
+    screen.set_root(root);
+
+    let pb_bytes = screen.serialize().expect("serialize");
+    let reg = css::AtomicStyleRegistry::new(css::CompilationMode::Development)
+        .freeze()
+        .with_icon_bundle(bundle.as_view(), None);
+    let artifacts = html::entry::transcode_protobuf_direct_single_pass(
+        &pb_bytes,
+        "/icons_bundle_test",
+        "/_aether/styles/aether.css",
+        "css123",
+        "{\"liked\":false}",
+        true,
+        &reg,
+    )
+    .expect("transcode");
+
+    let html = &artifacts.shell_root_html;
+    assert_eq!(html.matches("id=\"ae-i-rocket_launch\"").count(), 1, "{html}");
+    assert_eq!(html.matches("<use href=\"#ae-i-rocket_launch\"/>").count(), 2, "{html}");
+    // Untaken `app:brand_mark` branch is pre-inlined in `#ae-icon-sprite`!
+    assert!(html.contains("<symbol id=\"ae-i-brand_mark\" viewBox=\"0 0 32 32\">"), "{html}");
+    assert!(html.contains("<symbol id=\"ae-i-favorite-o\""), "{html}");
+    assert!(html.contains(":liked:data-icon:"), "{html}");
+    assert!(
+        artifacts.lfh_manifest_tag.contains("\"icon_bundle_hash\":\"b889900a\""),
+        "{}",
+        artifacts.lfh_manifest_tag
+    );
 }
 
 #[test]

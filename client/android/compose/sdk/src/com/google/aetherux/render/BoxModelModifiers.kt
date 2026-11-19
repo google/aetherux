@@ -433,7 +433,7 @@ internal class BoxModelNode(
 internal fun buildDecoratedPaintAndPositionModifier(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   renderFlags: Long,
   lean: Boolean,
   merged: Boolean,
@@ -1052,7 +1052,7 @@ fun Modifier.resolvePaddingModifier(node: UpbNode, isMargin: Boolean): Modifier 
 internal fun Modifier.resolvePaddingModifier(
   node: UpbNode,
   vp: Long,
-  vs: UiViewportState?,
+  vs: AetherHostState?,
   renderFlags: Long,
   isMargin: Boolean,
 ): Modifier {

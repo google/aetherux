@@ -43,7 +43,7 @@ internal const val UNKNOWN_NODE_TYPE_CODE = -1
 @androidx.compose.runtime.Stable
 internal class LeanRenderEnv(
   var vp: Long,
-  var viewportState: UiViewportState,
+  var viewportState: AetherHostState,
   var layoutVersion: Int,
   var stateStore: StateStore,
   var layoutCache: LayoutCache?,
@@ -132,7 +132,7 @@ private class LeanRenderEnvHolder(var env: LeanRenderEnv)
 @Composable
 internal fun rememberLeanRenderEnv(
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -334,9 +334,9 @@ internal class NodeVersionHolder(
  * built from. A recomposition with all inputs equal reuses it instead of re-reading the node's box
  * style over JNI and reallocating the modifier chain.
  *
- * The node's data is covered by [UiViewportState.nodeEditStamp] of the node and of its parent (a
+ * The node's data is covered by [AetherHostState.nodeEditStamp] of the node and of its parent (a
  * structural edit to the parent can move the node, e.g. its `listitem` index) plus
- * [UiViewportState.layoutVersion] for a new generation; the rest of the builder's inputs are the
+ * [AetherHostState.layoutVersion] for a new generation; the rest of the builder's inputs are the
  * fields below.
  */
 internal class LeanModifierMemo {
@@ -350,7 +350,7 @@ internal class LeanModifierMemo {
   var layoutVersion = 0
   var paintEpoch = 0
   var baseModifier: Modifier? = null
-  var viewportState: UiViewportState? = null
+  var viewportState: AetherHostState? = null
   var colorScheme: ColorScheme? = null
   var layoutDirection: androidx.compose.ui.unit.LayoutDirection? = null
   var result: Modifier? = null
@@ -410,10 +410,10 @@ internal class LeanModifierMemo {
  * The version state of [node], remembered per handle.
  *
  * Callers read `intValue` in their own recompose scope; that read is the subscription
- * [UiViewportState.applyDataUpdate] invalidates when the native side reports this node as changed.
+ * [AetherHostState.applyDataUpdate] invalidates when the native side reports this node as changed.
  */
 @Composable
-internal inline fun rememberNodeVersion(viewportState: UiViewportState, node: UpbNode): IntState {
+internal inline fun rememberNodeVersion(viewportState: AetherHostState, node: UpbNode): IntState {
   if (PerfFlags.optimizedUpdates) {
     val handle = node.handle
     val holder = remember { NodeVersionHolder(handle, viewportState.versionOf(handle)) }

@@ -463,9 +463,9 @@ pub(super) fn init_mermaid_card(
                         id,
                         "📊 Diagram",
                         ComponentVariant::Secondary,
-                        ComponentSize::Xs,
                     );
                 });
+                tab_diag_btn.class_selectors_mut().push("ae-doc-tab-btn");
                 tab_diag_btn.set_a11y_role("tab");
                 push_tap_set_string_state(&mut tab_diag_btn, &tab_key, "diagram");
                 push_tab_selection_bindings_mut(&mut tab_diag_btn, &tab_key, "diagram", true);
@@ -479,9 +479,9 @@ pub(super) fn init_mermaid_card(
                         id,
                         "📄 Source",
                         ComponentVariant::Ghost,
-                        ComponentSize::Xs,
                     );
                 });
+                tab_src_btn.class_selectors_mut().push("ae-doc-tab-btn");
                 tab_src_btn.set_a11y_role("tab");
                 push_tap_set_string_state(&mut tab_src_btn, &tab_key, "source");
                 push_tab_selection_bindings_mut(&mut tab_src_btn, &tab_key, "source", false);

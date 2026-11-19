@@ -16,6 +16,14 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type {Arm, Dialect, EvalTask, StageOutcome} from './types.ts';
 
+/** Human-readable display label for each supported Aether UI dialect. */
+export const DIALECT_LABEL: Record<Dialect, string> = {
+  kt: 'Compose',
+  swift: 'SwiftUI',
+  jsx: 'JSX',
+  dart: 'Flutter',
+};
+
 export const DIALECT_EXTENSION: Record<Dialect, string> = {
   kt: '.kt',
   swift: '.swift',
@@ -77,7 +85,48 @@ function loadSkillMarkdown(repoRoot: string, skillDirName: string): string {
   return '';
 }
 
+const DIALECT_SKILL_PREFIX: Record<Dialect, string> = {
+  kt: 'compose',
+  swift: 'swiftui',
+  jsx: 'jsx',
+  dart: 'flutter',
+};
+
+/**
+ * Appended to the system prompt with `--standalone`: the code goes into an ordinary app with no
+ * Aether runtime, so it may use only the platform's own APIs.
+ */
+export const STANDALONE_SYSTEM_SUFFIX: Record<Dialect, string> = {
+  kt: [
+    'Standalone target: this composable goes into an ordinary Android app that does NOT use Aether.',
+    '- Use only Jetpack Compose / Material 3 / AndroidX APIs and imports: no `com.google.aetherux` imports, no `@Screen`, no `DestructiveButton`, `Form`, `Video`, `Modifier.borderDashed` or other Aether extensions.',
+  ].join('\n'),
+  swift: [
+    'Standalone target: this view goes into an ordinary iOS app that does NOT use Aether.',
+    '- Use only SwiftUI and Foundation APIs: no `@Screen`, no `Aether*` types, no `Color(hex:)` (use `Color(red:green:blue:)`), no `.buttonStyle(.primary)` (use `.borderedProminent`), no `Badge`, `FlowLayout`, `Svg*`, or `DataTable`.',
+  ].join('\n'),
+  jsx: [
+    'Standalone target: this component goes into an ordinary React app that does NOT use Aether.',
+    "- Import every hook from `react` (`import { useState } from 'react';`) and every component you use; use DOM elements (`<div>`, `<span>`, `<button>`, `<input>`) with styles. No `<VStack>`/`<HStack>`/`<Text>` primitives without an import, no `@aether/*` imports, no `Aether` global, `aria-label` instead of `a11yLabel`.",
+  ].join('\n'),
+  dart: [
+    'Standalone target: this widget goes into an ordinary Flutter app that does NOT use Aether.',
+    '- Use only `package:flutter` APIs: no `package:aether_flutter/...` imports, no `@Screen`/`@SessionState`/`@Entity` annotations, no `DashedBorder`, `VideoView`, or `context.setLocale`.',
+  ].join('\n'),
+};
+
 export function buildSystemPrompt(
+  repoRoot: string,
+  dialect: Dialect,
+  arm: Arm,
+  track: 'p2c' | 'd2c',
+  standalone = false,
+): string {
+  const base = buildAetherSystemPrompt(repoRoot, dialect, arm, track);
+  return standalone ? `${base}\n\n${STANDALONE_SYSTEM_SUFFIX[dialect]}` : base;
+}
+
+function buildAetherSystemPrompt(
   repoRoot: string,
   dialect: Dialect,
   arm: Arm,
@@ -86,10 +135,11 @@ export function buildSystemPrompt(
   if (arm === 'vanilla' || arm === 'smoke') {
     return VANILLA_SYSTEM_PROMPTS[dialect];
   }
+  const skillPrefix = DIALECT_SKILL_PREFIX[dialect];
   const skillFolder =
     track === 'p2c'
-      ? `aether_${dialect}_genui`
-      : `aether_${dialect}_design_to_code`;
+      ? `aether_${skillPrefix}_genui`
+      : `aether_${skillPrefix}_design_to_code`;
   const skillMd = loadSkillMarkdown(repoRoot, skillFolder);
   return [
     VANILLA_SYSTEM_PROMPTS[dialect],
@@ -97,6 +147,50 @@ export function buildSystemPrompt(
     'Follow the Aether UX authoring and layout rules below:',
     skillMd,
   ].join('\n');
+}
+
+function buildTutorialWorkspaceContextLines(
+  dialect: Dialect,
+  task: EvalTask,
+): string[] {
+  if (!task.id.startsWith('tut_')) {
+    return [];
+  }
+  const commonAssets =
+    '- Pre-staged workspace assets: `/images/aetherux_logo_black.svg`, `/images/bath.png`, `/images/brighton.png`, `/images/oxford.png`, `/resources/initial_feed.json`, `/resources/delta_append.json`, `/resources/delta_update.json`, `/resources/delta_remove.json`, `locales/{en,es,ar,ja}.json`, and screen mock state (`news_feed`, etc.).';
+  if (dialect === 'jsx') {
+    return [
+      '',
+      'Pre-Staged AetherUX Tutorial Workspace Context (Option A):',
+      '- `TutorialHeader` is available at `./TutorialHeader` (`import TutorialHeader from "./TutorialHeader";`) with props `{ prevPath?: string; nextPath?: string; homePath?: string }`.',
+      '- `NativeMapView` is available from `@aether/maps` (`import { NativeMapView } from "@aether/maps";`) and `ThreeLive` from `@aether/three-live` (`import { ThreeLive } from "@aether/three-live";`) when platform-native map or 3D scene views are needed.',
+      '- Shared CSS classes from `styles/global.css` (`.tutorial-screen-container`, `.tutorial-card`, `.tutorial-card-surface`, `.tutorial-card-filled`, `.tutorial-title-large`, `.tutorial-section-subtitle`, `.tutorial-body-text`) and CSS custom properties (`var(--color-surface)`, `var(--color-border)`, `var(--color-primary)`, `var(--color-text-primary)`, `var(--color-text-secondary)`) are loaded automatically.',
+      commonAssets,
+    ];
+  }
+  if (dialect === 'kt') {
+    return [
+      '',
+      'Pre-Staged AetherUX Tutorial Workspace Context (Option A):',
+      '- `@Composable fun TutorialHeader(prevPath: String? = null, nextPath: String? = null, ...)` is pre-staged in the workspace (`import com.google.aetherux.styles.*` for the CSS class modifiers; UI imports come from `androidx.compose.*`).',
+      '- Shared `Modifier` CSS class helpers from `styles/global.css` (`.tutorialScreenContainer()`, `.tutorialCard()`, `.tutorialCardSurface()`, `.tutorialCardFilled()`, `.tutorialTitleLarge()`, `.tutorialSectionSubtitle()`, `.tutorialBodyText()`) are available.',
+      commonAssets,
+    ];
+  }
+  if (dialect === 'dart') {
+    return [
+      '',
+      'Pre-Staged AetherUX Tutorial Workspace Context (Option A):',
+      '- `TutorialHeader({this.prevPath, this.nextPath})` and `TutorialCard({required this.child, ...})` are pre-staged in the workspace (`import "tutorial_header.dart";`, `import "global.dart";`).',
+      commonAssets,
+    ];
+  }
+  return [
+    '',
+    'Pre-Staged AetherUX Tutorial Workspace Context (Option A):',
+    '- `TutorialHeader(prevPath: ..., nextPath: ...)` and `TutorialCard { ... }` are pre-staged in the workspace alongside `AetherTheme.colors` and `View` CSS modifier helpers (`.tutorialScreenContainer()`, `.tutorialCard()`, `.tutorialCardSurface()`, `.tutorialCardFilled()`, `.tutorialTitleLarge()`, `.tutorialSectionSubtitle()`, `.tutorialBodyText()`).',
+    commonAssets,
+  ];
 }
 
 export function buildTaskUserPrompt(
@@ -107,25 +201,26 @@ export function buildTaskUserPrompt(
 ): {promptText: string; imagePaths: string[]} {
   const ext = DIALECT_EXTENSION[dialect];
   const fence = DIALECT_FENCE[dialect];
+  const tasksBaseDir =
+    task.tasksBaseDir || path.join(repoRoot, 'evals', 'tasks');
+  const tutorialContextLines = buildTutorialWorkspaceContextLines(
+    dialect,
+    task,
+  );
 
   if (task.track === 'p2c') {
-    const stepsPath = path.join(
-      repoRoot,
-      'evals',
-      'tasks',
-      'prompt_to_code',
-      task.stepsFile,
-    );
+    const stepsPath = path.join(tasksBaseDir, 'prompt_to_code', task.stepsFile);
     const stepsContent = fs.existsSync(stepsPath)
       ? fs.readFileSync(stepsPath, 'utf8').trim()
       : '';
     const promptLines = [
       `Task ID: ${task.id} (${task.title})`,
-      `Target Dialect: ${dialect.toUpperCase()} (${ext})`,
+      `Target Dialect: ${DIALECT_LABEL[dialect]} (${ext})`,
       `Target Viewport: ${task.viewport}dp (density ${task.density}x)`,
       '',
       'Specification:',
       task.prompt,
+      ...tutorialContextLines,
     ];
     if (stepsContent) {
       promptLines.push(
@@ -146,13 +241,7 @@ export function buildTaskUserPrompt(
   }
 
   // Design-to-Code (d2c) track
-  const taskDir = path.join(
-    repoRoot,
-    'evals',
-    'tasks',
-    'design_to_code',
-    task.slug,
-  );
+  const taskDir = path.join(tasksBaseDir, 'design_to_code', task.slug);
   const stepsPath = path.join(taskDir, task.stepsFile);
   const stepsContent = fs.existsSync(stepsPath)
     ? fs.readFileSync(stepsPath, 'utf8').trim()
@@ -167,10 +256,11 @@ export function buildTaskUserPrompt(
 
   const lines = [
     `Design-to-Code Task: ${task.id} (${task.title})`,
-    `Target Dialect: ${dialect.toUpperCase()} (${ext})`,
+    `Target Dialect: ${DIALECT_LABEL[dialect]} (${ext})`,
     `Target Viewport: ${task.viewport}dp (density ${task.density}x)`,
     '',
     task.prompt,
+    ...tutorialContextLines,
   ];
 
   if (stepsContent) {
@@ -180,6 +270,7 @@ export function buildTaskUserPrompt(
       '```text',
       stepsContent,
       '```',
+      'Each step finds its target by visible text, accessibility label, or (for `type "<target>" "<text>"`) an input\'s placeholder or label, matched exactly as written in the step. Use these strings verbatim, even where the mock clips them.',
     );
   }
 
@@ -213,12 +304,60 @@ export function buildTaskUserPrompt(
   return {promptText: lines.join('\n'), imagePaths};
 }
 
+/** One image attached to a repair turn, and what it shows. */
+export interface RepairImage {
+  path: string;
+  label: string;
+}
+
+/**
+ * The images a repair turn shows the model, in order: the task's own images (a design's visible
+ * mocks, and its annotated mock for the guided arm), then what the previous code rendered
+ * (`captures/initial.png`, `captures/step_1.png`), then, for a design, where each render differs
+ * from its mock (`*_diff.png`). The holdout render and its diff are never attached: the holdout
+ * mock stays unseen. `capturesDir` is `null` when the code did not render.
+ */
+export function repairImages(
+  taskImagePaths: string[],
+  capturesDir: string | null,
+  track: 'p2c' | 'd2c',
+): RepairImage[] {
+  const out: RepairImage[] = taskImagePaths.map((p) => ({
+    path: p,
+    label: p.endsWith('initial.annotated.png')
+      ? 'target mock, annotated'
+      : `target mock \`${path.basename(p)}\``,
+  }));
+  if (capturesDir === null) {
+    return out;
+  }
+  for (const name of ['initial', 'step_1']) {
+    const render = path.join(capturesDir, `${name}.png`);
+    if (fs.existsSync(render)) {
+      out.push({path: render, label: `your current render \`${name}.png\``});
+    }
+  }
+  if (track === 'd2c') {
+    for (const name of ['initial', 'step_1']) {
+      const diff = path.join(capturesDir, `${name}_diff.png`);
+      if (fs.existsSync(diff)) {
+        out.push({
+          path: diff,
+          label: `where your \`${name}.png\` differs from its mock`,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 export function buildRepairPrompt(
   task: EvalTask,
   dialect: Dialect,
   previousCode: string,
   outcome: StageOutcome,
   appliedFixCodes: string[] = [],
+  attachedImages: RepairImage[] = [],
 ): string {
   const fence = DIALECT_FENCE[dialect];
   const appliedFixText =
@@ -234,7 +373,9 @@ export function buildRepairPrompt(
         ].join('\n')
       : '';
   const actionableDiagnostics = outcome.compilerDiagnostics.filter(
-    (d) => !d.severity || d.severity === 'ERROR' || d.severity === 'WARNING',
+    (d) =>
+      !d.severity ||
+      ['ERROR', 'FATAL', 'WARNING'].includes(String(d.severity).toUpperCase()),
   );
   const diagnosticsText =
     actionableDiagnostics.length > 0
@@ -265,7 +406,11 @@ export function buildRepairPrompt(
   const similarityFeedback =
     task.track === 'd2c' && outcome.minSimilarityPct !== null
       ? [
-          `Visual Similarity vs Target Mocks: min=${outcome.minSimilarityPct.toFixed(2)}% (threshold=${threshold.toFixed(1)}%)`,
+          `Visual Similarity vs Target Mocks: min=${outcome.minSimilarityPct.toFixed(2)}%${
+            outcome.minAlignedSimilarityPct != null
+              ? ` (aligned=${outcome.minAlignedSimilarityPct.toFixed(2)}%)`
+              : ''
+          } (threshold=${threshold.toFixed(1)}%)`,
           outcome.initialSimilarityPct !== null
             ? `- initial.png similarity: ${outcome.initialSimilarityPct.toFixed(2)}%`
             : '',
@@ -277,11 +422,19 @@ export function buildRepairPrompt(
           .join('\n')
       : '';
 
+  const goldenFindingsText =
+    task.track === 'd2c' && (outcome.goldenFindings?.length ?? 0) > 0
+      ? [
+          '### Scene-to-Golden Calibration Findings',
+          ...(outcome.goldenFindings ?? []).map((f) => `- ${f}`),
+        ].join('\n')
+      : '';
+
   const hasOverflowOrClip = outcome.auditFindings.some(
     (f) =>
+      f.includes('[AE6102]') ||
       f.includes('[AE6103]') ||
       f.includes('[AE6104]') ||
-      f.includes('[AE6105]') ||
       f.includes('[AE6202]') ||
       f.includes('[AE6101]'),
   );
@@ -291,7 +444,7 @@ export function buildRepairPrompt(
   const repairHints: string[] = [];
   if (hasOverflowOrClip) {
     repairHints.push(
-      '- **Layout & Clipping Hints**: For `[AE6103]`/`[AE6104]`/`[AE6105]` overflow or clipping, reduce container padding/gaps/font-sizes, make long vertical lists scrollable (`overflowY: "auto"` / `verticalScroll` / `ScrollView` / `SingleChildScrollView` / `ListView`), avoid combining horizontal `.offset(x = ...)` with `.fillMaxWidth()` / `.frame(maxWidth: .infinity)`, and ensure flexible children in rows/columns can shrink (`flex: 1, minWidth: 0` / `Modifier.weight(1f)` / `.frame(maxWidth: .infinity)` / `Expanded`). For `[AE6202]` overlapping interactive targets, separate sibling buttons or place them in a non-overlapping row/column.',
+      '- **Layout & Clipping Hints**: For `[AE6102]`/`[AE6103]`/`[AE6104]` overflow, clipping, or overlap, reduce container padding/gaps/font-sizes, make long vertical lists scrollable (`overflowY: "auto"` / `verticalScroll` / `ScrollView` / `SingleChildScrollView` / `ListView`), avoid combining horizontal `.offset(x = ...)` with `.fillMaxWidth()` / `.frame(maxWidth: .infinity)`, and ensure flexible children in rows/columns can shrink (`flex: 1, minWidth: 0` / `Modifier.weight(1f)` / `.frame(maxWidth: .infinity)` / `Expanded`). For `[AE6202]` overlapping interactive targets, separate sibling buttons or place them in a non-overlapping row/column.',
     );
   }
   if (hasIdenticalStep) {
@@ -299,13 +452,21 @@ export function buildRepairPrompt(
       '- **Interactivity Hints**: `step_1.png is identical to initial.png` means the interactive tap/drag did not visibly change the rendered UI. Ensure the interactive controls at the target coordinates or matching the target labels are wired to reactive state (`useState` / `remember { mutableStateOf(...) }` / `@State` / `setState`) and that the state change visibly updates the rendered text, selection highlight, or list items.',
     );
   }
+  const imagesSection =
+    attachedImages.length > 0
+      ? [
+          '### Attached Images',
+          ...attachedImages.map((img, i) => `${i + 1}. ${img.label}`),
+          'Compare your render with the target (or, without a mock, with the task) and fix what differs or overflows.',
+        ].join('\n')
+      : '';
   const repairHintsSection =
     repairHints.length > 0
       ? `\n### Targeted Repair Guidance\n${repairHints.join('\n')}`
       : '';
 
   return [
-    `Your previous ${dialect.toUpperCase()} implementation for task "${task.id}" did not pass all verification checks.`,
+    `Your previous ${DIALECT_LABEL[dialect]} (${DIALECT_EXTENSION[dialect]}) implementation for task "${task.id}" did not pass all verification checks.`,
     '',
     appliedFixText,
     '### Compiler Diagnostics',
@@ -319,14 +480,18 @@ export function buildRepairPrompt(
     similarityFeedback
       ? `\n### Pixel Similarity Feedback\n${similarityFeedback}`
       : '',
+    goldenFindingsText ? `\n${goldenFindingsText}` : '',
     repairHintsSection,
+    imagesSection ? `\n${imagesSection}` : '',
     '',
     '### Previous Code',
     `\`\`\`${fence}`,
     previousCode.trim(),
     '```',
     '',
-    `Fix all compiler diagnostics, interactive step failures, and layout audit violations. Return ONLY the complete corrected \`\`\`${fence} ... \`\`\` code block.`,
+    task.track === 'd2c'
+      ? `Fix all compiler diagnostics, interactive step failures, and layout audit violations, and match every mock at ${threshold.toFixed(1)}% similarity or better: a design passes only when all of these hold. Return ONLY the complete corrected \`\`\`${fence} ... \`\`\` code block.`
+      : `Fix all compiler diagnostics, interactive step failures, and layout audit violations: the task passes only when all of these hold. Return ONLY the complete corrected \`\`\`${fence} ... \`\`\` code block.`,
   ]
     .filter(Boolean)
     .join('\n');

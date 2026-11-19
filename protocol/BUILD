@@ -12,7 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
 load("//third_party/bazel_rules/rules_cc/cc:cc_library.bzl", "cc_library")
 load("@rules_python//python:proto.bzl", "py_proto_library")
 load("@rules_python//python:defs.bzl", "py_binary")
@@ -66,7 +65,7 @@ swift_proto_library(
 genrule(
     name = "aether_protocol_export_swift",
     outs = ["AetherProtocolExport.swift"],
-    cmd = "echo '@_exported import experimental_users_binghamj_aether_ux_protocol_layout_proto' > $@ && echo '@_exported import google_api_expr_v1alpha1_expr' >> $@",
+    cmd = "echo '@_exported import aether_ux_protocol_layout_proto' > $@ && echo '@_exported import google_api_expr_v1alpha1_expr' >> $@",
 )
 
 swift_library(

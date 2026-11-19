@@ -43,6 +43,7 @@
         "register": {"type": "string"},
         "bazel_deps": {"$ref": "#/$defs/strings"},
         "maven": {"$ref": "#/$defs/strings"},
+        "maven_repositories": {"$ref": "#/$defs/strings"},
         "jni_libs": {"type": "string"},
         "permissions": {"$ref": "#/$defs/strings"}
       }
@@ -64,7 +65,8 @@
               "path": {"type": "string"},
               "from": {"type": "string"},
               "exact": {"type": "string"},
-              "product": {"type": "string"}
+              "product": {"type": "string"},
+                "local_path_env": {"type": "string"}
             }
           }
         },
@@ -116,12 +118,83 @@
         }
       }
     },
+    "capabilities": {
+      "description": "Named capabilities declared by the package and the props, events, and network schemes each gates.",
+      "type": "object",
+      "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "props": {"$ref": "#/$defs/strings"},
+          "events": {"$ref": "#/$defs/strings"},
+          "schemes": {"$ref": "#/$defs/strings"},
+          "doc": {"type": "string"}
+        }
+      }
+    },
     "security": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "untrusted_routes": {"enum": ["allowed", "blocked"]},
+        "untrusted": {
+          "type": "object",
+          "required": ["allow"],
+          "additionalProperties": false,
+          "properties": {
+            "allow": {"$ref": "#/$defs/strings"}
+          }
+        },
         "network": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "script_modules": {
+      "description": "JavaScript the package runs in the Aether core's Boa on native clients, one realm per module (core/src/script_modules.rs).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["sources"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Module name; defaults to the package name.",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9@/._:-]{1,128}$"
+          },
+          "sources": {
+            "description": "Evaluated in order. Each is a path (package-relative, ${VAR}, or under a search root) or a list of candidate paths.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                {"type": "string", "minLength": 1},
+                {"$ref": "#/$defs/strings"}
+              ]
+            }
+          },
+          "limits": {
+            "description": "Per-module limits: an object or a JSON file (Aether's form or Three-Live's engine-requirements.json). Capped by the core.",
+            "oneOf": [{"type": "string"}, {"type": "object"}]
+          },
+          "kernel_extensions": {"$ref": "#/$defs/strings"},
+          "platforms": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"enum": ["android", "ios", "macos", "flutter"]}
+          }
+        }
+      }
+    },
+    "build": {
+      "description": "A command that generates package files. Runs in the package root, without a shell, when an output is missing or older than an input. Git and npm packages build only when the app sets allow_build.",
+      "type": "object",
+      "required": ["command", "outputs"],
+      "additionalProperties": false,
+      "properties": {
+        "command": {"$ref": "#/$defs/strings"},
+        "outputs": {"$ref": "#/$defs/strings"},
+        "inputs": {"$ref": "#/$defs/globs"}
       }
     }
   },

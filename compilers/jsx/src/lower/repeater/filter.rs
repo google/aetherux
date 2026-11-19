@@ -399,6 +399,9 @@ impl<'a> Lowerer<'a> {
 
     fn has_any_filter_in(&self, expr: &'a Expression<'a>, view: View) -> bool {
         let unwrapped = expr.get_inner_expression();
+        if let Some(inner) = super::single_spread_copy(unwrapped) {
+            return self.has_any_filter_in(inner, view);
+        }
         if let Expression::Identifier(ident) = unwrapped {
             if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
                 self.bound_in(ident.name.as_str(), view)
@@ -449,6 +452,9 @@ impl<'a> Lowerer<'a> {
 
     fn has_mismatched_conditional_roots_in(&self, expr: &'a Expression<'a>, view: View) -> bool {
         let unwrapped = expr.get_inner_expression();
+        if let Some(inner) = super::single_spread_copy(unwrapped) {
+            return self.has_mismatched_conditional_roots_in(inner, view);
+        }
         if let Expression::Identifier(ident) = unwrapped {
             if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
                 self.bound_in(ident.name.as_str(), view)
@@ -636,6 +642,9 @@ impl<'a> Lowerer<'a> {
         index_var: &str,
     ) -> Result<Option<(ProtoExpr, bool)>, Span> {
         let unwrapped = expr.get_inner_expression();
+        if let Some(inner) = super::single_spread_copy(unwrapped) {
+            return self.lower_collection_filter_cel_in(inner, view, iter_var, index_var);
+        }
         if let Expression::Identifier(ident) = unwrapped {
             if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
                 self.bound_in(ident.name.as_str(), view)

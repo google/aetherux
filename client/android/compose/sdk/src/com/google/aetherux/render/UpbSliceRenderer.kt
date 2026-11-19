@@ -110,7 +110,7 @@ fun RenderUpbNode(node: UpbNode, modifier: Modifier = Modifier) {
  * resolves against.
  */
 @Composable
-fun RenderUpbTree(viewportState: UiViewportState, modifier: Modifier = Modifier) {
+fun RenderUpbTree(viewportState: AetherHostState, modifier: Modifier = Modifier) {
   val vp = viewportState.getRawHandleOrZero()
   androidx.compose.runtime.CompositionLocalProvider(LocalViewportHandle provides vp) {
     val root = upbRoot(vp)

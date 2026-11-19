@@ -30,8 +30,11 @@ struct GlobalEntitiesScreen: View {
   @State private var saveState = "idle"
   @State private var saveMessage = "Change the price or the stock status, then save."
 
-  @AetherEntity("product", id: selectedId.isEmpty ? "item_1" : selectedId)
+  @AetherEntity("product", id: \GlobalEntitiesScreen.productId)
   private var product
+
+  /// The product the editor shows: the selected one, or the first.
+  var productId: String { selectedId.isEmpty ? "item_1" : selectedId }
 
   // Declared so the catalog loads when this screen is opened directly. Lesson 15 declares the
   // same set with the same options: a resource id names one cache entry for the whole app
@@ -96,7 +99,7 @@ struct GlobalEntitiesScreen: View {
                   saveMessage = "Change the price or the stock status, then save."
                 }
                 .buttonStyle(
-                  (selectedId.isEmpty ? "item_1" : selectedId) == id ? .borderedProminent : .outline
+                  (selectedId.isEmpty ? "item_1" : selectedId) == id ? .primary : .outline
                 )
                 .controlSize(.small)
               }

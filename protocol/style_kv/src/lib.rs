@@ -97,6 +97,7 @@ pub fn parse_platform_enum(raw: &str) -> Option<Platform> {
         "macos" | "darwin" => Some(Platform::Macos),
         "linux" => Some(Platform::Linux),
         "windows" | "win32" => Some(Platform::Windows),
+        "flutter" => Some(Platform::Flutter),
         _ => None,
     }
 }
@@ -110,11 +111,12 @@ pub fn platform_enum_to_str(platform: Platform) -> &'static str {
         Platform::Macos => "macos",
         Platform::Linux => "linux",
         Platform::Windows => "windows",
+        Platform::Flutter => "flutter",
         _ => "",
     }
 }
 
-/// Maps a numeric [`Platform`] enum tag (`1..=6`) to its canonical lowercase string.
+/// Maps a numeric [`Platform`] enum tag (`1..=7`) to its canonical lowercase string.
 pub const fn platform_code_to_str(code: i64) -> Option<&'static str> {
     match code {
         1 => Some("ios"),
@@ -123,6 +125,7 @@ pub const fn platform_code_to_str(code: i64) -> Option<&'static str> {
         4 => Some("macos"),
         5 => Some("linux"),
         6 => Some("windows"),
+        7 => Some("flutter"),
         _ => None,
     }
 }

@@ -58,7 +58,7 @@ pub(crate) struct RepeaterInPlaceUpdateCtx<'a, 'b> {
     pub(crate) compiled_tpl: &'a CompiledRepeaterTemplate,
     pub(crate) hoisted_outer_values: &'a [ast_evaluator::EvaluatedValue],
     pub(crate) tree: &'a UpbNodeTree,
-    pub(crate) viewport_state: &'a UIViewportState,
+    pub(crate) viewport_state: &'a AetherHostState,
     pub(crate) state_store: &'a Arc<StateStore>,
     pub(crate) evaluator: &'b mut ast_evaluator::AstEvaluator,
     pub(crate) last_eval_updates: &'b mut Vec<(String, HashMap<String, String>)>,
@@ -404,7 +404,7 @@ pub(crate) fn try_update_repeater_item_in_place(
 /// * **Rebuild** -- everything else, including fallback transitions.
 pub(crate) fn plan_repeater_update(
     binding: &crate::RepeaterBinding,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: &Arc<StateStore>,
     cache: Option<&crate::LayoutCache>,
     tree: &UpbNodeTree,
@@ -1422,7 +1422,7 @@ pub(crate) fn repeater_items_within(
     }
     items.total = items.kept.len();
     // Only the window's prefix is mounted (and hashed and keyed); the host
-    // widens it as it scrolls (`UIViewportState::materialize_repeater`).
+    // widens it as it scrolls (`AetherHostState::materialize_repeater`).
     items.kept.truncate(window);
     items
 }

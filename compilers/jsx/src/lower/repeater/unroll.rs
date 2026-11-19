@@ -151,8 +151,9 @@ impl<'a> Lowerer<'a> {
     }
 
     /// Whether `expr` is a list `.map(...)` can unroll at compile time: a
-    /// static array source, or a condition (possibly behind a constant)
-    /// whose every branch is one.
+    /// static array source, a chain of `.filter(...)` / `.slice(...)` /
+    /// `.reverse()` / `.sort(...)` / `.concat(...)` / `[...arr]` over one,
+    /// or a condition (possibly behind a constant) whose every branch is one.
     pub(in crate::lower) fn can_unroll_static_array_source(
         &self,
         expr: &'a Expression<'a>,
@@ -162,15 +163,106 @@ impl<'a> Lowerer<'a> {
         if depth == 0 {
             return false;
         }
-        if self.resolve_static_array_map_source(expr, view, depth).is_some() {
+        if self.resolve_static_array_elements_within(expr, view, depth).is_some() {
             return true;
         }
         let (resolved, resolved_view) = self.resolve_bound_expr_in(expr, view, depth);
-        if let Expression::ConditionalExpression(cond) = resolved.get_inner_expression() {
-            return self.can_unroll_static_array_source(&cond.consequent, resolved_view, depth - 1)
-                && self.can_unroll_static_array_source(&cond.alternate, resolved_view, depth - 1);
+        match resolved.get_inner_expression() {
+            Expression::ConditionalExpression(cond) => {
+                self.can_unroll_static_array_source(&cond.consequent, resolved_view, depth - 1)
+                    && self.can_unroll_static_array_source(
+                        &cond.alternate,
+                        resolved_view,
+                        depth - 1,
+                    )
+            }
+            Expression::ArrayExpression(arr) => {
+                !arr.elements.is_empty()
+                    && arr.elements.iter().all(|elem| match elem {
+                        ArrayExpressionElement::SpreadElement(s) => self
+                            .can_unroll_static_array_source(&s.argument, resolved_view, depth - 1),
+                        ArrayExpressionElement::Elision(_) => false,
+                        _ => elem.as_expression().is_some(),
+                    })
+            }
+            Expression::CallExpression(call) => {
+                let Some(mem) = call.callee.as_member_expression() else { return false };
+                match mem.static_property_name() {
+                    Some("filter") if call.arguments.len() == 1 => {
+                        let Some(pred) = call.arguments[0].as_expression() else { return false };
+                        let (pred_expr, pred_view) =
+                            self.resolve_bound_expr_in(pred, resolved_view, depth - 1);
+                        self.unrolled_filter(pred_expr, pred_view).is_some()
+                            && self.can_unroll_static_array_source(
+                                mem.object(),
+                                resolved_view,
+                                depth - 1,
+                            )
+                    }
+                    Some("slice") if call.arguments.len() <= 2 => {
+                        call.arguments.iter().all(|a| {
+                            a.as_expression()
+                                .and_then(|e| self.extract_static_int_in(e, resolved_view))
+                                .is_some()
+                        }) && self.can_unroll_static_array_source(
+                            mem.object(),
+                            resolved_view,
+                            depth - 1,
+                        )
+                    }
+                    Some("reverse" | "toReversed") if call.arguments.is_empty() => {
+                        self.can_unroll_static_array_source(mem.object(), resolved_view, depth - 1)
+                    }
+                    Some("sort" | "toSorted") if call.arguments.len() <= 1 => {
+                        let cmp_ok = match call.arguments.first() {
+                            None => true,
+                            Some(arg) => arg
+                                .as_expression()
+                                .map(|e| {
+                                    let (ce, _) =
+                                        self.resolve_bound_expr_in(e, resolved_view, depth - 1);
+                                    matches!(
+                                        ce.get_inner_expression(),
+                                        Expression::ArrowFunctionExpression(_)
+                                            | Expression::FunctionExpression(_)
+                                    )
+                                })
+                                .unwrap_or(false),
+                        };
+                        cmp_ok
+                            && self.can_unroll_static_array_source(
+                                mem.object(),
+                                resolved_view,
+                                depth - 1,
+                            )
+                    }
+                    Some("concat") => {
+                        self.can_unroll_static_array_source(mem.object(), resolved_view, depth - 1)
+                            && call.arguments.iter().all(|arg| {
+                                let Some(arg_expr) = arg.as_expression() else { return false };
+                                if self.can_unroll_static_array_source(
+                                    arg_expr,
+                                    resolved_view,
+                                    depth - 1,
+                                ) {
+                                    return true;
+                                }
+                                let bound = self.expr_to_bound_in(arg_expr, resolved_view);
+                                match bound.value {
+                                    BoundValue::Expression(e) => matches!(
+                                        e.get_inner_expression(),
+                                        Expression::ObjectExpression(_)
+                                    ),
+                                    BoundValue::Local => false,
+                                    _ => true,
+                                }
+                            })
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
         }
-        false
     }
 
     fn try_unroll_static_array_map_in(
@@ -184,84 +276,73 @@ impl<'a> Lowerer<'a> {
         if depth == 0 {
             return Ok(false);
         }
-        let Some((elements, filter_opt)) =
-            self.resolve_static_array_map_source(array_expr, array_view, depth)
-        else {
-            let (resolved, resolved_view) =
-                self.resolve_bound_expr_in(array_expr, array_view, depth);
-            if let Expression::ConditionalExpression(cond) = resolved.get_inner_expression() {
-                if let Some(truthy) =
-                    self.within_view(resolved_view, |this| this.static_truthiness(&cond.test))
-                {
-                    let chosen = if truthy { &cond.consequent } else { &cond.alternate };
-                    return self.try_unroll_static_array_map_in(
+        // Top-level conditional choosing between two unrollable array sources:
+        // lower each branch under its own guard so per-branch indices `(row, rIdx)`
+        // remain `0..branch.len()` without needing a runtime index refusal.
+        let (resolved, resolved_view) = self.resolve_bound_expr_in(array_expr, array_view, depth);
+        if let Expression::ConditionalExpression(cond) = resolved.get_inner_expression() {
+            if let Some(truthy) =
+                self.within_view(resolved_view, |this| this.static_truthiness(&cond.test))
+            {
+                let chosen = if truthy { &cond.consequent } else { &cond.alternate };
+                return self.try_unroll_static_array_map_in(
+                    parent,
+                    chosen,
+                    resolved_view,
+                    map_call,
+                    depth - 1,
+                );
+            }
+            let test = self.within_view(resolved_view, |this| this.to_proto_cel(&cond.test));
+            if let Some(t) = crate::expr::const_fold::const_truthiness(&test) {
+                let chosen = if t { &cond.consequent } else { &cond.alternate };
+                return self.try_unroll_static_array_map_in(
+                    parent,
+                    chosen,
+                    resolved_view,
+                    map_call,
+                    depth - 1,
+                );
+            }
+            if self.can_unroll_static_array_source(&cond.consequent, resolved_view, depth - 1)
+                && self.can_unroll_static_array_source(&cond.alternate, resolved_view, depth - 1)
+            {
+                let not_test = cel_not(test.clone());
+                let start = parent.mark();
+                let ok_then = self.under_guard(&test, |this| {
+                    this.try_unroll_static_array_map_in(
                         parent,
-                        chosen,
+                        &cond.consequent,
                         resolved_view,
                         map_call,
-                        depth - 1,
-                    );
-                }
-                let test = self.within_view(resolved_view, |this| this.to_proto_cel(&cond.test));
-                if let Some(t) = crate::expr::const_fold::const_truthiness(&test) {
-                    let chosen = if t { &cond.consequent } else { &cond.alternate };
-                    return self.try_unroll_static_array_map_in(
-                        parent,
-                        chosen,
-                        resolved_view,
-                        map_call,
-                        depth - 1,
-                    );
-                }
-                if self.can_unroll_static_array_source(&cond.consequent, resolved_view, depth - 1)
-                    && self.can_unroll_static_array_source(
-                        &cond.alternate,
-                        resolved_view,
                         depth - 1,
                     )
-                {
-                    let not_test = cel_not(test.clone());
-                    let start = parent.mark();
-                    let ok_then = self.under_guard(&test, |this| {
-                        this.try_unroll_static_array_map_in(
-                            parent,
-                            &cond.consequent,
-                            resolved_view,
-                            map_call,
-                            depth - 1,
-                        )
-                    })?;
-                    if !ok_then {
-                        return Ok(false);
-                    }
-                    let split = parent.mark();
-                    let ok_else = self.under_guard(&not_test, |this| {
-                        this.try_unroll_static_array_map_in(
-                            parent,
-                            &cond.alternate,
-                            resolved_view,
-                            map_call,
-                            depth - 1,
-                        )
-                    })?;
-                    if !ok_else {
-                        return Ok(false);
-                    }
-                    parent.guard_since(split, not_test);
-                    parent.guard_between(start, split, test);
-                    return Ok(true);
+                })?;
+                if !ok_then {
+                    return Ok(false);
                 }
+                let split = parent.mark();
+                let ok_else = self.under_guard(&not_test, |this| {
+                    this.try_unroll_static_array_map_in(
+                        parent,
+                        &cond.alternate,
+                        resolved_view,
+                        map_call,
+                        depth - 1,
+                    )
+                })?;
+                if !ok_else {
+                    return Ok(false);
+                }
+                parent.guard_since(split, not_test);
+                parent.guard_between(start, split, test);
+                return Ok(true);
             }
             return Ok(false);
-        };
-        let filter = match filter_opt {
-            Some((pred_expr, pred_view)) => {
-                let Some(parsed) = self.unrolled_filter(pred_expr, pred_view) else {
-                    return Ok(false);
-                };
-                Some(parsed)
-            }
-            None => None,
+        }
+
+        let Some(rows) = self.resolve_static_array_rows(array_expr, array_view, depth) else {
+            return Ok(false);
         };
         let Some(first_arg) = map_call.arguments.first().and_then(|a| a.as_expression()) else {
             return Ok(false);
@@ -277,41 +358,21 @@ impl<'a> Lowerer<'a> {
             _ => return Ok(false),
         };
 
-        // The rows that survive the filter, each with the runtime guard it
-        // still needs (`None` when the filter kept it at compile time).
-        let mut rows: Vec<(Bound<'a>, Option<ProtoExpr>)> = Vec::with_capacity(elements.len());
-        for (idx, val_bound) in elements.iter().enumerate() {
-            match &filter {
-                None => rows.push((*val_bound, None)),
-                Some(f) => match self.eval_unrolled_filter(f, idx, *val_bound) {
-                    Some(Ok(false)) => {}
-                    Some(Ok(true)) => rows.push((*val_bound, None)),
-                    Some(Err(cel)) => rows.push((*val_bound, Some(cel))),
-                    None => return Ok(false),
-                },
-            }
-        }
         let index_param = params.items.get(1).and_then(|p| match &p.pattern {
             BindingPattern::BindingIdentifier(id) => Some(id),
             _ => None,
         });
         if let Some(id) = index_param {
-            if rows.iter().any(|(_, guard)| guard.is_some()) && self.is_symbol_read(id) {
-                self.refuse_binding(
-                    "the index of a `.map(...)` row after a `.filter(...)` decided at runtime"
-                        .to_owned(),
-                    id.span,
-                    map_call.span,
-                    Some(
-                        "Read a field of the item instead of its position, or keep the list in \
-                         `useState` so the repeater numbers the rows that remain."
-                            .to_owned(),
-                    ),
-                );
+            if rows.iter().any(|row| row.guard.is_some()) && self.is_symbol_read(id) {
+                // The rows after a runtime filter have no build-time position: leave the list
+                // to the runtime repeater, which numbers the rows that remain.
+                return Ok(false);
             }
         }
 
-        for (map_idx, (val_bound, filter_guard)) in rows.into_iter().enumerate() {
+        for (map_idx, row) in rows.into_iter().enumerate() {
+            let val_bound = row.value;
+            let filter_guard = row.guard;
             let mut locals: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
             if let Some(id) = index_param {
                 locals.insert(
@@ -352,14 +413,7 @@ impl<'a> Lowerer<'a> {
         array_expr: &'a Expression<'a>,
         map_call: &'a CallExpression<'a>,
     ) {
-        let mut root = array_expr;
-        while let Some(call) = as_call_expression(root) {
-            let Some(mem) = call.callee.as_member_expression() else { return };
-            root = mem.object();
-        }
-        if !self.can_unroll_static_array_source(root, self.scope.view, 8) {
-            return;
-        }
+        let Some(root) = self.static_map_source_root(array_expr) else { return };
         self.refuse_binding(
             "a `.map(...)` over a constant list that cannot be unrolled at compile time".to_owned(),
             root.span(),
@@ -371,6 +425,20 @@ impl<'a> Lowerer<'a> {
                     .to_owned(),
             ),
         );
+    }
+
+    /// The compile-time constant list at the root of the `.map(...)` source `array_expr` (through
+    /// its method chain), if it is one: a repeater cannot read it from state.
+    pub(in crate::lower) fn static_map_source_root(
+        &self,
+        array_expr: &'a Expression<'a>,
+    ) -> Option<&'a Expression<'a>> {
+        let mut root = array_expr;
+        while let Some(call) = as_call_expression(root) {
+            let mem = call.callee.as_member_expression()?;
+            root = mem.object();
+        }
+        self.can_unroll_static_array_source(root, self.scope.view, 8).then_some(root)
     }
 
     /// Lowers one unrolled row: the callback's expression body, or what its
@@ -403,8 +471,8 @@ impl<'a> Lowerer<'a> {
 
     /// The predicate of a `.filter(...)` on a static array, in a form
     /// [`Self::eval_unrolled_filter`] can apply per row: a callback whose
-    /// body is `const`s and a `return` (or an expression), or the global
-    /// `Boolean`.
+    /// body is an expression or a pure statement block (`const`/`let`,
+    /// `if`/`switch`, `return`), or the global `Boolean`.
     fn unrolled_filter(
         &self,
         pred_expr: &'a Expression<'a>,
@@ -438,7 +506,7 @@ impl<'a> Lowerer<'a> {
                 (*params, consts, *body, *view)
             }
         };
-        Some(self.within_view(pred_view, |this| {
+        self.within_view(pred_view, |this| {
             let mut f_locals: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
             if let Some(BindingPattern::BindingIdentifier(id)) =
                 f_params.items.get(1).map(|p| &p.pattern)
@@ -465,67 +533,260 @@ impl<'a> Lowerer<'a> {
                 }
             }
             this.push_body_frame(f_locals);
-            let out = match this.static_truthiness(f_body) {
-                Some(b) => Ok(b),
-                None => {
-                    let cel = this.to_proto_cel(f_body);
-                    if cel.has_const_expr() && cel.const_expr().has_bool_value() {
-                        Ok(cel.const_expr().bool_value())
-                    } else {
-                        Err(cel)
+            let out = match f_body {
+                UnrolledFilterBody::Expr(expr) => match this.static_truthiness(expr) {
+                    Some(b) => Some(Ok(b)),
+                    None => {
+                        let cel = this.to_proto_cel(expr);
+                        if cel.has_const_expr() && cel.const_expr().has_bool_value() {
+                            Some(Ok(cel.const_expr().bool_value()))
+                        } else {
+                            Some(Err(cel))
+                        }
+                    }
+                },
+                UnrolledFilterBody::Block { stmts, span } => {
+                    match this.try_lower_callback_block("filter", stmts, span) {
+                        Ok(cel) => {
+                            if let Some(b) = crate::expr::const_fold::const_truthiness(&cel) {
+                                Some(Ok(b))
+                            } else {
+                                Some(Err(cel))
+                            }
+                        }
+                        Err(_) => None,
                     }
                 }
             };
             this.pop_frame();
             out
-        }))
+        })
     }
 
-    fn resolve_static_array_map_source(
-        &self,
+    fn resolve_static_array_rows(
+        &mut self,
         expr: &'a Expression<'a>,
         view: View,
         depth: usize,
-    ) -> Option<(Vec<Bound<'a>>, Option<(&'a Expression<'a>, View)>)> {
+    ) -> Option<Vec<UnrolledRow<'a>>> {
         if depth == 0 {
             return None;
         }
         if let Some(elems) = self.resolve_static_array_elements_within(expr, view, depth) {
-            return Some((elems, None));
+            return Some(
+                elems.into_iter().map(|value| UnrolledRow { value, guard: None }).collect(),
+            );
         }
-        let unwrapped = expr.get_inner_expression();
-        if let Expression::Identifier(ident) = unwrapped {
-            if let Some(Bound { value: BoundValue::Expression(bound_expr), view: bound_view }) =
-                self.bound_in(ident.name.as_str(), view)
-            {
-                if !std::ptr::eq(bound_expr, expr) {
-                    return self.resolve_static_array_map_source(bound_expr, bound_view, depth - 1);
-                }
-            }
-            return None;
+        let (resolved, resolved_view) = self.resolve_bound_expr_in(expr, view, depth);
+        if !std::ptr::eq(resolved, expr) {
+            return self.resolve_static_array_rows(resolved, resolved_view, depth - 1);
         }
-        let call = as_call_expression(unwrapped)?;
-        let mem = call.callee.as_member_expression()?;
-        if mem.static_property_name() == Some("filter") && call.arguments.len() == 1 {
-            let pred = call.arguments[0].as_expression()?;
-            let (pred_expr, pred_view) = match pred.get_inner_expression() {
-                Expression::Identifier(ident) => {
-                    if let Some(Bound {
-                        value: BoundValue::Expression(bound_pred),
-                        view: bound_view,
-                    }) = self.bound_in(ident.name.as_str(), view)
-                    {
-                        (bound_pred, bound_view)
-                    } else {
-                        (pred, view)
+        match resolved.get_inner_expression() {
+            Expression::ArrayExpression(arr) => {
+                let mut out = Vec::with_capacity(arr.elements.len());
+                for elem in &arr.elements {
+                    match elem {
+                        ArrayExpressionElement::SpreadElement(spread) => {
+                            let inner = self.resolve_static_array_rows(
+                                &spread.argument,
+                                resolved_view,
+                                depth - 1,
+                            )?;
+                            out.extend(inner);
+                        }
+                        ArrayExpressionElement::Elision(_) => return None,
+                        _ => {
+                            let el_expr = elem.as_expression()?;
+                            out.push(UnrolledRow {
+                                value: self.expr_to_bound_in(el_expr, resolved_view),
+                                guard: None,
+                            });
+                        }
                     }
                 }
-                _ => (pred, view),
-            };
-            let elems = self.resolve_static_array_elements_within(mem.object(), view, depth - 1)?;
-            return Some((elems, Some((pred_expr, pred_view))));
+                Some(out)
+            }
+            Expression::ConditionalExpression(cond) => {
+                if let Some(truthy) =
+                    self.within_view(resolved_view, |this| this.static_truthiness(&cond.test))
+                {
+                    let chosen = if truthy { &cond.consequent } else { &cond.alternate };
+                    return self.resolve_static_array_rows(chosen, resolved_view, depth - 1);
+                }
+                let test = self
+                    .within_view(resolved_view, |this| this.try_to_proto_cel(&cond.test))
+                    .ok()?;
+                if let Some(t) = crate::expr::const_fold::const_truthiness(&test) {
+                    let chosen = if t { &cond.consequent } else { &cond.alternate };
+                    return self.resolve_static_array_rows(chosen, resolved_view, depth - 1);
+                }
+                let then_rows =
+                    self.resolve_static_array_rows(&cond.consequent, resolved_view, depth - 1)?;
+                let else_rows =
+                    self.resolve_static_array_rows(&cond.alternate, resolved_view, depth - 1)?;
+                Some(merge_conditional_rows(test, then_rows, else_rows))
+            }
+            Expression::CallExpression(call) => {
+                let mem = call.callee.as_member_expression()?;
+                match mem.static_property_name() {
+                    Some("filter") if call.arguments.len() == 1 => {
+                        let pred = call.arguments[0].as_expression()?;
+                        let (pred_expr, pred_view) =
+                            self.resolve_bound_expr_in(pred, resolved_view, depth - 1);
+                        let filter = self.unrolled_filter(pred_expr, pred_view)?;
+                        let inner_rows =
+                            self.resolve_static_array_rows(mem.object(), resolved_view, depth - 1)?;
+                        let mut out = Vec::with_capacity(inner_rows.len());
+                        for (idx, row) in inner_rows.into_iter().enumerate() {
+                            match self.eval_unrolled_filter(&filter, idx, row.value)? {
+                                Ok(false) => {}
+                                Ok(true) => out.push(row),
+                                Err(cel) => out.push(UnrolledRow {
+                                    value: row.value,
+                                    guard: Some(and_opt_guard(row.guard, cel)),
+                                }),
+                            }
+                        }
+                        Some(out)
+                    }
+                    Some("slice") if call.arguments.len() <= 2 => {
+                        let inner_rows =
+                            self.resolve_static_array_rows(mem.object(), resolved_view, depth - 1)?;
+                        let len = inner_rows.len() as isize;
+                        let resolve_idx = |arg: &Argument<'a>| -> Option<usize> {
+                            let e = arg.as_expression()?;
+                            let idx = self.extract_static_int_in(e, resolved_view)?;
+                            let clamped = if idx < 0 { (len + idx).max(0) } else { idx.min(len) };
+                            Some(clamped as usize)
+                        };
+                        let start = match call.arguments.first() {
+                            Some(a) => resolve_idx(a)?,
+                            None => 0,
+                        };
+                        let end = match call.arguments.get(1) {
+                            Some(a) => resolve_idx(a)?,
+                            None => inner_rows.len(),
+                        };
+                        let end = end.max(start).min(inner_rows.len());
+                        if inner_rows.iter().all(|r| r.guard.is_none()) {
+                            return Some(inner_rows[start..end].to_vec());
+                        }
+                        if start == 0 && end >= inner_rows.len() {
+                            return Some(inner_rows);
+                        }
+                        Some(slice_guarded_rows(inner_rows, start, end))
+                    }
+                    Some("reverse" | "toReversed") if call.arguments.is_empty() => {
+                        let mut inner_rows =
+                            self.resolve_static_array_rows(mem.object(), resolved_view, depth - 1)?;
+                        inner_rows.reverse();
+                        Some(inner_rows)
+                    }
+                    Some("sort" | "toSorted") if call.arguments.len() <= 1 => {
+                        let mut inner_rows =
+                            self.resolve_static_array_rows(mem.object(), resolved_view, depth - 1)?;
+                        self.try_sort_unrolled_rows(
+                            &mut inner_rows,
+                            call.arguments.first(),
+                            resolved_view,
+                            depth - 1,
+                        )?;
+                        Some(inner_rows)
+                    }
+                    Some("concat") => {
+                        let mut inner_rows =
+                            self.resolve_static_array_rows(mem.object(), resolved_view, depth - 1)?;
+                        for arg in &call.arguments {
+                            let arg_expr = arg.as_expression()?;
+                            if let Some(more) =
+                                self.resolve_static_array_rows(arg_expr, resolved_view, depth - 1)
+                            {
+                                inner_rows.extend(more);
+                                continue;
+                            }
+                            let bound = self.expr_to_bound_in(arg_expr, resolved_view);
+                            let scalar = match bound.value {
+                                BoundValue::Expression(e) => matches!(
+                                    e.get_inner_expression(),
+                                    Expression::ObjectExpression(_)
+                                ),
+                                BoundValue::Local => false,
+                                _ => true,
+                            };
+                            if !scalar {
+                                return None;
+                            }
+                            inner_rows.push(UnrolledRow { value: bound, guard: None });
+                        }
+                        Some(inner_rows)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
         }
-        None
+    }
+
+    fn try_sort_unrolled_rows(
+        &mut self,
+        rows: &mut [UnrolledRow<'a>],
+        cmp_arg: Option<&'a Argument<'a>>,
+        view: View,
+        depth: usize,
+    ) -> Option<()> {
+        let Some(arg) = cmp_arg else {
+            rows.sort_by(|a, b| compare_default_bounds(a.value.value, b.value.value));
+            return Some(());
+        };
+        let arg_expr = arg.as_expression()?;
+        let (cmp_expr, cmp_view) = self.resolve_bound_expr_in(arg_expr, view, depth);
+        let (params, expr_body, stmts, span) = match cmp_expr.get_inner_expression() {
+            Expression::ArrowFunctionExpression(arrow) => {
+                (&arrow.params, arrow.body.as_expression(), arrow_statements(arrow), arrow.span)
+            }
+            Expression::FunctionExpression(func) => {
+                (&func.params, None, func.body.as_ref()?.statements.as_slice(), func.span)
+            }
+            _ => return None,
+        };
+        let p0 = params.items.first()?;
+        let p1 = params.items.get(1)?;
+        let len = rows.len();
+        let mut order: Vec<usize> = (0..len).collect();
+        let mut failed = false;
+        order.sort_by(|&i, &j| {
+            if i == j || failed {
+                return std::cmp::Ordering::Equal;
+            }
+            let diff = self.within_view(cmp_view, |this| {
+                let mut locals: HashMap<&'a str, FrameBinding<'a>> = HashMap::new();
+                this.bind_unrolled_array_map_item(&p0.pattern, rows[i].value, &mut locals);
+                this.bind_unrolled_array_map_item(&p1.pattern, rows[j].value, &mut locals);
+                this.push_body_frame(locals);
+                let lowered = match expr_body {
+                    Some(e) => this.try_to_proto_cel(e).ok(),
+                    None => this.try_lower_callback_block("sort", stmts, span).ok(),
+                };
+                this.pop_frame();
+                lowered
+                    .and_then(|cel| eval_cel_number_with_initial_state(&cel, &this.state.initial))
+            });
+            match diff {
+                Some(d) if d < 0.0 => std::cmp::Ordering::Less,
+                Some(d) if d > 0.0 => std::cmp::Ordering::Greater,
+                Some(_) => std::cmp::Ordering::Equal,
+                None => {
+                    failed = true;
+                    std::cmp::Ordering::Equal
+                }
+            }
+        });
+        if failed {
+            return None;
+        }
+        let sorted: Vec<UnrolledRow<'a>> = order.into_iter().map(|i| rows[i].clone()).collect();
+        rows.clone_from_slice(&sorted);
+        Some(())
     }
 
     fn bind_dotted_static_subentries(
@@ -655,35 +916,47 @@ impl<'a> Lowerer<'a> {
     }
 }
 
+#[derive(Clone)]
+struct UnrolledRow<'a> {
+    value: Bound<'a>,
+    guard: Option<ProtoExpr>,
+}
+
 /// A `.filter(...)` predicate on a static array, as
-/// [`LowerCtx::eval_unrolled_filter`] applies it to each row.
+/// [`Lowerer::eval_unrolled_filter`] applies it to each row.
 enum UnrolledFilter<'a> {
     /// `(item, index) => …`: its parameters, the `const`s before its
-    /// `return`, the returned expression, and the view it was written in.
+    /// `return`, the returned expression or block, and the view it was written in.
     Callback {
         params: &'a FormalParameters<'a>,
         consts: Vec<&'a VariableDeclaration<'a>>,
-        body: &'a Expression<'a>,
+        body: UnrolledFilterBody<'a>,
         view: View,
     },
     /// `.filter(Boolean)`: keeps the truthy rows.
     Truthy,
 }
 
+#[derive(Clone, Copy)]
+enum UnrolledFilterBody<'a> {
+    Expr(&'a Expression<'a>),
+    Block { stmts: &'a [Statement<'a>], span: Span },
+}
+
 fn extract_unrolled_filter_callback<'e>(
     pred_expr: &'e Expression<'e>,
-) -> Option<(&'e FormalParameters<'e>, Vec<&'e VariableDeclaration<'e>>, &'e Expression<'e>)> {
-    let (params, expr_body, stmts) = match pred_expr.get_inner_expression() {
+) -> Option<(&'e FormalParameters<'e>, Vec<&'e VariableDeclaration<'e>>, UnrolledFilterBody<'e>)> {
+    let (params, expr_body, stmts, span) = match pred_expr.get_inner_expression() {
         Expression::ArrowFunctionExpression(arrow) => {
-            (&arrow.params, arrow.body.as_expression(), arrow_statements(arrow))
+            (&arrow.params, arrow.body.as_expression(), arrow_statements(arrow), arrow.span)
         }
         Expression::FunctionExpression(func) => {
-            (&func.params, None, func.body.as_ref()?.statements.as_slice())
+            (&func.params, None, func.body.as_ref()?.statements.as_slice(), func.span)
         }
         _ => return None,
     };
     if let Some(body) = expr_body {
-        return Some((params, Vec::new(), body));
+        return Some((params, Vec::new(), UnrolledFilterBody::Expr(body)));
     }
     let mut consts = Vec::new();
     for stmt in stmts {
@@ -695,12 +968,294 @@ fn extract_unrolled_filter_callback<'e>(
                 consts.push(var_decl.as_ref());
             }
             Statement::ReturnStatement(ret) => {
-                return Some((params, consts, ret.argument.as_ref()?));
+                return Some((params, consts, UnrolledFilterBody::Expr(ret.argument.as_ref()?)));
             }
             Statement::EmptyStatement(_)
             | Statement::TSTypeAliasDeclaration(_)
             | Statement::TSInterfaceDeclaration(_) => {}
-            _ => return None,
+            _ => {
+                return Some((params, Vec::new(), UnrolledFilterBody::Block { stmts, span }));
+            }
+        }
+    }
+    None
+}
+
+fn cel_binary_call(function: &str, lhs: ProtoExpr, rhs: ProtoExpr) -> ProtoExpr {
+    crate::expr::lower::cel_binary(function, lhs, rhs)
+}
+
+fn and_opt_guard(existing: Option<ProtoExpr>, added: ProtoExpr) -> ProtoExpr {
+    match existing {
+        None => added,
+        Some(prev) => cel_binary_call("_&&_", prev, added),
+    }
+}
+
+fn same_bound_element(a: &Bound<'_>, b: &Bound<'_>) -> bool {
+    if a.view != b.view {
+        return false;
+    }
+    match (a.value, b.value) {
+        (BoundValue::Expression(ea), BoundValue::Expression(eb)) => std::ptr::eq(ea, eb),
+        (BoundValue::String(sa), BoundValue::String(sb)) => sa == sb,
+        (BoundValue::Number(na), BoundValue::Number(nb)) => na == nb,
+        (BoundValue::Bool(ba), BoundValue::Bool(bb)) => ba == bb,
+        (BoundValue::Null, BoundValue::Null) => true,
+        _ => false,
+    }
+}
+
+fn merge_conditional_rows<'a>(
+    test: ProtoExpr,
+    then_rows: Vec<UnrolledRow<'a>>,
+    else_rows: Vec<UnrolledRow<'a>>,
+) -> Vec<UnrolledRow<'a>> {
+    let not_test = cel_not(test.clone());
+    if then_rows.len() == else_rows.len()
+        && then_rows
+            .iter()
+            .zip(else_rows.iter())
+            .all(|(t, e)| same_bound_element(&t.value, &e.value))
+    {
+        return then_rows
+            .into_iter()
+            .zip(else_rows)
+            .map(|(t, e)| {
+                let guard = match (t.guard, e.guard) {
+                    (None, None) => None,
+                    (Some(gt), None) => Some(cel_binary_call("_||_", not_test.clone(), gt)),
+                    (None, Some(ge)) => Some(cel_binary_call("_||_", test.clone(), ge)),
+                    (Some(gt), Some(ge)) => Some(cel_binary_call(
+                        "_||_",
+                        cel_binary_call("_&&_", test.clone(), gt),
+                        cel_binary_call("_&&_", not_test.clone(), ge),
+                    )),
+                };
+                UnrolledRow { value: t.value, guard }
+            })
+            .collect();
+    }
+    let mut out = Vec::with_capacity(then_rows.len() + else_rows.len());
+    for row in then_rows {
+        out.push(UnrolledRow {
+            value: row.value,
+            guard: Some(and_opt_guard(row.guard, test.clone())),
+        });
+    }
+    for row in else_rows {
+        out.push(UnrolledRow {
+            value: row.value,
+            guard: Some(and_opt_guard(row.guard, not_test.clone())),
+        });
+    }
+    out
+}
+
+fn cel_int(val: i64) -> ProtoExpr {
+    let mut out = ProtoExpr::new();
+    out.const_expr_mut().set_int64_value(val);
+    out
+}
+
+fn cel_cond(cond: ProtoExpr, t: ProtoExpr, f: ProtoExpr) -> ProtoExpr {
+    crate::expr::lower::cel_ternary(cond, t, f)
+}
+
+fn slice_guarded_rows<'a>(
+    rows: Vec<UnrolledRow<'a>>,
+    start: usize,
+    end: usize,
+) -> Vec<UnrolledRow<'a>> {
+    if start >= end || start >= rows.len() {
+        return Vec::new();
+    }
+    let total = rows.len();
+    let mut out = Vec::new();
+    let mut prev_guards: Vec<Option<ProtoExpr>> = Vec::with_capacity(total);
+    for (idx, row) in rows.into_iter().enumerate() {
+        let cur_guard = row.guard.clone();
+        if idx >= start {
+            let need_lower = start > 0;
+            let need_upper = end < total && idx >= end;
+            let extra_guard = if need_lower || need_upper {
+                let mut sum = cel_int(0);
+                for pg in &prev_guards {
+                    let term = match pg {
+                        None => cel_int(1),
+                        Some(g) => cel_cond(g.clone(), cel_int(1), cel_int(0)),
+                    };
+                    sum = cel_binary_call("_+_", sum, term);
+                }
+                let lower =
+                    need_lower.then(|| cel_binary_call("_>=_", sum.clone(), cel_int(start as i64)));
+                let upper = need_upper.then(|| cel_binary_call("_<_", sum, cel_int(end as i64)));
+                match (lower, upper) {
+                    (Some(l), Some(u)) => Some(cel_binary_call("_&&_", l, u)),
+                    (Some(l), None) => Some(l),
+                    (None, Some(u)) => Some(u),
+                    (None, None) => None,
+                }
+            } else {
+                None
+            };
+            let combined = match extra_guard {
+                Some(eg) => Some(and_opt_guard(row.guard, eg)),
+                None => row.guard,
+            };
+            out.push(UnrolledRow { value: row.value, guard: combined });
+        }
+        prev_guards.push(cur_guard);
+    }
+    out
+}
+
+fn compare_default_bounds(a: BoundValue<'_>, b: BoundValue<'_>) -> std::cmp::Ordering {
+    let to_str = |v: BoundValue<'_>| -> String {
+        match v {
+            BoundValue::String(s) => s.to_owned(),
+            BoundValue::Number(n) => format!("{n}"),
+            BoundValue::Bool(b) => format!("{b}"),
+            _ => String::new(),
+        }
+    };
+    to_str(a).cmp(&to_str(b))
+}
+
+fn eval_cel_number_with_initial_state(
+    expr: &ProtoExpr,
+    initial: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Option<f64> {
+    match eval_cel_json_with_initial_state(expr, initial)? {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::Bool(b) => Some(if b { 1.0 } else { 0.0 }),
+        _ => None,
+    }
+}
+
+fn json_truthy(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Null => false,
+        serde_json::Value::Bool(b) => *b,
+        serde_json::Value::Number(n) => n.as_f64().is_some_and(|d| d != 0.0 && !d.is_nan()),
+        serde_json::Value::String(s) => !s.is_empty(),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => true,
+    }
+}
+
+fn eval_cel_json_with_initial_state(
+    expr: &ProtoExpr,
+    initial: &std::collections::BTreeMap<String, serde_json::Value>,
+) -> Option<serde_json::Value> {
+    if expr.has_const_expr() {
+        let c = expr.const_expr();
+        if c.has_bool_value() {
+            return Some(serde_json::Value::Bool(c.bool_value()));
+        }
+        if c.has_int64_value() {
+            return Some(serde_json::Value::from(c.int64_value()));
+        }
+        if c.has_uint64_value() {
+            return Some(serde_json::Value::from(c.uint64_value()));
+        }
+        if c.has_double_value() {
+            return serde_json::Number::from_f64(c.double_value()).map(serde_json::Value::Number);
+        }
+        if c.has_string_value() {
+            return Some(serde_json::Value::String(c.string_value().to_str().ok()?.to_owned()));
+        }
+        if c.has_null_value() {
+            return Some(serde_json::Value::Null);
+        }
+        return None;
+    }
+    if expr.has_select_expr() {
+        let sel = expr.select_expr();
+        let field = sel.field().to_str().ok()?;
+        let op = sel.operand();
+        if op.has_ident_expr() && op.ident_expr().name().to_str().ok() == Some("state") {
+            return initial.get(field).cloned();
+        }
+        let base = eval_cel_json_with_initial_state(&op.to_owned(), initial)?;
+        return base.get(field).cloned();
+    }
+    if expr.has_call_expr() {
+        let call = expr.call_expr();
+        let func = call.function().to_str().ok()?;
+        let args = call.args();
+        match (func, args.len()) {
+            ("_?_:_", 3) => {
+                let cond = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                let branch = if json_truthy(&cond) { args.get(1)? } else { args.get(2)? };
+                return eval_cel_json_with_initial_state(&branch.to_owned(), initial);
+            }
+            ("!_", 1) => {
+                let a = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                return Some(serde_json::Value::Bool(!json_truthy(&a)));
+            }
+            ("-_", 1) => {
+                let a = eval_cel_number_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                return serde_json::Number::from_f64(-a).map(serde_json::Value::Number);
+            }
+            ("_&&_", 2) => {
+                let l = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                if !json_truthy(&l) {
+                    return Some(serde_json::Value::Bool(false));
+                }
+                let r = eval_cel_json_with_initial_state(&args.get(1)?.to_owned(), initial)?;
+                return Some(serde_json::Value::Bool(json_truthy(&r)));
+            }
+            ("_||_", 2) => {
+                let l = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                if json_truthy(&l) {
+                    return Some(serde_json::Value::Bool(true));
+                }
+                let r = eval_cel_json_with_initial_state(&args.get(1)?.to_owned(), initial)?;
+                return Some(serde_json::Value::Bool(json_truthy(&r)));
+            }
+            ("_==_", 2) | ("_!=_", 2) => {
+                let l = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                let r = eval_cel_json_with_initial_state(&args.get(1)?.to_owned(), initial)?;
+                let eq = match (&l, &r) {
+                    (serde_json::Value::Number(na), serde_json::Value::Number(nb)) => {
+                        na.as_f64() == nb.as_f64()
+                    }
+                    _ => l == r,
+                };
+                return Some(serde_json::Value::Bool(if func == "_==_" { eq } else { !eq }));
+            }
+            ("_-_", 2) | ("_+_", 2) | ("_*_", 2) | ("_/_", 2) => {
+                let l = eval_cel_number_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                let r = eval_cel_number_with_initial_state(&args.get(1)?.to_owned(), initial)?;
+                let v = match func {
+                    "_-_" => l - r,
+                    "_+_" => l + r,
+                    "_*_" => l * r,
+                    "_/_" if r != 0.0 => l / r,
+                    _ => return None,
+                };
+                return serde_json::Number::from_f64(v).map(serde_json::Value::Number);
+            }
+            ("_<_", 2) | ("_<=_", 2) | ("_>_", 2) | ("_>=_", 2) => {
+                let l = eval_cel_json_with_initial_state(&args.get(0)?.to_owned(), initial)?;
+                let r = eval_cel_json_with_initial_state(&args.get(1)?.to_owned(), initial)?;
+                let ord = match (&l, &r) {
+                    (serde_json::Value::Number(na), serde_json::Value::Number(nb)) => {
+                        na.as_f64()?.partial_cmp(&nb.as_f64()?)?
+                    }
+                    (serde_json::Value::String(sa), serde_json::Value::String(sb)) => sa.cmp(sb),
+                    _ => return None,
+                };
+                let b = match func {
+                    "_<_" => ord.is_lt(),
+                    "_<=_" => ord.is_le(),
+                    "_>_" => ord.is_gt(),
+                    "_>=_" => ord.is_ge(),
+                    _ => false,
+                };
+                return Some(serde_json::Value::Bool(b));
+            }
+            _ => {}
         }
     }
     None

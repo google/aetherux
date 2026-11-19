@@ -22,7 +22,7 @@ struct ComponentGalleryScreen: View {
   @State private var switchState = true
   @State private var checkboxNotifications = true
   @State private var checkboxAnalytics = false
-  @State private var sliderVolume = 75
+  @State private var sliderVolume: Double = 75
   @State private var selectedFrequency = "Weekly"
   @State private var selectedPlan = "Enterprise"
   @State private var selectedDate = "2026-08-17"
@@ -325,18 +325,18 @@ struct ComponentGalleryScreen: View {
 
           TutorialCard(spacing: 12) {
             VStack {
-              Table {
+              DataTable {
                 TableCaption("Regional Infrastructure Performance")
                   .bold()
                   .padding(8)
                 ColGroup {
-                  Col().frame(width: "30%")
-                  Col().frame(width: "25%")
-                  Col().frame(width: "25%")
-                  Col().frame(width: "20%")
+                  Col(width: "30%")
+                  Col(width: "25%")
+                  Col(width: "25%")
+                  Col(width: "20%")
                 }
                 Thead {
-                  TableRow {
+                  DataTableRow {
                     TableHeader("Region", scope: "col")
                     TableHeader("Uptime", scope: "col")
                     TableHeader("Latency", scope: "col")
@@ -344,19 +344,19 @@ struct ComponentGalleryScreen: View {
                   }
                 }
                 TableBody {
-                  TableRow {
+                  DataTableRow {
                     TableHeader("us-central1", scope: "row")
                     TableCell("99.99%")
                     TableCell("12ms")
                     TableCell("Active")
                   }
-                  TableRow {
+                  DataTableRow {
                     TableHeader("europe-west1", scope: "row")
                     TableCell("99.95%")
                     TableCell("24ms")
                     TableCell("Active")
                   }
-                  TableRow {
+                  DataTableRow {
                     TableHeader("asia-east1", scope: "row")
                     TableCell("99.98%")
                     TableCell("48ms")
@@ -364,7 +364,7 @@ struct ComponentGalleryScreen: View {
                   }
                 }
                 TableFooter {
-                  TableRow {
+                  DataTableRow {
                     TableHeader("Global Average", scope: "row")
                     TableCell("99.97% (28ms avg)")
                       .gridCellColumns(2)

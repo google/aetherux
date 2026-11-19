@@ -430,7 +430,20 @@ impl<'a> SinglePassVisitor<'a> {
         value: &str,
         escape: SlotEscape,
     ) -> String {
-        format!(" {name}=\"{}\"", self.slot_value(read, value, escape))
+        // A literal URL (no state read) goes under the app's base path inside a
+        // static build's `url_base` scope, as `url_attr` does. A state-bound
+        // one is left to the runtime, which resolves it at navigation time.
+        let value = match (read, escape) {
+            (None, SlotEscape::Url) if matches!(name, "href" | "xlink:href") => {
+                crate::url_base::page_link(value)
+            }
+            (None, SlotEscape::Url) if matches!(name, "src" | "poster" | "data") => {
+                crate::url_base::asset_url(value)
+            }
+            (None, SlotEscape::ImageUrl) => crate::url_base::asset_url(value),
+            _ => std::borrow::Cow::Borrowed(value),
+        };
+        format!(" {name}=\"{}\"", self.slot_value(read, &value, escape))
     }
 
     /// Marks the row being recorded (if any) as one a template cannot replay.

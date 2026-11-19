@@ -198,7 +198,7 @@ pub const SOLVER_FAST_TEXT_BLOCKER_FLAGS: u64 = STYLE_MASK_PADDING
 /// [`SOLVER_FAST_TEXT_BLOCKER_FLAGS`] for the flat builder, which shapes the text in its content
 /// box and answers the solver with the border box itself: padding, border and size constraints
 /// are box concerns there, not text ones. Hover and active styles only change paint on Compose
-/// (background, opacity, border, radius, text color; UiViewportCanvas.kt `activeBgColor` and
+/// (background, opacity, border, radius, text color; AetherHost.kt `activeBgColor` and
 /// the `interaction*` values), which the flat host draws from its pressed re-snapshot; hover is
 /// not tracked by the flat host.
 pub const FLAT_FAST_TEXT_BLOCKER_FLAGS: u64 = SOLVER_FAST_TEXT_BLOCKER_FLAGS
@@ -360,9 +360,22 @@ pub(crate) fn classify_flat_local(
         // which requires an explicit size unless measured on the host.
         24 => true,
         23 | 26 => node.label().is_empty(),
-        // Slider (height 44dp) and Input/Picker/DatePicker (height 48dp) have a fixed M3
-        // intrinsic height once given an explicit width.
-        5 | 25 | 27 | 28 => (render_flags & RENDER_FLAG_HAS_EXPLICIT_WIDTH) != 0,
+        // Unstyled single-line Input (`env.platform`: 56dp Android / 34pt iOS / 48dp fallback),
+        // Slider (height 44dp), and Picker/DatePicker (height 48dp) have a fixed intrinsic
+        // height once given an explicit width. Labeled, multiline, or CSS box-decorated inputs
+        // without an explicit height are measured on the host.
+        5 => {
+            const OWN_INPUT_BOX_FLAGS: u64 = RENDER_FLAG_HAS_BACKGROUND_COLOR
+                | STYLE_MASK_BORDER
+                | STYLE_MASK_BORDER_SIDES
+                | STYLE_MASK_PADDING;
+            (render_flags & RENDER_FLAG_HAS_EXPLICIT_WIDTH) != 0
+                && node.label().is_empty()
+                && !node.input_multiline()
+                && node.semantic_tag() != layout_proto::SemanticTag::Textarea
+                && (render_flags & OWN_INPUT_BOX_FLAGS) == 0
+        }
+        25 | 27 | 28 => (render_flags & RENDER_FLAG_HAS_EXPLICIT_WIDTH) != 0,
         _ => false,
     };
     let definite_hybrid_size = intrinsic_hybrid_size
@@ -373,6 +386,7 @@ pub(crate) fn classify_flat_local(
             if !flat_container_display_solvable(node, style, node_type)
                 || (node_type == 0
                     && box_tag_lays_out_as_leaf(node.semantic_tag())
+                    && !crate::computed::has_container_display(node, style)
                     && !node.children().is_empty())
             {
                 reasons |= FLAT_REASON_UNSOLVABLE_DISPLAY;

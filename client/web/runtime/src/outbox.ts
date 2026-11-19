@@ -115,7 +115,11 @@ export function isQueueableActionUrl(url: string): boolean {
   let path: string;
   try {
     const parsed = new URL(url, window.location.href);
-    if (parsed.origin !== window.location.origin) return false;
+    const locOrigin =
+      window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : new URL(window.location.href).origin;
+    if (parsed.origin !== locOrigin) return false;
     path = parsed.pathname;
   } catch (_) {
     return false;
@@ -283,8 +287,8 @@ export async function clearOutbox(): Promise<void> {
  * never had. Those entries are dropped, never sent.
  */
 export function dropLegacyQueue(): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     if (localStorage.getItem(LEGACY_QUEUE_KEY) !== null) {
       localStorage.removeItem(LEGACY_QUEUE_KEY);
       console.debug(

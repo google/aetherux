@@ -52,6 +52,11 @@ You can evaluate feature flags inside layout expressions using
 
 \=== "Compose"
 
+<!-- snippet: file
+data class Review(val id: String, val text: String)
+@Composable fun NewReviewCardComponent(reviews: List<Review>) { Text("NewReviewCardComponent") }
+-->
+
 ```kotlin
 @Composable
 fun ProductReviewSection(reviews: List<Review>) {
@@ -86,21 +91,35 @@ struct ProductReviewSection: View {
 
 === "JSX"
 
+<!-- snippet: file
+function NewReviewCardComponent({ reviews }) { return <Text>{reviews.length} reviews</Text>; }
+-->
+
 ```jsx
 export default function ProductReviewSection({ reviews }) {
   const enableNewReviewCard = useExperiment("enableNewReviewCard", false);
 
   return (
-    <Column style={{ gap: 12 }}>
+    <VStack style={{ gap: 12 }}>
       {enableNewReviewCard && (
         <NewReviewCardComponent reviews={reviews} />
       )}
-    </Column>
+    </VStack>
   );
 }
 ```
 
 \=== "Flutter"
+
+<!-- snippet: file
+class Review { const Review(); }
+class NewReviewCardComponent extends StatelessWidget {
+  const NewReviewCardComponent({super.key, required this.reviews});
+  final List<Review> reviews;
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+-->
 
 ```dart
 class ProductReviewSection extends StatefulWidget {
@@ -147,16 +166,28 @@ AetherBuffer response = aether_transcode_screen(
 
 ## Exposure telemetry
 
-Client SDKs emit exposure events when an experimental layout variant or feature flag renders on screen so you can log impressions in your analytics pipeline:
+Aether doesn't send exposure events on its own. To log impressions in your
+analytics pipeline, have the experimental variant report its exposure through a
+[host function](host_functions) when it renders, and record the call in the host
+app:
+
+<!-- snippet: host
+class AnalyticsTracker { fun logEvent(name: String, params: Map<String, String?>) {} }
+val analyticsTracker = AnalyticsTracker()
+-->
 
 ```kotlin
-AetherRuntime.onExposure { experimentName, variantId ->
+// The variant reports its exposure when it renders:
+//   Aether.host("analytics.exposure", "experiment" to "enableNewReviewCard", "variant" to "on")
+// The host app records it in its analytics pipeline.
+HostFunctionRegistry.register("analytics.exposure") { call ->
   analyticsTracker.logEvent(
     "aether_experiment_exposure",
     mapOf(
-      "experiment" to experimentName,
-      "variant" to variantId
-    )
+      "experiment" to call.args["experiment"],
+      "variant" to call.args["variant"],
+    ),
   )
+  null
 }
 ```

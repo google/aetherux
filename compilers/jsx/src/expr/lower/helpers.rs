@@ -559,6 +559,28 @@ where
 
     let mut acc: Option<ProtoExpr> = Some(match default_body {
         Some(def) => eval_arm(def)?,
+        None if after.is_empty()
+            && groups.len() >= 2
+            && groups.iter().all(|(_, b)| {
+                matches!(
+                    b.last(),
+                    Some(Statement::ReturnStatement(r))
+                        if matches!(
+                            r.argument.as_ref().map(|e| e.without_parentheses()),
+                            Some(Expression::ObjectExpression(_))
+                        )
+                )
+            }) =>
+        {
+            let Some((_, last_body)) = groups.pop() else {
+                return Err(refused(
+                    format!("a path through the helper `{name}()` that returns no value"),
+                    call_span,
+                    HELPER_FIX,
+                ));
+            };
+            eval_arm(last_body)?
+        }
         None => {
             lower_helper_stmt_refs(name, after, entries.clone(), hctx, call_span, loop_counter)?
         }

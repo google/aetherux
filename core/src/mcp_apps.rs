@@ -21,7 +21,7 @@
 //! The core owns everything that does not need the platform (contracts C3 / C4 of the MCP Apps
 //! plan): the embed table, CEL evaluation of each embed's URI / input / result expressions, the
 //! check of a resolver's answer ([`validate_resolution`]), and the host side of the SEP-1865
-//! JSON-RPC bridge ([`UIViewportState::mcp_app_handle_message`]) with its per-document session
+//! JSON-RPC bridge ([`AetherHostState::mcp_app_handle_message`]) with its per-document session
 //! (initialized, ready, what was last sent). The platforms (Android `WebView`, iOS `WKWebView`)
 //! keep what needs them: the network request to the resolver, the web view itself (always
 //! JavaScript-only, no file / content access, an opaque origin), timers, writing the slot state,
@@ -47,7 +47,7 @@
 
 use crate::ast_evaluator::{AstEvaluator, EvaluatedValue};
 use crate::cursor_codec::{write_action, write_bool, write_bytes, write_f64, write_i32, write_str};
-use crate::{layout_proto, LockRecover, ProtoExpr, StateStore, UIViewportState};
+use crate::{layout_proto, AetherHostState, LockRecover, ProtoExpr, StateStore};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -936,7 +936,7 @@ pub struct BridgeOutcome {
     /// The actions to dispatch, in order, each with `$event` bound.
     pub actions: Vec<layout_proto::Action>,
     /// For `tools/call`: the request id (JSON), whose reply comes from
-    /// [`UIViewportState::mcp_app_complete_tool_call`] once `actions` ran.
+    /// [`AetherHostState::mcp_app_complete_tool_call`] once `actions` ran.
     pub tool_call_id: String,
     /// The `$event` of `actions` (JSON), for `mcp_app_complete_tool_call`.
     pub event: String,
@@ -1180,7 +1180,7 @@ impl StateStore {
     }
 }
 
-impl UIViewportState {
+impl AetherHostState {
     /// Takes a new screen's embeds; every bridge session starts over.
     pub(crate) fn install_mcp_app_embeds(&self, specs: Arc<Vec<McpAppEmbedSpec>>) {
         let mut state = self.mcp_apps.lock_recover();
@@ -1328,7 +1328,7 @@ impl UIViewportState {
     ),
     uniffi::export
 )]
-impl UIViewportState {
+impl AetherHostState {
     /// Whether the viewport's screen has embeds.
     pub fn mcp_app_has_embeds(&self) -> bool {
         !self.mcp_apps.lock_recover().specs.is_empty()

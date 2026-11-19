@@ -219,16 +219,16 @@ export default function DesignTokensTheming(props: any) {
                       Badge variants
                     </span>
                     <HStack style={{gap: 8, flexWrap: 'wrap'}}>
-                      <Badge variant="primary" size="md">
+                      <Badge variant="primary">
                         Primary
                       </Badge>
-                      <Badge variant="secondary" size="md">
+                      <Badge variant="secondary">
                         Secondary
                       </Badge>
-                      <Badge variant="outline" size="md">
+                      <Badge variant="outline">
                         Outline
                       </Badge>
-                      <Badge variant="destructive" size="md">
+                      <Badge variant="destructive">
                         Destructive
                       </Badge>
                     </HStack>

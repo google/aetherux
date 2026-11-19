@@ -20,12 +20,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import com.google.aetherux.protocol.ComponentVariant
 import com.google.aetherux.protocol.NodeType
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ComponentRegistry
 import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.RenderComposeNodeSingle
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.child
 import com.google.aetherux.render.forEachChild
@@ -69,7 +69,7 @@ class ComponentRegistryCustomComponentTest : ComponentRegistryTestBase() {
   @Test
   fun tableBenchRemoveAndSwapRecompositionCount() {
     PerfFlags.repeaterWindow = 0
-    val vp = UiViewportState()
+    val vp = AetherHostState()
     val store = StateStore()
     try {
       val rowStyle =
@@ -360,7 +360,7 @@ class ComponentRegistryCustomComponentTest : ComponentRegistryTestBase() {
           )
         }
 
-      val vp = UiViewportState()
+      val vp = AetherHostState()
       val store = StateStore()
       try {
         applyTestScreen(vp, store, root)
@@ -419,7 +419,7 @@ class ComponentRegistryCustomComponentTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vp = UiViewportState()
+    val vp = AetherHostState()
     val store = StateStore()
     try {
       applyTestScreen(vp, store, root)
@@ -463,7 +463,7 @@ class ComponentRegistryCustomComponentTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vp = UiViewportState()
+    val vp = AetherHostState()
     val store = StateStore()
     try {
       applyTestScreen(vp, store, root)
@@ -522,7 +522,7 @@ class ComponentRegistryCustomComponentTest : ComponentRegistryTestBase() {
         )
       }
 
-    val vp = UiViewportState()
+    val vp = AetherHostState()
     val store = StateStore()
     try {
       applyTestScreen(vp, store, root)

@@ -31,10 +31,10 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LocalViewportState
 import com.google.aetherux.render.Log
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 
 /**
  * Platform-agnostic interface to decouple image loading, caching, and transcoding from the core
@@ -254,7 +254,7 @@ fun parseBorder(borderStr: String): BorderStrokeInfo? {
 }
 
 // =============================================================================
-// Shared Compose UI Styling & Telemetry Helpers (Migrated from UiViewportCanvas.kt)
+// Shared Compose UI Styling & Telemetry Helpers (Migrated from AetherHost.kt)
 // =============================================================================
 
 fun resolveRowArrangement(
@@ -635,7 +635,7 @@ fun resolveContentScale(contentMode: String?): androidx.compose.ui.layout.Conten
 
 fun resolveThemeSize(
   sizeStr: String?,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ): androidx.compose.ui.unit.Dp? {
   if (sizeStr == null) return null
   val clean = sizeStr.trim()

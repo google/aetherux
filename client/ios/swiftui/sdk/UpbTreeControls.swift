@@ -714,30 +714,6 @@ func pickSrcsetCandidateForWidth(
   return (sorted.first { CGFloat($0.width) >= needed } ?? sorted.last!).url
 }
 
-/// Button `size` geometry from `core/styles/aether-components.css:110-114`
-/// (`.ae-button-xs` … `.ae-button-xl`): height, vertical/horizontal padding, font size.
-///
-/// The same numbers Android uses in `ButtonSizeSpec` (ComponentRegistry.kt:4058-4073), in points
-/// rather than dp -- both platforms treat the CSS pixel as their density-independent unit.
-/// `.unspecified` returns nil so the platform defaults apply, exactly as web emits no size class.
-struct ButtonSizeSpec {
-  let height: CGFloat
-  let vertical: CGFloat
-  let horizontal: CGFloat
-  let fontSize: CGFloat
-}
-
-func buttonSizeSpecFor(_ size: ComponentSize) -> ButtonSizeSpec? {
-  switch size {
-  case .xs: return ButtonSizeSpec(height: 28, vertical: 2, horizontal: 8, fontSize: 12)
-  case .sm: return ButtonSizeSpec(height: 32, vertical: 4, horizontal: 12, fontSize: 12)
-  case .md: return ButtonSizeSpec(height: 40, vertical: 8, horizontal: 16, fontSize: 14)
-  case .lg: return ButtonSizeSpec(height: 48, vertical: 12, horizontal: 24, fontSize: 16)
-  case .xl: return ButtonSizeSpec(height: 56, vertical: 16, horizontal: 32, fontSize: 18)
-  default: return nil
-  }
-}
-
 // MARK: - Navigation
 
 extension UpbNode {

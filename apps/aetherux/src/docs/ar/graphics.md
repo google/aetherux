@@ -18,7 +18,11 @@ layout: "default"
 
 يوفّر Aether عنصرين أساسيين للرسومات ثنائية الأبعاد (2D) يُعرضان بصورة أصلية عبر أنظمة Android وiOS والويب دون استخدام WebViews:
 
-* **`<svg>` / `Svg()`** تصريحي. استخدمه للأيقونات والرسوم التوضيحية والمقاييس والرسومات المتجهة مع `<animate>` و`<animateTransform>`. ولا يتطلب برمجة نصية من جانب العميل.
+*   **`<svg>`** تصريحي. استخدمه للأيقونات والرسوم التوضيحية والمقاييس والرسومات
+    المتجهة مع `<animate>` و`<animateTransform>` (يُكتب عبر `Canvas` مع
+    `rememberInfiniteTransition` في Compose، أو `TimelineView(.animation)` مع
+    `Canvas` في SwiftUI، أو `<svg>` في JSX، أو `CustomPaint` مع
+    `AnimationController` في Flutter). ولا يتطلب برمجة نصية من جانب العميل.
 * **`<canvas>` / `Canvas()`** يعمل بالوضع الفوري (immediate-mode). تكتب فيه دالة `onDraw` تعيد رسم السطح في كل إطار. استخدمه للمخططات البيانية والمحاكاة وأشرطة التمرير الزمنية (scrubbers) والرسم الإجرائي.
 
 يُفضّل استخدام `<svg>` عندما يكون قادرًا على التعبير عن تصميمك المرئي؛ إذ يتميز بعبء تشغيل أقل، ويعمل عند تعطيل البرامج النصية، ويستخدم رسوم SMIL المتحركة الأصلية في المتصفح على الويب.
@@ -30,27 +34,47 @@ layout: "default"
 \=== "Compose"
 
 ```kotlin
-Svg(viewBox = "0 0 300 80", modifier = Modifier.width("100%").height("100%")) {
-  Circle(cx = 150, cy = 40, r = 8, fill = "#3b82f6") {
-    Animate(attributeName = "r", values = "8;22;8", dur = "1.5s", repeatCount = "indefinite")
-  }
+// يقود rememberInfiniteTransition المتكرر نصف القطر: يحوّله ktc إلى SVG <animate>.
+val transition = rememberInfiniteTransition(label = "pulse")
+val radius by
+  transition.animateFloat(
+    initialValue = 8f,
+    targetValue = 22f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 750),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "r",
+  )
+
+Canvas(modifier = Modifier.size(300.dp, 80.dp)) {
+  drawCircle(
+    color = Color(0xFF3B82F6),
+    radius = radius,
+    center = Offset(150f, 40f),
+  )
 }
 ```
 
 \=== "SwiftUI"
 
 ```swift
-Svg(viewBox: "0 0 300 80") {
-  Circle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") {
-    Animate(
-      attributeName: "r",
-      values: "8;22;8",
-      dur: "1.5s",
-      repeatCount: "indefinite"
-    )
+// يعيد TimelineView رسم Canvas في كل إطار: يأخذ swc عيّنات من نصف القطر على مدى دورة واحدة ويحوّلها إلى SVG <animate>.
+TimelineView(.animation) { timeline in
+  Canvas { context, size in
+    let phase =
+      timeline.date.timeIntervalSinceReferenceDate
+        .truncatingRemainder(dividingBy: 1.5) / 1.5
+    let radius = 8 + 14 * (1 - abs(1 - 2 * phase))
+    context.fill(
+      Path(
+        ellipseIn: CGRect(
+          x: 150 - radius, y: 40 - radius, width: radius * 2, height: radius * 2)),
+      with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)))
   }
 }
-.frame(maxWidth: .infinity, maxHeight: .infinity)
+.frame(width: 300, height: 80)
 ```
 
 === "JSX"
@@ -134,7 +158,7 @@ Canvas(
 \=== "SwiftUI"
 
 ```swift
-Canvas(
+ScriptCanvas(
   animate: true,
   targetFps: 120,
   onDraw: """
@@ -331,7 +355,7 @@ Semantics(
 
 * `getImageData`، `putImageData`، `createImageData`
 * `drawImage`، `createPattern`
-* `isPointInPath`، `isPointInStroke`
+*   `isPointInStroke`
 * `toDataURL`، `toBlob`
 * `ctx.filter`
 

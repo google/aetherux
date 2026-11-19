@@ -33,6 +33,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ClientNodeType
 import com.google.aetherux.render.LayoutBoundsProbe
 import com.google.aetherux.render.LocalViewportHandle
@@ -43,7 +44,6 @@ import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
 import com.google.aetherux.render.TypedEdge
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.child
@@ -132,7 +132,7 @@ class FlexLayoutBoundsTest {
   private data class MountSpec(
     val runId: Int,
     val rootId: String,
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val stateStore: StateStore,
   )
 
@@ -270,7 +270,7 @@ class FlexLayoutBoundsTest {
   }
 
   private fun extractNodeBoundsFromScrollRegistry(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     viewportId: String,
   ): MutableMap<String, LayoutRect> {
     val field = ScrollRegistry::class.java.getDeclaredField("elementLayoutCoordinates")
@@ -418,13 +418,14 @@ class FlexLayoutBoundsTest {
   private fun measureScreenBounds(screenBytes: ByteArray): MeasuredScreen {
     ensureHost()
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    stateStore.setState("sys.platform", "android")
+    val viewportState = AetherHostState()
     val viewportId = ScrollRegistry.idFor(viewportState)
     val dummyScrollState = ScrollState(0)
     LayoutBoundsProbe.clear()
     try {
       ScrollRegistry.registerScrollState(viewportId, dummyScrollState)
-      // Mirrors UiViewportCanvas, which publishes the viewport size before the
+      // Mirrors AetherHost, which publishes the viewport size before the
       // first layout; `vw`/`vh` resolve against it.
       stateStore.setState("sys.viewportWidth", "360")
       stateStore.setState("sys.viewportHeight", "640")
@@ -789,11 +790,17 @@ class FlexLayoutBoundsTest {
     // structural containers than when these floors were first set (Lesson 16's editor
     // replaced two button rows). Raised when sized buttons took their `ae-button-<size>` height
     // natively (the tutorial header's `sm` pills are 32dp, as on web, not the `button` rule's 40).
+    // Re-measured against the corpus re-recorded after the showcase's unsized controls became
+    // each platform's own: Lesson 16's native `Switch` narrows the label column beside it, and
+    // Lesson 09's three `xs` filter pills add up sub-dp text rounding (each pill is within 1dp).
     assertThat(run.structCaptured).isAtLeast(362)
-    assertThat(run.structWidth1dp).isAtLeast(346)
-    assertThat(run.structX1dp).isAtLeast(358)
-    // Container Y / height and leaf X / Y / width / height (within 2dp of web), measured when
-    // these floors were added; a regression in vertical layout or text metrics lowers them.
+    assertThat(run.structWidth1dp).isAtLeast(344)
+    assertThat(run.structX1dp).isAtLeast(357)
+    // Container Y / height and leaf X / Y / width / height (within 2dp of web), re-measured with
+    // the re-recorded corpus: an unstyled field, switch or select is the platform's own (an M3
+    // outlined field is at least 56dp tall), so it and everything below it sit where Android
+    // puts them rather than where web does. A regression in vertical layout or text metrics
+    // lowers them.
     assertThat(run.structY2dp).isAtLeast(STANDARD_STRUCT_Y2_FLOOR)
     assertThat(run.structHeight2dp).isAtLeast(STANDARD_STRUCT_H2_FLOOR)
     assertThat(run.leafCaptured).isAtLeast(STANDARD_LEAF_CAPTURED_FLOOR)
@@ -1032,14 +1039,14 @@ class FlexLayoutBoundsTest {
     // (`CssTextMotion`) and form fields their `.ae-input` / `.ae-select` box, and the unlabeled
     // switch stopped reserving M3's 48dp minimum height, and Compose text may break after a hard
     // hyphen as CSS does (`cssDisplayText`).
-    private const val STANDARD_STRUCT_Y2_FLOOR = 221
-    private const val STANDARD_STRUCT_H2_FLOOR = 278
+    private const val STANDARD_STRUCT_Y2_FLOOR = 206
+    private const val STANDARD_STRUCT_H2_FLOOR = 254
     private const val STANDARD_LEAF_CAPTURED_FLOOR = 446
-    private const val STANDARD_LEAF_WITHIN2_FLOOR = 260
-    private const val STANDARD_LEAF_X2_FLOOR = 428
-    private const val STANDARD_LEAF_Y2_FLOOR = 270
-    private const val STANDARD_LEAF_W2_FLOOR = 413
-    private const val STANDARD_LEAF_H2_FLOOR = 406
+    private const val STANDARD_LEAF_WITHIN2_FLOOR = 229
+    private const val STANDARD_LEAF_X2_FLOOR = 416
+    private const val STANDARD_LEAF_Y2_FLOOR = 250
+    private const val STANDARD_LEAF_W2_FLOOR = 398
+    private const val STANDARD_LEAF_H2_FLOOR = 391
     private const val FAST_STRUCT_CAPTURED_FLOOR = 222
     private const val FAST_LEAF_CAPTURED_FLOOR = 359
     private const val FAST_ZOO_FLAT_NODES_FLOOR = 918

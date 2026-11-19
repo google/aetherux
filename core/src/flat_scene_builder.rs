@@ -748,6 +748,12 @@ pub(crate) fn try_patch_flat_scene_in_place(
                 if letter_spacing.is_finite() { letter_spacing.to_bits() } else { u32::MAX };
             let cur_typo_layout = (norm_typo.0, norm_typo.1, max_lines, ls_bits);
 
+            let default_dark_fg = req.viewport_key == 0
+                && req.dark
+                && (((typo_hi as u64) >> crate::upb_node_tree::TYPO_HI_COLOR_KIND_SHIFT)
+                    & crate::upb_node_tree::TYPO_HI_COLOR_KIND_MASK)
+                    == 0;
+
             if !label_changed
                 && raw_text == shown
                 && cur_coal_rev == 0
@@ -757,7 +763,11 @@ pub(crate) fn try_patch_flat_scene_in_place(
                 && cur_typo_layout == new_nodes[i].typo_layout
                 && width_px == old_width_px
             {
-                let new_fg = fast_text::resolve_base_fg_argb(typo_lo, typo_hi);
+                let new_fg = if default_dark_fg {
+                    0xFFF8_FAFCu32 as i32
+                } else {
+                    fast_text::resolve_base_fg_argb(typo_lo, typo_hi)
+                };
                 for r_idx in
                     new_nodes[i].glyph_runs.start as usize..new_nodes[i].glyph_runs.end as usize
                 {
@@ -796,6 +806,7 @@ pub(crate) fn try_patch_flat_scene_in_place(
                     req.viewport_key,
                     handle,
                     |runs, base_fg, glyphs, positions| {
+                        let base_fg = if default_dark_fg { 0xFFF8_FAFCu32 as i32 } else { base_fg };
                         if runs.len() != r_end - r_start {
                             return;
                         }
@@ -1053,10 +1064,10 @@ pub fn build_headless_flat_scene(
     Ok(Arc::new(scene))
 }
 
-/// Builds a full-screen [`FlatSceneSnapshot`] directly from a [`crate::UIViewportState`].
+/// Builds a full-screen [`FlatSceneSnapshot`] directly from a [`crate::AetherHostState`].
 #[allow(clippy::too_many_arguments)]
 pub fn build_viewport_headless_flat_scene(
-    viewport: &crate::UIViewportState,
+    viewport: &crate::AetherHostState,
     width_px: i32,
     height_px: i32,
     density: f32,

@@ -14,7 +14,6 @@
 
 # Bazel target for distributing AetherUX Zero-VDOM Web Client Assets cleanly.
 
-load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_library")
 
 licenses(["notice"])
@@ -26,12 +25,14 @@ package(
 
 exports_files([
     "AGENTS.md",
+    "BUILD",
     "README.md",
     "src/color_scheme.js",
     "src/reset.css",
     "src/aether-base.web.css",
     "src/aether-components.web.css",
     "src/aether-docs.web.css",
+    "src/aether-docs-theme.web.css",
     "src/aether-camera.css",
     "src/aether-lightbox.css",
     "aether.d.ts",
@@ -71,15 +72,14 @@ filegroup(
 
 exports_files(["test/sink_ledger.json"])
 
-# The plugin evaluation / hydration order: read by gen_aether_entry.py, by the
-# SSR (client/web/ssr, lazy-plugin modulepreload order) and checked by
+# The runtime's plugins (order, load modes, requirements): read by
+# client/web/runtime/plan (aether_runtime_plan), which every app's runtime
+# build, the SSR, the server and the bundler resolve through, and checked by
 # //tools:run_web_runtime_test.
-exports_files(["plugin_order.txt"])
-
-py_binary(
-    name = "gen_aether_entry",
-    srcs = ["gen_aether_entry.py"],
-)
+exports_files([
+    "plugins.json",
+    "preview_app_config.json",
+])
 
 # Every runtime bundle that ships to a page is built in two modes, stamped out
 # by the comprehensions below:
@@ -92,11 +92,13 @@ _BUILD_MODES = {
         "dist": "dist",
         "flags": "--define:IS_DEV=true",
         "is_prod": "false",
+        "mode": "development",
     },
     "_prod": {
         "dist": "dist_prod",
         "flags": "--drop:console --drop:debugger --define:IS_DEV=false",
         "is_prod": "true",
+        "mode": "production",
     },
 }
 
@@ -105,38 +107,36 @@ _BUILD_MODES = {
 # :generate_embedded_web_assets, which computes it the same way.
 _RUNNER_TAG_CMD = "RUNNER_TAG=$$(cksum < $(execpath :compile_sandbox_runner@SFX@) | awk '{printf \"%08x\", $$1}')"
 
+# The preview runtime (preview_app_config.json): compiled into the SSR, the
+# server and the tools for pages that are not an app's own build (previews,
+# aether_render, MCP App resources, tests). No app ships it: each app's runtime
+# is built from its own aether_app_config.json (aether_runtime_plan).
 [genrule(
-    name = "compile_aether_ts" + sfx,
-    # `media_query.ts` is deliberately excluded. It is a standalone script that
-    # client/web/ssr inlines only into pages that use a media query or read a
-    # viewport dimension; bundling it here would ship it to every page and
-    # defeat that gating. See :compile_media_query_script below.
-    srcs = glob(
-        ["src/**/*.ts"],
-        exclude = [
-            "src/media_query.ts",
-            "src/sw.ts",
-        ],
-    ) + [
-        "plugin_order.txt",
-        ":compile_sandbox_runner" + sfx,
-        "//apps/aetherux:aether_app_config.json",
+    name = "compile_preview_runtime" + sfx,
+    srcs = [
+        ":runtime_sources",
+        "preview_app_config.json",
+        "src/aether.ts",
     ],
     outs = [
         mode["dist"] + "/aether.latest.js",
     ],
     cmd = """
-mkdir -p $(@D) && \\
-@RUNNER_TAG_CMD@ && \\
-$(execpath :gen_aether_entry) $(execpath //apps/aetherux:aether_app_config.json) $(execpath src/aether.ts) $(@D)/_entry_aether.ts && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(@D)/_entry_aether.ts --bundle --preserve-symlinks --loader:.ts=ts --loader:.tsx=tsx --minify --legal-comments=none @FLAGS@ "--define:SANDBOX_RUNNER_URL=\\"/_aether/scripts/sandbox_runner.$$RUNNER_TAG.js\\"" --target=es2020 --external:react --external:react-dom --outfile=$@ && \\
-rm -f $(@D)/_entry_aether.ts
-""".replace("@RUNNER_TAG_CMD@", _RUNNER_TAG_CMD).replace("@SFX@", sfx).replace(
-        "@FLAGS@",
-        mode["flags"],
+tmp=$$(mktemp -d) && \\
+$(execpath //client/web/runtime/plan:aether_runtime_builder) build --quiet \\
+    --mode @MODE@ \\
+    --config $(execpath preview_app_config.json) \\
+    --src $$(dirname $(execpath src/aether.ts)) \\
+    --esbuild $(execpath //third_party/golang/esbuild/cmd/esbuild) \\
+    --out $$tmp \\
+    --out-js $@ && \\
+rm -rf $$tmp
+""".replace(
+        "@MODE@",
+        mode["mode"],
     ),
     tools = [
-        ":gen_aether_entry",
+        "//client/web/runtime/plan:aether_runtime_builder",
         "//third_party/golang/esbuild/cmd/esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
@@ -226,6 +226,8 @@ _ESM_PLUGINS = {
     "react_bridge": (
         [
             "src/plugins/react_bridge.ts",
+            "src/app_base.ts",
+            "src/route_url.ts",
             "src/constants.ts",
         ],
         "--loader:.tsx=tsx --external:react --external:react-dom --external:react-dom/client",
@@ -249,6 +251,8 @@ _ESM_PLUGINS = {
     "iframe": (
         [
             "src/plugins/iframe.ts",
+            "src/app_base.ts",
+            "src/route_url.ts",
             "src/constants.ts",
             "src/suspense.ts",
             "src/trusted_types.ts",
@@ -259,6 +263,8 @@ _ESM_PLUGINS = {
         [
             "src/plugins/gestures.ts",
             "src/plugins/common.ts",
+            "src/route_url.ts",
+            "src/app_base.ts",
             "src/constants.ts",
             "src/i18n_format.ts",
         ],
@@ -268,6 +274,8 @@ _ESM_PLUGINS = {
         [
             "src/plugins/offline.ts",
             "src/plugins/common.ts",
+            "src/route_url.ts",
+            "src/app_base.ts",
             "src/plugins/route_document.ts",
             "src/constants.ts",
             "src/i18n_format.ts",
@@ -277,8 +285,8 @@ _ESM_PLUGINS = {
         ],
         "--loader:.tsx=tsx",
     ),
-    # Lazy plugins that gen_aether_entry.py keeps out of the main bundle
-    # (SKIP_PLUGINS) and SSR loads only on routes that need them.
+    # Lazy-only plugins (`plugins.json`), which the SSR loads only on routes
+    # that need them.
     "virtual_list": (
         [
             "src/plugins/virtual_list.ts",
@@ -338,6 +346,8 @@ _ESM_PLUGINS = {
     "rich_text": (
         [
             "src/plugins/rich_text.ts",
+            "src/app_base.ts",
+            "src/route_url.ts",
             "src/attr_spec.ts",
             "src/attributed.ts",
             "src/constants.ts",
@@ -383,6 +393,8 @@ _ESM_PLUGINS = {
         [
             "src/plugins/grpc.ts",
             "src/plugins/common.ts",
+            "src/route_url.ts",
+            "src/app_base.ts",
             "src/constants.ts",
             "src/i18n_format.ts",
         ],
@@ -392,6 +404,8 @@ _ESM_PLUGINS = {
         [
             "src/plugins/i18n.ts",
             "src/plugins/common.ts",
+            "src/route_url.ts",
+            "src/app_base.ts",
             "src/constants.ts",
             "src/i18n_format.ts",
         ],
@@ -400,6 +414,8 @@ _ESM_PLUGINS = {
     "notifications": (
         [
             "src/plugins/notifications.ts",
+            "src/app_base.ts",
+            "src/route_url.ts",
             "src/notifications_routing.ts",
             "src/constants.ts",
             "src/sw_url.ts",
@@ -447,6 +463,8 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath @ENTRY@) --bundl
     srcs = [
         "src/plugins/sandbox.ts",
         "src/plugins/common.ts",
+        "src/route_url.ts",
+        "src/app_base.ts",
         "src/constants.ts",
         "src/i18n_format.ts",
         "src/trusted_types.ts",
@@ -520,9 +538,9 @@ filegroup(
         "src/aether-camera.css",
         "src/aether-components.web.css",
         "src/aether-docs.web.css",
+        "src/aether-docs-theme.web.css",
         "src/aether-lightbox.css",
         "src/reset.css",
-        ":compile_aether_ts",
         ":compile_canvas2d_plugin",
         ":compile_color_scheme_script",
         ":compile_experiments_plugin",
@@ -536,6 +554,7 @@ filegroup(
         ":compile_offline_plugin",
         ":compile_overlays_plugin",
         ":compile_playback_plugin",
+        ":compile_preview_runtime",
         ":compile_rate_limit_plugin",
         ":compile_react_bridge_plugin",
         ":compile_rich_text_plugin",
@@ -564,7 +583,7 @@ filegroup(
 [genrule(
     name = "generate_embedded_web_assets" + sfx,
     srcs = [
-        ":compile_aether_ts" + sfx,
+        ":compile_preview_runtime" + sfx,
         ":compile_react_bridge_plugin" + sfx,
         ":compile_overlays_plugin" + sfx,
         ":compile_media_plugin" + sfx,
@@ -593,6 +612,7 @@ filegroup(
         "src/aether-base.web.css",
         "src/aether-components.web.css",
         "src/aether-docs.web.css",
+        "src/aether-docs-theme.web.css",
         "src/aether-camera.css",
         "src/aether-lightbox.css",
     ],
@@ -604,8 +624,9 @@ echo "/// Whether these are the production bundles (console and debugger strippe
 echo "pub const IS_PRODUCTION_BUNDLE: bool = @IS_PROD@;" >> $@
 echo "" >> $@
 
-echo "pub const EMBEDDED_AETHER_LATEST_JS: &str = r####\\"" >> $@
-cat $(execpath :compile_aether_ts@SFX@) >> $@
+echo "/// The preview runtime (:compile_preview_runtime): never an app's own runtime." >> $@
+echo "pub const EMBEDDED_PREVIEW_RUNTIME_JS: &str = r####\\"" >> $@
+cat $(execpath :compile_preview_runtime@SFX@) >> $@
 echo "\\"####;" >> $@
 echo "" >> $@
 
@@ -733,7 +754,7 @@ echo "pub const EMBEDDED_SANDBOX_RUNNER_JS: &str = r####\\"" >> $@
 cat $(execpath :compile_sandbox_runner@SFX@) >> $@
 echo "\\"####;" >> $@
 echo "" >> $@
-echo "/// File name the runtime loads the sandbox runner by (see :compile_aether_ts)." >> $@
+echo "/// File name the runtime loads the sandbox runner by (see :compile_preview_runtime)." >> $@
 echo "pub const SANDBOX_RUNNER_FILE: &str = \\"sandbox_runner.$$(cksum < $(execpath :compile_sandbox_runner@SFX@) | awk '{printf "%08x", $$1}').js\\";" >> $@
 echo "" >> $@
 
@@ -741,6 +762,7 @@ echo "pub const EMBEDDED_AETHER_WEB_CSS: &str = r####\\"" >> $@
 cat $(execpath src/aether-base.web.css) >> $@
 cat $(execpath src/aether-components.web.css) >> $@
 cat $(execpath src/aether-docs.web.css) >> $@
+cat $(execpath src/aether-docs-theme.web.css) >> $@
 echo "\\"####;" >> $@
 echo "" >> $@
 
@@ -756,6 +778,39 @@ echo "" >> $@
 
 cat << 'EOF' >> $@
 
+/// The runtime's lazy plugin chunks by name (`_aether/scripts/plugins/<name>.js`): what the
+/// server serves and what `aether_bundler` writes into `dist/`. The plugins in
+/// `plugins.json` whose `load` includes `"lazy"`.
+pub const LAZY_PLUGIN_CHUNKS: &[(&str, &str)] = &[
+    ("react_bridge", EMBEDDED_REACT_BRIDGE_PLUGIN_JS),
+    ("overlays", EMBEDDED_OVERLAYS_PLUGIN_JS),
+    ("media", EMBEDDED_MEDIA_PLUGIN_JS),
+    ("iframe", EMBEDDED_IFRAME_PLUGIN_JS),
+    ("gestures", EMBEDDED_GESTURES_PLUGIN_JS),
+    ("offline", EMBEDDED_OFFLINE_PLUGIN_JS),
+    ("virtual_list", EMBEDDED_VIRTUAL_LIST_PLUGIN_JS),
+    ("experiments", EMBEDDED_EXPERIMENTS_PLUGIN_JS),
+    ("sandbox", EMBEDDED_SANDBOX_PLUGIN_JS),
+    ("canvas2d", EMBEDDED_CANVAS2D_PLUGIN_JS),
+    ("svg_motion", EMBEDDED_SVG_MOTION_PLUGIN_JS),
+    ("text_fit", EMBEDDED_TEXT_FIT_PLUGIN_JS),
+    ("transitions", EMBEDDED_TRANSITIONS_PLUGIN_JS),
+    ("rich_text", EMBEDDED_RICH_TEXT_PLUGIN_JS),
+    ("playback", EMBEDDED_PLAYBACK_PLUGIN_JS),
+    ("system", EMBEDDED_SYSTEM_PLUGIN_JS),
+    ("rate_limit", EMBEDDED_RATE_LIMIT_PLUGIN_JS),
+    ("style_switch", EMBEDDED_STYLE_SWITCH_PLUGIN_JS),
+    ("grpc", EMBEDDED_GRPC_PLUGIN_JS),
+    ("i18n", EMBEDDED_I18N_PLUGIN_JS),
+    ("notifications", EMBEDDED_NOTIFICATIONS_PLUGIN_JS),
+    ("webmcp", EMBEDDED_WEBMCP_PLUGIN_JS),
+];
+
+/// A lazy plugin chunk's code (`LAZY_PLUGIN_CHUNKS`).
+pub fn lazy_plugin_js(name: &str) -> Option<&'static str> {
+    LAZY_PLUGIN_CHUNKS.iter().find(|(n, _)| *n == name).map(|(_, js)| *js)
+}
+
 pub fn get_embedded_web_asset(path: &str) -> Option<(&'static str, &'static str)> {
     let clean = path.trim_start_matches('/');
     let stripped = clean.strip_prefix("_aether/scripts/").unwrap_or(clean);
@@ -766,31 +821,11 @@ pub fn get_embedded_web_asset(path: &str) -> Option<(&'static str, &'static str)
     if let Some(rest) = stripped.strip_prefix("plugins/") {
         if let Some(file_part) = rest.strip_suffix(".js") {
             let plugin_name = file_part.split('.').next().unwrap_or(file_part);
-            match plugin_name {
-                "react_bridge" => return Some((EMBEDDED_REACT_BRIDGE_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "overlays" => return Some((EMBEDDED_OVERLAYS_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "media" => return Some((EMBEDDED_MEDIA_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "iframe" => return Some((EMBEDDED_IFRAME_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "gestures" => return Some((EMBEDDED_GESTURES_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "offline" => return Some((EMBEDDED_OFFLINE_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "virtual_list" => return Some((EMBEDDED_VIRTUAL_LIST_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "experiments" => return Some((EMBEDDED_EXPERIMENTS_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "sandbox" => return Some((EMBEDDED_SANDBOX_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "canvas2d" => return Some((EMBEDDED_CANVAS2D_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "svg_motion" => return Some((EMBEDDED_SVG_MOTION_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "text_fit" => return Some((EMBEDDED_TEXT_FIT_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "transitions" => return Some((EMBEDDED_TRANSITIONS_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "rich_text" => return Some((EMBEDDED_RICH_TEXT_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "playback" => return Some((EMBEDDED_PLAYBACK_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "system" => return Some((EMBEDDED_SYSTEM_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "rate_limit" => return Some((EMBEDDED_RATE_LIMIT_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "style_switch" => return Some((EMBEDDED_STYLE_SWITCH_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "grpc" => return Some((EMBEDDED_GRPC_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "i18n" => return Some((EMBEDDED_I18N_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "notifications" => return Some((EMBEDDED_NOTIFICATIONS_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "webmcp" => return Some((EMBEDDED_WEBMCP_PLUGIN_JS, "application/javascript; charset=utf-8")),
-                "mcp_app_guest" => return Some((EMBEDDED_MCP_APP_GUEST_JS, "application/javascript; charset=utf-8")),
-                _ => {}
+            if let Some(js) = lazy_plugin_js(plugin_name) {
+                return Some((js, "application/javascript; charset=utf-8"));
+            }
+            if plugin_name == "mcp_app_guest" {
+                return Some((EMBEDDED_MCP_APP_GUEST_JS, "application/javascript; charset=utf-8"));
             }
         }
     }
@@ -799,16 +834,9 @@ pub fn get_embedded_web_asset(path: &str) -> Option<(&'static str, &'static str)
         return Some((EMBEDDED_SANDBOX_RUNNER_JS, "application/javascript; charset=utf-8"));
     }
 
-    if stripped.starts_with("aether.") && stripped.ends_with(".js") {
-        return Some((EMBEDDED_AETHER_LATEST_JS, "application/javascript; charset=utf-8"));
-    }
-
     match clean {
         "_aether/sw.js" | "sw.js" => {
             Some((EMBEDDED_SW_JS, "application/javascript; charset=utf-8"))
-        }
-        "_aether/scripts/aether.latest.js" | "scripts/aether.latest.js" | "aether.latest.js" => {
-            Some((EMBEDDED_AETHER_LATEST_JS, "application/javascript; charset=utf-8"))
         }
         "_aether/styles/aether-camera.css" | "styles/aether-camera.css" | "aether-camera.css" => {
             Some((EMBEDDED_AETHER_CAMERA_CSS, "text/css; charset=utf-8"))
@@ -820,7 +848,6 @@ pub fn get_embedded_web_asset(path: &str) -> Option<(&'static str, &'static str)
             Some((EMBEDDED_AETHER_WEB_CSS, "text/css; charset=utf-8"))
         }
         _ => match stripped {
-            "aether.latest.js" => Some((EMBEDDED_AETHER_LATEST_JS, "application/javascript; charset=utf-8")),
             "aether-camera.css" => Some((EMBEDDED_AETHER_CAMERA_CSS, "text/css; charset=utf-8")),
             "aether-lightbox.css" => Some((EMBEDDED_AETHER_LIGHTBOX_CSS, "text/css; charset=utf-8")),
             "aether.web.css" => Some((EMBEDDED_AETHER_WEB_CSS, "text/css; charset=utf-8")),

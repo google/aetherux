@@ -216,18 +216,18 @@ internal object ScrollItemControllers {
   /** Auto-advance jobs of targets without a controller (the fallback path). */
   private val fallbackJobs = ConcurrentHashMap<String, Job>()
 
-  fun key(viewportState: UiViewportState?, nodeId: String): String =
+  fun key(viewportState: AetherHostState?, nodeId: String): String =
     "${System.identityHashCode(viewportState)}:$nodeId"
 
-  fun register(viewportState: UiViewportState?, nodeId: String, c: ScrollItemController) {
+  fun register(viewportState: AetherHostState?, nodeId: String, c: ScrollItemController) {
     controllers[key(viewportState, nodeId)] = c
   }
 
-  fun unregister(viewportState: UiViewportState?, nodeId: String, c: ScrollItemController) {
+  fun unregister(viewportState: AetherHostState?, nodeId: String, c: ScrollItemController) {
     if (controllers.remove(key(viewportState, nodeId), c)) c.autoAdvance?.cancel()
   }
 
-  fun get(viewportState: UiViewportState?, nodeId: String): ScrollItemController? =
+  fun get(viewportState: AetherHostState?, nodeId: String): ScrollItemController? =
     controllers[key(viewportState, nodeId)]
 
   /**
@@ -237,7 +237,7 @@ internal object ScrollItemControllers {
    */
   fun scrollToItem(
     scope: CoroutineScope,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     target: String,
     index: Long,
     align: String,
@@ -464,7 +464,7 @@ internal fun ObserveScrollView(
 /** Registers [controller] for [nodeId] while composed. */
 @Composable
 internal fun RegisterScrollItemController(
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   nodeId: String,
   controller: ScrollItemController,
 ) {

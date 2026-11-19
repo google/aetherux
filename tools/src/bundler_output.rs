@@ -152,6 +152,7 @@ pub(super) fn write_web_app_manifest(
 /// [`write_app_icons`] wrote.
 pub(super) fn web_shell_assets(
     runtime_js: &str,
+    sandbox_runner_js: Option<&str>,
     global_css: &str,
     host_functions_js: Option<&str>,
     plugin_urls: &[String],
@@ -189,10 +190,12 @@ pub(super) fn web_shell_assets(
     let mut shell = serde_json::json!({
         "runtime_js": runtime_js,
         "global_css": global_css,
-        "sandbox_runner_js": format!("/_aether/scripts/{}", aether_web_assets::SANDBOX_RUNNER_FILE),
         "plugins": plugins,
         "icons": icons,
     });
+    if let Some(url) = sandbox_runner_js {
+        shell["sandbox_runner_js"] = serde_json::json!(url);
+    }
     if let Some(url) = host_functions_js.filter(|u| !u.is_empty()) {
         shell["host_functions_js"] = serde_json::json!(url);
     }
@@ -406,8 +409,7 @@ pub(super) fn write_localized_route_artifacts(
         let _ = fs::create_dir_all(parent);
     }
 
-    let is_development =
-        std::env::var("AETHER_PROD").map(|v| v != "1" && v != "true").unwrap_or(true);
+    let is_development = !is_production_build();
     let dir_str = match loc_screen.layout_direction() {
         layout_rust_proto::LayoutDirection::Ltr => "ltr",
         layout_rust_proto::LayoutDirection::Rtl => "rtl",
@@ -511,6 +513,7 @@ pub(super) fn write_localized_route_artifacts(
     });
     layout_resp.set_protocol_epoch(aether_common::PROTOCOL_EPOCH);
     layout_resp.set_is_trusted(is_trusted);
+    app_config.stamp_url_base(&mut layout_resp);
     layout_resp.set_locale(locale.to_string());
     layout_resp.set_layout_direction(if dir_str == "rtl" {
         layout_rust_proto::LayoutDirection::Rtl
@@ -526,6 +529,18 @@ pub(super) fn write_localized_route_artifacts(
             hashes.set_android(mt.android_hash.clone());
             hashes.set_ios(mt.ios_hash.clone());
             hashes.set_macos(mt.macos_hash.clone());
+        }
+    }
+    let latest_icons_pb = dist_path.join(aether_common::native_assets::ICONS_DIR).join(
+        aether_common::native_assets::icons_bundle_file_name(aether_common::native_assets::LATEST),
+    );
+    if let Ok(raw_ib) = fs::read(&latest_icons_pb) {
+        if let Ok(ib) = layout_rust_proto::IconBundle::parse(&raw_ib) {
+            if let Ok(ih) = ib.bundle_hash().to_str() {
+                if !ih.is_empty() {
+                    layout_resp.set_icon_bundle_hash(ih);
+                }
+            }
         }
     }
     if let Ok(final_pb_bytes) = layout_resp.serialize() {
@@ -560,9 +575,8 @@ pub(super) fn write_localized_route_artifacts(
     } else {
         &app_config.web_head
     };
-    let full_html = aether_web_ssr::web::build_aether_full_html_from_artifacts_full(
+    let full_html = aether_web_ssr::web::build_aether_full_html_with_runtime(
         &artifacts,
-        pub_route,
         css_to_embed,
         global_css_hash,
         &initial_state_json,
@@ -572,6 +586,7 @@ pub(super) fn write_localized_route_artifacts(
         Some(&app_config.framework_scripts),
         Some(effective_web_head),
         app_config.compression_dictionary,
+        app_config.runtime_for_pages(),
     );
     let _ = fs::write(&loc_target_html, &full_html);
     write_additional_route_scripts(
@@ -1203,113 +1218,61 @@ pub(super) fn print_manifest_summary(
     println!("================================================================================");
 }
 
-/// Copies the shared Brotli dictionary into `dist/_aether/dict/` unless the app config turns
-/// `server.compression_dictionary` off.
+/// The shared Brotli dictionary (`protocol/dictionary/aether_v1.dict`), built
+/// into the bundler so every build (Bazel, Cargo, `aether build`) can write it.
+const AETHER_DICTIONARY: &[u8] = include_bytes!("../../protocol/dictionary/aether_v1.dict");
+
+/// Writes the shared Brotli dictionary into `dist/_aether/dict/` when the app
+/// config turns `server.compression_dictionary` on (pages link it only then);
+/// otherwise removes one a previous build left behind.
 pub(super) fn write_brotli_dictionary(
-    src_path: &Path,
-    dist_path: &Path,
+    enabled: bool,
     aether_dict_dir: &Path,
     manifest_items: &mut Vec<ExportedItem>,
 ) {
-    let project_root = src_path
-        .ancestors()
-        .find(|p| p.join("protocol").exists() || p.join("server").exists())
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-
-    let app_cfg_file = [
-        src_path.join("aether_app_config.json"),
-        src_path
-            .parent()
-            .map(|p| p.join("aether_app_config.json"))
-            .unwrap_or_else(|| PathBuf::from("")),
-        project_root.join("apps/aetherux/aether_app_config.json"),
-        project_root.join("aether_app_config.json"),
-        PathBuf::from("aether_app_config.json"),
-    ]
-    .into_iter()
-    .find(|p| p.exists());
-
-    let compression_dict_enabled = if let Some(cfg_p) = app_cfg_file {
-        if let Ok(content) = fs::read_to_string(&cfg_p) {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                val.pointer("/server/compression_dictionary")
-                    .and_then(|v| v.as_bool())
-                    .or_else(|| val.pointer("/compression/dictionary").and_then(|v| v.as_bool()))
-                    .unwrap_or(true)
-            } else {
-                true
-            }
-        } else {
-            true
+    const NAMES: [&str; 2] = ["aether_v1.dict", "aether.latest.dict"];
+    if !enabled {
+        for name in NAMES {
+            let _ = fs::remove_file(aether_dict_dir.join(name));
         }
-    } else {
-        true
-    };
-
-    if compression_dict_enabled {
-        let fname = "aether_v1.dict";
-        let p_dist = dist_path.join("_aether/dict").join(fname);
-        let p_root = project_root.join("protocol/dictionary").join(fname);
-        let dict_bytes_opt = if p_dist.exists() {
-            fs::read(&p_dist).ok()
-        } else if p_root.exists() {
-            fs::read(&p_root).ok()
-        } else {
-            None
-        };
-
-        if let Some(bytes) = dict_bytes_opt {
-            let _ = fs::write(aether_dict_dir.join(fname), &bytes);
-            // Also write aether.latest.dict purely as an on-disk convenience file
-            let _ = fs::write(aether_dict_dir.join("aether.latest.dict"), &bytes);
-
-            manifest_items.push(ExportedItem {
-                route: format!("/_aether/dict/{}", fname),
-                has_mobile_pb: true,
-                has_web_json: false,
-                has_web_html: true,
-                hash_key: format!("{} (Shared Brotli Dictionary)", fname),
-            });
-        }
+        let _ = fs::remove_dir(aether_dict_dir); // Only when empty.
+        return;
     }
+    let _ = fs::create_dir_all(aether_dict_dir);
+    for name in NAMES {
+        // `aether.latest.dict` is an on-disk convenience copy.
+        let _ = fs::write(aether_dict_dir.join(name), AETHER_DICTIONARY);
+    }
+    manifest_items.push(ExportedItem {
+        route: format!("/_aether/dict/{}", NAMES[0]),
+        has_mobile_pb: true,
+        has_web_json: false,
+        has_web_html: true,
+        hash_key: format!("{} (Shared Brotli Dictionary)", NAMES[0]),
+    });
 }
 
 /// Multiplatform app icon and static asset pipeline (web, Android, iOS): generates the icon set
-/// from `icon.svg`, or copies the favicons and `icon.png` the app ships.
+/// from `app_icon` / `src/icon.svg` in pure Rust, or copies the favicons and `icon.png` the app
+/// ships.
 pub(super) fn write_app_icons(
     src_path: &Path,
     dist_path: &Path,
     app_name: &str,
+    configured_app_icon_svg: Option<&Path>,
+    platforms: &[String],
     manifest_items: &mut Vec<ExportedItem>,
 ) {
-    let src_icon_svg = src_path.join("icon.svg");
+    let default_icon_svg = src_path.join("icon.svg");
+    let resolved_svg = configured_app_icon_svg
+        .filter(|p| p.is_file())
+        .or_else(|| default_icon_svg.is_file().then_some(default_icon_svg.as_path()));
     let src_favicon_svg = src_path.join("favicon.svg");
     let src_favicon_ico = src_path.join("favicon.ico");
     let src_icon_png = src_path.join("icon.png");
 
-    if src_icon_svg.exists() {
-        let mut icon_script: Option<PathBuf> = None;
-        let mut proj_root: Option<PathBuf> = None;
-        let mut curr_search = Some(dist_path);
-        while let Some(dir) = curr_search {
-            let cand_icon = dir.join("tools/icon_generator.py");
-            if cand_icon.exists() {
-                icon_script = Some(cand_icon);
-                proj_root = Some(dir.to_path_buf());
-                break;
-            }
-            curr_search = dir.parent();
-        }
-        if let (Some(script), Some(root)) = (icon_script, proj_root) {
-            let app_root_path = src_path.parent().unwrap_or(src_path);
-            let _ = std::process::Command::new("python3")
-                .arg(&script)
-                .arg(app_root_path)
-                .arg(app_name)
-                .current_dir(&root)
-                .status();
-        }
+    if let Some(svg_path) = resolved_svg {
+        aether_render_lib::generate_app_icon_assets(svg_path, dist_path, app_name, platforms);
 
         manifest_items.push(ExportedItem {
             route: "/favicon.svg".to_string(),
@@ -1516,6 +1479,7 @@ pub(super) fn collect_static_studio_workspace_tree(
                     | "css"
                     | "json"
                     | "jsonl"
+                    | "a2ui"
                     | "svg"
             ) {
                 if let Ok(content) = fs::read_to_string(&path) {
@@ -1538,14 +1502,92 @@ pub(super) fn collect_static_studio_workspace_tree(
 }
 
 /// Emits embedded `/_aether/studio/*` assets and static read-only `/_aether/api/dev/*`
-/// JSON snapshots when the app contains a `src/studio/` workbench, enabling Aether Studio
-/// to run in Read-Only Static Playground Mode on static CDNs (e.g. GitHub Pages).
+/// JSON snapshots for development builds and for production builds of apps with
+/// `"studio": {"static": true}`, enabling Aether Studio to run in Read-Only Static
+/// Playground Mode on static CDNs (e.g. GitHub Pages).
+/// For every route page written as `<dir>/index.html` / `<dir>/index.pb`,
+/// also writes `<dir>.html` / `<dir>.pb` unless a route of that name was
+/// written: clients fetch a route's page as `<route>.<ext>`
+/// (`aether_common::route_url`), so on a static host `/docs` must resolve
+/// without a server mapping it to `docs/index.*`. Framework asset directories
+/// are skipped. The aliases written are listed in [`ROUTE_ALIASES_FILE`], so
+/// the next (incremental) build refreshes them rather than mistaking them for
+/// route pages.
+pub(super) fn write_directory_route_aliases(dist_path: &Path) {
+    const SKIP_DIRS: &[&str] = &[
+        "_aether/scripts",
+        "_aether/styles",
+        "_aether/bundles",
+        "_aether/dict",
+        "_aether/api",
+        "_aether/assets",
+        "native_views",
+        "node_modules",
+    ];
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        previous: &std::collections::BTreeSet<String>,
+        written: &mut std::collections::BTreeSet<String>,
+    ) {
+        let Ok(entries) = fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            if SKIP_DIRS.iter().any(|s| rel == *s || rel.starts_with(&format!("{s}/"))) {
+                continue;
+            }
+            let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+                continue;
+            };
+            for ext in ["html", "pb"] {
+                let index = path.join(format!("index.{ext}"));
+                // Not `with_extension`: a directory named `v1.2` is `v1.2.html`.
+                let alias = dir.join(format!("{name}.{ext}"));
+                let alias_rel = format!("{rel}.{ext}");
+                if index.is_file() && (!alias.exists() || previous.contains(&alias_rel)) {
+                    if fs::copy(&index, &alias).is_ok() {
+                        written.insert(alias_rel);
+                    }
+                }
+            }
+            walk(root, &path, previous, written);
+        }
+    }
+    let list = dist_path.join(ROUTE_ALIASES_FILE);
+    let previous: std::collections::BTreeSet<String> = fs::read_to_string(&list)
+        .map(|s| s.lines().map(str::to_string).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default();
+    let mut written = std::collections::BTreeSet::new();
+    walk(dist_path, dist_path, &previous, &mut written);
+    // An alias whose directory route is gone is removed with it.
+    for stale in previous.difference(&written) {
+        let _ = fs::remove_file(dist_path.join(stale));
+    }
+    if let Some(parent) = list.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let body: String = written.iter().map(|l| format!("{l}\n")).collect();
+    let _ = fs::write(&list, body);
+}
+
+/// Under `dist/`: the `<dir>.html` / `<dir>.pb` aliases
+/// [`write_directory_route_aliases`] wrote, one per line.
+pub(super) const ROUTE_ALIASES_FILE: &str = "_aether/route_aliases.txt";
+
 pub(super) fn write_static_studio_assets_and_snapshots(
     src_path: &Path,
     dist_path: &Path,
     app_config: &AppConfigSettings,
+    production: bool,
 ) {
-    if !src_path.join("studio").is_dir() {
+    // Development builds carry Studio for the dev server; a production build
+    // only when the app ships a static, read-only Studio (`studio.static`).
+    let static_studio = production;
+    if static_studio && !app_config.static_studio {
         return;
     }
 
@@ -1553,6 +1595,8 @@ pub(super) fn write_static_studio_assets_and_snapshots(
     let _ = fs::create_dir_all(&studio_dist_dir);
 
     const STUDIO_TEXT_ASSETS: &[&str] = &[
+        "components/editor.html",
+        "styles/studio.css",
         "scripts/host_bridge.js",
         "scripts/dev_pill.js",
         "styles/dev_pill.css",
@@ -1565,6 +1609,8 @@ pub(super) fn write_static_studio_assets_and_snapshots(
         "vendor/codemirror/htmlmixed.js",
         "vendor/codemirror/jsx.js",
         "vendor/codemirror/clike.js",
+        "vendor/codemirror/swift.js",
+        "vendor/codemirror/dart.js",
         "vendor/codemirror/overlay.js",
         "vendor/codemirror/markdown.js",
         "vendor/codemirror/gfm.js",
@@ -1611,33 +1657,29 @@ pub(super) fn write_static_studio_assets_and_snapshots(
         let _ = fs::write(&fav_out, fav_bytes);
     }
 
-    // Stamp `data-ae-static-studio="true"` and point initial simulator `src` at `/index.html`
-    // in compiled `dist/studio/index.html` before mirroring to `dist/_aether/studio/index.html`.
-    let studio_index_path = dist_path.join("studio/index.html");
-    if let Ok(raw_studio_html) = fs::read_to_string(&studio_index_path) {
-        let patched_studio_html = raw_studio_html
-            .replacen("<html ", "<html data-ae-static-studio=\"true\" ", 1)
-            .replace(r#"src="/_aether/index.tsx""#, r#"src="/index.html""#)
-            .replace(r#"src="/_aether/index""#, r#"src="/index.html""#);
-        let _ = fs::write(&studio_index_path, &patched_studio_html);
+    // A static Studio (a production build served by a plain host) runs read-only against the
+    // snapshots below: stamp `data-ae-static-studio="true"` and point the simulator at the
+    // app's static entry page.
+    let studio_index_path = studio_dist_dir.join("index.html");
+    if static_studio {
+        if let Ok(raw_studio_html) = fs::read_to_string(&studio_index_path) {
+            let patched_studio_html = raw_studio_html
+                .replacen("<html ", "<html data-ae-static-studio=\"true\" ", 1)
+                .replace(r#"src="/_aether/index.tsx""#, r#"src="/index.html""#)
+                .replace(r#"src="/_aether/index""#, r#"src="/index.html""#);
+            let _ = fs::write(&studio_index_path, &patched_studio_html);
+        }
     }
 
-    // Mirror compiled Studio and docs entrypoints under `dist/_aether/` so `/_aether/studio`
-    // and `/_aether/docs` links resolve on static hosts.
-    for (src_rel, dst_rel) in [
-        ("studio/index.html", "_aether/studio/index.html"),
-        ("studio/index.pb", "_aether/studio/index.pb"),
-        ("studio/components/editor.html", "_aether/studio/components/editor.html"),
-        ("docs/index.html", "_aether/docs/index.html"),
-    ] {
-        let from = dist_path.join(src_rel);
-        if from.is_file() {
-            let to = dist_path.join(dst_rel);
-            if let Some(parent) = to.parent() {
-                let _ = fs::create_dir_all(parent);
-            }
-            let _ = fs::copy(&from, &to);
+    // Mirror the docs entrypoint under `dist/_aether/` so `/_aether/docs` links resolve on
+    // static hosts.
+    let from = dist_path.join("docs/index.html");
+    if from.is_file() {
+        let to = dist_path.join("_aether/docs/index.html");
+        if let Some(parent) = to.parent() {
+            let _ = fs::create_dir_all(parent);
         }
+        let _ = fs::copy(&from, &to);
     }
 
     // Emit static read-only dev API snapshots under `dist/_aether/api/dev/`.
@@ -1654,11 +1696,12 @@ pub(super) fn write_static_studio_assets_and_snapshots(
     };
     let metadata_json = serde_json::json!({
         "default_path": default_path,
+        "base_path": app_config.base_path.as_str(),
         "workspace_root": "",
         "source_root": "src",
         "project_root": "",
         "workspace_type": "static",
-        "supported_extensions": [".tsx", ".kt", ".kts", ".swift", ".dart", ".md", ".html", ".json"],
+        "supported_extensions": [".tsx", ".kt", ".kts", ".swift", ".dart", ".md", ".html", ".json", ".a2ui", ".a2ui.json", ".a2ui.jsonl"],
         "compiler": {
             "profile": app_config.compiler_profile.as_str(),
             "log_level": app_config.log_level.as_str(),

@@ -622,12 +622,54 @@ internal class FlatSceneReplayer {
     val h = f(ops, p + 3) - t
     if (w <= 0f || h <= 0f) return
     val flags = ops[p + 6]
+    val cssWeight = ops[p + 7]
     val resolved = SemanticIcons.resolve(name)
-    val material = resolved.material
-    if (material.isEmpty()) return
     val fillBits = flags and (FlatOps.ICON_FLAG_FILL_FILLED or FlatOps.ICON_FLAG_FILL_OUTLINE)
     val outline =
       (flags and FlatOps.ICON_FLAG_FILL_OUTLINE) != 0 || (fillBits == 0 && resolved.impliesOutline)
+    val iconFill =
+      when {
+        outline -> IconFill.ICON_FILL_OUTLINE
+        (flags and FlatOps.ICON_FLAG_FILL_FILLED) != 0 -> IconFill.ICON_FILL_FILLED
+        else -> IconFill.ICON_FILL_UNSPECIFIED
+      }
+    val bundleGlyph = SemanticIcons.resolveBundleGlyph(name, iconFill, cssWeight)
+    if (bundleGlyph != null) {
+      val mirror =
+        (flags and FlatOps.ICON_FLAG_RTL) != 0 &&
+          ((flags and FlatOps.ICON_FLAG_MIRROR_IN_RTL) != 0 || bundleGlyph.mirrorRtl)
+      val tintArgb = ops[p + 5]
+      canvas.save()
+      if (mirror) {
+        canvas.translate(l + w, t)
+        canvas.scale(-w / bundleGlyph.viewBoxW, h / bundleGlyph.viewBoxH)
+      } else {
+        canvas.translate(l, t)
+        canvas.scale(w / bundleGlyph.viewBoxW, h / bundleGlyph.viewBoxH)
+      }
+      if (bundleGlyph.viewBoxMinX != 0f || bundleGlyph.viewBoxMinY != 0f) {
+        canvas.translate(-bundleGlyph.viewBoxMinX, -bundleGlyph.viewBoxMinY)
+      }
+      for (bp in bundleGlyph.paths) {
+        val androidPath =
+          try {
+            bp.path.asAndroidPath()
+          } catch (_: Exception) {
+            continue
+          }
+        var c = if (bp.argb != 0) bp.argb else tintArgb
+        if (bp.opacity < 1f) {
+          val a = (((c ushr 24) and 0xFF) * bp.opacity).toInt().coerceIn(0, 255)
+          c = (a shl 24) or (c and 0x00FFFFFF)
+        }
+        fill.color = c
+        canvas.drawPath(androidPath, fill)
+      }
+      canvas.restore()
+      return
+    }
+    val material = resolved.material
+    if (material.isEmpty()) return
     val outlinePath = if (outline) SemanticIcons.resolveOutlineSvgPath(material) else null
     val d = outlinePath ?: SemanticIcons.resolveSvgPath(material)
     fill.color = ops[p + 5]

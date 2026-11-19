@@ -28,37 +28,50 @@ Aether には Stale-While-Revalidate（SWR）セマンティクスを備えた�
 
 ## 画面の再検証（`revalidate`）
 
-デフォルトでは、Aether はコンパイル済みの画面レイアウトを `revalidate="never"` でメモリにキャッシュし、ユーザーが静的な画面間を移動する際のバックグラウンド ネットワーク リクエストを回避します。
+デフォルトでは、Aether
+はコンパイル済みの画面レイアウトをメモリにキャッシュし、バックグラウンドで再検証しません（`0`）。これにより、ユーザーが静的な画面間を移動する際のバックグラウンド
+ネットワーク リクエストを回避します。
 
-頻繁に変化するデータを表示する画面には、`revalidate` ポリシーを設定できます。サポートされている `revalidate` ポリシーは次の表のとおりです。
+頻繁に変化するデータを表示する画面には、再検証ポリシーを設定できます。Compose、SwiftUI、Flutter では `@Screen` の
+`revalidateSeconds`、JSX では画面の `metadata` エクスポートの `revalidate`
+を使用します。サポートされているポリシーは次の表のとおりです。
 
-| ポリシー | ワイヤ値 | 動作 |
-| :--- | :--- | :--- |
-| **`"never"`** *（デフォルト）* | `0` | 自動的なバックグラウンド再検証を行わず、アクティブなセッションの間、画面をメモリにキャッシュします。 |
-| **`"always"`** | `-1` | キャッシュされた画面を即座に返し、アクセスするたびにバックグラウンドで SWR 再検証をトリガーします。 |
-| **秒数** *（例: `60`）* | `> 0` | キャッシュされたエントリが指定された秒数より古い場合にのみ、バックグラウンドで再検証を行います。 |
+| ポリシー        | 値     | 動作                                                 |
+| :---------- | :---- | :------------------------------------------------- |
+| **なし**      | `0`   | 自動的なバックグラウンド再検証を行わず、アクティブなセッションの間、画面をメモリにキャッシュします。 |
+: *（デフォルト）*   :       :                                                    :
+| **常に**      | `-1`  | キャッシュされた画面を即座に返し、アクセスするたびにバックグラウンドで SWR            |
+:             :       : 再検証をトリガーします。                                       :
+| **秒数** *（例: | `> 0` | キャッシュされたエントリが指定された秒数より古い場合にのみ、バックグラウンドで再検証を行います。   |
+: `60`）*      :       :                                                    :
 
 次の例では、JSX、Compose、Dart で画面の再検証ポリシーを設定しています。
 
 \=== "Compose"
 
+<!-- snippet: file
+@Composable fun OverviewContent() { Text("OverviewContent") }
+@Composable fun LiveFeedContent() { Text("LiveFeedContent") }
+@Composable fun CheckoutContent() { Text("CheckoutContent") }
+-->
+
 ```kotlin
-// 1. Static UI: Never auto-revalidates (default)
-@Screen(title = "Overview", revalidate = "never")
+// 1. Static UI: never revalidates in the background (the default)
+@Screen(title = "Overview", revalidateSeconds = 0)
 @Composable
 fun OverviewScreen() {
   OverviewContent()
 }
 
-// 2. Time-based: Revalidates in the background if older than 60 seconds
-@Screen(title = "Live Feed", revalidate = 60)
+// 2. Time-based: revalidates in the background once the cached screen is older than 60 seconds
+@Screen(title = "Live Feed", revalidateSeconds = 60)
 @Composable
 fun LiveFeedScreen() {
   LiveFeedContent()
 }
 
-// 3. Always: Revalidates in the background on every visit
-@Screen(title = "Checkout", revalidate = "always")
+// 3. Always: revalidates in the background on every visit
+@Screen(title = "Checkout", revalidateSeconds = -1)
 @Composable
 fun CheckoutScreen() {
   CheckoutContent()
@@ -70,24 +83,24 @@ fun CheckoutScreen() {
 ```swift
 import SwiftUI
 
-// 1. Static UI: Never auto-revalidates (default)
-@Screen(title: "Overview", revalidate: "never")
+// 1. Static UI: never revalidates in the background (the default)
+@Screen(title: "Overview", revalidateSeconds: 0)
 struct OverviewScreen: View {
   var body: some View {
     Text("Overview")
   }
 }
 
-// 2. Time-based: Revalidates in the background if older than 60 seconds
-@Screen(title: "Live Feed", revalidate: 60)
+// 2. Time-based: revalidates in the background once the cached screen is older than 60 seconds
+@Screen(title: "Live Feed", revalidateSeconds: 60)
 struct LiveFeedScreen: View {
   var body: some View {
     Text("Live Feed")
   }
 }
 
-// 3. Always: Revalidates in the background on every visit
-@Screen(title: "Checkout", revalidate: "always")
+// 3. Always: revalidates in the background on every visit
+@Screen(title: "Checkout", revalidateSeconds: -1)
 struct CheckoutScreen: View {
   var body: some View {
     Text("Checkout")
@@ -98,43 +111,55 @@ struct CheckoutScreen: View {
 \=== "JSX"
 
 ```tsx
-// 1. Static UI: Never auto-revalidates (default)
-<Screen title="Overview" revalidate="never">
-  <OverviewContent />
-</Screen>
+// 1. Static UI (overview.tsx): never revalidates in the background (the default)
+export const metadata = { title: "Overview", revalidate: 0 };
 
-// 2. Time-based: Revalidates in the background if older than 60 seconds
-<Screen title="Live Feed" revalidate={60}>
-  <LiveFeedContent />
-</Screen>
+// 2. Time-based (live_feed.tsx): revalidates in the background once the cached screen is older than 60 seconds
+export const metadata = { title: "Live Feed", revalidate: 60 };
 
-// 3. Always: Revalidates in the background on every visit
-<Screen title="Checkout" revalidate="always">
-  <CheckoutContent />
-</Screen>
+// 3. Always (checkout.tsx): revalidates in the background on every visit
+export const metadata = { title: "Checkout", revalidate: -1 };
 ```
 
 \=== "Flutter"
 
+<!-- snippet: file
+class OverviewContent extends StatelessWidget {
+  const OverviewContent({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Overview');
+}
+class LiveFeedContent extends StatelessWidget {
+  const LiveFeedContent({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Live Feed');
+}
+class CheckoutContent extends StatelessWidget {
+  const CheckoutContent({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Checkout');
+}
+-->
+
 ```dart
-// 1. Static UI: Never auto-revalidates (default)
-@Screen(title: 'Overview', revalidate: 'never')
+// 1. Static UI: never revalidates in the background (the default)
+@Screen(title: 'Overview', revalidateSeconds: 0)
 class OverviewScreen extends StatelessWidget {
   const OverviewScreen({super.key});
   @override
   Widget build(BuildContext context) => const OverviewContent();
 }
 
-// 2. Time-based: Revalidates in the background if older than 60 seconds
-@Screen(title: 'Live Feed', revalidate: 60)
+// 2. Time-based: revalidates in the background once the cached screen is older than 60 seconds
+@Screen(title: 'Live Feed', revalidateSeconds: 60)
 class LiveFeedScreen extends StatelessWidget {
   const LiveFeedScreen({super.key});
   @override
   Widget build(BuildContext context) => const LiveFeedContent();
 }
 
-// 3. Always: Revalidates in the background on every visit
-@Screen(title: 'Checkout', revalidate: 'always')
+// 3. Always: revalidates in the background on every visit
+@Screen(title: 'Checkout', revalidateSeconds: -1)
 class CheckoutScreen extends StatelessWidget {
   const CheckoutScreen({super.key});
   @override

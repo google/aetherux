@@ -21,12 +21,12 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.protocol.NodeType
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.MediaPrewarm
 import com.google.aetherux.render.PerfFlags
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.common.truth.Truth.assertThat
 import org.junit.BeforeClass
@@ -60,7 +60,7 @@ abstract class ComponentRegistryTestBase {
     }
   }
 
-  // --- Arena helpers (mirrors UiViewportCanvasTest) ---------------------------
+  // --- Arena helpers (mirrors AetherHostTest) ---------------------------
 
   protected fun lit(s: String) =
     com.google.aetherux.protocol.LiteralValue.newBuilder().setStringValue(s).build()
@@ -80,7 +80,7 @@ abstract class ComponentRegistryTestBase {
   }
 
   protected fun applyTestScreen(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     root: com.google.aetherux.protocol.UINode,
     screenId: String = "test_screen",
@@ -97,7 +97,7 @@ abstract class ComponentRegistryTestBase {
     trusted: Boolean = false,
   ): StateStore {
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     viewportState.isTrusted = trusted
     applyTestScreen(viewportState, stateStore, root)
     composeTestRule.setContent {
@@ -138,7 +138,7 @@ abstract class ComponentRegistryTestBase {
     com.google.aetherux.protocol.SelectOption.newBuilder().setLabel(label).setValue(value)
 
   protected fun kindsOf(root: com.google.aetherux.protocol.UINode): Set<MediaPrewarm.Kind> {
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     applyTestScreen(viewportState, StateStore(), root)
     return MediaPrewarm.kindsInTree(viewportState.getRawHandle())
   }
@@ -260,7 +260,7 @@ abstract class ComponentRegistryTestBase {
     withLazyScrollByDefault(lazy) {
       try {
         val stateStore = StateStore()
-        val viewportState = UiViewportState()
+        val viewportState = AetherHostState()
         applyTestScreen(viewportState, stateStore, paddedPage(scrollId, rows = 40))
         composeTestRule.setContent {
           RenderComposeNode(

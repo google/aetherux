@@ -38,6 +38,7 @@ import '../state/observable_state_store.dart';
 import '../state/state_write_gate.dart';
 import 'auth_offline_telemetry.dart';
 import 'cached_image.dart';
+import 'catalog_icon_data.dart';
 import 'form_components.dart';
 import 'html_renderer.dart';
 import 'lazy_view.dart';
@@ -46,14 +47,14 @@ import 'media_playback.dart';
 import 'node_accessibility.dart';
 import 'node_gestures.dart';
 import 'node_style.dart';
+import 'runtime_controller.dart';
 import 'scroll_primitives.dart';
 import 'transitions.dart';
-import 'ui_viewport_canvas.dart';
 import 'visibility.dart';
 
 /// Inherited scope providing the effective [TargetPlatform] for platform-adaptive
 /// Material 3 (Android) vs. Cupertino (iOS/macOS) control rendering inside an
-/// `UiViewportCanvas`.
+/// `AetherHost`.
 final class PlatformScope extends InheritedWidget {
   /// Creates an [PlatformScope] exposing [platform].
   const PlatformScope({
@@ -896,7 +897,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
     final nodeType = NodeType.fromValue(node.type(vp)) ?? NodeType.box;
 
     // Declarative DIALOG, DRAWER, and POPOVER nodes occupy zero space in their
-    // in-flow parent slot; UiViewportCanvas renders open overlays in the top layer.
+    // in-flow parent slot; AetherHost renders open overlays in the top layer.
     final isPopoverNode = aetherPopoverModeOf(node.popoverMode(vp)) != null;
     if ((nodeType == NodeType.dialog ||
             nodeType == NodeType.drawer ||
@@ -931,7 +932,13 @@ final class _NodeWidgetState extends State<NodeWidget> {
         parentNode.isValid &&
         NodeType.fromValue(parentNode.type(vp)) == NodeType.suspense &&
         widget.controller.isPendingSuspense(parentNode.id(vp));
-    if (nodeType == NodeType.fallback && parentPendingSuspense) {
+    // A NATIVE_VIEW's only child is its FALLBACK (native view contract 3),
+    // which the registry shows when the view is unavailable.
+    final parentIsNativeView =
+        parentNode.isValid &&
+        NodeType.fromValue(parentNode.type(vp)) == NodeType.nativeView;
+    if (nodeType == NodeType.fallback &&
+        (parentPendingSuspense || parentIsNativeView)) {
       isExcludedByParent = false;
     } else if (nodeType == NodeType.fallback || parentErrored) {
       isExcludedByParent = (nodeType == NodeType.fallback) != parentErrored;
@@ -1257,7 +1264,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
 
     // Attach node-level tap / long-press / double-tap gestures for non-button,
     // non-control nodes that carry interactive actions or navigation URLs.
+    final svgHasHitRegions =
+        nodeType == NodeType.svg && node.svgElementHitRegionsCount(vp) > 0;
     final handlesOwnPrimaryTap =
+        svgHasHitRegions ||
         nodeType == NodeType.button ||
         nodeType == NodeType.input ||
         nodeType == NodeType.checkbox ||
@@ -1405,7 +1415,10 @@ final class _NodeWidgetState extends State<NodeWidget> {
         hasHoverPrefetch ||
         focusActions.isNotEmpty ||
         blurActions.isNotEmpty ||
-        (nodeId.isNotEmpty && handlesOwnPrimaryTap && !isInputNode) ||
+        (nodeId.isNotEmpty &&
+            handlesOwnPrimaryTap &&
+            !svgHasHitRegions &&
+            !isInputNode) ||
         (node.autoFocus(vp) && !isInputNode);
     if (isInputNode) {
       final inputFn = widget.controller.focusNodeFor(slotKey);
@@ -1825,6 +1838,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
           node: node,
           isDark: isDark,
           isHighContrast: isHighContrast,
+          slotKey: slotKey,
         );
 
       case NodeType.nativeView:
@@ -2652,9 +2666,11 @@ final class _NodeWidgetState extends State<NodeWidget> {
         (node.hasLayoutStyleMaxHeightDp(vp) &&
             node.layoutStyleMaxHeightDp(vp) > 0 &&
             node.layoutStyleMaxHeightDp(vp) <= 30.0);
+    // No CSS padding: Material 3's 16dp side insets (`_buildInputNode` draws
+    // the outlined box around them).
     return isCompactCssHeight
         ? const EdgeInsets.symmetric(horizontal: 10, vertical: 0)
-        : const EdgeInsets.symmetric(horizontal: 10, vertical: 8);
+        : const EdgeInsets.symmetric(horizontal: 16, vertical: 8);
   }
 
   Widget _buildTextNode({
@@ -2934,10 +2950,6 @@ final class _NodeWidgetState extends State<NodeWidget> {
             contentColor;
       }
     }
-    final sizeSpec = resolveAetherButtonSizeSpec(
-      ComponentSize.fromValue(node.size(vp)),
-    );
-
     Widget content;
     final solverChildren = queryAetherLayoutChildren(vp, node.handle);
     if (solverChildren != null && solverChildren.isNotEmpty) {
@@ -2965,14 +2977,9 @@ final class _NodeWidgetState extends State<NodeWidget> {
           isHighContrast: isHighContrast,
           fallbackColor: contentColor,
         );
-        final hasExplicitFontSize =
-            ((tree.typoHi(node) >>> 42) & 0x3) != 0 ||
-            styleNode.hasLayoutStyleTextStyleFontSizeDp(vp) ||
-            styleNode.hasLayoutStyleTextStyleFontSizePercentage(vp) ||
-            styleNode.hasLayoutStyleTextStyleFontSizeTokenKey(vp);
-        final effectiveStyle = (!hasExplicitFontSize && sizeSpec != null)
-            ? typo.style.copyWith(fontSize: sizeSpec.fontSize)
-            : typo.style;
+        // A typed size has no geometry of its own: the theme's
+        // `.ae-button-<size>` sizes the button through its style.
+        final effectiveStyle = typo.style;
         final rawLabel = tree.renderedText(node);
         final fallbackLabel = rawLabel.isNotEmpty ? rawLabel : node.label(vp);
         inner = Text(
@@ -2989,29 +2996,15 @@ final class _NodeWidgetState extends State<NodeWidget> {
           (styleNode.hasLayoutStyleMaxHeightDp(vp) &&
               styleNode.layoutStyleMaxHeightDp(vp) > 0 &&
               styleNode.layoutStyleMaxHeightDp(vp) <= 30.0);
-      final defaultPad = sizeSpec != null
-          ? EdgeInsets.symmetric(
-              horizontal: sizeSpec.horizontalPadding,
-              vertical: isCompactCssHeight ? 0.0 : sizeSpec.verticalPadding,
-            )
-          : EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: isCompactCssHeight ? 0.0 : 8.0,
-            );
+      final defaultPad = EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: isCompactCssHeight ? 0.0 : 8.0,
+      );
       final pad = _resolveOptionalCssPadding(vp, styleNode, dir) ?? defaultPad;
       content = Padding(
         padding: pad,
         child: Center(widthFactor: 1.0, heightFactor: 1.0, child: inner),
       );
-      if (sizeSpec != null &&
-          !styleNode.hasLayoutStyleHeightDp(vp) &&
-          !styleNode.hasLayoutStyleMinHeightDp(vp) &&
-          !styleNode.hasLayoutStyleMaxHeightDp(vp)) {
-        content = ConstrainedBox(
-          constraints: BoxConstraints(minHeight: sizeSpec.height),
-          child: content,
-        );
-      }
     }
 
     if (contentColor != null) {
@@ -3393,6 +3386,37 @@ final class _NodeWidgetState extends State<NodeWidget> {
       },
       child: Padding(padding: inputPadding, child: innerEditor),
     );
+    // An unstyled field (no CSS background, border or padding: no `size` and
+    // no app class) is Material 3's outlined field, as on Android: a 4dp
+    // outline, 16dp side insets, and at least 56dp tall unless CSS sets its
+    // height. Web draws its own default `<input>`, iOS its rounded border.
+    final inputFlags = tree.renderFlags(node);
+    final isUnstyledField =
+        (inputFlags &
+            (RenderFlags.styleMaskPadding |
+                RenderFlags.styleMaskBorder |
+                RenderFlags.styleMaskBorderSides |
+                RenderFlags.hasBackgroundColor)) ==
+        0;
+    if (isUnstyledField) {
+      final hasCssHeight =
+          node.hasLayoutStyleHeightDp(vp) && node.layoutStyleHeightDp(vp) > 0;
+      field = Container(
+        constraints: hasCssHeight ? null : const BoxConstraints(minHeight: 56),
+        alignment: multiline
+            ? AlignmentDirectional.topStart
+            : AlignmentDirectional.centerStart,
+        decoration: BoxDecoration(
+          color: isDark ? const Color(0xFF0B0F19) : const Color(0xFFFFFFFF),
+          border: Border.all(
+            // The Aether theme's `outline` (`color.border-hover`), as Android.
+            color: isDark ? const Color(0xFF334155) : const Color(0xFFCBD5E1),
+          ),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: field,
+      );
+    }
 
     final colWidthDp = resolveAetherVisibleColumnWidthDp(
       viewportPtr: vp,
@@ -5157,14 +5181,46 @@ final class _NodeWidgetState extends State<NodeWidget> {
         iconFillMode == IconFill.outline ||
         (iconFillMode == IconFill.unspecified && impliesOutline);
     final isFilled = iconFillMode == IconFill.filled;
-    final iconData = _materialIconDataFor(
-      resolved.isNotEmpty ? resolved : name,
-      outline: isOutline,
-      filled: isFilled,
-    );
     final hasExplicitWeight =
         ((tree.typoHi(node) >>> 26) & 0xFFFF) != 0 ||
         node.layoutStyleTextStyleFontWeight(vp) != 0;
+    final cssWeight = hasExplicitWeight && typo.style.fontWeight != null
+        ? typo.style.fontWeight!.value
+        : 0;
+
+    final bundleGlyph = _IconBundleCache.resolve(
+      name: name,
+      fill: node.iconFill(vp),
+      weight: cssWeight,
+    );
+    if (bundleGlyph != null) {
+      Widget glyph = CustomPaint(
+        size: Size.square(iconSize),
+        painter: _IconGlyphPainter(
+          glyph: bundleGlyph,
+          tintColor:
+              iconColor ??
+              (isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000)),
+        ),
+      );
+      final shouldMirror =
+          dir == TextDirection.rtl &&
+          (node.mirrorInRtl(vp) || bundleGlyph.mirrorRtl);
+      if (shouldMirror) {
+        glyph = Transform.scale(scaleX: -1, child: glyph);
+      }
+      return glyph;
+    }
+
+    // Offline baseline: every catalog icon has a generated `Icons.*` constant; a name outside the
+    // catalog when no `IconBundle` is loaded draws as text, as on Android and the web.
+    final iconData = catalogIconData(
+      (resolved.isNotEmpty ? resolved : name).toLowerCase(),
+      outline: isOutline,
+    );
+    if (iconData == null) {
+      return Text(name, style: typo.style.copyWith(fontSize: iconSize));
+    }
 
     Widget glyph = Icon(
       iconData,
@@ -5176,6 +5232,12 @@ final class _NodeWidgetState extends State<NodeWidget> {
       fontWeight: hasExplicitWeight ? typo.style.fontWeight : null,
       color: iconColor,
     );
+    // Direction-aware `Icons.*` constants (`arrow_back`) flip themselves in RTL; the catalog's
+    // `mirror_rtl` flag and the node's `mirror_in_rtl` decide instead (below), so the glyph is laid
+    // out left-to-right rather than flipped twice.
+    if (iconData.matchTextDirection) {
+      glyph = Directionality(textDirection: TextDirection.ltr, child: glyph);
+    }
 
     final shouldMirror =
         dir == TextDirection.rtl && (node.mirrorInRtl(vp) || (flags & 1) != 0);
@@ -5484,6 +5546,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
     required UpbNode node,
     required bool isDark,
     required bool isHighContrast,
+    required String slotKey,
   }) {
     final rawNodeBytes = tree.nodeProtoBytes(node);
     if (rawNodeBytes == null || rawNodeBytes.isEmpty) {
@@ -5499,12 +5562,16 @@ final class _NodeWidgetState extends State<NodeWidget> {
       scene,
     );
     final animInfo = tree.svgAnimationInfo(node);
+    final Widget baseSvg;
     if (_svgSceneNeedsAe2d(
-      scene,
-      animInfo.isAnimated,
-      widget.controller.actionDispatcher.evaluateExpr,
-    )) {
-      return _AnimatedSvgWidget(
+          scene,
+          animInfo.isAnimated,
+          widget.controller.actionDispatcher.evaluateExpr,
+        ) ||
+        (scene.rootElement != null &&
+            scene.rootElement!.hitRegions.isNotEmpty &&
+            scene.rootElement!.viewBox.trim().isNotEmpty)) {
+      baseSvg = _AnimatedSvgWidget(
         controller: widget.controller,
         handle: node.handle,
         nodeId: node.id(tree.viewportPtr),
@@ -5516,24 +5583,58 @@ final class _NodeWidgetState extends State<NodeWidget> {
           'ON_ANIMATION_COMPLETE',
         }),
       );
-    }
-    final buttonColor = _ButtonScope.maybeOf(context);
-    final typo = ResolvedTypography.resolve(
-      tree: tree,
-      node: node,
-      isDark: isDark,
-      isHighContrast: isHighContrast,
-      fallbackColor: buttonColor,
-    );
-    return CustomPaint(
-      painter: SvgPainter(
-        scene: scene,
-        evaluateExpr: widget.controller.actionDispatcher.evaluateExpr,
+    } else {
+      final buttonColor = _ButtonScope.maybeOf(context);
+      final typo = ResolvedTypography.resolve(
+        tree: tree,
+        node: node,
         isDark: isDark,
         isHighContrast: isHighContrast,
-        currentColor: typo.style.color,
-      ),
-      size: intrinsicSize,
+        fallbackColor: buttonColor,
+      );
+      baseSvg = CustomPaint(
+        painter: SvgPainter(
+          scene: scene,
+          evaluateExpr: widget.controller.actionDispatcher.evaluateExpr,
+          isDark: isDark,
+          isHighContrast: isHighContrast,
+          currentColor: typo.style.color,
+        ),
+        size: intrinsicSize,
+      );
+    }
+    final rootEl = scene.rootElement;
+    if (rootEl == null || rootEl.hitRegions.isEmpty) {
+      return baseSvg;
+    }
+    final tapActions = _actionsMatching(tree, node, const <String>{
+      'onTap',
+      'onClick',
+      'onPress',
+    });
+    return _SvgHitRegionsOverlay(
+      rootElement: rootEl,
+      intrinsicSize: intrinsicSize,
+      onRegionActivated: (hit, tapOffset) {
+        if (!mounted || tapActions.isEmpty) {
+          return;
+        }
+        _fireActions(
+          tapActions,
+          slotKey,
+          context,
+          event: <String, Object?>{
+            'id': hit.id,
+            'kind': hit.kind,
+            'label': hit.label,
+            'callback': hit.callback,
+            'tooltip': hit.tooltip,
+            'x': tapOffset.dx,
+            'y': tapOffset.dy,
+          },
+        );
+      },
+      child: baseSvg,
     );
   }
 
@@ -5665,15 +5766,19 @@ final class _NodeWidgetState extends State<NodeWidget> {
       }
     }
 
+    // A native view's only child is its FALLBACK (native view contract 3);
+    // anything else is not the package's to show.
     final childCount = tree.childCount(node);
     final children = <Widget>[
       for (var i = 0; i < childCount; i++)
-        NodeWidget(
-          key: ValueKey<int>(tree.childAt(node, i).handle),
-          controller: widget.controller,
-          handle: tree.childAt(node, i).handle,
-          debugOnBuild: widget.debugOnBuild,
-        ),
+        if (NodeType.fromValue(tree.childAt(node, i).type(vp)) ==
+            NodeType.fallback)
+          NodeWidget(
+            key: ValueKey<int>(tree.childAt(node, i).handle),
+            controller: widget.controller,
+            handle: tree.childAt(node, i).handle,
+            debugOnBuild: widget.debugOnBuild,
+          ),
     ];
 
     final props = NativeViewProps(
@@ -6614,7 +6719,37 @@ final class Canvas2DPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final dl = displayList;
-    if (dl == null || dl.length < headerBytes) {
+    if (dl == null || dl.length < 8) {
+      return;
+    }
+    if (dl[0] == 0x41 && dl[1] == 0x45 && dl[2] == 0x32 && dl[3] == 0x53) {
+      // `AE2S` retained multi-list scene (`core/src/canvas2d_scene.rs`).
+      final sbd = ByteData.sublistView(dl);
+      final ver = sbd.getUint16(4, Endian.little);
+      final count = sbd.getUint16(6, Endian.little);
+      if (ver != 1 || count == 0 || count > 64) {
+        return;
+      }
+      var at = 8;
+      for (var i = 0; i < count; i++) {
+        if (at + 4 > dl.length) {
+          return;
+        }
+        final len = sbd.getUint32(at, Endian.little);
+        at += 4;
+        if (len < headerBytes || len > 65536 || at + len > dl.length) {
+          return;
+        }
+        _paintSingleList(Uint8List.sublistView(dl, at, at + len), canvas, size);
+        at += len;
+      }
+      return;
+    }
+    _paintSingleList(dl, canvas, size);
+  }
+
+  static void _paintSingleList(Uint8List dl, Canvas canvas, Size size) {
+    if (dl.length < headerBytes) {
       return;
     }
     if (dl[0] != 0x41 || dl[1] != 0x45 || dl[2] != 0x32 || dl[3] != 0x44) {
@@ -7966,66 +8101,6 @@ final class _CircularProgressPainter extends CustomPainter {
       oldDelegate.activeColor != activeColor ||
       oldDelegate.trackColor != trackColor;
 }
-
-IconData _materialIconDataFor(
-  String name, {
-  bool outline = false,
-  bool filled = false,
-}) => switch (name.toLowerCase()) {
-  'home' => const IconData(0xe318, fontFamily: 'MaterialIcons'),
-  'search' => const IconData(0xe567, fontFamily: 'MaterialIcons'),
-  'settings' => const IconData(0xe57f, fontFamily: 'MaterialIcons'),
-  'close' || 'clear' => const IconData(0xe16a, fontFamily: 'MaterialIcons'),
-  'check' || 'done' => const IconData(0xe156, fontFamily: 'MaterialIcons'),
-  'add' || 'plus' => const IconData(0xe047, fontFamily: 'MaterialIcons'),
-  'remove' || 'minus' => const IconData(0xe516, fontFamily: 'MaterialIcons'),
-  'delete' || 'trash' => const IconData(0xe1b9, fontFamily: 'MaterialIcons'),
-  'edit' => const IconData(0xe21a, fontFamily: 'MaterialIcons'),
-  'arrow_back' || 'back' => const IconData(0xe092, fontFamily: 'MaterialIcons'),
-  'arrow_forward' ||
-  'forward' => const IconData(0xe09b, fontFamily: 'MaterialIcons'),
-  'chevron_left' => const IconData(0xe15b, fontFamily: 'MaterialIcons'),
-  'chevron_right' => const IconData(0xe15c, fontFamily: 'MaterialIcons'),
-  'expand_more' ||
-  'keyboard_arrow_down' => const IconData(0xe246, fontFamily: 'MaterialIcons'),
-  'expand_less' ||
-  'keyboard_arrow_up' => const IconData(0xe245, fontFamily: 'MaterialIcons'),
-  'menu' => const IconData(0xe3dc, fontFamily: 'MaterialIcons'),
-  'more_vert' => const IconData(0xe404, fontFamily: 'MaterialIcons'),
-  'more_horiz' => const IconData(0xe402, fontFamily: 'MaterialIcons'),
-  'person' ||
-  'account_circle' => const IconData(0xe491, fontFamily: 'MaterialIcons'),
-  'favorite' || 'heart' =>
-    outline
-        ? const IconData(0xe25c, fontFamily: 'MaterialIcons')
-        : const IconData(0xe25b, fontFamily: 'MaterialIcons'),
-  'favorite_border' =>
-    filled
-        ? const IconData(0xe25b, fontFamily: 'MaterialIcons')
-        : const IconData(0xe25c, fontFamily: 'MaterialIcons'),
-  'star' =>
-    outline
-        ? const IconData(0xe5fa, fontFamily: 'MaterialIcons')
-        : const IconData(0xe5f9, fontFamily: 'MaterialIcons'),
-  'star_border' =>
-    filled
-        ? const IconData(0xe5f9, fontFamily: 'MaterialIcons')
-        : const IconData(0xe5fa, fontFamily: 'MaterialIcons'),
-  'info' => const IconData(0xe33c, fontFamily: 'MaterialIcons'),
-  'warning' => const IconData(0xe6cb, fontFamily: 'MaterialIcons'),
-  'error' => const IconData(0xe237, fontFamily: 'MaterialIcons'),
-  'refresh' => const IconData(0xe514, fontFamily: 'MaterialIcons'),
-  'share' => const IconData(0xe593, fontFamily: 'MaterialIcons'),
-  'visibility' => const IconData(0xe6bd, fontFamily: 'MaterialIcons'),
-  'visibility_off' => const IconData(0xe6be, fontFamily: 'MaterialIcons'),
-  'shopping_cart' => const IconData(0xe59c, fontFamily: 'MaterialIcons'),
-  'notifications' => const IconData(0xe44f, fontFamily: 'MaterialIcons'),
-  'mail' || 'email' => const IconData(0xe3c3, fontFamily: 'MaterialIcons'),
-  'lock' => const IconData(0xe3ae, fontFamily: 'MaterialIcons'),
-  'play_arrow' || 'play' => const IconData(0xe4cb, fontFamily: 'MaterialIcons'),
-  'pause' => const IconData(0xe47c, fontFamily: 'MaterialIcons'),
-  _ => const IconData(0xe163, fontFamily: 'MaterialIcons'),
-};
 
 /// [CustomPainter] rendering declarative `ClientSvgScene` vector primitives
 /// (`rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, and
@@ -10159,4 +10234,559 @@ final class _RenderListItemLayout extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+final class _DecodedIconPath {
+  const _DecodedIconPath({
+    required this.path,
+    required this.argb,
+    required this.opacity,
+  });
+
+  final Path path;
+  final int argb;
+  final double opacity;
+}
+
+final class _DecodedIconGlyph {
+  const _DecodedIconGlyph({
+    required this.viewBoxMinX,
+    required this.viewBoxMinY,
+    required this.viewBoxW,
+    required this.viewBoxH,
+    required this.mirrorRtl,
+    required this.paths,
+  });
+
+  final double viewBoxMinX;
+  final double viewBoxMinY;
+  final double viewBoxW;
+  final double viewBoxH;
+  final bool mirrorRtl;
+  final List<_DecodedIconPath> paths;
+
+  static (int, int) _readVarint(Uint8List b, int start) {
+    var result = 0;
+    var shift = 0;
+    var i = start;
+    while (i < b.length) {
+      final byte = b[i++];
+      result |= (byte & 0x7F) << shift;
+      if ((byte & 0x80) == 0) {
+        return (result, i);
+      }
+      shift += 7;
+    }
+    return (result, i);
+  }
+
+  static _DecodedIconPath? _decodePath(Uint8List b) {
+    var d = '';
+    var evenOdd = false;
+    var argb = 0;
+    var opacity = 1.0;
+    var i = 0;
+    while (i < b.length) {
+      final (tag, next) = _readVarint(b, i);
+      i = next;
+      final field = tag >>> 3;
+      final wire = tag & 0x7;
+      if (wire == 0) {
+        final (v, after) = _readVarint(b, i);
+        i = after;
+        if (field == 2) {
+          evenOdd = v != 0;
+        } else if (field == 3) {
+          argb = v & 0xFFFFFFFF;
+        }
+      } else if (wire == 2) {
+        final (len, after) = _readVarint(b, i);
+        i = after;
+        final end = (i + len).clamp(i, b.length);
+        if (field == 1) {
+          d = utf8.decode(b.sublist(i, end), allowMalformed: true);
+        }
+        i = end;
+      } else if (wire == 5) {
+        if (i + 4 <= b.length && field == 4) {
+          final bd = ByteData.sublistView(b, i, i + 4);
+          final f = bd.getFloat32(0, Endian.little);
+          if (f > 0) {
+            opacity = f.clamp(0.0, 1.0);
+          }
+        }
+        i += 4;
+      } else if (wire == 1) {
+        i += 8;
+      } else {
+        break;
+      }
+    }
+    if (d.isEmpty) {
+      return null;
+    }
+    final path = SvgPainter.parseSvgPath(d);
+    if (evenOdd) {
+      path.fillType = PathFillType.evenOdd;
+    }
+    return _DecodedIconPath(path: path, argb: argb, opacity: opacity);
+  }
+
+  static _DecodedIconGlyph? fromProtoBytes(Uint8List bytes) {
+    if (bytes.isEmpty) {
+      return null;
+    }
+    var viewBox = '';
+    var mirrorRtl = false;
+    final paths = <_DecodedIconPath>[];
+    var i = 0;
+    while (i < bytes.length) {
+      final (tag, next) = _readVarint(bytes, i);
+      i = next;
+      final field = tag >>> 3;
+      final wire = tag & 0x7;
+      if (wire == 0) {
+        final (v, after) = _readVarint(bytes, i);
+        i = after;
+        if (field == 6) {
+          mirrorRtl = v != 0;
+        }
+      } else if (wire == 2) {
+        final (len, after) = _readVarint(bytes, i);
+        i = after;
+        final end = (i + len).clamp(i, bytes.length);
+        final sub = bytes.sublist(i, end);
+        if (field == 4) {
+          viewBox = utf8.decode(sub, allowMalformed: true);
+        } else if (field == 5) {
+          final dp = _decodePath(sub);
+          if (dp != null) {
+            paths.add(dp);
+          }
+        }
+        i = end;
+      } else if (wire == 5) {
+        i += 4;
+      } else if (wire == 1) {
+        i += 8;
+      } else {
+        break;
+      }
+    }
+    if (paths.isEmpty) {
+      return null;
+    }
+    var vx = 0.0;
+    var vy = 0.0;
+    var vw = 24.0;
+    var vh = 24.0;
+    if (viewBox.trim().isNotEmpty) {
+      final parts = viewBox.trim().split(RegExp(r'[\s,]+'));
+      if (parts.length == 4) {
+        vx = double.tryParse(parts[0]) ?? 0.0;
+        vy = double.tryParse(parts[1]) ?? 0.0;
+        final pw = double.tryParse(parts[2]) ?? 24.0;
+        final ph = double.tryParse(parts[3]) ?? 24.0;
+        if (pw > 0) vw = pw;
+        if (ph > 0) vh = ph;
+      }
+    }
+    return _DecodedIconGlyph(
+      viewBoxMinX: vx,
+      viewBoxMinY: vy,
+      viewBoxW: vw,
+      viewBoxH: vh,
+      mirrorRtl: mirrorRtl,
+      paths: paths,
+    );
+  }
+}
+
+final class _IconBundleCache {
+  _IconBundleCache._();
+
+  static const int _platformFlutter = 7;
+  static const int _maxEntries = 512;
+  static int _generationKey = -1;
+  static final Map<String, _DecodedIconGlyph?> _entries =
+      <String, _DecodedIconGlyph?>{};
+
+  static _DecodedIconGlyph? resolve({
+    required String name,
+    required int fill,
+    required int weight,
+  }) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('sf:')) {
+      return null;
+    }
+    final gen =
+        (core.c_aether_token_generation() * 31) ^
+        core.c_aether_icon_bundle_generation();
+    if (gen != _generationKey) {
+      _entries.clear();
+      _generationKey = gen;
+    }
+    final key = '$trimmed|$fill|$weight';
+    if (_entries.containsKey(key)) {
+      return _entries[key];
+    }
+    final rawBytes = withUtf8Bytes(
+      trimmed,
+      (ptr, len) => cBridgeReadBytes(
+        (ob, bc) => core.c_aether_icon_glyph(
+          ptr,
+          len,
+          fill,
+          weight,
+          _platformFlutter,
+          ob,
+          bc,
+        ),
+        core.c_aether_read_result_bytes,
+      ),
+    );
+    final decoded = _DecodedIconGlyph.fromProtoBytes(rawBytes);
+    if (_entries.length < _maxEntries) {
+      _entries[key] = decoded;
+    }
+    return decoded;
+  }
+}
+
+final class _IconGlyphPainter extends CustomPainter {
+  const _IconGlyphPainter({required this.glyph, required this.tintColor});
+
+  final _DecodedIconGlyph glyph;
+  final Color tintColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    canvas.save();
+    canvas.scale(size.width / glyph.viewBoxW, size.height / glyph.viewBoxH);
+    if (glyph.viewBoxMinX != 0 || glyph.viewBoxMinY != 0) {
+      canvas.translate(-glyph.viewBoxMinX, -glyph.viewBoxMinY);
+    }
+    final paint = Paint()..style = PaintingStyle.fill;
+    for (final bp in glyph.paths) {
+      final base = bp.argb != 0 ? Color(bp.argb) : tintColor;
+      paint.color = bp.opacity < 1.0
+          ? base.withValues(alpha: (base.a * bp.opacity).clamp(0.0, 1.0))
+          : base;
+      canvas.drawPath(bp.path, paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _IconGlyphPainter oldDelegate) =>
+      !identical(oldDelegate.glyph, glyph) ||
+      oldDelegate.tintColor != tintColor;
+}
+
+final class _SvgViewBoxTransform {
+  const _SvgViewBoxTransform({
+    required this.scaleX,
+    required this.scaleY,
+    required this.translateX,
+    required this.translateY,
+  });
+
+  factory _SvgViewBoxTransform.fromViewBox(
+    String viewBox,
+    String preserveAspectRatio,
+    Size viewSize,
+  ) {
+    if (!viewSize.width.isFinite ||
+        !viewSize.height.isFinite ||
+        viewSize.width <= 0 ||
+        viewSize.height <= 0) {
+      return const _SvgViewBoxTransform(
+        scaleX: 1.0,
+        scaleY: 1.0,
+        translateX: 0.0,
+        translateY: 0.0,
+      );
+    }
+    final raw = viewBox.trim();
+    if (raw.isEmpty) {
+      return const _SvgViewBoxTransform(
+        scaleX: 1.0,
+        scaleY: 1.0,
+        translateX: 0.0,
+        translateY: 0.0,
+      );
+    }
+    final parts = raw.split(RegExp(r'[\s,]+'));
+    if (parts.length < 4) {
+      return const _SvgViewBoxTransform(
+        scaleX: 1.0,
+        scaleY: 1.0,
+        translateX: 0.0,
+        translateY: 0.0,
+      );
+    }
+    final vbX = double.tryParse(parts[0]);
+    final vbY = double.tryParse(parts[1]);
+    final vbW = double.tryParse(parts[2]);
+    final vbH = double.tryParse(parts[3]);
+    if (vbX == null ||
+        vbY == null ||
+        vbW == null ||
+        vbH == null ||
+        !vbX.isFinite ||
+        !vbY.isFinite ||
+        !vbW.isFinite ||
+        !vbH.isFinite ||
+        vbW <= 0 ||
+        vbH <= 0) {
+      return const _SvgViewBoxTransform(
+        scaleX: 1.0,
+        scaleY: 1.0,
+        translateX: 0.0,
+        translateY: 0.0,
+      );
+    }
+    final sx = viewSize.width / vbW;
+    final sy = viewSize.height / vbH;
+    final words = preserveAspectRatio
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty && w != 'defer')
+        .toList(growable: false);
+    final align = words.isNotEmpty ? words.first : 'xmidymid';
+    final isSlice = words.length > 1 && words[1] == 'slice';
+    if (align == 'none') {
+      return _SvgViewBoxTransform(
+        scaleX: sx,
+        scaleY: sy,
+        translateX: -vbX * sx,
+        translateY: -vbY * sy,
+      );
+    }
+    final ax = align.contains('xmin')
+        ? 0.0
+        : (align.contains('xmax') ? 1.0 : 0.5);
+    final ay = align.contains('ymin')
+        ? 0.0
+        : (align.contains('ymax') ? 1.0 : 0.5);
+    final scale = isSlice ? math.max(sx, sy) : math.min(sx, sy);
+    return _SvgViewBoxTransform(
+      scaleX: scale,
+      scaleY: scale,
+      translateX: (viewSize.width - vbW * scale) * ax - vbX * scale,
+      translateY: (viewSize.height - vbH * scale) * ay - vbY * scale,
+    );
+  }
+
+  final double scaleX;
+  final double scaleY;
+  final double translateX;
+  final double translateY;
+
+  Offset? toSvgPoint(Offset pt) {
+    if (scaleX <= 0 || scaleY <= 0) {
+      return null;
+    }
+    return Offset((pt.dx - translateX) / scaleX, (pt.dy - translateY) / scaleY);
+  }
+
+  Rect toViewRect(double x, double y, double w, double h) {
+    return Rect.fromLTWH(
+      translateX + x * scaleX,
+      translateY + y * scaleY,
+      w * scaleX,
+      h * scaleY,
+    );
+  }
+}
+
+/// The area of [region] when `(sx, sy)` hits it, or -1 (`STATE_SEMANTICS.md`
+/// §16.1): inside the positive-area bounds, then inside the closed polygon
+/// (even-odd) or within `strokeSlop` of the open polyline when it has an
+/// outline. The area is the outline's, else `width * height`.
+double svgHitRegionAreaAt(ClientSvgHitRegion region, double sx, double sy) {
+  final rw = region.width;
+  final rh = region.height;
+  if (!(rw > 0 &&
+      rh > 0 &&
+      sx >= region.x &&
+      sx <= region.x + rw &&
+      sy >= region.y &&
+      sy <= region.y + rh)) {
+    return -1;
+  }
+  final v = region.polygon;
+  final n = v.length;
+  final slop = region.strokeSlop;
+  var area = 0.0;
+  if (slop > 0 && n >= 4 && n.isEven) {
+    var near = false;
+    for (var i = 0; i + 3 < n; i += 2) {
+      final dx = v[i + 2] - v[i];
+      final dy = v[i + 3] - v[i + 1];
+      final len2 = dx * dx + dy * dy;
+      area += math.sqrt(len2) * 2 * slop;
+      final t = len2 > 0
+          ? (((sx - v[i]) * dx + (sy - v[i + 1]) * dy) / len2)
+                .clamp(0.0, 1.0)
+                .toDouble()
+          : 0.0;
+      final qx = v[i] + t * dx - sx;
+      final qy = v[i + 1] + t * dy - sy;
+      if (qx * qx + qy * qy <= slop * slop) near = true;
+    }
+    if (!near) return -1;
+  } else if (!(slop > 0) && n >= 6 && n.isEven) {
+    var inside = false;
+    var twice = 0.0;
+    for (var i = 0, j = n - 2; i < n; j = i, i += 2) {
+      final xi = v[i], yi = v[i + 1], xj = v[j], yj = v[j + 1];
+      if ((yi > sy) != (yj > sy) &&
+          sx < (xj - xi) * (sy - yi) / (yj - yi) + xi) {
+        inside = !inside;
+      }
+      twice += xj * yi - xi * yj;
+    }
+    if (!inside) return -1;
+    area = (twice / 2).abs();
+  }
+  return area > 0 ? area : rw * rh;
+}
+
+ClientSvgHitRegion? _hitTestSvgRegions(
+  List<ClientSvgHitRegion> regions,
+  String viewBox,
+  String preserveAspectRatio,
+  Size viewSize,
+  Offset localPt,
+) {
+  if (regions.isEmpty) {
+    return null;
+  }
+  final xf = _SvgViewBoxTransform.fromViewBox(
+    viewBox,
+    preserveAspectRatio,
+    viewSize,
+  );
+  final svgPt = xf.toSvgPoint(localPt);
+  if (svgPt == null) {
+    return null;
+  }
+  ClientSvgHitRegion? best;
+  var bestIsSubgraph = true;
+  var bestArea = double.infinity;
+  for (final region in regions) {
+    final area = svgHitRegionAreaAt(region, svgPt.dx, svgPt.dy);
+    if (area < 0) {
+      continue;
+    }
+    final isSubgraph = region.kind.trim().toLowerCase() == 'subgraph';
+    final wins = best == null
+        ? true
+        : (isSubgraph != bestIsSubgraph ? !isSubgraph : area <= bestArea);
+    if (wins) {
+      best = region;
+      bestIsSubgraph = isSubgraph;
+      bestArea = area;
+    }
+  }
+  return best;
+}
+
+final class _SvgHitRegionsOverlay extends StatelessWidget {
+  const _SvgHitRegionsOverlay({
+    required this.rootElement,
+    required this.intrinsicSize,
+    required this.onRegionActivated,
+    required this.child,
+  });
+
+  final ClientSvgElement rootElement;
+  final Size intrinsicSize;
+  final void Function(ClientSvgHitRegion region, Offset tapOffset)
+  onRegionActivated;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        final viewW =
+            constraints.hasBoundedWidth && constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : intrinsicSize.width;
+        final viewH =
+            constraints.hasBoundedHeight && constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : intrinsicSize.height;
+        final viewSize = Size(viewW, viewH);
+        final xf = _SvgViewBoxTransform.fromViewBox(
+          rootElement.viewBox,
+          rootElement.preserveAspectRatio,
+          viewSize,
+        );
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (details) {
+            final hit = _hitTestSvgRegions(
+              rootElement.hitRegions,
+              rootElement.viewBox,
+              rootElement.preserveAspectRatio,
+              viewSize,
+              details.localPosition,
+            );
+            if (hit != null) {
+              onRegionActivated(hit, details.localPosition);
+            }
+          },
+          child: Stack(
+            alignment: Alignment.topLeft,
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              child,
+              for (final hit in rootElement.hitRegions)
+                if (hit.width > 0 && hit.height > 0)
+                  Builder(
+                    builder: (_) {
+                      final rect = xf.toViewRect(
+                        hit.x,
+                        hit.y,
+                        hit.width,
+                        hit.height,
+                      );
+                      final vw = math.max(1.0, rect.width);
+                      final vh = math.max(1.0, rect.height);
+                      final a11yName = hit.label.isNotEmpty
+                          ? hit.label
+                          : hit.id;
+                      return Positioned(
+                        left: rect.left,
+                        top: rect.top,
+                        width: vw,
+                        height: vh,
+                        child: Semantics(
+                          container: true,
+                          button: true,
+                          label: a11yName,
+                          tooltip: hit.tooltip.isNotEmpty ? hit.tooltip : null,
+                          onTap: () => onRegionActivated(
+                            hit,
+                            Offset(rect.left + vw * 0.5, rect.top + vh * 0.5),
+                          ),
+                          child: const SizedBox.expand(),
+                        ),
+                      );
+                    },
+                  ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

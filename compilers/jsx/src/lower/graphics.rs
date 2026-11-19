@@ -457,7 +457,6 @@ impl<'a> Lowerer<'a> {
             "drawImage(",
             "toDataURL(",
             "toBlob(",
-            "isPointInPath(",
             "isPointInStroke(",
             "ctx.filter",
         ] {

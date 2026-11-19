@@ -91,6 +91,129 @@ public enum SemanticIcons {
   /// The SF Symbol `name` draws with (`resolve(name).symbol`); empty for a `material:` name, which
   /// has no SF Symbol. An unknown name comes back as written.
   public static func resolveSFSymbol(_ name: String) -> String { resolve(name).symbol }
+
+  /// One parsed vector path in a `BundleGlyph`.
+  public struct BundlePath: Sendable {
+    public let d: String
+    public let path: Path
+    public let evenOdd: Bool
+    public let argb: UInt32
+    public let opacity: CGFloat
+  }
+
+  /// Pre-parsed multi-path vector glyph resolved from `IconBundle`.
+  public struct BundleGlyph: Sendable {
+    public let viewBoxMinX: CGFloat
+    public let viewBoxMinY: CGFloat
+    public let viewBoxW: CGFloat
+    public let viewBoxH: CGFloat
+    public let mirrorRtl: Bool
+    public let paths: [BundlePath]
+  }
+
+  private final class BundleCache: @unchecked Sendable {
+    let lock = NSLock()
+    var entries: [String: BundleGlyph?] = [:]
+    var generationKey: UInt64 = .max
+  }
+  private static let bundleCache = BundleCache()
+
+  /// Loads serialized `IconBundle` bytes into the core icon bundle resolver.
+  @discardableResult
+  public static func loadIconBundleBytes(_ bytes: Data) -> Bool {
+    guard !bytes.isEmpty else { return false }
+    let ok = aetherLoadIconBundleBytes(bytes: bytes)
+    bundleCache.lock.lock()
+    bundleCache.entries.removeAll(keepingCapacity: true)
+    bundleCache.generationKey = .max
+    bundleCache.lock.unlock()
+    return ok
+  }
+
+  /// Clears any loaded `IconBundle` in the core icon bundle resolver (for tests).
+  public static func clearIconBundle() {
+    aetherClearIconBundle()
+    bundleCache.lock.lock()
+    bundleCache.entries.removeAll(keepingCapacity: true)
+    bundleCache.generationKey = .max
+    bundleCache.lock.unlock()
+  }
+
+  private static func parseViewBox(_ raw: String) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+    let parts = raw.split(whereSeparator: { $0.isWhitespace || $0 == "," })
+    guard parts.count == 4,
+      let minX = Double(parts[0]),
+      let minY = Double(parts[1]),
+      let w = Double(parts[2]), w > 0,
+      let h = Double(parts[3]), h > 0
+    else {
+      return (0, 0, 24, 24)
+    }
+    return (CGFloat(minX), CGFloat(minY), CGFloat(w), CGFloat(h))
+  }
+
+  /// Resolves `name` from the active `IconBundle` (`material:<name>`, custom SVGs, or catalog
+  /// overrides whose `platforms` explicitly includes iOS/macOS), returning `nil` when the icon
+  /// should draw with native SF Symbols (`resolveSFSymbol`).
+  public static func resolveBundleGlyph(
+    _ name: String, fill: IconFill, cssWeight: Int32
+  ) -> BundleGlyph? {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty, !trimmed.hasPrefix("sf:") else { return nil }
+    let fillRaw: Int32 =
+      switch fill {
+      case .unspecified: 0
+      case .outline: 1
+      case .filled: 2
+      }
+    #if os(macOS)
+      let platformRaw: Int32 = 4  // PLATFORM_MACOS
+    #else
+      let platformRaw: Int32 = 1  // PLATFORM_IOS
+    #endif
+    let gen = (TokenResolver.shared.cacheGeneration &* 31) ^ aetherIconBundleGeneration()
+    let cacheKey = "\(trimmed)|\(fillRaw)|\(cssWeight)"
+    bundleCache.lock.lock()
+    if gen != bundleCache.generationKey {
+      bundleCache.entries.removeAll(keepingCapacity: true)
+      bundleCache.generationKey = gen
+    }
+    if let hit = bundleCache.entries[cacheKey] {
+      bundleCache.lock.unlock()
+      return hit
+    }
+    bundleCache.lock.unlock()
+
+    let resolved: BundleGlyph?
+    if let rg = aetherResolveIconGlyph(
+      name: trimmed, fill: fillRaw, weight: cssWeight, platform: platformRaw),
+      !rg.paths.isEmpty
+    {
+      let (vx, vy, vw, vh) = parseViewBox(rg.viewBox)
+      let parsedPaths: [BundlePath] = rg.paths.compactMap { p in
+        guard !p.d.isEmpty else { return nil }
+        let path = SvgPathCache.path(for: p.d, parse: SvgVectorView.parseSvgPath)
+        let op = p.opacity > 0 ? CGFloat(min(1, max(0, p.opacity))) : 1.0
+        return BundlePath(
+          d: p.d, path: path, evenOdd: p.evenOdd, argb: p.argb, opacity: op)
+      }
+      resolved =
+        parsedPaths.isEmpty
+        ? nil
+        : BundleGlyph(
+          viewBoxMinX: vx, viewBoxMinY: vy, viewBoxW: vw, viewBoxH: vh,
+          mirrorRtl: rg.mirrorRtl, paths: parsedPaths)
+    } else {
+      resolved = nil
+    }
+
+    bundleCache.lock.lock()
+    if bundleCache.generationKey == gen, bundleCache.entries.count < maxCachedIcons {
+      bundleCache.entries[cacheKey] = resolved
+    }
+    bundleCache.lock.unlock()
+    return resolved
+  }
 }
 
 /// What an ICON node draws, decided by pure functions so it can be unit-tested: SF Symbol glyphs do
@@ -2138,11 +2261,25 @@ extension ComponentRegistry {
     let svgBuilder: SwiftUIComponentBuilder = { node, context in
       let vp = context.vp
       let animInfo = node.svgAnimationInfo(vp: vp)
-      if animInfo.isAnimated {
+      let hasHitRegions = node.svgElementHitRegionsCount(vp: vp) > 0
+      if animInfo.isAnimated && !hasHitRegions {
         return AnyView(AnimatedSvgView(node: node, context: context))
       }
       if let scene = node.svgScene(vp: vp), let svgElement = scene.svgElement {
-        if svgElementNeedsAe2d(svgElement, isAnimated: false) {
+        let useAe2d = animInfo.isAnimated || svgElementNeedsAe2d(svgElement, isAnimated: false)
+        let children = scene.children.compactMap { $0 }
+        if !svgElement.hitRegions.isEmpty {
+          return AnyView(
+            SvgHitRegionsContainer(
+              node: node,
+              svgElement: svgElement,
+              children: children,
+              useAe2d: useAe2d,
+              context: context
+            )
+          )
+        }
+        if useAe2d {
           return AnyView(AnimatedSvgView(node: node, context: context))
         }
         return AnyView(
@@ -2150,10 +2287,13 @@ extension ComponentRegistry {
             node: node,
             vp: vp,
             svgElement: svgElement,
-            children: scene.children.compactMap { $0 },
+            children: children,
             viewportState: context.viewportState
           )
         )
+      }
+      if animInfo.isAnimated {
+        return AnyView(AnimatedSvgView(node: node, context: context))
       }
       return AnyView(
         ZStack {
@@ -2298,56 +2438,122 @@ internal func resolveSvgCurrentColor(
   interaction: InteractionText?,
   node: UpbNode,
   vp: Int64,
-  viewportState: UiViewportState?
+  viewportState: AetherHostState?
 ) -> Color {
   aetherInteractionTextColor(interaction, node: node, vp: vp)
     ?? node.textColorVal(vp: vp, viewportState: viewportState)
     ?? Color.primary
 }
 
+private struct BundleIconGlyphView: View {
+  let glyph: SemanticIcons.BundleGlyph
+  let size: CGFloat
+  let currentColor: Color
+  let mirrorInRtl: Bool
+  let a11yLabel: String?
+  @Environment(\.layoutDirection) private var layoutDirection
+
+  private static func colorFromArgb(_ argb: UInt32) -> Color {
+    let a = Double((argb >> 24) & 0xFF) / 255.0
+    let r = Double((argb >> 16) & 0xFF) / 255.0
+    let g = Double((argb >> 8) & 0xFF) / 255.0
+    let b = Double(argb & 0xFF) / 255.0
+    return Color(.sRGB, red: r, green: g, blue: b, opacity: a)
+  }
+
+  var body: some View {
+    let shouldMirror = layoutDirection == .rightToLeft && (mirrorInRtl || glyph.mirrorRtl)
+    let canvas = Canvas { ctx, canvasSize in
+      var drawCtx = ctx
+      if shouldMirror {
+        drawCtx.translateBy(x: canvasSize.width, y: 0)
+        drawCtx.scaleBy(
+          x: -canvasSize.width / glyph.viewBoxW, y: canvasSize.height / glyph.viewBoxH)
+      } else {
+        drawCtx.scaleBy(
+          x: canvasSize.width / glyph.viewBoxW, y: canvasSize.height / glyph.viewBoxH)
+      }
+      if glyph.viewBoxMinX != 0 || glyph.viewBoxMinY != 0 {
+        drawCtx.translateBy(x: -glyph.viewBoxMinX, y: -glyph.viewBoxMinY)
+      }
+      for bp in glyph.paths {
+        let base = bp.argb != 0 ? Self.colorFromArgb(bp.argb) : currentColor
+        let paintColor = bp.opacity < 1.0 ? base.opacity(Double(bp.opacity)) : base
+        drawCtx.fill(bp.path, with: .color(paintColor), style: FillStyle(eoFill: bp.evenOdd))
+      }
+    }
+    // Prevent SwiftUI from applying a second automatic RTL flip on top of `shouldMirror`.
+    .environment(\.layoutDirection, .leftToRight)
+    .frame(width: size, height: size)
+    if let label = a11yLabel {
+      canvas.accessibilityElement(children: .ignore).accessibilityLabel(label)
+    } else {
+      canvas.accessibilityHidden(true)
+    }
+  }
+}
+
 private struct IconNodeView: View {
   let node: UpbNode
   let vp: Int64
   let rawName: String
-  let viewportState: UiViewportState?
+  let viewportState: AetherHostState?
   @Environment(\.aetherInteractionText) private var interaction
 
   var body: some View {
-    let resolvedIcon = SemanticIcons.resolve(rawName)
     let resolved = resolvedAetherInteractionText(
       interaction, for: node, vp: vp, viewportState: viewportState)
     let fontSize =
       resolved?.fontSize?.resolved(fontSize: 17.0)
       ?? node.fontSizeCgFloat(vp: vp, viewportState: viewportState)
     let cssWeight = resolved?.fontWeightCss ?? node.layoutStyleTextStyleFontWeight(vp: vp)
+    let ptSize = IconSpec.pointSize(
+      width: node.widthCgFloat(vp: vp, viewportState: contextViewportState),
+      componentSize: node.sizeVal(vp: vp),
+      fontSize: fontSize
+    )
+    let a11yLabel = IconSpec.accessibilityLabel(
+      label: node.a11yLabelStr(vp: vp), hidden: node.a11yHiddenVal(vp: vp) == true)
+    let iconFill = node.iconFillVal(vp: vp)
+    if let bundleGlyph = SemanticIcons.resolveBundleGlyph(
+      rawName, fill: iconFill, cssWeight: cssWeight)
+    {
+      let currentColor = resolveSvgCurrentColor(
+        interaction: interaction, node: node, vp: vp, viewportState: viewportState)
+      return AnyView(
+        BundleIconGlyphView(
+          glyph: bundleGlyph,
+          size: ptSize,
+          currentColor: currentColor,
+          mirrorInRtl: node.mirrorInRtlVal(vp: vp),
+          a11yLabel: a11yLabel
+        ))
+    }
+    let resolvedIcon = SemanticIcons.resolve(rawName)
     // The flat canvas lays this icon out at its symbol's frame, keyed by the node's own weight.
     FlatIconSymbolMetrics.register(
       rawName: rawName, symbol: resolvedIcon.symbol,
       cssWeight: node.layoutStyleTextStyleFontWeight(vp: vp))
     let icon = IconSpec.view(
       symbol: resolvedIcon.symbol,
-      size: IconSpec.pointSize(
-        width: node.widthCgFloat(vp: vp, viewportState: contextViewportState),
-        componentSize: node.sizeVal(vp: vp),
-        fontSize: fontSize
-      ),
+      size: ptSize,
       weight: IconSpec.symbolWeight(cssWeight: cssWeight),
       variant: IconSpec.symbolVariant(
-        for: node.iconFillVal(vp: vp), impliesOutline: resolvedIcon.impliesOutline),
+        for: iconFill, impliesOutline: resolvedIcon.impliesOutline),
       tint: nil,
       flipsInRtl: IconSpec.flipsInRtl(
         mirrorInRtl: node.mirrorInRtlVal(vp: vp), flags: resolvedIcon.flags),
-      a11yLabel: IconSpec.accessibilityLabel(
-        label: node.a11yLabelStr(vp: vp), hidden: node.a11yHiddenVal(vp: vp) == true)
+      a11yLabel: a11yLabel
     )
     // The tint is the node's color, or a hovered / pressed ancestor's it takes in its place.
-    return icon.modifier(
-      InteractionForegroundModifier(
-        node: node, vp: vp,
-        base: node.textColorVal(vp: vp, viewportState: viewportState)))
+    return AnyView(
+      icon.modifier(
+        InteractionForegroundModifier(
+          node: node, vp: vp,
+          base: node.textColorVal(vp: vp, viewportState: viewportState))))
   }
 
-  private var contextViewportState: UiViewportState? { viewportState }
+  private var contextViewportState: AetherHostState? { viewportState }
 }
 
 private struct SvgVectorView: View {
@@ -2356,7 +2562,7 @@ private struct SvgVectorView: View {
   let svgElement: ClientSvgElement
   /// The `svg_element` of each child node that has one, in child order.
   let children: [ClientSvgElement]
-  var viewportState: UiViewportState? = nil
+  var viewportState: AetherHostState? = nil
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.aetherInteractionText) private var interaction
 
@@ -2613,7 +2819,7 @@ private struct SvgVectorView: View {
     }
   }
 
-  fileprivate nonisolated static func parseSvgPath(_ d: String) -> Path {
+  internal nonisolated static func parseSvgPath(_ d: String) -> Path {
     var path = Path()
     var scanner = SvgPathScanner(d)
     var cx: CGFloat = 0.0
@@ -2819,7 +3025,7 @@ private struct SvgVectorView: View {
   private static func drawElement(
     _ el: ClientSvgElement,
     in ctx: inout GraphicsContext,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
     isDark: Bool,
     currentColor: Color,
     inherited: InheritedPaint = InheritedPaint()
@@ -2957,4 +3163,316 @@ func resolveDensityVariant(rawUrl: String, srcset: String?, scale: CGFloat) -> S
     }
   }
   return bestUrl
+}
+
+// MARK: - SVG Hit Regions (`STATE_SEMANTICS.md` §16.1)
+
+internal struct SvgViewBoxTransform: Equatable, Sendable {
+  let scaleX: CGFloat
+  let scaleY: CGFloat
+  let translateX: CGFloat
+  let translateY: CGFloat
+
+  static func fromViewBox(
+    _ viewBox: String,
+    preserveAspectRatio: String,
+    viewSize: CGSize
+  ) -> SvgViewBoxTransform {
+    guard viewSize.width.isFinite, viewSize.height.isFinite,
+      viewSize.width > 0, viewSize.height > 0
+    else {
+      return SvgViewBoxTransform(scaleX: 1, scaleY: 1, translateX: 0, translateY: 0)
+    }
+    let parts =
+      viewBox
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .components(separatedBy: CharacterSet(charactersIn: " ,\t\n\r"))
+      .filter { !$0.isEmpty }
+      .compactMap { Double($0) }
+    guard parts.count >= 4,
+      parts[0].isFinite, parts[1].isFinite, parts[2].isFinite, parts[3].isFinite,
+      parts[2] > 0, parts[3] > 0
+    else {
+      return SvgViewBoxTransform(scaleX: 1, scaleY: 1, translateX: 0, translateY: 0)
+    }
+    let vbX = CGFloat(parts[0])
+    let vbY = CGFloat(parts[1])
+    let vbW = CGFloat(parts[2])
+    let vbH = CGFloat(parts[3])
+    let sx = viewSize.width / vbW
+    let sy = viewSize.height / vbH
+    let words =
+      preserveAspectRatio
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+      .lowercased()
+      .split(whereSeparator: { $0.isWhitespace })
+      .map(String.init)
+      .filter { $0 != "defer" }
+    let align = words.first ?? "xmidymid"
+    let isSlice = words.count > 1 && words[1] == "slice"
+    if align == "none" {
+      return SvgViewBoxTransform(
+        scaleX: sx, scaleY: sy, translateX: -vbX * sx, translateY: -vbY * sy)
+    }
+    let ax: CGFloat = align.contains("xmin") ? 0 : (align.contains("xmax") ? 1 : 0.5)
+    let ay: CGFloat = align.contains("ymin") ? 0 : (align.contains("ymax") ? 1 : 0.5)
+    let scale = isSlice ? max(sx, sy) : min(sx, sy)
+    return SvgViewBoxTransform(
+      scaleX: scale,
+      scaleY: scale,
+      translateX: (viewSize.width - vbW * scale) * ax - vbX * scale,
+      translateY: (viewSize.height - vbH * scale) * ay - vbY * scale
+    )
+  }
+
+  func toSvgPoint(_ pt: CGPoint) -> CGPoint? {
+    guard scaleX > 0, scaleY > 0 else { return nil }
+    return CGPoint(x: (pt.x - translateX) / scaleX, y: (pt.y - translateY) / scaleY)
+  }
+
+  func toViewRect(x: Float, y: Float, width: Float, height: Float) -> CGRect {
+    CGRect(
+      x: translateX + CGFloat(x) * scaleX,
+      y: translateY + CGFloat(y) * scaleY,
+      width: CGFloat(width) * scaleX,
+      height: CGFloat(height) * scaleY
+    )
+  }
+}
+
+/// The area of `region` when `(sx, sy)` hits it, or nil (`STATE_SEMANTICS.md` §16.1): inside the
+/// positive-area bounds, then inside the closed polygon (even-odd) or within `strokeSlop` of the
+/// open polyline when it has an outline. The area is the outline's, else `width * height`.
+internal func svgHitRegionArea(_ region: ClientSvgHitRegion, _ sx: Float, _ sy: Float) -> Float? {
+  let rw = region.width
+  let rh = region.height
+  guard rw > 0, rh > 0, sx >= region.x, sx <= region.x + rw, sy >= region.y, sy <= region.y + rh
+  else { return nil }
+  let v = region.polygon
+  let n = v.count
+  let slop = region.strokeSlop
+  var area: Float = 0
+  if slop > 0 && n >= 4 && n % 2 == 0 {
+    var near = false
+    for i in stride(from: 0, to: n - 3, by: 2) {
+      let dx = v[i + 2] - v[i]
+      let dy = v[i + 3] - v[i + 1]
+      let len2 = dx * dx + dy * dy
+      area += len2.squareRoot() * 2 * slop
+      let t = len2 > 0 ? min(max(((sx - v[i]) * dx + (sy - v[i + 1]) * dy) / len2, 0), 1) : 0
+      let qx = v[i] + t * dx - sx
+      let qy = v[i + 1] + t * dy - sy
+      if qx * qx + qy * qy <= slop * slop { near = true }
+    }
+    if !near { return nil }
+  } else if !(slop > 0) && n >= 6 && n % 2 == 0 {
+    var inside = false
+    var twice: Float = 0
+    var j = n - 2
+    for i in stride(from: 0, to: n, by: 2) {
+      let (xi, yi, xj, yj) = (v[i], v[i + 1], v[j], v[j + 1])
+      if (yi > sy) != (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi { inside.toggle() }
+      twice += xj * yi - xi * yj
+      j = i
+    }
+    if !inside { return nil }
+    area = abs(twice / 2)
+  }
+  return area > 0 ? area : rw * rh
+}
+
+internal func hitTestSvgRegions(
+  _ regions: [ClientSvgHitRegion],
+  viewBox: String,
+  preserveAspectRatio: String,
+  viewSize: CGSize,
+  point: CGPoint
+) -> ClientSvgHitRegion? {
+  guard !regions.isEmpty else { return nil }
+  let xf = SvgViewBoxTransform.fromViewBox(
+    viewBox, preserveAspectRatio: preserveAspectRatio, viewSize: viewSize)
+  guard let svgPt = xf.toSvgPoint(point) else { return nil }
+  let sx = Float(svgPt.x)
+  let sy = Float(svgPt.y)
+  var best: ClientSvgHitRegion?
+  var bestIsSubgraph = true
+  var bestArea = Float.infinity
+  for region in regions {
+    guard let area = svgHitRegionArea(region, sx, sy) else { continue }
+    let isSubgraph =
+      region.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "subgraph"
+    let wins: Bool
+    if best == nil {
+      wins = true
+    } else if isSubgraph != bestIsSubgraph {
+      wins = !isSubgraph
+    } else {
+      wins = area <= bestArea
+    }
+    if wins {
+      best = region
+      bestIsSubgraph = isSubgraph
+      bestArea = area
+    }
+  }
+  return best
+}
+
+private struct SvgHitRegionsContainer: View {
+  let node: UpbNode
+  let svgElement: ClientSvgElement
+  let children: [ClientSvgElement]
+  let useAe2d: Bool
+  let context: SwiftUIComponentContext
+
+  private func dispatchRegion(_ hit: ClientSvgHitRegion, at location: CGPoint) {
+    let vp = context.vp
+    let flags = node.renderFlags(vp: vp)
+    let hasActions = (flags & RENDER_FLAG_HAS_ACTIONS) != 0
+    let hasTapAction =
+      hasActions && node.hasAction(forTriggers: ["onTap", "onPress", "onClick"], vp: vp)
+    let linkNav = (flags & RENDER_FLAG_HAS_TAP_OR_NAV) != 0 ? node.linkNavigationVal(vp: vp) : nil
+    guard hasTapAction || linkNav != nil else { return }
+
+    let nodeId = node.id(vp: vp)
+    let clickTelemetry = Telemetry.shared.logClick(
+      elementId: nodeId,
+      metadata: node.telemetryMetadata(vp: vp),
+      payload: node.loggingPayload(vp: vp)
+    )
+    let event = InteractionEvent([
+      ("id", .string(hit.id)),
+      ("kind", .string(hit.kind)),
+      ("label", .string(hit.label)),
+      ("callback", .string(hit.callback)),
+      ("tooltip", .string(hit.tooltip)),
+      ("x", .number(Double(location.x))),
+      ("y", .number(Double(location.y))),
+    ])
+
+    if hasTapAction,
+      let protoAct = node.firstProtoAction(
+        forTriggers: ["onTap", "onPress", "onClick"], vp: vp)
+    {
+      handleProtoAction(
+        protoAct,
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        actionKey: "\(nodeId):onTap",
+        scheduler: context.scheduler,
+        event: event,
+        telemetry: clickTelemetry
+      )
+    } else if hasTapAction,
+      let onTapScript = node.actionScriptPayload(forTrigger: "onTap", vp: vp)
+        ?? node.actionScriptPayload(forTrigger: "onPress", vp: vp)
+        ?? node.actionScriptPayload(forTrigger: "onClick", vp: vp),
+      !onTapScript.isEmpty
+    {
+      runScriptPayload(
+        onTapScript,
+        actionKey: "\(nodeId):onTap",
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        scheduler: context.scheduler
+      )
+    } else if let linkNav {
+      performTypedNavigation(
+        nav: linkNav,
+        stateStore: context.stateStore,
+        navigationListener: context.navigationListener,
+        layoutCache: context.layoutCache,
+        namespace: context.activeNamespace,
+        trust: context.resolvedTrust,
+        scheduler: context.scheduler,
+        telemetry: clickTelemetry
+      )
+    }
+    StateChangeDrain.drainAfterUserInteraction(on: context.stateStore)
+  }
+
+  @ViewBuilder
+  private var baseContent: some View {
+    if useAe2d {
+      AnimatedSvgView(node: node, context: context)
+    } else {
+      SvgVectorView(
+        node: node,
+        vp: context.vp,
+        svgElement: svgElement,
+        children: children,
+        viewportState: context.viewportState
+      )
+    }
+  }
+
+  var body: some View {
+    baseContent.overlay {
+      GeometryReader { geo in
+        let viewSize = geo.size
+        let xf = SvgViewBoxTransform.fromViewBox(
+          svgElement.viewBox,
+          preserveAspectRatio: svgElement.preserveAspectRatio,
+          viewSize: viewSize
+        )
+        let handleTap: (CGPoint) -> Void = { location in
+          if let hit = hitTestSvgRegions(
+            svgElement.hitRegions,
+            viewBox: svgElement.viewBox,
+            preserveAspectRatio: svgElement.preserveAspectRatio,
+            viewSize: viewSize,
+            point: location
+          ) {
+            dispatchRegion(hit, at: location)
+          }
+        }
+        let gestureOverlay = Color.clear.contentShape(Rectangle())
+        #if os(iOS)
+          let interactiveOverlay = gestureOverlay.onTapGesture(coordinateSpace: .local) {
+            handleTap($0)
+          }
+        #else
+          let interactiveOverlay = gestureOverlay.gesture(
+            SpatialTapGesture(coordinateSpace: .local).onEnded { handleTap($0.location) }
+          )
+        #endif
+        interactiveOverlay.accessibilityChildren {
+          ForEach(Array(svgElement.hitRegions.enumerated()), id: \.offset) { _, hit in
+            if hit.width > 0 && hit.height > 0 {
+              let rect = xf.toViewRect(
+                x: hit.x, y: hit.y, width: hit.width, height: hit.height)
+              let vw = max(rect.width, 1)
+              let vh = max(rect.height, 1)
+              let a11yName = hit.label.isEmpty ? hit.id : hit.label
+              let baseA11y =
+                Color.clear
+                .frame(width: vw, height: vh)
+                .position(x: rect.minX + vw * 0.5, y: rect.minY + vh * 0.5)
+                .accessibilityElement()
+                .accessibilityLabel(a11yName)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                  dispatchRegion(
+                    hit,
+                    at: CGPoint(x: rect.minX + vw * 0.5, y: rect.minY + vh * 0.5)
+                  )
+                }
+              if !hit.tooltip.isEmpty {
+                baseA11y.accessibilityHint(hit.tooltip)
+              } else {
+                baseA11y
+              }
+            }
+          }
+        }
+      }
+      .environment(\.layoutDirection, .leftToRight)
+    }
+  }
 }

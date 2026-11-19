@@ -102,7 +102,9 @@ class HarnessSessionTest {
     routes["http://10.0.2.2:8080/index"] = hostScreen to "1"
 
     RouteResolver.connectionFactory = { url ->
-      val key = url.toString()
+      // Routes are fetched as their explicit `.pb` page (`RuntimeEnv.resolveRoute`); the fake
+      // server keys them by route, as `aether_server` does.
+      val key = url.toString().replace(Regex("""\.pb(?=$|[?#])"""), "")
       requestedLayouts.add(key)
       val entry = routes[key]
       if (entry != null) {

@@ -204,9 +204,11 @@ export function createAetherI18n(): AetherI18nInstance {
       }
 
       if (typeof document !== 'undefined') {
-        document.cookie = tag
-          ? `ae_locale=${encodeURIComponent(tag)}; path=/; max-age=31536000; SameSite=Lax`
-          : 'ae_locale=; path=/; max-age=0; SameSite=Lax';
+        try {
+          document.cookie = tag
+            ? `ae_locale=${encodeURIComponent(tag)}; path=/; max-age=31536000; SameSite=Lax`
+            : 'ae_locale=; path=/; max-age=0; SameSite=Lax';
+        } catch (_) {}
       }
       syncLangQueryParam(tag);
 

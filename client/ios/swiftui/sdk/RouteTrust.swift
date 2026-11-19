@@ -397,7 +397,7 @@ private struct ActionSchedulerKey: EnvironmentKey {
 
 extension EnvironmentValues {
   /// Trust of the route being rendered. Defaults to untrusted so that any view rendered outside
-  /// a `UiViewportCanvas` fails closed.
+  /// a `AetherHost` fails closed.
   public var routeTrust: RouteTrust {
     get { self[RouteTrustKey.self] }
     set { self[RouteTrustKey.self] = newValue }

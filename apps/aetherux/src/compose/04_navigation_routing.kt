@@ -16,7 +16,18 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.navigation.compose.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -70,7 +81,7 @@ fun NavigationRoutingScreen() {
 
           // Demo Content
           Box(
-            contentAlignment = Alignment.CenterHorizontally,
+            contentAlignment = Alignment.CenterStart,
             modifier =
               Modifier.padding(24.dp)
                 .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
@@ -95,11 +106,7 @@ fun NavigationRoutingScreen() {
               )
 
               // Click to Push screen
-              Button(
-                onClick = { navController.navigate("/details") },
-                variant = ComponentVariant.Primary,
-                size = ComponentSize.Medium,
-              ) {
+              Button(onClick = { navController.navigate("/details") }) {
                 Text("Go to details screen")
               }
             }
@@ -114,9 +121,7 @@ fun NavigationRoutingScreen() {
       title = "Lesson 4: Details screen",
       modifier = Modifier.a11yHint("Lesson 4: Details screen"),
     ) {
-      Column(
-        modifier = Modifier.fillMaxSize().background(AetherTheme.colors.surface),
-      ) {
+      Column(modifier = Modifier.fillMaxSize().background(AetherTheme.colors.surface)) {
         // Header
         Box(
           modifier =
@@ -130,10 +135,11 @@ fun NavigationRoutingScreen() {
             verticalAlignment = Alignment.CenterVertically,
           ) {
             // Back navigation button
-            Button(
+            TextButton(
               onClick = { navController.popBackStack() },
-              variant = ComponentVariant.Ghost,
-              size = ComponentSize.Small,
+              modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text("Back")
             }
@@ -153,7 +159,7 @@ fun NavigationRoutingScreen() {
         ) {
           // Demo Content for /details
           Box(
-            contentAlignment = Alignment.CenterHorizontally,
+            contentAlignment = Alignment.CenterStart,
             modifier =
               Modifier.padding(24.dp)
                 .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
@@ -179,20 +185,12 @@ fun NavigationRoutingScreen() {
 
               Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 // Pop button
-                Button(
-                  onClick = { navController.popBackStack() },
-                  variant = ComponentVariant.Secondary,
-                  size = ComponentSize.Medium,
-                ) {
+                FilledTonalButton(onClick = { navController.popBackStack() }) {
                   Text("Back to home")
                 }
 
                 // Replace route example
-                Button(
-                  onClick = { navController.navigate("/home", replace = true) },
-                  variant = ComponentVariant.Outline,
-                  size = ComponentSize.Medium,
-                ) {
+                OutlinedButton(onClick = { navController.navigate("/home", replace = true) }) {
                   Text("Replace with /home")
                 }
               }

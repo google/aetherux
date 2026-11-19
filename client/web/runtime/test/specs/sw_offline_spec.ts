@@ -27,6 +27,7 @@ import {
   OfflineSwScope,
   installOfflineCaching,
   isImmutableAssetPath,
+  isStudioPath,
   offlineCachingRequested,
   purgeOfflineCaches,
 } from '../../src/sw_offline';
@@ -157,6 +158,14 @@ describe('offline worker (src/sw_offline.ts)', () => {
       false,
     );
     expect(isImmutableAssetPath('/images/hero.0badf00d.png')).toBe(false);
+  });
+
+  it('never takes Aether Studio for part of the app', () => {
+    // Studio has its own runtime; the app's worker lets its pages through.
+    expect(isStudioPath('/_aether/studio')).toBe(true);
+    expect(isStudioPath('/_aether/studio/scripts/aether.0badf00d.js')).toBe(true);
+    expect(isStudioPath('/studio')).toBe(false);
+    expect(isStudioPath('/_aether/studiox')).toBe(false);
   });
 
   it('keeps an offline-enabled page from the network and serves it offline', async () => {

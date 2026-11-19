@@ -1,0 +1,432 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* ==========================================================================
+   Aether Studio - Workbench Layout & Design Tokens
+   ========================================================================== */
+
+:root,
+.studio-workbench,
+.studio-theme-dark {
+  /* Studio Structural Dimensions */
+  --studio-header-height: 48px;
+  --studio-sidebar-width-left: 400px;
+  --studio-sidebar-width-right: 400px;
+  --studio-resizer-width: 5px;
+
+  /* Theme Surfaces (Harmonized with Old Studio Palette) */
+  --studio-surface-canvas: #020617;
+  --studio-canvas-dot: #334155;
+  --studio-surface-panel: #090d16;
+  --studio-surface-chrome: #0f172a;
+  --studio-surface-well: #050811;
+  --studio-surface-footer: #070b13;
+  --studio-surface-card: #0f172a;
+  --studio-surface-subtle: rgba(255, 255, 255, 0.03);
+
+  /* Borders & Accents */
+  --color-accent: #38bdf8;
+  --studio-border: var(--color-border);
+  --studio-border-hover: var(--color-border-hover);
+  --studio-accent: var(--color-accent);
+
+  /* Pill Buttons */
+  --studio-pill-bg: var(--studio-surface-panel);
+  --studio-pill-bg-active: #334155;
+  --studio-pill-border-active: #475569;
+  --studio-pill-text-active: var(--color-text);
+  --studio-pill-text: var(--color-text-muted);
+
+  /* Tabs & Path */
+  --studio-tab-underline-active: var(--color-accent);
+  --studio-path-bg: var(--studio-surface-panel);
+  --studio-path-text: var(--color-accent);
+
+  --studio-server-active-bg: #15803d;
+  --studio-server-active-text: #ffffff;
+  --studio-device-bezel: #334155;
+  --studio-device-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16), 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 4px 16px -2px rgba(0, 0, 0, 0.5);
+  --studio-codeframe-bg: rgba(0, 0, 0, 0.5);
+  --studio-codeframe-border: rgba(255, 255, 255, 0.08);
+  --studio-codeframe-text: #94a3b8;
+
+  /* Typography */
+  --studio-font-sans: var(--font-sans);
+  --studio-font-mono: var(--font-mono);
+  --studio-text-primary: var(--color-text);
+  --studio-text-secondary: var(--color-text-muted);
+  --studio-text-tertiary: var(--color-text-subtle);
+}
+
+.studio-theme-light {
+  --studio-surface-canvas: #f1f5f9;
+  --studio-canvas-dot: #94a3b8;
+  --studio-surface-panel: #ffffff;
+  --studio-surface-chrome: #f8fafc;
+  --studio-surface-well: #f8fafc;
+  --studio-surface-footer: #f1f5f9;
+  --studio-surface-card: #ffffff;
+  --studio-surface-subtle: rgba(15, 23, 42, 0.04);
+  --studio-pill-bg: #e2e8f0;
+  --studio-pill-bg-active: #ffffff;
+  --studio-pill-border-active: #cbd5e1;
+  --studio-pill-text-active: #0f172a;
+  --studio-pill-text: #475569;
+  --studio-tab-underline-active: #0284c7;
+  --studio-path-bg: #e0f2fe;
+  --studio-path-text: #0369a1;
+  --studio-server-active-bg: #15803d;
+  --studio-server-active-text: #ffffff;
+  --studio-device-bezel: #334155;
+  --studio-device-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 20px 40px -12px rgba(15, 23, 42, 0.16), 0 4px 12px -2px rgba(15, 23, 42, 0.08);
+  --studio-codeframe-bg: #f8fafc;
+  --studio-codeframe-border: #e2e8f0;
+  --studio-codeframe-text: #334155;
+
+  /* Core semantic palette overrides for WCAG AA Light Mode parity */
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #f1f5f9;
+  --color-surface-container: #f1f5f9;
+  --color-surface-hover: #e2e8f0;
+  --color-surface-active: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-text-subtle: #64748b;
+  --color-on-surface: #0f172a;
+  --color-on-surface-variant: #475569;
+  --color-border: #e2e8f0;
+  --color-border-hover: #cbd5e1;
+  --color-border-focus: #0284c7;
+  --color-primary: #2563eb;
+  --color-primary-hover: #1d4ed8;
+  --color-primary-subtle: #eff6ff;
+  --color-accent: #0284c7;
+  --color-accent-hover: #0369a1;
+  --color-accent-subtle: #e0f2fe;
+  --color-success: #16a34a;
+  --color-success-subtle: #f0fdf4;
+  --color-on-success: #ffffff;
+  --color-warning: #d97706;
+  --color-warning-subtle: #fffbeb;
+  --color-on-warning: #ffffff;
+  --color-error: #dc2626;
+  --color-error-subtle: #fef2f2;
+  --color-on-error: #ffffff;
+  --color-fatal: #7f1d1d;
+  --color-fatal-subtle: #fef2f2;
+  --color-on-fatal: #ffffff;
+  --color-info: #0284c7;
+  --color-info-subtle: #f0f9ff;
+  --color-on-info: #ffffff;
+
+  --sys-color-studio-surface-canvas: var(--studio-surface-canvas);
+  --sys-color-studio-canvas-dot: var(--studio-canvas-dot);
+  --sys-color-studio-surface-panel: var(--studio-surface-panel);
+  --sys-color-studio-surface-chrome: var(--studio-surface-chrome);
+  --sys-color-studio-surface-well: var(--studio-surface-well);
+  --sys-color-studio-surface-footer: var(--studio-surface-footer);
+  --sys-color-studio-surface-card: var(--studio-surface-card);
+  --sys-color-studio-surface-subtle: var(--studio-surface-subtle);
+  --sys-color-studio-pill-bg: var(--studio-pill-bg);
+  --sys-color-studio-pill-bg-active: var(--studio-pill-bg-active);
+  --sys-color-studio-pill-border-active: var(--studio-pill-border-active);
+  --sys-color-studio-pill-text-active: var(--studio-pill-text-active);
+  --sys-color-studio-pill-text: var(--studio-pill-text);
+  --sys-color-studio-tab-underline-active: var(--studio-tab-underline-active);
+  --sys-color-studio-path-bg: var(--studio-path-bg);
+  --sys-color-studio-path-text: var(--studio-path-text);
+  --sys-color-studio-server-active-bg: var(--studio-server-active-bg);
+  --sys-color-studio-server-active-text: var(--studio-server-active-text);
+  --sys-color-studio-device-bezel: var(--studio-device-bezel);
+}
+
+/* Studio Root Workbench Container */
+.studio-workbench {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: var(--studio-surface-canvas);
+  color: var(--studio-text-primary);
+  font-family: var(--studio-font-sans);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* Top Workbench Header Bar */
+.studio-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--studio-header-height);
+  min-height: var(--studio-header-height);
+  max-height: var(--studio-header-height);
+  padding: 0 16px;
+  background-color: var(--studio-surface-panel);
+  border-bottom: 1px solid var(--studio-border);
+  box-sizing: border-box;
+  z-index: 20;
+}
+
+/* App Body: 3-Column Split Grid */
+.studio-body {
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  width: 100%;
+  height: calc(100vh - var(--studio-header-height));
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+/* Left Sidebar: Layout Source Viewer (400px) */
+.studio-panel-left {
+  display: flex;
+  flex-direction: column;
+  width: var(--studio-sidebar-width-left);
+  min-width: 280px;
+  max-width: 600px;
+  height: 100%;
+  background-color: var(--studio-surface-panel);
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Center Workspace: Simulator Frame */
+.studio-workspace-center {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 400px;
+  height: 100%;
+  background-color: var(--studio-surface-canvas);
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Right Sidebar: Console Panel (400px) */
+.studio-panel-right {
+  display: flex;
+  flex-direction: column;
+  width: var(--studio-sidebar-width-right);
+  min-width: 280px;
+  max-width: 600px;
+  height: 100%;
+  background-color: var(--studio-surface-panel);
+  box-sizing: border-box;
+  overflow: hidden;
+  position: relative;
+}
+
+/* Vertical Splitter Drag Gutters */
+.studio-splitter {
+  width: var(--studio-resizer-width);
+  min-width: var(--studio-resizer-width);
+  height: 100%;
+  background-color: var(--studio-border);
+  cursor: col-resize;
+  user-select: none;
+  transition: background-color 0.15s ease;
+  z-index: 10;
+}
+
+.studio-splitter:hover,
+.studio-splitter.active {
+  background-color: var(--studio-accent);
+}
+
+/* Wireframe Placeholder Cards & Labels */
+.studio-wireframe-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  margin: 12px;
+  padding: 20px;
+  border: 1px dashed var(--studio-border);
+  border-radius: 8px;
+  background-color: var(--studio-surface-subtle);
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.studio-wireframe-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--studio-accent);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.studio-wireframe-desc {
+  font-size: 11px;
+  color: var(--studio-text-secondary);
+  font-family: var(--studio-font-mono);
+  margin: 0;
+}
+
+.studio-wireframe-dim {
+  display: inline-block;
+  font-size: 10px;
+  color: var(--studio-text-tertiary);
+  font-family: var(--studio-font-mono);
+  margin-top: 8px;
+  padding: 2px 6px;
+  background-color: rgba(255, 255, 255, 0.05);
+  border-radius: 4px;
+}
+
+/* Studio Compiler Diagnostic Cards & Severity Badges */
+.studio-diag-card[data-severity="fatal"] {
+  background-color: var(--color-fatal-subtle) !important;
+  border-color: var(--color-fatal) !important;
+}
+.studio-diag-card[data-severity="error"] {
+  background-color: var(--color-error-subtle) !important;
+  border-color: var(--color-error) !important;
+}
+.studio-diag-card[data-severity="warning"] {
+  background-color: var(--color-warning-subtle) !important;
+  border-color: var(--color-warning) !important;
+}
+.studio-diag-card[data-severity="suggestion"] {
+  background-color: var(--color-info-subtle) !important;
+  border-color: var(--color-info) !important;
+}
+
+.studio-diag-badge[data-severity="fatal"] {
+  background-color: var(--color-fatal) !important;
+  color: var(--color-on-fatal) !important;
+}
+.studio-diag-badge[data-severity="error"] {
+  background-color: var(--color-error) !important;
+  color: var(--color-on-error) !important;
+}
+.studio-diag-badge[data-severity="warning"] {
+  background-color: var(--color-warning) !important;
+  color: var(--color-on-warning) !important;
+}
+.studio-diag-badge[data-severity="suggestion"] {
+  background-color: var(--color-info) !important;
+  color: var(--color-on-info) !important;
+}
+
+.studio-ai-copy-btn {
+  opacity: 0.45;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+.studio-diag-card:hover .studio-ai-copy-btn {
+  opacity: 0.85;
+}
+.studio-ai-copy-btn:hover {
+  opacity: 1 !important;
+  background-color: rgba(255, 255, 255, 0.08) !important;
+  color: var(--color-text) !important;
+}
+
+.device-viewport {
+  color-scheme: normal;
+}
+
+.simulator-frames-container {
+  background-image: radial-gradient(var(--studio-canvas-dot) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+.simulator-viewport-wrapper {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  box-sizing: border-box;
+  overflow: hidden;
+  transition: width 0.12s ease-out, height 0.12s ease-out;
+}
+
+.simulator-viewport-wrapper[data-autofit="false"] {
+  overflow: visible;
+}
+
+.device-frame {
+  width: 412px;
+  height: 941px;
+  border-radius: 28px;
+  border: 4px solid var(--studio-device-bezel);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  box-shadow: var(--studio-device-shadow);
+  flex-shrink: 0;
+  transform-origin: top center;
+  transition: transform 0.12s ease-out;
+}
+
+.device-frame[data-platform="android"],
+.device-frame.platform-android {
+  width: 412px;
+  height: 941px;
+  border-radius: 28px;
+  border: 4px solid var(--studio-device-bezel);
+}
+
+.device-frame[data-platform="ios"],
+.device-frame.platform-ios {
+  width: 393px;
+  height: 880px;
+  border-radius: 28px;
+  border: 4px solid #1e293b;
+}
+
+.device-frame[data-platform="mweb"],
+.device-frame.platform-mweb {
+  width: 390px;
+  height: 905px;
+  border-radius: 28px;
+  border: 4px solid #475569;
+}
+
+.device-frame[data-platform="dweb"],
+.device-frame.platform-dweb {
+  width: 1280px;
+  height: 835px;
+  border-radius: 8px;
+  border: 3px solid #475569;
+}
+
+.device-frame:not([style*="transform"]) {
+  transform: scale(0.62);
+}
+
+.simulator-viewport-wrapper:not([style*="height"]) {
+  height: calc(941px * 0.62);
+}
+
+.android-chrome-bar,
+.ios-chrome-bar {
+  background-color: var(--studio-surface-chrome);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 10px;
+}
+

@@ -148,7 +148,7 @@ internal class NodeKeyframeAnimationStates(
 
 internal fun resolveKeyframeStopColor(
   stop: TypedKeyframeStop,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): Color =
   when {
     stop.hasColorValueTokenKey ->
@@ -228,7 +228,7 @@ private fun animateKeyframeTrackColor(
 internal fun rememberNodeKeyframeAnimationStates(
   node: UpbNode,
   vp: Long = LocalViewportHandle.current,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): NodeKeyframeAnimationStates? {
   val anim = node.animationVal(vp, viewportState) ?: return null
   if (anim.tracksCount == 0 || anim.triggerStateKey.isNotEmpty()) return null
@@ -569,7 +569,7 @@ fun applyNodeAnimation(
   node: UpbNode,
   modifier: Modifier,
   vp: Long = LocalViewportHandle.current,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): Modifier {
   val states = rememberNodeKeyframeAnimationStates(node, vp, viewportState) ?: return modifier
   var res = modifier
@@ -674,6 +674,8 @@ internal fun buildLeanVisualModifier(
       val baseRotZ = typedTransform?.rotateDeg ?: 0f
       val layerTxDp = typedTransform?.translateXDp?.value ?: 0f
       val layerTyDp = typedTransform?.translateYDp?.value ?: 0f
+      val layerTxFraction = typedTransform?.translateXFraction ?: 0f
+      val layerTyFraction = typedTransform?.translateYFraction ?: 0f
       val baseSkewX = typedTransform?.skewXDeg ?: 0f
       val baseSkewY = typedTransform?.skewYDeg ?: 0f
       val parsedTransformOrigin = parseTransformOrigin(node.transformOriginStr(styleVp))
@@ -684,7 +686,9 @@ internal fun buildLeanVisualModifier(
             baseScaleY != 1.0f ||
             baseRotZ != 0f ||
             layerTxDp != 0f ||
-            layerTyDp != 0f
+            layerTyDp != 0f ||
+            layerTxFraction != 0f ||
+            layerTyFraction != 0f
         ) {
           Modifier.graphicsLayer {
             alpha = rawOpacity
@@ -692,8 +696,13 @@ internal fun buildLeanVisualModifier(
             scaleX = baseScaleX
             scaleY = baseScaleY
             if (baseRotZ != 0f) rotationZ = baseRotZ
-            if (layerTxDp != 0f) translationX = layerTxDp * density
-            if (layerTyDp != 0f) translationY = layerTyDp * density
+            // A percentage translate is a fraction of the layer's own size (CSS `translate(-50%)`).
+            if (layerTxDp != 0f || layerTxFraction != 0f) {
+              translationX = layerTxDp * density + layerTxFraction * size.width
+            }
+            if (layerTyDp != 0f || layerTyFraction != 0f) {
+              translationY = layerTyDp * density + layerTyFraction * size.height
+            }
           }
         } else {
           Modifier
@@ -1291,7 +1300,7 @@ internal class DecoratedNodeModifiers(
 internal fun rememberDecoratedNodeModifiers(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier,
   layoutCache: LayoutCache?,
@@ -1736,7 +1745,16 @@ internal fun rememberDecoratedNodeModifiers(
     nodeType == ClientNodeType.BUTTON &&
       ((env != null && !env.hasCustomComponentOverrides) ||
         !ComponentRegistry.hasCustomOverride("BUTTON"))
-  val hasTapAction = !isStandardButton && (actionMask and CANVAS_ACTION_ON_TAP) != 0
+  // SVG nodes with `SvgElement.hit_regions` resolve taps per region inside `svgBuilder`
+  // (STATE_SEMANTICS.md §16.1), suppressing taps outside all regions and exposing per-region
+  // button semantics instead of merging the whole SVG into one button.
+  val isHitRegionSvg =
+    nodeType == ClientNodeType.SVG &&
+      node.svgElementHitRegionsCount(styleVp) > 0 &&
+      ((env != null && !env.hasCustomComponentOverrides) ||
+        !ComponentRegistry.hasCustomOverride("SVG"))
+  val handlesOwnPrimaryTap = isStandardButton || isHitRegionSvg
+  val hasTapAction = !handlesOwnPrimaryTap && (actionMask and CANVAS_ACTION_ON_TAP) != 0
   val eagerTapAction =
     if (hasTapAction && rawLinkNav == null && layoutCache != null) {
       node.findProtoAction(styleVp, "onTap", "onPress", "onClick")
@@ -1745,9 +1763,13 @@ internal fun rememberDecoratedNodeModifiers(
     }
   val hasDoubleTapAction = (actionMask and CANVAS_ACTION_ON_DOUBLE_TAP) != 0
   val hasLongPressAction = (actionMask and CANVAS_ACTION_ON_LONG_PRESS) != 0
-  val linkNav = if (!isStandardButton) rawLinkNav else null
+  val linkNav = if (!handlesOwnPrimaryTap) rawLinkNav else null
   val navTarget =
-    if (!isStandardButton) (rawLinkNav?.url ?: extractNavTargetFromAction(eagerTapAction)) else null
+    if (!handlesOwnPrimaryTap) {
+      rawLinkNav?.url ?: extractNavTargetFromAction(eagerTapAction)
+    } else {
+      null
+    }
   val hasPointerInputBetweenBoxAndPadding =
     interactionSource != null ||
       isInert ||
@@ -1914,6 +1936,8 @@ internal fun rememberDecoratedNodeModifiers(
   val baseRotZ = typedTransform?.rotateDeg ?: 0f
   val layerTxDp = typedTransform?.translateXDp?.value ?: 0f
   val layerTyDp = typedTransform?.translateYDp?.value ?: 0f
+  val layerTxFraction = typedTransform?.translateXFraction ?: 0f
+  val layerTyFraction = typedTransform?.translateYFraction ?: 0f
   val baseSkewX = typedTransform?.skewXDeg ?: 0f
   val baseSkewY = typedTransform?.skewYDeg ?: 0f
   val parsedTransformOrigin = parseTransformOrigin(node.transformOriginStr(styleVp))
@@ -1943,7 +1967,9 @@ internal fun rememberDecoratedNodeModifiers(
       baseScaleY != 1.0f ||
       baseRotZ != 0f ||
       layerTxDp != 0f ||
-      layerTyDp != 0f
+      layerTyDp != 0f ||
+      layerTxFraction != 0f ||
+      layerTyFraction != 0f
   val outerGfxModifier: Modifier =
     if (needsOuterLayer) {
       Modifier.graphicsLayer {
@@ -1993,8 +2019,14 @@ internal fun rememberDecoratedNodeModifiers(
           (triggeredTranslationYState?.value ?: 0f) +
             (keyframeStates?.translationY?.value ?: 0f) +
             effTyDp
-        if (tx != 0f) translationX = tx * density
-        if (ty != 0f) translationY = ty * density
+        // The style's percentage translate (a fraction of the layer's own size) holds while no
+        // drag or transition presents another translation.
+        val txFraction =
+          if (canUseLiveX || transitionStates?.translationXDp != null) 0f else layerTxFraction
+        val tyFraction =
+          if (canUseLiveY || transitionStates?.translationYDp != null) 0f else layerTyFraction
+        if (tx != 0f || txFraction != 0f) translationX = tx * density + txFraction * size.width
+        if (ty != 0f || tyFraction != 0f) translationY = ty * density + tyFraction * size.height
       }
     } else {
       Modifier

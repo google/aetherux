@@ -712,7 +712,7 @@ pub(crate) fn register_router_class(
 }
 
 pub(crate) fn register_viewport_state(env: &mut JNIEnv) -> Result<(), RegistrationError> {
-    let class_name = "com/google/aetherux/render/UiViewportState";
+    let class_name = "com/google/aetherux/render/AetherHostState";
     let trace = registration_trace!(register_viewport_state);
     let Some(class) = trace.find_class(env, class_name) else {
         return Err(RegistrationError(format!(
@@ -1049,6 +1049,16 @@ pub(crate) fn register_layout_cache_class(
             name: "nativeApplyBasePath".into(),
             sig: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".into(),
             fn_ptr: nativeCacheApplyBasePath as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeRouteUrl".into(),
+            sig: "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;".into(),
+            fn_ptr: nativeCacheRouteUrl as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeLayoutBasePath".into(),
+            sig: "([B)Ljava/lang/String;".into(),
+            fn_ptr: nativeCacheLayoutBasePath as *mut std::ffi::c_void,
         },
         NativeMethod {
             name: "nativeExternalAccess".into(),
@@ -1401,6 +1411,70 @@ pub unsafe extern "system" fn nativeClearTokens<'local>(
     if let Ok(mut resolver) = crate::token_resolver::GLOBAL_TOKEN_RESOLVER.write() {
         resolver.clear();
     }
+}
+
+/// Loads serialized `IconBundle` bytes into `GLOBAL_ICON_BUNDLE`.
+#[no_mangle]
+pub unsafe extern "system" fn nativeLoadIconBundleBytes<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    bytes: JByteArray<'local>,
+) -> jboolean {
+    if bytes.is_null() {
+        return 0;
+    }
+    let vec = jbytearray_to_vec(&mut env, &bytes);
+    if vec.is_empty() {
+        return 0;
+    }
+    if crate::token_resolver::aether_load_icon_bundle_bytes(vec) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Clears `GLOBAL_ICON_BUNDLE` (for tests).
+#[no_mangle]
+pub unsafe extern "system" fn nativeClearIconBundle<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) {
+    crate::token_resolver::aether_clear_icon_bundle();
+}
+
+/// Generation counter of `GLOBAL_ICON_BUNDLE`.
+#[no_mangle]
+pub unsafe extern "system" fn nativeIconBundleGeneration<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jlong {
+    crate::token_resolver::aether_icon_bundle_generation() as jlong
+}
+
+/// Resolves an `IconGlyph` from `GLOBAL_ICON_BUNDLE` for `(name, fill, weight, platform)`,
+/// returning serialized `IconGlyph` bytes or `null` when absent.
+#[no_mangle]
+pub unsafe extern "system" fn nativeIconGlyph<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    name: JString<'local>,
+    fill: jint,
+    weight: jint,
+    platform: jint,
+) -> jbyteArray {
+    if name.is_null() {
+        return std::ptr::null_mut();
+    }
+    let name_str = jstring_to_rust_string(&mut env, name);
+    if name_str.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let bytes = crate::token_resolver::aether_icon_glyph(name_str, fill, weight, platform);
+    if bytes.is_empty() {
+        return std::ptr::null_mut();
+    }
+    bytes_to_jbytearray(&mut env, &bytes)
 }
 
 #[no_mangle]
@@ -2074,6 +2148,26 @@ pub(crate) fn register_direct_jni_bridge(env: &mut JNIEnv) -> Result<(), Registr
             fn_ptr: nativeClearTokens as *mut std::ffi::c_void,
         },
         NativeMethod {
+            name: "nativeLoadIconBundleBytes".into(),
+            sig: "([B)Z".into(),
+            fn_ptr: nativeLoadIconBundleBytes as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeClearIconBundle".into(),
+            sig: "()V".into(),
+            fn_ptr: nativeClearIconBundle as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeIconBundleGeneration".into(),
+            sig: "()J".into(),
+            fn_ptr: nativeIconBundleGeneration as *mut std::ffi::c_void,
+        },
+        NativeMethod {
+            name: "nativeIconGlyph".into(),
+            sig: "(Ljava/lang/String;III)[B".into(),
+            fn_ptr: nativeIconGlyph as *mut std::ffi::c_void,
+        },
+        NativeMethod {
             name: "nativeAppFontsEncoded".into(),
             sig: "()Ljava/lang/String;".into(),
             fn_ptr: nativeAppFontsEncoded as *mut std::ffi::c_void,
@@ -2457,6 +2551,7 @@ pub unsafe extern "system" fn JNI_OnLoad(
     register!(register_node_accessors);
     register!(register_tree_accessors);
     register!(register_flat_scene_bridge);
+    register!(register_script_modules);
 
     jni::sys::JNI_VERSION_1_6
 }

@@ -306,6 +306,11 @@ active:
 
 \=== "Compose"
 
+<!-- snippet: file
+@Composable fun LiveScoreboard() { Text("LiveScoreboard") }
+@Composable fun LiveChatFeed() { Text("LiveChatFeed") }
+-->
+
 ```kotlin
 @Screen(
   title = "Live Match",
@@ -341,21 +346,41 @@ struct LiveMatchScreen: View {
 
 === "JSX"
 
+<!-- snippet: file
+function LiveScoreboard() { return <Text>2 - 1</Text>; }
+function LiveChatFeed() { return <Text>Chat</Text>; }
+-->
+
 ```jsx
+export const metadata = {
+  title: "Live Match",
+  channels: ["matches/101", "chat/101"],
+};
+
 export default function LiveMatchScreen() {
   return (
-    <Screen
-      title="Live Match"
-      channels={["matches/101", "chat/101"]}
-    >
+    <VStack style={{ gap: 12 }}>
       <LiveScoreboard />
       <LiveChatFeed />
-    </Screen>
+    </VStack>
   );
 }
 ```
 
 \=== "Flutter"
+
+<!-- snippet: file
+class LiveScoreboard extends StatelessWidget {
+  const LiveScoreboard({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('2 - 1');
+}
+class LiveChatFeed extends StatelessWidget {
+  const LiveChatFeed({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Chat');
+}
+-->
 
 ```dart
 @Screen(
@@ -608,6 +633,10 @@ Configure the host, port, TLS certificates, and compression settings in the `ser
 }
 ```
 
+*   **Shared Brotli dictionary (`compression_dictionary`)**: Off unless set to
+    `true`. When on, `aether build` writes `_aether/dict/aether_v1.dict` and
+    pages link it with `<link rel="compression-dictionary">`; when off, pages
+    carry no link.
 * **HTTP/2 cleartext (`h2c`)**: Enabled by default on the primary port (`8080`) with automatic negotiation for HTTP/1.1 browsers and multiplexed HTTP/2 mobile clients.
 * **Locale negotiation**: The `i18n` block in `aether_app_config.json` controls which locales the server negotiates from URL prefixes, `?lang=`, the `ae_locale` cookie, and `Accept-Language`. See [Internationalization](i18n#locale-negotiation).
 * **Standalone TLS (HTTPS)**: Set `"tls.enabled": true` with certificate and key paths, or pass `--tls`, `--cert-file <path>`, `--key-file <path>`, and `--tls-port <port>` on the command line.

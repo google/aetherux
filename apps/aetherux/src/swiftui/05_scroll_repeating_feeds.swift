@@ -113,6 +113,7 @@ struct ScrollRepeatingFeedsScreen: View {
               .accessibilityHeading(.h2)
 
             TextField("Filter feed items", text: $searchQuery)
+              .textFieldStyle(.roundedBorder)
               .padding(4)
 
             VStack(alignment: .leading, spacing: 12) {
@@ -143,8 +144,14 @@ struct ScrollRepeatingFeedsScreen: View {
                     .font(.subheadline.bold())
                     .foregroundStyle(AetherTheme.colors.text)
                     .lineSpacing(AetherTheme.leading.relaxed)
-                  AsyncImage(url: item.imageUrl, alt: item.title)
-                    .scaledToFill()
+                  AsyncImage(url: URL(string: item.imageUrl)) { image in
+                    image
+                      .resizable()
+                      .scaledToFill()
+                  } placeholder: {
+                    Color.clear
+                  }
+                  .accessibilityLabel(item.title)
                     .frame(maxWidth: .infinity, minHeight: 100, maxHeight: 100)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }

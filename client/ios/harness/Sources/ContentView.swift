@@ -172,7 +172,7 @@ struct InstalledRoute: Sendable {
 }
 
 /// Bridges the canvas' navigation callbacks to the host model. Held strongly by the model because
-/// `UiViewportCanvas` only keeps a weak reference to its listener.
+/// `AetherHost` only keeps a weak reference to its listener.
 public final class AppNavigationDelegate: NavigationListener, @unchecked Sendable {
   public var onNavigateCallback: ((String) -> Void)?
   public var onNavigateWithTransitionCallback: ((String, Bool, String?) -> Void)?
@@ -502,7 +502,7 @@ final class OriginSession: ObservableObject {
   let navigationDelegate = AppNavigationDelegate()
   /// The core native asset scope (`NativeAssetSessions.begin()`) its viewports and fetches use.
   let nativeAssetScope: UInt64
-  @Published private(set) var viewportState = UiViewportState()
+  @Published private(set) var viewportState = AetherHostState()
   @Published private(set) var viewportTrust: RouteTrust
   @Published private(set) var hasRoot = false
   @Published private(set) var isLoading = false
@@ -675,27 +675,12 @@ final class OriginSession: ObservableObject {
     }
     let request = HostModel.layoutRequest(url: url, clientVersion: clientVersion)
     do {
-      var (data, response) = try await network.data(for: request)
+      // The route's explicit `.pb` page (`layoutURL(for:)`): a static host serves the file and
+      // the server renders the route, so one request answers either.
+      let (data, response) = try await network.data(for: request)
       guard !Task.isCancelled, !isClosed else { return }
-      guard var http = response as? HTTPURLResponse else {
+      guard let http = response as? HTTPURLResponse else {
         throw URLError(.badServerResponse)
-      }
-      if HostModel.shouldTryStaticPbFallback(http: http, data: data) {
-        for fallbackURL in HostModel.staticPbFallbackURLs(for: url) {
-          let fallbackRequest = HostModel.layoutRequest(
-            url: fallbackURL, clientVersion: clientVersion)
-          let (fallbackData, fallbackResponse) = try await network.data(for: fallbackRequest)
-          guard !Task.isCancelled, !isClosed else { return }
-          if let fallbackHttp = fallbackResponse as? HTTPURLResponse,
-            (200..<300).contains(fallbackHttp.statusCode),
-            !fallbackData.isEmpty,
-            !HostModel.isStaticHtmlResponse(http: fallbackHttp, data: fallbackData)
-          {
-            data = fallbackData
-            http = fallbackHttp
-            break
-          }
-        }
       }
       // A redirect off the origin would be another app shown inside this session.
       guard http.url.flatMap(aetherOrigin(of:)) == origin else {
@@ -706,6 +691,8 @@ final class OriginSession: ObservableObject {
         fail("\(displayName) responded with HTTP \(http.statusCode) for \(route)")
         return
       }
+      // A page from a static host names where the session app's routes and assets are.
+      RuntimeEnv.shared.adoptBasePath(fromLayout: data)
       let rawToken = http.value(forHTTPHeaderField: "X-Aether-Token")?
         .trimmingCharacters(in: .whitespacesAndNewlines)
       let serverToken = (rawToken?.isEmpty == false) ? rawToken : nil
@@ -763,7 +750,7 @@ final class OriginSession: ObservableObject {
   /// Parses a serialised `LayoutResponse` into a fresh viewport with no layout cache, tagged with
   /// the session's native asset scope so styles it carries land in the session's scope only.
   private func apply(layoutBytes: Data, trust: RouteTrust) throws {
-    let newViewportState = UiViewportState()
+    let newViewportState = AetherHostState()
     newViewportState.setNativeAssetScope(scope: nativeAssetScope)
     if hasRoot {
       LifecycleScopes.leave(
@@ -817,7 +804,7 @@ final class OriginSession: ObservableObject {
 /// background tasks.
 @MainActor
 final class HostModel: ObservableObject {
-  @Published private(set) var viewportState = UiViewportState()
+  @Published private(set) var viewportState = AetherHostState()
   @Published private(set) var hasRoot = false
   @Published private(set) var isLoading = false
   @Published private(set) var errorMessage: String? = nil
@@ -1575,62 +1562,6 @@ final class HostModel: ObservableObject {
     return request
   }
 
-  /// Static `.pb` candidate URLs for a route URL when a static CDN does not route extensionless
-  /// paths to `.pb` files.
-  static func staticPbFallbackURLs(for url: URL) -> [URL] {
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-      return []
-    }
-    let path = components.path
-    if path.hasSuffix(".pb") {
-      return []
-    }
-    let trimmed = path.replacingOccurrences(of: "/+$", with: "", options: .regularExpression)
-    if trimmed.isEmpty {
-      components.path = "/index.pb"
-      return components.url.map { [$0] } ?? []
-    }
-    var candidates: [URL] = []
-    components.path = "\(trimmed).pb"
-    if let fileCandidate = components.url {
-      candidates.append(fileCandidate)
-    }
-    components.path = "\(trimmed)/index.pb"
-    if let indexCandidate = components.url {
-      candidates.append(indexCandidate)
-    }
-    return candidates
-  }
-
-  /// True when an HTTP response is a static HTML document rather than a protobuf layout response.
-  static func isStaticHtmlResponse(http: HTTPURLResponse, data: Data) -> Bool {
-    if http.value(forHTTPHeaderField: "X-Aether-Trust") != nil {
-      return false
-    }
-    if let contentType = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
-      contentType.contains("text/html")
-    {
-      return true
-    }
-    let prefixLen = min(data.count, 32)
-    guard prefixLen > 0,
-      let prefix = String(data: data.prefix(prefixLen), encoding: .utf8)?
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .lowercased()
-    else {
-      return false
-    }
-    return prefix.hasPrefix("<!doctype html") || prefix.hasPrefix("<html")
-  }
-
-  /// True when an extensionless route response should fall back to static `.pb` candidate URLs.
-  static func shouldTryStaticPbFallback(http: HTTPURLResponse, data: Data) -> Bool {
-    if http.statusCode == 404 && http.value(forHTTPHeaderField: "X-Aether-Trust") == nil {
-      return true
-    }
-    return (200..<300).contains(http.statusCode) && isStaticHtmlResponse(http: http, data: data)
-  }
-
   /// Resolves route trust from `X-Aether-Trust` when present, falling back to the protobuf
   /// `LayoutResponse.is_trusted` field when served from a static CDN that omits custom headers.
   static func isRouteTrusted(http: HTTPURLResponse, layoutBytes: Data) -> Bool {
@@ -1689,27 +1620,12 @@ final class HostModel: ObservableObject {
     do {
       // A streamed layout's shell; the rest follows once the SDK applies it (STATE_SEMANTICS.md
       // §27 rule 6).
-      var (data, response) = try await LayoutStream.load(request, session: urlSession)
+      // The route's explicit `.pb` page (`layoutURL(for:)`): a static host serves the file and
+      // the server renders the route, so one request answers either.
+      let (data, response) = try await LayoutStream.load(request, session: urlSession)
       guard !Task.isCancelled else { return }
-      guard var http = response as? HTTPURLResponse else {
+      guard let http = response as? HTTPURLResponse else {
         throw URLError(.badServerResponse)
-      }
-      if Self.shouldTryStaticPbFallback(http: http, data: data) {
-        for fallbackURL in Self.staticPbFallbackURLs(for: url) {
-          let fallbackRequest = Self.layoutRequest(
-            url: fallbackURL, clientVersion: config.clientVersion)
-          let (fallbackData, fallbackResponse) = try await urlSession.data(for: fallbackRequest)
-          guard !Task.isCancelled else { return }
-          if let fallbackHttp = fallbackResponse as? HTTPURLResponse,
-            (200..<300).contains(fallbackHttp.statusCode),
-            !fallbackData.isEmpty,
-            !Self.isStaticHtmlResponse(http: fallbackHttp, data: fallbackData)
-          {
-            data = fallbackData
-            http = fallbackHttp
-            break
-          }
-        }
       }
       guard (200..<300).contains(http.statusCode) else {
         if installedFallback,
@@ -1754,6 +1670,9 @@ final class HostModel: ObservableObject {
         }
         return
       }
+      // A page from a static host names the app's base path: later routes and its assets go
+      // under it.
+      RuntimeEnv.shared.adoptBasePath(fromLayout: data)
       await NativeAssetFetcher.fetchMissing(for: data)
       guard !Task.isCancelled else { return }
       // Trusted only when the app's own server answered (after any redirect) and said so.
@@ -1801,7 +1720,7 @@ final class HostModel: ObservableObject {
     let effectiveTransition =
       transition ?? ScreenTransitionRegistry.shared.activeTransitionToken(for: stateStore)
     ScreenTransitionRegistry.shared.setActiveTransition(effectiveTransition, for: stateStore)
-    let newViewportState = UiViewportState()
+    let newViewportState = AetherHostState()
     newViewportState.setLayoutCache(cache: layoutCache)
     if hasRoot {
       LifecycleScopes.leave(
@@ -1995,7 +1914,7 @@ public struct ContentView: View {
       } else if model.hasRoot {
         // Render the dynamic SwiftUI Canvas layout under the trust of whatever produced it:
         // host-owned for bundled and server layouts, untrusted for deep-link previews.
-        UiViewportCanvas(
+        AetherHost(
           viewportState: model.viewportState,
           stateStore: model.stateStore,
           trust: model.viewportTrust,
@@ -2056,7 +1975,7 @@ struct OriginSessionView: View {
       if session.hasRoot {
         // No layout cache: none of the host's installed routes is reachable from here. Its own
         // router: the session's navigations stay out of the host's history.
-        UiViewportCanvas(
+        AetherHost(
           viewportState: session.viewportState,
           stateStore: session.stateStore,
           trust: session.viewportTrust,

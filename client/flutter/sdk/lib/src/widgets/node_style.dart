@@ -1099,65 +1099,38 @@ Color? resolveAetherNodeAccentColor({
   return null;
 }
 
-/// Fallback button geometry for a `ComponentSize` (`xs`..`xl`) when no CSS
-/// stylesheet or inline height/padding is present.
-final class ButtonSizeSpec {
-  /// Creates a button size specification.
-  const ButtonSizeSpec({
-    required this.height,
-    required this.verticalPadding,
-    required this.horizontalPadding,
-    required this.fontSize,
-  });
+/// The role-token name of a button variant (`.ae-button-danger` reads
+/// `--button-danger-bg`), or `null` for a variant with no web role class.
+String? _buttonRoleName(ComponentVariant? variant) => switch (variant) {
+  ComponentVariant.primary => 'primary',
+  ComponentVariant.secondary => 'secondary',
+  ComponentVariant.outline => 'outline',
+  ComponentVariant.ghost => 'ghost',
+  ComponentVariant.destructive => 'danger',
+  _ => null,
+};
 
-  /// Button height in dp.
-  final double height;
-
-  /// Vertical padding in dp.
-  final double verticalPadding;
-
-  /// Horizontal padding in dp.
-  final double horizontalPadding;
-
-  /// Default label font size in sp.
-  final double fontSize;
+/// The app's `--button-<variant>-<slot>` role token (`button.secondary.bg` in
+/// `tokens.json`), or `null` when it defines none, so the semantic default
+/// applies, as the web's `var(--button-secondary-bg, var(--color-...))` does.
+Color? _buttonRoleColor(
+  ComponentVariant? variant,
+  String slot, {
+  required bool dark,
+  required bool highContrast,
+  required int viewportPtr,
+}) {
+  final role = _buttonRoleName(variant);
+  if (role == null) {
+    return null;
+  }
+  return resolveAetherTokenColor(
+    'button-$role-$slot',
+    dark: dark,
+    highContrast: highContrast,
+    viewportPtr: viewportPtr,
+  );
 }
-
-/// Returns the [ButtonSizeSpec] for [size], or `null` when unspecified.
-ButtonSizeSpec? resolveAetherButtonSizeSpec(ComponentSize? size) =>
-    switch (size) {
-      ComponentSize.xs => const ButtonSizeSpec(
-        height: 28,
-        verticalPadding: 2,
-        horizontalPadding: 8,
-        fontSize: 12,
-      ),
-      ComponentSize.sm => const ButtonSizeSpec(
-        height: 32,
-        verticalPadding: 4,
-        horizontalPadding: 12,
-        fontSize: 12,
-      ),
-      ComponentSize.md => const ButtonSizeSpec(
-        height: 40,
-        verticalPadding: 8,
-        horizontalPadding: 16,
-        fontSize: 14,
-      ),
-      ComponentSize.lg => const ButtonSizeSpec(
-        height: 48,
-        verticalPadding: 12,
-        horizontalPadding: 24,
-        fontSize: 16,
-      ),
-      ComponentSize.xl => const ButtonSizeSpec(
-        height: 56,
-        verticalPadding: 16,
-        horizontalPadding: 32,
-        fontSize: 18,
-      ),
-      _ => null,
-    };
 
 /// Resolves the default foreground text/icon color for a `NODE_TYPE_BUTTON`
 /// based on its `ComponentVariant`, or `null` if unspecified.
@@ -1187,6 +1160,16 @@ Color? resolveAetherButtonContentColor({
       (rawVariant == null || rawVariant == ComponentVariant.unspecified)
       ? (node.style(viewportPtr) == 0 ? ComponentVariant.primary : null)
       : rawVariant;
+  final roleFg = _buttonRoleColor(
+    rawVariant,
+    'fg',
+    dark: isDark,
+    highContrast: isHighContrast,
+    viewportPtr: viewportPtr,
+  );
+  if (roleFg != null) {
+    return roleFg;
+  }
   return switch (variant) {
     ComponentVariant.primary => resolveAetherTokenColor(
       'color-on-primary',
@@ -2188,27 +2171,35 @@ final class ResolvedBoxStyle {
     }
 
     if (isButton && !hasExplicitBg && bgColor == null && gradient == null) {
-      bgColor = switch (buttonVariant) {
-        ComponentVariant.primary => resolveAetherTokenColor(
-          'color-primary',
-          dark: isDark,
-          highContrast: isHighContrast,
-          viewportPtr: viewportPtr,
-        ),
-        ComponentVariant.secondary => resolveAetherTokenColor(
-          'color-surface-container',
-          dark: isDark,
-          highContrast: isHighContrast,
-          viewportPtr: viewportPtr,
-        ),
-        ComponentVariant.destructive => resolveAetherTokenColor(
-          'color-error',
-          dark: isDark,
-          highContrast: isHighContrast,
-          viewportPtr: viewportPtr,
-        ),
-        _ => null,
-      };
+      bgColor =
+          _buttonRoleColor(
+            rawButtonVariant,
+            'bg',
+            dark: isDark,
+            highContrast: isHighContrast,
+            viewportPtr: viewportPtr,
+          ) ??
+          switch (buttonVariant) {
+            ComponentVariant.primary => resolveAetherTokenColor(
+              'color-primary',
+              dark: isDark,
+              highContrast: isHighContrast,
+              viewportPtr: viewportPtr,
+            ),
+            ComponentVariant.secondary => resolveAetherTokenColor(
+              'color-surface-container',
+              dark: isDark,
+              highContrast: isHighContrast,
+              viewportPtr: viewportPtr,
+            ),
+            ComponentVariant.destructive => resolveAetherTokenColor(
+              'color-error',
+              dark: isDark,
+              highContrast: isHighContrast,
+              viewportPtr: viewportPtr,
+            ),
+            _ => null,
+          };
     }
 
     BorderRadius? borderRadius;
@@ -2297,17 +2288,27 @@ final class ResolvedBoxStyle {
       }
     }
 
-    if (isButton &&
-        border == null &&
-        dashedDottedBorders == null &&
-        (buttonVariant == ComponentVariant.secondary ||
-            buttonVariant == ComponentVariant.outline)) {
-      final borderColor = resolveAetherTokenColor(
-        'color-border',
+    if (isButton && border == null && dashedDottedBorders == null) {
+      // `1px solid var(--button-<variant>-border, ...)`: the semantic stroke
+      // is `--color-border` for secondary and outline, none for the others.
+      final roleBorder = _buttonRoleColor(
+        rawButtonVariant,
+        'border',
         dark: isDark,
         highContrast: isHighContrast,
         viewportPtr: viewportPtr,
       );
+      final borderColor =
+          roleBorder ??
+          ((buttonVariant == ComponentVariant.secondary ||
+                  buttonVariant == ComponentVariant.outline)
+              ? resolveAetherTokenColor(
+                  'color-border',
+                  dark: isDark,
+                  highContrast: isHighContrast,
+                  viewportPtr: viewportPtr,
+                )
+              : null);
       if (borderColor != null) {
         border = Border.all(width: 1.0, color: borderColor);
       }

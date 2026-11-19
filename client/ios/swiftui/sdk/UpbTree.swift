@@ -97,7 +97,7 @@ internal func c_upb_tree_style_ref(
   _ outIds: UnsafeMutablePointer<UInt32>?
 ) -> UInt8
 
-/// `UIViewportState::take_dirty_phases`: writes the `StylePhase` bits of each of the `len`
+/// `AetherHostState::take_dirty_phases`: writes the `StylePhase` bits of each of the `len`
 /// handles to `outPhases` (unknown handles: `StylePhase.all`) and forgets them. Returns the
 /// count written, 0 on failure (treat every handle as all-phase).
 @_silgen_name("c_upb_viewport_take_dirty_phases")
@@ -220,7 +220,7 @@ internal func c_upb_tree_node_edit_stamp(_ viewportPtr: Int64, _ handle: Int64) 
 @_silgen_name("c_upb_color_scheme_is_dark")
 internal func c_upb_color_scheme_is_dark() -> UInt8
 
-/// Whether the core's active color scheme is dark (`UIViewportState.applyColorScheme(dark:)`).
+/// Whether the core's active color scheme is dark (`AetherHostState.applyColorScheme(dark:)`).
 @inline(__always)
 public func upbColorSchemeIsDark() -> Bool {
   c_upb_color_scheme_is_dark() != 0
@@ -229,7 +229,7 @@ public func upbColorSchemeIsDark() -> Bool {
 @_silgen_name("c_upb_high_contrast_is_on")
 internal func c_upb_high_contrast_is_on() -> UInt8
 
-/// Whether the core's high contrast is on (`UIViewportState.applyContrast(high:)`).
+/// Whether the core's high contrast is on (`AetherHostState.applyContrast(high:)`).
 @inline(__always)
 public func upbHighContrastIsOn() -> Bool {
   c_upb_high_contrast_is_on() != 0
@@ -1076,13 +1076,13 @@ public enum NativeReaper {
   }
 }
 
-/// Owns one strong reference on the Rust `Arc<UIViewportState>` behind `vp`.
+/// Owns one strong reference on the Rust `Arc<AetherHostState>` behind `vp`.
 ///
 /// A raw viewport pointer is only safe to dereference while something keeps the
-/// Rust object alive. `UiViewportState.getRawPointer()` is unretained, so
+/// Rust object alive. `AetherHostState.getRawPointer()` is unretained, so
 /// every pointer this module hands out is taken through a `UpbTreeRef`, which
 /// retains on creation and releases in `deinit`. One instance is attached to
-/// each Swift `UiViewportState` (see `upbTreeRef`) and lives as long as it does.
+/// each Swift `AetherHostState` (see `upbTreeRef`) and lives as long as it does.
 public final class UpbTreeRef {
   public let vp: Int64
 
@@ -1103,7 +1103,7 @@ private final class WeakTreeRef {
 
 private let viewportRegistryLock = NSLock()
 /// Retained owners keyed by viewport address. Weak: the owner is held by the
-/// `UiViewportState` it belongs to, and an entry whose owner is gone simply
+/// `AetherHostState` it belongs to, and an entry whose owner is gone simply
 /// resolves to nothing.
 /// Guarded by `viewportRegistryLock`.
 nonisolated(unsafe) private var treeRefByVp: [Int64: WeakTreeRef] = [:]
@@ -1124,7 +1124,7 @@ private func pruneRegistryLocked() {
 }
 
 /// The retained owner for a viewport pointer, if one was created through
-/// `UiViewportState.upbTreeRef`.
+/// `AetherHostState.upbTreeRef`.
 internal func upbTreeRef(forVp vp: Int64) -> UpbTreeRef? {
   guard vp != 0 else { return nil }
   viewportRegistryLock.lock()
@@ -1269,7 +1269,7 @@ extension Color {
 /// Only its address is used (as the `objc_setAssociatedObject` key); the value is never read.
 nonisolated(unsafe) private var upbTreeRefAssociationKey: UInt8 = 0
 
-extension UiViewportState {
+extension AetherHostState {
   /// The retained owner of this viewport's raw pointer, created on first use
   /// and released together with this Swift object.
   ///
@@ -1399,7 +1399,7 @@ extension UiViewportState {
   }
 
   /// Reconciles `keys` against the live viewport tree and returns the changed node handles
-  /// (alias for `applyChangedKeysFast` matching Android's `UiViewportState.applyChangedKeys`).
+  /// (alias for `applyChangedKeysFast` matching Android's `AetherHostState.applyChangedKeys`).
   @discardableResult
   public func applyChangedKeys(_ keys: [String]) -> [Int64] {
     return applyChangedKeysFast(keys)
@@ -1408,7 +1408,7 @@ extension UiViewportState {
   /// Applies serialized `TreePatches` (or a `LayoutResponse` envelope carrying `tree_patches` and
   /// optional `route_styles` / `state_delta`) against the live viewport tree and returns the
   /// handles of every node a renderer has to invalidate, matching Android's
-  /// `UiViewportState.applyTreePatches` / `applyTreePatchesFromBackground`.
+  /// `AetherHostState.applyTreePatches` / `applyTreePatchesFromBackground`.
   @discardableResult
   public func applyTreePatchesFast(_ patchesBytes: Data) -> [Int64] {
     guard !patchesBytes.isEmpty else { return [] }
@@ -2032,7 +2032,7 @@ public func isStackLayout(_ type: ClientNodeType?) -> Bool {
   return type?.isStackLayout ?? false
 }
 
-/// The size of the `UiViewportCanvas` that hosts the screen, recorded with the `sys.viewport_*`
+/// The size of the `AetherHost` that hosts the screen, recorded with the `sys.viewport_*`
 /// keys (`writeViewportMetrics`). CSS `vw` / `vh` are fractions of the page's viewport, which on
 /// web is the area the screen renders into, so a canvas smaller than its window (a sheet, a
 /// split pane, a test harness) must not resolve them against the window. `nil` until a canvas

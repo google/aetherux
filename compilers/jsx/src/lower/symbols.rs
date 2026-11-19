@@ -1270,7 +1270,11 @@ impl<'a> Lowerer<'a> {
             for (cur_mod, ref_name, reference) in pending {
                 let table = &self.graph.modules[cur_mod.index()];
                 let scoping = &table.scoping;
-                let Some(symbol) = scoping.get_reference(reference).symbol_id() else {
+                let ref_info = scoping.get_reference(reference);
+                if !ref_info.is_value() {
+                    continue;
+                }
+                let Some(symbol) = ref_info.symbol_id() else {
                     continue;
                 };
                 if cur_mod == module {
@@ -1374,7 +1378,11 @@ impl<'a> Lowerer<'a> {
                 }
                 let table = &self.graph.modules[cur_mod.index()];
                 let scoping = &table.scoping;
-                let Some(symbol) = scoping.get_reference(reference).symbol_id() else {
+                let ref_info = scoping.get_reference(reference);
+                if !ref_info.is_value() {
+                    continue;
+                }
+                let Some(symbol) = ref_info.symbol_id() else {
                     continue;
                 };
                 if let Some(span) = local_span {
@@ -1530,6 +1538,10 @@ impl<'v> oxc_ast_visit::Visit<'v> for ReferenceCollector<'v> {
             self.found.push((it.name.as_str(), reference));
         }
     }
+
+    fn visit_ts_type(&mut self, _it: &oxc_ast::ast::TSType<'v>) {}
+
+    fn visit_ts_type_annotation(&mut self, _it: &oxc_ast::ast::TSTypeAnnotation<'v>) {}
 }
 
 fn stmt_to_helper_def<'a>(

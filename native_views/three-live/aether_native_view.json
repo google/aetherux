@@ -2,7 +2,7 @@
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
   "version": "1.2.2",
-  "contract": "^2",
+  "contract": "^3",
   "component": "ThreeLive",
   "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, XRSpatial plugins, and xr-live-sim simulation plugins.",
   "props": {
@@ -10,7 +10,7 @@
     "sceneSrc": {"type": "string", "format": "url"},
     "iosSrc": {"type": "string", "format": "url", "platforms": ["ios"]},
     "scriptSrc": {"type": "string", "format": "url"},
-    "code": {"type": "string", "doc": "Inline scene script (trusted routes only)"},
+    "code": {"type": "string", "doc": "Inline scene script (requires scripts capability)"},
     "sandbox": {"type": "enum", "values": ["worker", "iframe", "none"], "default": "worker"},
     "poster": {"type": "image"},
     "scale": {"type": "string"},
@@ -137,14 +137,43 @@
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
-    "maven": ["com.google.threelive:compiler:1.2.2", "com.google.threelive:filament:1.2.2"],
-    "jni_libs": "${THREE_LIVE_JNI_DIR}"
+    "maven": [
+      "com.github.google.three-live:runtime:v1.4.0",
+      "com.github.google.three-live:filament:v1.4.0",
+      "com.github.google.three-live:kernels:v1.4.0"
+    ],
+    "maven_repositories": ["https://jitpack.io"]
   },
   "ios": {
     "sources": ["ios/*.swift"],
     "register": "registerThreeLive",
-    "spm": [{"path": "${THREE_LIVE_IOS_DIR}", "product": "ThreeLiveCompiler"}]
+    "spm": [
+      {"url": "https://github.com/google/three-live.git", "from": "1.4.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "1.4.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+    ]
   },
+  "script_modules": [
+    {
+      "name": "@aether/three-live",
+      "sources": [
+        "js/three_live_host_bridge.js",
+        [
+          "three-live-compiler-bundle.min.js",
+          "node_modules/three-live/dist/three-live-compiler-bundle.min.js",
+          "${THREE_LIVE_COMPILER_BUNDLE}"
+        ],
+        "js/three_live_host_init.js"
+      ],
+      "limits": {
+        "loopIterations": 250000,
+        "recursion": 256,
+        "stackSlots": 262144,
+        "callCeilingMs": 5000,
+        "loadCeilingMs": 10000
+      },
+      "kernel_extensions": ["three-live"]
+    }
+  ],
   "web": {
     "entry": "web/web.html",
     "assets": [
@@ -153,18 +182,40 @@
     ],
     "csp": {"connect-src": ["wss:"]},
     "vendor": {
-      "three-live-full.js": [
-        "${THREE_LIVE_WEB_BUNDLE}",
-        "node_modules/@aetherux/three-live/dist/three-live-full.js",
-        "node_modules/three-live/three-live/dist/three-live-full.js",
-        "node_modules/three-live/dist/three-live-full.js"
-      ],
-      "xr-live-full.js": [
-        "${XR_LIVE_WEB_BUNDLE}",
-        "node_modules/xr-live/dist/xr-live-full.js",
-        "node_modules/three-live/xr-live/dist/xr-live-full.js"
-      ]
+      "three-live-full.js": ["node_modules/three-live/dist/three-live-full.js"],
+      "xr-live-full.js": ["node_modules/xr-live/dist/xr-live-full.js"]
     }
   },
-  "security": {"untrusted_routes": "blocked", "network": ["https", "wss"]}
+  "capabilities": {
+    "scripts": {"props": ["code", "scriptSrc"]},
+    "network": {
+      "schemes": ["https", "wss"],
+      "props": ["geminiLiveUrl", "sharedRoom"],
+      "events": ["onPeerJoin", "onPeerLeave", "onPeerSync", "onPeerRtcSignal"]
+    },
+    "remote_content": {
+      "props": ["allowRemoteSplats", "environmentImage", "skyboxImage"]
+    },
+    "camera": {
+      "props": ["ar", "objectDetection", "geminiStreamFrames"]
+    },
+    "microphone": {
+      "props": ["geminiLiveUrl", "sharedRoomVoice"],
+      "events": ["onTranscript", "onHoldToAsk"]
+    },
+    "sensors": {
+      "props": ["xrHands"],
+      "events": ["onGesture"]
+    },
+    "storage": {
+      "props": ["persistentAnchors", "persistUrlHash"],
+      "events": ["onAnchorsRestored"]
+    },
+    "ai": {"props": []},
+    "external_handoff": {"props": ["arModes"]}
+  },
+  "security": {
+    "untrusted": {"allow": ["scripts"]},
+    "network": ["https", "wss"]
+  }
 }

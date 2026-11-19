@@ -144,6 +144,7 @@ fn write_svg_scene(buf: &mut Vec<u8>, node: lp::UINodeView<'_>) {
 fn write_static_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
     cc::write_i32(buf, i32::from(svg.r#type()));
     cc::write_str(buf, svg.view_box().as_bytes());
+    cc::write_str(buf, svg.preserve_aspect_ratio().as_bytes());
     cc::write_bool(buf, svg.animate());
     let needs_ae2d = svg.has_transform()
         || svg.has_opacity()
@@ -179,6 +180,26 @@ fn write_static_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
     cc::write_nullable_expr(buf, svg.has_fill(), svg.fill());
     cc::write_nullable_expr(buf, svg.has_stroke(), svg.stroke());
     cc::write_nullable_expr(buf, svg.has_stroke_width(), svg.stroke_width());
+    let hit_regions = svg.hit_regions();
+    cc::write_i32(buf, hit_regions.len() as i32);
+    for region in hit_regions.iter() {
+        cc::write_str(buf, region.id().as_bytes());
+        cc::write_str(buf, region.kind().as_bytes());
+        cc::write_str(buf, region.label().as_bytes());
+        cc::write_f32(buf, region.x());
+        cc::write_f32(buf, region.y());
+        cc::write_f32(buf, region.width());
+        cc::write_f32(buf, region.height());
+        cc::write_str(buf, region.callback().as_bytes());
+        cc::write_str(buf, region.tooltip().as_bytes());
+        // Outline: stroke slop, then the float count and floats (STATE_SEMANTICS §16.1).
+        cc::write_f32(buf, region.stroke_slop());
+        let polygon = region.polygon();
+        cc::write_i32(buf, polygon.len() as i32);
+        for v in polygon.iter() {
+            cc::write_f32(buf, v);
+        }
+    }
     let children = svg.children();
     cc::write_i32(buf, children.len() as i32);
     for child in children.iter() {
@@ -567,13 +588,56 @@ mod tests {
             node.set_svg_element(svg);
             let bytes = node.serialize().map(to_vec).unwrap();
             let cursor = aether_proto_to_cursor(ProtoCursorKind::SvgScene, bytes).unwrap();
-            // has_svg, type (i32), empty view_box (i32 len), animate, needs_ae2d.
+            // has_svg, type (i32), empty view_box (i32 len), empty preserve_aspect_ratio (i32 len),
+            // animate, needs_ae2d.
             assert_eq!(cursor[0], 1);
             assert_eq!(&cursor[1..5], &3i32.to_le_bytes());
             assert_eq!(&cursor[5..9], &0i32.to_le_bytes());
-            assert_eq!(cursor[9], 0);
-            assert_eq!(cursor[10], flag);
+            assert_eq!(&cursor[9..13], &0i32.to_le_bytes());
+            assert_eq!(cursor[13], 0);
+            assert_eq!(cursor[14], flag);
         }
+    }
+
+    #[test]
+    fn svg_scene_serializes_preserve_aspect_ratio_and_hit_regions() {
+        let mut reg = lp::SvgHitRegion::new();
+        reg.set_id("node_a");
+        reg.set_kind("node");
+        reg.set_label("Start");
+        reg.set_x(12.5);
+        reg.set_y(24.0);
+        reg.set_width(80.0);
+        reg.set_height(40.0);
+        reg.set_callback("openStart");
+        reg.set_tooltip("Begin flow");
+
+        let mut svg = lp::SvgElement::new();
+        svg.set_type(lp::SvgElementType::Svg);
+        svg.set_view_box("0 0 200 100");
+        svg.set_preserve_aspect_ratio("xMaxYMax meet");
+        svg.hit_regions_mut().push(reg);
+
+        let mut node = lp::UINode::new();
+        node.set_svg_element(svg.clone());
+        let bytes = node.serialize().map(to_vec).unwrap();
+        let cursor = aether_proto_to_cursor(ProtoCursorKind::SvgScene, bytes).unwrap();
+        assert_eq!(cursor[0], 1);
+        let cursor_str = String::from_utf8_lossy(&cursor);
+        assert!(cursor_str.contains("0 0 200 100"));
+        assert!(cursor_str.contains("xMaxYMax meet"));
+        assert!(cursor_str.contains("node_a"));
+        assert!(cursor_str.contains("openStart"));
+        assert!(cursor_str.contains("Begin flow"));
+
+        let mut android_cursor = Vec::new();
+        cc::write_svg_element(&mut android_cursor, svg.as_view());
+        let android_str = String::from_utf8_lossy(&android_cursor);
+        assert!(android_str.contains("0 0 200 100"));
+        assert!(android_str.contains("xMaxYMax meet"));
+        assert!(android_str.contains("node_a"));
+        assert!(android_str.contains("openStart"));
+        assert!(android_str.contains("Begin flow"));
     }
 
     #[test]

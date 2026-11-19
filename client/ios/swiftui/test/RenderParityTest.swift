@@ -55,6 +55,44 @@ import aether_client_core_shared
 @MainActor
 final class RenderParityTest: XCTestCase {
 
+  /// Holds every image download open. The simulator cannot reach the golden routes' image server
+  /// (`localhost:8080`), so a real request hangs until its 60s timeout; downloads are shared by URL
+  /// (`InFlightImageLoads`), so a request an earlier render started could fail in the middle of a
+  /// later render and flip that image from its loading state to its failure placeholder. With the
+  /// downloads held open every render draws every remote image in its loading state.
+  private final class PendingImageURLProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
+  }
+
+  private var savedImageSession: URLSession?
+  private var savedImageCacheFolder: URL?
+  private var imageCacheFolder: URL?
+
+  override func setUp() {
+    super.setUp()
+    savedImageSession = ImageCache.sessionOverride
+    savedImageCacheFolder = ImageCache.cacheFolderOverride
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "render_parity_images_\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    imageCacheFolder = folder
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [PendingImageURLProtocol.self]
+    ImageCache.cacheFolderOverride = folder
+    ImageCache.sessionOverride = URLSession(configuration: config)
+  }
+
+  override func tearDown() {
+    ImageCache.cancelPrefetch()
+    ImageCache.sessionOverride = savedImageSession
+    ImageCache.cacheFolderOverride = savedImageCacheFolder
+    if let imageCacheFolder { try? FileManager.default.removeItem(at: imageCacheFolder) }
+    super.tearDown()
+  }
+
   nonisolated private static let fixtureSuffix =
     "client/ios/swiftui/testdata/raster_fingerprints.json"
   nonisolated private static let zooCorpusSuffix =
@@ -519,7 +557,7 @@ final class RenderParityTest: XCTestCase {
   }
 
   /// Verifies that opening the Markdown mobile navigation drawer (`ae_doc_drawer` in
-  /// `07_doc_shell_navigation.pb`) inside `UiViewportCanvas` renders:
+  /// `07_doc_shell_navigation.pb`) inside `AetherHost` renders:
   /// 1. A darkened modal backdrop scrim outside the drawer panel on the right (`x = 340`).
   /// 2. An opaque white drawer panel surface (`#FFFFFF`), ignoring `.ae-drawer`'s backdrop scrim
   ///    token (`--color-surface-overlay`).
@@ -536,7 +574,7 @@ final class RenderParityTest: XCTestCase {
     PerfFlags.captureLayoutBounds = true
     LayoutBoundsRegistry.clear()
     let host = GoldenRouteHost()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     defer {
       host.unmount()
@@ -552,7 +590,7 @@ final class RenderParityTest: XCTestCase {
     registerViewportGeneration(vp: viewport.getRawPointerOrZero())
 
     host.hostingController.rootView = AnyView(
-      UiViewportCanvas(
+      AetherHost(
         viewportState: viewport,
         stateStore: stateStore,
         trust: .hostOwned
@@ -701,7 +739,7 @@ final class RenderParityTest: XCTestCase {
     firstChild: Bool = false,
     pixels: (([UInt8]) -> Void)? = nil
   ) throws -> (grid: Data, flatHosts: Int) {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     let stateStore = StateStore()
     let tracker = NodeInvalidationTracker()
     LayoutBoundsProbe.clear()

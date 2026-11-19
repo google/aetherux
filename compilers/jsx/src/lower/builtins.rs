@@ -164,6 +164,67 @@ pub(super) fn is_builtin_component_name(tag_name: &str) -> bool {
 }
 
 impl<'a> Lowerer<'a> {
+    /// Converts a `lucide-react` or `lucide-react-native` PascalCase component
+    /// tag (`Heart`, `HeartIcon`, `LucideArrowLeft`, `Trash2`, `X`, `Plus`)
+    /// into its Aether semantic icon key.
+    pub(super) fn lucide_tag_to_icon_name(tag_name: &str) -> String {
+        use aether_common::icons;
+        let stripped_prefix =
+            tag_name.strip_prefix("Lucide").filter(|rest| !rest.is_empty()).unwrap_or(tag_name);
+        let core = stripped_prefix
+            .strip_suffix("Icon")
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(stripped_prefix);
+        let mapped = match core {
+            "X" => "close",
+            "Plus" => "add",
+            "Minus" => "remove",
+            "Trash" | "Trash2" => "delete",
+            "Share2" => "share",
+            "Edit" | "Edit2" | "Edit3" | "Pencil" => "edit",
+            "Bell" => "notifications",
+            "Mail" => "email",
+            "MapPin" => "location_on",
+            "Eye" => "visibility",
+            "EyeOff" => "visibility_off",
+            "Sliders" | "SlidersHorizontal" => "tune",
+            _ => "",
+        };
+        if !mapped.is_empty() {
+            if let Some(m) = icons::table().find(mapped) {
+                return m.name.to_string();
+            }
+            return mapped.to_string();
+        }
+        let mut snake = String::with_capacity(core.len() + 4);
+        for (idx, ch) in core.chars().enumerate() {
+            if ch.is_ascii_uppercase() {
+                if idx > 0 {
+                    snake.push('_');
+                }
+                snake.push(ch.to_ascii_lowercase());
+            } else {
+                snake.push(ch);
+            }
+        }
+        if let Some(m) = icons::table().find(&snake) {
+            return m.name.to_string();
+        }
+        let trimmed_digits = snake.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
+        if !trimmed_digits.is_empty() {
+            if let Some(m) = icons::table().find(trimmed_digits) {
+                return m.name.to_string();
+            }
+            if let Some(v) = icons::catalog_variant(trimmed_digits) {
+                return v;
+            }
+        }
+        if let Some(v) = icons::catalog_variant(&snake) {
+            return v;
+        }
+        snake
+    }
+
     /// The built-in components that are not plain tags: reached when an
     /// uppercase tag resolves to nothing local, or is imported from the
     /// framework itself (`import { Icon } from 'aether'`). `None` for any
@@ -213,26 +274,91 @@ impl<'a> Lowerer<'a> {
     }
 
     /// `<Icon name="…">` checked against the shared icon table
-    /// (`aether_common::icons`, `core/styles/icons.json`):
+    /// (`aether_common::icons`, `core/styles/icons.json`), Material Symbols
+    /// (`material:<name>`), and declared `icons.custom` entries:
     /// - an outline alias (`favorite_border`) becomes its semantic name with `icon_fill` OUTLINE,
     ///   unless `fill` / `filled` chose a fill, so the node says what it means and no client needs
     ///   to know the alias;
-    /// - a name the table doesn't know is `warning[AE1093]` and passes through as written.
-    ///
-    /// A bound name, a token reference (`$sys.icon.share`,
-    /// `var(--sys-icon-share)`, which the app's tokens resolve) and a raw
-    /// `sf:` / `material:` glyph are left alone.
+    /// - a custom icon (`brand_mark` or `app:brand_mark`) normalizes to `brand_mark`;
+    /// - a `material:<name>` glyph not in Material Symbols is `error[AE1102]` with an edit-distance
+    ///   suggestion;
+    /// - a dynamic `name={...}` expression checks all literal branches and emits `warning[AE1103]`
+    ///   (fixed `Warning` severity; blocking in `strict`) when any branch is unbounded at runtime
+    ///   while `icons.material.include` is empty;
+    /// - any other unknown static name is `warning[AE1093]` and passes through as written.
     pub(super) fn finish_icon_name(&mut self, elem: &JSXElement<'a>, node: &mut UINodeMut<'_>) {
-        use aether_common::icons::{self, MATERIAL_PREFIX, SF_PREFIX};
-        if super::styles::state_binding_ast(node.as_view(), "name").is_some() {
+        use aether_common::icons::{self, APP_PREFIX, MATERIAL_PREFIX, SF_PREFIX};
+        let span = elem
+            .opening_element
+            .attributes
+            .iter()
+            .find_map(|item| match item {
+                JSXAttributeItem::Attribute(attr) => match &attr.name {
+                    JSXAttributeName::Identifier(id) if id.name == "name" => Some(attr.span),
+                    _ => None,
+                },
+                JSXAttributeItem::SpreadAttribute(_) => None,
+            })
+            .unwrap_or(elem.opening_element.span);
+
+        if let Some(ast) = super::styles::state_binding_ast(node.as_view(), "name") {
+            let mut literals = Vec::new();
+            let mut has_unbounded = false;
+            inspect_cel_icon_expr(
+                &ast.as_view(),
+                self.screen.as_view(),
+                0,
+                &mut literals,
+                &mut has_unbounded,
+            );
+            for lit in literals {
+                self.check_icon_literal(&lit, span);
+            }
+            if has_unbounded && self.opts.icons_config.material.include.is_empty() {
+                self.warning_at(
+                    DiagnosticCode::DynamicIconNotBounded,
+                    "`<Icon name={...}>` uses an unbounded runtime expression while `icons.material.include` is empty.".to_string(),
+                    span,
+                    "Compile-time icon bundling treeshakes glyphs to static icon names and finite conditional branches; an arbitrary runtime string may name a glyph absent from the shipped IconBundle.",
+                    "Use a conditional over literal icon names (`active ? \"favorite\" : \"favorite_border\"`), or list runtime-reachable Material Symbols in `icons.material.include` in `aether_app_config.json`.",
+                );
+            }
             return;
         }
+
         let raw = node.text_value().to_str().unwrap_or("").trim().to_string();
-        if raw.is_empty()
-            || icons::semantic_key(&raw) != raw
-            || raw.starts_with(SF_PREFIX)
-            || raw.starts_with(MATERIAL_PREFIX)
-        {
+        if raw.is_empty() || icons::semantic_key(&raw) != raw || raw.starts_with(SF_PREFIX) {
+            return;
+        }
+        if raw.starts_with(MATERIAL_PREFIX) {
+            self.check_icon_literal(&raw, span);
+            return;
+        }
+        if let Some((canon_custom, _)) = self.opts.icons_config.resolve_custom_icon(&raw) {
+            let canon = canon_custom.to_string();
+            if raw != canon {
+                node.set_text_value(canon.as_str());
+                if node.form_field_name().to_str().is_ok_and(|f| f.trim() == raw) {
+                    node.set_form_field_name(canon.as_str());
+                }
+                if node.component_props().get("name").is_some() {
+                    let mut lv = LiteralValue::new();
+                    lv.set_string_value(canon.as_str());
+                    node.component_props_mut().insert("name", lv);
+                }
+            }
+            return;
+        }
+        if let Some(missing_app) = raw.strip_prefix(APP_PREFIX) {
+            self.warning_at(
+                DiagnosticCode::UnknownIconName,
+                format!(
+                    "`<Icon name=\"{raw}\">` references custom icon `{missing_app}`, which is not declared in `icons.custom`."
+                ),
+                span,
+                "An `app:<name>` icon draws from the app's custom SVG icon bundle (`icons.custom.dir` or `icons.custom.entries` in `aether_app_config.json`).",
+                "Add the `.svg` file to `icons.custom.dir` or declare it under `icons.custom.entries` in `aether_app_config.json`.",
+            );
             return;
         }
         match icons::table().find(&raw) {
@@ -253,28 +379,62 @@ impl<'a> Lowerer<'a> {
             }
             Some(_) => {}
             None => {
-                let span = elem
-                    .opening_element
-                    .attributes
-                    .iter()
-                    .find_map(|item| match item {
-                        JSXAttributeItem::Attribute(attr) => match &attr.name {
-                            JSXAttributeName::Identifier(id) if id.name == "name" => {
-                                Some(attr.span)
-                            }
-                            _ => None,
-                        },
-                        JSXAttributeItem::SpreadAttribute(_) => None,
-                    })
-                    .unwrap_or(elem.opening_element.span);
                 self.warning_at(
                     DiagnosticCode::UnknownIconName,
                     format!("`<Icon name=\"{raw}\">` is not an Aether icon name."),
                     span,
-                    "Icon names are Aether semantic names (`back`, `share`, `more`), their aliases, or glyph names listed in core/styles/icons.json. An unknown name passes through as written, so only a platform whose glyph set happens to know it draws anything.",
-                    "Use a semantic name from core/styles/icons.json, or name a glyph directly with `sf:<symbol>` (iOS) or `material:<name>` (Android and web).",
+                    "Icon names are Aether semantic names (`back`, `share`, `more`), their aliases, glyph names listed in core/styles/icons.json, custom SVG icons in `icons.custom`, or `material:<name>` symbols.",
+                    "Use a semantic name from core/styles/icons.json, a declared custom icon name, `sf:<symbol>` (iOS), or `material:<name>`.",
                 );
             }
+        }
+    }
+
+    fn check_icon_literal(&mut self, raw: &str, span: Span) {
+        use aether_common::icons::{self, APP_PREFIX, MATERIAL_PREFIX, SF_PREFIX};
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || icons::semantic_key(trimmed) != trimmed
+            || trimmed.starts_with(SF_PREFIX)
+        {
+            return;
+        }
+        if let Some(mat_name) = trimmed.strip_prefix(MATERIAL_PREFIX) {
+            if !aether_material_icons::is_material_symbol(mat_name) {
+                let sug = aether_material_icons::suggest_material_symbol(mat_name);
+                let msg = match sug {
+                    Some(s) => format!(
+                        "`<Icon name=\"{trimmed}\">` is not a Material Symbols icon (did you mean `material:{s}`?)."
+                    ),
+                    None => format!("`<Icon name=\"{trimmed}\">` is not a Material Symbols icon."),
+                };
+                let fix = match sug {
+                    Some(s) => format!(
+                        "Replace `\"{trimmed}\"` with `\"material:{s}\"`, or use a semantic name from `core/styles/icons.json`."
+                    ),
+                    None => "Use a valid snake_case Material Symbols name (`material:trending_up`) or a semantic name from `core/styles/icons.json`.".to_string(),
+                };
+                self.error_at(
+                    DiagnosticCode::UnknownMaterialSymbol,
+                    msg,
+                    span,
+                    "A `material:<name>` icon is instanced at build time from the Material Symbols variable font; an unknown name cannot be drawn on any platform.",
+                    &fix,
+                );
+            }
+            return;
+        }
+        if self.opts.icons_config.has_custom_icon(trimmed) {
+            return;
+        }
+        if trimmed.starts_with(APP_PREFIX) || icons::table().find(trimmed).is_none() {
+            self.warning_at(
+                DiagnosticCode::UnknownIconName,
+                format!("`<Icon name=\"{trimmed}\">` is not an Aether icon name."),
+                span,
+                "Icon names are Aether semantic names (`back`, `share`, `more`), their aliases, glyph names listed in core/styles/icons.json, custom SVG icons in `icons.custom`, or `material:<name>` symbols.",
+                "Use a semantic name from core/styles/icons.json, a declared custom icon name, `sf:<symbol>` (iOS), or `material:<name>`.",
+            );
         }
     }
 
@@ -343,6 +503,31 @@ impl<'a> Lowerer<'a> {
         }
     }
 
+    /// A native view's children (native view contract 3): `error[AE1104]` at
+    /// the first one, and none are lowered. A native view's content comes
+    /// from its props and its per-instance fallback from `fallback={…}`; its
+    /// package could not interpret Aether nodes passed to it. Whitespace and
+    /// `{/* comments */}` are not children.
+    pub(super) fn refuse_native_view_children(&mut self, tag_name: &str, elem: &JSXElement<'a>) {
+        let first = elem.children.iter().find(|c| match c {
+            JSXChild::Text(t) => !t.value.trim().is_empty(),
+            JSXChild::ExpressionContainer(ec) => {
+                !matches!(ec.expression, JSXExpression::EmptyExpression(_))
+            }
+            _ => true,
+        });
+        let Some(child) = first else {
+            return;
+        };
+        self.error_at(
+            DiagnosticCode::NativeViewChildren,
+            format!("`<{tag_name}>` takes no children."),
+            child.span(),
+            "A native view is drawn by its package on each platform, which reads only its props. Its children used to be its fallback; that is now the `fallback` prop, which Aether renders when the view is unavailable (not in this client, or blocked on an untrusted route) and as the web's first paint. The children are dropped.",
+            "Pass content through the view's props, and a fallback through `fallback={...}`.",
+        );
+    }
+
     /// A native view's `props={{ title, count: 2 }}`: each entry is a prop of
     /// its own, named like an attribute (native_views/README.md §6.1), since
     /// every client reads a native view's props by key. A static value is
@@ -403,4 +588,104 @@ impl<'a> Lowerer<'a> {
         }
         true
     }
+}
+
+/// Walks a lowered CEL `Expr` for `<Icon name={...}>`: collects every string-literal value
+/// branch (`literals`) and sets `*has_unbounded = true` if any branch evaluates to a runtime
+/// value other than a string constant, conditional (`_?_:_`), coalesce (`??` / `||`), constant
+/// map/list lookup (`_[_]`), or derived CEL `const` binding (`__ae_derived_cel_*`).
+fn inspect_cel_icon_expr(
+    expr: &expr_rust_proto::ExprView<'_>,
+    screen: layout_rust_proto::UIScreenView<'_>,
+    depth: usize,
+    literals: &mut Vec<String>,
+    has_unbounded: &mut bool,
+) {
+    if depth > 8 {
+        *has_unbounded = true;
+        return;
+    }
+    if expr.has_const_expr() {
+        if expr.const_expr().has_string_value() {
+            if let Ok(s) = expr.const_expr().string_value().to_str() {
+                literals.push(s.to_string());
+                return;
+            }
+        }
+        *has_unbounded = true;
+        return;
+    }
+    if expr.has_ident_expr() {
+        let name = expr.ident_expr().name().to_str().unwrap_or("");
+        if name.starts_with("__ae_derived_") {
+            if let Some(db) =
+                screen.derived_bindings().iter().find(|d| d.key().to_str() == Ok(name))
+            {
+                if db.has_expr() {
+                    inspect_cel_icon_expr(&db.expr(), screen, depth + 1, literals, has_unbounded);
+                    return;
+                }
+            }
+        }
+        *has_unbounded = true;
+        return;
+    }
+    if expr.has_call_expr() {
+        let call = expr.call_expr();
+        let fn_name = call.function().to_str().unwrap_or("");
+        if matches!(fn_name, "_?_:_" | "_?:_") && call.args().len() == 3 {
+            if let Some(then_arg) = call.args().get(1) {
+                inspect_cel_icon_expr(&then_arg, screen, depth + 1, literals, has_unbounded);
+            }
+            if let Some(else_arg) = call.args().get(2) {
+                inspect_cel_icon_expr(&else_arg, screen, depth + 1, literals, has_unbounded);
+            }
+            return;
+        }
+        if matches!(fn_name, "??" | "_||_" | "coalesce") && call.args().len() == 2 {
+            if let Some(lhs) = call.args().get(0) {
+                inspect_cel_icon_expr(&lhs, screen, depth + 1, literals, has_unbounded);
+            }
+            if let Some(rhs) = call.args().get(1) {
+                inspect_cel_icon_expr(&rhs, screen, depth + 1, literals, has_unbounded);
+            }
+            return;
+        }
+        if fn_name == "_[_]" && call.args().len() == 2 {
+            if let Some(container) = call.args().get(0) {
+                if container.has_struct_expr() && !container.struct_expr().entries().is_empty() {
+                    for entry in container.struct_expr().entries() {
+                        if entry.has_value() {
+                            inspect_cel_icon_expr(
+                                &entry.value(),
+                                screen,
+                                depth + 1,
+                                literals,
+                                has_unbounded,
+                            );
+                        } else {
+                            *has_unbounded = true;
+                        }
+                    }
+                    return;
+                }
+                if container.has_list_expr() && !container.list_expr().elements().is_empty() {
+                    for elem in container.list_expr().elements() {
+                        inspect_cel_icon_expr(&elem, screen, depth + 1, literals, has_unbounded);
+                    }
+                    return;
+                }
+            }
+        }
+        *has_unbounded = true;
+        for arg in call.args().iter() {
+            if arg.has_const_expr() && arg.const_expr().has_string_value() {
+                if let Ok(s) = arg.const_expr().string_value().to_str() {
+                    literals.push(s.to_string());
+                }
+            }
+        }
+        return;
+    }
+    *has_unbounded = true;
 }

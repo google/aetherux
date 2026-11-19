@@ -102,7 +102,11 @@ export function sameOriginScriptURL(u: string): string {
   } catch (_) {
     throw new TypeError(`[Aether] Refusing script URL that does not parse: ${u}`);
   }
-  const origin = loc?.origin || new URL(base).origin;
+  const baseUrl = new URL(base);
+  if (baseUrl.protocol === 'file:' && url.protocol === 'file:') {
+    return u;
+  }
+  const origin = loc?.origin && loc.origin !== 'null' ? loc.origin : baseUrl.origin;
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) {
     throw new TypeError(`[Aether] Refusing cross-origin script URL: ${u}`);
   }

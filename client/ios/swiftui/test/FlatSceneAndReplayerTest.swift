@@ -253,7 +253,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
 
     let stateStore = StateStore()
     stateStore.setState(key: "flat_headline", value: "Hi")
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -336,7 +336,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
       screen.root = card
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -467,7 +467,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
 
       let stateStore = StateStore()
       stateStore.setState(key: "telemetry_title", value: "Initial title")
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -577,7 +577,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
       screen.root = card
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -707,7 +707,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     screen.root = card
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -782,7 +782,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     }
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
 
     // 10 pure boxes + 2 compose-only nodes (< 32 items, >= 2 FLAT_MODE_COMPOSE items).
@@ -870,7 +870,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
 
       let stateStore = StateStore()
       stateStore.setState(key: "row0_label", value: "Row 0")
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen), viewportState: viewport, stateStore: stateStore)
@@ -987,7 +987,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
       screenView.applyStateString(key: "headline", value: "Updated Headline")
       XCTAssertTrue(screenView.showingFlat)
 
-      // 3. Fallback to UiViewportCanvas when root is FLAT_MODE_COMPOSE (e.g., LAZY_VIEW).
+      // 3. Fallback to AetherHost when root is FLAT_MODE_COMPOSE (e.g., LAZY_VIEW).
       var chartRoot = Aetherux_Protocol_UINode()
       chartRoot.id = "chart_root"
       chartRoot.type = .lazyView
@@ -1057,7 +1057,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
 
       let stateStore = StateStore()
       stateStore.setState(key: "audit_label_0", value: "Initial 0")
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -1446,7 +1446,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     }
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
 
     try applySerializedLayout(
@@ -2078,7 +2078,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
 
         func runUpdate(
           expectLarge: Bool = !lazy,
-          _ block: @escaping @Sendable (UiViewportState, StateStore) -> [Int64]
+          _ block: @escaping @Sendable (AetherHostState, StateStore) -> [Int64]
         ) {
           let exp = expectation(description: "update lazy=\(lazy)")
           screenView.submitStateUpdate(
@@ -2201,7 +2201,7 @@ final class FlatSceneAndReplayerTest: XCTestCase {
       screen.root = root
 
       let stateStore = StateStore()
-      let viewport = UiViewportState()
+      let viewport = AetherHostState()
       defer { withExtendedLifetime(viewport) {} }
       try applySerializedLayout(
         bytes: TestLinker.link(screen),
@@ -2270,7 +2270,8 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     PerfFlags.fastText = true
     defer { PerfFlags.fastText = savedFastText }
 
-    // Unsized Checkbox (24x24), RadioButton (24x24), Switch (52x32), and width-only Input (120x48):
+    // Unsized Checkbox (24x24), RadioButton (24x24), Switch (52x32), and width-only Input (120x34,
+    // the core's iOS rounded-border metric, `LayoutPlatform::Ios`):
     // 4 hybrid leaves in one row (`FLAT_MAX_HYBRID_LEAVES == 4`).
     var cb = Aetherux_Protocol_UINode()
     cb.id = "intr_cb"
@@ -2302,7 +2303,9 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     screen.root = row4
 
     let stateStore = StateStore()
-    let viewport = UiViewportState()
+    // As `FlatScreenView` publishes it, so the macOS run uses the same metric.
+    stateStore.setState(key: "sys.platform", value: "ios")
+    let viewport = AetherHostState()
     defer { withExtendedLifetime(viewport) {} }
     try applySerializedLayout(
       bytes: TestLinker.link(screen),
@@ -2324,6 +2327,6 @@ final class FlatSceneAndReplayerTest: XCTestCase {
     XCTAssertEqual(scene.mountWidth(2), 52, accuracy: 0.5)
     XCTAssertEqual(scene.mountHeight(2), 32, accuracy: 0.5)
     XCTAssertEqual(scene.mountWidth(3), 120, accuracy: 0.5)
-    XCTAssertEqual(scene.mountHeight(3), 48, accuracy: 0.5)
+    XCTAssertEqual(scene.mountHeight(3), 34, accuracy: 0.5)
   }
 }

@@ -40,6 +40,7 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LayoutBoundsProbe
 import com.google.aetherux.render.LocalViewportHandle
 import com.google.aetherux.render.LocalViewportState
@@ -48,7 +49,6 @@ import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.ScrollRegistry
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
@@ -99,7 +99,7 @@ class A11yConformanceTest {
   private class MountSpec(
     val runId: Int,
     val rootId: String,
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val stateStore: StateStore,
   )
 
@@ -155,7 +155,7 @@ class A11yConformanceTest {
   private fun extract(screen: ByteArray): Pair<Map<String, JSONObject>, Int> {
     ensureHost()
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val viewportId = ScrollRegistry.idFor(viewportState)
     val scrollState = ScrollState(0)
     LayoutBoundsProbe.clear()

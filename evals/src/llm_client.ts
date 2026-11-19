@@ -155,7 +155,7 @@ async function fetchJsonWithRetry(
     try {
       res = await fetch(url, {
         ...init,
-        signal: init.signal ?? AbortSignal.timeout(120_000),
+        signal: init.signal ?? AbortSignal.timeout(300_000),
       });
     } catch (err) {
       activeMs += performance.now() - t0;

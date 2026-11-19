@@ -49,8 +49,8 @@ pub(crate) fn is_hybrid_node(
     headless: bool,
 ) -> bool {
     if t == NodeType::Icon {
-        return headless
-            || tree
+        return !headless
+            && tree
                 .node(handle)
                 .is_none_or(|n| crate::flat_icon::icon_stays_hybrid(n, tree.style(handle)));
     }
@@ -200,11 +200,22 @@ pub(crate) fn text_has_run_actions(tree: &UpbNodeTree, handle: NodeHandle) -> bo
 
 impl Flattener<'_, '_> {
     /// The pixel rect of a dp rect: each edge rounded, so adjacent boxes
-    /// share edges.
+    /// share edges. A positive width or height (`w > 0` / `h > 0`, e.g. a
+    /// sub-1dp hairline divider) is kept at least 1px thick when both edges
+    /// round to the same pixel.
     pub(crate) fn snap(&self, rect: [f32; 4]) -> RectPx {
         let d = self.req.density;
         let [x, y, w, h] = rect;
-        [(x * d).round(), (y * d).round(), ((x + w) * d).round(), ((y + h) * d).round()]
+        let l = (x * d).round();
+        let t = (y * d).round();
+        let r = ((x + w) * d).round();
+        let b = ((y + h) * d).round();
+        [
+            l,
+            t,
+            if w > 0.0 && r <= l { l + 1.0 } else { r },
+            if h > 0.0 && b <= t { t + 1.0 } else { b },
+        ]
     }
 
     pub(crate) fn emit_range(&mut self, mut i: usize, end: usize) -> Result<(), FlatSceneFallback> {
@@ -964,7 +975,7 @@ impl Flattener<'_, '_> {
             _ if clickable => A11Y_ROLE_BUTTON,
             _ => A11Y_ROLE_NONE,
         };
-        // UiViewportCanvas.kt:2513-2519.
+        // AetherHost.kt:2513-2519.
         let role_str = text(node.a11y_role());
         if !role_str.is_empty() {
             if role_str.eq_ignore_ascii_case("button") {
@@ -1023,7 +1034,7 @@ impl Flattener<'_, '_> {
                 (alt, "")
             }
             // The shown text stays the node's text; `a11y_label` becomes its
-            // contentDescription (UiViewportCanvas.kt:2495-2497).
+            // contentDescription (AetherHost.kt:2495-2497).
             NodeType::Text | NodeType::Button => {
                 let shown: &str = if is_button {
                     button_shown = self.button_text(i);
@@ -1047,7 +1058,7 @@ impl Flattener<'_, '_> {
             }
             _ => (a11y_label, ""),
         };
-        // UiViewportCanvas.kt:2570-2573: the test tag is `test_id` only.
+        // AetherHost.kt:2570-2573: the test tag is `test_id` only.
         let tag = text(node.test_id());
         let intern = |w: &mut FlatOpWriter, s: &str| if s.is_empty() { -1 } else { w.intern(s) };
         let label = intern(&mut self.writer, label);
@@ -1232,7 +1243,7 @@ pub fn flat_scene_ints(
 /// is the fallback bits.
 #[allow(clippy::too_many_arguments)]
 pub fn viewport_flat_scene(
-    viewport: &crate::UIViewportState,
+    viewport: &crate::AetherHostState,
     viewport_key: i64,
     item: i64,
     width_px: i32,
@@ -1315,7 +1326,7 @@ pub fn viewport_flat_scene(
 /// out flat) into `out_heights`. Returns the number of items that succeeded (`height >= 0`).
 #[allow(clippy::too_many_arguments)]
 pub fn viewport_measure_eager_row_heights(
-    viewport: &crate::UIViewportState,
+    viewport: &crate::AetherHostState,
     viewport_key: i64,
     items: &[NodeHandle],
     width_px: i32,

@@ -256,6 +256,24 @@ impl<'a> SinglePassVisitor<'a> {
             "".to_string()
         };
 
+        let src_attr = if src_val.is_empty() {
+            String::new()
+        } else {
+            // A literal source goes under the app's base path in a static
+            // build's `url_base` scope; a state-bound one is the runtime's.
+            let src_val = if src_read.is_none() {
+                crate::url_base::asset_url(&src_val).into_owned()
+            } else {
+                src_val
+            };
+            let rendered_src = self.slot_value(src_read, &src_val, SlotEscape::ImageUrl);
+            if rendered_src.is_empty() {
+                String::new()
+            } else {
+                format!(" src=\"{}\"", rendered_src)
+            }
+        };
+
         // The `<source>`s of the enclosing `<picture>` (its box renders the
         // `<picture>` tag): the browser picks among them natively.
         self.html_buf.push_str(&picture_sources_html(node));
@@ -265,7 +283,7 @@ impl<'a> SinglePassVisitor<'a> {
             class_attr,
             combined_style_attr,
             bind_attr,
-            self.slot_attr("src", src_read, &src_val, SlotEscape::ImageUrl),
+            src_attr,
             self.slot_value(alt_read, &alt_val, SlotEscape::Html),
             img_attrs,
             action_attr

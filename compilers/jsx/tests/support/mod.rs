@@ -569,7 +569,7 @@ pub fn first_byte_difference(a: &[u8], b: &[u8]) -> usize {
 // ---------------------------------------------------------------------------
 
 /// Directories the bundler does not descend into.
-const SKIPPED_DIRS: &[&str] = &["components", "native_views", "styles", "images"];
+const SKIPPED_DIRS: &[&str] = &["components", "native_views", "styles", "images", "icons"];
 
 /// One screen of the route corpus.
 #[derive(Clone, Debug)]

@@ -84,6 +84,21 @@ impl Resolver<'_, '_, '_> {
         self.token_color(key, self.env.dark).unwrap_or(if self.env.dark { dark } else { light })
     }
 
+    /// The app's `--button-<variant>-<slot>` role token (`button.secondary.bg` in `tokens.json`)
+    /// for a button `variant`, or `None` when it defines none and the semantic default applies, as
+    /// the web's `var(--button-secondary-bg, var(--color-surface-container))` does.
+    fn button_role(&self, variant: i32, slot: &str) -> Option<u32> {
+        let role = match variant {
+            1 => "primary",
+            2 => "secondary",
+            3 => "outline",
+            4 => "ghost",
+            5 => "danger",
+            _ => return None,
+        };
+        self.token_color(&format!("button-{role}-{slot}"), self.env.dark)
+    }
+
     /// The content color `RenderButtonNode` gives a button's label when the label has no
     /// color of its own: the button's own text color, else its variant's, or `None` for a
     /// button with neither (its label keeps the ambient color).
@@ -91,10 +106,16 @@ impl Resolver<'_, '_, '_> {
         if let Some(fg) = self.text_color() {
             return Some(fg);
         }
+        // The role colors of `.ae-button-<variant>` (aether-components.css): the app's
+        // `--button-<variant>-fg`, else secondary and ghost labels in `--color-text`, outline in
+        // `--color-primary`.
+        if let Some(fg) = self.button_role(i32::from(node.variant()), "fg") {
+            return Some(fg);
+        }
         Some(match i32::from(node.variant()) {
             1 => self.scheme_color(SchemeSlot::OnPrimary),
-            2 => self.scheme_color(SchemeSlot::OnSecondaryContainer),
-            3 | 4 => self.scheme_color(SchemeSlot::Primary),
+            2 | 4 => self.scheme_color(SchemeSlot::Text),
+            3 => self.scheme_color(SchemeSlot::Primary),
             5 => self.scheme_color(SchemeSlot::OnError),
             _ => return None,
         })
@@ -165,13 +186,33 @@ impl Resolver<'_, '_, '_> {
         None
     }
 
+    /// A `percentage` dimension's fraction (`50%` is `0.5`), else 0.
+    fn dim_frac(has: bool, d: lp::DimensionValueView<'_>) -> f32 {
+        if has && d.has_percentage() && d.percentage().is_finite() {
+            d.percentage()
+        } else {
+            0.0
+        }
+    }
+
+    /// A corner radius as `(dp, fraction of the shorter side)`: `dp` / `token_key` as
+    /// [`Self::dim_dp`], a percentage as Compose's `CornerSize(percent)`. `None` when unset.
+    fn corner(&self, has: bool, d: lp::DimensionValueView<'_>) -> Option<(f32, f32)> {
+        if let Some(dp) = self.dim_dp(has, d) {
+            return Some((dp, 0.0));
+        }
+        if has && d.has_percentage() {
+            return Some((0.0, Self::dim_frac(has, d)));
+        }
+        None
+    }
+
     pub(super) fn resolve(&self, node: lp::UINodeView<'_>) -> Result<NodePaint, Unsupported> {
         let ty = i32::from(node.r#type());
         // BOX, STACK, TEXT, BUTTON, IMAGE, EACH, SUB_LAYOUT_REF, SVG, PROGRESS
         // (plus SCROLL_VIEW, SCREEN, ROUTER, ROUTE, LAZY_VIEW, SUSPENSE,
         // ERROR_BOUNDARY, FALLBACK in headless mode).
-        let is_flat = matches!(ty, 0 | 1 | 2 | 3 | 4 | 7 | 14 | 20 | 30)
-            || (!self.headless && ty == 34)
+        let is_flat = matches!(ty, 0 | 1 | 2 | 3 | 4 | 7 | 14 | 20 | 30 | 34)
             || (self.headless && matches!(ty, 6 | 8 | 9 | 10 | 15 | 16 | 17 | 18));
         if !is_flat {
             return Err(Unsupported("node type has no flat painter"));
@@ -182,7 +223,7 @@ impl Resolver<'_, '_, '_> {
             headless: self.headless,
             ..Default::default()
         };
-        // UiViewportCanvas.kt:2705-2714: mirror_in_rtl flips the node in RTL.
+        // AetherHost.kt:2705-2714: mirror_in_rtl flips the node in RTL.
         // An ICON flips its glyph only (`OP_DRAW_ICON_SLOT`'s `ICON_FLAG_MIRROR_IN_RTL`).
         if ty != 34 && node.mirror_in_rtl() && self.direction()? == PaintDirection::Rtl {
             return Err(Unsupported("mirror_in_rtl in RTL"));
@@ -205,6 +246,15 @@ impl Resolver<'_, '_, '_> {
             30 => self.resolve_progress(node)?,
             3 => self.resolve_button(node)?,
             34 => self.resolve_icon(node),
+            0 if self.headless
+                && (node.semantic_tag() == lp::SemanticTag::Meter
+                    || node
+                        .a11y_role()
+                        .to_str()
+                        .is_ok_and(|r| r.eq_ignore_ascii_case("meter"))) =>
+            {
+                self.resolve_meter(node)?
+            }
             _ => Content::None,
         };
         self.fold_alpha(ty, &mut p);
@@ -229,6 +279,9 @@ impl Resolver<'_, '_, '_> {
             let t = ls.transform();
             let tx = self.dim_dp(t.has_translate_x(), t.translate_x()).unwrap_or(0.0);
             let ty_ = self.dim_dp(t.has_translate_y(), t.translate_y()).unwrap_or(0.0);
+            // A percentage translate is a fraction of the node's own border box (CSS).
+            let fx = Self::dim_frac(t.has_translate_x(), t.translate_x());
+            let fy = Self::dim_frac(t.has_translate_y(), t.translate_y());
             let sx = if t.scale_x() == 0.0 { 1.0 } else { t.scale_x() };
             let sy = if t.scale_y() == 0.0 { 1.0 } else { t.scale_y() };
             if self.headless
@@ -239,8 +292,11 @@ impl Resolver<'_, '_, '_> {
                 && t.skew_y_deg() == 0.0
             {
                 p.translate = [self.px(tx), self.px(ty_)];
+                p.translate_frac = [fx, fy];
             } else if tx != 0.0
                 || ty_ != 0.0
+                || fx != 0.0
+                || fy != 0.0
                 || sx != 1.0
                 || sy != 1.0
                 || t.rotate_deg() != 0.0
@@ -261,6 +317,8 @@ impl Resolver<'_, '_, '_> {
                 p.transform = Some(Transform2d {
                     tx: self.px(tx),
                     ty: self.px(ty_),
+                    fx,
+                    fy,
                     sx,
                     sy,
                     rotate_deg: t.rotate_deg(),
@@ -268,7 +326,10 @@ impl Resolver<'_, '_, '_> {
             }
         }
 
-        p.radii = self.resolve_radii(ls)?.map(|r| r.map(|v| self.px(v)));
+        if let Some((dp, frac)) = self.resolve_radii(ls)? {
+            p.radii = Some(dp.map(|v| self.px(v)));
+            p.radii_frac = frac;
+        }
 
         // UpbTree.kt `boxShadowsList`: a nonzero dp wins over a token; a
         // color token that does not resolve draws no shadow.
@@ -458,14 +519,15 @@ impl Resolver<'_, '_, '_> {
             }
         }
 
-        // UiViewportCanvas.kt:2919-2923: overflow hidden on any axis, or a
-        // rounded image or video.
+        // AetherHost.kt:2919-2923: overflow hidden on any axis, or a
+        // rounded image or video. In headless renders, scroll containers also
+        // clip to their viewport bounds.
         let hidden = [ls.overflow(), ls.overflow_x(), ls.overflow_y()]
             .into_iter()
-            .any(|o| i32::from(o) == 2);
-        p.clip = hidden || (p.radii.is_some() && ty == 4);
+            .any(|o| i32::from(o) == 2 || (self.headless && matches!(i32::from(o), 3 | 4)));
+        p.clip = hidden || (p.radii.is_some() && ty == 4) || (self.headless && ty == 6);
 
-        // UiViewportCanvas.kt:2716-2751: graphicsLayer alpha when opacity is
+        // AetherHost.kt:2716-2751: graphicsLayer alpha when opacity is
         // present and not 1.
         if ls.has_opacity() && ls.opacity() != 1.0 {
             p.alpha = ls.opacity().clamp(0.0, 1.0);
@@ -474,7 +536,7 @@ impl Resolver<'_, '_, '_> {
         Ok(())
     }
 
-    /// Overrides `p` with the node's active style (UiViewportCanvas.kt:4076-4127
+    /// Overrides `p` with the node's active style (AetherHost.kt:4076-4127
     /// and 4299-4317). The active style never scales (`finalScale` is 1) and
     /// transitions are classified out of the flat path, so the pressed frame
     /// is the target style.
@@ -519,10 +581,11 @@ impl Resolver<'_, '_, '_> {
                 p.border = None;
             }
         }
-        // UiViewportCanvas.kt:2604-2610: a uniform active radius wins.
+        // AetherHost.kt:2604-2610: a uniform active radius wins.
         if flags & STYLE_MASK_RADIUS != 0 {
             if let Some(r) = self.uniform_radius_dp(als) {
                 p.radii = if r > 0.0 { Some([self.px(r); 4]) } else { None };
+                p.radii_frac = [0.0; 4];
                 let hidden = [base.overflow(), base.overflow_x(), base.overflow_y()]
                     .into_iter()
                     .any(|o| i32::from(o) == 2);
@@ -570,7 +633,18 @@ impl Resolver<'_, '_, '_> {
         let point = crate::flat_icon::icon_point_size_dp(node, style, &token);
         let (tint, mut flags) = match self.text_color() {
             Some(argb) => (argb, 0),
-            None => (self.scheme_color(SchemeSlot::OnSurface), ICON_FLAG_DEFAULT_TINT),
+            None => {
+                let parent_h = self.tree.parent(self.handle);
+                let button_tint = (parent_h != crate::upb_node_tree::INVALID_NODE_HANDLE)
+                    .then(|| self.tree.node(parent_h))
+                    .flatten()
+                    .filter(|n| n.r#type() == lp::NodeType::Button)
+                    .and_then(|n| self.button_content_color(n));
+                (
+                    button_tint.unwrap_or_else(|| self.scheme_color(SchemeSlot::OnSurface)),
+                    ICON_FLAG_DEFAULT_TINT,
+                )
+            }
         };
         if self.direction().ok() == Some(PaintDirection::Rtl) {
             flags |= ICON_FLAG_RTL;
@@ -650,43 +724,48 @@ impl Resolver<'_, '_, '_> {
         Ok([left, top, right, bottom].map(|v| self.px(v.unwrap_or(0.0))))
     }
 
-    /// UiViewportCanvas.kt:2577 `resolveNodeCornerShape`, in dp (tl, tr, br,
-    /// bl), or `None` for a rectangle.
-    fn resolve_radii(&self, ls: lp::LayoutStyleView<'_>) -> Result<Option<[f32; 4]>, Unsupported> {
+    /// AetherHost.kt:2577 `resolveNodeCornerShape`: the corners (tl, tr, br, bl) in dp
+    /// and, for percentage corners, as fractions of the shorter side, or `None` for a rectangle.
+    #[allow(clippy::type_complexity)]
+    fn resolve_radii(
+        &self,
+        ls: lp::LayoutStyleView<'_>,
+    ) -> Result<Option<([f32; 4], [f32; 4])>, Unsupported> {
         if !ls.has_radius() {
             return Ok(None);
         }
         let r = ls.radius();
-        let tl = self.dim_dp(r.has_top_left(), r.top_left());
-        let tr = self.dim_dp(r.has_top_right(), r.top_right());
-        let bl = self.dim_dp(r.has_bottom_left(), r.bottom_left());
-        let br = self.dim_dp(r.has_bottom_right(), r.bottom_right());
-        let ts = self.dim_dp(r.has_top_start(), r.top_start());
-        let te = self.dim_dp(r.has_top_end(), r.top_end());
-        let bs = self.dim_dp(r.has_bottom_start(), r.bottom_start());
-        let be = self.dim_dp(r.has_bottom_end(), r.bottom_end());
+        let tl = self.corner(r.has_top_left(), r.top_left());
+        let tr = self.corner(r.has_top_right(), r.top_right());
+        let bl = self.corner(r.has_bottom_left(), r.bottom_left());
+        let br = self.corner(r.has_bottom_right(), r.bottom_right());
+        let ts = self.corner(r.has_top_start(), r.top_start());
+        let te = self.corner(r.has_top_end(), r.top_end());
+        let bs = self.corner(r.has_bottom_start(), r.bottom_start());
+        let be = self.corner(r.has_bottom_end(), r.bottom_end());
         let has_logical = ts.is_some() || te.is_some() || bs.is_some() || be.is_some();
         let has_physical = tl.is_some() || tr.is_some() || bl.is_some() || br.is_some();
-        let shape = |c: [f32; 4]| {
-            let c = c.map(|v| v.max(0.0));
-            if c.iter().any(|v| *v > 0.0) {
-                Some(c)
+        let shape = |c: [(f32, f32); 4]| {
+            let dp = c.map(|v| v.0.max(0.0));
+            let frac = c.map(|v| v.1.max(0.0));
+            if dp.iter().chain(frac.iter()).any(|v| *v > 0.0) {
+                Some((dp, frac))
             } else {
                 None
             }
         };
-        let uniform = |a: Option<f32>, b, c, d| match a {
+        let uniform = |a: Option<(f32, f32)>, b, c, d| match a {
             Some(v) if a == b && a == c && a == d => Some(v),
             _ => None,
         };
         if !has_logical && !has_physical {
             return Ok(None);
         }
+        let z = |o: Option<(f32, f32)>| o.unwrap_or((0.0, 0.0));
         if !has_logical {
             if let Some(v) = uniform(tl, tr, bl, br) {
                 return Ok(shape([v; 4]));
             }
-            let z = |o: Option<f32>| o.unwrap_or(0.0);
             return Ok(shape([z(tl), z(tr), z(br), z(bl)]));
         }
         if !has_physical {
@@ -695,8 +774,10 @@ impl Resolver<'_, '_, '_> {
             }
         }
         let rtl = self.direction()? == PaintDirection::Rtl;
-        let pick = |logical_ltr: Option<f32>, logical_rtl: Option<f32>, physical: Option<f32>| {
-            (if rtl { logical_rtl } else { logical_ltr }).or(physical).unwrap_or(0.0)
+        let pick = |logical_ltr: Option<(f32, f32)>,
+                    logical_rtl: Option<(f32, f32)>,
+                    physical: Option<(f32, f32)>| {
+            z((if rtl { logical_rtl } else { logical_ltr }).or(physical))
         };
         Ok(shape([pick(ts, te, tl), pick(te, ts, tr), pick(be, bs, br), pick(bs, be, bl)]))
     }
@@ -760,6 +841,15 @@ impl Resolver<'_, '_, '_> {
             None
         };
         let Some(value) = value else {
+            if self.headless {
+                let rtl = self.direction()? == PaintDirection::Rtl;
+                let indicator = self
+                    .accent_color()
+                    .or_else(|| self.text_color())
+                    .unwrap_or_else(|| self.scheme_color(SchemeSlot::Primary));
+                let track = self.scheme_color(SchemeSlot::SurfaceContainer);
+                return Ok(Content::Progress { fraction: 0.45, rtl, indicator, track });
+            }
             return Err(Unsupported("indeterminate progress"));
         };
         let max = if node.has_max_value() && node.max_value().has_number() {
@@ -781,6 +871,72 @@ impl Resolver<'_, '_, '_> {
             .unwrap_or_else(|| self.scheme_color(SchemeSlot::Primary));
         let track = self.scheme_color(SchemeSlot::SurfaceContainer);
         Ok(Content::Progress { fraction: fraction.clamp(0.0, 1.0), rtl, indicator, track })
+    }
+
+    /// LayoutComponents.kt `meterBuilder`: `<meter>` / `Gauge` coloured by `meter_thresholds`.
+    fn resolve_meter(&self, node: lp::UINodeView<'_>) -> Result<Content, Unsupported> {
+        let val = if node.has_progress_value() {
+            node.progress_value()
+        } else {
+            node.text_value().to_str().unwrap_or("").trim().parse::<f64>().unwrap_or(0.0)
+        };
+        let min = if node.has_min_value() && node.min_value().has_number() {
+            node.min_value().number()
+        } else {
+            0.0
+        };
+        let max = if node.has_max_value() && node.max_value().has_number() {
+            node.max_value().number()
+        } else {
+            100.0
+        };
+        let range = (max - min).max(0.001);
+        let fraction = ((val - min) / range).clamp(0.0, 1.0) as f32;
+        let rtl = self.direction()? == PaintDirection::Rtl;
+
+        let success = self
+            .token_color("color-success", self.env.dark)
+            .unwrap_or(if self.env.dark { 0xFF4ADE80 } else { 0xFF16A34A });
+        let warning = self
+            .token_color("color-warning", self.env.dark)
+            .unwrap_or(if self.env.dark { 0xFFFBBF24 } else { 0xFFD97706 });
+        let error = self.scheme_color(SchemeSlot::Error);
+
+        let indicator = if node.has_meter_thresholds() {
+            let mt = node.meter_thresholds();
+            if mt.has_optimum() && mt.has_low() && mt.has_high() {
+                let opt = mt.optimum();
+                let low = mt.low();
+                let high = mt.high();
+                if opt >= high {
+                    if val >= high {
+                        success
+                    } else if val >= low {
+                        warning
+                    } else {
+                        error
+                    }
+                } else if opt <= low {
+                    if val <= low {
+                        success
+                    } else if val <= high {
+                        warning
+                    } else {
+                        error
+                    }
+                } else if val >= low && val <= high {
+                    success
+                } else {
+                    warning
+                }
+            } else {
+                success
+            }
+        } else {
+            success
+        };
+        let track = self.scheme_color(SchemeSlot::SurfaceContainer);
+        Ok(Content::Progress { fraction, rtl, indicator, track })
     }
 
     /// ComponentRegistry.kt:3354-3712: an M3 button Surface on the content
@@ -843,10 +999,12 @@ impl Resolver<'_, '_, '_> {
         let variant = i32::from(node.variant());
         let disabled = node.disabled();
         // `RenderButtonNode`'s variant palette, in the theme's colors: the button's own
-        // background, else its variant's scheme slot. A disabled filled button's container is
-        // the theme's `onSurface` at 12% (`ButtonDefaults` disabled container).
+        // background, else its variant's role token, else its scheme slot. A disabled filled
+        // button's container is the theme's `onSurface` at 12% (`ButtonDefaults` disabled
+        // container).
+        let typed_bg = typed_bg.or_else(|| self.button_role(variant, "bg"));
         let container = match variant {
-            // OUTLINE, GHOST: transparent unless the button sets a background.
+            // OUTLINE, GHOST: transparent unless the button or its role sets a background.
             3 | 4 => {
                 if disabled {
                     0
@@ -859,27 +1017,42 @@ impl Resolver<'_, '_, '_> {
                     (self.scheme_color(SchemeSlot::OnSurface) & 0x00FF_FFFF) | 0x1F00_0000
                 } else {
                     typed_bg.unwrap_or_else(|| match variant {
-                        2 => self.scheme_color(SchemeSlot::SecondaryContainer),
+                        2 => self.scheme_color(SchemeSlot::SurfaceContainer),
                         5 => self.scheme_color(SchemeSlot::Error),
                         _ => self.scheme_color(SchemeSlot::Primary),
                     })
                 }
             }
         };
-        // `.ae-button-outline`: 1dp of the theme's `outline` by default.
-        let border = if variant == 3 {
-            Some(typed_border.unwrap_or((self.px(1.0), self.scheme_color(SchemeSlot::Outline))))
+        // `.ae-button-outline` / `.ae-button-secondary`: 1dp of `--button-<variant>-border`, else
+        // `--color-border`; the other variants have a stroke only when their role sets one.
+        let role_border = self.button_role(variant, "border").map(|c| (self.px(1.0), c));
+        let border = if variant == 2 || variant == 3 {
+            Some(
+                typed_border
+                    .or(role_border)
+                    .unwrap_or_else(|| (self.px(1.0), self.scheme_color(SchemeSlot::Border))),
+            )
         } else {
-            typed_border
+            typed_border.or(role_border)
         };
         Ok(Content::Button { radius, container, border })
     }
 
     /// ComponentRegistry.kt:2520-2742: the static Compose SVG renderer.
     fn resolve_svg(&self, node: lp::UINodeView<'_>) -> Result<Content, Unsupported> {
+        // In headless mode, SVGs with `svg_element` are evaluated dynamically via
+        // `eval_svg_display_list` + `replay_ae2d_display_list` in `render_scene.rs`
+        // so reactive CEL state bindings, `<text>`, `<g>`, gradients, and transforms render.
+        if self.headless && node.has_svg_element() {
+            return Ok(Content::None);
+        }
         // ComponentRegistry.kt:2522-2525: animated SVGs (including SVG child
         // nodes) and anything `svgElementNeedsAe2d` flags use AE2D instead.
         if !self.headless {
+            if node.has_svg_element() && !node.svg_element().hit_regions().is_empty() {
+                return Err(Unsupported("svg has hit_regions"));
+            }
             let mut animated = node.has_svg_element()
                 && crate::canvas2d::svg_subtree_is_animated(node.svg_element());
             for i in 0..self.tree.child_count(self.handle) {
@@ -962,7 +1135,7 @@ impl Resolver<'_, '_, '_> {
         fallback
     }
 
-    /// UiViewportCanvas.kt:5483 `resolveThemeColor` with the current scheme
+    /// AetherHost.kt:5483 `resolveThemeColor` with the current scheme
     /// and `isDark`; `None` is `Color.Unspecified`.
     fn theme_color_expr(&self, s: &str) -> Option<u32> {
         let s = s.trim();

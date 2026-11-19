@@ -85,8 +85,8 @@ fn screen_bytes(title: &str, tools: &[layout_proto::AgentToolDeclaration]) -> Ve
 fn applied(
     title: &str,
     tools: &[layout_proto::AgentToolDeclaration],
-) -> (UIViewportState, Arc<StateStore>) {
-    let viewport = UIViewportState::new();
+) -> (AetherHostState, Arc<StateStore>) {
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(
         &screen_bytes(title, tools),
@@ -352,7 +352,7 @@ fn tool_running_the_forms_on_submit_is_not_run_twice() {
     screen.set_root(root);
     screen.agent_tools_mut().push(form_tool);
     let bytes = (&*screen.serialize().unwrap_or_default()).to_vec();
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
         .expect("screen applies");
@@ -493,7 +493,7 @@ fn unbound_form_control_is_filled_and_read_back_through_implicit_key_and_submitt
     screen.agent_tools_mut().push(tool);
 
     let bytes = (&*screen.serialize().unwrap_or_default()).to_vec();
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let store = Arc::new(StateStore::new());
     crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
         .expect("screen applies");
@@ -742,7 +742,7 @@ fn replays_shared_agent_tools_conformance_corpus() {
     use std::collections::HashMap;
 
     struct MountedSlot {
-        viewport: UIViewportState,
+        viewport: AetherHostState,
         screen: crate::UIScreen,
         unbound_drafts: HashMap<(String, String), String>,
     }
@@ -750,7 +750,7 @@ fn replays_shared_agent_tools_conformance_corpus() {
     impl MountedSlot {
         fn load(pb_bytes: &[u8], store: &Arc<StateStore>) -> Self {
             let screen = crate::UIScreen::parse(pb_bytes).expect("valid UIScreen in corpus");
-            let viewport = UIViewportState::new();
+            let viewport = AetherHostState::new();
             crate::upb_parser::apply_serialized_layout(
                 pb_bytes,
                 &viewport,

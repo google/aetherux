@@ -199,7 +199,7 @@ pub fn transcode_pb_to_mcp_app_html(
 
     let safe_css = escape_inline_style(&combined_css);
     let escaped_runtime =
-        aether_web_ssr::js::escape_inline_script(aether_web_assets::EMBEDDED_AETHER_LATEST_JS);
+        aether_web_ssr::js::escape_inline_script(aether_web_assets::EMBEDDED_PREVIEW_RUNTIME_JS);
     let styles_cfg = aether_web_ssr::FrameworkStylesConfig {
         inline: aether_web_ssr::StyleInlineStrategy::Always,
         docs: Some(false),

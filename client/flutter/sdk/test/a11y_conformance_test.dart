@@ -290,7 +290,7 @@ void main() {
 
               await tester.pumpWidget(
                 _wrapForDesignSystem(
-                  UiViewportCanvas(controller: controller),
+                  AetherHost(controller: controller),
                   cupertino: cupertino,
                 ),
               );
@@ -520,7 +520,7 @@ void main() {
 
           await tester.pumpWidget(
             _wrapForDesignSystem(
-              UiViewportCanvas(controller: controller),
+              AetherHost(controller: controller),
               cupertino: false,
             ),
           );
@@ -697,7 +697,7 @@ void main() {
 
           await tester.pumpWidget(
             _wrapForDesignSystem(
-              UiViewportCanvas(controller: controller),
+              AetherHost(controller: controller),
               cupertino: false,
             ),
           );
@@ -865,7 +865,7 @@ void main() {
 
           await tester.pumpWidget(
             _wrapForDesignSystem(
-              UiViewportCanvas(controller: controller),
+              AetherHost(controller: controller),
               cupertino: false,
             ),
           );

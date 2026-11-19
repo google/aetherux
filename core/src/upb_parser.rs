@@ -21,10 +21,9 @@ use crate::upb_node_tree::{
 };
 use crate::ATTR_CLASS_EXPR;
 use crate::{
-    aether_build_version, ast_evaluator, layout_proto, ExprKindOneof,
+    aether_build_version, ast_evaluator, layout_proto, AetherHostState, ExprKindOneof,
     LayoutResponse as ProtoLayoutResponse, LockRecover, ProtoExprView, ProtoRepositoryBundle,
     ReactiveBinding, RwLockRecover, StateStore, UINodeView, UIScreen as ProtoUiScreen,
-    UIViewportState,
 };
 use protobuf::AsMut as _;
 use protobuf::AsView as _;
@@ -61,6 +60,8 @@ pub(crate) struct TemplateArchetype {
     pub(crate) streamed_suspense_ids: Vec<String>,
     pub(crate) effective_locale: Option<String>,
     pub(crate) effective_dir: Option<&'static str>,
+    /// `LayoutResponse.base_path` / `url_style` (`sys.base_path`, `sys.url_style`).
+    pub(crate) url_base: Option<(String, String)>,
     pub(crate) screen_messages: Arc<BTreeMap<String, aether_common::i18n_message::I18nMessage>>,
     pub(crate) media_queries: Vec<(String, crate::expr_proto::Expr)>,
     pub(crate) resources: Vec<crate::ResourceSpec>,
@@ -86,6 +87,18 @@ pub(crate) struct TemplateArchetype {
     pub(crate) tree: UpbNodeTree,
     pub(crate) overwritten_keys: HashSet<String>,
     pub(crate) env_fingerprint: u64,
+}
+
+/// Copies a layout's `base_path` / `url_style` into `sys.base_path` /
+/// `sys.url_style` (`None`: the layout carried neither, and the store keeps
+/// what it has).
+fn apply_url_base_state(state_store: &crate::StateStore, url_base: Option<&(String, String)>) {
+    if let Some((base_path, url_style)) = url_base {
+        state_store
+            .set_state(aether_common::constants::KEY_SYS_BASE_PATH.to_string(), base_path.clone());
+        state_store
+            .set_state(aether_common::constants::KEY_SYS_URL_STYLE.to_string(), url_style.clone());
+    }
 }
 
 pub(crate) static NEXT_ARCHETYPE_ID: std::sync::atomic::AtomicU64 =
@@ -135,7 +148,7 @@ pub(crate) fn hash_payload_bytes(bytes: &[u8]) -> u64 {
 
 pub(crate) fn compute_archetype_env_fingerprint(
     state_store: &StateStore,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     overwritten_keys: &HashSet<String>,
 ) -> u64 {
     let mut fp = state_store.non_overwritten_fingerprint(overwritten_keys);
@@ -287,7 +300,7 @@ fn binding_phases(binding: layout_proto::StateBindingView<'_>) -> u8 {
 
 fn try_apply_cached_archetype(
     key: (u64, usize),
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: &Arc<StateStore>,
 ) -> Option<(String, Vec<String>)> {
     let archetype = {
@@ -339,6 +352,7 @@ fn try_apply_cached_archetype(
         state_store
             .set_state(aether_common::constants::KEY_SYS_DIR.to_string(), dir_str.to_string());
     }
+    apply_url_base_state(state_store, archetype.url_base.as_ref());
     state_store.set_screen_messages_arc(Arc::clone(&archetype.screen_messages));
 
     crate::set_mounted_media_queries(archetype.media_queries.clone());
@@ -401,7 +415,7 @@ fn try_apply_cached_archetype(
 
 pub(crate) fn materialize_archetype_into_viewport(
     archetype: &TemplateArchetype,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
 ) {
     if !archetype.node_template_styles.is_empty() {
         *viewport_state.node_template_styles.lock_recover() =
@@ -596,7 +610,7 @@ pub fn seeded_suspense_sources(current: &str, seeds: &[String], source: &str) ->
 /// client's first registration for a suspense replaces its seed; the seeds no source claims are
 /// dropped by the client after its first frames (STATE_SEMANTICS.md §27 rule 5). Without this a
 /// `SUSPENSE` showed its content for the frame before its sources mounted and registered.
-pub fn seed_suspense_sources(viewport_state: &UIViewportState, state_store: &StateStore) {
+pub fn seed_suspense_sources(viewport_state: &AetherHostState, state_store: &StateStore) {
     let loaders = SuspenseLoaders::parse(
         &state_store.get_state(SUSPENSE_LOADERS_KEY.to_string()).unwrap_or_default(),
     );
@@ -628,7 +642,7 @@ pub fn seed_suspense_sources(viewport_state: &UIViewportState, state_store: &Sta
 /// ([`crate::layout_stream::mark_streamed_suspenses`]).
 pub fn apply_serialized_layout(
     bytes: &[u8],
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: Arc<StateStore>,
     cache: Option<&crate::LayoutCache>,
 ) -> Result<String, String> {
@@ -650,7 +664,7 @@ pub fn apply_serialized_layout(
 /// Applies the layout and returns its title and its `LayoutResponse.streamed_suspense_ids`.
 fn apply_serialized_layout_unseeded(
     bytes: &[u8],
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: Arc<StateStore>,
     _cache: Option<&crate::LayoutCache>,
 ) -> Result<(String, Vec<String>), String> {
@@ -683,6 +697,9 @@ fn apply_serialized_layout_unseeded(
     let mut initial_entities_parse_ok = true;
     let mut deferred_state_delta: Option<Arc<crate::ProtoStateDelta>> = None;
     let mut deferred_locale: Option<String> = None;
+    // `LayoutResponse.base_path` / `url_style` (`sys.base_path`,
+    // `sys.url_style`), copied into the store like `locale`.
+    let mut deferred_url_base: Option<(String, String)> = None;
     let mut deferred_layout_direction: Option<layout_proto::LayoutDirection> = None;
     let mut streamed_suspense_ids: Vec<String> = Vec::new();
     let mut parse_errs = Vec::new();
@@ -847,6 +864,13 @@ fn apply_serialized_layout_unseeded(
                         layout_resp.tokens(),
                     );
                 }
+                if layout_resp.has_icon_bundle() && !layout_resp.icon_bundle().is_empty() {
+                    crate::token_resolver::ingest_native_asset_in_scope(
+                        scope,
+                        crate::token_resolver::NativeAssetKind::IconBundle,
+                        layout_resp.icon_bundle(),
+                    );
+                }
                 // Ingest LayoutResponse.initial_entities if present
                 if layout_resp.has_initial_entities() && !layout_resp.initial_entities().is_empty()
                 {
@@ -868,6 +892,16 @@ fn apply_serialized_layout_unseeded(
                 let resp_locale = layout_resp.locale().to_str().unwrap_or_default().trim();
                 if !resp_locale.is_empty() {
                     deferred_locale = Some(resp_locale.to_string());
+                }
+                let resp_base = aether_common::route::normalize_base_path(
+                    layout_resp.base_path().to_str().unwrap_or_default(),
+                );
+                let resp_style = aether_common::route_url::UrlStyle::parse(
+                    layout_resp.url_style().to_str().unwrap_or_default(),
+                );
+                if !resp_base.is_empty() || resp_style != aether_common::route_url::UrlStyle::Clean
+                {
+                    deferred_url_base = Some((resp_base, resp_style.as_str().to_string()));
                 }
                 let resp_dir = layout_resp.layout_direction();
                 if matches!(
@@ -1049,6 +1083,7 @@ fn apply_serialized_layout_unseeded(
     if let Some(ref locale) = effective_locale {
         state_store.set_state(aether_common::constants::KEY_SYS_LOCALE.to_string(), locale.clone());
     }
+    apply_url_base_state(&state_store, deferred_url_base.as_ref());
     let effective_dir = deferred_layout_direction.or_else(|| {
         let screen_dir = screen.layout_direction();
         if matches!(
@@ -1262,6 +1297,10 @@ fn apply_serialized_layout_unseeded(
         if effective_dir_str.is_some() {
             overwritten_keys.insert(aether_common::constants::KEY_SYS_DIR.to_string());
         }
+        if deferred_url_base.is_some() {
+            overwritten_keys.insert(aether_common::constants::KEY_SYS_BASE_PATH.to_string());
+            overwritten_keys.insert(aether_common::constants::KEY_SYS_URL_STYLE.to_string());
+        }
         for (mq_key, _) in &media_queries {
             overwritten_keys.insert(mq_key.clone());
         }
@@ -1340,6 +1379,7 @@ fn apply_serialized_layout_unseeded(
             streamed_suspense_ids: streamed_suspense_ids.clone(),
             effective_locale,
             effective_dir: effective_dir_str,
+            url_base: deferred_url_base,
             screen_messages: screen_messages_arc,
             media_queries,
             resources: resources_vec,
@@ -1385,7 +1425,7 @@ fn apply_serialized_layout_unseeded(
 }
 
 /// Accumulates per-node registrations across a tree mount or repeater expansion
-/// so each `UIViewportState` mutex is locked once at the end of the pass rather
+/// so each `AetherHostState` mutex is locked once at the end of the pass rather
 /// than up to 4 times per visited node.
 #[derive(Default)]
 struct MountBatch {
@@ -1498,7 +1538,7 @@ impl MountBatch {
         )
     }
 
-    fn flush(self, viewport_state: &UIViewportState) {
+    fn flush(self, viewport_state: &AetherHostState) {
         if !self.node_template_styles.is_empty() {
             let mut map = viewport_state.node_template_styles.lock_recover();
             map.extend(self.node_template_styles);
@@ -1577,7 +1617,7 @@ impl Drop for RecursionDepthGuard {
 /// Shared environment threaded through recursive node mounting (`apply_rust_node_recursive`,
 /// `splice_sub_layout_ref`, `mount_node_in_place`, and `mount_repeater_child`).
 pub(crate) struct NodeMountEnv<'a, 'b> {
-    pub(crate) viewport_state: &'a UIViewportState,
+    pub(crate) viewport_state: &'a AetherHostState,
     pub(crate) state_store: &'a Arc<StateStore>,
     pub(crate) cache: Option<&'a crate::LayoutCache>,
     pub(crate) batch: &'b mut MountBatch,
@@ -2232,7 +2272,7 @@ fn mount_node_in_place(
                 );
             }
             if has_style_overrides {
-                UIViewportState::apply_style_overrides_with_base(
+                AetherHostState::apply_style_overrides_with_base(
                     owned_node.as_mut(),
                     &initial_attrs,
                     applied_base.as_deref().map(protobuf::AsView::as_view),

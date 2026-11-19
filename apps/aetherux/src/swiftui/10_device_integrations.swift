@@ -132,8 +132,10 @@ struct DeviceIntegrationsScreen: View {
                 UIPasteboard.general.string = "Aether Web Standard Code"
                 haptic(.success)
                 clipboardStatus = "✅ Copied \"Aether Web Standard Code\" to clipboard!"
-                try? await Task.sleep(for: .milliseconds(2000))
-                clipboardStatus = ""
+                Task {
+                  try? await Task.sleep(for: .milliseconds(2000))
+                  clipboardStatus = ""
+                }
               }
               .buttonStyle(.bordered)
               .controlSize(.small)
@@ -141,8 +143,10 @@ struct DeviceIntegrationsScreen: View {
                 UIPasteboard.general.string = "Expo Clipboard Text"
                 haptic(.selection)
                 clipboardStatus = "✅ Copied \"Expo Clipboard Text\" to clipboard!"
-                try? await Task.sleep(for: .milliseconds(2000))
-                clipboardStatus = ""
+                Task {
+                  try? await Task.sleep(for: .milliseconds(2000))
+                  clipboardStatus = ""
+                }
               }
               .buttonStyle(.bordered)
               .controlSize(.small)

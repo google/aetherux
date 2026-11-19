@@ -199,6 +199,55 @@ fn radii_resolve_and_clamp() {
 }
 
 #[test]
+fn percentage_radii_and_translates_resolve_against_the_box() {
+    // `border-radius: 50%` is half the shorter side (Compose `CornerSize(50)`): a 25px pill on
+    // the 100x50 box, a circle on a square.
+    let mut n = node("n", NodeType::Box);
+    n.layout_style_mut().background_color_mut().set_argb(0xFF112233);
+    {
+        let mut ls = n.layout_style_mut();
+        let mut r = ls.radius_mut();
+        r.top_left_mut().set_percentage(0.5);
+        r.top_right_mut().set_percentage(0.5);
+        r.bottom_left_mut().set_percentage(0.5);
+        r.bottom_right_mut().set_percentage(0.5);
+    }
+    assert_eq!(render(n.clone(), &light()), "rrect [10,20,110,70] r[25,25,25,25] #FF112233\n");
+    let square = [0.0, 0.0, 40.0, 40.0];
+    assert_eq!(
+        render_in(&tree_of(n), "n", &light(), square, square),
+        "rrect [0,0,40,40] r[20,20,20,20] #FF112233\n"
+    );
+    // A percentage corner mixes with length corners and logical corners.
+    let mut m = node("n", NodeType::Box);
+    m.layout_style_mut().background_color_mut().set_argb(0xFF112233);
+    m.layout_style_mut().radius_mut().top_start_mut().set_percentage(0.2);
+    m.layout_style_mut().radius_mut().top_right_mut().set_dp(4.0);
+    assert_eq!(render(m.clone(), &light()), "rrect [10,20,110,70] r[10,8,0,0] #FF112233\n");
+    m.layout_style_mut().set_layout_direction(lp::LayoutDirection::Rtl);
+    assert_eq!(render(m, &light()), "rrect [10,20,110,70] r[0,10,0,0] #FF112233\n");
+
+    // `translate(-50%, -50%)` moves the node by half its own border box.
+    let mut t = node("n", NodeType::Box);
+    {
+        let mut ls = t.layout_style_mut();
+        let mut tr = ls.transform_mut();
+        tr.translate_x_mut().set_percentage(-0.5);
+        tr.translate_y_mut().set_percentage(-0.5);
+    }
+    let m2d = resolve(t.clone(), &light()).unwrap().transform_matrix(BB).expect("transform");
+    assert_eq!(m2d, [1.0, 0.0, 0.0, 1.0, -50.0, -25.0]);
+    let tree = tree_of(t);
+    let h = tree.find_by_id("n");
+    let p = resolve_node_paint_headless(&tree, h, &light(), None, false).unwrap();
+    let mut w = FlatOpWriter::new();
+    let scope = p.emit_before_children(&mut w, BB);
+    p.emit_after_children(&mut w, BB, scope);
+    assert!(w.is_balanced());
+    assert_eq!(describe_ops(&w.ops, &w.strings), "translate [-50,-25]\npop_translate\n");
+}
+
+#[test]
 fn border_styles() {
     let mut n = node("n", NodeType::Box);
     {
@@ -576,13 +625,14 @@ fn button_default_and_variants() {
     n.set_variant(lp::ComponentVariant::Outline);
     assert_eq!(
         render_cb(n.clone(), &light(), cb),
-        "border [10,20,110,60] r[20,20,20,20] w2 #FFCBD5E1 style0\n"
+        "border [10,20,110,60] r[20,20,20,20] w2 #FFE2E8F0 style0\n"
     );
     n.set_variant(lp::ComponentVariant::Secondary);
     n.set_disabled(true);
     assert_eq!(
         render_cb(n.clone(), &light(), cb),
-        "rrect [10,20,110,60] r[20,20,20,20] #1F0F172A\n"
+        "rrect [10,20,110,60] r[20,20,20,20] #1F0F172A\n\
+         border [10,20,110,60] r[20,20,20,20] w2 #FFE2E8F0 style0\n"
     );
     // A typed background and uniform radius are the container's only: like Compose, the
     // node's own box paints no second background.
@@ -622,21 +672,79 @@ fn button_variants_use_the_theme_scheme_in_light_and_dark() {
         fill(button(lp::ComponentVariant::Destructive), false),
         "rrect [10,20,110,60] r[20,20,20,20] #FFB91C1C\n"
     );
-    // A slot the theme does not define takes the SDK's default for the active scheme.
+    // A slot the theme does not define takes the SDK's default for the active scheme:
+    // secondary is `--color-surface-container` with a `--color-border` stroke.
     assert_eq!(
         fill(button(lp::ComponentVariant::Secondary), true),
-        "rrect [10,20,110,60] r[20,20,20,20] #FF334155\n"
+        "rrect [10,20,110,60] r[20,20,20,20] #FF1E293B\n\
+         border [10,20,110,60] r[20,20,20,20] w2 #FF1E293B style0\n"
     );
     // The label's content color: the variant's `on*` slot, else the theme default.
     let tree = tree_of(button(lp::ComponentVariant::Primary));
     let h = tree.find_by_id("n");
     assert_eq!(button_label_color(&tree, h, &env(&tokens, false)), Some(0xFFFFFFFF));
+    // Ghost labels are `--color-text`, outline labels `--color-primary` (as web).
     let tree = tree_of(button(lp::ComponentVariant::Ghost));
+    let h = tree.find_by_id("n");
+    assert_eq!(button_label_color(&tree, h, &env(&tokens, false)), Some(0xFF0F172A));
+    let tree = tree_of(button(lp::ComponentVariant::Outline));
     let h = tree.find_by_id("n");
     assert_eq!(button_label_color(&tree, h, &env(&tokens, false)), Some(0xFF2563EB));
     let tree = tree_of(button(lp::ComponentVariant::Unspecified));
     let h = tree.find_by_id("n");
     assert_eq!(button_label_color(&tree, h, &env(&tokens, false)), None);
+}
+
+/// A button variant's role tokens (`button.secondary.bg` in the app's `tokens.json`) restyle it
+/// as they do on web (`var(--button-secondary-bg, var(--color-surface-container))`); a role the
+/// app leaves out keeps its semantic default.
+#[test]
+fn button_role_tokens_override_the_variant_palette() {
+    let mut resolver = CoreTokenResolver::new();
+    let mut tokens = Vec::new();
+    for (key, val) in [
+        ("button.secondary.bg", "#AA0000"),
+        ("button.secondary.fg", "#00AA00"),
+        ("button.secondary.border", "#0000AA"),
+        ("button.ghost.bg", "#112233"),
+        ("button.danger.border", "#445566"),
+    ] {
+        let mut t = lp::DesignToken::new();
+        t.set_key(key);
+        t.set_type("color");
+        t.set_string_val(val);
+        tokens.push(t);
+    }
+    resolver.load_bundle(tokens.iter().map(|t| t.as_view()));
+    let colors = CoreColorTokens::new(&resolver, None);
+    let e = env(&colors, false);
+    let cb = [10.0, 20.0, 110.0, 60.0];
+    let button = |variant: lp::ComponentVariant| {
+        let mut n = node("n", NodeType::Button);
+        n.children_mut().push(node("label", NodeType::Text));
+        n.set_variant(variant);
+        n
+    };
+    assert_eq!(
+        render_cb(button(lp::ComponentVariant::Secondary), &e, cb),
+        "rrect [10,20,110,60] r[20,20,20,20] #FFAA0000\n\
+         border [10,20,110,60] r[20,20,20,20] w2 #FF0000AA style0\n"
+    );
+    // A ghost button's container is transparent unless its role sets one.
+    assert_eq!(
+        render_cb(button(lp::ComponentVariant::Ghost), &e, cb),
+        "rrect [10,20,110,60] r[20,20,20,20] #FF112233\n"
+    );
+    // A role stroke on a variant with none by default.
+    assert!(render_cb(button(lp::ComponentVariant::Destructive), &e, cb)
+        .contains("border [10,20,110,60] r[20,20,20,20] w2 #FF445566 style0"));
+    let tree = tree_of(button(lp::ComponentVariant::Secondary));
+    let h = tree.find_by_id("n");
+    assert_eq!(button_label_color(&tree, h, &e), Some(0xFF00AA00));
+    // No role tokens for primary: its semantic default.
+    let tree = tree_of(button(lp::ComponentVariant::Primary));
+    let h = tree.find_by_id("n");
+    assert_eq!(button_label_color(&tree, h, &e), Some(0xFFFFFFFF));
 }
 
 #[test]
@@ -708,4 +816,29 @@ fn dimension_token_fallbacks() {
     assert_eq!(r.token_dp("sys-spacing-large"), Some(24.0));
     assert_eq!(r.token_dp("sys-spacing-huge"), Some(0.0));
     assert_eq!(r.token_dp("other"), None);
+}
+
+#[test]
+fn svg_with_hit_regions_is_unsupported_for_flat_host() {
+    let mut reg = lp::SvgHitRegion::new();
+    reg.set_id("A");
+    reg.set_kind("node");
+    reg.set_width(40.0);
+    reg.set_height(20.0);
+
+    let mut svg = lp::SvgElement::new();
+    svg.set_type(lp::SvgElementType::Svg);
+    svg.set_view_box("0 0 100 50");
+    svg.hit_regions_mut().push(reg);
+
+    let mut n = node("n", NodeType::Svg);
+    n.set_svg_element(svg);
+
+    let err = resolve(n.clone(), &light()).expect_err("flat host must delegate hit_regions SVGs");
+    assert_eq!(err.0, "svg has hit_regions");
+
+    // Headless renderer still resolves and paints the SVG visually.
+    let tree = tree_of(n);
+    let h = tree.find_by_id("n");
+    assert!(resolve_node_paint_headless(&tree, h, &light(), None, false).is_ok());
 }

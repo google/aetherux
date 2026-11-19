@@ -41,9 +41,9 @@ pub use fix::{fix_source, AppliedFix, FixOptions, FixOutcome};
 pub use lower::ExtractedI18nUsage;
 pub use lower::{compile_web_custom_plugin, compile_web_host_functions};
 pub use resolver::{
-    component_libraries_from_app_config, preload_component_libraries, preload_dependencies,
-    scan_exported_mcp_app_uri, DiskFileResolver, FileResolver, KnownMcpAppsResolver,
-    MemoryFileResolver,
+    component_libraries_from_app_config, load_icons_config_from_resolve_dir,
+    preload_component_libraries, preload_dependencies, scan_exported_mcp_app_uri, DiskFileResolver,
+    FileResolver, KnownMcpAppsResolver, MemoryFileResolver,
 };
 pub use span_table::{CompactInlineFrame, CompactNodeSpan, CompactSpanTable, ModuleSourceEntry};
 

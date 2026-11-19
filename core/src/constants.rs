@@ -241,6 +241,23 @@ pub const SECURITY_CANVAS_MAX_COMMANDS: u32 = 4_096;
 /// Maximum byte size of a single frame's `AE2D` display list (64 KiB).
 pub const SECURITY_CANVAS_MAX_BYTES: usize = 64 * 1024;
 
+/// Maximum raster cost of one `AE2D` display list: 1 per command, plus 3 per
+/// arc, 1 per glyph and 1 per gradient stop (`canvas2d::ListLimits`). Cost
+/// never exceeds bytes, so this equals the byte cap and only tightens it for
+/// a client that encodes more compactly (the web's string table).
+pub const SECURITY_CANVAS_MAX_COST: u64 = 64 * 1024;
+
+/// Most `AE2D` lists one retained scene (an `<svg>`) splits into. Each list
+/// keeps the per-list caps above; a scene that needs more is truncated, with
+/// `AE2D_FLAG_FRAME_TRUNCATED` on its last list and a warning.
+pub const SECURITY_SVG_MAX_SCENE_CHUNKS: usize = 64;
+
+/// [`SECURITY_SVG_MAX_SCENE_CHUNKS`] on an untrusted route.
+pub const SECURITY_SVG_MAX_SCENE_CHUNKS_UNTRUSTED: usize = 24;
+
+/// Most raster cost one retained scene may total across its lists.
+pub const SECURITY_SVG_MAX_SCENE_COST: u64 = 2_000_000;
+
 /// Maximum entries in the per-process LRU cache for `ctx.measureText(text)`.
 pub const CANVAS_TEXT_METRICS_CACHE_ENTRIES: usize = 4_096;
 
@@ -277,3 +294,44 @@ pub const SECURITY_CANVAS_MAX_SAVE_DEPTH: usize = 64;
 /// leaks its animating registration (never calls `set_canvas_animating(false)`)
 /// therefore cannot suppress sweeps forever once its ticks stop.
 pub const CANVAS_GC_DEFER_LEASE_MS: u64 = 2_000;
+
+// ---------------------------------------------------------------------------
+// Package script modules (`script_modules.rs`): JS that native view packages
+// run in Aether's Boa, on their own worker thread and context.
+// ---------------------------------------------------------------------------
+
+/// Native stack of the package worker thread. three-live's
+/// `engine-requirements.json` asks for 8 MiB (`threading.minNativeStackBytes`);
+/// Darwin's 512 KiB default is too small for Boa's parser in debug builds.
+pub const PACKAGE_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+
+/// Most loop iterations per frame a module may declare (`limits.loopIterations`).
+pub const SECURITY_PACKAGE_MAX_LOOP_ITERATIONS: u64 = 1_000_000;
+/// Most recursion depth a module may declare.
+pub const SECURITY_PACKAGE_MAX_RECURSION_DEPTH: usize = 512;
+/// Most VM stack slots a module may declare.
+pub const SECURITY_PACKAGE_MAX_STACK_SLOTS: usize = 1_048_576;
+/// Longest wall-clock time one module call may declare. Calls are preempted
+/// at instruction-budget yields (`Script::evaluate_async_with_budget`).
+pub const SECURITY_PACKAGE_MAX_CALL_CEILING_MS: u64 = 5_000;
+/// Longest wall-clock time loading a module's sources may declare. A
+/// three-live compiler bundle loads in about 0.5 s on a workstation.
+pub const SECURITY_PACKAGE_MAX_LOAD_CEILING_MS: u64 = 15_000;
+/// Most source bytes per module (all of its sources together).
+pub const SECURITY_PACKAGE_MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+/// Most modules registered at once.
+pub const SECURITY_PACKAGE_MAX_MODULES: usize = 32;
+/// Most argument bytes per call (strings and byte arrays together).
+pub const SECURITY_PACKAGE_MAX_ARG_BYTES: usize = 16 * 1024 * 1024;
+/// Native work units one call may charge (`__aether_host__.charge`, kernels).
+pub const SECURITY_PACKAGE_MAX_NATIVE_WORK_UNITS: u64 = 100_000_000;
+/// VM instructions between deadline checks of a budgeted evaluation.
+pub const PACKAGE_BUDGET_INTERRUPT_OPCODES: u32 = 10_000;
+
+/// Limits for a module that declares none: generous next to an event script,
+/// far below the caps.
+pub const PACKAGE_DEFAULT_LOOP_ITERATIONS: u64 = 100_000;
+pub const PACKAGE_DEFAULT_RECURSION_DEPTH: usize = 128;
+pub const PACKAGE_DEFAULT_STACK_SLOTS: usize = 262_144;
+pub const PACKAGE_DEFAULT_CALL_CEILING_MS: u64 = 250;
+pub const PACKAGE_DEFAULT_LOAD_CEILING_MS: u64 = 5_000;

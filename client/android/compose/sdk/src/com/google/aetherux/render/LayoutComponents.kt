@@ -395,7 +395,7 @@ internal const val CITE_SOURCE_ACTION_LABEL = "Open source"
 /**
  * The source a node's `cite_url` (`<blockquote cite>`, `<q cite>`, `<del cite>`, `<ins cite>`) may
  * open, or null: only an absolute http(s) URL, and on an untrusted route only one its destination
- * block list allows ([isDestinationAllowed], `UiViewportState.isDestinationAllowed`). Mirrors iOS
+ * block list allows ([isDestinationAllowed], `AetherHostState.isDestinationAllowed`). Mirrors iOS
  * `citeSourceTarget` (LayoutComponents.swift).
  */
 internal fun citeSourceTarget(
@@ -422,7 +422,7 @@ private fun citeSourceModifier(
   node: UpbNode,
   vp: Long,
   renderFlags: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   env: LeanRenderEnv?,
 ): Modifier {
   if (PerfFlags.leanComposeNode && (renderFlags and RENDER_FLAG_HAS_A11Y_PROPS) == 0L) {
@@ -462,7 +462,7 @@ private val CSS_SELF_ALIGNMENT_KEYWORDS =
 internal fun resolveChildBoxAlignment(
   child: UpbNode,
   vp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   childFlags: Long,
   alignSelf: String?,
   layoutDirection: androidx.compose.ui.unit.LayoutDirection,
@@ -521,7 +521,7 @@ internal fun RenderBoxNode(
   parentHandle: Long,
   parentFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -1110,7 +1110,7 @@ internal inline fun RenderStackNode(
   parentHandle: Long,
   parentFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -1148,7 +1148,7 @@ internal fun RenderStackNodeLayout(
   vp: Long,
   renderFlags: Long,
   layoutModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,

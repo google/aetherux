@@ -13,13 +13,13 @@
 // limitations under the License.
 
 //! compilers/md/src/mermaid.rs
-//! Thin Aether wrapper over the standalone `aether_mermaid_compiler` crate.
+//! Thin Aether wrapper over Mermaid-Live's standalone `mermaid_live_compiler` crate.
 //!
 //! Implements [`SvgSink`] directly on `SvgElementMut<'_>` so that Mermaid diagrams
 //! stream into the caller's single-arena protobuf message with zero intermediate
 //! allocations, and maps Mermaid diagnostics to `AetherDiagnostic` (`AE3002` / `AE3003`).
 
-pub use aether_mermaid_compiler::{
+pub use mermaid_live_compiler::{
     classify_mermaid, compile_mermaid_into_sink, compile_mermaid_into_sink_with_palette,
     compile_mermaid_to_svg_document, compile_mermaid_to_svg_document_with_palette,
     compile_mermaid_to_svg_string, compile_mermaid_to_svg_string_with_palette,
@@ -394,6 +394,31 @@ pub fn validate_and_compile_mermaid_into_node(
         return;
     }
 
+    // Refuse input too large to lay out (Mermaid-Live's `ML2xx` limits) before layout.
+    if let Some(limit) =
+        mermaid_live_compiler::check_limits(trimmed, &mermaid_live_compiler::Limits::DEFAULT)
+            .into_iter()
+            .next()
+    {
+        sink.push(
+            aether_common::AetherDiagnostic::error(
+                limit.aether_code().unwrap_or("AE3002"),
+                "Mermaid Diagram Too Large",
+                limit.message.as_str(),
+                file_path,
+            )
+            .with_explanation(&format!(
+                "Diagrams are limited so a page never stalls laying one out ({}); \
+                 the source is shown instead.",
+                limit.code
+            ))
+            .with_suggested_fix(limit.suggested_fix.as_deref().unwrap_or("Split the diagram."))
+            .with_doc_url("https://aether.dev/docs/transcoders/md/mermaid"),
+        );
+        init_mermaid_source_fallback_node(svg_node, node_id, trimmed);
+        return;
+    }
+
     match classify_mermaid(header_word) {
         MermaidKind::Flowchart
         | MermaidKind::Sequence
@@ -565,6 +590,27 @@ mod tests {
         assert_eq!(node2.semantic_tag(), SemanticTag::Pre);
         assert_eq!(sink2.diagnostics.len(), 1);
         assert_eq!(sink2.diagnostics[0].code, "AE3002");
+    }
+
+    #[test]
+    fn test_a_diagram_over_the_limits_shows_its_source_with_ae3002() {
+        let mut code = String::from("flowchart TD\n");
+        for i in 0..1_001 {
+            code.push_str(&format!("  N{i} --> N{}\n", i + 1));
+        }
+        let mut sink = aether_common::DiagnosticSink::new();
+        let node = validate_and_compile_mermaid_to_svg_node(
+            "test_mm_too_large",
+            &code,
+            "default",
+            "big.md",
+            &mut sink,
+        );
+        assert_eq!(node.semantic_tag(), SemanticTag::Pre);
+        assert!(!node.has_svg_element());
+        assert_eq!(sink.diagnostics.len(), 1);
+        assert_eq!(sink.diagnostics[0].code, "AE3002");
+        assert!(sink.diagnostics[0].message.contains("limit"), "{:?}", sink.diagnostics[0]);
     }
 
     #[test]

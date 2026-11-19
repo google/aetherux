@@ -143,10 +143,6 @@ fn resolve_project_root_raw() -> PathBuf {
     cwd
 }
 
-fn default_true() -> bool {
-    true
-}
-
 fn default_prefetch() -> String {
     "hover".to_string()
 }
@@ -215,7 +211,9 @@ pub struct ServerNodeConfig {
     pub port: u16,
     #[serde(default = "default_pid_file")]
     pub pid_file: String,
-    #[serde(default = "default_true")]
+    /// The shared Brotli dictionary (`/_aether/dict/aether_v1.dict`): off
+    /// unless the app config turns it on.
+    #[serde(default)]
     pub compression_dictionary: bool,
     #[serde(default = "default_max_body_size_render")]
     pub max_body_size_render_bytes: usize,
@@ -258,7 +256,7 @@ impl Default for ServerNodeConfig {
             host: default_server_host(),
             port: default_server_port(),
             pid_file: default_pid_file(),
-            compression_dictionary: true,
+            compression_dictionary: false,
             max_body_size_render_bytes: default_max_body_size_render(),
             max_body_size_publish_bytes: default_max_body_size_publish(),
             max_decompressed_bytes: default_max_decompressed_bytes(),
@@ -423,148 +421,6 @@ pub struct AppSandboxConfig {
     pub trusted_embeds: Option<serde_json::Value>,
 }
 
-pub fn is_extension_plugin(name: &str) -> bool {
-    matches!(
-        name,
-        "sandbox"
-            | "media"
-            | "notifications"
-            | "react_bridge"
-            | "gestures"
-            | "virtual_list"
-            | "offline"
-            | "overlays"
-            | "sse"
-            | "experiments"
-            | "iframe"
-            | "grpc"
-            | "webmcp"
-    )
-}
-
-#[derive(Deserialize, Serialize, Debug, Clone)]
-#[serde(untagged)]
-pub enum PluginSetting {
-    Boolean(bool),
-    Mode(String),
-    Details(aether_web_ssr::web::PluginDetails),
-    Config(serde_json::Value),
-}
-
-impl Default for PluginSetting {
-    fn default() -> Self {
-        PluginSetting::Boolean(false)
-    }
-}
-
-impl PluginSetting {
-    pub fn is_enabled(&self) -> bool {
-        match self {
-            PluginSetting::Boolean(b) => *b,
-            PluginSetting::Mode(m) => match m.trim().to_lowercase().as_str() {
-                "off" | "false" | "disabled" | "none" => false,
-                _ => true,
-            },
-            PluginSetting::Details(_) => true,
-            PluginSetting::Config(val) => {
-                if let Some(b) = val.as_bool() {
-                    b
-                } else if let Some(s) = val.as_str() {
-                    match s.trim().to_lowercase().as_str() {
-                        "off" | "false" | "disabled" | "none" => false,
-                        _ => true,
-                    }
-                } else if let Some(obj) = val.as_object() {
-                    obj.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true)
-                } else {
-                    true
-                }
-            }
-        }
-    }
-
-    pub fn to_details(&self, plugin_name: &str) -> aether_web_ssr::web::PluginDetails {
-        match self {
-            PluginSetting::Boolean(true) => {
-                if is_extension_plugin(plugin_name)
-                    || !aether_web_ssr::web::is_builtin_plugin(plugin_name)
-                {
-                    aether_web_ssr::web::PluginDetails {
-                        load: "lazy".to_string(),
-                        preload: if is_extension_plugin(plugin_name) {
-                            "auto".to_string()
-                        } else {
-                            "eager".to_string()
-                        },
-                        imports: std::collections::BTreeMap::new(),
-                        hash: None,
-                    }
-                } else {
-                    aether_web_ssr::web::PluginDetails {
-                        load: "bundle".to_string(),
-                        preload: "never".to_string(),
-                        imports: std::collections::BTreeMap::new(),
-                        hash: None,
-                    }
-                }
-            }
-            PluginSetting::Mode(m) => match m.trim().to_lowercase().as_str() {
-                "lazy" => aether_web_ssr::web::PluginDetails {
-                    load: "lazy".to_string(),
-                    preload: "auto".to_string(),
-                    imports: std::collections::BTreeMap::new(),
-                    hash: None,
-                },
-                "eager" => aether_web_ssr::web::PluginDetails {
-                    load: "lazy".to_string(),
-                    preload: "eager".to_string(),
-                    imports: std::collections::BTreeMap::new(),
-                    hash: None,
-                },
-                "bundle" => aether_web_ssr::web::PluginDetails {
-                    load: "bundle".to_string(),
-                    preload: "never".to_string(),
-                    imports: std::collections::BTreeMap::new(),
-                    hash: None,
-                },
-                "idle" | "never" => aether_web_ssr::web::PluginDetails {
-                    load: "lazy".to_string(),
-                    preload: "never".to_string(),
-                    imports: std::collections::BTreeMap::new(),
-                    hash: None,
-                },
-                _ => aether_web_ssr::web::PluginDetails {
-                    load: "bundle".to_string(),
-                    preload: "never".to_string(),
-                    imports: std::collections::BTreeMap::new(),
-                    hash: None,
-                },
-            },
-            PluginSetting::Details(d) => d.clone(),
-            PluginSetting::Config(val) => {
-                if let Ok(details) =
-                    serde_json::from_value::<aether_web_ssr::web::PluginDetails>(val.clone())
-                {
-                    details
-                } else {
-                    aether_web_ssr::web::PluginDetails {
-                        load: "bundle".to_string(),
-                        preload: "never".to_string(),
-                        imports: std::collections::BTreeMap::new(),
-                        hash: None,
-                    }
-                }
-            }
-            _ => aether_web_ssr::web::PluginDetails {
-                load: "bundle".to_string(),
-                preload: "never".to_string(),
-                imports: std::collections::BTreeMap::new(),
-                hash: None,
-            },
-        }
-    }
-}
-
 #[derive(Deserialize, Debug, Clone, Default)]
 pub struct WebConfig {
     #[serde(default)]
@@ -575,8 +431,9 @@ pub struct WebConfig {
     pub styles_dir: Option<String>,
     #[serde(default)]
     pub framework: Option<String>,
+    /// `web.plugins` as written; read only through [`AppConfig::runtime_plan`].
     #[serde(default)]
-    pub plugins: HashMap<String, PluginSetting>,
+    pub plugins: serde_json::Map<String, serde_json::Value>,
     #[serde(default)]
     pub custom_plugins: Vec<String>,
 }
@@ -587,45 +444,6 @@ pub fn custom_plugin_stem(entry: &str) -> Option<String> {
         return None;
     }
     Some(stem.to_string())
-}
-
-impl WebConfig {
-    pub fn is_plugin_enabled(&self, plugin_name: &str) -> bool {
-        if let Some(setting) = self.plugins.get(plugin_name) {
-            return setting.is_enabled();
-        }
-        self.custom_plugins
-            .iter()
-            .any(|entry| custom_plugin_stem(entry).as_deref() == Some(plugin_name))
-    }
-
-    pub fn get_plugins_head_config(
-        &self,
-    ) -> std::collections::BTreeMap<String, aether_web_ssr::web::PluginDetails> {
-        let mut map = self.head.plugins.clone();
-        for (name, setting) in &self.plugins {
-            if setting.is_enabled() {
-                let details = setting.to_details(name);
-                map.insert(name.clone(), details);
-            }
-        }
-        for entry in &self.custom_plugins {
-            if let Some(stem) = custom_plugin_stem(entry) {
-                if !self.plugins.contains_key(&stem) && !map.contains_key(&stem) {
-                    map.insert(
-                        stem,
-                        aether_web_ssr::web::PluginDetails {
-                            load: "lazy".to_string(),
-                            preload: "eager".to_string(),
-                            imports: std::collections::BTreeMap::new(),
-                            hash: None,
-                        },
-                    );
-                }
-            }
-        }
-        map
-    }
 }
 
 #[derive(Deserialize, Debug, Clone, Default)]
@@ -813,9 +631,13 @@ pub struct AppConfig {
     #[serde(default)]
     pub client_versions: Option<String>,
     #[serde(default)]
+    pub app_icon: Option<serde_json::Value>,
+    #[serde(default)]
     pub icon: Option<serde_json::Value>,
     #[serde(default)]
     pub logo: Option<serde_json::Value>,
+    #[serde(default)]
+    pub icons: Option<serde_json::Value>,
     #[serde(default)]
     pub markdown_mounts: Vec<serde_json::Value>,
     #[serde(default)]
@@ -856,6 +678,10 @@ pub struct AppConfig {
     /// like `auth`; read through [`AppConfig::mcp_config`].
     #[serde(default)]
     pub mcp: Option<serde_json::Value>,
+    /// The top-level `native_views` package and capability overrides
+    /// (`{"@aether/three-live": {"version": "^1.2", "untrusted": {"allow": [...]}}}`).
+    #[serde(default)]
+    pub native_views: Option<serde_json::Value>,
     #[serde(default)]
     pub app_kind: Option<String>,
     #[serde(default)]
@@ -873,49 +699,71 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn is_plugin_enabled(&self, plugin_name: &str) -> bool {
-        self.plugins.iter().any(|p| p == plugin_name) || self.web.is_plugin_enabled(plugin_name)
+    /// The plugin-related parts of the app's config, as the JSON
+    /// `aether_runtime_plan::resolve` reads.
+    fn plugin_config_json(&self) -> serde_json::Value {
+        let mut cfg = serde_json::json!({
+            "web": {
+                "plugins": self.web.plugins,
+                "custom_plugins": self.web.custom_plugins,
+            },
+            "sandbox": {"trusted_routes": self.sandbox.trusted_routes},
+        });
+        if !self.web.head.plugins.is_empty() {
+            cfg["web"]["head"] = serde_json::json!({"plugins": self.web.head.plugins});
+        }
+        if !self.plugins.is_empty() {
+            cfg["plugins"] = serde_json::json!(self.plugins);
+        }
+        if let Some(e) = &self.endpoints {
+            cfg["endpoints"] = e.clone();
+        }
+        if let Some(n) = &self.notifications {
+            cfg["notifications"] = n.clone();
+        }
+        if !self.markdown_mounts.is_empty() {
+            cfg["markdown_mounts"] = serde_json::json!(self.markdown_mounts);
+        }
+        cfg
     }
 
+    /// The app's web runtime plan (`aether_runtime_plan::resolve`): the plugins
+    /// its runtime bundles and loads lazily, or every problem with `web.plugins`.
+    pub fn runtime_plan(
+        &self,
+        mode: aether_runtime_plan::Mode,
+    ) -> Result<aether_runtime_plan::Plan, aether_runtime_plan::PlanError> {
+        let name = if self.app_config_path.as_os_str().is_empty() {
+            "aether_app_config.json".to_string()
+        } else {
+            self.app_config_path.display().to_string()
+        };
+        aether_runtime_plan::resolve(&self.plugin_config_json(), mode, &name)
+    }
+
+    pub fn is_plugin_enabled(&self, plugin_name: &str) -> bool {
+        self.runtime_plan(aether_runtime_plan::Mode::Production)
+            .is_ok_and(|plan| plan.has(plugin_name))
+    }
+
+    /// How pages load each plugin (the plan's `head`). A misconfigured
+    /// `web.plugins` is reported once and loads none.
     pub fn get_plugins_head_config(
         &self,
     ) -> std::collections::BTreeMap<String, aether_web_ssr::web::PluginDetails> {
-        let mut map = self.web.get_plugins_head_config();
-        for name in &self.plugins {
-            if !map.contains_key(name) {
-                let setting = PluginSetting::Boolean(true);
-                map.insert(name.clone(), setting.to_details(name));
+        match self.runtime_plan(aether_runtime_plan::Mode::Production) {
+            Ok(plan) => plan.head,
+            Err(e) => {
+                static REPORTED: std::sync::Once = std::sync::Once::new();
+                REPORTED.call_once(|| eprintln!("❌ {e}"));
+                std::collections::BTreeMap::new()
             }
         }
-        if !self.sandbox.trusted_routes.iter().any(|r| r == "*")
-            && !map.contains_key("sandbox")
-            && self.web.plugins.get("sandbox").is_none_or(|s| s.is_enabled())
-        {
-            map.insert("sandbox".to_string(), PluginSetting::Boolean(true).to_details("sandbox"));
-        }
-        // An endpoint with `"web": "grpc"` needs the gRPC-Web chunk; pages
-        // that use one preload it (`required_plugins`), others never load it.
-        // An explicit `web.plugins.grpc` setting (even `false`) wins.
-        if !map.contains_key("grpc")
-            && !self.web.plugins.contains_key("grpc")
-            && self.endpoints_config().is_ok_and(|c| c.uses_web_grpc())
-        {
-            map.insert("grpc".to_string(), PluginSetting::Boolean(true).to_details("grpc"));
-        }
-        if !map.contains_key("notifications")
-            && !self.web.plugins.contains_key("notifications")
-            && self.notifications_policy().is_some_and(|p| p.enabled)
-        {
-            map.insert(
-                "notifications".to_string(),
-                PluginSetting::Boolean(true).to_details("notifications"),
-            );
-        }
-        map
     }
 
     pub fn is_route_trusted(&self, route: &str) -> bool {
         aether_web_ssr::route::is_route_trusted(route, &self.sandbox.trusted_routes)
+            || aether_common::route::is_studio_framework_route(route)
             || aether_common::route::is_markdown_mount_route(
                 route,
                 &self.markdown_mounts,
@@ -926,6 +774,104 @@ impl AppConfig {
 
     pub fn is_rpc_allowed(&self, endpoint: &str) -> bool {
         aether_web_ssr::route::is_rpc_allowed(endpoint, &self.sandbox.allowed_rpc)
+    }
+
+    /// Resolves the capability policy for `component`, combining the package's
+    /// manifest / staged `native_views.json` defaults with any `native_views`
+    /// override in `aether_app_config.json`. Invalid overrides fail closed.
+    pub fn native_view_capability_policy(
+        &self,
+        component: &str,
+    ) -> Option<aether_web_ssr::native_views::NativeViewCapabilityPolicy> {
+        use aether_web_ssr::native_views::NativeViewCapabilityPolicy;
+
+        let base_policy =
+            aether_web_ssr::native_views::default_native_view_capability_policy(component)
+                .or_else(|| {
+                    if !self.dist_native_views_dir.as_os_str().is_empty() {
+                        let stamp_path = self.dist_native_views_dir.join("native_views.json");
+                        if let Ok(text) = std::fs::read_to_string(&stamp_path) {
+                            if let Ok(stamp) = serde_json::from_str::<serde_json::Value>(&text) {
+                                if let Some(entry) =
+                                    stamp.pointer(&format!("/policies/{component}"))
+                                {
+                                    return NativeViewCapabilityPolicy::from_stamp_entry(
+                                        component, component, entry,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    None
+                })
+                .or_else(|| {
+                    let mut roots = Vec::new();
+                    if !self.base_dir.as_os_str().is_empty() {
+                        roots.push(self.base_dir.join("src/native_views"));
+                        roots.push(self.base_dir.join("native_views"));
+                    }
+                    let proj = resolve_project_root();
+                    roots.push(proj.join("native_views"));
+                    let crate_repo_root = Path::new(file!())
+                        .parent()
+                        .and_then(Path::parent)
+                        .and_then(Path::parent)
+                        .unwrap_or_else(|| Path::new(""));
+                    roots.push(crate_repo_root.join("native_views"));
+                    if let (Ok(srcdir), Ok(ws)) =
+                        (std::env::var("TEST_SRCDIR"), std::env::var("TEST_WORKSPACE"))
+                    {
+                        roots.push(
+                            Path::new(&srcdir).join(ws).join(crate_repo_root).join("native_views"),
+                        );
+                    }
+                    for root in roots {
+                        let Ok(entries) = std::fs::read_dir(&root) else { continue };
+                        for entry in entries.flatten() {
+                            let mpath = entry.path().join("aether_native_view.json");
+                            let Ok(text) = std::fs::read_to_string(&mpath) else { continue };
+                            let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text)
+                            else {
+                                continue;
+                            };
+                            if manifest.get("component").and_then(|c| c.as_str()) == Some(component)
+                            {
+                                return NativeViewCapabilityPolicy::from_manifest(&manifest);
+                            }
+                        }
+                    }
+                    None
+                })?;
+
+        let Some(serde_json::Value::Object(ref nv_map)) = self.native_views else {
+            return Some(base_policy);
+        };
+        let entry_opt =
+            nv_map.get(&base_policy.package).or_else(|| nv_map.get(component)).or_else(|| {
+                nv_map
+                    .iter()
+                    .find_map(|(k, v)| (k.ends_with(&format!("/{component}"))).then_some(v))
+            });
+        let Some(serde_json::Value::Object(entry_obj)) = entry_opt else {
+            return Some(base_policy);
+        };
+        let Some(untrusted_val) = entry_obj.get("untrusted") else {
+            return Some(base_policy);
+        };
+        match base_policy.with_app_untrusted_override(untrusted_val) {
+            Ok(overridden) => Some(overridden),
+            Err(err) => {
+                eprintln!(
+                    "❌ [Native Views Security] Invalid `native_views` untrusted override for `{}`: {err}; failing closed.",
+                    base_policy.package
+                );
+                let mut closed = base_policy;
+                closed.untrusted_allow.clear();
+                closed.untrusted_origins.clear();
+                closed.untrusted_blocked = true;
+                Some(closed)
+            }
+        }
     }
 
     /// The canonical `dist/` directory for this app configuration.
@@ -1295,9 +1241,20 @@ impl AppConfig {
                 format!("/{}", b.trim_end_matches('/'))
             }
         };
+        if self.icon.is_some() {
+            if self.app_icon.is_some() {
+                eprintln!(
+                    "⚠️  [Server Config Warning] top-level `icon` in aether_app_config.json is deprecated and ignored because `app_icon` is also set"
+                );
+            } else {
+                eprintln!(
+                    "⚠️  [Server Config Warning] top-level `icon` in aether_app_config.json is deprecated; rename it to `app_icon`"
+                );
+            }
+        }
         aether_md_compiler::apply_default_logo_to_mounts(
             &mut self.markdown_mounts,
-            self.icon.as_ref().or(self.logo.as_ref()),
+            self.app_icon.as_ref().or(self.icon.as_ref()).or(self.logo.as_ref()),
         );
         aether_common::route::extend_trusted_routes_with_markdown_mounts(
             &mut self.sandbox.trusted_routes,
@@ -1867,7 +1824,7 @@ mod tests {
         assert_eq!(app_cfg.name, "default_app");
         assert_eq!(app_cfg.server.host, "0.0.0.0");
         assert_eq!(app_cfg.server.port, 8080);
-        assert!(app_cfg.server.compression_dictionary);
+        assert!(!app_cfg.server.compression_dictionary);
 
         assert!(app_cfg.framework_styles.color_scheme);
         assert!(app_cfg.framework_styles.reset);
@@ -2021,6 +1978,36 @@ mod tests {
         assert!(!cfg_dis.get_plugins_head_config().contains_key("react_bridge"));
     }
 
+    /// `true` for a lazy-chunk plugin (canvas2d) loads it lazily, as the runtime never
+    /// bundles it; a load mode the plugin doesn't have is an error, not a guess.
+    #[test]
+    fn test_lazy_chunk_plugins_load_lazily() {
+        let json = r#"{"name": "a",
+            "web": {"plugins": {"canvas2d": true, "svg_motion": "lazy", "state": true,
+                                "i18n": "eager", "gestures": false}}}"#;
+        let cfg: AppConfig = serde_json::from_str(json).expect("config");
+        let head = cfg.get_plugins_head_config();
+        let canvas = head.get("canvas2d").expect("canvas2d");
+        assert_eq!((canvas.load.as_str(), canvas.preload.as_str()), ("lazy", "auto"));
+        assert_eq!(head.get("state").unwrap().load, "bundle");
+        assert!(!head.contains_key("gestures"));
+        assert_eq!(head.get("i18n").unwrap().load, "lazy");
+        // Same plan as the runtime builder and the bundler resolve.
+        let shared = aether_runtime_plan::resolve(
+            &serde_json::from_str(json).unwrap(),
+            aether_runtime_plan::Mode::Production,
+            "aether_app_config.json",
+        )
+        .unwrap();
+        assert_eq!(head, shared.head);
+
+        let bad: AppConfig =
+            serde_json::from_str(r#"{"web": {"plugins": {"sse": "lazy"}}}"#).expect("config");
+        let err = bad.runtime_plan(aether_runtime_plan::Mode::Production).unwrap_err();
+        assert!(err.to_string().contains("web.plugins.sse: \"lazy\" is not available"), "{err}");
+        assert!(bad.get_plugins_head_config().is_empty());
+    }
+
     #[test]
     fn test_web_grpc_endpoint_enables_lazy_grpc_plugin() {
         let parse = |json: &str| -> AppConfig { serde_json::from_str(json).expect("config") };
@@ -2037,12 +2024,16 @@ mod tests {
             assert!(!parse(json).get_plugins_head_config().contains_key("grpc"), "{json}");
         }
 
-        // An explicit setting wins, including turning it off.
+        // Turning it off while an endpoint needs it is an error.
         let off = parse(
             r#"{"name": "a", "endpoints": {"default": {"web": "grpc"}},
                 "web": {"plugins": {"grpc": false}}}"#,
         );
-        assert!(!off.get_plugins_head_config().contains_key("grpc"));
+        let err = off.runtime_plan(aether_runtime_plan::Mode::Production).unwrap_err();
+        assert!(
+            err.to_string().contains("web.plugins.grpc is false, but an endpoint uses"),
+            "{err}"
+        );
         let eager = parse(
             r#"{"name": "a", "endpoints": {"default": {"web": "grpc"}},
                 "web": {"plugins": {"grpc": "eager"}}}"#,

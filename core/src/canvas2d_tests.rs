@@ -919,4 +919,350 @@ mod tests {
         // 5 chars * 10px * 0.60em (monospace) = 30px width -> x2 = 10 + 30 = 40.0
         assert!((f32_at(&grads[0], 2) - 40.0).abs() < 1e-4);
     }
+
+    #[test]
+    fn canvas_budget_corpus_matches_encoder() {
+        const CORPUS_JSON: &str = include_str!(env!("CANVAS_BUDGET_CORPUS_JSON"));
+        let root: serde_json::Value = serde_json::from_str(CORPUS_JSON).expect("valid corpus JSON");
+        let cases = root["cases"].as_array().expect("cases array");
+        assert!(!cases.is_empty());
+
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let lim = &case["limits"];
+            let mut enc = Canvas2DEncoder::with_limits(ListLimits {
+                commands: lim["commands"].as_u64().unwrap() as u32,
+                bytes: lim["bytes"].as_u64().unwrap() as usize,
+                cost: lim["cost"].as_u64().unwrap(),
+            });
+
+            for step in case["ops"].as_array().unwrap() {
+                let op = step["op"].as_str().unwrap();
+                let args = step.get("args").and_then(serde_json::Value::as_array);
+                let f = |idx: usize| args.unwrap()[idx].as_f64().unwrap() as f32;
+                match op {
+                    "save" => enc.save(),
+                    "restore" => enc.restore(),
+                    "translate" => enc.translate(f(0), f(1)),
+                    "beginPath" => enc.begin_path(),
+                    "moveTo" => enc.move_to(f(0), f(1)),
+                    "lineTo" => enc.line_to(f(0), f(1)),
+                    "quadraticCurveTo" => enc.quad_to(f(0), f(1), f(2), f(3)),
+                    "bezierCurveTo" => enc.cubic_to(f(0), f(1), f(2), f(3), f(4), f(5)),
+                    "arc" => {
+                        enc.arc(f(0), f(1), f(2), f(3), f(4), args.unwrap()[5].as_bool().unwrap())
+                    }
+                    "closePath" => enc.close_path(),
+                    "fill" => {
+                        let eo = args
+                            .and_then(|a| a.first())
+                            .and_then(serde_json::Value::as_str)
+                            .is_some_and(|s| s == "evenodd");
+                        enc.fill(eo);
+                    }
+                    "stroke" => enc.stroke(),
+                    "fillRect" => enc.fill_rect(f(0), f(1), f(2), f(3)),
+                    "fillText" => {
+                        let s = args.unwrap()[0].as_str().unwrap();
+                        enc.fill_text(s, f(1), f(2));
+                    }
+                    "linearGradient" => {
+                        let c = step["coords"].as_array().unwrap();
+                        let gid = enc.create_linear_gradient(
+                            c[0].as_f64().unwrap() as f32,
+                            c[1].as_f64().unwrap() as f32,
+                            c[2].as_f64().unwrap() as f32,
+                            c[3].as_f64().unwrap() as f32,
+                        );
+                        for st in step["stops"].as_array().unwrap() {
+                            let pair = st.as_array().unwrap();
+                            enc.add_gradient_color_stop(
+                                gid,
+                                pair[0].as_f64().unwrap() as f32,
+                                pair[1].as_str().unwrap(),
+                            );
+                        }
+                        enc.set_fill_gradient_id(gid);
+                    }
+                    "radialGradient" => {
+                        let c = step["coords"].as_array().unwrap();
+                        let gid = enc.create_radial_gradient(
+                            c[0].as_f64().unwrap() as f32,
+                            c[1].as_f64().unwrap() as f32,
+                            c[2].as_f64().unwrap() as f32,
+                            c[3].as_f64().unwrap() as f32,
+                            c[4].as_f64().unwrap() as f32,
+                            c[5].as_f64().unwrap() as f32,
+                        );
+                        let rep = step["repeatStops"].as_u64().unwrap_or(0) as usize;
+                        for i in 0..rep {
+                            let off = (i as f32) / (rep.max(1) as f32);
+                            enc.add_gradient_color_stop(gid, off, "#336699");
+                        }
+                        enc.set_fill_gradient_id(gid);
+                    }
+                    other => panic!("unsupported corpus op {other:?} in {name}"),
+                }
+            }
+
+            let exp = &case["expect"];
+            assert_eq!(
+                enc.command_count(),
+                exp["keptCommands"].as_u64().unwrap() as u32,
+                "case {name}: keptCommands"
+            );
+            assert_eq!(enc.cost(), exp["cost"].as_u64().unwrap(), "case {name}: cost");
+            assert_eq!(
+                enc.is_capped(),
+                exp["truncated"].as_bool().unwrap(),
+                "case {name}: truncated"
+            );
+            let bytes = enc.into_bytes();
+            let flag_set =
+                (u16::from_le_bytes([bytes[6], bytes[7]]) & AE2D_FLAG_FRAME_TRUNCATED) != 0;
+            assert_eq!(flag_set, exp["truncated"].as_bool().unwrap(), "case {name}: header flag");
+        }
+    }
+
+    #[test]
+    fn retained_scatter_plot_10k_points_renders_untruncated_and_patches_incrementally() {
+        // 1. 10,000 same-color points: sibling batching merges runs into compact AE2S chunks.
+        let mut batched_children = Vec::with_capacity(10_000);
+        for i in 0..10_000usize {
+            batched_children.push(serde_json::json!({
+                "tag": "circle",
+                "id": format!("pt-{i}"),
+                "cx": (i % 200) as f64 * 4.0,
+                "cy": (i / 200) as f64 * 6.0,
+                "r": 2.0,
+                "fill": "#2563eb"
+            }));
+        }
+        let batched_tree = serde_json::json!({
+            "tag": "svg",
+            "viewBox": "0 0 800 300",
+            "children": [{
+                "tag": "g",
+                "id": "plot",
+                "transform": "translate(4, 4)",
+                "children": batched_children
+            }]
+        });
+        for budget in [SceneBudget::TRUSTED, SceneBudget::UNTRUSTED] {
+            let (_scene, report) =
+                RetainedSvgScene::from_json(&batched_tree, 800.0, 300.0, 0xFF00_0000, budget)
+                    .expect("10k batched scatter builds");
+            assert!(!report.truncated, "batched 10k scatter truncated under {budget:?}");
+            assert!(!ae2d_scene_is_truncated(&report.bytes));
+            assert!(report.chunks >= 2 && report.chunks <= 10, "chunks={}", report.chunks);
+            let lists = split_ae2d_scene(&report.bytes);
+            assert_eq!(lists.len(), report.chunks);
+            let mut total_arcs = 0usize;
+            for list in lists {
+                assert!(list.len() <= SECURITY_CANVAS_MAX_BYTES);
+                let cmd_count = u32::from_le_bytes([list[8], list[9], list[10], list[11]]);
+                assert!(cmd_count <= SECURITY_CANVAS_MAX_COMMANDS);
+                let ops = decode(list);
+                let saves = ops.iter().filter(|(o, _)| *o == OP_SAVE).count();
+                let restores = ops.iter().filter(|(o, _)| *o == OP_RESTORE).count();
+                assert_eq!(saves, restores, "balanced save/restore per chunk");
+                total_arcs += ops.iter().filter(|(o, _)| *o == OP_ARC).count();
+            }
+            assert_eq!(total_arcs, 10_000);
+        }
+
+        // 2. 10,000 multi-color points (no batching across distinct fills) + single-node patch and
+        //    bulk column update (`apply_bulk_attrs`).
+        let palette = ["#ef4444", "#10b981", "#3b82f6", "#f59e0b"];
+        let mut multicolor_children = Vec::with_capacity(10_000);
+        for i in 0..10_000usize {
+            multicolor_children.push(serde_json::json!({
+                "tag": "circle",
+                "id": format!("mc-{i}"),
+                "cx": (i % 100) as f64 * 8.0,
+                "cy": (i / 100) as f64 * 3.0,
+                "r": 2.5,
+                "fill": palette[i % palette.len()]
+            }));
+        }
+        let multicolor_tree = serde_json::json!({
+            "tag": "svg",
+            "viewBox": "0 0 800 300",
+            "children": multicolor_children
+        });
+        let (mut scene, init) = RetainedSvgScene::from_json(
+            &multicolor_tree,
+            800.0,
+            300.0,
+            0xFF00_0000,
+            SceneBudget::UNTRUSTED,
+        )
+        .expect("10k multicolor scatter builds on untrusted route");
+        assert!(!init.truncated, "10k multicolor scatter should fit untrusted scene budget");
+        assert!(init.chunks > 10);
+
+        // Patching 1 point re-encodes strictly 1 chunk.
+        let patched = scene
+            .apply_patches(&[serde_json::json!({
+                "id": "mc-5432",
+                "attrs": { "cx": 412.0, "r": 5.0, "fill": "#111827" }
+            })])
+            .expect("single-point patch");
+        assert_eq!(patched.reencoded_chunks, 1, "only the touched chunk is re-encoded");
+        assert_eq!(patched.chunks, init.chunks);
+        assert!(!patched.truncated);
+
+        // Bulk-updating 10 points inside chunk 0 touches 1 chunk.
+        let bulk = scene
+            .apply_bulk_attrs(
+                10,
+                Some("mc-"),
+                None,
+                &[(
+                    "r".to_string(),
+                    BulkAttrColumn::Numbers { values: vec![3.5; 10], digits: Some(2) },
+                )],
+            )
+            .expect("bulk attrs");
+        assert_eq!(bulk.reencoded_chunks, 1);
+
+        // 3. Over-budget scene sets visible truncation flag and keeps balanced chunks.
+        let tight = SceneBudget { max_chunks: 2, max_cost: 500_000 };
+        let (_tight_scene, tight_report) =
+            RetainedSvgScene::from_json(&multicolor_tree, 800.0, 300.0, 0xFF00_0000, tight)
+                .expect("tight budget compiles");
+        assert!(tight_report.truncated);
+        assert_eq!(tight_report.chunks, 2);
+        assert!(ae2d_scene_is_truncated(&tight_report.bytes));
+        for list in split_ae2d_scene(&tight_report.bytes) {
+            let ops = decode(list);
+            let saves = ops.iter().filter(|(o, _)| *o == OP_SAVE).count();
+            let restores = ops.iter().filter(|(o, _)| *o == OP_RESTORE).count();
+            assert_eq!(saves, restores);
+        }
+    }
+
+    #[test]
+    fn svg_hit_regions_view_box_transform_and_priority() {
+        use crate::canvas2d::canvas2d_svg::{hit_test_svg_element, SvgViewBoxTransform};
+        use crate::layout_rust_proto::SvgHitRegion;
+
+        // 1. ViewBox transform modes: default xMidYMid meet, slice, none, missing viewBox.
+        let meet = SvgViewBoxTransform::from_view_box("0 0 100 100", "", 200.0, 100.0);
+        assert_eq!(meet.to_view_rect(10.0, 20.0, 30.0, 40.0), (60.0, 20.0, 30.0, 40.0));
+        assert_eq!(meet.to_svg_point(60.0, 20.0), Some((10.0, 20.0)));
+
+        let slice =
+            SvgViewBoxTransform::from_view_box("0 0 100 100", "xMidYMax slice", 200.0, 100.0);
+        assert_eq!(slice.to_view_rect(0.0, 50.0, 50.0, 50.0), (0.0, 0.0, 100.0, 100.0));
+        assert_eq!(slice.to_svg_point(50.0, 50.0), Some((25.0, 75.0)));
+
+        let stretch = SvgViewBoxTransform::from_view_box("0 0 100 50", "none", 200.0, 200.0);
+        assert_eq!(stretch.to_svg_point(100.0, 100.0), Some((50.0, 25.0)));
+
+        let unscaled = SvgViewBoxTransform::from_view_box("", "", 200.0, 100.0);
+        assert_eq!(unscaled.to_svg_point(42.0, 17.0), Some((42.0, 17.0)));
+
+        // 2. Priority rules: non-subgraph beats subgraph, smaller area beats larger, later index
+        //    ties.
+        let region = |id: &str, kind: &str, x: f32, y: f32, w: f32, h: f32| {
+            let mut r = SvgHitRegion::new();
+            r.set_id(id);
+            r.set_kind(kind);
+            r.set_label(id);
+            r.set_x(x);
+            r.set_y(y);
+            r.set_width(w);
+            r.set_height(h);
+            r
+        };
+        let mut svg = el(SvgElementType::Svg);
+        svg.set_view_box("0 0 100 100");
+        svg.hit_regions_mut().push(region("sg_outer", "subgraph", 5.0, 5.0, 90.0, 90.0));
+        svg.hit_regions_mut().push(region("node_big", "node", 10.0, 10.0, 50.0, 50.0));
+        svg.hit_regions_mut().push(region("node_small", "node", 20.0, 20.0, 10.0, 10.0));
+        svg.hit_regions_mut().push(region("tie_first", "node", 70.0, 10.0, 20.0, 20.0));
+        svg.hit_regions_mut().push(region("tie_second", "node", 70.0, 10.0, 20.0, 20.0));
+        svg.hit_regions_mut().push(region("zero_area", "node", 20.0, 20.0, 0.0, 10.0));
+
+        // Rendered into a 200x100 viewport (xMidYMid meet translates X by +50, scale = 1).
+        let hit_id = |vx: f32, vy: f32| -> Option<String> {
+            hit_test_svg_element(svg.as_view(), 200.0, 100.0, vx, vy)
+                .and_then(|idx| svg.hit_regions().get(idx))
+                .map(|r| r.id().to_str().unwrap().to_string())
+        };
+        // Inside zero_area + node_small + node_big + sg_outer -> node_small wins (zero_area
+        // skipped).
+        assert_eq!(hit_id(50.0 + 25.0, 25.0).as_deref(), Some("node_small"));
+        // Inside node_big + sg_outer (outside node_small) -> node_big beats sg_outer.
+        assert_eq!(hit_id(50.0 + 45.0, 45.0).as_deref(), Some("node_big"));
+        // Inside sg_outer only -> sg_outer resolves.
+        assert_eq!(hit_id(50.0 + 80.0, 80.0).as_deref(), Some("sg_outer"));
+        // Equal-area tie -> later index (`tie_second`) wins.
+        assert_eq!(hit_id(50.0 + 75.0, 15.0).as_deref(), Some("tie_second"));
+        // Outside all hit regions (both inside viewBox margin and in letterbox gutter) -> None.
+        assert_eq!(hit_id(50.0 + 2.0, 2.0), None);
+        assert_eq!(hit_id(10.0, 50.0), None);
+    }
+
+    #[test]
+    fn svg_hit_regions_follow_polygon_and_polyline_outlines() {
+        use crate::canvas2d::canvas2d_svg::{hit_test_svg_element, svg_hit_region_area_at};
+        use crate::layout_rust_proto::SvgHitRegion;
+
+        let mut svg = el(SvgElementType::Svg);
+        svg.set_view_box("0 0 100 100");
+        let mut circle = SvgHitRegion::new();
+        circle.set_id("circle");
+        circle.set_kind("node");
+        circle.set_width(40.0);
+        circle.set_height(40.0);
+        for k in 0..16 {
+            let a = k as f32 * std::f32::consts::TAU / 16.0;
+            circle.polygon_mut().push(20.0 + 20.0 * a.cos());
+            circle.polygon_mut().push(20.0 + 20.0 * a.sin());
+        }
+        let mut diamond = SvgHitRegion::new();
+        diamond.set_id("diamond");
+        diamond.set_kind("node");
+        diamond.set_width(40.0);
+        diamond.set_height(40.0);
+        for v in [20.0, 0.0, 40.0, 20.0, 20.0, 40.0, 0.0, 20.0] {
+            diamond.polygon_mut().push(v);
+        }
+        let mut edge = SvgHitRegion::new();
+        edge.set_id("edge");
+        edge.set_kind("message");
+        edge.set_x(48.0);
+        edge.set_y(48.0);
+        edge.set_width(44.0);
+        edge.set_height(44.0);
+        edge.set_stroke_slop(2.0);
+        for v in [50.0, 50.0, 90.0, 50.0, 90.0, 90.0] {
+            edge.polygon_mut().push(v);
+        }
+        svg.hit_regions_mut().push(diamond);
+        svg.hit_regions_mut().push(circle);
+        svg.hit_regions_mut().push(edge);
+        let hit_id = |sx: f32, sy: f32| -> Option<String> {
+            hit_test_svg_element(svg.as_view(), 100.0, 100.0, sx, sy)
+                .and_then(|idx| svg.hit_regions().get(idx))
+                .map(|r| r.id().to_str().unwrap().to_string())
+        };
+        assert_eq!(hit_id(20.0, 20.0).as_deref(), Some("diamond"), "smaller outline wins");
+        assert_eq!(hit_id(8.0, 8.0).as_deref(), Some("circle"), "outside the diamond");
+        assert_eq!(hit_id(1.0, 1.0), None, "box corner outside both outlines");
+        assert_eq!(hit_id(70.0, 51.5).as_deref(), Some("edge"));
+        assert_eq!(hit_id(60.0, 80.0), None, "inside the bend, far from the polyline");
+        assert_eq!(hit_id(50.0, 90.0), None, "open polyline: no closing segment");
+        // Malformed outlines fall back to the rectangle.
+        assert_eq!(
+            svg_hit_region_area_at(0.0, 0.0, 4.0, 4.0, &[1.0, 1.0, 2.0], 0.0, 0.5, 0.5),
+            Some(16.0)
+        );
+        assert_eq!(
+            svg_hit_region_area_at(0.0, 0.0, 4.0, 4.0, &[1.0, 1.0], 1.0, 0.5, 0.5),
+            Some(16.0)
+        );
+    }
 }

@@ -1,0 +1,60 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/mermaid-live",
+  "version": "1.0.0",
+  "contract": "^3",
+  "component": "MermaidLive",
+  "description": "Mermaid diagrams compiled at build time into zero-runtime SVG with accessible hit regions, or rendered natively on device when edited or panned.",
+  "props": {
+    "code": {"type": "string", "reactive": true, "doc": "Inline Mermaid diagram source (mutually exclusive with src)."},
+    "src": {"type": "string", "doc": "Build-time path to a .mmd file inside src/ (mutually exclusive with code)."},
+    "theme": {"type": "enum", "values": ["auto", "light", "dark", "css-vars"], "default": "auto", "reactive": true, "doc": "Diagram color theme."},
+    "editable": {"type": "boolean", "default": false, "doc": "Show an inline Mermaid source editor alongside the diagram."},
+    "streaming": {"type": "boolean", "default": false, "reactive": true, "doc": "Render complete prefixes while diagram source is streaming."},
+    "panZoom": {"type": "boolean", "default": false, "doc": "Enable pinch-zoom and pan gestures in the client renderer."},
+    "showSource": {"type": "boolean", "default": false, "doc": "Show a Diagram / Source segmented switcher."},
+    "rtl": {"type": "boolean", "default": false, "doc": "Mirror horizontal diagram flow direction for right-to-left layouts."}
+  },
+  "events": {
+    "onNodeClick": {"id": "string", "kind": "string", "label": "string", "callback": "string", "tooltip": "string"},
+    "onRender": {"width": "number", "height": "number"},
+    "onError": {"code": "string", "line": "integer", "message": "string", "suggestedFix": "string"}
+  },
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.mermaidlive.registerMermaidLive",
+    "maven": ["com.github.google.chart-live:mermaid-live-android:v0.1.0"],
+    "maven_repositories": ["https://jitpack.io"]
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerMermaidLive",
+    "spm": [
+      {
+        "url": "https://github.com/google/chart-live.git",
+        "from": "0.1.0",
+        "product": "MermaidLiveC",
+        "local_path_env": "MERMAID_LIVE_IOS_DIR"
+      }
+    ]
+  },
+  "web": {
+    "entry": "web/web.html",
+    "assets": [
+      "web/mermaid_live_view.mjs",
+      "web/mermaid-live-sandbox.html"
+    ],
+    "vendor": {
+      "mermaid_live.wasm": [
+        "node_modules/mermaid-live/src/mermaid_live.wasm"
+      ]
+    },
+    "preload": "auto"
+  },
+  "capabilities": {
+    "diagrams": {"props": ["code"]}
+  },
+  "security": {
+    "untrusted": {"allow": ["diagrams"]}
+  }
+}

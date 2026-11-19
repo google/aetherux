@@ -574,11 +574,24 @@ impl<'a, 'd> Emitter<'a, 'd> {
             }
         }
 
-        if let Some(child) = comp.get("child").and_then(|c| c.as_str()) {
-            self.emit_child(node, child);
-        }
-        if comp.get("children").is_some() {
-            self.child_list(node, id, comp.get("children"));
+        // A native view takes no children; its only child is its `FALLBACK`.
+        // A2UI's `child` / `children` on a custom component are the content a
+        // renderer shows when it doesn't implement the component, which is
+        // exactly a native view's fallback, so they lower into one.
+        let child = comp.get("child").and_then(|c| c.as_str());
+        let children = comp.get("children");
+        if child.is_some() || children.is_some() {
+            let fallback_id = format!("{}__fallback", self.node_id(id));
+            let mut kids = node.children_mut();
+            let mut fallback = kids.push_default();
+            fallback.set_type(NodeType::Fallback);
+            fallback.set_id(&fallback_id);
+            if let Some(child) = child {
+                self.emit_child(&mut fallback, child);
+            }
+            if children.is_some() {
+                self.child_list(&mut fallback, id, children);
+            }
         }
         self.validation(node, id, comp);
     }
@@ -1040,7 +1053,12 @@ impl<'a, 'd> Emitter<'a, 'd> {
             ls.set_justify_content(justify_of(justify));
             let align = comp.get("align").and_then(|a| a.as_str()).unwrap_or("stretch");
             ls.set_align_items(align_of(align));
-            if dir == StackDirection::Vertical {
+            if dir == StackDirection::Vertical
+                || matches!(
+                    justify,
+                    "spaceBetween" | "spaceAround" | "spaceEvenly" | "center" | "end"
+                )
+            {
                 ls.width_mut().set_percentage(1.0);
             }
         }

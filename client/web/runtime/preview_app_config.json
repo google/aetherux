@@ -1,0 +1,61 @@
+{
+  "_doc": [
+    "The preview runtime: a full-featured web runtime compiled into the SSR, the",
+    "server and the tools for rendering pages that are not an app's own build (previews,",
+    "aether_render, MCP App resources from other servers, tests). No app ships it: every",
+    "app's runtime is built from its own aether_app_config.json."
+  ],
+  "name": "aether_preview_runtime",
+  "web": {
+    "plugins": {
+      "common": true,
+      "i18n": true,
+      "hooks": true,
+      "spa": true,
+      "route_cache": true,
+      "forms": true,
+      "storage": true,
+      "state": true,
+      "range_patching": true,
+      "range_stream": true,
+      "lazy_views": true,
+      "gestures": "lazy",
+      "device": true,
+      "overlays": true,
+      "images": true,
+      "offline": "lazy",
+      "component_cache": true,
+      "actions": true,
+      "rpc": true,
+      "entities": true,
+      "reactive_graph": false,
+      "concurrent_scheduler": false,
+      "virtual_list": "lazy",
+      "subtree": true,
+      "experiments": false,
+      "resize": false,
+      "sse": true,
+      "media": "lazy",
+      "iframe": "lazy",
+      "error_boundary": true,
+      "canvas2d": "lazy",
+      "svg_motion": "lazy",
+      "text_fit": "lazy",
+      "transitions": "lazy",
+      "rich_text": "lazy",
+      "playback": "lazy",
+      "system": "lazy",
+      "notifications": "lazy",
+      "rate_limit": "lazy",
+      "style_switch": "lazy",
+      "webmcp": "lazy",
+      "react_bridge": {
+        "load": "lazy",
+        "imports": {
+          "react": "https://esm.sh/react@19",
+          "react-dom/client": "https://esm.sh/react-dom@19/client"
+        }
+      }
+    }
+  }
+}

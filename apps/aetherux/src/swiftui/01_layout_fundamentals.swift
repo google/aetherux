@@ -51,15 +51,15 @@ struct LayoutFundamentalsScreen: View {
 
             HStack(spacing: 12) {
               RoundedRectangle(cornerRadius: 6)
-                .fill(Color(hex: 0xEF4444))
+                .fill(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255))
                 .frame(width: 60, height: 40)
 
               RoundedRectangle(cornerRadius: 6)
-                .fill(Color(hex: 0x3B82F6))
+                .fill(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255))
                 .frame(width: 60, height: 40)
 
               RoundedRectangle(cornerRadius: 6)
-                .fill(Color(hex: 0x10B981))
+                .fill(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                 .frame(width: 60, height: 40)
             }
           }
@@ -68,13 +68,16 @@ struct LayoutFundamentalsScreen: View {
             Text("Style box containers")
               .accessibilityHeading(.h3)
 
-            AsyncImage(
-              url: "/images/bath.png",
-              alt: "Scenic view of the historic Roman Baths"
-            )
-            .scaledToFill()
+            AsyncImage(url: URL(string: "/images/bath.png")) { image in
+              image
+                .resizable()
+                .scaledToFill()
+            } placeholder: {
+              Color.clear
+            }
+            .accessibilityLabel("Scenic view of the historic Roman Baths")
             .frame(maxWidth: .infinity, minHeight: 120, maxHeight: 120)
-            .background(Color(hex: 0xCBD5E1))
+            .background(Color(red: 203 / 255, green: 213 / 255, blue: 225 / 255))
             .clipShape(RoundedRectangle(cornerRadius: 8))
 
             Text(

@@ -109,7 +109,7 @@ class InputAndThemeTests: XCTestCase {
   /// touch the registry: registration happens on appear and is undone on disappear.
   func testNativeTextFieldSnapshotsInputPropsFromNode() {
     let stateStore = StateStore()
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     insertTestNodeIntoRustCore(
       viewportState: viewportState,
       parentId: "",
@@ -149,7 +149,7 @@ class InputAndThemeTests: XCTestCase {
   /// A node without `name`/`form` binds under its id in the implicit default form, and a plain
   /// text input is not a password field.
   func testNativeTextFieldDefaultsFormBindingToNodeId() {
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     insertTestNodeIntoRustCore(
       viewportState: viewportState,
       parentId: "",

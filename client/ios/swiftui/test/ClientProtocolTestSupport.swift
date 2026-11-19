@@ -350,7 +350,7 @@ extension ClientNodeType {
 /// Mounts `node` under `parentId` (the root when empty) the way a server patch arrives: lowered
 /// from its attribute map (`TestLinker.fixtureNode`), linked, and inserted by a typed `TreePatch`.
 func insertTestNodeIntoRustCore(
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   parentId: String,
   node: TestNode
 ) {
@@ -377,7 +377,7 @@ func insertTestNodeIntoRustCore(
 
 extension RenderingContext {
   func renderUpbNode(node: TestNode) -> AnyView {
-    let subVp = UiViewportState()
+    let subVp = AetherHostState()
     insertTestNodeIntoRustCore(viewportState: subVp, parentId: "", node: node)
     guard let upbRootNode = subVp.findNodeById(node.id) else {
       return AnyView(EmptyView())

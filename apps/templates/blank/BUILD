@@ -20,6 +20,16 @@ package(
     default_visibility = ["//visibility:public"],
 )
 
+exports_files([
+    # Read by //client/web/runtime/plan (every
+    # app config in the tree must resolve to a runtime plan).
+    "aether_app_config.json",
+    # Type-checked against real AndroidX Compose by
+    # //compilers/compose:blank_template_typecheck.
+    "src/components/GreetingCard.kt",
+    "src/index.kt",
+])
+
 filegroup(
     name = "template_sources",
     srcs = glob(["**/*"]),

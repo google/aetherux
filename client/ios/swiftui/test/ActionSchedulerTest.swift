@@ -153,10 +153,14 @@ final class ActionSchedulerTests: XCTestCase {
   func testDelayIsClampedToOneDay() {
     // Absurd delays must neither trap nor overflow the nanosecond conversion; the entry is simply
     // pending. (Int.max ms would overflow UInt64 nanoseconds without the clamp.)
+    // A negative delay is clamped to zero, so that timer runs at once rather than staying pending.
     let scheduler = ActionScheduler()
     scheduler.setTimeout(id: "far", delayMs: Int.max) {}
-    scheduler.setTimeout(id: "past", delayMs: -5) {}
-    XCTAssertEqual(scheduler.pendingCount, 2)
+    XCTAssertEqual(scheduler.pendingCount, 1)
+    let ranAtOnce = expectation(description: "a negative delay runs as zero")
+    scheduler.setTimeout(id: "past", delayMs: -5) { ranAtOnce.fulfill() }
+    wait(for: [ranAtOnce], timeout: 2)
+    XCTAssertEqual(scheduler.pendingCount, 1, "only the clamped one-day timer is pending")
     XCTAssertEqual(ActionScheduler.maxDelayMs, 86_400_000)
     scheduler.cancelAll()
     XCTAssertEqual(scheduler.pendingCount, 0)

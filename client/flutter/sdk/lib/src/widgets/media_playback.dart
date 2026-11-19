@@ -20,7 +20,7 @@ import 'package:flutter/widgets.dart';
 
 import '../ffi/upb_node.g.dart';
 import 'node_style.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// Animation and media playback state (`STATE_SEMANTICS.md` §16,
 /// `core/src/playback.rs`).

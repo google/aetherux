@@ -25,12 +25,22 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    // Repositories the app's native view packages need (`android.maven_repositories`).
+    file("app/native_views.repositories")
+      .takeIf { it.exists() }
+      ?.readLines()
+      ?.map { it.trim() }
+      ?.filter { it.isNotEmpty() }
+      ?.forEach { url -> maven(url) }
   }
 }
 
 rootProject.name = "aether_app"
+
 include(":app")
 
 include(":client_android_sdk")
+
 val aetherRoot = System.getenv("AETHER_ROOT") ?: "../../../.."
+
 project(":client_android_sdk").projectDir = file("$aetherRoot/client/android/compose/sdk")

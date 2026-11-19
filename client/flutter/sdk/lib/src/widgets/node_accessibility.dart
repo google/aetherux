@@ -31,8 +31,8 @@ import '../protocol/client_protocol.dart';
 import '../security/route_trust.dart';
 import '../state/state_write_gate.dart';
 import 'node_style.dart';
+import 'runtime_controller.dart';
 import 'transitions.dart';
-import 'ui_viewport_canvas.dart';
 
 /// Child [SemanticsTag] attached to polite live regions (`aria-live="polite"`
 /// and `<output>` implicit `status` role).
@@ -1985,6 +1985,7 @@ Widget wrapWithNodeAccessibility({
   if (inlineRuns.isNotEmpty) {
     excludeChildSemantics = true;
   } else if (nodeType == NodeType.segmentedControl ||
+      (nodeType == NodeType.svg && node.svgElementHitRegionsCount(vp) > 0) ||
       semanticsRole == SemanticsRole.table ||
       semanticsRole == SemanticsRole.row ||
       semanticsRole == SemanticsRole.list) {

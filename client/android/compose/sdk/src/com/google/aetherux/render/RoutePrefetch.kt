@@ -156,7 +156,7 @@ internal fun extractPrefetchInfoFrom(
 private fun extractPrefetchInfo(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState? = null,
+  viewportState: AetherHostState? = null,
 ): PrefetchActionInfo? {
   val linkNav = node.linkNavigationVal(vp)
   val protoAction =

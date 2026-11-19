@@ -80,7 +80,7 @@ flowchart TB
     Entity["entity_arena.rs\nGlobal EntityArena, RFC 6902 & rollback frames"]
     AST["ast_evaluator.rs\nCEL ProtoExpr evaluator & dependency extractor"]
     Boa["boa_runtime.rs\nDedicated ScriptWorker, Realm isolation & budgets"]
-    Viewport["lib.rs: UIViewportState\nInverted dependency index & ArcSwap<UpbNodeTree>"]
+    Viewport["lib.rs: AetherHostState\nInverted dependency index & ArcSwap<UpbNodeTree>"]
     Tree["upb_node_tree.rs\nFlat NodeSlot table, ArenaChain & CoW overlays"]
     Cache["pre_derived_cache.rs & LayoutCache\nByte-budgeted LRU & LFH sub-layout cache"]
   end
@@ -117,7 +117,7 @@ flowchart TB
 | File                                                                | Responsibility                          |
 | :------------------------------------------------------------------ | :-------------------------------------- |
 | [`src/lib.rs`](src/lib.rs),                                         | Crate root. Defines `StateStore`,       |
-: [`src/state_store.rs`](src/state_store.rs),                         : `UIViewportState`, `AotEngine`,         :
+: [`src/state_store.rs`](src/state_store.rs),                         : `AetherHostState`, `AotEngine`,         :
 : [`src/state_store_eval.rs`](src/state_store_eval.rs),               : `Router`, `LayoutCache`,                :
 : [`src/router_and_aot.rs`](src/router_and_aot.rs),                   : `ResourceManager`, route-trust write    :
 : [`src/node_attrs.rs`](src/node_attrs.rs),                           : gates (`StateWriteSource`,              :
@@ -206,7 +206,7 @@ flowchart TB
 : [`src/jni_state_and_callbacks.rs`](src/jni_state_and_callbacks.rs), : registered via `RegisterNatives`        :
 : [`src/jni_viewport_and_cache.rs`](src/jni_viewport_and_cache.rs),   : (`jni_onload`). Owns the lock-free      :
 : [`src/jni_onload.rs`](src/jni_onload.rs)                            : generation-tagged `HandleTable<T>`      :
-:                                                                     : instances for `UIViewportState`,        :
+:                                                                     : instances for `AetherHostState`,        :
 :                                                                     : `StateStore`, `AotEngine`, `Router`,    :
 :                                                                     : and `LayoutCache`.                      :
 | [`src/jni_node_tree.rs`](src/jni_node_tree.rs),                     | Hand-written Android JNI tree           |
@@ -450,7 +450,7 @@ Once `UIScreen` is parsed, `apply_serialized_layout`:
     `state_bindings` and `class_expr` ASTs, folding stylesheet classes via
     `remerge_node_classes`, and expanding `NodeType::Each` repeaters
     (`expand_repeater`, capped at `SECURITY_MAX_REPEATER_ITEMS = 10_000`).
-*   Publishes the expanded `UpbNodeTree` into `UIViewportState::render_tree`
+*   Publishes the expanded `UpbNodeTree` into `AetherHostState::render_tree`
     (`ArcSwapOption<UpbNodeTree>`).
 
 #### Linked Styles (`CoreStyleTable`)
@@ -495,7 +495,7 @@ into a node unless it has to:
     a dp value, and maps `list-style-type` onto `list_marker.style`, so the
     renderers need no extra code for either.
 
-**Theme switch.** `UIViewportState::apply_color_scheme(dark)` (JNI
+**Theme switch.** `AetherHostState::apply_color_scheme(dark)` (JNI
 `nativeApplyColorScheme`, uniffi `applyColorScheme(dark:)`) sets the active
 scheme and publishes `UpbNodeTree::with_restyled_slots`: each slot re-reads its
 shared style, and only slots whose style pointer, typography or packed spans
@@ -535,14 +535,15 @@ opaque, with no list.
 node's set or changes its style overrides (same fields apart from `style`,
 `class_selectors`, `style_switch` and the overrides' result, and no opaque own
 style) reports the facets that differ between the two sets over every combo
-(`CoreStyleTable::phase_diff`) plus the facets of either side's applied overrides
-(`own_style_phases`), so a bound background is `PAINT` only; a restyle reports
-`PAINT`; anything else reports all three. `UIViewportState::take_dirty_phases`
-(JNI `nativeTakeDirtyPhases`, C `c_upb_viewport_take_dirty_phases`) unions them
-per handle across publishes. A handle without `LAYOUT` or `TEXT` keeps its
-measured layout, and the host only repaints it.
+(`CoreStyleTable::phase_diff`) plus the facets of either side's applied
+overrides (`own_style_phases`), so a bound background is `PAINT` only; a restyle
+reports `PAINT`; anything else reports all three.
+`AetherHostState::take_dirty_phases` (JNI `nativeTakeDirtyPhases`, C
+`c_upb_viewport_take_dirty_phases`) unions them per handle across publishes. A
+handle without `LAYOUT` or `TEXT` keeps its measured layout, and the host only
+repaints it.
 
-#### Reactive State & Inverted Dependency Index (`StateStore` & `UIViewportState`)
+#### Reactive State & Inverted Dependency Index (`StateStore` & `AetherHostState`)
 
 *   **`StateStore`:** Thread-safe key-value store with scoped key prefixing
     (`scope_prefix`), transactional batching (`begin_batch` / `commit_batch`),
@@ -560,10 +561,10 @@ measured layout, and the host only repaints it.
     *   On trusted routes, `_`-prefixed keys are only writable when `source` is
         `StateWriteSource::ServerAction` or `StateWriteSource::ServerResponse`
         (never from an inline `LayoutCommand`).
-*   **Surgical Reactive Updates (`UIViewportState::apply_data_update`):** During
+*   **Surgical Reactive Updates (`AetherHostState::apply_data_update`):** During
     `apply_rust_node_recursive`, `upb_parser.rs` extracts every identifier and
     select path referenced by a node's `state_bindings` and `class_expr` and
-    registers them in two inverted indexes on `UIViewportState`:
+    registers them in two inverted indexes on `AetherHostState`:
     *   `reactive_ast_bindings: HashMap<String, Vec<ReactiveBinding>>` (maps
         `state_key -> Vec<(node_id, attr_name, ProtoExpr)>`).
     *   `reactive_repeater_bindings: HashMap<String, Vec<RepeaterBinding>>`
@@ -574,17 +575,16 @@ measured layout, and the host only repaints it.
         `TreeEdit::Children` patches, publishes a new `UpbNodeTree` revision via
         `with_edits`, and returns the sorted, deduplicated `Vec<NodeHandle>` of
         changed nodes to the platform renderer.
-*   **Windowed repeaters (`UIViewportState::set_repeater_window`):** When a
-    host sets a window (Android does, while lazy scrolling is on), an `Each`
-    that is a child of a vertical `ScrollView` (or of the scroll's sole
-    `Stack`) mounts only the first `window` filtered items;
-    `RepeaterSnapshot::total_items` keeps the full count.
-    `repeater_pending` reports the unmounted remainder and
-    `materialize_repeater(handle, more)` appends `more` items (all when
-    negative over JNI) as an ordinary repeater update. The Android
-    `LazyColumn` widens the window as it nears the end of the mounted rows and
-    materializes everything when it renders the scroll any other way. iOS and
-    Web never set a window, so they mount every item.
+*   **Windowed repeaters (`AetherHostState::set_repeater_window`):** When a host
+    sets a window (Android does, while lazy scrolling is on), an `Each` that is
+    a child of a vertical `ScrollView` (or of the scroll's sole `Stack`) mounts
+    only the first `window` filtered items; `RepeaterSnapshot::total_items`
+    keeps the full count. `repeater_pending` reports the unmounted remainder and
+    `materialize_repeater(handle, more)` appends `more` items (all when negative
+    over JNI) as an ordinary repeater update. The Android `LazyColumn` widens
+    the window as it nears the end of the mounted rows and materializes
+    everything when it renders the scroll any other way. iOS and Web never set a
+    window, so they mount every item.
 
 --------------------------------------------------------------------------------
 
@@ -679,7 +679,7 @@ scripts (`evaluate_script`):
 
 #### Generation-Tagged `HandleTable<T>` (`jni_bridge.rs`)
 
-Kotlin holds `Long` handles to native objects (`UIViewportState`, `StateStore`,
+Kotlin holds `Long` handles to native objects (`AetherHostState`, `StateStore`,
 `AotEngine`, `Router`, `LayoutCache`). Instead of casting `Arc::into_raw`
 pointers to `jlong`, [`src/jni_bridge.rs`](src/jni_bridge.rs) stores live
 objects in fixed-capacity (256-slot), lock-free generation-tagged tables
@@ -697,7 +697,7 @@ objects in fixed-capacity (256-slot), lock-free generation-tagged tables
 #### Android JNI Calling Conventions (`@CriticalNative` vs `@FastNative` vs Standard)
 
 Android JNI methods are registered via `RegisterNatives` (`jni_onload.rs`)
-against `com.google.aetherux.render` classes (`StateStore`, `UiViewportState`,
+against `com.google.aetherux.render` classes (`StateStore`, `AetherHostState`,
 `UpbTreeBridge`, `UpbNodeBridge0`..`N`, etc.) using three tiers:
 
 1.  **`@CriticalNative` (`critical_fn!`, `critical_nav!`,
@@ -724,7 +724,7 @@ against `com.google.aetherux.render` classes (`StateStore`, `UiViewportState`,
 
 On iOS and macOS:
 
-*   High-level lifecycle objects (`UIViewportState`, `StateStore`, `AotEngine`,
+*   High-level lifecycle objects (`AetherHostState`, `StateStore`, `AotEngine`,
     `Router`, `LayoutCache`) are exposed to Swift via **UniFFI**
     (`#[derive(uniffi::Object)]`).
 *   Hot-path render-tree traversal and `UINode` field reads bypass UniFFI

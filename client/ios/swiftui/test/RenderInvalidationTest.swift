@@ -41,7 +41,7 @@ final class RenderInvalidationTests: XCTestCase {
     MockURLProtocol.requestHandler = nil
   }
 
-  /// Mirrors `UiViewportCanvasTests.tearDown`: the URL mocks are process-global, so a handler or
+  /// Mirrors `AetherHostTests.tearDown`: the URL mocks are process-global, so a handler or
   /// session left behind here would answer (and be blamed on) another suite's late request.
   override func tearDown() {
     MockURLProtocol.requestHandler = nil
@@ -176,7 +176,7 @@ final class RenderInvalidationTests: XCTestCase {
     link: Bool = true,
     _ body: (UpbNode, Int64, StateStore) -> Void
   ) {
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
@@ -585,7 +585,7 @@ final class RenderInvalidationTests: XCTestCase {
       styleCase("\(baseClass)|", 1),
       styleCase("\(baseClass) \(toggledClass)|", 2),
     ]
-    let viewportState = UiViewportState()
+    let viewportState = AetherHostState()
     let stateStore = StateStore()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
@@ -663,7 +663,7 @@ final class RenderInvalidationTests: XCTestCase {
     withArenaScreen(root, "root") { rootNode, vp, store in
       let a = upbFindById(vp: vp, id: "a")
       let b = upbFindById(vp: vp, id: "b")
-      let viewportState = UiViewportState()
+      let viewportState = AetherHostState()
       func render(_ node: UpbNode, index: Int? = 0, width: CGFloat? = nil) -> RenderSwiftUINode {
         RenderSwiftUINode(
           node: node, viewportState: viewportState, stateStore: store,

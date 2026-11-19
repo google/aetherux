@@ -36,8 +36,8 @@ the Android SDK. For the repository as a whole, see the project README
 *   **Language and UI toolkit:** Kotlin with Jetpack Compose (Material 3,
     Compose Foundation, Compose Animation `SharedTransitionLayout`).
 *   **Entry point:**
-    [`UiViewportCanvas`](sdk/src/com/google/aetherux/render/UiViewportCanvas.kt),
-    a `@Composable` root container.
+    [`AetherHost`](sdk/src/com/google/aetherux/render/AetherHost.kt), a
+    `@Composable` root container.
 *   **Layout owner:** the shared Rust core in `core/`, linked via
     `client/core/android/BUILD` into `libaether_client_core_shared.so` and
     exposed to Kotlin in three tiers:
@@ -47,7 +47,7 @@ the Android SDK. For the repository as a whole, see the project README
         the render hot path.
     *   `@FastNative` JNI for bounded string, byte-slice, and handle-array reads
         (such as `upb_node_text` and `nativeTreeFindById`).
-    *   Standard JNI (`UiViewportState`, `StateStore`, `AotEngine`, `Router`,
+    *   Standard JNI (`AetherHostState`, `StateStore`, `AotEngine`, `Router`,
         `LayoutCache`, `DirectJniBridge`) for lifecycle management, layout
         ingestion, and background script evaluation.
 *   **iOS counterpart:** the SwiftUI SDK in `client/ios/swiftui`. Both mobile
@@ -94,8 +94,7 @@ the Android SDK. For the repository as a whole, see the project README
 :                                                                                : paths.                                 :
 | `harness/`                                                                     | Standalone Android host app that       |
 :                                                                                : connects to the dev server (or bundled :
-:                                                                                : `.pb` assets) and mounts               :
-:                                                                                : `UiViewportCanvas`.                    :
+:                                                                                : `.pb` assets) and mounts `AetherHost`. :
 | `client/core/android/`                                                         | Builds                                 |
 :                                                                                : `libaether_client_core_shared.so`      :
 :                                                                                : (full) and                             :
@@ -108,8 +107,8 @@ Roughly in order of how central they are:
 
 | File                                                                                    | Responsibility               |
 | :-------------------------------------------------------------------------------------- | :--------------------------- |
-| [`UiViewportCanvas.kt`](sdk/src/com/google/aetherux/render/UiViewportCanvas.kt),        | Public `@Composable fun      |
-: [`NodeInvalidation.kt`](sdk/src/com/google/aetherux/render/NodeInvalidation.kt),        : UiViewportCanvas(...)`,      :
+| [`AetherHost.kt`](sdk/src/com/google/aetherux/render/AetherHost.kt),                    | Public `@Composable fun      |
+: [`NodeInvalidation.kt`](sdk/src/com/google/aetherux/render/NodeInvalidation.kt),        : AetherHost(...)`,            :
 : [`NodeRenderer.kt`](sdk/src/com/google/aetherux/render/NodeRenderer.kt),                : `RenderComposeNode`,         :
 : [`NodeStyleModifiers.kt`](sdk/src/com/google/aetherux/render/NodeStyleModifiers.kt),    : `LeanRenderEnv`              :
 : [`BoxModelModifiers.kt`](sdk/src/com/google/aetherux/render/BoxModelModifiers.kt),      : (`CompositionLocal`          :
@@ -220,8 +219,8 @@ performance flags and | : : tuning knobs (`lazyScrollByDefault`, : : :
 `optimizedUpdates`, `weightedPrefetch`, : : : `flatCanvasLists`, : : :
 `templateArchetypes`, `fastText`, : : : `androidNativeTextParity`, : : :
 `fastTextFontFallback`). : |
-[`UiViewportState.kt`](sdk/src/com/google/aetherux/render/UiViewportState.kt) |
-JNI wrapper around Rust | : : `UIViewportState`. Owns : : : `layoutVersion`,
+[`AetherHostState.kt`](sdk/src/com/google/aetherux/render/AetherHostState.kt) |
+JNI wrapper around Rust | : : `AetherHostState`. Owns : : : `layoutVersion`,
 per-handle : : : `nodeVersions` (`NodeVersionHolder`) : : : for surgical
 recomposition, : : : per-viewport style/modifier/proto : : : caches
 (`cachedNodeProtos`, : : : `cachedTextStyles`, etc.), : : : `applyChangedKeys`,
@@ -301,7 +300,7 @@ flowchart TD
   Server["Server or Bundle: LayoutResponse .pb"] --> Apply["applySerializedLayout (JNI -> Rust Core)"]
   Apply --> Core["Rust Core: UPB Arena + UpbNodeTree (64-bit render_flags, 128-bit typo_lo/hi, slot_flat) + StateStore"]
   Core -->|"@CriticalNative / @FastNative JNI (vp + handle)"| Node["@JvmInline value class UpbNode(val handle: Long)"]
-  Node --> Canvas["UiViewportCanvas (SharedTransitionLayout + LeanRenderEnv)"]
+  Node --> Canvas["AetherHost (SharedTransitionLayout + LeanRenderEnv)"]
   Canvas --> Lean["RenderComposeNodeLean(node, vp, env)"]
   Lean -->|"Plain static text bit set"| PlainText["RenderPlainStaticTextNode -> RenderFastTextNode (rustybuzz + Canvas.drawGlyphs) or BasicText"]
   Lean -->|"RENDER_FLAG_FLATTENABLE"| Fused["Fused Box->Stack (Single Column/Row + BoxStyleElement)"]
@@ -318,7 +317,7 @@ flowchart TD
   Dispatcher -->|"writeGatedState"| Core
   Dispatcher -->|"HTTP Proto/JSON / gRPC"| Net["ServerAction / SseClient"]
   Net -->|"state_delta / resources -> applyChangedKeys"| Core
-  Core -->|"Changed NodeHandles (LongArray)"| Invalidate["UiViewportState.invalidateNodes -> NodeVersionHolder++"]
+  Core -->|"Changed NodeHandles (LongArray)"| Invalidate["AetherHostState.invalidateNodes -> NodeVersionHolder++"]
   Invalidate -->|"Surgical Recomposition"| Lean
 ```
 
@@ -337,8 +336,8 @@ flowchart TD
 *   **Fail-Closed Generation-Tagged Handles:** Both `viewportHandle` (`vp`) and
     `node.handle` are 64-bit generation-tagged indices (`(generation << 32) |
     slot_index`), never raw pointers:
-    *   `vp` is resolved in Rust through `HandleTable<UIViewportState>`
-        (`core/src/jni_bridge.rs`). Closing a `UiViewportState` bumps the slot
+    *   `vp` is resolved in Rust through `HandleTable<AetherHostState>`
+        (`core/src/jni_bridge.rs`). Closing a `AetherHostState` bumps the slot
         generation so any racing or post-close JNI call safely returns default
         values instead of reading freed memory.
     *   `node.handle` encodes the tree's `generation` (`u32`) in its high 32
@@ -361,20 +360,20 @@ flowchart TD
     3.  Plain JNI: Used for layout parsing, Boa script evaluation, token bundle
         loading, and `close()` destructors.
 *   **Single Viewport Resolution (`vp`) & Hoisted `LeanRenderEnv`:**
-    `UiViewportCanvas` resolves `viewportState.rawHandleOrZero()` once per frame
-    and packages 10 tree-constant `CompositionLocal` values (`viewportState`,
+    `AetherHost` resolves `viewportState.rawHandleOrZero()` once per frame and
+    packages 10 tree-constant `CompositionLocal` values (`viewportState`,
     `stateStore`, `engine`, `theme`, `density`, `navigationListener`,
     `runtimeScope`, `isInert`, `interactionColorOverride`, etc.) into a
     `@Stable` `LeanRenderEnv` (regenerated only when theme, inertness, or
-    inherited interaction color changes), threading `vp: Long` and `env:
-    LeanRenderEnv` directly down the render tree.
+    inherited interaction color changes), threading `vp: Long` and
+    `env: LeanRenderEnv` directly down the render tree.
 
 ### Render path & fast paths
 
-`UiViewportCanvas` renders the root node through `RenderComposeNodeLean(node:
-UpbNode, vp: Long, env: LeanRenderEnv)` (falling back to `RenderComposeNode`
-when full interactive or lifecycle features are required). Each node executes
-the following pipeline:
+`AetherHost` renders the root node through
+`RenderComposeNodeLean(node: UpbNode, vp: Long, env: LeanRenderEnv)` (falling
+back to `RenderComposeNode` when full interactive or lifecycle features are
+required). Each node executes the following pipeline:
 
 1.  **Single-Read `render_flags` Probe:** A single `@CriticalNative` call
     (`node.renderFlags(vp)`) returns a precomputed 64-bit bitmask (`bits 0..63`)
@@ -505,7 +504,7 @@ features it uses, minimizing both CPU cycles and ART garbage-collector pressure:
     cached by the collision-free 64-bit `(generation << 32) | slot_index`
     handle.
 *   **Per-viewport & generation-bucketed memo caches:** Computed Compose style
-    objects, modifiers, and lazily parsed protos are cached on `UiViewportState`
+    objects, modifiers, and lazily parsed protos are cached on `AetherHostState`
     (`cachedNodeProtos`, `cachedPaddingModifiers`, `cachedMarginModifiers`,
     `cachedSizeConstraintModifiers`, `cachedTextStyles`, `cachedAnnotatedText`,
     `cachedTypedStateBindings`, `cachedNodeActions`) plus open-addressed 128-bit
@@ -524,7 +523,7 @@ features it uses, minimizing both CPU cycles and ART garbage-collector pressure:
     per frame via `withFrameNanos`, always flushing before `ON_DRAG_END`.
 *   **O(1) arena retention across screen transitions:** During animated route
     transitions (`AnimatedContent`), `ScreenFrame.retainFrom(viewportState)`
-    calls `UiViewportState.snapshotRenderTree()` to clone the underlying
+    calls `AetherHostState.snapshotRenderTree()` to clone the underlying
     `Arc<UpbNodeTree>` in Rust into a dedicated native snapshot handle so the
     exiting screen renders concurrently without its arena being overwritten or
     freed by the incoming route, and releases it deterministically via
@@ -661,7 +660,7 @@ The harness runs in two distinct execution environments:
     `StateStore.applyResourceResponse`, which returns whether the response is
     cacheable; `ResourceCacheManager` stores the raw content type and bytes
     for the exact URL, and a cache hit replays them through the same call.
-*   **Targeted invalidation:** `UiViewportState.invalidateNodes(vp, changed)`
+*   **Targeted invalidation:** `AetherHostState.invalidateNodes(vp, changed)`
     evicts only those handles in a single batch pass
     (`evictUpbTreeNodeCachesBatch`) and increments
     `nodeVersions[handle].version++`, causing Compose to recompose **only** the
@@ -725,10 +724,10 @@ The harness runs in two distinct execution environments:
 
 ## Trust and security model
 
-Every `UiViewportState` carries `isTrusted: Boolean` and `allowedRpc:
-List<String>`, configured by the host according to whether the route is
-host-owned or untrusted/third-party. On an untrusted route (`isTrusted ==
-false`):
+Every `AetherHostState` carries `isTrusted: Boolean` and
+`allowedRpc: List<String>`, configured by the host according to whether the
+route is host-owned or untrusted/third-party. On an untrusted route
+(`isTrusted == false`):
 
 *   **Route-trust state write gate (`StateWriteGate.kt`):** All layout-authored
     commands (`StateWriteSource.LAYOUT_COMMAND`), server-action lifecycle keys
@@ -793,7 +792,7 @@ mounts.
 
 ## Threading & lifecycle hygiene
 
-*   **Main thread (`Dispatchers.Main`):** Compose composition, `UiViewportState`
+*   **Main thread (`Dispatchers.Main`):** Compose composition, `AetherHostState`
     version counters (`layoutVersion`, `nodeVersions`), `StateStore` Compose
     `MutableState` updates, and `ViewportRuntimeScope` UI registries (`focus`,
     `scroll`, `media`).
@@ -805,25 +804,25 @@ mounts.
     `FETCH_RESOURCE`, `SseClient`), `StorageProvider` disk reads/writes, and
     `MediaPrewarm` WebView/MediaPlayer initialization.
 *   **Native lifetime safety (`AutoCloseable` + `JniSafe.reachabilityFence`):**
-    `UiViewportState`, `StateStore`, `AotEngine`, `Router`, and `LayoutCache`
+    `AetherHostState`, `StateStore`, `AotEngine`, `Router`, and `LayoutCache`
     hold generation-tagged handles into Rust `HandleTable<T>` tables and wrap
     every JNI call in `try { ... } finally { JniSafe.reachabilityFence(this) }`
     so the JVM garbage collector cannot finalize a wrapper while a native call
     is in flight.
 *   **Multi-viewport isolation (`ViewportRuntimeScope`):** Each
-    `UiViewportState` owns its own `ViewportRuntimeScope` (provided via
+    `AetherHostState` owns its own `ViewportRuntimeScope` (provided via
     `LocalViewportRuntime`), isolating focus requesters, scroll states, media
-    controllers, LFH caches, and component overrides so multiple
-    `UiViewportCanvas` instances on screen never collide on node IDs.
+    controllers, LFH caches, and component overrides so multiple `AetherHost`
+    instances on screen never collide on node IDs.
 
 --------------------------------------------------------------------------------
 
 ## Extending the SDK
 
-### Hosting `UiViewportCanvas`
+### Hosting `AetherHost`
 
 ```kotlin
-val viewportState = remember { UiViewportState() }
+val viewportState = remember { AetherHostState() }
 val stateStore = remember { StateStore() }
 val engine = remember { AotEngine(stateStore) }
 
@@ -841,7 +840,7 @@ DisposableEffect(Unit) {
   }
 }
 
-UiViewportCanvas(
+AetherHost(
   viewportState = viewportState,
   stateStore = stateStore,
   engine = engine,
@@ -890,7 +889,7 @@ bazel build \
 bazel build \
   //client/core/android:aether_client_core_shared
 
-# Run the main UiViewportCanvas Robolectric test suite (4 shards), plus the
+# Run the main AetherHost Robolectric test suite (4 shards), plus the
 # flat-canvas list variant (-Daether.flatCanvasLists=true)
 bazel test \
   //client/android/compose:aether_client_android_test \
@@ -935,7 +934,7 @@ Test and benchmark suites in [`test/`](test/) and
 
 | Suite                                                                                      | Covers                    |
 | :----------------------------------------------------------------------------------------- | :------------------------ |
-| [`UiViewportCanvasTest.kt`](test/UiViewportCanvasTest.kt)                                  | End-to-end component      |
+| [`AetherHostTest.kt`](test/AetherHostTest.kt)                                              | End-to-end component      |
 :                                                                                            : rendering, actions,       :
 :                                                                                            : forms, navigation,        :
 :                                                                                            : security gates, and media :
@@ -943,7 +942,7 @@ Test and benchmark suites in [`test/`](test/) and
 :                                                                                            : default mode and with     :
 :                                                                                            : `flatCanvasLists=true`).  :
 :                                                                                            : A suite over the          :
-:                                                                                            : `UiViewportCanvas*` test  :
+:                                                                                            : `AetherHost*` test        :
 :                                                                                            : classes.                  :
 | [`ComponentRegistryTest.kt`](test/ComponentRegistryTest.kt)                                | Typed-field parity for    |
 :                                                                                            : inputs, buttons,          :
@@ -1042,7 +1041,7 @@ The iOS SwiftUI SDK lives at `client/ios/swiftui/` and mirrors this package:
 
 | Android (Jetpack Compose)            | iOS (SwiftUI)                       |
 | :----------------------------------- | :---------------------------------- |
-| `UiViewportCanvas.kt`                | `UiViewportCanvas.swift`            |
+| `AetherHost.kt`                      | `AetherHost.swift`                  |
 : (`RenderComposeNodeLean` /           : (`RenderSwiftUINode`)               :
 : `RenderComposeNode`)                 :                                     :
 | `ComponentRegistry.kt`               | `ComponentRegistry.swift`           |
@@ -1103,25 +1102,25 @@ Behavior that must match byte-for-byte or rule-for-rule across both platforms:
     [`UpbTreeControls.kt`](sdk/src/com/google/aetherux/render/UpbTreeControls.kt)
     are hand-mirrored and checked against `layout.proto` by
     `//core:verify_node_accessors`.
-*   **Protobuf runtime: upb only.** The SDK reads protocol messages through
-    the Rust UPB arena (JNI) and `//protocol/wire:upb_kotlin_proto`. It must
-    never depend on Java/Kotlin proto-lite (`java_lite_proto_library`,
+*   **Protobuf runtime: upb only.** The SDK reads protocol messages through the
+    Rust UPB arena (JNI) and `//protocol/wire:upb_kotlin_proto`. It must never
+    depend on Java/Kotlin proto-lite (`java_lite_proto_library`,
     `protobuf-javalite`, `GeneratedMessageLite`). This is enforced by
     `test_android_sdk_has_no_proto_lite` in
     [`tools/testing/run_web_runtime_test.py`](../../../tools/testing/run_web_runtime_test.py),
     which checks the SDK rule, its full transitive closure (the
     `aether_client_android_sdk_deps_query` genquery), the Gradle/ProGuard
     config, the SDK sources, and the `protocol/`, `client/` and
-    `compilers/kt/` BUILD files.
+    `compilers/compose/` BUILD files.
 *   **Render-path invariants to preserve:**
     *   Never deserialize `Action` or `UINode` protobuf bytes (`parseFrom`)
         during composition or recomposition unless gated by
         `RENDER_FLAG_HAS_INTERNAL_LIFECYCLE`. Inspect action triggers via
         `@CriticalNative` `node.actionsTrigger(vp, i)` (`CANVAS_ACTION_*`
         bitmasks).
-    *   Always thread `vp: Long` and `env: LeanRenderEnv` down from
-        `UiViewportCanvas` / `ComponentContext.vp` instead of re-querying a
-        global viewport or per-node `CompositionLocal.current`.
+    *   Always thread `vp: Long` and `env: LeanRenderEnv` down from `AetherHost`
+        / `ComponentContext.vp` instead of re-querying a global viewport or
+        per-node `CompositionLocal.current`.
     *   Gate any new modifier or JNI style probe behind a bit in `render_flags`
         (computed in `core/src/upb_node_tree.rs`) and keep
         `buildLeanVisualModifier` in sync with `buildNodeModifier`.
@@ -1135,13 +1134,12 @@ Behavior that must match byte-for-byte or rule-for-rule across both platforms:
 *   **Where to look first when debugging:**
     *   *Node not recomposing on state change:* check
         `RENDER_FLAG_MAY_BE_INVALIDATED` in `core/src/upb_node_tree.rs`,
-        `UiViewportState.applyChangedKeys` / `invalidateNodes` in
-        `UiViewportState.kt`, and `rememberNodeVersion` /
-        `LocalDependencyCollector` in `UiViewportCanvas.kt`.
+        `AetherHostState.applyChangedKeys` / `invalidateNodes` in
+        `AetherHostState.kt`, and `rememberNodeVersion` /
+        `LocalDependencyCollector` in `AetherHost.kt`.
     *   *Wrong style or missing modifier:* check `compute_node_render_flags` in
         `core/src/upb_node_tree.rs`, `RENDER_FLAG_*` masks in `UpbTree.kt`, and
-        `buildLeanVisualModifier` / `buildNodeModifier` in
-        `UiViewportCanvas.kt`.
+        `buildLeanVisualModifier` / `buildNodeModifier` in `AetherHost.kt`.
     *   *JNI `UnsatisfiedLinkError` or ABI mismatch:* check `RegisterNatives`
         tables in `core/src/jni_node_tree.rs` and `tools/gen_node_accessors.py`,
         and run `aether_upb_slice_test`.

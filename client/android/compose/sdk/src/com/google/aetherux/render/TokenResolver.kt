@@ -55,7 +55,7 @@ object TokenResolver {
 
   /**
    * Mirror of the core's process-wide high-contrast flag (`token_resolver::high_contrast_is_on`),
-   * set by [UiViewportState.applyContrastFromBackground]. A plain volatile so [resolveColor]'s
+   * set by [AetherHostState.applyContrastFromBackground]. A plain volatile so [resolveColor]'s
    * default reads it on the draw path without registering a snapshot read per lookup.
    */
   @Volatile
@@ -156,6 +156,8 @@ object TokenResolver {
           success = Color(0xFF4ADE80),
           warning = Color(0xFFFBBF24),
           scrim = Color(0xFF000000),
+          text = Color(0xFFF8FAFC),
+          border = Color(0xFF1E293B),
         )
       } else {
         ColorScheme()
@@ -196,7 +198,23 @@ object TokenResolver {
       success = color("color-success", defaultScheme.success),
       warning = color("color-warning", defaultScheme.warning),
       scrim = color("color-scrim", defaultScheme.scrim),
+      text = color("color-text", defaultScheme.text),
+      border = color("color-border", defaultScheme.border),
+      buttonRoles = resolveButtonRoles(isDark, highContrast),
     )
+  }
+
+  /** The `--button-<variant>-<slot>` role tokens the app defines; a transparent role counts. */
+  private fun resolveButtonRoles(isDark: Boolean, highContrast: Boolean): Map<String, Color> {
+    val roles = mutableMapOf<String, Color>()
+    for (variant in ColorScheme.BUTTON_ROLE_VARIANTS) {
+      for (slot in ColorScheme.BUTTON_ROLE_SLOTS) {
+        val resolved =
+          resolveColor("button-$variant-$slot", isDark = isDark, highContrast = highContrast)
+        if (resolved != Color.Unspecified) roles["$variant-$slot"] = resolved
+      }
+    }
+    return roles
   }
 
   fun resolveShapes(): Shapes {

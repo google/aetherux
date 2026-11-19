@@ -176,6 +176,30 @@ fn assert_valid_js(js: &str, what: &str) {
     );
 }
 
+/// The render conditions on `node`, as `(function, arity)` of the CEL
+/// call, or `None` for a bare identifier -- enough to tell `x` from `!x`
+/// from `a && b` without depending on how state keys are spelled.
+fn render_conditions(node: &layout_rust_proto::UINodeView<'_>) -> Vec<Option<(String, usize)>> {
+    node.state_bindings()
+        .iter()
+        .filter(|b| aether_style_kv::effective_binding_key(*b) == SPEC_CONDITIONAL_RENDER)
+        .map(|b| {
+            let ast = b.ast();
+            ast.has_call_expr().then(|| {
+                let call = ast.call_expr();
+                (call.function().to_str().unwrap().to_string(), call.args().len())
+            })
+        })
+        .collect()
+}
+
+/// Does `node` carry a `conditional_render` binding?
+fn is_guarded(node: &layout_rust_proto::UINodeView<'_>) -> bool {
+    node.state_bindings()
+        .iter()
+        .any(|b| aether_style_kv::effective_binding_key(b) == SPEC_CONDITIONAL_RENDER)
+}
+
 // The tests, by the module they exercise (Stage 2.2).
 mod agents;
 mod attrs;
@@ -189,15 +213,21 @@ mod diagnostics;
 mod element;
 mod endpoints;
 mod expr;
+mod graphics;
 mod handlers;
 mod hooks;
+mod inlining;
 mod instances;
 mod loops;
 mod modules;
 mod mount;
 mod props;
+mod render_conditions;
+mod repeaters;
 mod script;
 mod styles;
 mod symbols;
 mod tabs;
+mod text;
 mod unroll;
+mod web_fidelity;

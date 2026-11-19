@@ -49,6 +49,25 @@ public struct AetherColorScheme: Equatable, Sendable {
   public let success: Color
   public let warning: Color
   public let scrim: Color
+  /// `--color-text`: the label color of the secondary and ghost button roles.
+  public let text: Color
+  /// `--color-border`: the stroke of the secondary and outline button roles.
+  public let border: Color
+  /// The button role tokens the app defines (`button.secondary.bg` in `tokens.json`, so
+  /// `--button-secondary-bg`), by `"<variant>-<slot>"` (`"secondary-bg"`). A role the app leaves
+  /// out falls back to the semantic color above, as the web's `var(--button-secondary-bg,
+  /// var(--color-surface-container))` does.
+  public let buttonRoles: [String: Color]
+
+  /// The button variants with role tokens, by their web class (`.ae-button-danger`).
+  public static let buttonRoleVariants = ["primary", "secondary", "outline", "ghost", "danger"]
+  /// The role slots a button variant reads.
+  public static let buttonRoleSlots = ["bg", "fg", "border"]
+
+  /// The app's `--button-<variant>-<slot>` color, or nil when it defines none.
+  public func buttonRole(_ variant: String, _ slot: String) -> Color? {
+    buttonRoles["\(variant)-\(slot)"]
+  }
 
   public init(
     primary: Color = Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255),
@@ -76,7 +95,10 @@ public struct AetherColorScheme: Equatable, Sendable {
     onError: Color = Color.white,
     success: Color = Color(red: 22 / 255, green: 163 / 255, blue: 74 / 255),
     warning: Color = Color(red: 217 / 255, green: 119 / 255, blue: 6 / 255),
-    scrim: Color = Color.black
+    scrim: Color = Color.black,
+    text: Color = Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255),
+    border: Color = Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255),
+    buttonRoles: [String: Color] = [:]
   ) {
     self.primary = primary
     self.onPrimary = onPrimary
@@ -104,6 +126,9 @@ public struct AetherColorScheme: Equatable, Sendable {
     self.success = success
     self.warning = warning
     self.scrim = scrim
+    self.text = text
+    self.border = border
+    self.buttonRoles = buttonRoles
   }
 }
 
@@ -312,7 +337,7 @@ public func parseSize(_ sizeStr: String?) -> CGFloat? {
   }
 }
 
-public func resolveThemeSize(_ sizeStr: String?, viewportState: UiViewportState? = nil) -> CGFloat?
+public func resolveThemeSize(_ sizeStr: String?, viewportState: AetherHostState? = nil) -> CGFloat?
 {
   guard let sizeStr = sizeStr?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
     !sizeStr.isEmpty
@@ -345,7 +370,7 @@ public func resolveThemeSize(_ sizeStr: String?, viewportState: UiViewportState?
 }
 
 public func resolveThemeColor(
-  _ colorStr: String?, viewportState: UiViewportState? = nil,
+  _ colorStr: String?, viewportState: AetherHostState? = nil,
   isDark: Bool = upbColorSchemeIsDark()
 ) -> Color {
   guard let colorStr = colorStr?.trimmingCharacters(in: .whitespacesAndNewlines),

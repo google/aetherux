@@ -32,6 +32,7 @@ import com.google.aetherux.protocol.SetStateParams
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.push.fcm.FcmMessagingService
 import com.google.aetherux.push.fcm.PushFcm
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.Auth
 import com.google.aetherux.render.AuthAccountInfo
 import com.google.aetherux.render.AuthParams
@@ -49,7 +50,6 @@ import com.google.aetherux.render.NotificationsChannelConfig
 import com.google.aetherux.render.NotificationsPolicy
 import com.google.aetherux.render.RuntimeEnv
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.findProtoAction
 import com.google.aetherux.render.handleProtoAction
@@ -443,7 +443,7 @@ class NotificationsTest {
     var nextGrantResult: Boolean? = false
     Notifications.permissionRequester = NotificationPermissionRequester { nextGrantResult }
 
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     try {
@@ -573,7 +573,7 @@ class NotificationsTest {
     PushFcm.install { currentFcmToken }
 
     val policy = NotificationsPolicy(enabled = true, appRoutes = listOf("/", "/watch"))
-    val viewportState = UiViewportState().apply { serverBaseUrl = baseOrigin }
+    val viewportState = AetherHostState().apply { serverBaseUrl = baseOrigin }
     val stateStore = StateStore()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     try {
@@ -735,7 +735,7 @@ class NotificationsTest {
     val nm = app.getSystemService(NotificationManager::class.java)
     nm.cancelAll()
 
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     try {
       viewportState.isTrusted = true

@@ -618,7 +618,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     private var useDirectHybridRender: Bool = false
     private var useDirectFallbackRender: Bool = false
     private var layoutCache: LayoutCache?
-    private weak var viewportState: UiViewportState?
+    private weak var viewportState: AetherHostState?
     private var nodeListenerToken: UUID?
 
     private var density: Float = 1.0
@@ -741,7 +741,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       var flatItems: FlatItems = .empty
       var measuredHeights: [Int64: CGFloat] = [:]
       var mountedFlatByHandle: [Int64: (index: Int, view: FlatHostView)] = [:]
-      weak var viewportState: UiViewportState? = nil
+      weak var viewportState: AetherHostState? = nil
       weak var stateStore: StateStore? = nil
     }
 
@@ -776,7 +776,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     func applyScrollBackgroundColor(
       node: UpbNode,
       vp: Int64,
-      viewportState: UiViewportState? = nil
+      viewportState: AetherHostState? = nil
     ) {
       if node.hasLayoutStyleBackgroundColorArgb(vp: vp) {
         let argb = UInt32(bitPattern: node.layoutStyleBackgroundColorArgb(vp: vp))
@@ -799,7 +799,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       node: UpbNode,
       vp: Int64,
       plan: LazyScrollPlan,
-      viewportState: UiViewportState,
+      viewportState: AetherHostState,
       stateStore: StateStore,
       layoutCache: LayoutCache?,
       navigationListener: NavigationListener?,
@@ -1092,7 +1092,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     }
 
     func setEnvironment(
-      viewportState: UiViewportState?,
+      viewportState: AetherHostState?,
       density: Float,
       fontScale: Float,
       isRtl: Bool,

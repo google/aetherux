@@ -272,6 +272,14 @@ export const enum AE {
   ATTR_SVG_START = 'ae-svg-start',
   ATTR_SVG_END = 'ae-svg-end',
   ATTR_SVG_STATE = 'ae-svg-state',
+  ATTR_SVG_HITS = 'data-ae-svg-hits',
+  ATTR_HIT_ID = 'data-ae-hit-id',
+  ATTR_HIT_KIND = 'data-ae-hit-kind',
+  ATTR_HIT_LABEL = 'data-ae-hit-label',
+  ATTR_HIT_CALLBACK = 'data-ae-hit-callback',
+  ATTR_HIT_TOOLTIP = 'data-ae-hit-tooltip',
+  // On a `<polyline>` hit target: its `stroke_slop`.
+  ATTR_HIT_SLOP = 'data-ae-hit-slop',
   ATTR_FIT = 'ae-fit',
   ATTR_FIT_INDICATOR = 'ae-fit-i',
   // On a styled run element a `run:` binding rewrites: its `binding_id`.
@@ -286,6 +294,7 @@ export const enum AE {
   SECURITY_CANVAS_MAX_GRADIENTS = 256,
   SECURITY_CANVAS_MAX_SAVE_DEPTH = 64,
   SECURITY_CANVAS_MAX_BYTES = 65536,
+  SECURITY_CANVAS_MAX_COST = 65536,
   CANVAS_MAX_DASH_ENTRIES = 16,
   CANVAS_MAX_GRADIENT_STOPS = 32,
   /** A sandbox canvas tick outstanding this long pauses the canvas (§7.1.2). */
@@ -381,6 +390,17 @@ export const enum AE {
    * from i18n plan M1.
    */
   KEY_SYS_DIR = 'sys.dir',
+  /**
+   * The path the app's routes live under (`base_path`, normalized: a leading
+   * `/`, no trailing `/`, `''` at the root), on its server or a static host.
+   * Every route and asset URL goes under it (`route_url.ts`).
+   */
+  KEY_SYS_BASE_PATH = 'sys.base_path',
+  /**
+   * How the address bar shows a route: `'clean'` (`/studio`) or `'html'`
+   * (`/studio.html`, a plain static host). Never changes what is fetched.
+   */
+  KEY_SYS_URL_STYLE = 'sys.url_style',
   /**
    * The device locale (Decision 11): the browser's or device's first language,
    * whether or not the app supports it. Each client sets it: this runtime from

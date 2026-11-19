@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; connect-src 'none'; font-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none';">
+<title>Mermaid-Live Sandbox</title>
+</head>
+<body>
+<script>
+'use strict';
+(function () {
+  var expectedNonce = null;
+  var compiledModule = null;
+  var instance = null;
+  var encoder = new TextEncoder();
+  var decoder = new TextDecoder();
+
+  function makeImports() {
+    return {
+      wasi_snapshot_preview1: {
+        fd_write: function () {
+          return 0;
+        },
+        environ_sizes_get: function (countPtr, bufSizePtr) {
+          var dv = new DataView(instance.exports.memory.buffer);
+          dv.setUint32(countPtr, 0, true);
+          dv.setUint32(bufSizePtr, 0, true);
+          return 0;
+        },
+        environ_get: function () {
+          return 0;
+        },
+        proc_exit: function (code) {
+          throw new Error('proc_exit ' + code);
+        },
+        random_get: function (ptr, len) {
+          var slice = new Uint8Array(instance.exports.memory.buffer, ptr, len);
+          if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+            crypto.getRandomValues(slice);
+          } else {
+            for (var i = 0; i < len; i++) slice[i] = (i * 31 + 17) & 255;
+          }
+          return 0;
+        },
+      },
+      env: {
+        __syscall_getcwd: function () {
+          return -38;
+        },
+        _Unwind_RaiseException: function () {
+          throw new Error('wasm unwind');
+        },
+      },
+    };
+  }
+
+  function ensureInstance() {
+    if (instance) return Promise.resolve(instance);
+    if (!compiledModule) {
+      return Promise.reject(new Error('Wasm module not initialized'));
+    }
+    return WebAssembly.instantiate(compiledModule, makeImports()).then(
+      function (inst) {
+        instance = inst;
+        if (typeof instance.exports._initialize === 'function') {
+          instance.exports._initialize();
+        }
+        return instance;
+      },
+    );
+  }
+
+  function renderDiagram(code, flags) {
+    return ensureInstance().then(function (inst) {
+      var x = inst.exports;
+      var bytes = encoder.encode(code);
+      var inputPtr = 0;
+      var resultHandle = 0;
+      try {
+        if (bytes.length > 0) {
+          inputPtr = x.mermaid_live_alloc(bytes.length);
+          if (!inputPtr) throw new Error('Mermaid-Live: out of memory');
+          new Uint8Array(x.memory.buffer, inputPtr, bytes.length).set(bytes);
+        }
+        resultHandle = x.mermaid_live_render(inputPtr, bytes.length, flags >>> 0);
+        if (!resultHandle) throw new Error('Mermaid-Live: render returned null');
+        var lenPtr = x.mermaid_live_alloc(4);
+        if (!lenPtr) throw new Error('Mermaid-Live: out of memory');
+        var svgText = '';
+        var reportObj = null;
+        try {
+          var svgPtr = x.mermaid_live_result_data(resultHandle, 0, lenPtr);
+          var svgLen = new DataView(x.memory.buffer).getUint32(lenPtr, true);
+          if (svgPtr && svgLen > 0) {
+            svgText = decoder.decode(
+              new Uint8Array(x.memory.buffer, svgPtr, svgLen),
+            );
+          }
+          var repPtr = x.mermaid_live_result_data(resultHandle, 3, lenPtr);
+          var repLen = new DataView(x.memory.buffer).getUint32(lenPtr, true);
+          if (repPtr && repLen > 0) {
+            reportObj = JSON.parse(
+              decoder.decode(new Uint8Array(x.memory.buffer, repPtr, repLen)),
+            );
+          }
+        } finally {
+          x.mermaid_live_dealloc(lenPtr, 4);
+        }
+        return {svg: svgText, report: reportObj};
+      } catch (err) {
+        if (err instanceof WebAssembly.RuntimeError) {
+          instance = null;
+        }
+        throw err;
+      } finally {
+        if (instance) {
+          if (resultHandle) x.mermaid_live_result_free(resultHandle);
+          if (inputPtr) x.mermaid_live_dealloc(inputPtr, bytes.length);
+        }
+      }
+    });
+  }
+
+  window.addEventListener('message', function (ev) {
+    if (ev.source !== window.parent) return;
+    var data = ev && ev.data;
+    if (!data || typeof data !== 'object') return;
+
+    if (data.type === 'MERMAID_INIT') {
+      if (
+        expectedNonce !== null ||
+        typeof data.nonce !== 'string' ||
+        !(data.wasmBytes instanceof ArrayBuffer)
+      ) {
+        return;
+      }
+      expectedNonce = data.nonce;
+      WebAssembly.compile(data.wasmBytes)
+        .then(function (mod) {
+          compiledModule = mod;
+          return ensureInstance();
+        })
+        .then(function () {
+          window.parent.postMessage(
+            {type: 'MERMAID_READY', nonce: expectedNonce},
+            '*',
+          );
+        })
+        .catch(function (err) {
+          window.parent.postMessage(
+            {
+              type: 'MERMAID_INIT_ERROR',
+              nonce: expectedNonce,
+              message: String((err && err.message) || err),
+            },
+            '*',
+          );
+        });
+      return;
+    }
+
+    if (
+      data.type === 'MERMAID_RENDER' &&
+      expectedNonce !== null &&
+      data.nonce === expectedNonce
+    ) {
+      var reqId = data.reqId;
+      var code = typeof data.code === 'string' ? data.code : '';
+      var flags = typeof data.flags === 'number' ? data.flags : 0;
+      renderDiagram(code, flags)
+        .then(function (out) {
+          window.parent.postMessage(
+            {
+              type: 'MERMAID_RESULT',
+              nonce: expectedNonce,
+              reqId: reqId,
+              svg: out.svg,
+              report: out.report,
+            },
+            '*',
+          );
+        })
+        .catch(function (err) {
+          window.parent.postMessage(
+            {
+              type: 'MERMAID_ERROR',
+              nonce: expectedNonce,
+              reqId: reqId,
+              message: String((err && err.message) || err),
+            },
+            '*',
+          );
+        });
+    }
+  });
+
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage({type: 'MERMAID_SANDBOX_LOADED'}, '*');
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

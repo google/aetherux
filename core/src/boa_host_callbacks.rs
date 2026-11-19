@@ -1233,6 +1233,16 @@ pub(crate) fn native_canvas_op(
             check_script_budget("canvas_draw_path", (d.len() as u64 / 16).max(1))?;
             CANVAS_ENCODER.with(|c| c.borrow_mut().emit_svg_path(&d));
         }
+        49 => {
+            let x = args.get(1).map(|v| v.to_number(context)).transpose()?.unwrap_or(f64::NAN);
+            let y = args.get(2).map(|v| v.to_number(context)).transpose()?.unwrap_or(f64::NAN);
+            let evenodd =
+                arg_string(args, 3, context)?.is_some_and(|s| s.eq_ignore_ascii_case("evenodd"));
+            let seg_cost = CANVAS_ENCODER.with(|c| (c.borrow().path_segs.len() as u64 / 4).max(1));
+            check_script_budget("canvas_point_in_path", seg_cost)?;
+            let hit = CANVAS_ENCODER.with(|c| c.borrow().is_point_in_path(x, y, evenodd));
+            ret_val = JsValue::from(hit);
+        }
         _ => {}
     }
 

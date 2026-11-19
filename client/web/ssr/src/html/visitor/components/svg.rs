@@ -202,6 +202,9 @@ impl<'a> SinglePassVisitor<'a> {
             if svg.target_fps() > 0 {
                 attrs.push_str(&format!(" {}=\"{}\"", ATTR_FPS, svg.target_fps()));
             }
+            if svg.hit_regions().iter().any(|r| r.width() > 0.0 && r.height() > 0.0) {
+                attrs.push_str(&format!(" {}=\"true\"", ATTR_SVG_HITS));
+            }
         } else if !elem_id.is_empty() {
             attrs.push_str(&format!(" id=\"{}\"", crate::escape_html(elem_id)));
         }
@@ -669,11 +672,114 @@ impl<'a> SinglePassVisitor<'a> {
                     &grandchild_prefix,
                 );
             }
+            if is_root {
+                self.emit_svg_hit_regions(svg);
+            }
             self.html_buf.push_str("</");
             self.html_buf.push_str(tag);
             self.html_buf.push('>');
         } else {
             self.html_buf.push_str(&format!("<{}{} />", tag, attrs));
+        }
+    }
+
+    /// Emits transparent interactive targets for `SvgElement.hit_regions`
+    /// (STATE_SEMANTICS.md §16.1): a `<rect>`, or for a region with an outline a
+    /// `<polygon>` (closed) or a `<polyline>` stroked `2 * stroke_slop` wide
+    /// (open), so the browser's hover cursor and tooltip follow the shape. Every
+    /// target keeps `x`, `y`, `width` and `height` attributes (the bounds the
+    /// runtime reads). Subgraphs emit before non-subgraph targets so child node
+    /// targets paint on top while keyboard focus preserves logical region order
+    /// within each group.
+    fn emit_svg_hit_regions(&mut self, svg: &layout_rust_proto::SvgElementView<'_>) {
+        let regions = svg.hit_regions();
+        if regions.is_empty() {
+            return;
+        }
+        let mut ordered: Vec<_> =
+            regions.iter().filter(|r| r.width() > 0.0 && r.height() > 0.0).collect();
+        ordered.sort_by_key(|r| {
+            let kind = r.kind().to_str().unwrap_or("");
+            u8::from(!kind.trim().eq_ignore_ascii_case("subgraph"))
+        });
+        for r in ordered {
+            let id = r.id().to_str().unwrap_or("");
+            let kind = r.kind().to_str().unwrap_or("");
+            let label = r.label().to_str().unwrap_or("");
+            let callback = r.callback().to_str().unwrap_or("");
+            let tooltip = r.tooltip().to_str().unwrap_or("");
+            let a11y_name = if !label.is_empty() { label } else { id };
+            let outline: Vec<f32> = r.polygon().iter().collect();
+            let n = outline.len();
+            let slop = r.stroke_slop();
+            let points = || {
+                outline
+                    .chunks(2)
+                    .map(|p| format!("{},{}", p[0], p[1]))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let tag = if slop > 0.0 && n >= 4 && n & 1 == 0 {
+                self.html_buf.push_str(&format!(
+                    "<polyline points=\"{}\" fill=\"none\" stroke=\"transparent\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pointer-events=\"stroke\" {}=\"{}\" ",
+                    points(),
+                    2.0 * slop,
+                    ATTR_HIT_SLOP,
+                    slop,
+                ));
+                "polyline"
+            } else if (slop.is_nan() || slop <= 0.0) && n >= 6 && n & 1 == 0 {
+                self.html_buf.push_str(&format!("<polygon points=\"{}\" ", points()));
+                "polygon"
+            } else {
+                self.html_buf.push_str("<rect ");
+                "rect"
+            };
+            let fill =
+                if tag == "polyline" { "" } else { " fill=\"transparent\" pointer-events=\"all\"" };
+            self.html_buf.push_str(&format!(
+                "x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\"{} style=\"cursor: pointer\" role=\"button\" tabindex=\"0\" aria-label=\"{}\" {}=\"{}\"",
+                r.x(),
+                r.y(),
+                r.width(),
+                r.height(),
+                fill,
+                crate::escape_html(a11y_name),
+                ATTR_HIT_ID,
+                crate::escape_html(id),
+            ));
+            if !kind.is_empty() {
+                self.html_buf.push_str(&format!(
+                    " {}=\"{}\"",
+                    ATTR_HIT_KIND,
+                    crate::escape_html(kind)
+                ));
+            }
+            if !label.is_empty() {
+                self.html_buf.push_str(&format!(
+                    " {}=\"{}\"",
+                    ATTR_HIT_LABEL,
+                    crate::escape_html(label)
+                ));
+            }
+            if !callback.is_empty() {
+                self.html_buf.push_str(&format!(
+                    " {}=\"{}\"",
+                    ATTR_HIT_CALLBACK,
+                    crate::escape_html(callback)
+                ));
+            }
+            if !tooltip.is_empty() {
+                self.html_buf.push_str(&format!(
+                    " {}=\"{}\"><title>{}</title></{}>",
+                    ATTR_HIT_TOOLTIP,
+                    crate::escape_html(tooltip),
+                    crate::escape_html(tooltip),
+                    tag,
+                ));
+            } else {
+                self.html_buf.push_str(" />");
+            }
         }
     }
 }

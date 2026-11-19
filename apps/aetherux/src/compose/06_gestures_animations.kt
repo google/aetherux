@@ -16,8 +16,21 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
+import kotlin.math.roundToInt
 
 @Screen(
   title = "Lesson 6: Gestures and micro-animations",
@@ -31,7 +44,7 @@ fun GesturesAnimationsScreen() {
 
     var lastGesture by remember { mutableStateOf("None") }
     var isPressed by remember { mutableStateOf(false) }
-    var dragX by remember { mutableIntStateOf(0) }
+    var dragX by remember { mutableFloatStateOf(0f) }
     var cards by remember {
       mutableStateOf(
         listOf("1. Prioritize Tasks", "2. Execute Implementation", "3. Verify Across Platforms")
@@ -111,6 +124,7 @@ fun GesturesAnimationsScreen() {
                   RoundedCornerShape(12.dp),
                 )
                 .combinedClickable(
+                  onClick = {},
                   onDoubleClick = {
                     isPressed = true
                     lastGesture = "Double-tapped"
@@ -142,7 +156,8 @@ fun GesturesAnimationsScreen() {
       ) {
         Text(text = "Horizontal swipe coordinates", modifier = Modifier.a11yHeadingLevel(3))
         Text(
-          text = "Drag the card left and right to see reactive translation coordinates in real time.",
+          text =
+            "Drag the card left and right to see reactive translation coordinates in real time.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
         )
@@ -162,7 +177,7 @@ fun GesturesAnimationsScreen() {
             modifier =
               Modifier.size(52.dp)
                 .background(AetherTheme.colors.primary, RoundedCornerShape(26.dp))
-                .transform("translate(${dragX ?: 0}px, 0px)")
+                .transform("translate(${dragX}px, 0px)")
                 .gestureDragXKey("dragX"),
           ) {
             Text(
@@ -176,11 +191,8 @@ fun GesturesAnimationsScreen() {
           }
         }
 
-        val hasDragOffset = dragX != null
-        val roundedOffset = "${dragX.toDouble().roundToInt()}px"
-
         Text(
-          text = "Drag Offset: " + (if (hasDragOffset) roundedOffset else "0px"),
+          text = "Drag Offset: ${dragX.roundToInt()}px",
           color = AetherTheme.colors.primary,
           fontSize = 12.sp,
           fontWeight = FontWeight.Bold,
@@ -207,25 +219,12 @@ fun GesturesAnimationsScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
           LazyColumn {
             itemsIndexed(cards, key = { idx, _ -> idx }) { idx, card ->
-              Box(
-                id = "dnd_card_$idx",
+              Row(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                onDragStart = { draggedIdx = idx },
-                onDragOver = preventDefault(),
-                onDragEnd = { draggedIdx = -1 },
-                onDrop = {
-                  cards =
-                    listOf(0, 1, 2).map { i ->
-                      if (i == idx) cards[draggedIdx]
-                      else if (draggedIdx < idx && i >= draggedIdx && i < idx) cards[i + 1]
-                      else if (draggedIdx > idx && i <= draggedIdx && i > idx) cards[i - 1]
-                      else cards[i]
-                    }
-                  draggedIdx = -1
-                },
                 modifier =
-                  Modifier.padding(14.dp)
+                  Modifier.id("dnd_card_$idx")
+                    .padding(14.dp)
                     .background(
                       if (draggedIdx == idx) AetherTheme.colors.surfaceSubtle
                       else AetherTheme.colors.surface,
@@ -237,9 +236,21 @@ fun GesturesAnimationsScreen() {
                       else AetherTheme.colors.border,
                       RoundedCornerShape(8.dp),
                     )
-                    .display("flex")
                     .cursor("grab")
-                    .draggable(true),
+                    .draggable(true)
+                    .onDragStart { draggedIdx = idx }
+                    .onDragOver { preventDefault() }
+                    .onDragEnd { draggedIdx = -1 }
+                    .onDrop {
+                      cards =
+                        listOf(0, 1, 2).map { i ->
+                          if (i == idx) cards[draggedIdx]
+                          else if (draggedIdx < idx && i >= draggedIdx && i < idx) cards[i + 1]
+                          else if (draggedIdx > idx && i <= draggedIdx && i > idx) cards[i - 1]
+                          else cards[i]
+                        }
+                      draggedIdx = -1
+                    },
               ) {
                 Text(
                   text = card,
@@ -247,11 +258,7 @@ fun GesturesAnimationsScreen() {
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                 )
-                Text(
-                  text = "⋮⋮",
-                  color = AetherTheme.colors.textMuted,
-                  fontSize = 12.sp,
-                )
+                Text(text = "⋮⋮", color = AetherTheme.colors.textMuted, fontSize = 12.sp)
               }
             }
           }

@@ -23,7 +23,7 @@
 -keep,includedescriptorclasses class com.google.aetherux.render.Router {
     native <methods>;
 }
--keep,includedescriptorclasses class com.google.aetherux.render.UiViewportState {
+-keep,includedescriptorclasses class com.google.aetherux.render.AetherHostState {
     native <methods>;
 }
 -keep,includedescriptorclasses class com.google.aetherux.render.LayoutCache {
@@ -60,7 +60,7 @@
 # future R8 changes its override semantics, because the failure mode is a
 # release-only NoSuchMethodError at listener registration.
 -keep interface com.google.aetherux.render.StateStore$StateChangeListener { *; }
--keep interface com.google.aetherux.render.UiViewportState$LayoutChangeListener { *; }
+-keep interface com.google.aetherux.render.AetherHostState$LayoutChangeListener { *; }
 -keep interface com.google.aetherux.render.DirectLayoutChangeListener { *; }
 
 # The storage provider passed into LayoutCache.initialize: native caches a

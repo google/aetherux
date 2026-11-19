@@ -16,6 +16,7 @@
 
 package com.google.aetherux
 
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.AgentTool
 import com.google.aetherux.render.AgentToolCodec
 import com.google.aetherux.render.AgentToolException
@@ -25,7 +26,6 @@ import com.google.aetherux.render.AgentTools
 import com.google.aetherux.render.ClientAction
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.StateWriteSource
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.collectFormData
@@ -62,7 +62,7 @@ import org.robolectric.shadows.ShadowLooper
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-xxhdpi")
-class AgentToolsTest : UiViewportCanvasTestBase() {
+class AgentToolsTest : AetherHostTestBase() {
 
   private fun ident(name: String) =
     com.google.api.expr.v1alpha1.Expr.newBuilder()
@@ -86,7 +86,7 @@ class AgentToolsTest : UiViewportCanvasTestBase() {
       .build()
 
   private class Session(
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val store: StateStore,
     val dispatched: MutableList<Pair<ClientAction, String>>,
     val session: AgentToolSession,
@@ -453,12 +453,12 @@ class AgentToolsTest : UiViewportCanvasTestBase() {
       val isTrusted = testCase.getBoolean("is_trusted")
       val store = StateStore()
       val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-      val rootVp = UiViewportState()
-      val subSlots = LinkedHashMap<String, Pair<UiViewportState, AutoCloseable>>()
+      val rootVp = AetherHostState()
+      val subSlots = LinkedHashMap<String, Pair<AetherHostState, AutoCloseable>>()
       val pendingCalls = HashMap<String, Deferred<Result<String>>>()
       var rootSession: AgentToolSession? = null
 
-      fun loadIntoViewport(vpState: UiViewportState, pbBase64: String) {
+      fun loadIntoViewport(vpState: AetherHostState, pbBase64: String) {
         val pbBytes = Base64.getDecoder().decode(pbBase64)
         vpState.currentRoute = if (isTrusted) "/trusted" else "/guest"
         vpState.isTrusted = isTrusted
@@ -468,7 +468,7 @@ class AgentToolsTest : UiViewportCanvasTestBase() {
         store.setRouteTrusted(isTrusted)
       }
 
-      fun dispatchOn(vpState: UiViewportState): (ClientAction, String) -> Unit = { action, key ->
+      fun dispatchOn(vpState: AetherHostState): (ClientAction, String) -> Unit = { action, key ->
         handleProtoAction(
           action = action,
           stateStore = store,
@@ -707,7 +707,7 @@ class AgentToolsTest : UiViewportCanvasTestBase() {
               if (existing != null) {
                 loadIntoViewport(existing.first, subPb)
               } else {
-                val subVp = UiViewportState()
+                val subVp = AetherHostState()
                 loadIntoViewport(subVp, subPb)
                 val handle = session.addSource(AgentToolSource(subVp, store, dispatchOn(subVp), {}))
                 subSlots[slotId] = subVp to handle

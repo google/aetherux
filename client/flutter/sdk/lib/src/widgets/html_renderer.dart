@@ -27,7 +27,7 @@ import 'package:webview_flutter/src/webview_widget.dart';
 import '../ffi/upb_node.g.dart';
 import '../mcp/mcp_app_host.dart';
 import 'node_style.dart';
-import 'ui_viewport_canvas.dart';
+import 'runtime_controller.dart';
 
 /// How an `HTML` (or container) node with `UINode.mcp_app_slot` renders
 /// (`STATE_SEMANTICS.md` §26, matching Android's `McpAppSlotMode` and iOS's

@@ -173,8 +173,8 @@ fun UpbNode.effectivePrefetchStrategyVal(vp: Long): PrefetchStrategy =
  * `:3006-3034`).
  *
  * This is the typed replacement for scraping `prefetchDefault` / `lazyTargetUrl` component props:
- * `UiViewportCanvas.extractPrefetchInfo` (and `trackPrefetch`) should consult [linkNavigationVal]
- * before falling back to the action-JSON `navigate` payload.
+ * `AetherHost.extractPrefetchInfo` (and `trackPrefetch`) should consult [linkNavigationVal] before
+ * falling back to the action-JSON `navigate` payload.
  */
 data class TypedLinkNavigation(
   val url: String,

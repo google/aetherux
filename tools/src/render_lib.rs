@@ -28,17 +28,17 @@ use std::sync::Arc;
 use aether_client_core_shared::ast_evaluator::{AstEvaluator, EvaluatedValue};
 use aether_client_core_shared::fast_text::{self, INTS_PER_POSITIONED_RUN};
 use aether_client_core_shared::flat_ops::{
-    decode_ops, BORDER_DASHED, BORDER_DOTTED, GRADIENT_RADIAL, OP_DRAW_BORDER, OP_DRAW_BOX_SHADOW,
-    OP_DRAW_GLYPH_RUN, OP_DRAW_GRADIENT, OP_DRAW_IMAGE_SLOT, OP_DRAW_RECT, OP_DRAW_RRECT,
-    OP_DRAW_SVG_PATH, OP_POP_ALPHA, OP_POP_CLIP, OP_POP_TRANSLATE, OP_PUSH_ALPHA,
-    OP_PUSH_CLIP_RRECT, OP_PUSH_TRANSLATE, SCALE_CONTAIN, SCALE_COVER, SCALE_FILL, SCALE_NONE,
-    SCALE_SCALE_DOWN,
+    decode_ops, BORDER_DASHED, BORDER_DOTTED, GRADIENT_RADIAL, ICON_FLAG_MIRROR_IN_RTL,
+    ICON_FLAG_RTL, OP_DRAW_BORDER, OP_DRAW_BOX_SHADOW, OP_DRAW_GLYPH_RUN, OP_DRAW_GRADIENT,
+    OP_DRAW_ICON_SLOT, OP_DRAW_IMAGE_SLOT, OP_DRAW_RECT, OP_DRAW_RRECT, OP_DRAW_SVG_PATH,
+    OP_POP_ALPHA, OP_POP_CLIP, OP_POP_TRANSLATE, OP_PUSH_ALPHA, OP_PUSH_CLIP_RRECT,
+    OP_PUSH_TRANSLATE, SCALE_CONTAIN, SCALE_COVER, SCALE_FILL, SCALE_NONE, SCALE_SCALE_DOWN,
 };
 use aether_client_core_shared::flat_scene::{
     build_viewport_headless_flat_scene, FlatSceneSnapshot,
 };
 use aether_client_core_shared::upb_node_tree::{NodeHandle, UpbNodeTree, INVALID_NODE_HANDLE};
-use aether_client_core_shared::{upb_parser, AotEngine, StateStore, UIViewportState};
+use aether_client_core_shared::{upb_parser, AetherHostState, AotEngine, StateStore};
 use aether_layout_solver::Size;
 use layout_rust_proto::{CommandView, LiteralValueView, NodeType, UINodeView};
 use rustybuzz::ttf_parser::{GlyphId, OutlineBuilder};
@@ -48,8 +48,73 @@ use tiny_skia::{
     Transform,
 };
 
+mod render_icons;
+pub use aether_common::icons::IconSet;
+
 /// Quarter-circle cubic Bézier handle factor (`4 * (sqrt(2) - 1) / 3`).
 const KAPPA: f32 = 0.552_284_8;
+
+/// Target platform style for hybrid form controls and system environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RenderPlatform {
+    #[default]
+    Android,
+    Ios,
+    Web,
+}
+
+impl RenderPlatform {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Android => "android",
+            Self::Ios => "ios",
+            Self::Web => "web",
+        }
+    }
+
+    /// Returns the natural `(RenderPlatform, IconSet)` for a source dialect or file extension:
+    /// - `.swift` / `swiftui` -> `(Ios, SfSymbols)`
+    /// - `.tsx` / `.jsx` / `.ts` / `.js` / `.md` / `web` -> `(Web, Material)`
+    /// - `.kt` / `.dart` / `.a2ui` / `.pb` / other -> `(Android, Material)`
+    pub fn default_for_dialect(dialect_or_ext: &str) -> (Self, IconSet) {
+        match dialect_or_ext.trim().trim_start_matches('.').to_ascii_lowercase().as_str() {
+            "swift" | "swiftui" | "ios" | "macos" | "apple" | "cupertino" => {
+                (Self::Ios, IconSet::SfSymbols)
+            }
+            "tsx" | "jsx" | "ts" | "js" | "web" | "html" | "md" | "markdown" => {
+                (Self::Web, IconSet::Material)
+            }
+            _ => (Self::Android, IconSet::Material),
+        }
+    }
+
+    /// Parses a `--platform` or MCP `"platform"` spec (`"auto"`, `"ios"`, `"web"`, `"android"`),
+    /// resolving `"auto"` against `dialect_hint` when present.
+    pub fn parse_spec(spec: &str, dialect_hint: Option<&str>) -> Result<(Self, IconSet), String> {
+        match spec.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Ok(Self::default_for_dialect(dialect_hint.unwrap_or("android"))),
+            "ios" | "macos" | "apple" | "swift" | "swiftui" | "cupertino" => {
+                Ok((Self::Ios, IconSet::SfSymbols))
+            }
+            "web" | "jsx" | "tsx" | "html" => Ok((Self::Web, IconSet::Material)),
+            "android" | "compose" | "kt" | "flutter" | "dart" | "material" => {
+                Ok((Self::Android, IconSet::Material))
+            }
+            other => {
+                Err(format!("Unknown platform `{other}` (expected auto | android | ios | web)"))
+            }
+        }
+    }
+}
+
+/// Parses an `--icon-set` or MCP `"iconSet"` argument (`"material"` or `"sfsymbols"`).
+pub fn parse_icon_set_spec(spec: &str) -> Result<IconSet, String> {
+    match spec.trim().to_ascii_lowercase().as_str() {
+        "sf" | "sfsymbols" | "sf_symbols" | "sf-symbols" => Ok(IconSet::SfSymbols),
+        "material" => Ok(IconSet::Material),
+        other => Err(format!("Unknown icon set `{other}` (expected material | sfsymbols)")),
+    }
+}
 
 /// Configuration for a headless render session.
 #[derive(Debug, Clone)]
@@ -63,6 +128,12 @@ pub struct RenderOptions {
     pub background_argb: Option<u32>,
     pub assets_dir: Option<PathBuf>,
     pub initial_state_json: Option<String>,
+    pub icon_set: aether_common::icons::IconSet,
+    pub platform: RenderPlatform,
+    /// Draw a neutral placeholder glyph, at the icon's box, for an icon name the bundled icon
+    /// sets do not have (standalone mode: a native SF Symbol or Material Symbol the platform
+    /// draws but Aether does not bundle), instead of leaving the box empty.
+    pub placeholder_unknown_icons: bool,
 }
 
 impl Default for RenderOptions {
@@ -77,6 +148,9 @@ impl Default for RenderOptions {
             background_argb: None,
             assets_dir: None,
             initial_state_json: None,
+            icon_set: aether_common::icons::IconSet::Material,
+            platform: RenderPlatform::Android,
+            placeholder_unknown_icons: false,
         }
     }
 }
@@ -92,6 +166,10 @@ pub struct GoldenComparison {
     pub pixel_accuracy: f64,
     /// Mean normalized RGBA similarity (`0.0..=1.0`).
     pub mean_similarity: f64,
+    /// [`Self::mean_similarity`] after aligning horizontal bands of the render to the golden,
+    /// tolerating a vertical shift that accumulates gradually down a long page (see
+    /// [`aligned_mean_similarity`]). Reported only; never gates a pass.
+    pub aligned_mean_similarity: f64,
 }
 
 /// Result of one capture step in a multi-step interactive script.
@@ -133,12 +211,12 @@ pub fn rasterize_svg_asset(bytes: &[u8], scale: f32) -> Option<image::RgbaImage>
 }
 
 /// Stateful headless render session holding a live `StateStore`, `AotEngine`,
-/// and `UIViewportState`. Supports single-shot PNG rendering as well as
+/// and `AetherHostState`. Supports single-shot PNG rendering as well as
 /// multi-step interactive gestures (`tap`, `drag`, `resize`, `set_state`).
 pub struct RenderSession {
     pub store: Arc<StateStore>,
     pub engine: AotEngine,
-    pub viewport: Arc<UIViewportState>,
+    pub viewport: Arc<AetherHostState>,
     pub options: RenderOptions,
     image_cache: RefCell<HashMap<String, Option<Arc<DecodedAssetImage>>>>,
     js_bundle_loaded: bool,
@@ -172,17 +250,137 @@ fn script_error_from_response(response: &[u8]) -> Option<String> {
 static HEADLESS_LINKER: std::sync::Mutex<Option<aether_styles::InlineLinker>> =
     std::sync::Mutex::new(None);
 
+const DEFAULT_SYSTEM_TOKENS_JSON: &str = include_str!("../../core/styles/tokens.json");
+
+fn deep_merge_token_json(base: &mut serde_json::Value, overrides: &serde_json::Value) {
+    match (base, overrides) {
+        (serde_json::Value::Object(b_map), serde_json::Value::Object(o_map)) => {
+            for (k, o_val) in o_map {
+                if let Some(b_val) = b_map.get_mut(k) {
+                    deep_merge_token_json(b_val, o_val);
+                } else {
+                    b_map.insert(k.clone(), o_val.clone());
+                }
+            }
+        }
+        (b, o) => {
+            *b = o.clone();
+        }
+    }
+}
+
+fn collect_dtcg_tokens(
+    val: &serde_json::Value,
+    path: &mut Vec<String>,
+    out: &mut Vec<layout_rust_proto::DesignToken>,
+) {
+    let Some(obj) = val.as_object() else {
+        return;
+    };
+    if obj.contains_key("$value") || obj.contains_key("value") {
+        let Some(v) = obj.get("$value").or_else(|| obj.get("value")) else {
+            return;
+        };
+        let t = obj
+            .get("$type")
+            .or_else(|| obj.get("type"))
+            .and_then(|t| t.as_str())
+            .unwrap_or("string");
+        let key_str = path.join("-");
+        let push_token = |key: String,
+                          raw: &serde_json::Value,
+                          out: &mut Vec<layout_rust_proto::DesignToken>| {
+            let mut dt = layout_rust_proto::DesignToken::new();
+            dt.set_key(key);
+            dt.set_type(t.to_string());
+            match raw {
+                serde_json::Value::String(s) => {
+                    dt.set_string_val(s.clone());
+                    if t == "dimension" || t == "number" {
+                        if let Some(num_str) = s.strip_suffix("rem") {
+                            if let Ok(f) = num_str.trim().parse::<f32>() {
+                                dt.set_float_val(f * 16.0);
+                            }
+                        } else if let Some(num_str) = s.strip_suffix("px") {
+                            if let Ok(f) = num_str.trim().parse::<f32>() {
+                                dt.set_float_val(f);
+                            }
+                        } else if let Ok(f) = s.trim().parse::<f32>() {
+                            dt.set_float_val(f);
+                        }
+                    }
+                }
+                serde_json::Value::Number(n) => {
+                    if let Some(f) = n.as_f64() {
+                        dt.set_float_val(f as f32);
+                        dt.set_string_val(f.to_string());
+                    }
+                }
+                _ => dt.set_string_val(raw.to_string()),
+            }
+            out.push(dt);
+        };
+        push_token(key_str.clone(), v, out);
+        if let Some(modes) = obj.get("modes").and_then(|m| m.as_object()) {
+            for (mode, suffix) in
+                [("dark", ".dark"), ("highContrast", ".hc"), ("highContrastDark", ".hc.dark")]
+            {
+                if let Some(mv) = modes.get(mode) {
+                    push_token(format!("{key_str}{suffix}"), mv, out);
+                }
+            }
+        }
+        return;
+    }
+    for (k, sub) in obj {
+        if k.starts_with('$') {
+            continue;
+        }
+        path.push(k.clone());
+        collect_dtcg_tokens(sub, path, out);
+        path.pop();
+    }
+}
+
+fn load_tokens_json_or_pb(bytes: &[u8]) {
+    use protobuf::Serialize as _;
+    let trimmed =
+        bytes.iter().position(|b| !b.is_ascii_whitespace()).map_or(&[][..], |idx| &bytes[idx..]);
+    if trimmed.first() == Some(&b'{') {
+        let mut merged = serde_json::from_str::<serde_json::Value>(DEFAULT_SYSTEM_TOKENS_JSON)
+            .unwrap_or_else(|_| serde_json::json!({}));
+        if let Ok(overlay) = serde_json::from_slice::<serde_json::Value>(trimmed) {
+            deep_merge_token_json(&mut merged, &overlay);
+        }
+        let mut tokens = Vec::new();
+        let mut path = Vec::new();
+        collect_dtcg_tokens(&merged, &mut path, &mut tokens);
+        let mut bundle = layout_rust_proto::DesignTokens::new();
+        for tok in tokens {
+            bundle.tokens_mut().push(tok);
+        }
+        if let Ok(pb_bytes) = bundle.serialize() {
+            let _ = aether_client_core_shared::token_resolver::aether_load_tokens_bytes(
+                pb_bytes.to_vec(),
+            );
+        }
+    } else if !bytes.is_empty() {
+        let _ = aether_client_core_shared::token_resolver::aether_load_tokens_bytes(bytes.to_vec());
+    }
+}
+
 /// Seeds the headless style linker and global design-token resolver with the
-/// application's compiled `StyleSheet` rules and `DesignTokens` wire bytes so
-/// that `RenderSession::from_pb_bytes` and `audit_pb_bytes_into_sink` evaluate
-/// unlinked route `.pb` payloads with full CSS class rules and light/dark tokens.
+/// application's compiled `StyleSheet` rules and `DesignTokens` wire bytes (or
+/// W3C DTCG `tokens.json` bytes) so that `RenderSession::from_pb_bytes` and
+/// `audit_pb_bytes_into_sink` evaluate unlinked route `.pb` payloads with full
+/// CSS class rules and light/dark tokens.
 pub fn configure_headless_style_context(
     stylesheet: Option<layout_rust_proto::StyleSheetView<'_>>,
     tokens_pb_bytes: Option<&[u8]>,
 ) {
     if let Some(tokens) = tokens_pb_bytes {
         if !tokens.is_empty() {
-            aether_client_core_shared::token_resolver::aether_load_tokens_bytes(tokens.to_vec());
+            load_tokens_json_or_pb(tokens);
         }
     }
     let mut guard = HEADLESS_LINKER.lock().unwrap_or_else(|e| e.into_inner());
@@ -192,6 +390,120 @@ pub fn configure_headless_style_context(
         *guard = Some(aether_styles::InlineLinker::with_rules(index));
     } else if guard.is_none() {
         *guard = Some(aether_styles::InlineLinker::new());
+    }
+}
+
+fn maybe_seed_style_context_from_dir(assets_dir: Option<&Path>, pb_bytes: &[u8]) {
+    use protobuf::Parse as _;
+    let mut dirs = Vec::new();
+    let mut cur = assets_dir;
+    for _ in 0..3 {
+        if let Some(d) = cur {
+            if !d.as_os_str().is_empty() {
+                dirs.push(d);
+            }
+            cur = d.parent();
+        }
+    }
+
+    // 1. Seed design tokens if not yet loaded.
+    let tokens_empty = aether_client_core_shared::token_resolver::GLOBAL_TOKEN_RESOLVER
+        .read()
+        .map_or(false, |r| r.generation() == 0);
+    if tokens_empty {
+        for d in &dirs {
+            for rel in [
+                "styles/tokens.pb",
+                "_aether/styles/tokens.android.latest.pb",
+                "_aether/styles/tokens.ios.latest.pb",
+                "tokens.pb",
+                "styles/tokens.json",
+                "tokens.json",
+            ] {
+                if let Ok(bytes) = std::fs::read(d.join(rel)) {
+                    if !bytes.is_empty() {
+                        load_tokens_json_or_pb(&bytes);
+                        break;
+                    }
+                }
+            }
+            if aether_client_core_shared::token_resolver::GLOBAL_TOKEN_RESOLVER
+                .read()
+                .map_or(false, |r| r.generation() > 0)
+            {
+                break;
+            }
+        }
+        let still_empty = aether_client_core_shared::token_resolver::GLOBAL_TOKEN_RESOLVER
+            .read()
+            .map_or(false, |r| r.generation() == 0);
+        if still_empty {
+            load_tokens_json_or_pb(DEFAULT_SYSTEM_TOKENS_JSON.as_bytes());
+        }
+    }
+
+    // 2. Seed headless style rules (for unlinked screens) if not yet configured.
+    let linker_empty = HEADLESS_LINKER.lock().map_or(false, |g| g.is_none());
+    if linker_empty {
+        for d in &dirs {
+            for rel in ["_aether/styles/style_rules.latest.pb", "style_rules.latest.pb"] {
+                if let Ok(bytes) = std::fs::read(d.join(rel)) {
+                    if let Ok(sheet) = layout_rust_proto::StyleSheet::parse(&bytes) {
+                        let mut index = aether_styles::RuleIndex::new();
+                        index.add_sheet(sheet.as_view(), "app");
+                        if let Ok(mut guard) = HEADLESS_LINKER.lock() {
+                            *guard = Some(aether_styles::InlineLinker::with_rules(index));
+                        }
+                        break;
+                    }
+                }
+            }
+            if HEADLESS_LINKER.lock().map_or(false, |g| g.is_some()) {
+                break;
+            }
+        }
+    }
+
+    // 3. If the payload is already linked against an app StyleTable (`styles.<hash>.pb`), ensure
+    //    that StyleTable is loaded into `GLOBAL_STYLE_TABLE`.
+    let needed_hash = if let Some(env) = upb_parser::parse_layout_envelope(pb_bytes) {
+        let h = env.styles_hash().to_str().unwrap_or_default().to_string();
+        if !h.is_empty() {
+            Some(h)
+        } else {
+            let (sb, _) =
+                aether_client_core_shared::upb_node_tree::split_dev_marker(env.visual_tree());
+            layout_rust_proto::UIScreen::parse(sb)
+                .ok()
+                .map(|s| s.style_table_hash().to_str().unwrap_or_default().to_string())
+                .filter(|s| !s.is_empty())
+        }
+    } else {
+        let (sb, _) = aether_client_core_shared::upb_node_tree::split_dev_marker(pb_bytes);
+        layout_rust_proto::UIScreen::parse(sb)
+            .ok()
+            .map(|s| s.style_table_hash().to_str().unwrap_or_default().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    if let Some(hash) = needed_hash {
+        let already = aether_client_core_shared::token_resolver::GLOBAL_STYLE_TABLE
+            .read()
+            .map_or(false, |t| t.is_hash_loaded(&hash));
+        if !already {
+            let hashed_rel = format!("_aether/styles/styles.{hash}.pb");
+            for d in &dirs {
+                for rel in
+                    [hashed_rel.as_str(), "_aether/styles/styles.latest.pb", "styles.latest.pb"]
+                {
+                    if let Ok(bytes) = std::fs::read(d.join(rel)) {
+                        if !bytes.is_empty() {
+                            let _ = aether_client_core_shared::token_resolver::aether_load_style_table_bytes(bytes);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -217,6 +529,11 @@ fn ensure_linked_payload(pb_bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
                         return std::borrow::Cow::Owned(serialized);
                     }
                 }
+            } else if screen.has_root() && screen.has_route_styles() {
+                env.set_visual_tree(aether_styles::native_wire_bytes(screen_bytes));
+                if let Ok(serialized) = env.serialize() {
+                    return std::borrow::Cow::Owned(serialized);
+                }
             }
         }
         return std::borrow::Cow::Borrowed(pb_bytes);
@@ -236,6 +553,8 @@ fn ensure_linked_payload(pb_bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
                 }
                 return std::borrow::Cow::Owned(linked_screen);
             }
+        } else if screen.has_root() && screen.has_route_styles() {
+            return std::borrow::Cow::Owned(aether_styles::native_wire_bytes(stripped));
         }
     }
     std::borrow::Cow::Borrowed(pb_bytes)
@@ -246,22 +565,30 @@ impl RenderSession {
     /// bytes (`UIScreen` or `LayoutResponse`).
     pub fn from_pb_bytes(pb_bytes: &[u8], options: RenderOptions) -> Result<Self, String> {
         fast_text::ensure_headless_fonts();
+        maybe_seed_style_context_from_dir(options.assets_dir.as_deref(), pb_bytes);
         let linked_bytes = ensure_linked_payload(pb_bytes);
         let store = Arc::new(StateStore::new());
         let engine = AotEngine::new(store.clone(), None);
-        let viewport = Arc::new(UIViewportState::new());
+        let viewport = Arc::new(AetherHostState::new());
         viewport.set_state_store(store.clone());
 
         let scheme = if options.dark { "dark" } else { "light" };
+        let platform_str = options.platform.as_str();
         let env_h = if options.height_dp > 0.0 { options.height_dp } else { 844.0 };
         aether_client_core_shared::token_resolver::set_color_scheme_dark(options.dark);
         store.set_state("props.sys.theme".to_string(), scheme.to_string());
+        store.set_state("props.sys.platform".to_string(), platform_str.to_string());
+        store.set_state("sys.theme".to_string(), scheme.to_string());
+        store.set_state("sys.platform".to_string(), platform_str.to_string());
+        if store.get_state("sys.locale".to_string()).is_none() {
+            store.set_state("sys.locale".to_string(), "en".to_string());
+        }
         engine.update_environment(
             scheme.to_string(),
             options.font_scale as f64,
             options.width_dp as f64,
             env_h as f64,
-            "android".to_string(),
+            platform_str.to_string(),
         );
 
         upb_parser::apply_serialized_layout(&linked_bytes, &viewport, store.clone(), None)
@@ -281,12 +608,18 @@ impl RenderSession {
         // Re-apply environment so stashed media queries evaluate against the
         // viewport dimensions, then run top-level state derivation.
         store.set_state("props.sys.theme".to_string(), scheme.to_string());
+        store.set_state("props.sys.platform".to_string(), platform_str.to_string());
+        store.set_state("sys.theme".to_string(), scheme.to_string());
+        store.set_state("sys.platform".to_string(), platform_str.to_string());
+        if store.get_state("sys.locale".to_string()).is_none() {
+            store.set_state("sys.locale".to_string(), "en".to_string());
+        }
         engine.update_environment(
             scheme.to_string(),
             options.font_scale as f64,
             options.width_dp as f64,
             env_h as f64,
-            "android".to_string(),
+            platform_str.to_string(),
         );
         let _ = viewport.apply_color_scheme(options.dark);
         engine.run_state_derivation(viewport.clone());
@@ -317,6 +650,36 @@ impl RenderSession {
             script_errors: RefCell::new(Vec::new()),
             known_state_keys: RefCell::new(known_state_keys),
         };
+        let mount_res_ids = session.store.registered_resource_ids_to_fetch_on_mount();
+        if !mount_res_ids.is_empty() {
+            let mut hydrated_any = false;
+            for res_id in mount_res_ids {
+                if let Some(fetch_url) =
+                    session.store.resolve_registered_resource_url(res_id.clone())
+                {
+                    if !fetch_url.is_empty() {
+                        if let Some(bytes) = session.read_asset_bytes(&fetch_url) {
+                            if session
+                                .store
+                                .apply_resource_response(
+                                    res_id,
+                                    Some("application/json".to_string()),
+                                    bytes,
+                                    true,
+                                )
+                                .is_ok()
+                            {
+                                hydrated_any = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if hydrated_any {
+                session.engine.run_state_derivation(session.viewport.clone());
+                flush_state_changes(&session.store, &session.viewport, &session.engine);
+            }
+        }
         // Mount the screen's lifecycle scopes before the first render, as
         // native clients do: this runs dynamic `useState` initializers.
         session.run_lifecycle_passes();
@@ -441,14 +804,21 @@ impl RenderSession {
         self.options.is_rtl = is_rtl;
         self.options.dark = dark;
         let scheme = if dark { "dark" } else { "light" };
+        let platform_str = self.options.platform.as_str();
         let env_h = if self.options.height_dp > 0.0 { self.options.height_dp } else { 844.0 };
         self.store.set_state("props.sys.theme".to_string(), scheme.to_string());
+        self.store.set_state("props.sys.platform".to_string(), platform_str.to_string());
+        self.store.set_state("sys.theme".to_string(), scheme.to_string());
+        self.store.set_state("sys.platform".to_string(), platform_str.to_string());
+        if self.store.get_state("sys.locale".to_string()).is_none() {
+            self.store.set_state("sys.locale".to_string(), "en".to_string());
+        }
         self.engine.update_environment(
             scheme.to_string(),
             self.options.font_scale as f64,
             self.options.width_dp as f64,
             env_h as f64,
-            "android".to_string(),
+            platform_str.to_string(),
         );
         let _ = prev_dark;
         let _ = self.viewport.apply_color_scheme(dark);
@@ -552,7 +922,9 @@ impl RenderSession {
                 for raw in [
                     node.id().to_str().unwrap_or(""),
                     node.a11y_label().to_str().unwrap_or(""),
+                    node.input_placeholder().to_str().unwrap_or(""),
                     node.text_value().to_str().unwrap_or(""),
+                    node.label().to_str().unwrap_or(""),
                 ] {
                     let s = raw.trim();
                     if !s.is_empty() {
@@ -566,15 +938,68 @@ impl RenderSession {
                     out.push(s.to_string());
                 }
             }
+            let mut stack = vec![h];
+            let mut visited = 0usize;
+            while let Some(cur) = stack.pop() {
+                if visited >= 16 {
+                    break;
+                }
+                visited += 1;
+                if cur != h {
+                    if let Some(cnode) = tree.node(cur) {
+                        for raw in [
+                            cnode.text_value().to_str().unwrap_or(""),
+                            cnode.label().to_str().unwrap_or(""),
+                        ] {
+                            let s = raw.trim();
+                            if !s.is_empty() {
+                                out.push(s.to_string());
+                            }
+                        }
+                    }
+                    if let Some(coal) = tree.coalesced_text(cur) {
+                        let s = coal.trim();
+                        if !s.is_empty() {
+                            out.push(s.to_string());
+                        }
+                    }
+                }
+                let cc = tree.child_count(cur);
+                for idx in (0..cc).rev() {
+                    let child = tree.child(cur, idx);
+                    if child != INVALID_NODE_HANDLE {
+                        stack.push(child);
+                    }
+                }
+            }
             out
         };
 
         for m in scene.hybrid_mounts.iter().rev() {
+            if let Some(node) = tree.node(m.node_handle) {
+                if node.r#type() == NodeType::SegmentedControl {
+                    let opts = segmented_or_picker_options(node, &tree, m.node_handle);
+                    let count = opts.len().max(1) as f32;
+                    let seg_w = m.w / count;
+                    for (idx, (val, lbl)) in opts.into_iter().enumerate() {
+                        let sx0 = m.x + (idx as f32) * seg_w;
+                        let sx1 = sx0 + seg_w;
+                        candidates.push((
+                            m.node_handle,
+                            [sx0, m.y, sx1, m.y + m.h],
+                            vec![lbl, val],
+                        ));
+                    }
+                }
+            }
             candidates.push((
                 m.node_handle,
                 [m.x, m.y, m.x + m.w, m.y + m.h],
                 collect_node_strings(m.node_handle),
             ));
+        }
+        for hr in scene.hit_regions.iter().rev() {
+            candidates.push((hr.node_handle, hr.rect, collect_node_strings(hr.node_handle)));
         }
         for an in scene.a11y_nodes.iter().rev() {
             let mut strs = collect_node_strings(an.node_handle);
@@ -589,9 +1014,6 @@ impl RenderSession {
                 }
             }
             candidates.push((an.node_handle, an.rect, strs));
-        }
-        for hr in scene.hit_regions.iter().rev() {
-            candidates.push((hr.node_handle, hr.rect, collect_node_strings(hr.node_handle)));
         }
         if let Some(ref meta) = scene.paint_meta {
             for slot in meta.nodes.iter().rev() {
@@ -622,6 +1044,123 @@ impl RenderSession {
         let cy_dp = ((t + b) * 0.5) / density;
         let hit = self.tap(cx_dp, cy_dp)?;
         Ok((cx_dp, cy_dp, hit))
+    }
+
+    /// Simulates typing `text` into an input node matched by `id`, `placeholder`, `a11yLabel`, or
+    /// text.
+    pub fn type_target(&mut self, query: &str, text: &str) -> Result<bool, String> {
+        let query = query.trim().trim_matches('"').trim_matches('\'');
+        if query.is_empty() {
+            return Err("Empty type target".to_string());
+        }
+        let scene = self.render_scene()?;
+        let Some(tree) = self.viewport.current_render_tree() else {
+            return Err("No active render tree in viewport".to_string());
+        };
+        let mut candidates: Vec<(NodeHandle, Vec<String>)> = Vec::new();
+        let store = &self.store;
+        let collect_node_strings = |h: NodeHandle| -> Vec<String> {
+            let mut out = Vec::new();
+            if let Some(node) = tree.node(h) {
+                for raw in [
+                    node.id().to_str().unwrap_or(""),
+                    node.a11y_label().to_str().unwrap_or(""),
+                    node.input_placeholder().to_str().unwrap_or(""),
+                    node.text_value().to_str().unwrap_or(""),
+                ] {
+                    let s = raw.trim();
+                    if !s.is_empty() {
+                        out.push(s.to_string());
+                    }
+                }
+                // An input's current value, when it is bound to state, matches too (what the
+                // user sees in the field; Playwright's `getByDisplayValue`).
+                if node.r#type() == NodeType::Input {
+                    for key in input_value_state_keys(node) {
+                        if let Some(v) = store.get_state(key) {
+                            let s = v.trim();
+                            if !s.is_empty() {
+                                out.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(coal) = tree.coalesced_text(h) {
+                let s = coal.trim();
+                if !s.is_empty() {
+                    out.push(s.to_string());
+                }
+            }
+            out
+        };
+        for m in scene.hybrid_mounts.iter().rev() {
+            candidates.push((m.node_handle, collect_node_strings(m.node_handle)));
+        }
+        for an in scene.a11y_nodes.iter().rev() {
+            let mut strs = collect_node_strings(an.node_handle);
+            for idx in [an.label, an.test_tag, an.description] {
+                if idx >= 0 {
+                    if let Some(s) = scene.strings.get(idx as usize) {
+                        let trimmed = s.trim();
+                        if !trimmed.is_empty() {
+                            strs.push(trimmed.to_string());
+                        }
+                    }
+                }
+            }
+            candidates.push((an.node_handle, strs));
+        }
+        for hr in scene.hit_regions.iter().rev() {
+            candidates.push((hr.node_handle, collect_node_strings(hr.node_handle)));
+        }
+        if let Some(ref meta) = scene.paint_meta {
+            for slot in meta.nodes.iter().rev() {
+                candidates.push((slot.handle, collect_node_strings(slot.handle)));
+            }
+        }
+        let q_lower = query.to_ascii_lowercase();
+        let matched_handle = candidates
+            .iter()
+            .find(|(_, strs)| strs.iter().any(|s| s == query))
+            .or_else(|| {
+                candidates
+                    .iter()
+                    .find(|(_, strs)| strs.iter().any(|s| s.to_ascii_lowercase() == q_lower))
+            })
+            .or_else(|| {
+                candidates.iter().find(|(_, strs)| {
+                    strs.iter().any(|s| s.to_ascii_lowercase().contains(&q_lower))
+                })
+            })
+            .map(|(h, _)| *h);
+        let Some(start_handle) = matched_handle else {
+            return Err(format!(
+                "No input node matched target `{query}` by id, placeholder, a11yLabel, or text"
+            ));
+        };
+        let mut h = start_handle;
+        let mut updated = false;
+        let val_ev = EvaluatedValue::String(text.to_string());
+        while h != INVALID_NODE_HANDLE {
+            if let Some(node) = tree.node(h) {
+                for clean in input_value_state_keys(node) {
+                    self.known_state_keys.borrow_mut().insert(clean.clone());
+                    self.store.set_state(clean, text.to_string());
+                    updated = true;
+                }
+                if self.activate_node_actions(node, Some(val_ev.clone()), None)? {
+                    updated = true;
+                }
+                if updated {
+                    flush_state_changes(&self.store, &self.viewport, &self.engine);
+                    self.run_lifecycle_passes();
+                    return Ok(true);
+                }
+            }
+            h = tree.parent(h);
+        }
+        Ok(false)
     }
 
     /// Simulates a tap at `(x_dp, y_dp)` in viewport dp coordinates.
@@ -918,6 +1457,33 @@ impl RenderSession {
                         self.set_state(k.trim(), v.trim());
                     }
                 }
+                "type" | "input" => {
+                    let rest = line[parts[0].len()..].trim();
+                    let (target, text) = if let Some(stripped) = rest.strip_prefix('"') {
+                        if let Some(end_q) = stripped.find('"') {
+                            let tgt = &stripped[..end_q];
+                            let rem =
+                                stripped[end_q + 1..].trim().trim_matches('"').trim_matches('\'');
+                            (tgt, rem)
+                        } else {
+                            return Err(format!(
+                                "Line {}: unterminated quote in `{line}`",
+                                line_idx + 1
+                            ));
+                        }
+                    } else if let Some((tgt, rem)) = rest.split_once(char::is_whitespace) {
+                        (
+                            tgt.trim().trim_matches('"').trim_matches('\''),
+                            rem.trim().trim_matches('"').trim_matches('\''),
+                        )
+                    } else {
+                        return Err(format!(
+                            "Line {}: `{cmd}` requires <target> <text>",
+                            line_idx + 1
+                        ));
+                    };
+                    let _ = self.type_target(target, text)?;
+                }
                 "wait" | "sleep" => {}
                 _ => {
                     return Err(format!(
@@ -952,6 +1518,19 @@ impl RenderSession {
                         self.update_slider_value(tree, h, node, x_px, node_left_px, node_width_px)?;
                         return Ok(true);
                     }
+                    NodeType::SegmentedControl => {
+                        if self.update_segmented_control_value(
+                            tree,
+                            h,
+                            node,
+                            x_px,
+                            node_left_px,
+                            node_width_px,
+                            coords,
+                        )? {
+                            return Ok(true);
+                        }
+                    }
                     NodeType::Checkbox | NodeType::Switch => {
                         if self.toggle_control_state(tree, h, node)? {
                             return Ok(true);
@@ -969,6 +1548,26 @@ impl RenderSession {
                 }
             }
             h = tree.parent(h);
+        }
+        // HTML label activation: a click inside a `<label>` that nothing else handled
+        // activates the label's control (the node named by `for`/`htmlFor`, else the
+        // label's first labelable descendant). Only `<label>` does this; a plain row
+        // next to a checkbox does not, in any framework.
+        if let Some(control) = label_control_for(tree, start_handle) {
+            if let Some(node) = tree.node(control) {
+                if node.disabled() || node.a11y_disabled() {
+                    return Ok(false);
+                }
+                return match node.r#type() {
+                    NodeType::Checkbox | NodeType::Switch => {
+                        self.toggle_control_state(tree, control, node)
+                    }
+                    NodeType::RadioButton => self.activate_node_actions(node, None, Some(coords)),
+                    // Other labelable controls (text inputs, sliders, pickers) only take
+                    // focus from a label click, which changes no state here.
+                    _ => Ok(false),
+                };
+            }
         }
         Ok(false)
     }
@@ -1034,17 +1633,74 @@ impl RenderSession {
         if self.activate_node_actions(node, Some(EvaluatedValue::Boolean(next)), None)? {
             return Ok(true);
         }
+        let input_key = node.input_state_key().to_str().unwrap_or("");
+        if !input_key.is_empty() {
+            let clean = input_key.strip_prefix("state.").unwrap_or(input_key).to_string();
+            self.known_state_keys.borrow_mut().insert(clean.clone());
+            let _ = self.viewport.apply_state_boolean_handles(clean, next);
+            flush_state_changes(&self.store, &self.viewport, &self.engine);
+            return Ok(true);
+        }
         for b in node.state_bindings() {
             let attr = aether_style_kv::effective_binding_key(b);
             if matches!(attr, "checked" | "value" | "selected" | "") && b.has_ast() {
                 if let Some(state_key) = extract_ident_state_key(b.ast()) {
-                    let _ = self.viewport.apply_state_boolean_handles(state_key, next);
+                    let clean = state_key.strip_prefix("state.").unwrap_or(&state_key).to_string();
+                    self.known_state_keys.borrow_mut().insert(clean.clone());
+                    let _ = self.viewport.apply_state_boolean_handles(clean, next);
                     flush_state_changes(&self.store, &self.viewport, &self.engine);
                     return Ok(true);
                 }
             }
         }
         Ok(false)
+    }
+
+    fn update_segmented_control_value(
+        &mut self,
+        tree: &UpbNodeTree,
+        handle: NodeHandle,
+        node: UINodeView<'_>,
+        x_px: f32,
+        left_px: f32,
+        width_px: f32,
+        coords: GestureCoords,
+    ) -> Result<bool, String> {
+        let options = segmented_or_picker_options(node, tree, handle);
+        if options.is_empty() {
+            return Ok(false);
+        }
+        let seg_w = (width_px / (options.len() as f32)).max(1.0);
+        let idx = (((x_px - left_px) / seg_w).floor().max(0.0) as usize).min(options.len() - 1);
+        let val = options[idx].0.clone();
+        let val_ev = EvaluatedValue::String(val.clone());
+        let mut updated = false;
+        let input_key = node.input_state_key().to_str().unwrap_or("");
+        if !input_key.is_empty() {
+            let clean = input_key.strip_prefix("state.").unwrap_or(input_key).to_string();
+            self.known_state_keys.borrow_mut().insert(clean.clone());
+            self.store.set_state(clean, val.clone());
+            updated = true;
+        }
+        for b in node.state_bindings() {
+            let attr = aether_style_kv::effective_binding_key(b);
+            if matches!(attr, "value" | "selected" | "") && b.has_ast() {
+                if let Some(state_key) = extract_ident_state_key(b.ast()) {
+                    let clean = state_key.strip_prefix("state.").unwrap_or(&state_key).to_string();
+                    self.known_state_keys.borrow_mut().insert(clean.clone());
+                    self.store.set_state(clean, val.clone());
+                    updated = true;
+                }
+            }
+        }
+        if self.activate_node_actions(node, Some(val_ev), Some(coords))? {
+            updated = true;
+        }
+        if updated {
+            flush_state_changes(&self.store, &self.viewport, &self.engine);
+            self.run_lifecycle_passes();
+        }
+        Ok(updated)
     }
 
     fn update_slider_value(
@@ -1119,6 +1775,17 @@ impl RenderSession {
                 continue;
             }
             fired |= self.run_action(action, event_value.as_ref(), coords);
+        }
+        if !fired {
+            for action in actions {
+                let trig = action.trigger().to_str().unwrap_or("").to_ascii_lowercase();
+                if matches!(
+                    trig.as_str(),
+                    "doubletap" | "ondoubletap" | "doubleclick" | "ondoubleclick"
+                ) {
+                    fired |= self.run_action(action, event_value.as_ref(), coords);
+                }
+            }
         }
         if fired {
             flush_state_changes(&self.store, &self.viewport, &self.engine);
@@ -1291,8 +1958,12 @@ impl RenderSession {
         }
         if let Some(ev) = event_value {
             eval.set_local_variable("value".to_string(), ev.clone());
+            eval.set_local_variable("checked".to_string(), ev.clone());
+            eval.set_local_variable("it".to_string(), ev.clone());
             eval.set_local_variable("event.value".to_string(), ev.clone());
             eval.set_local_variable("$event.value".to_string(), ev.clone());
+            eval.set_local_variable("event.checked".to_string(), ev.clone());
+            eval.set_local_variable("$event.checked".to_string(), ev.clone());
         }
         eval
     }
@@ -1402,6 +2073,110 @@ impl RenderSession {
             for sub in list {
                 self.execute_command(sub, event_value, row_locals);
             }
+        } else if cmd.has_navigate_params() {
+            let p = cmd.navigate_params();
+            if p.history_delta() < 0 {
+                self.known_state_keys.borrow_mut().insert("sys.active_route".to_string());
+                self.store.set_state("sys.active_route".to_string(), String::new());
+            } else {
+                let target = if p.has_screen_id_expr() {
+                    let mut eval = self.build_ast_evaluator(event_value, row_locals);
+                    eval.evaluate_view(p.screen_id_expr())
+                        .map(|v| v.coerce_to_string())
+                        .unwrap_or_default()
+                } else {
+                    p.screen_id().to_str().unwrap_or("").to_string()
+                };
+                if target.starts_with('/')
+                    && !target.starts_with("/jsx/")
+                    && !target.starts_with("/compose/")
+                    && !target.starts_with("/flutter/")
+                    && !target.starts_with("/swiftui/")
+                {
+                    self.known_state_keys.borrow_mut().insert("sys.active_route".to_string());
+                    self.store.set_state("sys.active_route".to_string(), target);
+                }
+            }
+        } else if cmd.has_set_locale_params() {
+            let p = cmd.set_locale_params();
+            let loc = if p.has_locale_expr() {
+                let mut eval = self.build_ast_evaluator(event_value, row_locals);
+                eval.evaluate_view(p.locale_expr())
+                    .map(|v| v.coerce_to_string())
+                    .unwrap_or_default()
+            } else {
+                p.locale().to_str().unwrap_or("").to_string()
+            };
+            let eff_loc = if loc.trim().is_empty() { "en".to_string() } else { loc };
+            let dir = if eff_loc.starts_with("ar")
+                || eff_loc.starts_with("he")
+                || eff_loc.starts_with("fa")
+                || eff_loc.starts_with("ur")
+            {
+                "rtl"
+            } else {
+                "ltr"
+            };
+            self.known_state_keys.borrow_mut().insert("sys.locale".to_string());
+            self.known_state_keys.borrow_mut().insert("sys.dir".to_string());
+            self.store.set_state("sys.locale".to_string(), eff_loc);
+            self.store.set_state("sys.dir".to_string(), dir.to_string());
+        } else if cmd.has_patch_entities_params() {
+            use protobuf::Serialize as _;
+            if let Ok(bytes) = cmd.patch_entities_params().to_owned().serialize() {
+                let _ = self.store.apply_entity_patches(bytes, true);
+            }
+        } else if cmd.has_server_action_params() {
+            let p = cmd.server_action_params();
+            let url = if p.has_url_expr() {
+                let mut eval = self.build_ast_evaluator(event_value, row_locals);
+                eval.evaluate_view(p.url_expr()).map(|v| v.coerce_to_string()).unwrap_or_default()
+            } else {
+                p.url().to_str().unwrap_or("").to_string()
+            };
+            let error_key = p
+                .error_state_key()
+                .to_str()
+                .unwrap_or("")
+                .strip_prefix("state.")
+                .unwrap_or(p.error_state_key().to_str().unwrap_or(""))
+                .to_string();
+            let rollback_id = p.rollback_id().to_str().unwrap_or("").to_string();
+            let target_key =
+                p.target_state_key().to_str().ok().filter(|s| !s.is_empty()).map(str::to_string);
+            if let Some(bytes) = self.read_asset_bytes(&url) {
+                if !error_key.is_empty() {
+                    self.store.set_state(error_key, String::new());
+                }
+                let _ = self.store.apply_server_action_response(
+                    Some("application/json".to_string()),
+                    bytes,
+                    target_key,
+                    None,
+                    true,
+                );
+                if !rollback_id.is_empty() {
+                    let _ = self.store.commit_entity_mutation(rollback_id);
+                }
+                for sub in p.on_success() {
+                    self.execute_command(sub, event_value, row_locals);
+                }
+            } else {
+                if !error_key.is_empty() {
+                    self.store.set_state(error_key, "HTTP 404".to_string());
+                }
+                if p.rollback_on_error() && !rollback_id.is_empty() {
+                    let _ = self.store.rollback_entity_mutation(rollback_id);
+                }
+                for sub in p.on_error() {
+                    self.execute_command(sub, event_value, row_locals);
+                }
+            }
+        } else if cmd.has_dialog_params() {
+            let p = cmd.dialog_params();
+            for sub in p.on_confirm() {
+                self.execute_command(sub, event_value, row_locals);
+            }
         }
     }
 
@@ -1458,6 +2233,12 @@ impl RenderSession {
             if direct.is_file() {
                 return std::fs::read(direct).ok();
             }
+            if let Some(parent_dir) = assets_dir.parent() {
+                let parent_direct = parent_dir.join(rel);
+                if parent_direct.is_file() {
+                    return std::fs::read(parent_direct).ok();
+                }
+            }
             if let Some(stripped) = rel.strip_prefix("assets/") {
                 let candidate = assets_dir.join(stripped);
                 if candidate.is_file() {
@@ -1494,7 +2275,7 @@ impl RenderSession {
     }
 }
 
-fn flush_state_changes(store: &StateStore, viewport: &Arc<UIViewportState>, engine: &AotEngine) {
+fn flush_state_changes(store: &StateStore, viewport: &Arc<AetherHostState>, engine: &AotEngine) {
     for _ in 0..4 {
         let changes = store.poll_state_changes();
         if changes.is_empty() {
@@ -1511,7 +2292,7 @@ fn flush_state_changes(store: &StateStore, viewport: &Arc<UIViewportState>, engi
 fn apply_json_state_overrides(
     raw_state: &str,
     store: &StateStore,
-    viewport: &Arc<UIViewportState>,
+    viewport: &Arc<AetherHostState>,
 ) -> Result<(), String> {
     let trimmed = raw_state.trim();
     if trimmed.is_empty() {
@@ -1567,6 +2348,99 @@ fn literal_to_evaluated(lit: LiteralValueView<'_>) -> EvaluatedValue {
     }
 }
 
+/// HTML labelable elements: `input` (every type), `button`, `select`, `meter`,
+/// `progress` and their Aether node types.
+fn is_labelable(t: NodeType) -> bool {
+    matches!(
+        t,
+        NodeType::Input
+            | NodeType::Checkbox
+            | NodeType::RadioButton
+            | NodeType::Switch
+            | NodeType::Slider
+            | NodeType::Picker
+            | NodeType::DatePicker
+            | NodeType::Button
+            | NodeType::Progress
+            | NodeType::SegmentedControl
+    )
+}
+
+/// First labelable node in `root`'s subtree (pre-order), excluding `root` itself.
+fn first_labelable_descendant(tree: &UpbNodeTree, root: NodeHandle) -> Option<NodeHandle> {
+    let mut stack: Vec<NodeHandle> =
+        (0..tree.child_count(root)).rev().map(|i| tree.child(root, i)).collect();
+    while let Some(h) = stack.pop() {
+        if h == INVALID_NODE_HANDLE {
+            continue;
+        }
+        if tree.node(h).is_some_and(|n| is_labelable(n.r#type())) {
+            return Some(h);
+        }
+        stack.extend((0..tree.child_count(h)).rev().map(|i| tree.child(h, i)));
+    }
+    None
+}
+
+fn find_node_by_id(tree: &UpbNodeTree, id: &str) -> Option<NodeHandle> {
+    let mut stack = vec![tree.root()];
+    while let Some(h) = stack.pop() {
+        if h == INVALID_NODE_HANDLE {
+            continue;
+        }
+        if tree.node(h).is_some_and(|n| n.id().to_str().unwrap_or("") == id) {
+            return Some(h);
+        }
+        stack.extend((0..tree.child_count(h)).map(|i| tree.child(h, i)));
+    }
+    None
+}
+
+/// The control a click at `start` activates through an enclosing `<label>`, per the
+/// HTML spec: the nearest ancestor-or-self `<label>`'s `for` target, else its first
+/// labelable descendant. `None` when `start` is not inside a label, or when `start`
+/// is itself inside a labelable control (that control handles its own clicks).
+fn label_control_for(tree: &UpbNodeTree, start: NodeHandle) -> Option<NodeHandle> {
+    let mut h = start;
+    while h != INVALID_NODE_HANDLE {
+        let node = tree.node(h)?;
+        if is_labelable(node.r#type()) {
+            return None;
+        }
+        if node.semantic_tag() == layout_rust_proto::SemanticTag::Label {
+            let target_id = node.labels_node_id().to_str().unwrap_or("").trim();
+            if !target_id.is_empty() {
+                return find_node_by_id(tree, target_id);
+            }
+            return first_labelable_descendant(tree, h);
+        }
+        h = tree.parent(h);
+    }
+    None
+}
+
+/// The state keys holding a node's input value: its `input_state_key` and any
+/// `value` / `text` binding to a plain state identifier, without the `state.` prefix.
+fn input_value_state_keys(node: UINodeView<'_>) -> Vec<String> {
+    let mut keys = Vec::new();
+    let input_key = node.input_state_key().to_str().unwrap_or("");
+    if !input_key.is_empty() {
+        keys.push(input_key.strip_prefix("state.").unwrap_or(input_key).to_string());
+    }
+    for b in node.state_bindings() {
+        let attr = aether_style_kv::effective_binding_key(b);
+        if matches!(attr, "value" | "text" | "") && b.has_ast() {
+            if let Some(state_key) = extract_ident_state_key(b.ast()) {
+                let clean = state_key.strip_prefix("state.").unwrap_or(&state_key).to_string();
+                if !keys.contains(&clean) {
+                    keys.push(clean);
+                }
+            }
+        }
+    }
+    keys
+}
+
 fn extract_ident_state_key(expr: expr_rust_proto::ExprView<'_>) -> Option<String> {
     if expr.has_ident_expr() {
         let name = expr.ident_expr().name().to_str().ok()?;
@@ -1582,6 +2456,13 @@ fn is_node_checked(node: UINodeView<'_>, store: &StateStore) -> bool {
     if node.a11y_checked() || node.a11y_selected() {
         return true;
     }
+    let input_key = node.input_state_key().to_str().unwrap_or("");
+    if !input_key.is_empty() {
+        let clean = input_key.strip_prefix("state.").unwrap_or(input_key);
+        if let Some(val) = store.get_state(clean.to_string()) {
+            return matches!(val.trim(), "true" | "1");
+        }
+    }
     for b in node.state_bindings() {
         let attr = aether_style_kv::effective_binding_key(b);
         if matches!(attr, "checked" | "value" | "selected" | "") && b.has_ast() {
@@ -1591,6 +2472,9 @@ fn is_node_checked(node: UINodeView<'_>, store: &StateStore) -> bool {
                 }
             }
         }
+    }
+    if node.checked() {
+        return true;
     }
     if let Some(v) = node.component_props().get("checked") {
         if v.has_bool_value() {
@@ -1644,9 +2528,200 @@ fn slider_value(node: UINodeView<'_>, store: &StateStore) -> f64 {
     min
 }
 
+fn node_string_value(node: UINodeView<'_>, store: &StateStore) -> String {
+    let input_key = node.input_state_key().to_str().unwrap_or("").trim();
+    if !input_key.is_empty() {
+        let clean = input_key.strip_prefix("state.").unwrap_or(input_key);
+        if let Some(val) = store.get_state(clean.to_string()) {
+            if !val.is_empty() {
+                return val;
+            }
+        }
+    }
+    for b in node.state_bindings() {
+        let attr = aether_style_kv::effective_binding_key(b);
+        if matches!(attr, "value" | "selected" | "stateKey" | "state_key" | "") && b.has_ast() {
+            if let Some(key) = extract_ident_state_key(b.ast()) {
+                if let Some(val) = store.get_state(key) {
+                    if !val.is_empty() {
+                        return val;
+                    }
+                }
+            }
+        }
+    }
+    let tv = node.text_value().to_str().unwrap_or("").trim();
+    if !tv.is_empty() {
+        return tv.to_string();
+    }
+    for prop_key in ["value", "selected"] {
+        if let Some(v) = node.component_props().get(prop_key) {
+            if v.has_string_value() {
+                let s = v.string_value().to_str().unwrap_or("").trim();
+                if !s.is_empty() {
+                    return s.to_string();
+                }
+            } else if v.has_int_value() {
+                return v.int_value().to_string();
+            } else if v.has_double_value() {
+                return v.double_value().to_string();
+            }
+        }
+    }
+    for opt in node.select_options() {
+        if opt.is_selected() {
+            let v = opt.value().to_str().unwrap_or("").trim();
+            let l = opt.label().to_str().unwrap_or("").trim();
+            return if !v.is_empty() { v.to_string() } else { l.to_string() };
+        }
+    }
+    String::new()
+}
+
+fn segmented_or_picker_options(
+    node: UINodeView<'_>,
+    tree: &UpbNodeTree,
+    handle: NodeHandle,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for opt in node.select_options() {
+        let label = opt.label().to_str().unwrap_or("").trim().to_string();
+        let val = opt.value().to_str().unwrap_or("").trim();
+        let value = if val.is_empty() { label.clone() } else { val.to_string() };
+        if !label.is_empty() || !value.is_empty() {
+            out.push((value, if label.is_empty() { val.to_string() } else { label }));
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    let cc = tree.child_count(handle);
+    for idx in 0..cc {
+        let ch = tree.child(handle, idx);
+        if ch == INVALID_NODE_HANDLE {
+            continue;
+        }
+        if let Some(cn) = tree.node(ch) {
+            if cn.r#type() == NodeType::Fallback {
+                continue;
+            }
+            let lbl = tree
+                .coalesced_text(ch)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    let s = cn.text_value().to_str().unwrap_or("").trim();
+                    (!s.is_empty()).then(|| s.to_string())
+                });
+            if let Some(l) = lbl {
+                out.push((l.clone(), l));
+            }
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    if let Some(opts_lv) = node.component_props().get("options") {
+        if opts_lv.has_list_value() {
+            for item in opts_lv.list_value().items() {
+                if item.has_string_value() {
+                    let s = item.string_value().to_str().unwrap_or("").trim().to_string();
+                    if !s.is_empty() {
+                        out.push((s.clone(), s));
+                    }
+                }
+            }
+        } else if opts_lv.has_string_value() {
+            for part in opts_lv.string_value().to_str().unwrap_or("").split(',') {
+                let s = part.trim().to_string();
+                if !s.is_empty() {
+                    out.push((s.clone(), s));
+                }
+            }
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // Display-list replay onto tiny_skia::Pixmap
 // ---------------------------------------------------------------------------
+
+/// Band height, in pixels, for [`aligned_mean_similarity`].
+const ALIGN_BAND_PX: u32 = 32;
+/// How far, in pixels, one band may shift relative to the band above it.
+const ALIGN_MAX_STEP_PX: i32 = 8;
+
+/// Mean normalized RGBA similarity after aligning the render to the golden band by band.
+///
+/// The golden is cut into `ALIGN_BAND_PX`-tall horizontal bands. Each band is compared at
+/// the vertical offset (within `±ALIGN_MAX_STEP_PX` of the previous band's offset, starting
+/// from 0) that matches it best, so a height difference in an early card shifts the bands
+/// below it without penalizing them, while content that is out of place by more than a
+/// gradual drift still is. A render taller or shorter than the golden is penalized by the
+/// height ratio, as the unaligned metric penalizes the uncovered rows. Pixels are
+/// compared as in [`compare_pixmap_to_golden_with_diff`] (premultiplied alpha undone).
+pub fn aligned_mean_similarity(rendered: &Pixmap, golden: &image::RgbaImage) -> f64 {
+    let (rw, rh) = (rendered.width(), rendered.height());
+    let (gw, gh) = (golden.width(), golden.height());
+    if gw == 0 || gh == 0 || rw == 0 || rh == 0 {
+        return 0.0;
+    }
+    let w = rw.max(gw);
+    let r_data = rendered.data();
+    let rendered_px = |x: u32, y: i64| -> [u8; 4] {
+        if x >= rw || y < 0 || y >= i64::from(rh) {
+            return [0, 0, 0, 0];
+        }
+        let idx = ((y as u32 * rw + x) * 4) as usize;
+        let a = r_data[idx + 3];
+        if a == 0 {
+            return [0, 0, 0, 0];
+        }
+        let af = f32::from(a) / 255.0;
+        let un = |c: u8| ((f32::from(c) / af).round().clamp(0.0, 255.0)) as u8;
+        [un(r_data[idx]), un(r_data[idx + 1]), un(r_data[idx + 2]), a]
+    };
+    let golden_px = |x: u32, y: u32| -> [u8; 4] {
+        if x < gw {
+            golden.get_pixel(x, y).0
+        } else {
+            [0, 0, 0, 0]
+        }
+    };
+    // Sum of normalized channel differences of golden rows `y0..y1` against the render
+    // shifted down by `dy`.
+    let band_diff = |y0: u32, y1: u32, dy: i32| -> f64 {
+        let mut sum = 0.0;
+        for y in y0..y1 {
+            let ry = i64::from(y) + i64::from(dy);
+            for x in 0..w {
+                let r = rendered_px(x, ry);
+                let g = golden_px(x, y);
+                let d: u32 =
+                    (0..4).map(|c| (i32::from(r[c]) - i32::from(g[c])).unsigned_abs()).sum();
+                sum += f64::from(d) / (4.0 * 255.0);
+            }
+        }
+        sum
+    };
+    let mut offset = 0_i32;
+    let mut diff_sum = 0.0;
+    let mut y0 = 0;
+    while y0 < gh {
+        let y1 = (y0 + ALIGN_BAND_PX).min(gh);
+        let (best_dy, best) = (offset - ALIGN_MAX_STEP_PX..=offset + ALIGN_MAX_STEP_PX)
+            .map(|dy| (dy, band_diff(y0, y1, dy)))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.abs().cmp(&b.0.abs())))
+            .unwrap_or((offset, 0.0));
+        offset = best_dy;
+        diff_sum += best;
+        y0 = y1;
+    }
+    let band_sim = (1.0 - diff_sum / (f64::from(w) * f64::from(gh))).clamp(0.0, 1.0);
+    let height_ratio = f64::from(rh.min(gh)) / f64::from(rh.max(gh));
+    band_sim * height_ratio
+}
 
 /// Compares a rendered [`Pixmap`] against a golden PNG on disk and optionally
 /// writes a visual diff PNG highlighting mismatched pixels in magenta.
@@ -1772,6 +2847,7 @@ pub fn compare_pixmap_to_golden_with_diff(
             total_pixels,
             pixel_accuracy: 1.0 - (mismatched as f64 / total_f),
             mean_similarity: (1.0 - (channel_diff_sum / total_f)).clamp(0.0, 1.0),
+            aligned_mean_similarity: aligned_mean_similarity(rendered, &golden_img),
         },
         diff_png_bytes,
     ))
@@ -2146,4 +3222,60 @@ pub use aether_client_core_shared::fast_text::hermetic_fonts_available;
 pub use render_audit::*;
 pub use render_primitives::scene_primitives_json;
 use render_scene::*;
+pub use render_svg::generate_app_icon_assets;
 use render_svg::*;
+
+#[cfg(test)]
+mod aligned_similarity_tests {
+    use super::*;
+
+    /// A 40px-wide page of `n` 24px-tall cards (each a distinct gray) separated by 16px white
+    /// gaps, with `extra_px` added above every card after the first `after` cards.
+    fn page(n: u32, extra_px: u32, after: u32) -> (Pixmap, image::RgbaImage) {
+        let mut rows: Vec<[u8; 4]> = Vec::new();
+        for i in 0..n {
+            if i >= after {
+                rows.extend(std::iter::repeat_n([255, 255, 255, 255], extra_px as usize));
+            }
+            let g = (40 + i * 25) as u8;
+            rows.extend(std::iter::repeat_n([g, g, g, 255], 24));
+            rows.extend(std::iter::repeat_n([255, 255, 255, 255], 16));
+        }
+        let h = rows.len() as u32;
+        let mut pm = Pixmap::new(40, h).expect("pixmap");
+        let mut img = image::RgbaImage::new(40, h);
+        for (y, px) in rows.iter().enumerate() {
+            for x in 0..40 {
+                let idx = ((y as u32 * 40 + x) * 4) as usize;
+                pm.data_mut()[idx..idx + 4].copy_from_slice(px);
+                img.put_pixel(x, y as u32, image::Rgba(*px));
+            }
+        }
+        (pm, img)
+    }
+
+    #[test]
+    fn identical_pages_score_one() {
+        let (pm, img) = page(8, 0, 0);
+        assert!((aligned_mean_similarity(&pm, &img) - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn gradual_drift_is_forgiven_but_height_change_still_costs() {
+        let (_, golden) = page(8, 0, 0);
+        // Every card from the third on sits 6px lower: a small accumulated shift.
+        let (shifted, _) = page(8, 6, 2);
+        let aligned = aligned_mean_similarity(&shifted, &golden);
+        let height_ratio = f64::from(golden.height()) / f64::from(shifted.height());
+        assert!(aligned > height_ratio - 0.01, "aligned {aligned} vs ratio {height_ratio}");
+        assert!(aligned < 1.0, "a taller render is not a perfect match");
+    }
+
+    #[test]
+    fn different_content_stays_low() {
+        let (_, golden) = page(8, 0, 0);
+        let mut other = Pixmap::new(golden.width(), golden.height()).expect("pixmap");
+        other.fill(tiny_skia::Color::BLACK);
+        assert!(aligned_mean_similarity(&other, &golden) < 0.5);
+    }
+}

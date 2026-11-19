@@ -100,7 +100,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                 "ae_doc_hamburger",
                 "☰",
                 ComponentVariant::Ghost,
-                ComponentSize::Sm,
             );
             hamburger.class_selectors_mut().push("ae-doc-hamburger");
             hamburger.set_a11y_label(&chrome_label("aether.docs.toggle_navigation"));
@@ -212,7 +211,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                     brand.home_route,
                     false,
                     ComponentVariant::Unspecified,
-                    ComponentSize::Unspecified,
                 );
                 brand_link.class_selectors_mut().push("ae-doc-brand-link");
             }
@@ -226,7 +224,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                     brand.mount_route,
                     false,
                     ComponentVariant::Unspecified,
-                    ComponentSize::Unspecified,
                 );
                 title_link.class_selectors_mut().push("ae-doc-brand-title");
             }
@@ -252,7 +249,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                 &["ae-doc-lang-picker"],
             );
             lang_picker.set_variant(ComponentVariant::Ghost);
-            lang_picker.set_size(ComponentSize::Sm);
             lang_picker.set_a11y_label("Language");
             lang_picker.set_text_value(chrome_locale());
             {
@@ -312,7 +308,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                 COPIED_PAGE_MD_STATE_KEY,
             );
             copy_md_btn.class_selectors_mut().push("ae-doc-search-btn");
-            copy_md_btn.set_size(ComponentSize::Sm);
             let copy_md_label = chrome_label("aether.docs.copy_markdown_url");
             copy_md_btn.set_node_title(&copy_md_label);
             copy_md_btn.set_a11y_label(&copy_md_label);
@@ -326,7 +321,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
                 &["ae-doc-search-btn"],
             );
             theme_btn.set_variant(ComponentVariant::Ghost);
-            theme_btn.set_size(ComponentSize::Sm);
             let toggle_theme_label = chrome_label("aether.docs.toggle_theme");
             theme_btn.set_node_title(&toggle_theme_label);
             theme_btn.set_a11y_label(&toggle_theme_label);
@@ -448,7 +442,6 @@ pub(crate) fn init_doc_top_nav_with_brand(nav_bar: &mut UINodeMut<'_>, brand: &D
             &["ae-doc-search-btn"],
         );
         search_btn.set_variant(ComponentVariant::Ghost);
-        search_btn.set_size(ComponentSize::Sm);
         search_btn.set_node_title(&chrome_label("aether.docs.search"));
         search_btn.set_a11y_label(&chrome_label("aether.docs.search_label"));
         {

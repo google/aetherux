@@ -84,8 +84,13 @@ Aether organiza los datos dinámicos en cinco ámbitos:
 
 1. **`props` (Propiedades del componente y datos del servidor)**: datos transferidos desde componentes superiores o inyectados por servicios de backend en el momento de la solicitud, como `props.userProfile` o `props.products`.
 2. **`state` (Estado local de la IU)**: estado mutable reactivo cuyo ámbito es el ciclo de vida de la pantalla activa, como `state.selectedTab` o `state.searchQuery`, actualizado mediante `setState`.
-3. **`session` (Persistencia de sesión)**: estado del cliente en memoria que persiste entre navegaciones de rutas dentro de la sesión actual de la aplicación, como `session.cartSummary`, actualizado mediante `setSession`.
-4. **`storage` (Persistencia en disco)**: almacenamiento duradero en el dispositivo respaldado por SQLite en dispositivos móviles y `localStorage` en la Web, como `storage.userPreferences`, actualizado mediante `setStorage`.
+3.  **`session` (Persistencia de sesión)**: estado del cliente en memoria que
+    persiste entre navegaciones de rutas dentro de la sesión actual de la
+    aplicación, como `session.cartSummary`, actualizado mediante `useSession`.
+4.  **`storage` (Persistencia en disco)**: almacenamiento duradero en el
+    dispositivo respaldado por SQLite en dispositivos móviles y `localStorage`
+    en la Web, como `storage.userPreferences`, actualizado mediante
+    `useStorage`.
 5. **`sys` (Entorno del cliente)**: propiedades de solo lectura del dispositivo y del entorno, como `sys.platform`, `sys.theme`, `sys.screenWidth` y `sys.locale`.
 
 ### Datos estáticos desde importaciones JSON
@@ -97,6 +102,12 @@ Una importación predeterminada de un archivo `.json` inicializa `state` en tiem
 Aether compila las expresiones en AST de CEL que los entornos de ejecución del cliente evalúan de forma nativa sin necesidad de una máquina virtual de JavaScript:
 
 \=== "Compose"
+
+<!-- snippet: expr
+data class User(val name: String)
+---
+val user = User("Ada Lovelace")
+-->
 
 ```kotlin
 var likes by remember { mutableStateOf(0) }
@@ -123,6 +134,12 @@ Text(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var likes = 0
+@State private var isActive = true
+let userName = "Ada"
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 8) {
   if likes > 0 {
@@ -135,7 +152,7 @@ VStack(alignment: .leading, spacing: 8) {
   }
 
   Text(userName)
-    .foregroundStyle(isActive ? Color(hex: 0x10B981) : Color(hex: 0x64748B))
+    .foregroundStyle(isActive ? Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255) : Color(red: 100 / 255, green: 116 / 255, blue: 139 / 255))
     .fontWeight(isActive ? .bold : .regular)
 }
 ```
@@ -146,25 +163,36 @@ VStack(alignment: .leading, spacing: 8) {
 const [likes, setLikes] = useState(0);
 const [isActive, setIsActive] = useState(true);
 
-// Conditional rendering based on state
-{likes > 0 && (
-  <Box style={{ backgroundColor: "var(--color-surface-subtle)", padding: 12, borderRadius: 8 }}>
-    <Text>Current likes: {likes}</Text>
-  </Box>
-)}
+<VStack style={{ gap: 8 }}>
+  {/* Conditional rendering based on state */}
+  {likes > 0 && (
+    <Box style={{ backgroundColor: "var(--color-surface-subtle)", padding: 12, borderRadius: 8 }}>
+      <Text>Current likes: {likes}</Text>
+    </Box>
+  )}
 
-// Dynamic styling expression
-<Text
-  style={{
-    color: isActive ? "#10B981" : "#64748B",
-    fontWeight: isActive ? "bold" : "normal",
-  }}
->
-  {props.user.name}
-</Text>
+  {/* Dynamic styling expression */}
+  <Text
+    style={{
+      color: isActive ? "#10B981" : "#64748B",
+      fontWeight: isActive ? "bold" : "normal",
+    }}
+  >
+    {props.user.name}
+  </Text>
+</VStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+class User {
+  const User(this.name);
+  final String name;
+}
+---
+final User user = const User('Ada');
+-->
 
 ```dart
 int likes = 0;
@@ -182,7 +210,7 @@ Column(
         child: Text('Current likes: $likes'),
       ),
     Text(
-      widget.user.name,
+      user.name,
       style: TextStyle(
         color: isActive ? const Color(0xFF10B981) : const Color(0xFF64748B),
         fontWeight: isActive ? FontWeight.bold : FontWeight.normal,
@@ -229,6 +257,13 @@ Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var likes = 0
+@State private var sidebarOpen = false
+@SceneStorage("cartId") private var cartId = ""
+@AppStorage("theme") private var theme = "light"
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 8) {
   Button("Like") {
@@ -249,23 +284,33 @@ VStack(alignment: .leading, spacing: 8) {
 === "JSX"
 
 ```jsx
-<Column style={{ gap: 8 }}>
+const [likes, setLikes] = useState(0);
+const [sidebarOpen, setSidebarOpen] = useState(false);
+const [cartId, setCartId] = useSession("");
+const [theme, setTheme] = useStorage("light");
+
+<VStack style={{ gap: 8 }}>
   <Button onClick={() => setLikes(likes + 1)}>
     Like
   </Button>
   <Button onClick={() => setSidebarOpen(!sidebarOpen)}>
     Toggle menu
   </Button>
-  <Button onClick={() => setSession("cartId", "cart_9912")}>
+  <Button onClick={() => setCartId("cart_9912")}>
     Save cart
   </Button>
-  <Button onClick={() => setStorage("theme", "dark")}>
+  <Button onClick={() => setTheme("dark")}>
     Set dark theme
   </Button>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+int likes = 0;
+bool sidebarOpen = false;
+-->
 
 ```dart
 @SessionState()
@@ -345,6 +390,12 @@ Button(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var firstName = ""
+@State private var lastName = ""
+@State private var isLoggedIn = false
+-->
+
 ```swift
 Button("Batch update") {
   firstName = "Ada"
@@ -354,6 +405,12 @@ Button("Batch update") {
 ```
 
 === "JSX"
+
+<!-- snippet: expr
+const [firstName, setFirstName] = useState("");
+const [lastName, setLastName] = useState("");
+const [isLoggedIn, setIsLoggedIn] = useState(false);
+-->
 
 ```jsx
 <Button
@@ -370,6 +427,12 @@ Button("Batch update") {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+String firstName = '';
+String lastName = '';
+bool isLoggedIn = false;
+-->
 
 ```dart
 ElevatedButton(
@@ -392,6 +455,12 @@ claves:
 
 \=== "Compose"
 
+<!-- snippet: expr
+data class Product(val id: String, val title: String, val price: Double)
+---
+val products = listOf(Product("42", "Trail Runner", 129.0))
+-->
+
 ```kotlin
 LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
   items(products, key = { it.id }) { product ->
@@ -410,18 +479,28 @@ LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+struct Product {
+  let id: String
+  let title: String
+  let price: Double
+}
+---
+let products = [Product(id: "42", title: "Trail Runner", price: 129.0)]
+-->
+
 ```swift
 VStack(alignment: .leading, spacing: 12) {
   ForEach(products, id: \.id) { product in
     VStack(alignment: .leading, spacing: 4) {
       Text(product.title)
         .fontWeight(.bold)
-      Text(formatNumber(product.price, "currency:USD"))
+      Text(product.price.formatted(.currency(code: "USD")))
     }
     .padding(16)
     .cornerRadius(12)
     .onTapGesture {
-      Aether.navigate("/product/\(product.id)")
+      Aether.router.push("/product/\(product.id)")
     }
   }
 }
@@ -429,22 +508,32 @@ VStack(alignment: .leading, spacing: 12) {
 
 \=== "JSX"
 
+<!-- snippet: expr
+const products = [{ id: "42", title: "Trail Runner", price: 129.0 }];
+-->
+
 ```jsx
-<Column style={{ gap: 12 }}>
+<VStack style={{ gap: 12 }}>
   {products.map(({ id, title, price }) => (
     <Box
       key={id}
       style={{ padding: 16, borderRadius: 12 }}
-      onClick={() => navigate(`/product/${id}`)}
+      onClick={() => Aether.navigate(`/product/${id}`)}
     >
       <Text style={{ fontWeight: "bold" }}>{title}</Text>
       <Text>{formatNumber(price, "currency:USD")}</Text>
     </Box>
   ))}
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+final List<Map<String, dynamic>> products = const [
+  {'id': '42', 'title': 'Trail Runner', 'price': 129.0},
+];
+-->
 
 ```dart
 Column(
@@ -464,7 +553,7 @@ Column(
                 product['title'],
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
-              Text(formatNumber(product['price'], 'currency:USD')),
+              Text(NumberFormat.simpleCurrency(name: 'USD').format(product['price'])),
             ],
           ),
         ),
@@ -506,15 +595,15 @@ Aether compila operaciones comunes de arreglos y cadenas de JavaScript directame
   Los cuerpos de las funciones auxiliares pueden contener declaraciones `const`, cláusulas de guarda `if (...) return ...;` y una instrucción `return` final.
 * **Iteración de objetos estáticos**: `Object.keys(obj)`, `Object.values(obj)` y `Object.entries(obj)` se evalúan en tiempo de compilación cuando `obj` es un literal de objeto estático, una constante de módulo o un mapa de propiedades reenviado:
 
-  ```jsx
-  const STATUS_LABELS = { active: "Active", pending: "Pending", archived: "Archived" };
+    ```jsx
+    const STATUS_LABELS = { active: "Active", pending: "Pending", archived: "Archived" };
 
-  <Row style={{ gap: 8 }}>
-    {Object.entries(STATUS_LABELS).map(([key, label]) => (
-      <Badge key={key}>{label}</Badge>
-    ))}
-  </Row>
-  ```
+    <HStack style={{ gap: 8 }}>
+      {Object.entries(STATUS_LABELS).map(([key, label]) => (
+        <Badge key={key}>{label}</Badge>
+      ))}
+    </HStack>
+    ```
 * **Funciones auxiliares de cadenas y arreglos**: `.join(sep?)`, `.split(sep)`, `.padStart(len, fill?)`, `.padEnd(len, fill?)`, `.repeat(count)`, `.charAt(i)`, `.at(i)`, `.indexOf(needle)` y `.concat(...)` se evalúan de forma nativa en la Web, Android e iOS.
 
 ## Entidades normalizadas y reversión optimista
@@ -524,7 +613,10 @@ Kotlin y `@EntityResource` en Dart vinculan un registro de entidad normalizado
 (`type:id`) al estado reactivo y devuelven
 `[entity, updateEntity, removeEntity]`.
 
-Cuando pasas un `rollbackId` a `updateEntity` o `removeEntity` y lo combinas con `rollbackOnError: true` en `Aether.serverAction` (o `dispatchAction` en Compose), el cliente revierte automáticamente los campos de la entidad si falla la solicitud al servidor:
+Cuando pasas un `rollbackId` a `updateEntity` o `removeEntity` y lo combinas con
+`rollbackOnError: true` en `Aether.serverAction` (`serverAction` en Compose), el
+cliente revierte automáticamente los campos de la entidad si falla la solicitud
+al servidor:
 
 \=== "Compose"
 
@@ -543,7 +635,7 @@ fun PostCard(postId: String) {
     Button(
       onClick = {
         updatePost(mapOf("likes" to ((post["likes"] as? Int ?: 0) + 1)), rollbackId = "rb_like")
-        dispatchAction(
+        serverAction(
           url = "/api/posts/like",
           params = mapOf("id" to postId),
           rollbackOnError = true,
@@ -565,19 +657,19 @@ import SwiftUI
 struct PostCard: View {
   let postId: String
 
-  @AetherEntity("post", id: postId)
+  @AetherEntity("post", id: \PostCard.postId)
   private var post
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(post.title)
+      Text(post?.title ?? "")
         .font(.system(size: 18, weight: .bold))
-      Button("❤️ \(post.likes)") {
-        updatePost(["likes": post.likes + 1])
-        Aether.serverAction(
+      Button("❤️ \(post?.likes ?? "0")") {
+        $post.update(["likes": (Int(post?.likes ?? "0") ?? 0) + 1], rollbackId: "rb_like")
+        Aether.dispatchAction(
           "/api/posts/like",
-          ["id": postId],
-          ["rollbackOnError": true, "rollbackId": "rb_like"]
+          rollbackOnError: true,
+          rollbackId: "rb_like"
         )
       }
     }
@@ -604,10 +696,10 @@ export default function PostCard({ postId }) {
   };
 
   return (
-    <Column style={{ padding: 16, borderRadius: 8, backgroundColor: "var(--color-surface)", gap: 8 }}>
+    <VStack style={{ padding: 16, borderRadius: 8, backgroundColor: "var(--color-surface)", gap: 8 }}>
       <Text style={{ fontSize: 18, fontWeight: "bold" }}>{post?.title}</Text>
       <Button onClick={handleLike}>❤️ {post?.likes || 0}</Button>
-    </Column>
+    </VStack>
   );
 }
 ```

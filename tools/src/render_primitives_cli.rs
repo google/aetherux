@@ -81,7 +81,7 @@ fn run() -> Result<(), String> {
         let css = args
             .css
             .iter()
-            .map(|p| std::fs::canonicalize(p).map(|p| p.display().to_string()))
+            .map(|p| std::path::absolute(p).map(|p| p.display().to_string()))
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("--css: {e}"))?;
         Some(

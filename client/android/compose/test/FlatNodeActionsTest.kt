@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.protocol.NodeType
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.FlatA11yHelper
 import com.google.aetherux.render.FlatActionEnv
 import com.google.aetherux.render.FlatNodeActions
@@ -39,7 +40,6 @@ import com.google.aetherux.render.HostFunctionCall
 import com.google.aetherux.render.HostFunctionRegistry
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import com.google.aetherux.render.rememberFlatActionEnv
 import com.google.aetherux.render.upbFindById
@@ -147,8 +147,8 @@ class FlatNodeActionsTest {
       )
     }
 
-  private fun apply(root: com.google.aetherux.protocol.UINode): Pair<UiViewportState, StateStore> {
-    val viewportState = UiViewportState()
+  private fun apply(root: com.google.aetherux.protocol.UINode): Pair<AetherHostState, StateStore> {
+    val viewportState = AetherHostState()
     val stateStore = StateStore()
     val screen =
       com.google.aetherux.protocol.UIScreen.newBuilder()
@@ -201,7 +201,7 @@ class FlatNodeActionsTest {
     }
 
   /** Builds the flat scene of [itemId] in a 328 dp wide list item, at the activity's density. */
-  private fun buildScene(viewportState: UiViewportState, itemId: String): FlatScene {
+  private fun buildScene(viewportState: AetherHostState, itemId: String): FlatScene {
     val vp = viewportState.getRawHandle()
     val item = upbFindById(vp, itemId)
     assertThat(item.isValid).isTrue()
@@ -559,8 +559,8 @@ class FlatNodeActionsTest {
             }
           )
         }
-      fun applyWithTable(): Pair<UiViewportState, StateStore> {
-        val vs = UiViewportState()
+      fun applyWithTable(): Pair<AetherHostState, StateStore> {
+        val vs = AetherHostState()
         val store = StateStore()
         val screen =
           com.google.aetherux.protocol.UIScreen.newBuilder()
@@ -674,7 +674,7 @@ class FlatNodeActionsTest {
           it.setLayoutStyle(vertical())
           it.addChildren(feed)
         }
-      val vs = UiViewportState()
+      val vs = AetherHostState()
       val store = StateStore()
       store.setState(
         "items",
@@ -808,7 +808,7 @@ class FlatNodeActionsTest {
 
   @Test
   fun deferredViewport_orZeroNeverCreatesNativeSide_getRawHandleDoes() {
-    val vs = UiViewportState(deferNativeInit = true)
+    val vs = AetherHostState(deferNativeInit = true)
     val store = StateStore(deferNativeInit = true)
     // A UI-thread reader during a background cold boot sees "no tree" rather than racing it.
     assertThat(vs.getRawHandleOrZero()).isEqualTo(0L)
@@ -987,7 +987,7 @@ class FlatNodeActionsTest {
 
       com.google.aetherux.render.FlatScreenView.ensureColdBootThreadStarted()
       val view = com.google.aetherux.render.FlatScreenView(composeTestRule.activity)
-      val vs = UiViewportState(deferNativeInit = true)
+      val vs = AetherHostState(deferNativeInit = true)
       val store = StateStore(deferNativeInit = true)
       view.mountSerializedLayout(
         screenBytesSupplier = { responseBytes },

@@ -79,7 +79,7 @@ class AppPolicy(
 /**
  * Asks the user whether the app from [origin] may use a sensitive capability ([CAPABILITY_CAMERA],
  * [CAPABILITY_CLIPBOARD_READ], [CAPABILITY_LOCATION]), for apps a developer host opened in a
- * session of their own ([UiViewportState.sessionOrigin]). The host shows the prompt, may remember
+ * session of their own ([AetherHostState.sessionOrigin]). The host shows the prompt, may remember
  * the answer per origin, and calls [onResult] exactly once, on any thread.
  */
 fun interface CapabilityConsent {

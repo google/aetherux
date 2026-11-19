@@ -706,6 +706,19 @@ impl CanonicalLayoutArtifacts {
         tmpl.set_offline_tag(self.offline_tag.clone());
         tmpl.set_resources_tag(self.resources_tag.clone());
         tmpl.set_lfh_manifest_tag(self.lfh_manifest_tag.clone());
+        if let Some(json_start) = self.lfh_manifest_tag.find('{') {
+            if let Some(json_end) = self.lfh_manifest_tag.rfind('}') {
+                if let Ok(val) = serde_json::from_str::<serde_json::Value>(
+                    &self.lfh_manifest_tag[json_start..=json_end],
+                ) {
+                    if let Some(ih) = val.get("icon_bundle_hash").and_then(|v| v.as_str()) {
+                        if !ih.is_empty() {
+                            tmpl.set_icon_bundle_hash(ih);
+                        }
+                    }
+                }
+            }
+        }
         tmpl.set_route_script_js(self.route_scripts.page_js.clone());
         tmpl.set_route_script_hash(self.route_scripts.page_hash.clone());
         if let (Some(js), Some(hash)) =
@@ -894,7 +907,32 @@ impl CanonicalLayoutArtifacts {
             repeater_slots,
             offline_tag: tmpl.offline_tag().to_string(),
             resources_tag: tmpl.resources_tag().to_string(),
-            lfh_manifest_tag: tmpl.lfh_manifest_tag().to_string(),
+            lfh_manifest_tag: {
+                let mut tag = tmpl.lfh_manifest_tag().to_string();
+                let ih = tmpl.icon_bundle_hash().to_str().unwrap_or("");
+                if !ih.is_empty() && !tag.contains("\"icon_bundle_hash\"") {
+                    if let (Some(js), Some(je)) = (tag.find('{'), tag.rfind('}')) {
+                        if let Ok(mut map) = serde_json::from_str::<
+                            serde_json::Map<String, serde_json::Value>,
+                        >(&tag[js..=je])
+                        {
+                            map.insert(
+                                "icon_bundle_hash".to_string(),
+                                serde_json::Value::String(ih.to_string()),
+                            );
+                            if let Ok(re_json) = serde_json::to_string(&map) {
+                                tag = format!(
+                                    "{}{}{}",
+                                    &tag[..js],
+                                    crate::js::json_in_script(&re_json),
+                                    &tag[je + 1..]
+                                );
+                            }
+                        }
+                    }
+                }
+                tag
+            },
             route_scripts: crate::html::route_scripts::RouteScripts {
                 page_js: tmpl.route_script_js().to_string(),
                 page_hash: tmpl.route_script_hash().to_string(),

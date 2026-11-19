@@ -16,11 +16,97 @@ title: "iOS integration"
 layout: "default"
 ---
 
-Aether provides a configuration-driven iOS client pipeline built on SwiftUI, with offline asset bundling and live Server-Sent Events (SSE) hot reload.
+Aether's iOS SDK (`AetherUXSdk`) renders precompiled binary UI layouts and live
+[A2UI](a2ui) agent surfaces directly through native SwiftUI views—with no
+`WKWebView` and no JavaScript bridge on declarative routes. You can embed
+`AetherHost` inside a single card, `.sheet`, or `UIHostingController` in
+an existing iOS app, or build and ship a standalone iOS app from the CLI.
 
-## Scaffold and build
+> [!TIP] In addition to targeting iOS as a client runtime, your team can author
+> cross-platform screens directly in SwiftUI (`struct Screen: View` with
+> `@State`, `@AppStorage`, `@SceneStorage`, and `@ViewBuilder`) by running
+> `bin/aether init my-app --dialect=swiftui` or
+> `bin/aether migrate <src> --from=swiftui`. Every `.swift` route compiles
+> without Xcode to the same native payloads across Android, iOS, Web, and
+> Flutter.
 
-You can scaffold Aether iOS projects from the starter template (`apps/templates/blank/ios`) and build them with the CLI without manually configuring Xcode project files:
+## Embed `AetherHost` in an existing iOS app
+
+Mount `AetherHost` inside any existing SwiftUI `View` (or wrap it in
+`UIHostingController` for UIKit screens) to render an over-the-air server-driven
+surface or a sandboxed A2UI agent card alongside your existing native views:
+
+<!-- snippet: host -->
+
+```swift
+import AetherUXSdk
+import Foundation
+import SwiftUI
+import aether_client_core_shared
+
+public struct CheckoutPromoSection: View {
+  let cartTotalCents: Int
+  let onApplyCoupon: @Sendable (String) -> Void
+
+  @State private var viewportState = AetherHostState()
+  @State private var stateStore = StateStore()
+
+  public var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Recommended offer")
+        .font(.headline)
+
+      AetherHost(
+        viewportState: viewportState,
+        stateStore: stateStore,
+        trust: .hostOwned
+      )
+    }
+    .padding(16)
+    .onAppear {
+      stateStore.setState(key: "cart.total_cents", value: String(cartTotalCents))
+      HostFunctionRegistry.shared.register("shop.applyCoupon") { call in
+        if let code = call.args["code"] {
+          onApplyCoupon(code)
+        }
+        return nil
+      }
+    }
+    .onChange(of: cartTotalCents) { newValue in
+      stateStore.setState(key: "cart.total_cents", value: String(newValue))
+    }
+    .onDisappear {
+      HostFunctionRegistry.shared.unregister("shop.applyCoupon")
+    }
+  }
+}
+```
+
+Key integration points when embedding in an existing iOS app:
+
+*   **Explicit route trust (`RouteTrust`)**: Pass `.hostOwned` for first-party
+    routes bundled or served by your backend, or
+    `RouteTrust.untrusted(route: "/agent/card", allowedRpc: [...])` to confine
+    dynamic or agent-generated UI to `sandbox.*` state keys and an explicit RPC
+    allowlist.
+*   **Bidirectional state (`StateStore`)**: Push Swift state into the embedded
+    surface with `stateStore.setState(key:value:)` and read or observe updates
+    through `ObservableStateStore`.
+*   **Host callbacks (`HostFunctionRegistry`)**: Register Swift closures with
+    `HostFunctionRegistry.shared.register("...")` so layouts can trigger native
+    Apple Pay sheets, navigation transitions, or analytics calls via
+    `Aether.host("...")`. See [Host functions](host_functions).
+*   **Custom native views**: Expose existing SwiftUI or `UIViewRepresentable`
+    components (such as MapKit, RealityKit, or Lottie views) as versioned native
+    view packages with automatic server-side fallback for older App Store
+    builds. See [Native views](native_views).
+
+## Build and release a greenfield iOS app
+
+If you're building a greenfield multiplatform app across Android, iOS, Web, and
+Flutter—or launching the iOS harness to test embedded routes—you can scaffold
+and build the project from `apps/templates/blank/ios` without manually
+configuring Xcode project files:
 
 ```bash
 # 1. Compile layouts and build the iOS SwiftUI harness
@@ -33,7 +119,7 @@ make run-ios
 make sync
 ```
 
-During the build, the toolchain performs the following steps automatically:
+During the build, the toolchain performs seven steps automatically:
 
 1.  Compiles Compose, SwiftUI, JSX, and Flutter screens into precompiled binary
     UI layouts.
@@ -44,19 +130,17 @@ During the build, the toolchain performs the following steps automatically:
 6. Resolves the app's native view packages, validates them against `client_versions.json`, and generates `NativeViewsRegistry.swift` from the package manifests.
 7. Builds the Swift package harness.
 
-> [!TIP] **Authoring screens in SwiftUI (`--dialect=swiftui`):** In addition to
-> targeting iOS as a client runtime, teams can author cross-platform Aether
-> screens directly in SwiftUI (`struct Screen: View` with `@State`,
-> `@AppStorage`, `@SceneStorage`, and `@ViewBuilder`) by scaffolding with
-> `bin/aether init my-app --dialect=swiftui` or migrating with
-> `bin/aether migrate <src> --from=swiftui`. Every `.swift` route compiles in
-> pure Rust with zero Xcode requirement to the same cross-platform UI and SSR
-> HTML payloads as Compose, JSX, and Flutter—select the **SwiftUI** tab on any
-> documentation page to view side-by-side examples.
+### Mount `AetherHost` in a standalone `ContentView`
 
-## Viewport canvas
+In a standalone app, `ContentView.swift` initializes persistent SQLite layout
+caching and mounts `AetherHost` as the root view:
 
-The host view (`ContentView.swift`) mounts `UiViewportCanvas` to render compiled layouts natively with SwiftUI:
+<!-- snippet: host
+enum NativeViewsRegistry { static func registerAll() {} }
+func loadNetworkConfig() {}
+func loadOfflineBundle() {}
+func startLiveStreamListener() {}
+-->
 
 ```swift
 import AetherUXSdk
@@ -65,14 +149,15 @@ import SwiftUI
 import aether_client_core_shared
 
 public struct ContentView: View {
-  @StateObject private var viewportState = ObservableViewportState()
-  @State private var stateStore = StateStore.new()
+  @State private var viewportState = AetherHostState()
+  @State private var stateStore = StateStore()
+  @State private var isReady = false
   @State private var layoutCache: LayoutCache = {
     let cache = LayoutCache()
     let paths = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
     let dbPath = paths[0].appendingPathComponent("aether_layout_cache.db").path
 
-    if let storageProvider = AppleStorageProvider(databasePath: dbPath) {
+    if let storageProvider = StorageProvider(databasePath: dbPath) {
       try? cache.initialize(
         storageProvider: storageProvider,
         maxGlobalBytes: 52_428_800,
@@ -86,16 +171,17 @@ public struct ContentView: View {
   public init() {}
 
   public var body: some View {
-    NavigationView {
-      VStack {
-        if viewportState.hasRoot {
-          UiViewportCanvas(
-            viewportState: viewportState.underlying,
+    NavigationStack {
+      Group {
+        if isReady {
+          AetherHost(
+            viewportState: viewportState,
             stateStore: stateStore,
-            scriptModule: nil
+            trust: .hostOwned,
+            layoutCache: layoutCache
           )
         } else {
-          ProgressView("Loading Aether App...")
+          ProgressView("Loading app...")
         }
       }
       .onAppear {
@@ -109,7 +195,7 @@ public struct ContentView: View {
 }
 ```
 
-## Boot lifecycle
+### Boot lifecycle
 
 The following diagram illustrates how the iOS client initializes on launch:
 
@@ -119,7 +205,7 @@ The following diagram illustrates how the iOS client initializes on launch:
 └──────────────────────────┬─────────────────────────────┘
                            ▼
 ┌────────────────────────────────────────────────────────┐
-│ 2. Load local bundled assets (AetherBundle.load())     │
+│ 2. Load local bundled assets                           │
 │    Render initial frame locally                        │
 └──────────────────────────┬─────────────────────────────┘
                            ▼
@@ -132,25 +218,27 @@ The following diagram illustrates how the iOS client initializes on launch:
 1. **Offline cold start**: When launched, `ContentView` reads bundled layouts directly from `Bundle.main` resources and renders the first frame locally without waiting for a network response.
 2. **Live update stream (SSE)**: In development mode, the app connects to `http://127.0.0.1:8080/_aether/api/v1/subscribe?platform=ios` to receive real-time UI updates and state deltas as you edit files.
 
-## Networking and branding
+### Configure networking and branding
 
 The iOS build pipeline reads your project's network and branding settings directly from `aether_app_config.json`:
 
-* **Network configuration**: You configure the host and port in the `server` block of `aether_app_config.json`. The build script writes the endpoint configuration for the iOS Simulator:
+*   **Network configuration**: Configure the host and port in the `server` block
+    of `aether_app_config.json`. The build script writes the endpoint
+    configuration for the iOS Simulator:
 
-  ```json
-  {
+    ```json
+    {
     "host": "127.0.0.1",
     "port": 8080,
     "subscribe_path": "/_aether/api/v1/subscribe",
     "default_route": "/index",
     "client_version": "v1"
-  }
-  ```
+    }
+    ```
 
 * **App branding**: The build script populates `CFBundleDisplayName` and `CFBundleName` in `Info.plist` from the `"name"` property in `aether_app_config.json`.
 
-## Development workflow
+## Run during development
 
 ### Start the development server
 
@@ -171,7 +259,8 @@ bin/aether dev --app=my-app
    open apps/my-app/ios
    ```
 
-2. Select a simulator target in the top toolbar (for example, **iPhone 15 Pro - iOS 17**).
+2.  Select a simulator target in the top toolbar (for example, **iPhone 16
+    Pro**).
 3. Press `Cmd+R` to build and run.
 
 ### Run from the command line
@@ -180,13 +269,13 @@ You can also boot the simulator and build the app from your terminal using `xcru
 
 ```bash
 # Boot the target simulator
-xcrun simctl boot "iPhone 15 Pro"
+xcrun simctl boot "iPhone 16 Pro"
 
 # Build and run with xcodebuild
-xcodebuild -scheme AetherApp -destination "platform=iOS Simulator,name=iPhone 15 Pro"
+xcodebuild -scheme AetherApp -destination "platform=iOS Simulator,name=iPhone 16 Pro"
 ```
 
-## Production release
+## Ship a production release
 
 ### Configure the bundle identifier
 
@@ -230,9 +319,10 @@ TestFlight, add `--distribution store` so the bundle carries
 3. Complete your App Store listing metadata (screenshots, description, keywords, and privacy details).
 4. Attach the build and click **Submit for Review**.
 
-## Runtime error reporting and logs
+## Inspect runtime errors and logs
 
 During development, the iOS SDK captures uncaught runtime exceptions and forwards them to the development server:
 
 * **Crash reporting**: Captures uncaught exceptions with formatted backtraces on iOS Simulators and connected devices.
-* **Unified logs**: Captured iOS errors appear in the Studio **Console** tab and can be inspected from your terminal with `bin/aether logs --source ios`.
+*   **Unified logs**: Captured iOS errors appear in the Studio **Console** tab
+    and can be queried from your terminal with `bin/aether logs --source ios`.

@@ -87,7 +87,7 @@ public enum LayoutBoundsProbe {
     }
 
     /// The border box, in `view`'s coordinates (points), of every node drawn by an on-screen flat
-    /// canvas host of viewport `vp` (`UiViewportState.getRawPointerOrZero`; cells reused from an
+    /// canvas host of viewport `vp` (`AetherHostState.getRawPointerOrZero`; cells reused from an
     /// earlier screen are skipped). Rebuilds each host's scene (a cache hit for an unchanged tree).
     @MainActor public static func collectFlatNodeBounds(in view: UIView, vp: Int64) -> [(
       String, CGRect

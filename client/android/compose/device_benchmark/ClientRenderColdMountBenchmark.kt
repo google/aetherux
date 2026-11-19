@@ -29,12 +29,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.protocol.UIScreen
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.LocalViewportHandle
 import com.google.aetherux.render.LocalViewportState
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applySerializedLayout
 import java.util.Locale
 import org.junit.Assert.assertNotNull
@@ -53,7 +53,7 @@ import org.junit.runner.RunWith
  * exactly [MOUNTS_PER_ROUTE] times: the first mount is the first execution of whatever code that
  * route needs beyond the routes before it, the second shows how much of that was one-off.
  *
- * The mount is the harness's: fresh `UiViewportState`/`StateStore`, `applySerializedLayout`
+ * The mount is the harness's: fresh `AetherHostState`/`StateStore`, `applySerializedLayout`
  * (`parseUs`), then publishing the route into an already-composed host and waiting for idle
  * (`composeUs`). The JSON uses the harness schema (one sample per stat, so p50 = p90 = mean) plus
  * per-route `firstUs`/`secondUs` (total of the first/second mount), so `tools/bench_compare.py` can
@@ -68,7 +68,7 @@ class ClientRenderColdMountBenchmark {
 
   @get:Rule val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-  private class Mount(val id: Int, val rootId: String, val vs: UiViewportState, val ss: StateStore)
+  private class Mount(val id: Int, val rootId: String, val vs: AetherHostState, val ss: StateStore)
 
   private class Sample(val parseUs: Long, val composeUs: Long) {
     val totalUs: Long
@@ -127,7 +127,7 @@ class ClientRenderColdMountBenchmark {
   }
 
   private fun mountOnce(name: String, bytes: ByteArray): Sample {
-    val vs = UiViewportState()
+    val vs = AetherHostState()
     val ss = StateStore()
     try {
       val parseStartNs = System.nanoTime()

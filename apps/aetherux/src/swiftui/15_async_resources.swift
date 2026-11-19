@@ -140,26 +140,26 @@ struct AsyncResourcesScreen: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(
                           item.status == "Low Stock"
-                            ? Color(hex: 0x92400E)
+                            ? Color(red: 146 / 255, green: 64 / 255, blue: 14 / 255)
                             : item.status == "New Arrival"
-                              ? Color(hex: 0x1E40AF) : Color(hex: 0x065F46)
+                              ? Color(red: 30 / 255, green: 64 / 255, blue: 175 / 255) : Color(red: 6 / 255, green: 95 / 255, blue: 70 / 255)
                         )
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
                         .background(
                           item.status == "Low Stock"
-                            ? Color(hex: 0xFFFBEB)
+                            ? Color(red: 255 / 255, green: 251 / 255, blue: 235 / 255)
                             : item.status == "New Arrival"
-                              ? Color(hex: 0xEFF6FF) : Color(hex: 0xECFDF5)
+                              ? Color(red: 239 / 255, green: 246 / 255, blue: 255 / 255) : Color(red: 236 / 255, green: 253 / 255, blue: 245 / 255)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .overlay(
                           RoundedRectangle(cornerRadius: 4)
                             .stroke(
                               item.status == "Low Stock"
-                                ? Color(hex: 0xFDE68A)
+                                ? Color(red: 253 / 255, green: 230 / 255, blue: 138 / 255)
                                 : item.status == "New Arrival"
-                                  ? Color(hex: 0xBFDBFE) : Color(hex: 0xA7F3D0),
+                                  ? Color(red: 191 / 255, green: 219 / 255, blue: 254 / 255) : Color(red: 167 / 255, green: 243 / 255, blue: 208 / 255),
                               lineWidth: 1
                             )
                         )

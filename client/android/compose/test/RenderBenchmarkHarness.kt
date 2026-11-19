@@ -36,6 +36,7 @@ import com.google.aetherux.protocol.InvalidProtocolBufferException
 import com.google.aetherux.protocol.NodeType
 import com.google.aetherux.protocol.UINode
 import com.google.aetherux.protocol.UIScreen
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ClientNodeType
 import com.google.aetherux.render.LocalRecompositionProbe
 import com.google.aetherux.render.LocalViewportHandle
@@ -77,7 +78,6 @@ import com.google.aetherux.render.RENDER_FLAG_STYLE_TRANSFORM
 import com.google.aetherux.render.RenderComposeNode
 import com.google.aetherux.render.StateStore
 import com.google.aetherux.render.Theme
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.UpbBridge
 import com.google.aetherux.render.UpbNode
 import com.google.aetherux.render.UpbTreeBridge
@@ -111,7 +111,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *    the state keys used by the update scenario (see [selectUpdateKeys]).
  * 2. **Timed pass.** `warmupIterations` discarded + `measuredIterations` recorded iterations with
  *    **no probe installed** (the probe adds a `SideEffect` + lambda per node). Each iteration uses
- *    a fresh `UiViewportState`/`StateStore` and records:
+ *    a fresh `AetherHostState`/`StateStore` and records:
  *     - `parseUs`: `applySerializedLayout` (UPB arena parse, initial `StateStore` seed, CEL/binding
  *       evaluation and `render_tree` publication across JNI).
  *     - `composeUs`: from publishing the mount (`runOnUiThread { activeMount = spec }`) until
@@ -157,7 +157,7 @@ class RenderBenchmarkHarness(
   private data class MountSpec(
     val runId: Int,
     val rootId: String,
-    val viewportState: UiViewportState,
+    val viewportState: AetherHostState,
     val stateStore: StateStore,
     /** Installed only in the untimed structural pass. */
     val probe: ((UpbNode) -> Unit)? = null,
@@ -262,7 +262,7 @@ class RenderBenchmarkHarness(
   }
 
   private fun nextSpec(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     stateStore: StateStore,
     probe: ((UpbNode) -> Unit)? = null,
   ): MountSpec {
@@ -514,7 +514,7 @@ class RenderBenchmarkHarness(
     if (candidates.isEmpty()) return emptyMap()
     val chosen = linkedMapOf<String, String>()
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       applySerializedLayout(bytes, viewportState, stateStore)
       mount(nextSpec(viewportState, stateStore))
@@ -552,7 +552,7 @@ class RenderBenchmarkHarness(
 
   /** Applies [updates] as the timed update scenario does; returns the changed-node count. */
   private fun applyUpdate(
-    viewportState: UiViewportState,
+    viewportState: AetherHostState,
     @Suppress("UNUSED_PARAMETER") stateStore: StateStore,
     updates: Map<String, String>,
   ): Int {
@@ -584,7 +584,7 @@ class RenderBenchmarkHarness(
     val composedNodes: Int
     run {
       val stateStore = StateStore()
-      val viewportState = UiViewportState()
+      val viewportState = AetherHostState()
       try {
         applySerializedLayout(bytes, viewportState, stateStore)
         val vp = viewportState.getRawHandleOrZero()
@@ -610,7 +610,7 @@ class RenderBenchmarkHarness(
     var updateRecomposed = 0
     if (updateKeys.isNotEmpty()) {
       val stateStore = StateStore()
-      val viewportState = UiViewportState()
+      val viewportState = AetherHostState()
       try {
         applySerializedLayout(bytes, viewportState, stateStore)
         mount(nextSpec(viewportState, stateStore, probe))
@@ -688,7 +688,7 @@ class RenderBenchmarkHarness(
     // which also populates the template archetype cache for the warm parse below.
     PerfFlags.clearTemplateArchetypeCache()
     val coldStore = StateStore()
-    val coldViewport = UiViewportState()
+    val coldViewport = AetherHostState()
     val coldParseStartNs: Long
     val coldParseEndNs: Long
     try {
@@ -701,7 +701,7 @@ class RenderBenchmarkHarness(
     }
 
     val stateStore = StateStore()
-    val viewportState = UiViewportState()
+    val viewportState = AetherHostState()
     try {
       val parseStartNs = System.nanoTime()
       applySerializedLayout(bytes, viewportState, stateStore)
@@ -1098,7 +1098,7 @@ class RenderBenchmarkHarness(
       val warmBytes = loadRoute(warmPath) ?: continue
       repeat(PRE_LOOP_WARMUP_ITERATIONS) {
         val stateStore = StateStore()
-        val viewportState = UiViewportState()
+        val viewportState = AetherHostState()
         try {
           applySerializedLayout(warmBytes, viewportState, stateStore)
           mount(nextSpec(viewportState, stateStore))

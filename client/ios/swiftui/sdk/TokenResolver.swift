@@ -33,7 +33,7 @@ import os
 /// (`aetherResolveColorForTheme`): light `<key>`; dark `<key>.dark` → base; light high contrast
 /// `<key>.hc` → base; dark high contrast `<key>.hc.dark` → `<key>.hc` (only for a token without
 /// `.dark`) → `<key>.dark` → base. `highContrast` defaults to the core's flag
-/// (`upbHighContrastIsOn()`, set by `UIViewportState.applyContrast(high:)`).
+/// (`upbHighContrastIsOn()`, set by `AetherHostState.applyContrast(high:)`).
 ///
 /// This is for host-level colours (`ThemeModifier`'s scheme, SVG `var()` paints). Node styles
 /// never need it: the core bakes the active theme into every style it hands out, a node's own
@@ -277,7 +277,9 @@ public final class TokenResolver: @unchecked Sendable {
         onError: Color(red: 127 / 255, green: 29 / 255, blue: 29 / 255),
         success: Color(red: 74 / 255, green: 222 / 255, blue: 128 / 255),
         warning: Color(red: 251 / 255, green: 191 / 255, blue: 36 / 255),
-        scrim: Color.black
+        scrim: Color.black,
+        text: Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255),
+        border: Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)
       ) : AetherColorScheme()
 
     // Semantic slots probe the bundle for every scheme, so a missing slot is the expected case
@@ -315,8 +317,26 @@ public final class TokenResolver: @unchecked Sendable {
       onError: color("color-on-error", defaultScheme.onError),
       success: color("color-success", defaultScheme.success),
       warning: color("color-warning", defaultScheme.warning),
-      scrim: color("color-scrim", defaultScheme.scrim)
+      scrim: color("color-scrim", defaultScheme.scrim),
+      text: color("color-text", defaultScheme.text),
+      border: color("color-border", defaultScheme.border),
+      buttonRoles: buttonRoles(isDark: isDark, highContrast: highContrast)
     )
+  }
+
+  /// The `--button-<variant>-<slot>` role tokens the app defines; a transparent role counts.
+  private func buttonRoles(isDark: Bool, highContrast: Bool) -> [String: Color] {
+    var roles: [String: Color] = [:]
+    for variant in AetherColorScheme.buttonRoleVariants {
+      for slot in AetherColorScheme.buttonRoleSlots {
+        let argb = rawColor(
+          key: "button-\(variant)-\(slot)", isDark: isDark, highContrast: highContrast)
+        if argb != -1 {
+          roles["\(variant)-\(slot)"] = Color(argb: UInt32(truncatingIfNeeded: argb))
+        }
+      }
+    }
+    return roles
   }
 
   // MARK: - Shapes

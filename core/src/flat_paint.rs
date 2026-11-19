@@ -31,7 +31,7 @@
 //! (`PerfFlags.mergedModifiers`). Kotlin references below are relative
 //! to `client/android/compose/sdk/src/com/google/aetherux/render/`.
 //!
-//! Paint order for one node (UiViewportCanvas.kt:2716-3077,
+//! Paint order for one node (AetherHost.kt:2716-3077,
 //! AetherModifiers.kt:856 `drawAetherBeforeContent`, AetherModifiers.kt:961
 //! `drawAetherAfterContent`):
 //!
@@ -197,13 +197,12 @@ pub enum PaintDirection {
 pub(super) enum SchemeSlot {
     Primary,
     OnPrimary,
-    SecondaryContainer,
-    OnSecondaryContainer,
     Error,
     OnError,
     OnSurface,
     SurfaceContainer,
-    Outline,
+    Text,
+    Border,
 }
 
 impl SchemeSlot {
@@ -211,13 +210,12 @@ impl SchemeSlot {
         match self {
             Self::Primary => ("color-primary", 0xFF0F172A, 0xFFF8FAFC),
             Self::OnPrimary => ("color-on-primary", 0xFFFFFFFF, 0xFF0F172A),
-            Self::SecondaryContainer => ("color-secondary-container", 0xFFF1F5F9, 0xFF334155),
-            Self::OnSecondaryContainer => ("color-on-secondary-container", 0xFF1E293B, 0xFFF1F5F9),
             Self::Error => ("color-error", 0xFFDC2626, 0xFFF87171),
             Self::OnError => ("color-on-error", 0xFFFFFFFF, 0xFF7F1D1D),
             Self::OnSurface => ("color-on-surface", 0xFF0F172A, 0xFFF8FAFC),
-            Self::Outline => ("color-outline", 0xFFCBD5E1, 0xFF475569),
             Self::SurfaceContainer => ("color-surface-container", 0xFFF8FAFC, 0xFF1E293B),
+            Self::Text => ("color-text", 0xFF0F172A, 0xFFF8FAFC),
+            Self::Border => ("color-border", 0xFFE2E8F0, 0xFF1E293B),
         }
     }
 }
@@ -251,11 +249,14 @@ pub(super) enum AlphaMode {
 }
 
 /// A static 2D `transform` as Compose's `graphicsLayer` applies it (NodeStyleModifiers.kt): scale,
-/// then rotation (clockwise degrees), about the border box's centre, then the translation (px).
+/// then rotation (clockwise degrees), about the border box's centre, then the translation (px,
+/// plus `fx` / `fy` of the border box's width / height for a percentage `translate`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Transform2d {
     pub(super) tx: f32,
     pub(super) ty: f32,
+    pub(super) fx: f32,
+    pub(super) fy: f32,
     pub(super) sx: f32,
     pub(super) sy: f32,
     pub(super) rotate_deg: f32,
@@ -267,7 +268,9 @@ impl Transform2d {
         let (cx, cy) = ((bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0);
         let (sin, cos) = self.rotate_deg.to_radians().sin_cos();
         let (a, b, c, d) = (cos * self.sx, sin * self.sx, -sin * self.sy, cos * self.sy);
-        [a, b, c, d, self.tx + cx - (a * cx + c * cy), self.ty + cy - (b * cx + d * cy)]
+        let tx = self.tx + self.fx * (bb[2] - bb[0]);
+        let ty = self.ty + self.fy * (bb[3] - bb[1]);
+        [a, b, c, d, tx + cx - (a * cx + c * cy), ty + cy - (b * cx + d * cy)]
     }
 }
 
@@ -376,8 +379,13 @@ pub struct NodePaint {
     /// `text-shadow` layers of a TEXT node's glyphs (`spread` unused), first on top.
     pub(super) text_shadows: Vec<Shadow>,
     /// Unclamped corner radii in pixels (tl, tr, br, bl), `None` for a
-    /// rectangle.
+    /// rectangle. A percentage radius adds `radii_frac` on top.
     pub(super) radii: Option<RadiiPx>,
+    /// Percentage corner radii (tl, tr, br, bl) as fractions of the border box's shorter side,
+    /// added to `radii` once the box is known. Compose `CornerSize(percent)` resolves the same
+    /// way, so `50%` on a square is a circle (CSS would draw elliptical corners on a
+    /// non-square box; the flat ops draw circular arcs).
+    pub(super) radii_frac: [f32; 4],
     pub(super) background: u32,
     pub(super) gradient: Option<Gradient>,
     pub(super) border: Option<Stroke>,
@@ -389,6 +397,9 @@ pub struct NodePaint {
     pub(super) density: f32,
     /// Translation offset `[dx_px, dy_px]` emitted in headless mode.
     pub(super) translate: [f32; 2],
+    /// Percentage part of the headless translation, as fractions of the border box's width and
+    /// height (CSS `translate(-50%, -50%)`), added to `translate` once the box is known.
+    pub(super) translate_frac: [f32; 2],
     /// Whether this paint was resolved in headless full-screen mode.
     pub(super) headless: bool,
 }
@@ -429,7 +440,7 @@ pub fn resolve_node_paint_with_direction(
 
 /// [`resolve_node_paint_with_direction`] for a node that is drawn pressed
 /// when `pressed` is true: its `active_style` overrides the background,
-/// opacity, border and uniform corner radius (UiViewportCanvas.kt:4076-4127).
+/// opacity, border and uniform corner radius (AetherHost.kt:4076-4127).
 /// A node without an active style paints as usual. The active text color is
 /// not part of the node's paint; see [`active_text_color`].
 pub fn resolve_node_paint_pressed(
@@ -470,7 +481,7 @@ pub fn resolve_node_paint_headless(
 
 /// Handle of `handle`'s active style when the node has one, else
 /// [`INVALID_NODE_HANDLE`]. Kotlin reads the active style only when
-/// `RENDER_FLAG_HAS_HOVER_OR_ACTIVE_STYLE` is set (UiViewportCanvas.kt:4042).
+/// `RENDER_FLAG_HAS_HOVER_OR_ACTIVE_STYLE` is set (AetherHost.kt:4042).
 pub fn active_style_of(tree: &UpbNodeTree, handle: NodeHandle) -> NodeHandle {
     if tree.render_flags(handle) & RENDER_FLAG_HAS_HOVER_OR_ACTIVE_STYLE == 0 {
         return INVALID_NODE_HANDLE;
@@ -537,10 +548,17 @@ impl NodePaint {
 
     /// Corner radii for a box of `r`, clamped as Compose and Skia do.
     pub fn radii_for(&self, r: RectPx) -> RadiiPx {
-        match self.radii {
-            Some(radii) => clamp_radii(radii, r[2] - r[0], r[3] - r[1]),
+        let (w, h) = (r[2] - r[0], r[3] - r[1]);
+        match self.unclamped_radii(w, h) {
+            Some(radii) => clamp_radii(radii, w, h),
             None => NO_RADII,
         }
+    }
+
+    /// `radii` with the percentage corners resolved against a `w` x `h` border box, unclamped.
+    fn unclamped_radii(&self, w: f32, h: f32) -> Option<RadiiPx> {
+        let side = w.min(h).max(0.0);
+        self.radii.map(|r| std::array::from_fn(|i| r[i] + self.radii_frac[i] * side))
     }
 
     /// Emits what is drawn under the children: shadow, opacity layer,
@@ -553,22 +571,26 @@ impl NodePaint {
             w.push_transform_2d(t.matrix(border_box));
             scope.pushed_transform = true;
         }
-        if self.translate != [0.0, 0.0] {
-            w.push_translate(self.translate[0], self.translate[1]);
+        let (bw, bh) = (border_box[2] - border_box[0], border_box[3] - border_box[1]);
+        let translate = [
+            self.translate[0] + self.translate_frac[0] * bw,
+            self.translate[1] + self.translate_frac[1] * bh,
+        ];
+        if translate != [0.0, 0.0] {
+            w.push_translate(translate[0], translate[1]);
             scope.pushed_translate = true;
         }
-        // UiViewportCanvas.kt:2744: the graphicsLayer is outside the margin.
+        // AetherHost.kt:2744: the graphicsLayer is outside the margin.
         if let AlphaMode::Layer(o) = self.alpha_mode {
             let bb = border_box;
             w.push_alpha([bb[0] - o[0], bb[1] - o[1], bb[2] + o[2], bb[3] + o[3]], self.alpha);
             scope.pushed_alpha = true;
         }
-        let (bw, bh) = (border_box[2] - border_box[0], border_box[3] - border_box[1]);
         let radii = self.radii_for(border_box);
         for s in &self.shadows {
             self.emit_shadow(w, border_box, s);
         }
-        // UiViewportCanvas.kt:3036-3057: clip(shape) or clipToBounds, inside
+        // AetherHost.kt:3036-3057: clip(shape) or clipToBounds, inside
         // the shadows and outline.
         if self.clip {
             w.push_clip_rrect(border_box, radii);
@@ -608,7 +630,7 @@ impl NodePaint {
             Content::None => {}
             Content::Image { url, scale } => {
                 // ComponentRegistry.kt:1115-1163. A rounded image is clipped by
-                // the node clip (UiViewportCanvas.kt:2920), so the slot is square.
+                // the node clip (AetherHost.kt:2920), so the slot is square.
                 w.draw_image_slot(cb, NO_RADII, url, *scale, IMAGE_PLACEHOLDER, handle);
             }
             Content::Svg(ops) => {
@@ -776,7 +798,8 @@ impl NodePaint {
             return;
         }
         let r = [bb[0] - s.spread, bb[1] - s.spread, bb[0] - s.spread + sw, bb[1] - s.spread + sh];
-        let radii = match self.radii {
+        // A percentage radius resolves against the border box, as CSS does, before the spread.
+        let radii = match self.unclamped_radii(bb[2] - bb[0], bb[3] - bb[1]) {
             Some(radii) => clamp_radii(radii, sw, sh),
             None => NO_RADII,
         };

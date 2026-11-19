@@ -1,3 +1,4 @@
+import {appAssetUrl, appBasePath, appUrlStyle} from '../app_base';
 import {AE} from '../constants';
 import type {
   DateTimeFormatOptions,
@@ -7,6 +8,9 @@ import type {
   I18nToken,
   NumberFormatOptions,
 } from '../i18n_format';
+import {displayUrl} from '../route_url';
+
+export {appAssetUrl, appBasePath, appUrlStyle};
 export type {
   DateTimeFormatOptions,
   I18nFormattedArg,
@@ -259,16 +263,33 @@ const ROUTE_EXTENSIONS = [
  * backslash or a control byte. A same-origin absolute URL is reduced to its
  * path. Callers that navigate or fetch treat '' as "do nothing".
  */
+export function effectiveOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const locOrigin = window.location?.origin;
+  if (locOrigin && locOrigin !== 'null') return locOrigin;
+  try {
+    const base =
+      (typeof document !== 'undefined' && document.baseURI) ||
+      window.location?.href ||
+      '';
+    if (base) {
+      const u = new URL(base);
+      if (u.protocol === 'http:' || u.protocol === 'https:') return u.origin;
+    }
+  } catch (_) {}
+  return '';
+}
+
+/**
+ * Normalizes a route path or same-origin URL into a canonical route key.
+ */
 export function normalizeRouteKey(route: string): string {
   if (!route) return '/index';
   let key = String(route).replace(ROUTE_TRIM_RE, '');
   if (!key) return '/index';
   if (ROUTE_CONTROL_RE.test(key)) return '';
   if (SCHEME_PREFIX_RE.test(key)) {
-    const origin =
-      typeof window !== 'undefined' && window.location
-        ? window.location.origin
-        : '';
+    const origin = effectiveOrigin();
     if (!origin) return '';
     try {
       const url = new URL(key);
@@ -307,10 +328,6 @@ export function normalizeRouteKey(route: string): string {
   return normalized;
 }
 
-/**
- * Resolves a canonical route target against the active host base_path
- * (`/_aether`) when the current browser location is mounted under `/_aether`.
- */
 /** Locale URL prefix config (`i18n.url_strategy: "prefix"`) from `__AE_SYSTEM__`. */
 export interface LocalePrefixConfig {
   locales: string[];
@@ -327,7 +344,7 @@ export function localePrefixConfig(): LocalePrefixConfig | null {
 }
 
 const INTERNAL_AETHER_PATH_RE =
-  /^\/_aether(?:\/(?:layout|api|dev|scripts|styles|bundles|dict|native_views|studio|healthz|readyz)(?:\/|$)|$)/;
+  /^\/_aether(?:\/(?:layout|api|dev|scripts|styles|bundles|icons|dict|native_views|studio|healthz|readyz)(?:\/|$)|$)/;
 
 /**
  * Splits a leading supported-locale segment off `path`
@@ -427,6 +444,14 @@ export function resolveRelativeRoute(target: string, pathname: string): string {
   return `${joined.startsWith('/') ? joined : `/${joined}`}${tail}`;
 }
 
+/**
+ * The URL a navigation target loads and the address bar shows: relative
+ * targets resolved against the page, then `aether_common::route_url`'s
+ * `display_url` under [appBasePath] in [appUrlStyle] (`/site/studio` clean,
+ * `/site/studio.html` on a plain static host). The page is fetched at this
+ * same URL, so it works wherever the address bar's URL does. Idempotent, so a
+ * link the bundler already resolved is left as it is.
+ */
 export function resolveBasePathTarget(rawTarget: string): string {
   if (!rawTarget || typeof window === 'undefined') return rawTarget;
   const pathname = window.location?.pathname || '';
@@ -447,25 +472,21 @@ export function resolveBasePathTarget(rawTarget: string): string {
     }
   }
   const resolved = pathname ? resolveRelativeRoute(trimmed, pathname) : trimmed;
-  if (pathname !== '/_aether' && !pathname.startsWith('/_aether/')) {
+  if (!resolved.startsWith('/') || resolved.startsWith('//')) {
     return resolved === trimmed ? rawTarget : resolved;
   }
-  if (
-    !resolved ||
-    resolved.startsWith('#') ||
-    resolved === '/_aether' ||
-    resolved.startsWith('/_aether/') ||
-    /^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|\/\/)/.test(resolved)
-  ) {
+  const base = appBasePath();
+  const style = appUrlStyle();
+  if (!base && style === 'clean') {
     return resolved === trimmed ? rawTarget : resolved;
   }
-  if (resolved === '/') {
-    return '/_aether/index';
+  // Under a clean base path, the root is its index page and the base itself
+  // is left as it is, as before.
+  if (style === 'clean' && base) {
+    if (resolved === '/') return `${base}/index`;
+    if (resolved === base) return resolved === trimmed ? rawTarget : resolved;
   }
-  if (resolved.startsWith('/')) {
-    return `/_aether${resolved}`;
-  }
-  return rawTarget;
+  return displayUrl(resolved, base, style);
 }
 
 let pendingLocaleOverride: string | null = null;
@@ -787,10 +808,7 @@ export function verifyRouteResponse(
     return false;
   const url = typeof res.url === 'string' ? res.url : '';
   if (url) {
-    const origin =
-      typeof window !== 'undefined' && window.location
-        ? window.location.origin
-        : '';
+    const origin = effectiveOrigin();
     if (!origin) return false;
     try {
       if (new URL(url).origin !== origin) return false;
@@ -868,6 +886,12 @@ export function applyStateDeltaViaStatePlugin(delta: unknown): void {
   const statePlugin = win.AetherPlugins?.state;
   if (typeof statePlugin?.applyStateDelta === 'function') {
     statePlugin.applyStateDelta(delta);
+  } else if ('operations' in delta || 'stateDelta' in delta) {
+    // Only the state plugin applies `StateDelta` operations; the kernel would
+    // store them under a literal `operations` key.
+    console.error(
+      '[Aether] A StateDelta was dropped: enable `web.plugins.state` in aether_app_config.json.',
+    );
   } else if (typeof win.Aether?.applyStateDelta === 'function') {
     win.Aether.applyStateDelta(delta);
   }
@@ -1084,11 +1108,8 @@ export function isRpcAllowed(
           ? window.location.href
           : 'http://localhost',
       );
-      if (
-        typeof window !== 'undefined' &&
-        window.location &&
-        url.origin === window.location.origin
-      ) {
+      const effOrigin = effectiveOrigin();
+      if (effOrigin && url.origin === effOrigin) {
         cleanEndpoint = url.pathname + url.search;
         isForeign = false;
       }
@@ -1155,10 +1176,227 @@ export interface AetherI18nInstance {
   changeLanguage(lng?: string): Promise<void>;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+interface IconBundleGlyphJson {
+  vb?: string;
+  rtl?: boolean;
+  paths?: Array<{d: string; eo?: boolean; c?: string; o?: number}>;
+}
+
+interface IconBundleJson {
+  hash?: string;
+  glyphs?: Record<string, IconBundleGlyphJson>;
+}
+
+function sanitizeIconSlug(name: string): string {
+  return name.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+
+function setIconUseSvg(el: HTMLElement, symId: string): void {
+  const first = el.firstElementChild;
+  if (first && first.tagName.toLowerCase() === 'svg') {
+    const useEl = first.firstElementChild;
+    if (useEl && useEl.tagName.toLowerCase() === 'use') {
+      useEl.setAttribute('href', `#${symId}`);
+      return;
+    }
+  }
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '1em');
+  svg.setAttribute('height', '1em');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const useEl = document.createElementNS(SVG_NS, 'use');
+  useEl.setAttribute('href', `#${symId}`);
+  svg.appendChild(useEl);
+  el.replaceChildren(svg);
+}
+
+function ensureSpriteRoot(): SVGSVGElement {
+  const existing = document.getElementById(
+    'ae-icon-sprite',
+  ) as SVGSVGElement | null;
+  if (existing) return existing;
+  const sprite = document.createElementNS(SVG_NS, 'svg') as SVGSVGElement;
+  sprite.setAttribute('id', 'ae-icon-sprite');
+  sprite.setAttribute('style', 'display:none');
+  sprite.setAttribute('aria-hidden', 'true');
+  const host = document.getElementById(AE.ID_ROOT) || document.body;
+  host.appendChild(sprite);
+  return sprite;
+}
+
+function injectSymbolFromBundle(
+  symId: string,
+  entry: IconBundleGlyphJson,
+): void {
+  if (document.getElementById(symId)) return;
+  const sprite = ensureSpriteRoot();
+  const sym = document.createElementNS(SVG_NS, 'symbol');
+  sym.setAttribute('id', symId);
+  sym.setAttribute('viewBox', entry.vb || '0 0 24 24');
+  for (const p of entry.paths || []) {
+    if (!p.d) continue;
+    const pathEl = document.createElementNS(SVG_NS, 'path');
+    pathEl.setAttribute('d', p.d);
+    if (p.eo) pathEl.setAttribute('fill-rule', 'evenodd');
+    let alpha = typeof p.o === 'number' && p.o > 0 ? Math.min(1, p.o) : 1;
+    if (p.c) {
+      if (p.c.length === 9 && p.c.startsWith('#')) {
+        pathEl.setAttribute('fill', p.c.slice(0, 7));
+        const hexAlpha = Number(`0x${p.c.slice(7, 9)}`);
+        if (Number.isFinite(hexAlpha)) alpha *= hexAlpha / 255;
+      } else {
+        pathEl.setAttribute('fill', p.c);
+      }
+    }
+    if (alpha < 0.999) {
+      pathEl.setAttribute(
+        'fill-opacity',
+        String(Math.round(alpha * 1000) / 1000),
+      );
+    }
+    sym.appendChild(pathEl);
+  }
+  sprite.appendChild(sym);
+}
+
+interface IconBundleWindow {
+  __aeIconBundleHash?: string;
+  __aeIconBundlePromise?: Promise<IconBundleJson | null>;
+  Aether?: {
+    fetch?: (input: string) => Promise<Response>;
+  };
+}
+
+function loadLazyIconBundleJson(): Promise<IconBundleJson | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(null);
+  }
+  const win = window as unknown as IconBundleWindow;
+  const manifestEl = document.getElementById(AE.ID_MANIFEST);
+  let hash = '';
+  if (manifestEl?.textContent) {
+    try {
+      const parsed = JSON.parse(manifestEl.textContent);
+      hash =
+        typeof parsed?.icon_bundle_hash === 'string'
+          ? parsed.icon_bundle_hash
+          : '';
+    } catch {}
+  }
+  if (!hash) return Promise.resolve(null);
+  if (win.__aeIconBundleHash === hash && win.__aeIconBundlePromise) {
+    return win.__aeIconBundlePromise;
+  }
+  win.__aeIconBundleHash = hash;
+  const url = appAssetUrl(`_aether/icons/icons.${hash}.json`);
+  const doFetch = win.Aether?.fetch || fetch;
+  win.__aeIconBundlePromise = Promise.resolve(doFetch(url))
+    .then((r: Response) => (r && r.ok ? r.json() : null))
+    .catch(() => null);
+  return win.__aeIconBundlePromise;
+}
+
+/**
+ * Updates a state-bound `<Icon>` element (`data-icon` attribute handler) by
+ * swapping `<use href="#ae-i-...">` when the symbol is present in `#ae-icon-sprite`
+ * or lazily hydrating missing glyphs from `/_aether/icons/icons.<hash>.json`.
+ */
+export function updateBoundIcon(el: HTMLElement, rawVal: unknown): void {
+  if (typeof document === 'undefined') return;
+  const str = String(rawVal ?? '');
+  const parts = str.includes('\t')
+    ? str.split('\t')
+    : ['', str.trim(), '', '', '0'];
+  const symId = parts[0] || '';
+  const rawName = (parts[1] ?? '').trim();
+  const fillAttr = parts[2] || '';
+  const rtlFlag = parts[3] || '';
+  const snappedWeight = Math.trunc(Number(parts[4] || '0')) || 0;
+
+  if (!rawName || rawName.startsWith('sf:')) {
+    el.setAttribute('data-icon', '');
+    el.removeAttribute('data-icon-fill');
+    el.removeAttribute('data-rtl-mirror');
+    el.textContent = '';
+    return;
+  }
+
+  const isApp = rawName.startsWith('app:');
+  const cleanName = isApp
+    ? rawName.slice(4).trim()
+    : rawName.startsWith('material:')
+      ? rawName.slice(9).trim()
+      : rawName;
+  el.setAttribute('data-icon', cleanName);
+  if (fillAttr) el.setAttribute('data-icon-fill', fillAttr);
+  else el.removeAttribute('data-icon-fill');
+  if (rtlFlag === '1') el.setAttribute('data-rtl-mirror', 'true');
+  else el.removeAttribute('data-rtl-mirror');
+
+  if (symId && document.getElementById(symId)) {
+    setIconUseSvg(el, symId);
+    return;
+  }
+
+  const outline = fillAttr === 'outline';
+  const slug = sanitizeIconSlug(cleanName);
+  const weightSfx =
+    snappedWeight > 0 && snappedWeight !== 400 ? `-w${snappedWeight}` : '';
+  const candidateIds = [
+    `ae-i-${slug}-ov`,
+    `ae-i-${slug}${outline ? '-o' : ''}${weightSfx}`,
+    `ae-i-${slug}${outline ? '-o' : ''}`,
+    `ae-i-${slug}`,
+  ];
+  for (const cid of candidateIds) {
+    if (document.getElementById(cid)) {
+      setIconUseSvg(el, cid);
+      return;
+    }
+  }
+
+  el.textContent = cleanName;
+  void loadLazyIconBundleJson().then((bundle) => {
+    if (!bundle?.glyphs || el.getAttribute('data-icon') !== cleanName) return;
+    const fillTag = outline ? 'o' : 'f';
+    const keys = isApp
+      ? [cleanName]
+      : [
+          cleanName,
+          ...(snappedWeight > 0
+            ? [
+                `${cleanName}|${fillTag}|${snappedWeight}`,
+                `material:${cleanName}|${fillTag}|${snappedWeight}`,
+              ]
+            : []),
+          `${cleanName}|${fillTag}`,
+          `material:${cleanName}|${fillTag}`,
+          `material:${cleanName}`,
+        ];
+    for (const k of keys) {
+      const hit = bundle.glyphs[k];
+      if (hit && Array.isArray(hit.paths) && hit.paths.length > 0) {
+        const targetSym = isApp
+          ? `ae-i-${slug}`
+          : `ae-i-${slug}${outline ? '-o' : ''}${weightSfx}`;
+        injectSymbolFromBundle(targetSym, hit);
+        if (hit.rtl) el.setAttribute('data-rtl-mirror', 'true');
+        setIconUseSvg(el, targetSym);
+        return;
+      }
+    }
+  });
+}
+
 export function initCommon(_ctx?: any): void {
   if (typeof window === 'undefined') return;
   const win = window as any;
   win.Aether = win.Aether ?? {};
+  (win.Aether.attributeHandlers ??= {})['data-icon'] = updateBoundIcon;
   win.Aether.matchesRoutePattern = matchesRoutePattern;
   win.Aether.isRouteTrusted = isRouteTrusted;
   win.Aether.now = now;
@@ -1166,8 +1404,14 @@ export function initCommon(_ctx?: any): void {
   win.Aether.slice = slice;
   win.Aether.utils = win.Aether.utils ?? {};
   win.Aether.utils.findClosestAttr = findClosestAttr;
+  win.Aether.utils.effectiveOrigin = effectiveOrigin;
   win.Aether.utils.normalizeRouteKey = normalizeRouteKey;
   win.Aether.utils.resolveBasePathTarget = resolveBasePathTarget;
+  win.Aether.utils.appAssetUrl = appAssetUrl;
+  // The URL a navigation loads (base path, URL style, locale prefix), for the
+  // core runtime's navigation without the SPA plugin.
+  win.Aether.resolveNavigationUrl = (target: string) =>
+    localizeHref(resolveBasePathTarget(target));
   win.Aether.utils.routeTrustKey = routeTrustKey;
   win.Aether.utils.isRouteTrustedByPatterns = isRouteTrustedByPatterns;
   win.Aether.utils.verifyRouteResponse = verifyRouteResponse;

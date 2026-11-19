@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `AotEngine`, `Router`, `UiViewportState`, and `LayoutCache` JNI implementations.
+//! `AotEngine`, `Router`, `AetherHostState`, and `LayoutCache` JNI implementations.
 
 use super::*;
 
@@ -588,12 +588,12 @@ pub unsafe extern "system" fn nativeRouterBootstrapNavigation<'local>(
 }
 
 // =============================================================================
-// UiViewportState JNI Implementation (Do JNI Right!)
+// AetherHostState JNI Implementation (Do JNI Right!)
 // =============================================================================
 
 /// Allocates a viewport and returns its handle.
 ///
-/// Not a critical native: `UIViewportState::new` allocates. Returns
+/// Not a critical native: `AetherHostState::new` allocates. Returns
 /// `INVALID_HANDLE` if the table is full, which makes the Kotlin constructor
 /// throw.
 #[no_mangle]
@@ -601,7 +601,7 @@ pub unsafe extern "system" fn nativeViewportStateCreate<'local>(
     _env: JNIEnv<'local>,
     _class: JClass<'local>,
 ) -> jlong {
-    VIEWPORT_HANDLES.insert(std::sync::Arc::new(UIViewportState::new()))
+    VIEWPORT_HANDLES.insert(std::sync::Arc::new(AetherHostState::new()))
 }
 
 pub(crate) fn defer_viewport_drop(resources: Box<dyn Send + 'static>) {
@@ -743,7 +743,7 @@ pub unsafe extern "system" fn nativeViewportStateApplySerializedLayout<'local>(
         throw_java(
             &mut env,
             "java/lang/IllegalStateException",
-            "applySerializedLayout on a destroyed UiViewportState",
+            "applySerializedLayout on a destroyed AetherHostState",
         );
         return;
     };
@@ -768,7 +768,7 @@ pub unsafe extern "system" fn nativeViewportStateApplySerializedLayout<'local>(
 }
 
 /// Runs one pass of the viewport's lifecycle scopes against the store
-/// (`UIViewportState::lifecycle_pass`, STATE_SEMANTICS.md §11.1): the transitions
+/// (`AetherHostState::lifecycle_pass`, STATE_SEMANTICS.md §11.1): the transitions
 /// and their actions as a cursor buffer, or null when no guard moved.
 ///
 /// Plain native: evaluates every guard and allocates the returned array.
@@ -792,7 +792,7 @@ pub unsafe extern "system" fn nativeViewportStateLifecyclePass<'local>(
 }
 
 /// The screen is leaving: the live scopes' teardowns, deepest first
-/// (`UIViewportState::lifecycle_leave`), or null when there are none. Every
+/// (`AetherHostState::lifecycle_leave`), or null when there are none. Every
 /// scope counts as unmounted afterwards.
 ///
 /// Plain native: allocates the returned array.
@@ -846,7 +846,7 @@ fn non_empty_jbytes(env: &mut JNIEnv, bytes: &[u8]) -> jbyteArray {
     bytes_to_jbytearray(env, bytes)
 }
 
-/// Whether the viewport's screen has MCP App embeds (`UIViewportState::mcp_app_has_embeds`).
+/// Whether the viewport's screen has MCP App embeds (`AetherHostState::mcp_app_has_embeds`).
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppHasEmbeds<'local>(
     _env: JNIEnv<'local>,
@@ -859,7 +859,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppHasEmbeds<'local>(
     jboolean::from(has)
 }
 
-/// The screen's embed table (`UIViewportState::mcp_app_embeds`), or null.
+/// The screen's embed table (`AetherHostState::mcp_app_embeds`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppEmbeds<'local>(
     mut env: JNIEnv<'local>,
@@ -872,7 +872,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppEmbeds<'local>(
     non_empty_jbytes(&mut env, &bytes)
 }
 
-/// The embed's current `ui://` URI (`UIViewportState::mcp_app_uri`), or null.
+/// The embed's current `ui://` URI (`AetherHostState::mcp_app_uri`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppUri<'local>(
     mut env: JNIEnv<'local>,
@@ -891,7 +891,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppUri<'local>(
     non_empty_jstring(&mut env, &uri)
 }
 
-/// The embed's action for `trigger`, with `$event` bound (`UIViewportState::mcp_app_actions`).
+/// The embed's action for `trigger`, with `$event` bound (`AetherHostState::mcp_app_actions`).
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppActions<'local>(
     mut env: JNIEnv<'local>,
@@ -910,7 +910,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppActions<'local>(
     non_empty_jbytes(&mut env, &bytes)
 }
 
-/// Starts the embed's bridge session over (`UIViewportState::mcp_app_reset_session`): the
+/// Starts the embed's bridge session over (`AetherHostState::mcp_app_reset_session`): the
 /// teardown request for the old document, or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppResetSession<'local>(
@@ -927,7 +927,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppResetSession<'local>(
 }
 
 /// Handles one message from an embed's app
-/// (`UIViewportState::mcp_app_handle_message_encoded`), or null for an unknown viewport.
+/// (`AetherHostState::mcp_app_handle_message_encoded`), or null for an unknown viewport.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppHandleMessage<'local>(
     mut env: JNIEnv<'local>,
@@ -950,7 +950,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppHandleMessage<'local>(
     non_empty_jbytes(&mut env, &bytes)
 }
 
-/// The reply to a `tools/call` whose actions ran (`UIViewportState::mcp_app_complete_tool_call`).
+/// The reply to a `tools/call` whose actions ran (`AetherHostState::mcp_app_complete_tool_call`).
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppCompleteToolCall<'local>(
     mut env: JNIEnv<'local>,
@@ -976,7 +976,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppCompleteToolCall<'local>(
 }
 
 /// The notifications a ready app has not seen yet
-/// (`UIViewportState::mcp_app_pending_notifications`), or null.
+/// (`AetherHostState::mcp_app_pending_notifications`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppPendingNotifications<'local>(
     mut env: JNIEnv<'local>,
@@ -1032,7 +1032,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppResolveRequestUrl<'local>
     non_empty_jstring(&mut env, &url)
 }
 
-/// Negotiated `accept` query token for an embed (`UIViewportState::mcp_app_accept`), or null.
+/// Negotiated `accept` query token for an embed (`AetherHostState::mcp_app_accept`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppAccept<'local>(
     mut env: JNIEnv<'local>,
@@ -1105,7 +1105,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppCheckConnectUrl<'local>(
 }
 
 /// Initializes an isolated child `StateStore` for a native `.pb` `<McpApp>` embed
-/// (`UIViewportState::mcp_app_init_guest_store`).
+/// (`AetherHostState::mcp_app_init_guest_store`).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn nativeViewportStateMcpAppInitGuestStore<'local>(
@@ -1143,7 +1143,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppInitGuestStore<'local>(
 }
 
 /// Synchronizes `mcp.*` keys onto `guest_store_handle`
-/// (`UIViewportState::mcp_app_sync_guest_store`).
+/// (`AetherHostState::mcp_app_sync_guest_store`).
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMcpAppSyncGuestStore<'local>(
     mut env: JNIEnv<'local>,
@@ -1169,7 +1169,7 @@ pub unsafe extern "system" fn nativeViewportStateMcpAppSyncGuestStore<'local>(
     jboolean::from(changed)
 }
 
-/// Whether the viewport's screen declares agent tools (`UIViewportState::agent_tools_has_tools`).
+/// Whether the viewport's screen declares agent tools (`AetherHostState::agent_tools_has_tools`).
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolsHasTools<'local>(
     _env: JNIEnv<'local>,
@@ -1182,7 +1182,7 @@ pub unsafe extern "system" fn nativeViewportStateAgentToolsHasTools<'local>(
     jboolean::from(has)
 }
 
-/// The screen's tool catalog, JSON (`UIViewportState::agent_tools_catalog`), or null.
+/// The screen's tool catalog, JSON (`AetherHostState::agent_tools_catalog`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolsCatalog<'local>(
     mut env: JNIEnv<'local>,
@@ -1199,7 +1199,7 @@ pub unsafe extern "system" fn nativeViewportStateAgentToolsCatalog<'local>(
     non_empty_jstring(&mut env, &json)
 }
 
-/// The screen's tool catalog in cursor form (`UIViewportState::agent_tools_catalog_encoded`), or
+/// The screen's tool catalog in cursor form (`AetherHostState::agent_tools_catalog_encoded`), or
 /// null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolsCatalogEncoded<'local>(
@@ -1217,7 +1217,7 @@ pub unsafe extern "system" fn nativeViewportStateAgentToolsCatalogEncoded<'local
     non_empty_jbytes(&mut env, &bytes)
 }
 
-/// Prepares an agent's call of a tool (`UIViewportState::agent_tool_prepare_invocation`), or null.
+/// Prepares an agent's call of a tool (`AetherHostState::agent_tool_prepare_invocation`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolPrepareInvocation<'local>(
     mut env: JNIEnv<'local>,
@@ -1240,7 +1240,7 @@ pub unsafe extern "system" fn nativeViewportStateAgentToolPrepareInvocation<'loc
     non_empty_jbytes(&mut env, &bytes)
 }
 
-/// A tool's result once its action ran (`UIViewportState::agent_tool_evaluate_result`), or null.
+/// A tool's result once its action ran (`AetherHostState::agent_tool_evaluate_result`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolEvaluateResult<'local>(
     mut env: JNIEnv<'local>,
@@ -1264,7 +1264,7 @@ pub unsafe extern "system" fn nativeViewportStateAgentToolEvaluateResult<'local>
 }
 
 /// The submitted arguments and result of a form-linked tool the user submitted
-/// (`UIViewportState::agent_tool_submission`), or null.
+/// (`AetherHostState::agent_tool_submission`), or null.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateAgentToolSubmission<'local>(
     mut env: JNIEnv<'local>,
@@ -1615,7 +1615,7 @@ pub unsafe extern "system" fn nativeViewportStateApplyStateStringInto<'local>(
 }
 
 /// Whether reconciling `keys` is cheap enough to run on the UI thread
-/// ([`UIViewportState::can_apply_keys_inline`]). Never blocks: a contended
+/// ([`AetherHostState::can_apply_keys_inline`]). Never blocks: a contended
 /// binding table answers `false`. A dead viewport or unreadable array answers
 /// `false` too, which sends the host down its background path.
 #[no_mangle]
@@ -1667,7 +1667,7 @@ pub unsafe extern "system" fn nativeViewportStateApplyChangedKeys<'local>(
 }
 
 /// Makes `dark` the active color scheme and restyles the mounted tree for it
-/// (`UIViewportState::apply_color_scheme`). Returns the handles of the nodes whose paint
+/// (`AetherHostState::apply_color_scheme`). Returns the handles of the nodes whose paint
 /// changed (the same contract as `nativeApplyChangedKeys`); null when the viewport is gone.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateApplyColorScheme<'local>(
@@ -1684,7 +1684,7 @@ pub unsafe extern "system" fn nativeViewportStateApplyColorScheme<'local>(
 }
 
 /// Turns high contrast on or off and restyles the mounted tree for it
-/// (`UIViewportState::apply_contrast`). Returns the handles of the nodes whose paint changed;
+/// (`AetherHostState::apply_contrast`). Returns the handles of the nodes whose paint changed;
 /// null when the viewport is gone.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateApplyContrast<'local>(
@@ -1701,7 +1701,7 @@ pub unsafe extern "system" fn nativeViewportStateApplyContrast<'local>(
 }
 
 /// Makes viewport `handle`'s root inherit the text properties in effect for the children of
-/// `node_handle` in viewport `parent_handle` (`UIViewportState::inherit_text_from`): a lazy
+/// `node_handle` in viewport `parent_handle` (`AetherHostState::inherit_text_from`): a lazy
 /// view's layout inherits from the lazy view, as on the web. Returns the handles of the nodes
 /// whose style changed; null when either viewport is gone.
 #[no_mangle]
@@ -1729,7 +1729,7 @@ pub unsafe extern "system" fn nativeViewportStateInheritTextFrom<'local>(
 /// `nativeApplyDataUpdate`); null means the viewport is gone or the JVM
 /// refused the array.
 /// Sets the initial window of the repeaters the host may virtualize
-/// (`UIViewportState::set_repeater_window`); 0 or less mounts every item.
+/// (`AetherHostState::set_repeater_window`); 0 or less mounts every item.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateSetRepeaterWindow<'local>(
     _env: JNIEnv<'local>,
@@ -1742,7 +1742,7 @@ pub unsafe extern "system" fn nativeViewportStateSetRepeaterWindow<'local>(
 }
 
 /// How many items the repeater at `node_handle` leaves unmounted
-/// (`UIViewportState::repeater_pending`), saturated to `jint`; 0 when the
+/// (`AetherHostState::repeater_pending`), saturated to `jint`; 0 when the
 /// viewport is gone or the node is not a windowed repeater.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateRepeaterPending<'local>(
@@ -1758,7 +1758,7 @@ pub unsafe extern "system" fn nativeViewportStateRepeaterPending<'local>(
 
 /// Mounts `more` further items of the windowed repeater at `node_handle`,
 /// every remaining item when `more` is negative
-/// (`UIViewportState::materialize_repeater`). Returns the handles to
+/// (`AetherHostState::materialize_repeater`). Returns the handles to
 /// invalidate, like `nativeApplyChangedKeys`; null when the viewport is gone.
 #[no_mangle]
 pub unsafe extern "system" fn nativeViewportStateMaterializeRepeater<'local>(
@@ -1777,7 +1777,7 @@ pub unsafe extern "system" fn nativeViewportStateMaterializeRepeater<'local>(
 }
 
 /// Mounts windowed-repeater rows until `target_id` exists plus `lookahead` more
-/// (`UIViewportState::reveal_id`), so a scroll-to-id can reach an unmounted row.
+/// (`AetherHostState::reveal_id`), so a scroll-to-id can reach an unmounted row.
 /// Returns the handles to invalidate (empty when nothing mounted); null when the
 /// viewport is gone.
 #[no_mangle]
@@ -2267,6 +2267,32 @@ pub unsafe extern "system" fn nativeCacheApplyBasePath<'local>(
     let base_path = jstring_to_rust_string(&mut env, base_path);
     let applied = crate::aetherux_client_apply_base_path(route, base_path);
     rust_str_to_jstring(&mut env, &applied)
+}
+
+/// `aetherux_client_route_url`: the URL path of `route`'s `.pb` page under `base_path`.
+#[no_mangle]
+pub unsafe extern "system" fn nativeCacheRouteUrl<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    route: JString<'local>,
+    base_path: JString<'local>,
+) -> jstring {
+    let route = jstring_to_rust_string(&mut env, route);
+    let base_path = jstring_to_rust_string(&mut env, base_path);
+    let url = crate::aetherux_client_route_url(route, base_path);
+    rust_str_to_jstring(&mut env, &url)
+}
+
+/// `aetherux_client_layout_base_path`: a `LayoutResponse`'s normalized `base_path`, or "".
+#[no_mangle]
+pub unsafe extern "system" fn nativeCacheLayoutBasePath<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    layout: JByteArray<'local>,
+) -> jstring {
+    let bytes = if layout.is_null() { Vec::new() } else { jbytearray_to_vec(&mut env, &layout) };
+    let base_path = crate::aetherux_client_layout_base_path(bytes);
+    rust_str_to_jstring(&mut env, &base_path)
 }
 
 /// `aetherux_client_external_access`: 0 refuse, 1 untrusted, 2 per-origin.

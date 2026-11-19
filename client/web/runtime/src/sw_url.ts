@@ -15,7 +15,7 @@
 /**
  * The one script URL every plugin registers `/_aether/sw.js` under.
  *
- * A page has a single worker registration for scope `/`, and registering a
+ * A page has a single worker registration for its scope, and registering a
  * different script URL replaces it. The notifications plugin and the offline
  * plugin both register the worker, so both must ask for the same URL, built
  * from the page's config tags: `?fg=action` when push notifications are
@@ -23,9 +23,13 @@
  * `offline=1` when the app enables the offline worker (`__AE_OFFLINE_CONFIG__`).
  */
 
+import {appAssetUrl} from './app_base';
 import {AE} from './constants';
 
-/** Where the worker script is served (`Service-Worker-Allowed: /`). */
+/**
+ * Where the worker script is served (`Service-Worker-Allowed: /`), under the
+ * app's base path (app_base.ts; registered for `serviceWorkerScope()`).
+ */
 export const SW_SCRIPT_PATH = '/_aether/sw.js';
 
 function readJsonTag(id: string): unknown {
@@ -71,7 +75,6 @@ export function serviceWorkerScriptUrl(
   const params: string[] = [];
   if (foregroundAction) params.push('fg=action');
   if (offline) params.push('offline=1');
-  return params.length
-    ? `${SW_SCRIPT_PATH}?${params.join('&')}`
-    : SW_SCRIPT_PATH;
+  const script = appAssetUrl(SW_SCRIPT_PATH);
+  return params.length ? `${script}?${params.join('&')}` : script;
 }

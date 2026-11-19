@@ -51,7 +51,7 @@ import kotlinx.coroutines.launch
  */
 internal class FlatActionEnv
 internal constructor(
-  val viewportState: UiViewportState,
+  val viewportState: AetherHostState,
   var stateStore: StateStore,
   var layoutCache: LayoutCache?,
   var navigationListener: NavigationListener?,
@@ -86,7 +86,7 @@ internal constructor(
  */
 @Composable
 internal fun rememberFlatActionEnv(
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   navigationListener: NavigationListener?,
@@ -409,7 +409,7 @@ internal object FlatNodeActions {
     node: UpbNode,
     vp: Long,
     flags: Long,
-    viewportState: UiViewportState?,
+    viewportState: AetherHostState?,
   ): Boolean {
     if ((flags and RENDER_FLAG_HAS_ACTIONS) == 0L) return false
     return (node.scanCanvasActionTriggers(vp, viewportState) and CANVAS_ACTION_ON_LONG_PRESS) != 0

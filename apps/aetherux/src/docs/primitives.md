@@ -205,8 +205,9 @@ Row(
   horizontalArrangement = Arrangement.spacedBy(12.dp),
   verticalAlignment = Alignment.CenterVertically,
 ) {
-  Image(
-    src = "/avatar.png",
+  AsyncImage(
+    model = "/avatar.png",
+    contentDescription = "Jane Doe",
     modifier = Modifier.size(40.dp).clip(RoundedCornerShape(20.dp)),
   )
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -220,7 +221,7 @@ Row(
 
 ```swift
 HStack(spacing: 12) {
-  AsyncImage(url: "/avatar.png")
+  AsyncImage(url: URL(string: "/avatar.png"))
     .frame(width: 40, height: 40)
     .cornerRadius(20)
   VStack(alignment: .leading, spacing: 4) {
@@ -309,17 +310,33 @@ The following example wraps a vertical feed inside a `ScrollView`:
 
 \=== "Compose"
 
+<!-- snippet: expr
+@Composable fun FeedHeader() { Text("FeedHeader") }
+@Composable fun FeedList(items: List<String>) { Text("FeedList") }
+---
+val items = listOf("First post", "Second post")
+-->
+
 ```kotlin
 Column(
   verticalArrangement = Arrangement.spacedBy(16.dp),
   modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
 ) {
   FeedHeader()
-  FeedList(items = props.items)
+  FeedList(items = items)
 }
 ```
 
 \=== "SwiftUI"
+
+<!-- snippet: expr
+struct FeedItem {
+  let id: String
+  let title: String
+}
+---
+let items = [FeedItem(id: "1", title: "Hello")]
+-->
 
 ```swift
 ScrollView(.vertical) {
@@ -336,6 +353,12 @@ ScrollView(.vertical) {
 
 === "JSX"
 
+<!-- snippet: expr
+function FeedHeader() { return <Text>Feed</Text>; }
+function FeedList({ items }) { return <Text>{items.length} posts</Text>; }
+---
+-->
+
 ```jsx
 <ScrollView direction="vertical" showIndicators={false}>
   <Stack direction="vertical" spacing={16} style={{ padding: 16 }}>
@@ -347,6 +370,22 @@ ScrollView(.vertical) {
 
 \=== "Flutter"
 
+<!-- snippet: expr
+class FeedHeader extends StatelessWidget {
+  const FeedHeader({super.key});
+  @override
+  Widget build(BuildContext context) => const Text('Feed');
+}
+class FeedList extends StatelessWidget {
+  const FeedList({super.key, required this.items});
+  final List<String> items;
+  @override
+  Widget build(BuildContext context) => Text('${items.length} posts');
+}
+---
+final List<String> items = const ['Post 1'];
+-->
+
 ```dart
 SingleChildScrollView(
   scrollDirection: Axis.vertical,
@@ -356,7 +395,7 @@ SingleChildScrollView(
       spacing: 16,
       children: [
         const FeedHeader(),
-        FeedList(items: widget.items),
+        FeedList(items: items),
       ],
     ),
   ),
@@ -388,6 +427,14 @@ The following example uses `Spacer` and `Suspense` to stream a heavy chart compo
 
 \=== "Compose"
 
+<!-- snippet: expr
+@Composable fun Header(title: String) { Text("Header") }
+@Composable fun LoadingSkeleton() { Text("LoadingSkeleton") }
+@Composable fun HeavyAnalyticsChart(data: List<Int>) { Text("HeavyAnalyticsChart") }
+---
+val chartData = listOf(3, 5, 8)
+-->
+
 ```kotlin
 Column {
   Header(title = "Dashboard")
@@ -396,7 +443,7 @@ Column {
     Fallback {
       LoadingSkeleton()
     }
-    HeavyAnalyticsChart(data = props.chartData)
+    HeavyAnalyticsChart(data = chartData)
   }
 }
 ```
@@ -409,17 +456,26 @@ VStack(alignment: .leading, spacing: 0) {
     .font(.title2.bold())
   Spacer(minLength: 16)
   Suspense(fallback: { ProgressView() }) {
-    LazyView(src: "/analytics/chart")
+    LazyView(src: "/analytics/chart") {
+      EmptyView()
+    }
   }
 }
 ```
 
 \=== "JSX"
 
+<!-- snippet: expr
+function Header({ title }) { return <Text>{title}</Text>; }
+function LoadingSkeleton() { return <Box style={{ height: 120 }} />; }
+function HeavyAnalyticsChart({ data }) { return <Text>{data.length} points</Text>; }
+---
+-->
+
 ```jsx
 <Stack direction="vertical">
   <Header title="Dashboard" />
-  <Spacer height={16} />
+  <Box style={{ height: 16 }} />
   <Suspense fallback={<LoadingSkeleton />}>
     <HeavyAnalyticsChart data={props.chartData} />
   </Suspense>
@@ -427,6 +483,28 @@ VStack(alignment: .leading, spacing: 0) {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+class Header extends StatelessWidget {
+  const Header({super.key, required this.title});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Text(title);
+}
+class LoadingSkeleton extends StatelessWidget {
+  const LoadingSkeleton({super.key});
+  @override
+  Widget build(BuildContext context) => const SizedBox(height: 120);
+}
+class HeavyAnalyticsChart extends StatelessWidget {
+  const HeavyAnalyticsChart({super.key, required this.data});
+  final List<double> data;
+  @override
+  Widget build(BuildContext context) => Text('${data.length} points');
+}
+---
+final Future<List<double>> chartDataFuture = Future.value(const [3, 5, 8]);
+-->
 
 ```dart
 Column(
@@ -534,62 +612,53 @@ Aether supports multi-platform tabular data rendering with accessibility roles (
 | Component          | HTML tag      | Compose          | Dart widget         | Accessibility  | Description        |
 :                    :               : composable       :                     : role           :                    :
 | :----------------- | :------------ | :--------------- | :------------------ | :------------- | :----------------- |
-| **`Table`**        | `<table>`     | `Table()`        | `Table()`,          | `table`        | Root table         |
+| **`Table`**        | `<table>`     | —                | `Table()`,          | `table`        | Root table         |
 :                    :               :                  : `DataTable()`       :                : container.         :
-| **`Thead` /        | `<thead>`,    | `Thead()`,       | `DataTable(columns: | `rowgroup`     | Header, body, and  |
-: `Tbody` /          : `<tbody>`,    : `Tbody()`,       : ..., rows\: ...)`   :                : footer row groups. :
-: `Tfoot`**          : `<tfoot>`     : `Tfoot()`        :                     :                :                    :
-| **`TableRow`**     | `<tr>`        | `TableRow()` /   | `TableRow()`,       | `row`          | Horizontal table   |
-:                    :               : `Tr()`           : `DataRow()`         :                : row.               :
-| **`TableHeader`**  | `<th>`        | `TableHeader()`  | `DataColumn()`,     | `columnheader` | Header cell        |
-:                    :               : / `Th()`         : `TableHeader()`     : / `rowheader`  : supporting         :
+| **`Thead` /        | `<thead>`,    | —                | `DataTable(columns: | `rowgroup`     | Header, body, and  |
+: `Tbody` /          : `<tbody>`,    :                  : ..., rows\: ...)`   :                : footer row groups. :
+: `Tfoot`**          : `<tfoot>`     :                  :                     :                :                    :
+| **`TableRow`**     | `<tr>`        | —                | `TableRow()`,       | `row`          | Horizontal table   |
+:                    :               :                  : `DataRow()`         :                : row.               :
+| **`TableHeader`**  | `<th>`        | —                | `DataColumn()`,     | `columnheader` | Header cell        |
+:                    :               :                  : `TableHeader()`     : / `rowheader`  : supporting         :
 :                    :               :                  :                     :                : `scope="col|row"`. :
-| **`TableCell`**    | `<td>`        | `TableCell()` /  | `DataCell()`,       | `cell`         | Data cell          |
-:                    :               : `Td()`           : `TableCell()`       :                : supporting         :
+| **`TableCell`**    | `<td>`        | —                | `DataCell()`,       | `cell`         | Data cell          |
+:                    :               :                  : `TableCell()`       :                : supporting         :
 :                    :               :                  :                     :                : `colSpan` and      :
 :                    :               :                  :                     :                : `rowSpan`.         :
-| **`TableCaption`** | `<caption>`   | `TableCaption()` | `TableCaption()`    | `caption`      | Accessible title   |
-:                    :               : / `Caption()`    :                     :                : or summary for the :
+| **`TableCaption`** | `<caption>`   | —                | `TableCaption()`    | `caption`      | Accessible title   |
+:                    :               :                  :                     :                : or summary for the :
 :                    :               :                  :                     :                : table.             :
-| **`ColGroup` /     | `<colgroup>`, | `ColGroup()`,    | `columnWidths`      | `none`         | Column width and   |
-: `Col`**            : `<col>`       : `Col()`          :                     :                : span definitions.  :
+| **`ColGroup` /     | `<colgroup>`, | —                | `columnWidths`      | `none`         | Column width and   |
+: `Col`**            : `<col>`       :                  :                     :                : span definitions.  :
 
 The following example renders a financial summary table with column and row headers:
 
 \=== "Compose"
 
 ```kotlin
-Table(modifier = Modifier.fillMaxWidth()) {
-  TableCaption { Text("Quarterly Financial Performance") }
-  ColGroup {
-    Col(modifier = Modifier.width("40%"))
-    Col(modifier = Modifier.width("30%"))
-    Col(modifier = Modifier.width("30%"))
+// Compose has no table composable: lay the table out with rows and weights. It renders
+// as a table-like layout, without table semantics.
+Column(modifier = Modifier.fillMaxWidth()) {
+  Text("Quarterly Financial Performance", fontWeight = FontWeight.Bold)
+  Row {
+    Text("Department", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.4f))
+    Text("Budget", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.3f))
+    Text("Actual", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.3f))
   }
-  Thead {
-    TableRow {
-      TableHeader(modifier = Modifier.tableScope("col")) { Text("Department") }
-      TableHeader(modifier = Modifier.tableScope("col")) { Text("Budget") }
-      TableHeader(modifier = Modifier.tableScope("col")) { Text("Actual") }
-    }
+  Row {
+    Text("Engineering", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.4f))
+    Text("$1,200,000", modifier = Modifier.weight(0.3f))
+    Text("$1,150,000", modifier = Modifier.weight(0.3f))
   }
-  Tbody {
-    TableRow {
-      TableHeader(modifier = Modifier.tableScope("row")) { Text("Engineering") }
-      TableCell { Text("$1,200,000") }
-      TableCell { Text("$1,150,000") }
-    }
-    TableRow {
-      TableHeader(modifier = Modifier.tableScope("row")) { Text("Marketing") }
-      TableCell { Text("$600,000") }
-      TableCell { Text("$620,000") }
-    }
+  Row {
+    Text("Marketing", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.4f))
+    Text("$600,000", modifier = Modifier.weight(0.3f))
+    Text("$620,000", modifier = Modifier.weight(0.3f))
   }
-  Tfoot {
-    TableRow {
-      TableHeader(modifier = Modifier.tableScope("row")) { Text("Total") }
-      TableCell(modifier = Modifier.colSpan(2)) { Text("$1,770,000") }
-    }
+  Row {
+    Text("Total", fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.4f))
+    Text("$1,770,000", modifier = Modifier.weight(0.6f))
   }
 }
 ```
@@ -597,31 +666,31 @@ Table(modifier = Modifier.fillMaxWidth()) {
 \=== "SwiftUI"
 
 ```swift
-Table {
-  TableCaption { Text("Quarterly Financial Performance") }
+DataTable {
+  TableCaption("Quarterly Financial Performance")
   Thead {
-    TableRow {
-      TableHeader(scope: "col") { Text("Department") }
-      TableHeader(scope: "col") { Text("Budget") }
-      TableHeader(scope: "col") { Text("Actual") }
+    DataTableRow {
+      TableHeader("Department", scope: "col")
+      TableHeader("Budget", scope: "col")
+      TableHeader("Actual", scope: "col")
     }
   }
-  Tbody {
-    TableRow {
-      TableHeader(scope: "row") { Text("Engineering") }
-      TableCell { Text("$1,200,000") }
-      TableCell { Text("$1,150,000") }
+  TableBody {
+    DataTableRow {
+      TableHeader("Engineering", scope: "row")
+      TableCell("$1,200,000")
+      TableCell("$1,150,000")
     }
-    TableRow {
-      TableHeader(scope: "row") { Text("Marketing") }
-      TableCell { Text("$600,000") }
-      TableCell { Text("$620,000") }
+    DataTableRow {
+      TableHeader("Marketing", scope: "row")
+      TableCell("$600,000")
+      TableCell("$620,000")
     }
   }
-  Tfoot {
-    TableRow {
-      TableHeader(scope: "row") { Text("Total") }
-      TableCell(colSpan: 2) { Text("$1,770,000") }
+  TableFooter {
+    DataTableRow {
+      TableHeader("Total", scope: "row")
+      TableCell("$1,770,000", colSpan: 2)
     }
   }
 }
@@ -680,26 +749,26 @@ Column(
         1: FractionColumnWidth(0.3),
         2: FractionColumnWidth(0.3),
       },
-      children: const [
+      children: [
         TableRow(children: [
-          Semantics(header: true, child: Text('Department')),
-          Semantics(header: true, child: Text('Budget')),
-          Semantics(header: true, child: Text('Actual')),
+          Semantics(header: true, child: const Text('Department')),
+          Semantics(header: true, child: const Text('Budget')),
+          Semantics(header: true, child: const Text('Actual')),
         ]),
         TableRow(children: [
-          Semantics(header: true, child: Text('Engineering')),
-          Text('\$1,200,000'),
-          Text('\$1,150,000'),
+          Semantics(header: true, child: const Text('Engineering')),
+          const Text('\$1,200,000'),
+          const Text('\$1,150,000'),
         ]),
         TableRow(children: [
-          Semantics(header: true, child: Text('Marketing')),
-          Text('\$600,000'),
-          Text('\$620,000'),
+          Semantics(header: true, child: const Text('Marketing')),
+          const Text('\$600,000'),
+          const Text('\$620,000'),
         ]),
         TableRow(children: [
-          Semantics(header: true, child: Text('Total')),
-          Text('\$1,800,000'),
-          Text('\$1,770,000'),
+          Semantics(header: true, child: const Text('Total')),
+          const Text('\$1,800,000'),
+          const Text('\$1,770,000'),
         ]),
       ],
     ),

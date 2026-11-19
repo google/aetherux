@@ -18,7 +18,12 @@ layout: "default"
 
 Aether proporciona dos primitivas de gráficos 2D que se renderizan de forma nativa en Android, iOS y la Web sin usar WebViews:
 
-* **`<svg>` / `Svg()`** es declarativa. Úsala para iconos, ilustraciones, indicadores y gráficos vectoriales con `<animate>` y `<animateTransform>`. No requiere ejecución de scripts en el cliente.
+*   **`<svg>`** es declarativa. Úsala para iconos, ilustraciones, indicadores y
+    gráficos vectoriales con `<animate>` y `<animateTransform>` (creada con
+    `Canvas` + `rememberInfiniteTransition` en Compose,
+    `TimelineView(.animation)` + `Canvas` en SwiftUI, `<svg>` en JSX o
+    `CustomPaint` + `AnimationController` en Flutter). No requiere ejecución de
+    scripts en el cliente.
 * **`<canvas>` / `Canvas()`** es de modo inmediato. Escribes una función `onDraw` que vuelve a dibujar la superficie en cada fotograma. Úsala para gráficos estadísticos, simulaciones, controles deslizantes de línea de tiempo (scrubbers) y dibujo procedimental.
 
 Prefiere `<svg>` cuando pueda expresar tu diseño visual: tiene menor sobrecarga en tiempo de ejecución, funciona cuando los scripts están deshabilitados y utiliza animación SMIL nativa del navegador en la Web.
@@ -30,27 +35,47 @@ Escribe animaciones SMIL como elementos secundarios dentro de `<svg>`:
 \=== "Compose"
 
 ```kotlin
-Svg(viewBox = "0 0 300 80", modifier = Modifier.width("100%").height("100%")) {
-  Circle(cx = 150, cy = 40, r = 8, fill = "#3b82f6") {
-    Animate(attributeName = "r", values = "8;22;8", dur = "1.5s", repeatCount = "indefinite")
-  }
+// Un InfiniteTransition repetitivo controla el radio: ktc lo compila a SVG <animate>.
+val transition = rememberInfiniteTransition(label = "pulse")
+val radius by
+  transition.animateFloat(
+    initialValue = 8f,
+    targetValue = 22f,
+    animationSpec =
+      infiniteRepeatable(
+        animation = tween(durationMillis = 750),
+        repeatMode = RepeatMode.Reverse,
+      ),
+    label = "r",
+  )
+
+Canvas(modifier = Modifier.size(300.dp, 80.dp)) {
+  drawCircle(
+    color = Color(0xFF3B82F6),
+    radius = radius,
+    center = Offset(150f, 40f),
+  )
 }
 ```
 
 \=== "SwiftUI"
 
 ```swift
-Svg(viewBox: "0 0 300 80") {
-  Circle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") {
-    Animate(
-      attributeName: "r",
-      values: "8;22;8",
-      dur: "1.5s",
-      repeatCount: "indefinite"
-    )
+// TimelineView vuelve a dibujar el Canvas en cada fotograma: swc muestrea el radio durante un período y lo compila a SVG <animate>.
+TimelineView(.animation) { timeline in
+  Canvas { context, size in
+    let phase =
+      timeline.date.timeIntervalSinceReferenceDate
+        .truncatingRemainder(dividingBy: 1.5) / 1.5
+    let radius = 8 + 14 * (1 - abs(1 - 2 * phase))
+    context.fill(
+      Path(
+        ellipseIn: CGRect(
+          x: 150 - radius, y: 40 - radius, width: radius * 2, height: radius * 2)),
+      with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)))
   }
 }
-.frame(maxWidth: .infinity, maxHeight: .infinity)
+.frame(width: 300, height: 80)
 ```
 
 === "JSX"
@@ -134,7 +159,7 @@ Canvas(
 \=== "SwiftUI"
 
 ```swift
-Canvas(
+ScriptCanvas(
   animate: true,
   targetFps: 120,
   onDraw: """
@@ -331,7 +356,7 @@ No se admiten las APIs que leen píxeles de vuelta, cargan recursos externos o p
 
 * `getImageData`, `putImageData`, `createImageData`
 * `drawImage`, `createPattern`
-* `isPointInPath`, `isPointInStroke`
+*   `isPointInStroke`
 * `toDataURL`, `toBlob`
 * `ctx.filter`
 

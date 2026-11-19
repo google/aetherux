@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import AetherProtocol
-import Darwin
 import Foundation
 import SQLite3
 import XCTest

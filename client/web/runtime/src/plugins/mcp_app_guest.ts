@@ -45,8 +45,8 @@
 //
 // Activation: `window.__AE_MCP_APP__ === true` (set by the producer bundle,
 // tools/build_app.py `dist/_aether/mcp_apps/`), or a framed page loaded with
-// `?aether_mcp_app=1`. Lazy: gen_aether_entry.py keeps it out of the core
-// bundle (`SKIP_PLUGINS`); the producer bundle inlines it.
+// `?aether_mcp_app=1`. Lazy and internal (plugins.json): never in an app's
+// runtime; the producer bundle inlines it.
 
 const win = (typeof window !== 'undefined'
   ? window

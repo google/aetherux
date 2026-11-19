@@ -196,13 +196,13 @@ Column(
 ) {
   Text(
     "Adaptive theme card",
-    color = AetherTheme.colors.onSurface,
+    color = MaterialTheme.colorScheme.onSurface,
     fontWeight = FontWeight.Bold,
     fontSize = 16.sp,
   )
   Text(
     "Styling updates automatically when switching light, dark, and high-contrast modes.",
-    color = AetherTheme.colors.onSurfaceVariant,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
     fontSize = 14.sp,
   )
 }
@@ -228,7 +228,7 @@ VStack(alignment: .leading, spacing: 4) {
 === "JSX"
 
 ```jsx
-<Column
+<VStack
   style={{
     backgroundColor: "var(--color-surface)",
     padding: "var(--space-4)",
@@ -254,7 +254,7 @@ VStack(alignment: .leading, spacing: 4) {
   >
     Styling updates automatically when switching light, dark, and high-contrast modes.
   </Text>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
@@ -331,6 +331,77 @@ The following table summarizes the CSS selectors supported across all platforms:
 
 For details on mobile CSS selector constraints and compiler profiles, see [Compiler profiles and lean apps](compatibility).
 
+## Theme your app with `theme.css`
+
+Aether's own stylesheets give you structure and design tokens: layout, overlays,
+accessibility, and the token roles that color each component variant. The look
+of your controls comes from your app's theme, `src/styles/theme.css`:
+
+| File                     | Layer    | Holds                                |
+| :----------------------- | :------- | :----------------------------------- |
+| `src/styles/tokens.json` | `tokens` | Your design tokens (colors, spacing, |
+:                          :          : radii, type)                         :
+| `src/styles/theme.css`   | `theme`  | Your component look: button sizes,   |
+: (+ `theme.web.css`)      :          : field boxes, badge and chip shapes,  :
+:                          :          : prose                                :
+| `src/styles/global.css`  | `app`    | Your app's own classes and screens   |
+: (+ `global.web.css`)     :          :                                      :
+
+The bundler finds `theme.css` by convention, next to `global.css`, and compiles
+it into the `theme` layer on Android, iOS, Flutter, and the web
+(`@layer components, theme, app`). A theme rule overrides the framework's
+structure, and any `global.css` rule overrides the theme, whatever their
+specificity. `bin/aether init` copies Aether's default theme
+(`core/styles/aether-theme.css`) into new apps; edit it, replace it, or delete
+it. Without a `theme.css`, controls keep their platform's own look (Material 3
+on Android, SwiftUI on iOS, the browser's on the web).
+
+A markdown docs site's shell follows the same split: its structure (bars,
+rails, scrolling, breakpoints) is in `components`, and its look is in `theme`,
+after your theme's rules, so your button and field sizes don't resize the
+shell's own controls. Restyle the shell from `global.css`.
+
+### Restyle variants through tokens
+
+A component variant is a token role, not a look: `.ae-button-primary` reads
+`--button-primary-bg`, `--button-primary-fg`, and `--button-primary-border`,
+which fall back to the semantic colors (`--color-primary`,
+`--color-on-primary`). Destructive buttons fall back to `--color-error` and
+`--color-on-error`, badges read `--badge-<variant>-*`, and chips read
+`--chip-<variant>-*`. Android, iOS, and Flutter draw the same variants from the
+same semantic tokens, so you rebrand every platform by changing them in
+`tokens.json`:
+
+```json
+{
+  "color": {
+    "primary": { "$type": "color", "$value": "#7C3AED", "modes": { "dark": "#A78BFA" } },
+    "error": { "$type": "color", "$value": "#E11D48", "modes": { "dark": "#FB7185" } }
+  }
+}
+```
+
+To give one variant its own color without changing the semantic palette, define
+its role tokens in `tokens.json`. Every platform reads them: web through the
+`var(--button-secondary-bg, ...)` fallback chain, and Android, iOS, and Flutter
+when they draw the variant.
+
+```json
+{
+  "button": {
+    "secondary": {
+      "bg": { "$type": "color", "$value": "#EDE9FE", "modes": { "dark": "#2E1065" } },
+      "fg": { "$type": "color", "$value": "#5B21B6", "modes": { "dark": "#DDD6FE" } }
+    }
+  }
+}
+```
+
+Don't color a variant class in `theme.css` or `global.css`
+(`.ae-button-secondary { background-color: ... }`): only web reads that rule.
+The compiler warns about it (`AE5009`) and names the role token to define
+instead.
+
 ## Bundle your own fonts
 
 By default, text draws with each platform's system font (Roboto on Android, SF
@@ -373,3 +444,83 @@ synthesized bold above them); a variable face declares its range
 Native clients load TrueType or OpenType files only: list a `.ttf` / `.otf`
 source next to any WOFF2 one. To load the files from somewhere else, set
 `AetherFonts.fontFileResolver` (Android and iOS).
+
+## Configure app icon and vector icon assets
+
+`aether_app_config.json` separates your application's brand mark from in-page UI
+vector icons:
+
+*   **`app_icon`**: Your app's launcher icon, web favicon, PWA icon, and docs
+    header fallback (`src/assets/app_icon.svg` or an inline glyph; top-level
+    `"icon"` remains accepted as a deprecated alias).
+*   **`icons`**: Compile-time vector icon configuration for Material Symbols and
+    custom SVG brand icons across Android, iOS, Web, and Flutter.
+
+```json
+{
+  "name": "Acme",
+  "app_icon": "src/assets/app_icon.svg",
+  "icons": {
+    "material": {
+      "include": ["rocket_launch", "bolt"]
+    },
+    "custom": {
+      "dir": "src/icons",
+      "entries": {
+        "brand_mark": {
+          "src": "src/icons/brand_mark.svg",
+          "tint": "original",
+          "mirror_rtl": false
+        }
+      },
+      "overrides": {
+        "search": {
+          "src": "src/icons/brand_search.svg",
+          "platforms": ["android", "web", "flutter"]
+        }
+      }
+    }
+  }
+}
+```
+
+### Material Symbols (`material:<name>`)
+
+In addition to the 150 cross-platform catalog icons (which render native SF
+Symbols on iOS and vector glyphs on Android, Web, and Flutter), screens can
+reference any Material Symbol (`material:trending_up` in JSX and SwiftUI,
+`Icons.Outlined.TrendingUp` in Compose, or `Icons.trending_up` in Flutter).
+`bin/aether build` instances only the glyphs and `{fill, weight}` variants your
+app uses—styled by your `icon-style.family` (`outlined`, `rounded`, or `sharp`)
+and `icon-style.grade` design tokens—without shipping a multi-megabyte icon
+font. Misspelled symbol names fail compilation with `AE1102` and a closest-match
+suggestion.
+
+When an icon name is chosen by an open-ended runtime expression (for example,
+`<Icon name={row.icon} />`), list the runtime-reachable symbol names in
+`icons.material.include`; otherwise the compiler emits `AE1103` (a warning in
+`permissive` and `parity` profiles, blocking in `strict`). Finite conditional
+branches (`active ? "favorite" : "favorite_border"`) are statically extracted
+automatically with no `include` list required.
+
+### Custom SVG icons
+
+Drop `.svg` files into `src/icons/` (configured via `icons.custom.dir`) or
+register per-icon entries in `icons.custom.entries` to use your own vector icons
+by filename stem (`<Icon name="brand_mark" />` or
+`<Icon name="app:brand_mark" />`):
+
+*   **`"tint": "current"`** (default): Flattens monochrome fills and strokes to
+    follow the icon node's foreground color across light, dark, and
+    high-contrast themes.
+*   **`"tint": "original"`**: Preserves multi-color solid fills and group/path
+    opacities for brand marks while rejecting raster `<image>`, `<text>`,
+    `<filter>`, and `<mask>` elements at build time.
+*   **`icons.custom.overrides`**: Replaces built-in catalog icons on the listed
+    `platforms` (defaulting to `["android", "web", "flutter"]` so iOS keeps
+    native SF Symbols unless `"ios"` is listed explicitly).
+
+Mobile SDKs load icons from the hashed `IconBundle` (`aether_icons.pb` /
+`AetherIcons.pb`) with OTA delta updates, while web SSR inlines a single
+deduplicated `<svg><symbol>` sprite per page with lazy JSON fallback for
+client-side route transitions.

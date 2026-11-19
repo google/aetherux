@@ -27,7 +27,7 @@ import aether_client_core_shared
 /// included), so a key that reaches a node's style accessors is one that does not vary by theme,
 /// or one the token bundle does not define.
 public func resolveTokenKeyToColor(
-  _ tokenKey: String, viewportState: UiViewportState? = nil,
+  _ tokenKey: String, viewportState: AetherHostState? = nil,
   isDark: Bool = upbColorSchemeIsDark()
 ) -> Color? {
   guard !tokenKey.isEmpty else { return nil }
@@ -206,6 +206,10 @@ public struct TypedTransformInfo: Equatable {
   public let rotateDeg: CGFloat
   public let skewXDeg: CGFloat
   public let skewYDeg: CGFloat
+  /// A percentage `translate`, as a fraction of the node's own width (CSS `translateX(-50%)`).
+  public let translateXFraction: CGFloat
+  /// A percentage `translate`, as a fraction of the node's own height.
+  public let translateYFraction: CGFloat
   public init(
     translateX: CGFloat = 0.0,
     translateY: CGFloat = 0.0,
@@ -213,7 +217,9 @@ public struct TypedTransformInfo: Equatable {
     scaleY: CGFloat = 1.0,
     rotateDeg: CGFloat = 0.0,
     skewXDeg: CGFloat = 0.0,
-    skewYDeg: CGFloat = 0.0
+    skewYDeg: CGFloat = 0.0,
+    translateXFraction: CGFloat = 0.0,
+    translateYFraction: CGFloat = 0.0
   ) {
     self.translateX = translateX
     self.translateY = translateY
@@ -222,6 +228,8 @@ public struct TypedTransformInfo: Equatable {
     self.rotateDeg = rotateDeg
     self.skewXDeg = skewXDeg
     self.skewYDeg = skewYDeg
+    self.translateXFraction = translateXFraction
+    self.translateYFraction = translateYFraction
   }
 }
 
@@ -533,7 +541,7 @@ extension UpbNode {
   /// corners, so the typed equivalent of "uniform" is "all four corners resolve and agree"; a
   /// genuinely non-uniform radius stays `nil` here and is served by
   /// `borderTopLeftRadiusCgFloat` and friends. Mirrors Android's `cornerRadiusDp`.
-  public func cornerRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func cornerRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_RADIUS) != 0,
       let topLeft = borderTopLeftRadiusCgFloat(vp: vp, viewportState: viewportState),
       let topRight = borderTopRightRadiusCgFloat(vp: vp, viewportState: viewportState),
@@ -552,7 +560,7 @@ extension UpbNode {
     return topLeft
   }
 
-  public func borderTopLeftRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderTopLeftRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -564,7 +572,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderTopRightRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderTopRightRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -578,7 +586,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderBottomLeftRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderBottomLeftRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -592,7 +600,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderBottomRightRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderBottomRightRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -606,7 +614,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderTopStartRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderTopStartRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -620,7 +628,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderTopEndRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderTopEndRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -632,7 +640,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderBottomStartRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderBottomStartRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -646,7 +654,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderBottomEndRadiusCgFloat(vp: Int64, viewportState: UiViewportState? = nil)
+  public func borderBottomEndRadiusCgFloat(vp: Int64, viewportState: AetherHostState? = nil)
     -> CGFloat?
   {
     guard isValid else { return nil }
@@ -660,7 +668,57 @@ extension UpbNode {
     return nil
   }
 
-  public func backgroundColorVal(vp: Int64, viewportState: UiViewportState? = nil) -> Color? {
+  /// A percentage dimension's fraction (`50%` is `0.5`), or 0 when unset or not finite.
+  static func finiteFraction(_ has: Bool, _ read: () -> Float) -> CGFloat {
+    guard has else { return 0.0 }
+    let v = read()
+    return v.isFinite ? CGFloat(v) : 0.0
+  }
+
+  /// Percentage corner radii (`border-radius: 50%`) as fractions of the box's shorter side, the
+  /// way Compose's `CornerSize(percent)` resolves them, so `50%` on a square is a circle. `nil`
+  /// when the corner is unset or a length (see `borderTopLeftRadiusCgFloat` and friends).
+  public func borderTopLeftRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusTopLeftPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusTopLeftPercentage(vp: vp) })
+  }
+
+  public func borderTopRightRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusTopRightPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusTopRightPercentage(vp: vp) })
+  }
+
+  public func borderBottomLeftRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusBottomLeftPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusBottomLeftPercentage(vp: vp) })
+  }
+
+  public func borderBottomRightRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusBottomRightPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusBottomRightPercentage(vp: vp) })
+  }
+
+  public func borderTopStartRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusTopStartPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusTopStartPercentage(vp: vp) })
+  }
+
+  public func borderTopEndRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusTopEndPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusTopEndPercentage(vp: vp) })
+  }
+
+  public func borderBottomStartRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusBottomStartPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusBottomStartPercentage(vp: vp) })
+  }
+
+  public func borderBottomEndRadiusFraction(vp: Int64) -> CGFloat? {
+    guard isValid, hasLayoutStyleRadiusBottomEndPercentage(vp: vp) else { return nil }
+    return Self.finiteFraction(true, { layoutStyleRadiusBottomEndPercentage(vp: vp) })
+  }
+
+  public func backgroundColorVal(vp: Int64, viewportState: AetherHostState? = nil) -> Color? {
     guard isValid else { return nil }
     if hasLayoutStyleBackgroundColorArgb(vp: vp) {
       return Color(argb: UInt32(bitPattern: layoutStyleBackgroundColorArgb(vp: vp)))
@@ -676,7 +734,7 @@ extension UpbNode {
   }
 
   public func surfaceMaterialVal(
-    vp: Int64, viewportState: UiViewportState? = nil
+    vp: Int64, viewportState: AetherHostState? = nil
   ) -> SurfaceMaterial {
     guard isValid else { return .unspecified }
     if hasLayoutStyleSurfaceMaterialMaterial(vp: vp) {
@@ -715,7 +773,7 @@ extension UpbNode {
   }
 
   public func backdropBlurCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil
+    vp: Int64, viewportState: AetherHostState? = nil
   ) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleBackdropBlurDp(vp: vp) {
@@ -736,7 +794,7 @@ extension UpbNode {
 
   /// Resolves `layout_style.background_gradient` (`GradientInfo`) when it carries at least two
   /// stops whose colors all resolve. Mirrors Android's `UpbNode.backgroundGradientVal`.
-  public func backgroundGradientVal(vp: Int64, viewportState: UiViewportState? = nil)
+  public func backgroundGradientVal(vp: Int64, viewportState: AetherHostState? = nil)
     -> TypedGradient?
   {
     guard isValid else { return nil }
@@ -772,7 +830,7 @@ extension UpbNode {
       tile: parseBackgroundTile(layoutStyleBackgroundSize(vp: vp)))
   }
 
-  public func textColorVal(vp: Int64, viewportState: UiViewportState? = nil) -> Color? {
+  public func textColorVal(vp: Int64, viewportState: AetherHostState? = nil) -> Color? {
     guard isValid else { return nil }
     if hasLayoutStyleTextStyleColorArgb(vp: vp) {
       return Color(argb: UInt32(bitPattern: layoutStyleTextStyleColorArgb(vp: vp)))
@@ -787,7 +845,7 @@ extension UpbNode {
     return nil
   }
 
-  public func borderWidthCgFloat(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat {
+  public func borderWidthCgFloat(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat {
     guard isValid else { return 0.0 }
     let dimDp = layoutStyleBorderWidthDimDp(vp: vp)
     if dimDp > 0 { return CGFloat(dimDp) }
@@ -800,7 +858,7 @@ extension UpbNode {
     return CGFloat(layoutStyleBorderWidth(vp: vp))
   }
 
-  public func borderVal(vp: Int64, viewportState: UiViewportState? = nil) -> (
+  public func borderVal(vp: Int64, viewportState: AetherHostState? = nil) -> (
     width: CGFloat, styleCode: Int32, color: Color
   )? {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_BORDER) != 0 else { return nil }
@@ -864,7 +922,7 @@ extension UpbNode {
     }
   }
 
-  public func borderSidesVal(vp: Int64, viewportState: UiViewportState? = nil) -> TypedBorderSides?
+  public func borderSidesVal(vp: Int64, viewportState: AetherHostState? = nil) -> TypedBorderSides?
   {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_BORDER_SIDES) != 0 else { return nil }
     func resolveSide(
@@ -963,11 +1021,11 @@ extension UpbNode {
       top: top, bottom: bottom, left: left, right: right, start: start, end: end)
   }
 
-  public func boxShadowsVal(vp: Int64, viewportState: UiViewportState? = nil) -> [TypedBoxShadow] {
+  public func boxShadowsVal(vp: Int64, viewportState: AetherHostState? = nil) -> [TypedBoxShadow] {
     return boxShadowsList(vp: vp, viewportState: viewportState)
   }
 
-  public func boxShadowsList(vp: Int64, viewportState: UiViewportState? = nil) -> [TypedBoxShadow] {
+  public func boxShadowsList(vp: Int64, viewportState: AetherHostState? = nil) -> [TypedBoxShadow] {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_BOX_SHADOWS) != 0 else { return [] }
     let count = layoutStyleBoxShadowsCount(vp: vp)
     guard count > 0 else { return [] }
@@ -1030,7 +1088,7 @@ extension UpbNode {
   }
 
   /// Typed `TextStyle.text_shadows` layers (`<offset-x> <offset-y> [blur-radius] [color]`).
-  public func textShadowsList(vp: Int64, viewportState: UiViewportState? = nil) -> [TypedBoxShadow]
+  public func textShadowsList(vp: Int64, viewportState: AetherHostState? = nil) -> [TypedBoxShadow]
   {
     guard isValid else { return [] }
     let count = layoutStyleTextStyleTextShadowsCount(vp: vp)
@@ -1092,7 +1150,7 @@ extension UpbNode {
   /// `BORDER_STYLE_NONE` check -- web emits `outline: {w} none {color}` for
   /// `outline: none` and paints nothing, whereas iOS happily stroked a solid
   /// line of that width.
-  public func outlineVal(vp: Int64, viewportState: UiViewportState? = nil) -> TypedOutline? {
+  public func outlineVal(vp: Int64, viewportState: AetherHostState? = nil) -> TypedOutline? {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_OUTLINE) != 0 else { return nil }
     let w: CGFloat
     if hasLayoutStyleOutlineWidthDp(vp: vp) {
@@ -1271,7 +1329,7 @@ extension UpbNode {
   /// Typed `TextStyle.font_size`, in web precedence order: token -> percentage
   /// -> dp. The legacy `UINode.font_size` int this used to fall back to is
   /// `reserved` in layout.proto.
-  public func fontSizeVal(vp: Int64, viewportState: UiViewportState? = nil) -> TypedTextLength? {
+  public func fontSizeVal(vp: Int64, viewportState: AetherHostState? = nil) -> TypedTextLength? {
     guard isValid else { return nil }
     if hasLayoutStyleTextStyleFontSizeTokenKey(vp: vp) {
       if let resolved = resolveTokenKeyToCgFloat(
@@ -1294,7 +1352,7 @@ extension UpbNode {
   /// font size is measured against; SwiftUI has no ambient font-size query, so
   /// callers pass the size in effect at that point in the tree.
   public func fontSizeCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, inheritedFontSize: CGFloat = 17.0
+    vp: Int64, viewportState: AetherHostState? = nil, inheritedFontSize: CGFloat = 17.0
   ) -> CGFloat? {
     return fontSizeVal(vp: vp, viewportState: viewportState)?.resolved(fontSize: inheritedFontSize)
   }
@@ -1341,7 +1399,7 @@ extension UpbNode {
 
   /// Typed `TextStyle.line_height`. The token arm is resolved via CoreTokenResolver;
   /// percentage is a multiple of the font size; dp is an absolute height.
-  public func lineHeightVal(vp: Int64, viewportState: UiViewportState? = nil) -> TypedTextLength? {
+  public func lineHeightVal(vp: Int64, viewportState: AetherHostState? = nil) -> TypedTextLength? {
     guard isValid else { return nil }
     if hasLayoutStyleTextStyleLineHeightTokenKey(vp: vp) {
       let key = layoutStyleTextStyleLineHeightTokenKey(vp: vp)
@@ -1359,7 +1417,7 @@ extension UpbNode {
   }
 
   public func lineHeightCgFloat(
-    vp: Int64, viewportState: UiViewportState? = nil, inheritedFontSize: CGFloat = 17.0
+    vp: Int64, viewportState: AetherHostState? = nil, inheritedFontSize: CGFloat = 17.0
   ) -> CGFloat? {
     return lineHeightVal(vp: vp, viewportState: viewportState)?.resolved(
       fontSize: inheritedFontSize)
@@ -1367,7 +1425,7 @@ extension UpbNode {
 
   /// Typed `TextStyle.letter_spacing`: token -> percentage (of the font size)
   /// -> dp.
-  public func letterSpacingVal(vp: Int64, viewportState: UiViewportState? = nil)
+  public func letterSpacingVal(vp: Int64, viewportState: AetherHostState? = nil)
     -> TypedTextLength?
   {
     guard isValid else { return nil }
@@ -1392,7 +1450,7 @@ extension UpbNode {
   }
 
   /// Typed `TextStyle.fade_width`.
-  public func fadeWidthVal(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func fadeWidthVal(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleTextStyleFadeWidthTokenKey(vp: vp) {
       return resolveTokenKeyToCgFloat(
@@ -1405,7 +1463,7 @@ extension UpbNode {
   }
 
   /// Typed `TextStyle.fade_offset`.
-  public func fadeOffsetVal(vp: Int64, viewportState: UiViewportState? = nil) -> CGFloat? {
+  public func fadeOffsetVal(vp: Int64, viewportState: AetherHostState? = nil) -> CGFloat? {
     guard isValid else { return nil }
     if hasLayoutStyleTextStyleFadeOffsetTokenKey(vp: vp) {
       return resolveTokenKeyToCgFloat(
@@ -1468,7 +1526,7 @@ extension UpbNode {
 
   /// `fontSizeVal` (typed or legacy) else the semantic default as an `em`
   /// multiple of the inherited size.
-  public func resolvedFontSizeVal(vp: Int64, viewportState: UiViewportState? = nil)
+  public func resolvedFontSizeVal(vp: Int64, viewportState: AetherHostState? = nil)
     -> TypedTextLength?
   {
     if let typed = fontSizeVal(vp: vp, viewportState: viewportState) { return typed }
@@ -1533,7 +1591,7 @@ extension UpbNode {
 
   /// Typed `LayoutStyle.transform`, or nil when it is the identity. Mirrors
   /// Android's `transformVal`: an unset (0) scale means 1, not a collapse.
-  public func transformVal(vp: Int64, viewportState: UiViewportState? = nil) -> TypedTransformInfo?
+  public func transformVal(vp: Int64, viewportState: AetherHostState? = nil) -> TypedTransformInfo?
   {
     guard isValid, (renderFlags(vp: vp) & STYLE_MASK_TRANSFORM) != 0 else { return nil }
     let tx: CGFloat = {
@@ -1563,14 +1621,20 @@ extension UpbNode {
     let rot = CGFloat(layoutStyleTransformRotateDeg(vp: vp))
     let skewX = CGFloat(layoutStyleTransformSkewXDeg(vp: vp))
     let skewY = CGFloat(layoutStyleTransformSkewYDeg(vp: vp))
-    if tx == 0.0 && ty == 0.0 && sx == 1.0 && sy == 1.0 && rot == 0.0 && skewX == 0.0
-      && skewY == 0.0
+    let fx = Self.finiteFraction(
+      hasLayoutStyleTransformTranslateXPercentage(vp: vp),
+      { layoutStyleTransformTranslateXPercentage(vp: vp) })
+    let fy = Self.finiteFraction(
+      hasLayoutStyleTransformTranslateYPercentage(vp: vp),
+      { layoutStyleTransformTranslateYPercentage(vp: vp) })
+    if tx == 0.0 && ty == 0.0 && fx == 0.0 && fy == 0.0 && sx == 1.0 && sy == 1.0 && rot == 0.0
+      && skewX == 0.0 && skewY == 0.0
     {
       return nil
     }
     return TypedTransformInfo(
       translateX: tx, translateY: ty, scaleX: sx, scaleY: sy, rotateDeg: rot, skewXDeg: skewX,
-      skewYDeg: skewY)
+      skewYDeg: skewY, translateXFraction: fx, translateYFraction: fy)
   }
 
 }

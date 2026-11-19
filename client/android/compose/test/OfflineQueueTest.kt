@@ -16,10 +16,10 @@
 
 package com.google.aetherux
 
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.OfflinePolicy
 import com.google.aetherux.render.OfflineQueue
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.urlConnectionFactory
 import com.google.common.truth.Truth.assertThat
 import org.junit.After
@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 /** The Android offline action queue (`STATE_SEMANTICS.md` §6a). */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class OfflineQueueTest : UiViewportCanvasTestBase() {
+class OfflineQueueTest : AetherHostTestBase() {
 
   /** One request the fake server saw. */
   private data class Seen(
@@ -117,7 +117,7 @@ class OfflineQueueTest : UiViewportCanvasTestBase() {
     )
   }
 
-  private fun viewport(): UiViewportState =
+  private fun viewport(): AetherHostState =
     trustedViewportState().apply { serverBaseUrl = "https://app.example.test" }
 
   /** `POST url` with `{"title": "Milk"}`, `status = "pending"` until it settles. */

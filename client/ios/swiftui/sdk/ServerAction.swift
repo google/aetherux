@@ -979,7 +979,7 @@ func executeServerAction(
 /// previous `data` untouched, records the message under `resource.<id>.error` and sets
 /// `status = "error"`, so the next `FETCH_RESOURCE` retries instead of hitting a cache entry
 /// poisoned with an empty or stale body. Mirrors Android `executeFetchResource`
-/// (UiViewportCanvas.kt).
+/// (AetherHost.kt).
 ///
 /// `resolvedURL` is `urlStr` resolved when the fetch was issued; the cache entry records it so a
 /// later request on another server (an origin session's) never replays this body.

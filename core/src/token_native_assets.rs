@@ -38,21 +38,23 @@ pub(crate) static NATIVE_ASSETS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mut
 /// epoch is never restored.
 pub(crate) const NATIVE_ASSET_NAMESPACE: &str = "native_assets.e2";
 
-/// The two native assets.
+/// The three native assets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NativeAssetKind {
     StyleTable,
     Tokens,
+    IconBundle,
 }
 
 impl NativeAssetKind {
-    pub(crate) const ALL: [NativeAssetKind; 2] =
-        [NativeAssetKind::StyleTable, NativeAssetKind::Tokens];
+    pub(crate) const ALL: [NativeAssetKind; 3] =
+        [NativeAssetKind::StyleTable, NativeAssetKind::Tokens, NativeAssetKind::IconBundle];
 
     pub(crate) fn payload_key(self) -> &'static str {
         match self {
             NativeAssetKind::StyleTable => "style_table",
             NativeAssetKind::Tokens => "tokens",
+            NativeAssetKind::IconBundle => "icon_bundle",
         }
     }
 
@@ -60,6 +62,7 @@ impl NativeAssetKind {
         match self {
             NativeAssetKind::StyleTable => "style_table.meta",
             NativeAssetKind::Tokens => "tokens.meta",
+            NativeAssetKind::IconBundle => "icon_bundle.meta",
         }
     }
 
@@ -71,6 +74,9 @@ impl NativeAssetKind {
             }
             NativeAssetKind::Tokens => {
                 proto::DesignTokens::parse(bytes).ok()?.token_hash().to_string()
+            }
+            NativeAssetKind::IconBundle => {
+                proto::IconBundle::parse(bytes).ok()?.bundle_hash().to_string()
             }
         };
         (!hash.is_empty()).then_some(hash)
@@ -88,6 +94,13 @@ impl NativeAssetKind {
                 })
                 .unwrap_or(false),
             NativeAssetKind::Tokens => GLOBAL_TOKEN_RESOLVER
+                .write()
+                .map(|mut r| {
+                    r.clear();
+                    r.load_bytes(bytes).is_ok()
+                })
+                .unwrap_or(false),
+            NativeAssetKind::IconBundle => GLOBAL_ICON_BUNDLE
                 .write()
                 .map(|mut r| {
                     r.clear();
@@ -135,6 +148,7 @@ pub(crate) struct NativeAssetState {
     pub(crate) platform: String,
     pub(crate) style_table: NativeAssetSlot,
     pub(crate) tokens: NativeAssetSlot,
+    pub(crate) icon_bundle: NativeAssetSlot,
 }
 
 impl NativeAssetState {
@@ -142,6 +156,7 @@ impl NativeAssetState {
         match kind {
             NativeAssetKind::StyleTable => &self.style_table,
             NativeAssetKind::Tokens => &self.tokens,
+            NativeAssetKind::IconBundle => &self.icon_bundle,
         }
     }
 
@@ -149,6 +164,7 @@ impl NativeAssetState {
         match kind {
             NativeAssetKind::StyleTable => &mut self.style_table,
             NativeAssetKind::Tokens => &mut self.tokens,
+            NativeAssetKind::IconBundle => &mut self.icon_bundle,
         }
     }
 }
@@ -253,6 +269,7 @@ pub fn load_native_seed(
         let seed_payload: &[u8] = match kind {
             NativeAssetKind::StyleTable => seed.style_table(),
             NativeAssetKind::Tokens => seed.tokens(),
+            NativeAssetKind::IconBundle => seed.icon_bundle(),
         };
         let seed_hash = if seed_payload.is_empty() {
             String::new()
@@ -362,6 +379,31 @@ pub fn active_native_asset_hash(kind: NativeAssetKind) -> String {
     NATIVE_ASSETS.read().map(|s| s.slot(kind).active_hash.clone()).unwrap_or_default()
 }
 
+/// The platform whose design tokens this client renders with, reported to
+/// the server in `X-Aether-Platform` and used to pick a static layout's
+/// `tokens.<platform>.<hash>.pb`: [`native_platform`], except that Flutter
+/// uses the tokens of the OS it runs on (iOS, macOS, else Android's Material
+/// set), so a Flutter app looks like the platform's own apps.
+pub(crate) fn token_platform() -> String {
+    let platform = native_platform();
+    if platform.eq_ignore_ascii_case("flutter") {
+        host_os_token_platform().to_string()
+    } else {
+        platform
+    }
+}
+
+/// The token platform of the OS this build targets (see [`token_platform`]).
+fn host_os_token_platform() -> &'static str {
+    if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else {
+        "android"
+    }
+}
+
 /// The platform reported to the server: the seed's, else the build target's.
 pub(crate) fn native_platform() -> String {
     let seeded = NATIVE_ASSETS.read().map(|s| s.platform.clone()).unwrap_or_default();
@@ -391,7 +433,8 @@ pub(crate) fn native_platform() -> String {
 )]
 pub fn aether_native_asset_headers() -> HashMap<String, String> {
     use aether_common::native_assets::{
-        PLATFORM_HEADER, PROTOCOL_EPOCH_HEADER, STYLES_HASH_HEADER, TOKENS_HASH_HEADER,
+        ICONS_HASH_HEADER, PLATFORM_HEADER, PROTOCOL_EPOCH_HEADER, STYLES_HASH_HEADER,
+        TOKENS_HASH_HEADER,
     };
     let mut headers = HashMap::new();
     headers.insert(PROTOCOL_EPOCH_HEADER.to_string(), aether_common::PROTOCOL_EPOCH.to_string());
@@ -403,7 +446,11 @@ pub fn aether_native_asset_headers() -> HashMap<String, String> {
     if !tokens.is_empty() {
         headers.insert(TOKENS_HASH_HEADER.to_string(), tokens);
     }
-    let platform = native_platform();
+    let icons = active_native_asset_hash(NativeAssetKind::IconBundle);
+    if !icons.is_empty() {
+        headers.insert(ICONS_HASH_HEADER.to_string(), icons);
+    }
+    let platform = token_platform();
     if !platform.is_empty() {
         headers.insert(PLATFORM_HEADER.to_string(), platform);
     }
@@ -425,7 +472,7 @@ pub fn aether_native_asset_headers() -> HashMap<String, String> {
 // since the empty scope reports no hashes.
 //
 // Each session scope has an id. A session's viewports are tagged with it
-// (`UIViewportState::native_asset_scope`), and their ingestion goes through
+// (`AetherHostState::native_asset_scope`), and their ingestion goes through
 // [`ingest_native_asset_in_scope`], which holds the same lock as beginning
 // and ending a session: a response for a session that has since closed (a
 // request still in flight) is refused instead of landing in the host's
@@ -441,6 +488,7 @@ pub fn aether_native_asset_headers() -> HashMap<String, String> {
 pub(crate) struct NativeAssetScope {
     pub(crate) tokens: CoreTokenResolver,
     pub(crate) styles: CoreStyleTable,
+    pub(crate) icons: CoreIconBundle,
     pub(crate) state: NativeAssetState,
 }
 
@@ -480,17 +528,18 @@ pub fn ingest_native_asset_in_scope(scope: u64, kind: NativeAssetKind, bytes: &[
 }
 
 /// Swaps each global with `next` one lock at a time (resolvers read one
-/// another while styling, so holding all three write locks could deadlock)
+/// another while styling, so holding all write locks could deadlock)
 /// and returns what was active.
 pub(crate) fn swap_native_asset_scope(next: NativeAssetScope) -> Option<NativeAssetScope> {
     let tokens = std::mem::replace(&mut *GLOBAL_TOKEN_RESOLVER.write().ok()?, next.tokens);
     let styles = std::mem::replace(&mut *GLOBAL_STYLE_TABLE.write().ok()?, next.styles);
+    let icons = std::mem::replace(&mut *GLOBAL_ICON_BUNDLE.write().ok()?, next.icons);
     let state = std::mem::replace(&mut *NATIVE_ASSETS.write().ok()?, next.state);
     NATIVE_ASSETS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Release);
-    Some(NativeAssetScope { tokens, styles, state })
+    Some(NativeAssetScope { tokens, styles, icons, state })
 }
 
-/// Begins a session: parks the host's styles, tokens and native asset state
+/// Begins a session: parks the host's styles, tokens, icons and native asset state
 /// and gives the session an empty scope that reports the same platform and
 /// never persists. Returns the session's scope id, to tag its viewports with
 /// (0 on failure: don't open the session). Beginning while a session is open
@@ -511,6 +560,7 @@ pub fn aether_native_assets_begin_session() -> u64 {
     let fresh = NativeAssetScope {
         tokens: CoreTokenResolver::new(),
         styles: CoreStyleTable::new(),
+        icons: CoreIconBundle::new(),
         state: NativeAssetState { platform, ..NativeAssetState::default() },
     };
     let Some(outgoing) = swap_native_asset_scope(fresh) else {
@@ -579,9 +629,16 @@ impl NativeAssetKind {
 /// does not carry. A negotiated response attaches every stale asset, so this
 /// is only ever non-empty for a static `<route>.pb`, which names the current
 /// versions (`styles_hash`, and `platform_tokens_hashes` for this platform)
-/// without carrying them.
+/// without carrying them. Each `path` is under the response's `base_path`
+/// (`aether_common::route_url::asset_url`), rooted: `/site/_aether/styles/...`.
 pub fn native_assets_to_fetch(response: &proto::LayoutResponse) -> Vec<NativeAssetFetch> {
-    use aether_common::native_assets::{style_table_file_name, tokens_file_name, STYLES_DIR};
+    use aether_common::native_assets::{
+        icons_bundle_file_name, style_table_file_name, tokens_file_name, ICONS_DIR, STYLES_DIR,
+    };
+    let base_path = response.base_path().to_str().unwrap_or_default();
+    let asset_path = |file: String| {
+        aether_common::route_url::asset_url(&format!("{STYLES_DIR}/{file}"), base_path)
+    };
     let mut fetches = Vec::new();
     let styles_hash = response.styles_hash().to_str().unwrap_or_default();
     if !styles_hash.is_empty()
@@ -591,10 +648,10 @@ pub fn native_assets_to_fetch(response: &proto::LayoutResponse) -> Vec<NativeAss
         fetches.push(NativeAssetFetch {
             kind: NativeAssetKind::StyleTable.payload_key().to_string(),
             hash: styles_hash.to_string(),
-            path: format!("{STYLES_DIR}/{}", style_table_file_name(styles_hash)),
+            path: asset_path(style_table_file_name(styles_hash)),
         });
     }
-    let platform = native_platform();
+    let platform = token_platform();
     if !platform.is_empty() && !response.has_tokens() {
         let per_platform = response.platform_tokens_hashes();
         let platform_hash = match platform.as_str() {
@@ -621,9 +678,21 @@ pub fn native_assets_to_fetch(response: &proto::LayoutResponse) -> Vec<NativeAss
             fetches.push(NativeAssetFetch {
                 kind: NativeAssetKind::Tokens.payload_key().to_string(),
                 hash: tokens_hash.to_string(),
-                path: format!("{STYLES_DIR}/{}", tokens_file_name(&platform, tokens_hash)),
+                path: asset_path(tokens_file_name(&platform, tokens_hash)),
             });
         }
+    }
+    let icon_hash = response.icon_bundle_hash().to_str().unwrap_or_default();
+    if !icon_hash.is_empty()
+        && !response.has_icon_bundle()
+        && active_native_asset_hash(NativeAssetKind::IconBundle) != icon_hash
+    {
+        let file = icons_bundle_file_name(icon_hash);
+        fetches.push(NativeAssetFetch {
+            kind: NativeAssetKind::IconBundle.payload_key().to_string(),
+            hash: icon_hash.to_string(),
+            path: aether_common::route_url::asset_url(&format!("{ICONS_DIR}/{file}"), base_path),
+        });
     }
     fetches
 }
@@ -1036,6 +1105,31 @@ pub(crate) fn expand_shadow_tokens(
     themed
 }
 
+/// The first token of `fallback`'s chain (`var(--x, var(--y, var(--z)))`) that the loaded tokens
+/// define, with its value in every theme. `None` when the chain reaches a literal color, or ends,
+/// before a loaded token.
+fn fallback_color_token_themes(
+    fallback: proto::ColorValueView<'_>,
+    has_fallback: bool,
+) -> Option<(String, [u32; TokenTheme::COUNT])> {
+    let mut cv = has_fallback.then_some(fallback)?;
+    loop {
+        if cv.has_argb() {
+            return None;
+        }
+        if cv.has_token_key() {
+            let key = cv.token_key().to_str().unwrap_or_default();
+            if let Some(v) = resolve_loaded_color_themes(key) {
+                return Some((key.to_string(), v));
+            }
+        }
+        if !cv.has_fallback() {
+            return None;
+        }
+        cv = cv.fallback();
+    }
+}
+
 /// How [`resolve_style_tokens`] treats a color token whose value differs between token themes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThemeBake {
@@ -1076,8 +1170,20 @@ pub fn resolve_style_tokens(
             let Some(key) = key.filter(|k| !k.is_empty()) else {
                 return;
             };
-            let values = resolve_loaded_color_themes(&key);
+            // An unknown token (`var(--button-primary-bg, var(--color-primary))` with no role
+            // token) takes the first token of its fallback chain that is loaded, theme by theme,
+            // as CSS resolves `var(--x, var(--y))` in each theme.
+            let (key, values, rekeyed) = match resolve_loaded_color_themes(&key) {
+                Some(v) => (key, Some(v), false),
+                None => match fallback_color_token_themes(c.fallback(), c.has_fallback()) {
+                    Some((k, v)) => (k, Some(v), true),
+                    None => (key, None, false),
+                },
+            };
             let varies = values.is_some_and(|v| v.iter().any(|x| *x != v[0]));
+            if rekeyed {
+                c.clear_fallback();
+            }
             match (values, bake) {
                 (Some(v), _) if !varies => c.set_argb(v[0]),
                 (Some(v), ThemeBake::Theme(theme)) => {
@@ -1086,7 +1192,7 @@ pub fn resolve_style_tokens(
                 }
                 (Some(_), ThemeBake::KeepThemed) => {
                     themed = true;
-                    if from_id {
+                    if from_id || rekeyed {
                         c.set_token_key(key);
                     }
                 }

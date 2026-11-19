@@ -365,6 +365,25 @@ class LayoutCache : AutoCloseable {
     /** See [RuntimeEnv.basePath]: the `base_path` stamped into [bundle], or "" without one. */
     @JvmStatic fun basePathOf(bundle: ByteArray): String = nativeBasePath(bundle).orEmpty()
 
+    // Plain native: string rules only (`aether_common::route_url::route_url`, `.pb`).
+    @JvmStatic @Keep private external fun nativeRouteUrl(route: String, basePath: String): String?
+
+    // Plain native: reads `LayoutResponse.base_path` from a serialized layout.
+    @JvmStatic @Keep private external fun nativeLayoutBasePath(layout: ByteArray): String?
+
+    /**
+     * The URL path of [route]'s native page under [basePath]: `/site/studio.pb` for `/studio` under
+     * `/site`, `/site/index.pb` for `/` (`aether_common::route_url`). See
+     * [RuntimeEnv.resolveRoute].
+     */
+    @JvmStatic
+    internal fun routeUrl(route: String, basePath: String): String =
+      nativeRouteUrl(route, basePath) ?: route
+
+    /** The `base_path` a fetched layout ([layout], a `LayoutResponse`) carries, or "". */
+    @JvmStatic
+    fun layoutBasePathOf(layout: ByteArray): String = nativeLayoutBasePath(layout).orEmpty()
+
     /** [route] under [basePath], as the app's server mounts it. See [RuntimeEnv.resolveRoute]. */
     @JvmStatic
     internal fun applyBasePath(route: String, basePath: String): String =
@@ -438,7 +457,7 @@ class LayoutCache : AutoCloseable {
      * Gives a developer host's session (an app from another origin) a native asset scope of its
      * own: the host's styles and tokens are parked, the session starts empty and never persists, so
      * nothing it is sent can restyle the host. Call before the session's first layout request and
-     * tag the session's viewports with the returned id ([UiViewportState.nativeAssetScope]); 0
+     * tag the session's viewports with the returned id ([AetherHostState.nativeAssetScope]); 0
      * means the scope could not be created, so don't open the session. A second call replaces the
      * open session's scope.
      */

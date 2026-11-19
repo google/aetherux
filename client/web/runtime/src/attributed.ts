@@ -27,6 +27,7 @@
  * image sources go through the URL allowlist.
  */
 
+import {appAssetUrl} from './app_base';
 import {AE, SECURITY_SAFE_URL} from './constants';
 
 /** Entries read from one value's run list (`MAX_RUNS_PER_NODE`). */
@@ -684,7 +685,7 @@ function rewriteHostImageUrl(url: string): string | undefined {
   const base =
     typeof winBase === 'string' && winBase.trim() !== ''
       ? winBase.trim().replace(/\/+$/, '')
-      : '/_aether/assets';
+      : appAssetUrl('/_aether/assets');
   return `${base}/${scheme}/${name}.svg`;
 }
 

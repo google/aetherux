@@ -33,7 +33,7 @@ size_t c_aether_read_result_bytes(uint8_t* out_buf, size_t buf_cap);
 size_t c_aether_take_parked_handles(int64_t* out_buf, size_t buf_cap);
 
 /* ========================================================================== */
-/* UIViewportState Lifecycle & Layout Application                             */
+/* AetherHostState Lifecycle & Layout Application                             */
 /* ========================================================================== */
 
 int64_t c_aether_viewport_new(void);
@@ -263,6 +263,15 @@ size_t c_aether_native_asset_headers(uint8_t* out_buf, size_t buf_cap);
 size_t c_aether_native_assets_to_fetch(const uint8_t* layout_ptr,
                                        size_t layout_len, uint8_t* out_buf,
                                        size_t buf_cap);
+// The URL path of `route`'s `.pb` page under `base_path`
+// (`aether_common::route_url`), as UTF-8 bytes.
+size_t c_aether_route_url(const uint8_t* route_ptr, size_t route_len,
+                          const uint8_t* base_ptr, size_t base_len,
+                          uint8_t* out_buf, size_t buf_cap);
+// A `LayoutResponse`'s normalized `base_path` (`sys.base_path`), as UTF-8
+// bytes; 0 bytes when it has none.
+size_t c_aether_layout_base_path(const uint8_t* layout_ptr, size_t layout_len,
+                                 uint8_t* out_buf, size_t buf_cap);
 uint64_t c_aether_token_generation(void);
 int64_t c_aether_resolve_color_for_theme(const uint8_t* key_ptr, size_t key_len,
                                          uint8_t dark, uint8_t high_contrast);
@@ -274,6 +283,13 @@ size_t c_aether_resolve_string_token_key(const uint8_t* key_ptr, size_t key_len,
 size_t c_aether_resolve_material_icon(const uint8_t* name_ptr, size_t name_len,
                                       uint8_t* out_buf, size_t buf_cap);
 int32_t c_aether_icon_flags(const uint8_t* name_ptr, size_t name_len);
+uint8_t c_aether_load_icon_bundle_bytes(const uint8_t* bytes_ptr,
+                                        size_t bytes_len);
+void c_aether_clear_icon_bundle(void);
+uint64_t c_aether_icon_bundle_generation(void);
+size_t c_aether_icon_glyph(const uint8_t* name_ptr, size_t name_len,
+                           int32_t fill, int32_t weight, int32_t platform,
+                           uint8_t* out_buf, size_t buf_cap);
 ssize_t c_aether_proto_to_cursor(int32_t kind, const uint8_t* bytes_ptr,
                                  size_t bytes_len, uint8_t* out_buf,
                                  size_t buf_cap);
@@ -331,6 +347,37 @@ int32_t c_aether_layout_solve(int64_t viewport_ptr, int64_t handle,
                               CLayoutMeasureCallback measure_cb,
                               CLayoutBaselineCallback baseline_cb,
                               float* out_floats, size_t out_len);
+
+/* ========================================================================== */
+/* Package Script Modules C-ABI (core/src/c_script_modules.rs)                */
+/* Byte formats: core/src/script_module_wire.rs.                              */
+/* ========================================================================== */
+
+int32_t c_aether_script_module_register(
+    const uint8_t* name_ptr, size_t name_len, const uint8_t* sources_ptr,
+    size_t sources_len, const uint8_t* limits_ptr, size_t limits_len,
+    const uint8_t* extensions_ptr, size_t extensions_len, uint8_t* err_out,
+    size_t err_cap);
+void c_aether_script_module_unregister(const uint8_t* name_ptr,
+                                       size_t name_len);
+size_t c_aether_script_module_call(const uint8_t* name_ptr, size_t name_len,
+                                   const uint8_t* path_ptr, size_t path_len,
+                                   const uint8_t* args_ptr, size_t args_len,
+                                   uint8_t* out_buf, size_t buf_cap);
+int32_t c_aether_script_register_kernel_table(const uint8_t* extension_ptr,
+                                              size_t extension_len,
+                                              const void* table, size_t count,
+                                              uint32_t abi_version,
+                                              const void* free_fn,
+                                              uint8_t* err_out, size_t err_cap);
+size_t c_aether_script_index_source_paths(const uint8_t* index_ptr,
+                                          size_t index_len, uint8_t* out_buf,
+                                          size_t buf_cap);
+int32_t c_aether_script_register_index(const uint8_t* index_ptr,
+                                       size_t index_len,
+                                       const uint8_t* contents_ptr,
+                                       size_t contents_len, uint8_t* err_out,
+                                       size_t err_cap);
 
 #ifdef __cplusplus
 }

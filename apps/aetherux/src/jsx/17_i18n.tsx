@@ -362,7 +362,7 @@ export default function InternationalizationDemo() {
                       minLength={2}
                       style={{flexGrow: 1}}
                     />
-                    <Button type="submit" variant="primary" size="md">
+                    <Button type="submit" variant="primary">
                       {t('i18n_demo.form.submit')}
                     </Button>
                   </HStack>

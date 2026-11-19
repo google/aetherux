@@ -380,28 +380,65 @@ fn the_root_is_a_directory_not_a_string_prefix() {
 }
 
 #[test]
-fn native_view_and_stylesheet_imports_are_neither_read_nor_confined() {
-    // Neither is ever read: a native view lives in the host platform and a
-    // stylesheet is not a script module. So neither is confined either --
-    // `../native_views/*` from a route in `jsx/` must keep working with the
-    // route's own directory as the root.
+fn local_native_view_and_stylesheet_imports_are_confined_and_resolved_on_disk() {
+    // Local native views (`../native_views/*`) are confined to `resolve_dir`
+    // and must resolve to an actual native view directory/file on disk;
+    // packaged native views (`@aether/*`) are shell-resolved without disk reads;
+    // stylesheets inside the root are non-script assets (`ModuleSource::Other`).
     let route = r#"
-        import { NativeMapView } from "../native_views/NativeMapView";
+        import { CustomCard } from "../native_views/CustomCard";
+        import { NativeMapView } from "@aether/maps";
         import "./theme.css";
-        export default function App() { return <VStack id="root"><NativeMapView id="map" /></VStack>; }
+        export default function App() {
+            return <VStack id="root"><CustomCard id="card" /><NativeMapView id="map" /></VStack>;
+        }
     "#;
-    let files =
-        [("/proj/src/jsx/route.tsx", route), ("/proj/src/jsx/theme.css", ".root { color: red }")];
+    let files = [
+        ("/proj/src/jsx/route.tsx", route),
+        ("/proj/src/jsx/theme.css", ".root { color: red }"),
+        ("/proj/src/native_views/CustomCard/web.html", "<div>card</div>"),
+    ];
     let resolver = Recording::new(&files);
-    let out = compile_with(&resolver, "/proj/src/jsx/route.tsx", None, CompilerProfile::Strict);
-    assert!(out.diagnostics.is_empty(), "{}", out.summary());
-    out.screen();
-    let asked = resolver.asked.lock().unwrap().clone();
-    assert_eq!(
-        asked,
-        vec![PathBuf::from("/proj/src/jsx/route.tsx")],
-        "only the route itself may be read: {asked:?}"
+    let out = compile_with(
+        &resolver,
+        "/proj/src/jsx/route.tsx",
+        Some("/proj/src"),
+        CompilerProfile::Strict,
     );
+    assert!(out.diagnostics.is_empty(), "{}", out.summary());
+    assert_eq!(
+        child_types(&out.screen()),
+        vec![
+            ("card".to_owned(), NodeType::NativeView, "CustomCard".to_owned()),
+            ("map".to_owned(), NodeType::NativeView, "NativeMapView".to_owned()),
+        ]
+    );
+
+    // Without `resolve_dir`, the route's own directory (`/proj/src/jsx`) is the
+    // root, so `../native_views/CustomCard` leaves the root (AE1061).
+    let out_unrooted = compile_with(
+        &Recording::new(&files),
+        "/proj/src/jsx/route.tsx",
+        None,
+        CompilerProfile::Parity,
+    );
+    assert!(out_unrooted.bytes.is_none(), "{}", out_unrooted.summary());
+    assert_eq!(out_unrooted.with(DiagnosticCode::ImportOutsideSourceRoot).len(), 1);
+
+    // If `src/native_views/CustomCard` does not exist on disk, resolution fails
+    // with error AE1062.
+    let without_nv =
+        [("/proj/src/jsx/route.tsx", route), ("/proj/src/jsx/theme.css", ".root { color: red }")];
+    let out_missing = compile_with(
+        &Recording::new(&without_nv),
+        "/proj/src/jsx/route.tsx",
+        Some("/proj/src"),
+        CompilerProfile::Parity,
+    );
+    assert!(out_missing.bytes.is_none(), "{}", out_missing.summary());
+    let missing_diags = out_missing.with(DiagnosticCode::ModuleNotFound);
+    assert_eq!(missing_diags.len(), 1);
+    assert_eq!(missing_diags[0].severity, DiagnosticSeverity::Error);
 }
 
 // ---------------------------------------------------------------------------
@@ -409,7 +446,7 @@ fn native_view_and_stylesheet_imports_are_neither_read_nor_confined() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_module_that_cannot_be_read_is_a_warning_and_its_tag_a_custom_component() {
+fn a_module_that_cannot_be_read_is_an_error_and_permissive_recovers_as_custom() {
     let main = r#"
         import Chart from "./widgets/Chart";
         import Foo from "./Foo.tsx";
@@ -417,28 +454,27 @@ fn a_module_that_cannot_be_read_is_a_warning_and_its_tag_a_custom_component() {
     "#;
     let files = [("/app/main.tsx", main)];
     let resolver = Recording::new(&files);
-    let out = compile_with(&resolver, "/app/main.tsx", Some("/app"), CompilerProfile::Parity);
-    let warnings = out.with(DiagnosticCode::ModuleNotFound);
-    assert_eq!(warnings.len(), 2, "{}", out.summary());
+    let out = compile_with(&resolver, "/app/main.tsx", Some("/app"), CompilerProfile::Permissive);
+    let errors = out.with(DiagnosticCode::ModuleNotFound);
+    assert_eq!(errors.len(), 2, "{}", out.summary());
     assert_eq!(
-        warnings[0].message,
+        errors[0].message,
         "Module './widgets/Chart' was not found: no Chart.tsx, Chart.ts, Chart.jsx, Chart.js, Chart/index.tsx or Chart/index.ts in '/app/widgets'."
     );
     assert!(
-        warnings[1].message.starts_with("Module './Foo.tsx' could not be read ('/app/Foo.tsx': "),
+        errors[1].message.starts_with("Module './Foo.tsx' could not be read ('/app/Foo.tsx': "),
         "{}",
-        warnings[1].message
+        errors[1].message
     );
-    for w in &warnings {
-        assert_eq!(w.severity, DiagnosticSeverity::Warning);
-        assert_eq!(w.title, "Module Not Found");
-        assert!(w.explanation.contains("custom component"), "{w:?}");
-        assert!(w.suggested_fix.as_deref().unwrap_or("").contains("register"), "{w:?}");
+    for e in &errors {
+        assert_eq!(e.severity, DiagnosticSeverity::Error);
+        assert_eq!(e.title, "Module Not Found");
+        assert!(e.explanation.contains("exist on disk"), "{e:?}");
+        assert!(e.suggested_fix.as_deref().unwrap_or("").contains("import path"), "{e:?}");
     }
-    assert_eq!(warnings[0].span.line, 2);
-    assert_eq!(warnings[1].span.line, 3);
-    // Parity compiles: the tags take the custom-component path, as before,
-    // now with a word about it.
+    assert_eq!(errors[0].span.line, 2);
+    assert_eq!(errors[1].span.line, 3);
+    // Permissive recovers the tags as host-rendered custom components.
     assert_eq!(
         child_types(&out.screen()),
         vec![
@@ -446,15 +482,12 @@ fn a_module_that_cannot_be_read_is_a_warning_and_its_tag_a_custom_component() {
             ("f1".to_owned(), NodeType::Custom, "Foo".to_owned())
         ]
     );
-    // Strict does not tolerate warnings.
-    let out = compile_with(
-        &Recording::new(&files),
-        "/app/main.tsx",
-        Some("/app"),
-        CompilerProfile::Strict,
-    );
-    assert!(out.bytes.is_none(), "{}", out.summary());
-    assert_eq!(out.with(DiagnosticCode::ModuleNotFound).len(), 2);
+    // Both Parity and Strict abort on failed module resolution.
+    for profile in [CompilerProfile::Parity, CompilerProfile::Strict] {
+        let out = compile_with(&Recording::new(&files), "/app/main.tsx", Some("/app"), profile);
+        assert!(out.bytes.is_none(), "{profile:?}: {}", out.summary());
+        assert_eq!(out.with(DiagnosticCode::ModuleNotFound).len(), 2);
+    }
 }
 
 #[test]
@@ -532,9 +565,8 @@ fn json_imports_seed_state_and_fail_loudly() {
 #[test]
 fn an_in_memory_source_has_an_empty_root_and_reads_nothing() {
     // `compile_str`: `../` leaves the empty root (AE1061, an error under its
-    // parity profile), `./` resolves to nothing (AE1062, tolerated) and the
-    // tag becomes a custom component -- the escape hatch pinned by
-    // `test_phase3_imported_custom_type_lowering`, now with a warning.
+    // parity profile) and `./` resolves to nothing (AE1062, also an error
+    // under parity). Permissive recovers `./` as a custom component.
     let escaping = r#"
         import Up from "../Up";
         export default function App() { return <Box id="root"><Up /></Box>; }
@@ -548,21 +580,22 @@ fn an_in_memory_source_has_an_empty_root_and_reads_nothing() {
         import CustomBadge from "./custom_types/CustomBadge";
         export default function App() { return <Box id="root"><CustomBadge id="b" /></Box>; }
     "#;
-    let bytes = compile_str(custom).expect("./ from an in-memory source compiles under parity");
-    let screen = UIScreen::parse(&bytes).unwrap();
-    assert_eq!(
-        child_types(&screen),
-        vec![("b".to_owned(), NodeType::Custom, "CustomBadge".to_owned())]
-    );
+    let custom_err = compile_str(custom)
+        .expect_err("./ missing module from an in-memory source must not compile under parity");
+    assert!(custom_err.contains("AE1062"), "{custom_err}");
 
-    // The same through `compile`, to see the diagnostics and the reads.
+    // Under Permissive, `./` records AE1062 and recovers as `NodeType::Custom`.
     let resolver = Recording::new(&[]);
-    let out = compile_text(&resolver, custom, "in_memory.tsx", CompilerProfile::Parity);
+    let out = compile_text(&resolver, custom, "in_memory.tsx", CompilerProfile::Permissive);
     assert_eq!(
         out.messages(DiagnosticCode::ModuleNotFound),
         vec!["Module './custom_types/CustomBadge' was not found: no CustomBadge.tsx, CustomBadge.ts, CustomBadge.jsx, CustomBadge.js, CustomBadge/index.tsx or CustomBadge/index.ts in 'custom_types'."],
         "{}",
         out.summary()
+    );
+    assert_eq!(
+        child_types(&out.screen()),
+        vec![("b".to_owned(), NodeType::Custom, "CustomBadge".to_owned())]
     );
     let asked = resolver.asked.lock().unwrap().clone();
     assert!(
@@ -643,6 +676,7 @@ impl DiskProject {
             "proj/src/components/Icon.tsx",
             "export default function Icon() { return <Text id=\"icon\">i</Text>; }",
         );
+        write("proj/src/native_views/Map/web.html", "<div>map</div>");
         write("proj/src/data.json", r#"{"title": "Hello"}"#);
         write("proj/outside/Leak.tsx", LEAK);
         write("proj/outside/secret.json", r#"{"token": "SECRET-VALUE"}"#);
@@ -788,6 +822,7 @@ fn the_cli_preload_reads_what_the_compiler_reads_and_stays_inside_the_root() {
         src.join("jsx/Local.tsx"),
         src.join("components/Card.tsx"),
         src.join("components/Icon.tsx"),
+        src.join("native_views/Map/web.html"),
         src.join("data.json"),
     ];
     expected.sort();

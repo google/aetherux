@@ -196,13 +196,13 @@ Column(
 ) {
   Text(
     "Adaptive theme card",
-    color = AetherTheme.colors.onSurface,
+    color = MaterialTheme.colorScheme.onSurface,
     fontWeight = FontWeight.Bold,
     fontSize = 16.sp,
   )
   Text(
     "Styling updates automatically when switching light, dark, and high-contrast modes.",
-    color = AetherTheme.colors.onSurfaceVariant,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
     fontSize = 14.sp,
   )
 }
@@ -228,7 +228,7 @@ VStack(alignment: .leading, spacing: 4) {
 === "JSX"
 
 ```jsx
-<Column
+<VStack
   style={{
     backgroundColor: "var(--color-surface)",
     padding: "var(--space-4)",
@@ -254,7 +254,7 @@ VStack(alignment: .leading, spacing: 4) {
   >
     Styling updates automatically when switching light, dark, and high-contrast modes.
   </Text>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
@@ -308,3 +308,77 @@ En la siguiente tabla se resumen los selectores CSS compatibles en todas las pla
 | **Referencias a tokens de diseño** | `var(--color-primary)`, `var(--space-4)` | Se resuelve dinámicamente en los tokens de diseño activos en los modos claro, oscuro y de alto contraste. |
 
 Para obtener detalles sobre las restricciones de los selectores CSS en dispositivos móviles y los perfiles del compilador, consulta [Compatibilidad con React y Compose](compatibility).
+
+## Aplicar un tema a tu app con `theme.css`
+
+Las hojas de estilo de Aether te dan estructura y tokens de diseño: diseño,
+superposiciones, accesibilidad y los roles de token que colorean cada variante
+de componente. El aspecto de tus controles proviene del tema de tu app,
+`src/styles/theme.css`:
+
+| Archivo                  | Capa     | Contiene                               |
+| :----------------------- | :------- | :------------------------------------- |
+| `src/styles/tokens.json` | `tokens` | Tus tokens de diseño (colores,         |
+:                          :          : espaciado, radios, tipografía)         :
+| `src/styles/theme.css`   | `theme`  | El aspecto de tus componentes: tamaños |
+: (+ `theme.web.css`)      :          : de botón, cajas de campo, formas de    :
+:                          :          : insignias y chips, prosa               :
+| `src/styles/global.css`  | `app`    | Las clases y pantallas propias de tu   |
+: (+ `global.web.css`)     :          : app                                    :
+
+El empaquetador encuentra `theme.css` por convención, junto a `global.css`, y lo
+compila en la capa `theme` en Android, iOS, Flutter y la Web
+(`@layer components, theme, app`). Una regla del tema anula la estructura del
+framework, y cualquier regla de `global.css` anula el tema, sea cual sea su
+especificidad. `bin/aether init` copia el tema predeterminado de Aether
+(`core/styles/aether-theme.css`) en las apps nuevas; puedes editarlo,
+reemplazarlo o eliminarlo. Sin `theme.css`, los controles conservan el aspecto
+propio de su plataforma (Material 3 en Android, SwiftUI en iOS, el del navegador
+en la Web).
+
+El armazón de un sitio de documentación en markdown sigue la misma división: su
+estructura (barras, rieles, desplazamiento, puntos de corte) está en
+`components`, y su aspecto está en `theme`, después de las reglas de tu tema,
+para que tus tamaños de botón y de campo no cambien el tamaño de los controles
+propios del armazón. Cambia el estilo del armazón desde `global.css`.
+
+### Cambiar el estilo de las variantes mediante tokens
+
+Una variante de componente es un rol de token, no un aspecto:
+`.ae-button-primary` lee `--button-primary-bg`, `--button-primary-fg` y
+`--button-primary-border`, que recurren a los colores semánticos
+(`--color-primary`, `--color-on-primary`). Los botones destructivos recurren a
+`--color-error` y `--color-on-error`, las insignias leen `--badge-<variante>-*`
+y los chips leen `--chip-<variante>-*`. Android, iOS y Flutter dibujan las
+mismas variantes a partir de los mismos tokens semánticos, así que cambias la
+marca de todas las plataformas modificándolos en `tokens.json`:
+
+```json
+{
+  "color": {
+    "primary": { "$type": "color", "$value": "#7C3AED", "modes": { "dark": "#A78BFA" } },
+    "error": { "$type": "color", "$value": "#E11D48", "modes": { "dark": "#FB7185" } }
+  }
+}
+```
+
+Para darle a una variante su propio color sin cambiar la paleta semántica,
+define sus tokens de rol en `tokens.json`. Todas las plataformas los leen: la
+web, a través de la cadena de respaldo `var(--button-secondary-bg, ...)`, y
+Android, iOS y Flutter, cuando dibujan la variante.
+
+```json
+{
+  "button": {
+    "secondary": {
+      "bg": { "$type": "color", "$value": "#EDE9FE", "modes": { "dark": "#2E1065" } },
+      "fg": { "$type": "color", "$value": "#5B21B6", "modes": { "dark": "#DDD6FE" } }
+    }
+  }
+}
+```
+
+No colorees una clase de variante en `theme.css` ni en `global.css`
+(`.ae-button-secondary { background-color: ... }`): solo la web lee esa regla.
+El compilador lo advierte (`AE5009`) e indica el token de rol que debes definir
+en su lugar.

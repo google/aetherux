@@ -38,7 +38,7 @@ fn canvas_draw_fn_from_script_module_produces_display_list() {
     let bytes = screen.serialize().unwrap();
 
     let state_store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(&bytes, &viewport, state_store, None).unwrap();
 
@@ -64,7 +64,7 @@ fn take_dirty_phases_unions_and_forgets() {
     screen.set_screen_id("dirty_phases");
     screen.set_root(root);
     let tree = UpbNodeTree::parse(&screen.serialize().unwrap()).unwrap();
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     viewport.swap_tree(Some(tree));
     let tree = viewport.render_tree.load_full().unwrap();
     let delta = |handles: Vec<NodeHandle>, phases: Vec<u8>| TreeDelta {
@@ -115,7 +115,7 @@ fn failed_canvas_draw_keeps_previous_frame() {
     let bytes = screen.serialize().unwrap();
 
     let state_store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(&bytes, &viewport, state_store, None).unwrap();
     let handle = |id: &str| {
@@ -168,7 +168,7 @@ fn animating_canvas_tick_is_pipelined() {
     let bytes = screen.serialize().unwrap();
 
     let state_store = std::sync::Arc::new(StateStore::new());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(&bytes, &viewport, state_store, None).unwrap();
     let handle =
@@ -226,7 +226,7 @@ fn same_canvas_id_in_two_viewports_and_realms_never_shares_frames() {
     }
     let load = |bytes: Vec<u8>| {
         let store = std::sync::Arc::new(StateStore::new());
-        let viewport = UIViewportState::new();
+        let viewport = AetherHostState::new();
         *viewport.state_store.lock().unwrap() = Some(store.clone());
         crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store, None).unwrap();
         let handle =
@@ -243,7 +243,7 @@ fn same_canvas_id_in_two_viewports_and_realms_never_shares_frames() {
         "drawShareB",
         "function drawShareB(ctx, f) { ctx.fillRect(0, 0, 22, 22); ctx.fillRect(1, 1, 2, 2); }",
     ));
-    let eval = |vp: &UIViewportState, h: i64, t: f64, trusted: bool| {
+    let eval = |vp: &AetherHostState, h: i64, t: f64, trusted: bool| {
         vp.eval_canvas_display_list(h, 200.0, 100.0, 1.0, t, 0.016, 0.0, 0.0, false, trusted)
     };
 
@@ -269,7 +269,7 @@ use aether_web_ssr::layout_rust_proto;
 
 #[test]
 fn can_apply_keys_inline_bounds_ui_thread_work() {
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     let binding = |i: usize| ReactiveBinding {
         node_id: format!("n{i}"),
         attribute_name: "text".to_string(),
@@ -283,15 +283,15 @@ fn can_apply_keys_inline_bounds_ui_thread_work() {
         ast.insert("small".to_string(), (0..3).map(binding).collect());
         ast.insert(
             "wide".to_string(),
-            (0..=UIViewportState::INLINE_APPLY_MAX_WORK).map(binding).collect(),
+            (0..=AetherHostState::INLINE_APPLY_MAX_WORK).map(binding).collect(),
         );
         ast.insert(
             "half".to_string(),
-            (0..UIViewportState::INLINE_APPLY_MAX_WORK / 2 + 1).map(binding).collect(),
+            (0..AetherHostState::INLINE_APPLY_MAX_WORK / 2 + 1).map(binding).collect(),
         );
         ast.insert(
             "half2".to_string(),
-            (0..UIViewportState::INLINE_APPLY_MAX_WORK / 2 + 1).map(binding).collect(),
+            (0..AetherHostState::INLINE_APPLY_MAX_WORK / 2 + 1).map(binding).collect(),
         );
         let mut repeaters = viewport.reactive_repeater_bindings.lock_recover();
         repeaters.insert(
@@ -323,7 +323,7 @@ fn can_apply_keys_inline_bounds_ui_thread_work() {
     assert!(!viewport.can_apply_keys_inline(&keys(&["wide"])));
     assert!(!viewport.can_apply_keys_inline(&keys(&["half", "half2"])));
     let many: Vec<String> =
-        (0..=UIViewportState::INLINE_APPLY_MAX_WORK).map(|i| format!("k{i}")).collect();
+        (0..=AetherHostState::INLINE_APPLY_MAX_WORK).map(|i| format!("k{i}")).collect();
     assert!(!viewport.can_apply_keys_inline(&many), "batch size alone is bounded");
     // A table held by another reconcile answers false instead of blocking the UI thread.
     let _held = viewport.reactive_ast_bindings.lock_recover();
@@ -535,7 +535,7 @@ fn test_bound_dir_keeps_the_set_and_a_legacy_style_binding_is_ignored() {
     let state_store = std::sync::Arc::new(StateStore::new());
     state_store.set_state("bg".to_string(), "#ff0000".to_string());
     state_store.set_state("d".to_string(), "rtl".to_string());
-    let viewport = UIViewportState::new();
+    let viewport = AetherHostState::new();
     *viewport.state_store.lock().unwrap() = Some(state_store.clone());
     crate::upb_parser::apply_serialized_layout(
         &screen.serialize().unwrap(),
@@ -578,12 +578,85 @@ fn test_enumerated_overrides_of_a_switch_node_are_skipped() {
         node
     };
     let mut skipped = node_with(true, true);
-    UIViewportState::apply_style_overrides(skipped.as_mut(), &attrs);
+    AetherHostState::apply_style_overrides(skipped.as_mut(), &attrs);
     assert!(!skipped.has_layout_style());
     assert!(skipped.applied_style_overrides().is_empty());
     for (enumerated, switched) in [(false, true), (true, false)] {
         let mut applied = node_with(enumerated, switched);
-        UIViewportState::apply_style_overrides(applied.as_mut(), &attrs);
+        AetherHostState::apply_style_overrides(applied.as_mut(), &attrs);
         assert_eq!(applied.layout_style().opacity(), 0.5, "{enumerated} {switched}");
     }
+}
+
+#[cfg(feature = "boa_scripting")]
+#[test]
+fn canvas_is_point_in_path_supports_transforms_fill_rules_and_curves() {
+    let mut canvas = layout_rust_proto::UINode::new();
+    canvas.set_id("hit_canvas");
+    canvas.set_type(layout_rust_proto::NodeType::Canvas);
+    let mut cfg = layout_rust_proto::Canvas2DConfig::new();
+    cfg.set_draw_fn("drawHitTest");
+    canvas.set_canvas_2d(cfg);
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Stack);
+    root.children_mut().push(canvas);
+    let mut screen = layout_rust_proto::UIScreen::new();
+    screen.set_screen_id("canvas_hit_test_screen");
+    screen.set_script_module(
+        r#"
+        function drawHitTest(ctx) {
+          // 1. Transformed rect: [10, 10, 20, 20] under translate(40, 5) * scale(2, 2)
+          //    maps to [60, 25] .. [100, 65] in canvas backing coordinates.
+          ctx.save();
+          ctx.translate(40, 5);
+          ctx.scale(2, 2);
+          ctx.beginPath();
+          ctx.rect(10, 10, 20, 20);
+          ctx.restore();
+          if (!ctx.isPointInPath(80, 45)) throw new Error('inside transformed rect');
+          if (ctx.isPointInPath(20, 20)) throw new Error('untransformed coords should miss');
+          if (ctx.isPointInPath(NaN, 45) || ctx.isPointInPath(80, NaN)) {
+            throw new Error('NaN coords must return false');
+          }
+
+          // 2. Concentric CW subpaths: hole under evenodd, filled under nonzero.
+          ctx.beginPath();
+          ctx.rect(0, 0, 100, 100);
+          ctx.rect(25, 25, 50, 50);
+          if (!ctx.isPointInPath(50, 50, 'nonzero')) throw new Error('nonzero center');
+          if (ctx.isPointInPath(50, 50, 'evenodd')) throw new Error('evenodd hole');
+          if (!ctx.isPointInPath(10, 10, 'evenodd')) throw new Error('evenodd ring');
+
+          // 3. Arc + drawPath curves.
+          ctx.beginPath();
+          ctx.arc(50, 50, 20, 0, Math.PI * 2);
+          if (!ctx.isPointInPath(50, 50)) throw new Error('arc center');
+          if (ctx.isPointInPath(80, 80)) throw new Error('arc outside');
+
+          ctx.beginPath();
+          ctx.drawPath('M 0 0 L 40 0 Q 60 20 40 40 L 0 40 Z');
+          if (!ctx.isPointInPath(45, 20)) throw new Error('quad bulge');
+
+          ctx.fillStyle = '#00aa55';
+          ctx.fillRect(0, 0, 12, 12);
+        }
+        "#,
+    );
+    screen.set_root(root);
+    let bytes = screen.serialize().unwrap();
+
+    let state_store = std::sync::Arc::new(StateStore::new());
+    let viewport = AetherHostState::new();
+    *viewport.state_store.lock().unwrap() = Some(state_store.clone());
+    crate::upb_parser::apply_serialized_layout(&bytes, &viewport, state_store, None).unwrap();
+
+    let handle =
+        viewport.render_tree.load().as_ref().expect("render tree").find_by_id("hit_canvas");
+    let ae2d = viewport
+        .eval_canvas_display_list(handle, 200.0, 120.0, 1.0, 0.0, 0.016, 0.0, 0.0, false, true);
+    assert!(
+        ae2d.len() > crate::canvas2d::AE2D_HEADER_BYTES,
+        "drawHitTest threw or produced empty list"
+    );
 }

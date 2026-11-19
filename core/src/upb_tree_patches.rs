@@ -260,7 +260,7 @@ pub(crate) fn extract_svg_dependencies(
 /// against nothing.
 pub fn apply_tree_patches(
     bytes: &[u8],
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
 ) -> Result<TreeDelta, String> {
     viewport_state.ensure_archetype_maps_materialized();
     let state_store = viewport_state
@@ -300,6 +300,13 @@ pub fn apply_tree_patches(
                     scope,
                     crate::token_resolver::NativeAssetKind::Tokens,
                     response.tokens(),
+                );
+            }
+            if response.has_icon_bundle() && !response.icon_bundle().is_empty() {
+                crate::token_resolver::ingest_native_asset_in_scope(
+                    scope,
+                    crate::token_resolver::NativeAssetKind::IconBundle,
+                    response.icon_bundle(),
                 );
             }
             let has_entities =
@@ -376,7 +383,7 @@ pub fn apply_tree_patches(
 
 pub(crate) fn apply_tree_patches_proto(
     patches: &layout_proto::TreePatches,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
     state_store: &Arc<StateStore>,
 ) -> Result<TreeDelta, String> {
     let cache = viewport_state.layout_cache.lock_recover().clone();
@@ -397,7 +404,7 @@ pub(crate) fn apply_tree_patches_proto(
 
 pub(crate) fn merge_tree_deltas(
     deltas: impl IntoIterator<Item = TreeDelta>,
-    viewport_state: &UIViewportState,
+    viewport_state: &AetherHostState,
 ) -> TreeDelta {
     let mut changed: Vec<(NodeHandle, u8)> = Vec::new();
     for delta in deltas {
@@ -426,7 +433,7 @@ pub(crate) fn merge_tree_deltas(
 
 /// What mounting a patched-in node needs from the viewport.
 pub(crate) struct MountContext<'a> {
-    pub(crate) viewport_state: &'a UIViewportState,
+    pub(crate) viewport_state: &'a AetherHostState,
     pub(crate) state_store: &'a Arc<StateStore>,
     pub(crate) cache: Option<&'a crate::LayoutCache>,
 }

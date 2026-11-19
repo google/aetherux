@@ -51,12 +51,12 @@ pub struct StateStore {
     pub(crate) evaluated_values:
         std::sync::RwLock<HashMap<String, std::sync::Arc<ast_evaluator::EvaluatedValue>>>,
     /// Pending list-append deltas keyed by state key (`ListDelta::Appended`),
-    /// consumed by `UIViewportState::apply_data_update_outcome` during repeater
+    /// consumed by `AetherHostState::apply_data_update_outcome` during repeater
     /// reconciliation.
     pub(crate) pending_list_deltas: Mutex<HashMap<String, ListDelta>>,
     /// Pending `TreePatches` batches delivered via `ActionResponse` or
     /// `FETCH_RESOURCE` `LayoutResponse`, consumed by
-    /// `UIViewportState::reconcile_changed_keys`.
+    /// `AetherHostState::reconcile_changed_keys`.
     pub(crate) pending_tree_patches: Mutex<Vec<layout_rust_proto::TreePatches>>,
     /// Monotonic counter for `EVAL_VERSION_TOKEN_PREFIX` tokens.
     pub(crate) eval_version_seq: std::sync::atomic::AtomicU64,

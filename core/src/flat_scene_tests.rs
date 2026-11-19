@@ -219,7 +219,11 @@ mod tests {
                     };
                     (w, 44.0)
                 }
-                Some(NodeType::Input | NodeType::Picker | NodeType::DatePicker) => {
+                Some(NodeType::Input) => {
+                    let w = if !input.known_w.is_nan() { input.known_w } else { 0.0 };
+                    (w, self.env.platform.unstyled_input_height_dp())
+                }
+                Some(NodeType::Picker | NodeType::DatePicker) => {
                     let w = if !input.known_w.is_nan() { input.known_w } else { 0.0 };
                     (w, 48.0)
                 }
@@ -254,23 +258,12 @@ mod tests {
         let ls = tree.style(button);
         let css_padded = ls.is_some_and(|l| l.has_padding());
         let css_sized = ls.is_some_and(|l| l.has_height() || l.has_min_height());
-        let spec = if css_padded || css_sized {
-            None
+        let [pl, pt, pr, pb] = if css_padded {
+            insets(&button_box_style(style), None)
         } else {
-            tree.node(button).and_then(|n| button_size_spec(i32::from(n.size())))
+            [BUTTON_PADDING_DP.0, BUTTON_PADDING_DP.1, BUTTON_PADDING_DP.0, BUTTON_PADDING_DP.1]
         };
-        let [pl, pt, pr, pb] = match spec {
-            _ if css_padded => insets(&button_box_style(style), None),
-            Some((_, v, h)) => [h, v, h, v],
-            None => {
-                [BUTTON_PADDING_DP.0, BUTTON_PADDING_DP.1, BUTTON_PADDING_DP.0, BUTTON_PADDING_DP.1]
-            }
-        };
-        let min = match spec {
-            Some((height, _, _)) => Size::new(BUTTON_MIN_DP.width, height),
-            None if css_sized => Size::ZERO,
-            None => BUTTON_MIN_DP,
-        };
+        let min = if css_sized || css_padded { Size::ZERO } else { BUTTON_MIN_DP };
         let label = if tree.child_count(button) == 1 { Some(tree.child(button, 0)) } else { None };
         let input = LayoutInput::from_wire(input).expect("wire input");
         let width = match input.known_dimensions.width.map(AvailableSpace::Definite) {
@@ -308,10 +301,15 @@ mod tests {
                 Some(ref_text_size(tree, env, l, &style, &input.to_wire()))
             })
             .unwrap_or(Size::ZERO);
-        button_layout_size(Size::new(
+        let visual = Size::new(
             (size.width + pl + pr).max(min.width),
-            spec.map_or((size.height + pt + pb).max(min.height), |(height, _, _)| height),
-        ))
+            (size.height + pt + pb).max(min.height),
+        );
+        if css_padded {
+            visual
+        } else {
+            button_layout_size(visual)
+        }
     }
 
     /// The size Compose gives a TEXT whose decoration `BridgeHost`'s FastText
@@ -1517,11 +1515,13 @@ a11y [152,80,792,114] role1 label="Analyst" desc=- tag=- h0 flags0 detail
         assert!((button.width - (label.width + 32.0)).abs() < 1e-3, "{button:?} {label:?}");
         assert!((label.x - button.x - 16.0).abs() < 1e-3, "{button:?} {label:?}");
         assert!((label.y - button.y - (40.0 - label.height) / 2.0).abs() < 1e-3);
-        // `.ae-button-sm` without CSS: 32dp container, 12dp horizontal padding, laid out at the
-        // 48dp touch target with the container centered.
+        // A typed size without a theme (no `.ae-button-sm` rule) is the platform's own button:
+        // M3's content padding and minimum, laid out at the 48dp touch target with the container
+        // centered.
         let (button, label) = (rect("sized"), rect("sized_lbl"));
         assert_eq!(button.height, BUTTON_TOUCH_TARGET_DP);
-        assert!((button.width - (label.width + 24.0).max(BUTTON_MIN_DP.width)).abs() < 1e-3);
+        let width = (label.width + 2.0 * BUTTON_PADDING_DP.0).max(BUTTON_MIN_DP.width);
+        assert!((button.width - width).abs() < 1e-3, "{button:?} {label:?}");
         assert!((label.y - button.y - (48.0 - label.height) / 2.0).abs() < 1e-3);
         // The scene paints the container over the CSS box (not inside its padding).
         let scene = build_flat_scene(&request(&tree, h, &env, None, false)).unwrap();
@@ -1537,6 +1537,53 @@ a11y [152,80,792,114] role1 label="Analyst" desc=- tag=- h0 flags0 detail
         );
         assert!(first.starts_with(&expect), "{first} vs {expect}\n{ops}");
         assert!(first.ends_with("#FF0F172A"), "{first}");
+    }
+
+    /// A button the author made 48dp tall (`height: 48`, `padding: 0`) paints its container at
+    /// 48dp, as `Modifier.height(48)` sizes Compose's `Surface`; only a container the minimum
+    /// touch target enlarged keeps its label-sized look inside a touch-target margin.
+    #[test]
+    fn an_authored_48dp_button_paints_its_container_at_48dp() {
+        let mut b = node("tall", NodeType::Button);
+        b.children_mut().push(text("tall_lbl", "Seq Scan", 13.0));
+        b.set_variant(layout_rust_proto::ComponentVariant::Primary);
+        {
+            let mut ls = b.layout_style_mut();
+            ls.height_mut().set_dp(48.0);
+            let mut p = ls.padding_mut();
+            p.top_mut().set_dp(0.0);
+            p.bottom_mut().set_dp(0.0);
+            p.left_mut().set_dp(0.0);
+            p.right_mut().set_dp(0.0);
+        }
+        let mut item = stack("item", "column", 8.0, vec![on_click(b)]);
+        item.layout_style_mut().set_align_items(layout_rust_proto::CssAlign::Start);
+        let (tree, h) = list_of(item);
+        let env = ft_env(9206);
+        let layout = flat_layout(
+            &tree,
+            &env,
+            &NoTokens,
+            0,
+            None,
+            item_wrapper_handle(h),
+            &flat_item_input(WIDTH_DP),
+        )
+        .unwrap();
+        let bh = tree.find_by_id("tall");
+        let b = *layout.nodes.iter().find(|n| n.handle == bh).unwrap();
+        assert!((b.height - 48.0).abs() < 1e-3, "{b:?}");
+        let scene = build_flat_scene(&request(&tree, h, &env, None, false)).unwrap();
+        let ops = describe_scene(&tree, &scene);
+        let first = ops.lines().find(|l| l.starts_with("rrect")).unwrap_or_default().to_string();
+        let expect = format!(
+            "rrect [{},{},{},{}]",
+            (b.x * DENSITY).round() as i32,
+            (b.y * DENSITY).round() as i32,
+            ((b.x + b.width) * DENSITY).round() as i32,
+            ((b.y + b.height) * DENSITY).round() as i32
+        );
+        assert!(first.starts_with(&expect), "{first} vs {expect}\n{ops}");
     }
 
     #[test]
@@ -2648,6 +2695,29 @@ a11y [32,100,792,140] role1 label="Own color" desc=- tag=- h0 flags0 card_own
             // child ComposeView, so they must not duplicate canvas hit_regions.
             assert!(scene.hit_regions.is_empty(), "{:?}", scene.hit_regions);
         }
+
+        // Unstyled width-only inputs take their platform-native intrinsic height (`density = 2.0`):
+        // 56dp (112px) on Android/Flutter, 34pt (68px) on iOS, and 48dp (96px) when
+        // unspecified/web.
+        let mut unstyled_inp = node("inp_native", NodeType::Input);
+        unstyled_inp.layout_style_mut().width_mut().set_dp(180.0);
+        let card = stack("card", "column", 4.0, vec![unstyled_inp]);
+        let (tree, h) = list_of(card);
+        assert_eq!(tree.subtree_flat_mode(h), crate::upb_node_tree::FLAT_HYBRID);
+        let cache = SolveCache::default();
+        for (platform, expected_h_px) in [
+            (crate::layout_ffi::LayoutPlatform::Android, 112.0),
+            (crate::layout_ffi::LayoutPlatform::Ios, 68.0),
+            (crate::layout_ffi::LayoutPlatform::Web, 96.0),
+        ] {
+            let p_env = LayoutEnv { platform, ..ft_env(9504) };
+            let scene = build_flat_scene(&request(&tree, h, &p_env, Some(&cache), true)).unwrap();
+            assert_eq!(scene.hybrid_mounts.len(), 1);
+            assert_eq!(
+                (scene.hybrid_mounts[0].w, scene.hybrid_mounts[0].h),
+                (360.0, expected_h_px)
+            );
+        }
     }
 
     #[test]
@@ -2939,7 +3009,7 @@ a11y [32,100,792,140] role1 label="Own color" desc=- tag=- h0 flags0 card_own
         screen.set_root(scroll);
         let tree = Arc::new(UpbNodeTree::from_screen(screen));
 
-        let vp = crate::UIViewportState::new();
+        let vp = crate::AetherHostState::new();
         vp.render_tree.store(Some(Arc::clone(&tree)));
 
         let h_fixed = tree.find_by_id("r_fixed");

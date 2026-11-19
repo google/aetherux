@@ -20,6 +20,7 @@ import {isValidBcp47Tag} from '../i18n_format';
 import {trustedHTML} from '../trusted_types';
 import {
   PluginContext,
+  appAssetUrl,
   hasTransientUserActivation,
   isRpcAllowed,
   navigateSafe,
@@ -32,9 +33,12 @@ const ROUTE_SCRIPTS_URL_PREFIX = '/_aether/scripts/routes/';
 
 declare const SANDBOX_RUNNER_URL: string;
 function sandboxRunnerUrl(): string {
-  return typeof SANDBOX_RUNNER_URL !== 'undefined'
-    ? SANDBOX_RUNNER_URL
-    : '/_aether/scripts/sandbox_runner.js';
+  // Under the app's base path (a no-op outside one).
+  return appAssetUrl(
+    typeof SANDBOX_RUNNER_URL !== 'undefined'
+      ? SANDBOX_RUNNER_URL
+      : '/_aether/scripts/sandbox_runner.js',
+  );
 }
 
 function absoluteSandboxRunnerUrl(): string {
@@ -874,7 +878,8 @@ export async function loadSandboxRouteScript(
   const A = win?.Aether;
   if (!A?.sandbox) throw new Error('Sandbox plugin not initialized');
   if (
-    !src.startsWith(ROUTE_SCRIPTS_URL_PREFIX) ||
+    // Under the app's base path, as the page names it (`route_script_url`).
+    !src.startsWith(appAssetUrl(ROUTE_SCRIPTS_URL_PREFIX)) ||
     !src.endsWith('.sandbox.js')
   ) {
     throw new Error(

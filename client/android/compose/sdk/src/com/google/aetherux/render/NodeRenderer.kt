@@ -57,7 +57,7 @@ import com.google.aetherux.adapter.NavigationListener
 @Composable
 fun RenderComposeNode(
   nodeId: String,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -85,7 +85,7 @@ fun RenderComposeNode(
 @Composable
 fun RenderComposeNode(
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -202,7 +202,7 @@ fun RenderComposeNodeSingle(
 @NonRestartableComposable
 fun RenderComposeNodeSingle(
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -247,7 +247,7 @@ fun RenderComposeNodeSingle(
 @NonRestartableComposable
 internal fun RenderComposeNodeSingleLean(
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -653,7 +653,7 @@ private fun RenderComposeNodeDecoratedLean(
 @Composable
 fun RenderComposeNodeInternal(
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -674,7 +674,7 @@ fun RenderComposeNodeInternal(
 @Composable
 internal fun RenderComposeNodeInternal(
   node: UpbNode,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier = Modifier,
   layoutCache: LayoutCache? = null,
@@ -882,7 +882,7 @@ internal fun RenderComposeNodeInternal(
 private fun RenderComposeNodeDecoratedBody(
   node: UpbNode,
   styleVp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   modifier: Modifier,
   layoutCache: LayoutCache?,
@@ -1196,7 +1196,7 @@ private fun RenderComposeNodeDecoratedBody(
  */
 private fun customComponentBuilder(
   name: String,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
 ): ComposeComponentBuilder? {
   if (name.isEmpty() || ComponentRegistry.isBuiltInKey(name)) return null
   return viewportState.runtimeScope.componentOverrides[name] ?: ComponentRegistry.getComponent(name)
@@ -1216,7 +1216,7 @@ private fun RenderNodeComponentBody(
   typeKey: String?,
   finalLayoutModifier: Modifier,
   contentPaddingModifier: Modifier,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   stateStore: StateStore,
   layoutCache: LayoutCache?,
   parentHandle: Long,
@@ -1583,7 +1583,7 @@ object CustomComponentRegistry {
 
 /** Context provided to custom renderers to allow them to render child nodes. */
 data class RenderingContext(
-  val viewportState: UiViewportState,
+  val viewportState: AetherHostState,
   val stateStore: StateStore,
   val renderUpbNode: @Composable (UpbNode, Modifier) -> Unit,
 ) {

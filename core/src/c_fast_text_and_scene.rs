@@ -410,7 +410,7 @@ pub unsafe extern "C" fn c_upb_build_flat_scene(
         set_last_flat_scene_fallback(SCENE_FALLBACK_STALE);
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let run = std::panic::AssertUnwindSafe(|| {
         viewport_flat_scene(
             viewport,
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn c_upb_build_and_diff_flat_scene(
         set_last_flat_scene_fallback(SCENE_FALLBACK_STALE);
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let run = std::panic::AssertUnwindSafe(|| {
         viewport_flat_scene(
             viewport,
@@ -575,7 +575,7 @@ pub unsafe extern "C" fn c_upb_prefetch_flat_scenes(
     if viewport_ptr == 0 || item_handles.is_null() || count <= 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let items = std::slice::from_raw_parts(item_handles, count as usize);
     let mut built = 0;
     for &item in items {
@@ -624,7 +624,7 @@ pub unsafe extern "C" fn c_upb_measure_eager_row_heights(
     if viewport_ptr == 0 || item_handles.is_null() || out_heights_px.is_null() || count <= 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let items = std::slice::from_raw_parts(item_handles, count as usize);
     let out = std::slice::from_raw_parts_mut(out_heights_px, count as usize);
     for h in out.iter_mut() {
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn c_upb_get_flat_downgraded(viewport_ptr: i64, item: i64)
     if viewport_ptr == 0 {
         return 0;
     }
-    let viewport = &*(viewport_ptr as *const UIViewportState);
+    let viewport = &*(viewport_ptr as *const AetherHostState);
     let run = std::panic::AssertUnwindSafe(|| {
         let tree_guard = viewport.render_tree.load();
         tree_guard.as_ref().map_or(0, |tree| viewport.flex_solve_cache.flat_downgraded(tree, item))

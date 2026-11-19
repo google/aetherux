@@ -606,6 +606,16 @@ pub fn apply_attributes_to_proto_node(
         .or_else(|| attributes.get("textValue"))
     {
         proto_node.set_text_value(val.clone());
+        if (proto_node.r#type() == layout_rust_proto::NodeType::Progress
+            || proto_node.semantic_tag() == layout_rust_proto::SemanticTag::Meter
+            || proto_node.a11y_role().to_str().unwrap_or("").eq_ignore_ascii_case("meter"))
+            && attributes.get("progress").is_none()
+            && attributes.get("progressValue").is_none()
+        {
+            if let Ok(f) = val.trim().parse::<f64>() {
+                proto_node.set_progress_value(f);
+            }
+        }
     }
     if let Some(runs_json) = attributes.get(ATTR_RICH_RUNS) {
         apply_rich_text_runs(&mut proto_node, runs_json);

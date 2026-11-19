@@ -16,8 +16,19 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
+import kotlin.math.roundToInt
 
 @Screen(
   title = "Lesson 13: Standard components gallery",
@@ -43,6 +54,7 @@ class ComponentGalleryScreen {
     }
   }
 
+  @OptIn(ExperimentalMaterial3Api::class)
   @Composable
   fun Content() {
     Column(modifier = Modifier.tutorialScreenContainer()) {
@@ -55,7 +67,9 @@ class ComponentGalleryScreen {
       var selectedFrequency by remember { mutableStateOf("Weekly") }
       var selectedDate by remember { mutableStateOf("2026-08-17") }
       var selectedPlan by remember { mutableStateOf("Enterprise") }
+      var planMenuExpanded by remember { mutableStateOf(false) }
       var drawerOpen by remember { mutableStateOf(false) }
+      var detailsExpanded by remember { mutableStateOf(true) }
 
       Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -98,11 +112,7 @@ class ComponentGalleryScreen {
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-              Text(
-                text = "System notifications",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-              )
+              Text(text = "System notifications", fontSize = 14.sp, fontWeight = FontWeight.Bold)
               Text(
                 text = "Enable push notifications and live alerts",
                 fontSize = 12.sp,
@@ -112,7 +122,7 @@ class ComponentGalleryScreen {
             }
             Switch(
               checked = switchState,
-              stateKey = "switchState",
+              onCheckedChange = { switchState = it },
               modifier = Modifier.a11yLabel("System notifications"),
             )
           }
@@ -146,23 +156,14 @@ class ComponentGalleryScreen {
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Text(
-                text = "Output volume",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-              )
-              Text(
-                text = "$sliderVolume%",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-              )
+              Text(text = "Output volume", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+              Text(text = "$sliderVolume%", fontSize = 14.sp, fontWeight = FontWeight.Medium)
             }
             Slider(
-              value = sliderVolume,
-              stateKey = "sliderVolume",
-              min = 0f,
-              max = 100f,
-              step = 5f,
+              value = sliderVolume.toFloat(),
+              onValueChange = { sliderVolume = it.roundToInt() },
+              valueRange = 0f..100f,
+              steps = 19,
             )
           }
 
@@ -170,16 +171,18 @@ class ComponentGalleryScreen {
 
           // Segmented control
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = "Sync frequency",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            )
-            SegmentedControl(
-              value = selectedFrequency,
-              options = listOf("Daily", "Weekly", "Monthly"),
-              onChange = { selectedFrequency = it },
-            )
+            Text(text = "Sync frequency", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            SingleChoiceSegmentedButtonRow {
+              listOf("Daily", "Weekly", "Monthly").forEachIndexed { index, frequency ->
+                SegmentedButton(
+                  selected = selectedFrequency == frequency,
+                  onClick = { selectedFrequency = frequency },
+                  shape = SegmentedButtonDefaults.itemShape(index = index, count = 3),
+                ) {
+                  Text(frequency)
+                }
+              }
+            }
           }
         }
 
@@ -196,29 +199,41 @@ class ComponentGalleryScreen {
               .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-              text = "Subscription tier",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            )
-            Picker(
-              value = selectedPlan,
-              stateKey = "selectedPlan",
-              options = listOf("Starter", "Professional", "Enterprise"),
+            Text(text = "Subscription tier", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            ExposedDropdownMenuBox(
+              expanded = planMenuExpanded,
+              onExpandedChange = { planMenuExpanded = it },
               modifier = Modifier.align(Alignment.Start),
-            )
+            ) {
+              OutlinedTextField(
+                value = selectedPlan,
+                onValueChange = {},
+                readOnly = true,
+                modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+              )
+              ExposedDropdownMenu(
+                expanded = planMenuExpanded,
+                onDismissRequest = { planMenuExpanded = false },
+              ) {
+                listOf("Starter", "Professional", "Enterprise").forEach { plan ->
+                  DropdownMenuItem(
+                    text = { Text(plan) },
+                    onClick = {
+                      selectedPlan = plan
+                      planMenuExpanded = false
+                    },
+                  )
+                }
+              }
+            }
           }
 
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-              text = "Deployment target date",
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            )
+            Text(text = "Deployment target date", fontSize = 14.sp, fontWeight = FontWeight.Bold)
             DatePicker(
               value = selectedDate,
+              onValueChange = { selectedDate = it },
               placeholder = "YYYY-MM-DD",
-              onChange = { selectedDate = it },
               modifier = Modifier.align(Alignment.Start),
             )
           }
@@ -260,13 +275,12 @@ class ComponentGalleryScreen {
                   fontWeight = FontWeight.Medium,
                   fontSize = 14.sp,
                 )
-                Text(
-                  text = "$sliderVolume%",
-                  fontWeight = FontWeight.Medium,
-                  fontSize = 14.sp,
-                )
+                Text(text = "$sliderVolume%", fontWeight = FontWeight.Medium, fontSize = 14.sp)
               }
-              ProgressBar(value = sliderVolume, max = 100.0, modifier = Modifier.fillMaxWidth())
+              LinearProgressIndicator(
+                progress = { sliderVolume / 100f },
+                modifier = Modifier.fillMaxWidth(),
+              )
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -283,7 +297,7 @@ class ComponentGalleryScreen {
                   modifier = Modifier.lineHeight("var(--leading-normal)"),
                 )
               }
-              ProgressBar(max = 100.0, modifier = Modifier.fillMaxWidth())
+              LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             Row(
@@ -295,7 +309,7 @@ class ComponentGalleryScreen {
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
               )
-              ActivityIndicator(size = ComponentSize.Small)
+              CircularProgressIndicator(modifier = Modifier.size(20.dp))
             }
           }
 
@@ -327,13 +341,9 @@ class ComponentGalleryScreen {
                 )
                 Text(text = "32%", fontWeight = FontWeight.Medium, fontSize = 14.sp)
               }
-              Gauge(
-                value = 32.0,
-                min = 0.0,
-                max = 100.0,
-                low = 50.0,
-                high = 80.0,
-                optimum = 20.0,
+              LinearProgressIndicator(
+                progress = { 0.32f },
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxWidth(),
               )
             }
@@ -347,13 +357,9 @@ class ComponentGalleryScreen {
                 )
                 Text(text = "68%", fontWeight = FontWeight.Medium, fontSize = 14.sp)
               }
-              Gauge(
-                value = 68.0,
-                min = 0.0,
-                max = 100.0,
-                low = 50.0,
-                high = 80.0,
-                optimum = 20.0,
+              LinearProgressIndicator(
+                progress = { 0.68f },
+                color = MaterialTheme.colorScheme.tertiary,
                 modifier = Modifier.fillMaxWidth(),
               )
             }
@@ -367,13 +373,9 @@ class ComponentGalleryScreen {
                 )
                 Text(text = "94%", fontWeight = FontWeight.Medium, fontSize = 14.sp)
               }
-              Gauge(
-                value = 94.0,
-                min = 0.0,
-                max = 100.0,
-                low = 50.0,
-                high = 80.0,
-                optimum = 20.0,
+              LinearProgressIndicator(
+                progress = { 0.94f },
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.fillMaxWidth(),
               )
             }
@@ -392,21 +394,24 @@ class ComponentGalleryScreen {
               .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
               .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
         ) {
-          Details(modifier = Modifier.className("tutorial-details-card"), open = true) {
-            Summary(modifier = Modifier.fontSize(14.sp).fontWeight("bold")) {
-              Text(text = "Cluster deployment configuration details")
-            }
-            Box(
-              modifier =
-                Modifier.padding(top = 8.dp)
-                  .fontSize(14.sp)
-                  .lineHeight("var(--leading-normal)")
-                  .color(AetherTheme.colors.textMuted)
-            ) {
-              Text(
-                text =
-                  "Worker replicas configured across 3 availability zones with automated health probing and failover routing."
-              )
+          Column(modifier = Modifier.className("tutorial-details-card")) {
+            Text(
+              text = "Cluster deployment configuration details",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.Bold,
+              color = AetherTheme.colors.text,
+              modifier = Modifier.clickable { detailsExpanded = !detailsExpanded },
+            )
+            if (detailsExpanded) {
+              Box(modifier = Modifier.padding(top = 8.dp)) {
+                Text(
+                  text =
+                    "Worker replicas configured across 3 availability zones with automated health probing and failover routing.",
+                  fontSize = 14.sp,
+                  color = AetherTheme.colors.textMuted,
+                  modifier = Modifier.lineHeight("var(--leading-normal)"),
+                )
+              }
             }
           }
 
@@ -425,44 +430,47 @@ class ComponentGalleryScreen {
               color = AetherTheme.colors.textMuted,
               modifier = Modifier.lineHeight("var(--leading-normal)"),
             )
-            Button(
+            OutlinedButton(
               onClick = { drawerOpen = true },
-              variant = ComponentVariant.Outline,
-              size = ComponentSize.Medium,
               modifier = Modifier.alignSelf("flex-start").maxWidth("100%"),
             ) {
               Text("Open inspector sheet")
             }
 
-            Drawer(
-              visibleKey = "drawerOpen",
-              anchor = "right",
-              modifier = Modifier.open(drawerOpen),
-            ) {
-              Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.padding(20.dp).width(280.dp),
-              ) {
-                Text(
-                  text = "Cluster inspector",
-                  fontSize = 18.sp,
-                  fontWeight = FontWeight.Bold,
-                  modifier = Modifier.a11yHeadingLevel(3),
-                )
-                Text(
-                  text =
-                    "Trailing-edge side sheet for contextual diagnostics and secondary controls without leaving the current screen.",
-                  fontSize = 14.sp,
-                )
-                Button(
-                  onClick = { drawerOpen = false },
-                  variant = ComponentVariant.Secondary,
-                  size = ComponentSize.Small,
-                  modifier = Modifier.alignSelf("flex-start"),
-                ) {
-                  Text("Close inspector")
-                }
-              }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+              ModalNavigationDrawer(
+                drawerState = DrawerState(if (drawerOpen) DrawerValue.Open else DrawerValue.Closed),
+                drawerContent = {
+                  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(
+                      verticalArrangement = Arrangement.spacedBy(16.dp),
+                      modifier = Modifier.padding(20.dp).width(280.dp),
+                    ) {
+                      Text(
+                        text = "Cluster inspector",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.a11yHeadingLevel(3),
+                      )
+                      Text(
+                        text =
+                          "Trailing-edge side sheet for contextual diagnostics and secondary controls without leaving the current screen.",
+                        fontSize = 14.sp,
+                      )
+                      FilledTonalButton(
+                        onClick = { drawerOpen = false },
+                        modifier =
+                          Modifier.alignSelf("flex-start")
+                            .height(ButtonDefaults.ExtraSmallContainerHeight),
+                        contentPadding =
+                          ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
+                      ) {
+                        Text("Close inspector")
+                      }
+                    }
+                  }
+                },
+              ) {}
             }
           }
         }
@@ -479,50 +487,72 @@ class ComponentGalleryScreen {
               .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
         ) {
           Box(modifier = Modifier.className("table-responsive")) {
-            Table(modifier = Modifier.fillMaxWidth()) {
-              TableCaption(modifier = Modifier.padding(8.dp).fontWeight("bold")) {
-                Text("Regional Infrastructure Performance")
+            Column(modifier = Modifier.fillMaxWidth()) {
+              Text(
+                text = "Regional Infrastructure Performance",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(8.dp),
+              )
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "Region",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.3f).padding(8.dp),
+                )
+                Text(
+                  text = "Uptime",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.25f).padding(8.dp),
+                )
+                Text(
+                  text = "Latency",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.25f).padding(8.dp),
+                )
+                Text(
+                  text = "Status",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.2f).padding(8.dp),
+                )
               }
-              ColGroup {
-                Col(modifier = Modifier.width("30%"))
-                Col(modifier = Modifier.width("25%"))
-                Col(modifier = Modifier.width("25%"))
-                Col(modifier = Modifier.width("20%"))
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "us-central1",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.3f).padding(8.dp),
+                )
+                Text("99.99%", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("12ms", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("Active", modifier = Modifier.weight(0.2f).padding(8.dp))
               }
-              Thead {
-                TableRow {
-                  TableHeader(modifier = Modifier.tableScope("col")) { Text("Region") }
-                  TableHeader(modifier = Modifier.tableScope("col")) { Text("Uptime") }
-                  TableHeader(modifier = Modifier.tableScope("col")) { Text("Latency") }
-                  TableHeader(modifier = Modifier.tableScope("col")) { Text("Status") }
-                }
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "europe-west1",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.3f).padding(8.dp),
+                )
+                Text("99.95%", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("24ms", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("Active", modifier = Modifier.weight(0.2f).padding(8.dp))
               }
-              Tbody {
-                TableRow {
-                  TableHeader(modifier = Modifier.tableScope("row")) { Text("us-central1") }
-                  TableCell { Text("99.99%") }
-                  TableCell { Text("12ms") }
-                  TableCell { Text("Active") }
-                }
-                TableRow {
-                  TableHeader(modifier = Modifier.tableScope("row")) { Text("europe-west1") }
-                  TableCell { Text("99.95%") }
-                  TableCell { Text("24ms") }
-                  TableCell { Text("Active") }
-                }
-                TableRow {
-                  TableHeader(modifier = Modifier.tableScope("row")) { Text("asia-east1") }
-                  TableCell { Text("99.98%") }
-                  TableCell { Text("48ms") }
-                  TableCell { Text("Active") }
-                }
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "asia-east1",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.3f).padding(8.dp),
+                )
+                Text("99.98%", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("48ms", modifier = Modifier.weight(0.25f).padding(8.dp))
+                Text("Active", modifier = Modifier.weight(0.2f).padding(8.dp))
               }
-              Tfoot {
-                TableRow {
-                  TableHeader(modifier = Modifier.tableScope("row")) { Text("Global Average") }
-                  TableCell(modifier = Modifier.colSpan(2)) { Text("99.97% (28ms avg)") }
-                  TableCell { Text("Healthy") }
-                }
+              Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                  text = "Global Average",
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.weight(0.3f).padding(8.dp),
+                )
+                Text("99.97% (28ms avg)", modifier = Modifier.weight(0.5f).padding(8.dp))
+                Text("Healthy", modifier = Modifier.weight(0.2f).padding(8.dp))
               }
             }
           }

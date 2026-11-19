@@ -18,9 +18,22 @@ import AetherUXSdk
 import SwiftUI
 import UIKit
 
+private let mediaPlayerPolicy = NativeViewPolicy(
+  declaredCapabilities: ["network"],
+  untrustedAllow: ["network"],
+  untrustedBlocked: false,
+  networkSchemes: ["https"],
+  gatedProps: [
+    "src": ["network"],
+    "drmLicenseUrl": ["network"],
+    "subtitles": ["network"],
+    "remotePlayback": ["network"],
+  ]
+)
+
 /// Registers `@aether/media-player` (`component: "MediaPlayer"`). Called by the generated registry.
 public func registerMediaPlayer() {
-  NativeViews.register("MediaPlayer", allowUntrusted: true) { scope in
+  NativeViews.register("MediaPlayer", policy: mediaPlayerPolicy) { scope in
     AnyView(AdvancedMediaPlayerView(scope: scope))
   }
 }
@@ -124,7 +137,7 @@ private struct AdvancedMediaPlayerView: View {
 
   private var srcUrl: URL? {
     guard let raw = scope.props.string("src"), !raw.isEmpty else { return nil }
-    guard scope.isTrusted || raw.hasPrefix("https://") else { return nil }
+    guard scope.isNetworkUrlAllowed(raw) else { return nil }
     return URL(string: raw)
   }
 
@@ -329,7 +342,7 @@ private struct AdvancedMediaPlayerView: View {
         }
         player = p
         let nodeId = scope.nodeId
-        let allowsRemote = clampedCaps.remotePlayback
+        let allowsRemote = clampedCaps.remotePlayback && scope.hasCapability("network")
         if !nodeId.isEmpty {
           scope.writeState("media.\(nodeId).muted", isMuted ? "true" : "false")
           scope.writeState("media.\(nodeId).playbackRate", String(playbackRate))

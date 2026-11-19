@@ -26,15 +26,15 @@ use aether_compiler::{
     DiskFileResolver, MemoryFileResolver, Source, Trust,
 };
 use aether_compose_compiler::diag::{ComposeCompilerProfile, ComposeDiagnosticSink};
-use aether_compose_compiler::{compile_compose_str, ComposeCompileOptions};
-use aether_dart_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
-use aether_dart_compiler::{compile_dart_str, DartCompileOptions};
+use aether_compose_compiler::{compile_compose_str_with_spans, ComposeCompileOptions};
+use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
+use aether_flutter_compiler::{compile_dart_str_with_spans, DartCompileOptions};
 use aether_render_lib::{
     audit_session, compare_pixmap_to_golden, parse_viewport_arg, AuditGoldenReference,
-    AuditOptions, AuditViewportProfile, RenderOptions, RenderSession,
+    AuditOptions, AuditViewportProfile, IconSet, RenderOptions, RenderSession,
 };
 use aether_swift_compiler::diag::{SwiftCompilerProfile, SwiftDiagnosticSink};
-use aether_swift_compiler::{compile_swift_str, SwiftCompileOptions};
+use aether_swift_compiler::{compile_swift_str_with_spans, SwiftCompileOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -53,6 +53,13 @@ Options:
   --font-scale <float>        Font scale factor (default: 1.0)
   --dark                      Render with dark mode enabled
   --rtl                       Render with right-to-left layout direction
+  --platform <p>              Target platform for controls/icons (android|ios|web|auto; default: android;
+                              auto: .swift -> ios, .tsx/.jsx -> web, otherwise android)
+  --icon-set <set>            Icon set override: material|sf (default: material)
+  --standalone                Check the input as stock Compose/SwiftUI/Flutter/React with no Aether
+                              runtime: report Aether-only constructs (AE2119, exit 1), hide Aether
+                              catalog/render-tier findings (AE1093, AE6001-AE6003), and draw
+                              unbundled native icons as placeholders
   --assets-dir <dir>          Asset directory for relative image src resolution
   --resolve-dir <dir>         Source root directory when compiling .kt/.swift/.tsx/.jsx/.dart inputs
   --profile <p>               Compiler profile: parity|strict|permissive (default: parity)
@@ -98,6 +105,11 @@ fn load_state_arg(raw: &str) -> Result<Option<String>, String> {
 pub(crate) struct CompiledInput {
     pub bytes: Vec<u8>,
     pub span_table: Option<CompactSpanTable>,
+    /// Set for dialects that compile through generated TSX (Compose, Flutter, SwiftUI):
+    /// `span_table` then points at the generated code, and audit findings should be
+    /// attributed to this authored file without line numbers.
+    pub generated_spans_authored_path: Option<String>,
+    pub dialect: String,
     pub compile_us: u64,
     pub compiler_diagnostics_text: String,
     pub compiler_diagnostics_json: Vec<serde_json::Value>,
@@ -147,6 +159,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
         _ => None,
     };
 
+    let eff_resolve_buf = input_path.and_then(|p| default_resolve_dir_for_input(p, resolve_dir));
+    let resolve_dir = resolve_dir.or(eff_resolve_buf.as_deref());
     let t0 = Instant::now();
     match ext.as_str() {
         "tsx" | "jsx" => {
@@ -200,6 +214,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
             Ok(CompiledInput {
                 bytes: compiled.bytes,
                 span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
+                dialect: "tsx".to_string(),
                 compile_us,
                 compiler_diagnostics_text: diag_text,
                 compiler_diagnostics_json: diag_json,
@@ -209,9 +225,7 @@ pub(crate) fn compile_file_or_inline_to_pb(
         }
         "kt" | "kts" | "kotlin" | "compose" => {
             use aether_compose_compiler::diag::{ComposeCompilerProfile, ComposeDiagnosticSink};
-            use aether_compose_compiler::{
-                compile_compose_file, compile_compose_str, ComposeCompileOptions,
-            };
+            use aether_compose_compiler::{compile_compose_str_with_spans, ComposeCompileOptions};
             let kt_profile = match profile {
                 CompilerProfile::Strict => ComposeCompilerProfile::Strict,
                 CompilerProfile::Permissive => ComposeCompilerProfile::Permissive,
@@ -227,10 +241,13 @@ pub(crate) fn compile_file_or_inline_to_pb(
             };
             let mut sink = ComposeDiagnosticSink::new();
             let res = if let Some(text) = inline_source {
-                compile_compose_str(text, effective_path, &opts, &mut sink)
+                compile_compose_str_with_spans(text, effective_path, &opts, &mut sink)
             } else {
                 let p = input_path.ok_or_else(|| "Missing input path".to_string())?;
-                compile_compose_file(p, &opts, &mut sink)
+                match std::fs::read_to_string(p) {
+                    Ok(src) => compile_compose_str_with_spans(&src, p, &opts, &mut sink),
+                    Err(e) => return Err(format!("Failed to read '{}': {e}", p.display())),
+                }
             };
             let compile_us = t0.elapsed().as_micros() as u64;
             let mut diag_lines = Vec::new();
@@ -257,10 +274,12 @@ pub(crate) fn compile_file_or_inline_to_pb(
             if emit_stderr && !diag_text.is_empty() {
                 eprintln!("{diag_text}");
             }
-            let bytes = res.map_err(|e| format!("Kotlin Compose compilation failed: {e}"))?;
+            let compiled = res.map_err(|e| format!("Kotlin Compose compilation failed: {e}"))?;
             Ok(CompiledInput {
-                bytes,
-                span_table: None,
+                bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
+                dialect: "kt".to_string(),
                 compile_us,
                 compiler_diagnostics_text: diag_text,
                 compiler_diagnostics_json: diag_json,
@@ -269,8 +288,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
             })
         }
         "dart" | "flutter" => {
-            use aether_dart_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
-            use aether_dart_compiler::{compile_dart_file, compile_dart_str, DartCompileOptions};
+            use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
+            use aether_flutter_compiler::{compile_dart_str_with_spans, DartCompileOptions};
             let dart_profile = match profile {
                 CompilerProfile::Strict => DartCompilerProfile::Strict,
                 CompilerProfile::Permissive => DartCompilerProfile::Permissive,
@@ -286,10 +305,13 @@ pub(crate) fn compile_file_or_inline_to_pb(
             };
             let mut sink = DartDiagnosticSink::new();
             let res = if let Some(text) = inline_source {
-                compile_dart_str(text, effective_path, &opts, &mut sink)
+                compile_dart_str_with_spans(text, effective_path, &opts, &mut sink)
             } else {
                 let p = input_path.ok_or_else(|| "Missing input path".to_string())?;
-                compile_dart_file(p, &opts, &mut sink)
+                match std::fs::read_to_string(p) {
+                    Ok(src) => compile_dart_str_with_spans(&src, p, &opts, &mut sink),
+                    Err(e) => return Err(format!("Failed to read '{}': {e}", p.display())),
+                }
             };
             let compile_us = t0.elapsed().as_micros() as u64;
             let mut diag_lines = Vec::new();
@@ -316,10 +338,12 @@ pub(crate) fn compile_file_or_inline_to_pb(
             if emit_stderr && !diag_text.is_empty() {
                 eprintln!("{diag_text}");
             }
-            let bytes = res.map_err(|e| format!("Dart/Flutter compilation failed: {e}"))?;
+            let compiled = res.map_err(|e| format!("Dart/Flutter compilation failed: {e}"))?;
             Ok(CompiledInput {
-                bytes,
-                span_table: None,
+                bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
+                dialect: "dart".to_string(),
                 compile_us,
                 compiler_diagnostics_text: diag_text,
                 compiler_diagnostics_json: diag_json,
@@ -329,9 +353,7 @@ pub(crate) fn compile_file_or_inline_to_pb(
         }
         "swift" | "swiftui" => {
             use aether_swift_compiler::diag::{SwiftCompilerProfile, SwiftDiagnosticSink};
-            use aether_swift_compiler::{
-                compile_swift_file, compile_swift_str, SwiftCompileOptions,
-            };
+            use aether_swift_compiler::{compile_swift_str_with_spans, SwiftCompileOptions};
             let swift_profile = match profile {
                 CompilerProfile::Strict => SwiftCompilerProfile::Strict,
                 CompilerProfile::Permissive => SwiftCompilerProfile::Permissive,
@@ -347,10 +369,13 @@ pub(crate) fn compile_file_or_inline_to_pb(
             };
             let mut sink = SwiftDiagnosticSink::new();
             let res = if let Some(text) = inline_source {
-                compile_swift_str(text, effective_path, &opts, &mut sink)
+                compile_swift_str_with_spans(text, effective_path, &opts, &mut sink)
             } else {
                 let p = input_path.ok_or_else(|| "Missing input path".to_string())?;
-                compile_swift_file(p, &opts, &mut sink)
+                match std::fs::read_to_string(p) {
+                    Ok(src) => compile_swift_str_with_spans(&src, p, &opts, &mut sink),
+                    Err(e) => return Err(format!("Failed to read '{}': {e}", p.display())),
+                }
             };
             let compile_us = t0.elapsed().as_micros() as u64;
             let mut diag_lines = Vec::new();
@@ -377,10 +402,12 @@ pub(crate) fn compile_file_or_inline_to_pb(
             if emit_stderr && !diag_text.is_empty() {
                 eprintln!("{diag_text}");
             }
-            let bytes = res.map_err(|e| format!("SwiftUI compilation failed: {e}"))?;
+            let compiled = res.map_err(|e| format!("SwiftUI compilation failed: {e}"))?;
             Ok(CompiledInput {
-                bytes,
-                span_table: None,
+                bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
+                dialect: "swift".to_string(),
                 compile_us,
                 compiler_diagnostics_text: diag_text,
                 compiler_diagnostics_json: diag_json,
@@ -435,6 +462,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
             Ok(CompiledInput {
                 bytes,
                 span_table: None,
+                generated_spans_authored_path: None,
+                dialect: "a2ui".to_string(),
                 compile_us,
                 compiler_diagnostics_text: diag_text,
                 compiler_diagnostics_json: diag_json,
@@ -469,6 +498,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
             Ok(CompiledInput {
                 bytes,
                 span_table: None,
+                generated_spans_authored_path: None,
+                dialect: "md".to_string(),
                 compile_us,
                 compiler_diagnostics_text: String::new(),
                 compiler_diagnostics_json: Vec::new(),
@@ -484,6 +515,8 @@ pub(crate) fn compile_file_or_inline_to_pb(
             Ok(CompiledInput {
                 bytes,
                 span_table: None,
+                generated_spans_authored_path: None,
+                dialect: "pb".to_string(),
                 compile_us: 0,
                 compiler_diagnostics_text: String::new(),
                 compiler_diagnostics_json: Vec::new(),
@@ -510,6 +543,8 @@ fn count_source_loc(src: &str) -> usize {
 struct DetailedCompiledInput {
     pb_bytes: Vec<u8>,
     span_table: Option<CompactSpanTable>,
+    /// See [`CompiledInput::generated_spans_authored_path`].
+    generated_spans_authored_path: Option<String>,
     compile_us: u64,
     dialect: &'static str,
     source_loc: usize,
@@ -530,6 +565,77 @@ impl CompileFailure {
     }
 }
 
+/// `--standalone` (and MCP `standalone: true`) applied to a compile's diagnostics: drops the
+/// codes that only concern Aether's cross-platform catalogs (`AE1093`), relabels `AE2002` as a
+/// construct the fast preview does not model, and appends one `AE2119` error per Aether-only
+/// construct in `source`. Returns the appended violations.
+pub(crate) fn apply_standalone_to_diagnostics(
+    diagnostics: &mut Vec<serde_json::Value>,
+    dialect_hint: &str,
+    source: &str,
+    file_label: &str,
+) -> Vec<aether_fix::standalone::StandaloneViolation> {
+    use aether_fix::standalone::{
+        standalone_relabel_message, standalone_suppresses, standalone_violations,
+        StandaloneDialect, STANDALONE_CODE,
+    };
+    let Some(dialect) = StandaloneDialect::from_hint(dialect_hint) else {
+        return Vec::new();
+    };
+    diagnostics.retain(|d| !d["code"].as_str().is_some_and(standalone_suppresses));
+    for d in diagnostics.iter_mut() {
+        let code = d["code"].as_str().unwrap_or_default().to_owned();
+        if let Some(msg) = d["message"].as_str() {
+            let relabeled = standalone_relabel_message(&code, dialect, msg);
+            d["message"] = serde_json::Value::String(relabeled);
+        }
+    }
+    let violations = standalone_violations(dialect, source);
+    for v in &violations {
+        diagnostics.push(serde_json::json!({
+            "code": STANDALONE_CODE,
+            "severity": "ERROR",
+            "message": v.message,
+            "file": file_label,
+            "line": v.line,
+            "column": v.column,
+            "suggestion": v.suggestion,
+        }));
+    }
+    violations
+}
+
+/// One `AE2119` violation as a compiler-style text line.
+pub(crate) fn standalone_violation_line(
+    file_label: &str,
+    v: &aether_fix::standalone::StandaloneViolation,
+) -> String {
+    format!(
+        "error[{}]: {file_label}:{}:{} - {} Fix: {}",
+        aether_fix::standalone::STANDALONE_CODE,
+        v.line,
+        v.column,
+        v.message,
+        v.suggestion
+    )
+}
+
+pub(crate) fn default_resolve_dir_for_input(
+    input_path: &Path,
+    resolve_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = resolve_dir.filter(|d| !d.as_os_str().is_empty()) {
+        return Some(dir.to_path_buf());
+    }
+    let parent = input_path.parent().filter(|p| !p.as_os_str().is_empty() && p.exists())?;
+    if let Some(grandparent) = parent.parent().filter(|p| !p.as_os_str().is_empty() && p.exists()) {
+        if grandparent.join("styles/global.css").is_file() {
+            return Some(grandparent.to_path_buf());
+        }
+    }
+    Some(parent.to_path_buf())
+}
+
 fn load_or_compile_input_detailed(
     input_path: &Path,
     resolve_dir: Option<&Path>,
@@ -537,6 +643,8 @@ fn load_or_compile_input_detailed(
     initial_state_json: Option<&str>,
     quiet_stderr: bool,
 ) -> Result<DetailedCompiledInput, CompileFailure> {
+    let eff_resolve_buf = default_resolve_dir_for_input(input_path, resolve_dir);
+    let resolve_dir = eff_resolve_buf.as_deref();
     let ext = input_path.extension().and_then(|s| s.to_str()).unwrap_or("");
     if ext.eq_ignore_ascii_case("tsx") || ext.eq_ignore_ascii_case("jsx") {
         let raw_src = std::fs::read_to_string(input_path).unwrap_or_default();
@@ -591,6 +699,7 @@ fn load_or_compile_input_detailed(
             Ok(compiled) => Ok(DetailedCompiledInput {
                 pb_bytes: compiled.bytes,
                 span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
                 compile_us,
                 dialect: "jsx",
                 source_loc,
@@ -620,15 +729,23 @@ fn load_or_compile_input_detailed(
                 .filter(|p| !p.as_os_str().is_empty() && p.exists())
                 .map(Path::to_path_buf)
         });
+        let initial_state: Option<serde_json::Value> =
+            match initial_state_json {
+                Some(s) if !s.trim().is_empty() => Some(serde_json::from_str(s).map_err(|e| {
+                    CompileFailure::simple("kt", format!("Invalid state JSON: {e}"))
+                })?),
+                _ => None,
+            };
         let opts = ComposeCompileOptions {
             profile: kt_profile,
             scripting: true,
             resolve_dir: eff_resolve,
+            initial_state,
             ..Default::default()
         };
         let mut sink = ComposeDiagnosticSink::new();
         let t0 = Instant::now();
-        let res = compile_compose_str(&src, input_path, &opts, &mut sink);
+        let res = compile_compose_str_with_spans(&src, input_path, &opts, &mut sink);
         let compile_us = t0.elapsed().as_micros() as u64;
         if !sink.is_empty() && !quiet_stderr {
             eprintln!("{}", sink.to_text());
@@ -649,9 +766,10 @@ fn load_or_compile_input_detailed(
             })
             .collect();
         match res {
-            Ok(bytes) => Ok(DetailedCompiledInput {
-                pb_bytes: bytes,
-                span_table: None,
+            Ok(compiled) => Ok(DetailedCompiledInput {
+                pb_bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
                 compile_us,
                 dialect: "kt",
                 source_loc,
@@ -684,15 +802,23 @@ fn load_or_compile_input_detailed(
                 .filter(|p| !p.as_os_str().is_empty() && p.exists())
                 .map(Path::to_path_buf)
         });
+        let initial_state: Option<serde_json::Value> =
+            match initial_state_json {
+                Some(s) if !s.trim().is_empty() => Some(serde_json::from_str(s).map_err(|e| {
+                    CompileFailure::simple("dart", format!("Invalid state JSON: {e}"))
+                })?),
+                _ => None,
+            };
         let opts = DartCompileOptions {
             profile: dart_profile,
             scripting: true,
             resolve_dir: eff_resolve,
+            initial_state,
             ..Default::default()
         };
         let mut sink = DartDiagnosticSink::new();
         let t0 = Instant::now();
-        let res = compile_dart_str(&src, input_path, &opts, &mut sink);
+        let res = compile_dart_str_with_spans(&src, input_path, &opts, &mut sink);
         let compile_us = t0.elapsed().as_micros() as u64;
         if !sink.is_empty() && !quiet_stderr {
             eprintln!("{}", sink.to_text());
@@ -713,9 +839,10 @@ fn load_or_compile_input_detailed(
             })
             .collect();
         match res {
-            Ok(bytes) => Ok(DetailedCompiledInput {
-                pb_bytes: bytes,
-                span_table: None,
+            Ok(compiled) => Ok(DetailedCompiledInput {
+                pb_bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
                 compile_us,
                 dialect: "dart",
                 source_loc,
@@ -748,15 +875,22 @@ fn load_or_compile_input_detailed(
                 .filter(|p| !p.as_os_str().is_empty() && p.exists())
                 .map(Path::to_path_buf)
         });
+        let initial_state: Option<serde_json::Value> = match initial_state_json {
+            Some(s) if !s.trim().is_empty() => Some(serde_json::from_str(s).map_err(|e| {
+                CompileFailure::simple("swift", format!("Invalid state JSON: {e}"))
+            })?),
+            _ => None,
+        };
         let opts = SwiftCompileOptions {
             profile: swift_profile,
             scripting: true,
             resolve_dir: eff_resolve,
+            initial_state,
             ..Default::default()
         };
         let mut sink = SwiftDiagnosticSink::new();
         let t0 = Instant::now();
-        let res = compile_swift_str(&src, input_path, &opts, &mut sink);
+        let res = compile_swift_str_with_spans(&src, input_path, &opts, &mut sink);
         let compile_us = t0.elapsed().as_micros() as u64;
         if !sink.is_empty() && !quiet_stderr {
             eprintln!("{}", sink.to_text());
@@ -777,9 +911,10 @@ fn load_or_compile_input_detailed(
             })
             .collect();
         match res {
-            Ok(bytes) => Ok(DetailedCompiledInput {
-                pb_bytes: bytes,
-                span_table: None,
+            Ok(compiled) => Ok(DetailedCompiledInput {
+                pb_bytes: compiled.bytes,
+                span_table: Some(compiled.span_table),
+                generated_spans_authored_path: None,
                 compile_us,
                 dialect: "swift",
                 source_loc,
@@ -793,6 +928,44 @@ fn load_or_compile_input_detailed(
                 compiler_diagnostics,
             }),
         }
+    } else if aether_a2ui_compiler::is_a2ui_source(
+        input_path.file_name().and_then(|s| s.to_str()).unwrap_or(""),
+    ) || ext.eq_ignore_ascii_case("a2ui")
+    {
+        let src = std::fs::read_to_string(input_path).map_err(|e| {
+            CompileFailure::simple(
+                "a2ui",
+                format!("Failed to read '{}': {e}", input_path.display()),
+            )
+        })?;
+        let source_loc = count_source_loc(&src);
+        match compile_file_or_inline_to_pb(
+            Some(input_path),
+            Some(&src),
+            Some("a2ui"),
+            resolve_dir,
+            profile,
+            initial_state_json,
+            !quiet_stderr,
+            None,
+        ) {
+            Ok(compiled) => Ok(DetailedCompiledInput {
+                pb_bytes: compiled.bytes,
+                span_table: compiled.span_table,
+                generated_spans_authored_path: compiled.generated_spans_authored_path,
+                compile_us: compiled.compile_us,
+                dialect: "a2ui",
+                source_loc,
+                compiler_diagnostics: compiled.compiler_diagnostics_json,
+            }),
+            Err(e) => Err(CompileFailure {
+                message: e,
+                dialect: "a2ui",
+                compile_us: 0,
+                source_loc,
+                compiler_diagnostics: Vec::new(),
+            }),
+        }
     } else {
         let bytes = std::fs::read(input_path).map_err(|e| {
             CompileFailure::simple("pb", format!("Failed to read '{}': {e}", input_path.display()))
@@ -800,6 +973,7 @@ fn load_or_compile_input_detailed(
         Ok(DetailedCompiledInput {
             pb_bytes: bytes,
             span_table: None,
+            generated_spans_authored_path: None,
             compile_us: 0,
             dialect: "pb",
             source_loc: 0,
@@ -903,6 +1077,8 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     let mut diff_out: Option<PathBuf> = None;
     let mut steps_path: Option<PathBuf> = None;
     let mut resolve_dir: Option<PathBuf> = None;
+    let mut css_paths: Vec<PathBuf> = Vec::new();
+    let mut tokens_path: Option<PathBuf> = None;
     let mut profile = CompilerProfile::Parity;
     let mut state_arg = String::new();
     let mut min_similarity: f64 = 100.0;
@@ -911,6 +1087,9 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     let mut audit_only = false;
     let mut no_audit = false;
     let mut audit_viewports_opt: Option<Vec<AuditViewportProfile>> = None;
+    let mut platform_spec: Option<String> = None;
+    let mut icon_set_override: Option<IconSet> = None;
+    let mut standalone = false;
     let mut opts = RenderOptions::default();
 
     let mut i = 1;
@@ -974,12 +1153,32 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 opts.is_rtl = true;
                 i += 1;
             }
+            "--platform" => {
+                platform_spec = Some(value_of(args, i)?.to_string());
+                i += 2;
+            }
+            "--icon-set" => {
+                let raw = value_of(args, i)?;
+                icon_set_override = Some(
+                    aether_render_lib::parse_icon_set_spec(raw)
+                        .map_err(|e| format!("{e}\n\n{USAGE}"))?,
+                );
+                i += 2;
+            }
             "--assets-dir" => {
                 opts.assets_dir = Some(PathBuf::from(value_of(args, i)?));
                 i += 2;
             }
             "--resolve-dir" => {
                 resolve_dir = Some(PathBuf::from(value_of(args, i)?));
+                i += 2;
+            }
+            "--css" => {
+                css_paths.push(PathBuf::from(value_of(args, i)?));
+                i += 2;
+            }
+            "--tokens" => {
+                tokens_path = Some(PathBuf::from(value_of(args, i)?));
                 i += 2;
             }
             "--profile" => {
@@ -1038,6 +1237,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 allow_system_fonts = true;
                 i += 1;
             }
+            "--standalone" => {
+                standalone = true;
+                i += 1;
+            }
             other if !other.starts_with('-') && input_path.is_none() => {
                 input_path = Some(PathBuf::from(other));
                 i += 1;
@@ -1049,6 +1252,26 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     }
 
     let input = input_path.ok_or_else(|| format!("Missing input file\n\n{USAGE}"))?;
+    if let Some(ref spec) = platform_spec {
+        let (plat, icons) = aether_render_lib::RenderPlatform::parse_spec(
+            spec,
+            input.extension().and_then(|s| s.to_str()),
+        )
+        .map_err(|e| format!("{e}\n\n{USAGE}"))?;
+        opts.platform = plat;
+        opts.icon_set = icons;
+    }
+    if let Some(icons) = icon_set_override {
+        opts.icon_set = icons;
+    }
+    opts.placeholder_unknown_icons = standalone;
+    let input_ext = input.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let input_label = input.to_string_lossy().into_owned();
+    let standalone_source = if standalone {
+        std::fs::read_to_string(&input).unwrap_or_default()
+    } else {
+        String::new()
+    };
     // Without the bundled fonts, text lays out with one system face (no symbols, no bold), so
     // sizes, audits, and pixels silently disagree with every client. Fail instead.
     let fonts_bundled = aether_render_lib::hermetic_fonts_available();
@@ -1071,14 +1294,42 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     }
 
     if opts.assets_dir.is_none() {
-        if let Some(parent) = input.parent() {
-            if !parent.as_os_str().is_empty() {
-                opts.assets_dir = Some(parent.to_path_buf());
+        if let Some(ref rd) = resolve_dir {
+            if rd.join("images").is_dir() || rd.join("resources").is_dir() {
+                opts.assets_dir = Some(rd.clone());
+            }
+        }
+        if opts.assets_dir.is_none() {
+            if let Some(parent) = input.parent() {
+                if !parent.as_os_str().is_empty() {
+                    opts.assets_dir = Some(parent.to_path_buf());
+                }
             }
         }
     }
 
-    let resolved_state = load_state_arg(&state_arg)?;
+    let mut resolved_state = load_state_arg(&state_arg)?;
+    if resolved_state.is_none() {
+        let sibling_mock = input.with_extension("mock.json");
+        if sibling_mock.is_file() {
+            if let Ok(text) = std::fs::read_to_string(&sibling_mock) {
+                if !text.trim().is_empty() {
+                    resolved_state = Some(text);
+                }
+            }
+        } else if let Some(ref rd) = resolve_dir {
+            if let Some(fname) = sibling_mock.file_name() {
+                let rd_mock = rd.join(fname);
+                if rd_mock.is_file() {
+                    if let Ok(text) = std::fs::read_to_string(&rd_mock) {
+                        if !text.trim().is_empty() {
+                            resolved_state = Some(text);
+                        }
+                    }
+                }
+            }
+        }
+    }
     opts.initial_state_json = resolved_state.clone();
 
     let compiled = match load_or_compile_input_detailed(
@@ -1089,7 +1340,20 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         json_output,
     ) {
         Ok(c) => c,
-        Err(fail) => {
+        Err(mut fail) => {
+            if standalone {
+                let found = apply_standalone_to_diagnostics(
+                    &mut fail.compiler_diagnostics,
+                    &input_ext,
+                    &standalone_source,
+                    &input_label,
+                );
+                if !json_output {
+                    for v in &found {
+                        eprintln!("{}", standalone_violation_line(&input_label, v));
+                    }
+                }
+            }
             if json_output {
                 let err_summary = serde_json::json!({
                     "status": "compile_error",
@@ -1108,11 +1372,102 @@ fn run_cli(args: &[String]) -> Result<(), String> {
 
     let pb_bytes = compiled.pb_bytes;
     let span_table_opt = compiled.span_table;
+    let generated_spans_authored_path = compiled.generated_spans_authored_path;
     let compile_us = compiled.compile_us;
     let dialect = compiled.dialect;
     let source_loc = compiled.source_loc;
-    let compiler_diagnostics = compiled.compiler_diagnostics;
+    let mut compiler_diagnostics = compiled.compiler_diagnostics;
+    let standalone_violations = if standalone {
+        apply_standalone_to_diagnostics(
+            &mut compiler_diagnostics,
+            &input_ext,
+            &standalone_source,
+            &input_label,
+        )
+    } else {
+        Vec::new()
+    };
+    if !json_output {
+        for v in &standalone_violations {
+            eprintln!("{}", standalone_violation_line(&input_label, v));
+        }
+    }
     let pb_byte_len = pb_bytes.len();
+
+    if css_paths.is_empty() || tokens_path.is_none() {
+        let mut search_roots = Vec::new();
+        if let Some(ref rd) = resolve_dir {
+            search_roots.push(rd.clone());
+        }
+        if let Some(parent) = input.parent() {
+            if !parent.as_os_str().is_empty() {
+                search_roots.push(parent.to_path_buf());
+            }
+        }
+        if css_paths.is_empty() {
+            'css_search: for root in &search_roots {
+                for rel in ["global.css", "styles/global.css", "../styles/global.css"] {
+                    let cand = root.join(rel);
+                    if cand.is_file() {
+                        css_paths.push(cand);
+                        break 'css_search;
+                    }
+                }
+            }
+        }
+        if tokens_path.is_none() {
+            'tok_search: for root in &search_roots {
+                for rel in
+                    ["tokens.json", "../tokens.json", "styles/tokens.json", "../styles/tokens.json"]
+                {
+                    let cand = root.join(rel);
+                    if cand.is_file() {
+                        tokens_path = Some(cand);
+                        break 'tok_search;
+                    }
+                }
+            }
+        }
+    }
+
+    if !css_paths.is_empty() || tokens_path.is_some() {
+        use protobuf::{AsView as _, Parse as _};
+        let tokens_bytes = match &tokens_path {
+            Some(p) => Some(std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?),
+            None => None,
+        };
+        let stylesheet = if css_paths.is_empty() {
+            None
+        } else if css_paths.len() == 1
+            && css_paths[0].extension().and_then(|s| s.to_str()) == Some("pb")
+        {
+            let bytes = std::fs::read(&css_paths[0])
+                .map_err(|e| format!("{}: {e}", css_paths[0].display()))?;
+            Some(layout_rust_proto::StyleSheet::parse(&bytes).map_err(|e| {
+                format!("Failed to parse StyleSheet {}: {e:?}", css_paths[0].display())
+            })?)
+        } else {
+            let css = css_paths
+                .iter()
+                .map(|p| std::fs::canonicalize(p).map(|p| p.display().to_string()))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| format!("--css: {e}"))?;
+            Some(
+                aether_web_ssr::css::build_global_style_bundle(
+                    &css,
+                    None,
+                    None,
+                    &aether_web_ssr::AtomicStyleRegistry::default(),
+                    aether_web_ssr::CompilerProfile::Parity,
+                )
+                .proto_stylesheet,
+            )
+        };
+        aether_render_lib::configure_headless_style_context(
+            stylesheet.as_ref().map(|s| s.as_view()),
+            tokens_bytes.as_deref(),
+        );
+    }
 
     let t_render = Instant::now();
     let t_mount = Instant::now();
@@ -1127,18 +1482,53 @@ fn run_cli(args: &[String]) -> Result<(), String> {
 
     let audit_report = if !no_audit || audit_only {
         let mut audit_opts = AuditOptions::standard_matrix();
-        if let Some(custom_vps) = audit_viewports_opt {
+        if let Some(mut custom_vps) = audit_viewports_opt {
+            if (opts.density - 1.0).abs() > f32::EPSILON {
+                for vp in &mut custom_vps {
+                    if (vp.density - 1.0).abs() <= f32::EPSILON
+                        && !matches!(
+                            vp.name.as_str(),
+                            "phone_light" | "phone_dark" | "phone_a11y_2x" | "tablet_rtl"
+                        )
+                    {
+                        vp.density = opts.density;
+                    }
+                }
+            }
             audit_opts.viewports = custom_vps;
         }
-        if let Some(ref g_path) = golden_path {
+        let effective_golden_path = golden_path
+            .clone()
+            .or_else(|| golden_dir.as_ref().map(|d| d.join("initial.png")).filter(|p| p.exists()));
+        if let Some(ref g_path) = effective_golden_path {
             let g_img = image::open(g_path)
                 .map_err(|e| format!("Failed to open golden '{}': {e}", g_path.display()))?
                 .to_rgba8();
             let gw_dp = g_img.width() as f32 / opts.density.max(0.01);
             let gh_dp = g_img.height() as f32 / opts.density.max(0.01);
-            audit_opts.viewports.insert(
-                0,
-                AuditViewportProfile {
+            let vp_name = if let Some(first_vp) = audit_opts.viewports.first() {
+                if (first_vp.width_dp - gw_dp).abs() < 1.0
+                    && (first_vp.height_dp <= 0.0 || (first_vp.height_dp - gh_dp).abs() < 1.0)
+                    && (first_vp.density - opts.density).abs() < 0.05
+                {
+                    first_vp.name.clone()
+                } else {
+                    audit_opts.viewports.insert(
+                        0,
+                        AuditViewportProfile {
+                            name: "golden_viewport".to_string(),
+                            width_dp: gw_dp,
+                            height_dp: gh_dp,
+                            density: opts.density,
+                            font_scale: opts.font_scale,
+                            is_rtl: opts.is_rtl,
+                            dark: opts.dark,
+                        },
+                    );
+                    "golden_viewport".to_string()
+                }
+            } else {
+                audit_opts.viewports.push(AuditViewportProfile {
                     name: "golden_viewport".to_string(),
                     width_dp: gw_dp,
                     height_dp: gh_dp,
@@ -1146,10 +1536,11 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                     font_scale: opts.font_scale,
                     is_rtl: opts.is_rtl,
                     dark: opts.dark,
-                },
-            );
+                });
+                "golden_viewport".to_string()
+            };
             audit_opts.golden_reference = Some(AuditGoldenReference {
-                viewport_name: Some("golden_viewport".to_string()),
+                viewport_name: Some(vp_name),
                 golden_rgba: Arc::new(g_img),
                 actual_rgba: None,
                 channel_tolerance: 16,
@@ -1157,6 +1548,10 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         }
         audit_opts.initial_state_json = resolved_state;
         audit_opts.assets_dir = opts.assets_dir.clone();
+        audit_opts.platform = opts.platform;
+        audit_opts.icon_set = opts.icon_set;
+        audit_opts.standalone = standalone;
+        audit_opts.generated_spans_authored_path = generated_spans_authored_path;
         let resolver_fn =
             |node_id: &str| span_table_opt.as_ref().and_then(|st| st.resolve_by_node_id(node_id));
         Some(audit_session(&mut session, &audit_opts, Some(&resolver_fn))?)
@@ -1185,12 +1580,20 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                     "compiler_diagnostics".to_string(),
                     serde_json::json!(compiler_diagnostics),
                 );
+                obj.insert("standalone".to_string(), serde_json::json!(standalone));
+                obj.insert(
+                    "standalone_violations".to_string(),
+                    serde_json::json!(standalone_violations.len()),
+                );
+                if !standalone_violations.is_empty() {
+                    obj.insert("status".to_string(), serde_json::json!("standalone_violations"));
+                }
             }
             println!("{}", summary);
         } else {
             print!("{}", rep.to_llm_feedback_markdown());
         }
-        return Ok(());
+        return standalone_result(&standalone_violations);
     }
 
     let initial_pixmap_opt = if contact_sheet_path.is_some() {
@@ -1251,6 +1654,8 @@ fn run_cli(args: &[String]) -> Result<(), String> {
                 }
                 step_info["similarity_pct"] = serde_json::json!(sim_pct);
                 step_info["mean_similarity_pct"] = serde_json::json!(cmp.mean_similarity * 100.0);
+                step_info["aligned_similarity_pct"] =
+                    serde_json::json!(cmp.aligned_mean_similarity * 100.0);
                 step_info["mismatched_pixels"] = serde_json::json!(cmp.mismatched_pixels);
             }
             captures_json.push(step_info);
@@ -1284,6 +1689,7 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             "golden": g_path.to_string_lossy(),
             "similarity_pct": sim_pct,
             "mean_similarity_pct": cmp.mean_similarity * 100.0,
+            "aligned_similarity_pct": cmp.aligned_mean_similarity * 100.0,
             "mismatched_pixels": cmp.mismatched_pixels,
             "total_pixels": cmp.total_pixels,
         });
@@ -1352,7 +1758,15 @@ fn run_cli(args: &[String]) -> Result<(), String> {
             .map(|r| r.to_llm_feedback_json())
             .unwrap_or(serde_json::Value::Null);
         let summary = serde_json::json!({
-            "status": if golden_failed { "golden_mismatch" } else { "ok" },
+            "status": if golden_failed {
+                "golden_mismatch"
+            } else if !standalone_violations.is_empty() {
+                "standalone_violations"
+            } else {
+                "ok"
+            },
+            "standalone": standalone,
+            "standalone_violations": standalone_violations.len(),
             "fonts": if fonts_bundled { "bundled" } else { "system" },
             "input": input.to_string_lossy(),
             "dialect": dialect,
@@ -1407,7 +1821,22 @@ fn run_cli(args: &[String]) -> Result<(), String> {
         ));
     }
 
-    Ok(())
+    standalone_result(&standalone_violations)
+}
+
+/// `--standalone` fails the run when the source uses Aether-only constructs.
+fn standalone_result(
+    violations: &[aether_fix::standalone::StandaloneViolation],
+) -> Result<(), String> {
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} Aether-only construct(s) ({}) in --standalone mode",
+            violations.len(),
+            aether_fix::standalone::STANDALONE_CODE
+        ))
+    }
 }
 
 fn main() {
@@ -1498,6 +1927,158 @@ export default function Card() {
             "expected text glyph pixels"
         );
         assert!(amber_svg_px > 50, "expected amber SVG star pixels, got {amber_svg_px}");
+    }
+
+    /// Tapping a `<label>`'s text toggles the checkbox it wraps (HTML label activation),
+    /// while the same text in a plain row next to a checkbox does nothing, as in a browser.
+    #[test]
+    fn interactive_steps_tap_label_text_toggles_wrapped_checkbox_only() {
+        let run = |wrapper: &str, name: &str| -> ([u8; 4], [u8; 4]) {
+            let dir = temp_dir(name);
+            let tsx_path = dir.join("label.tsx");
+            let steps_path = dir.join("steps.txt");
+            let tsx = format!(
+                r#"
+import {{ useState }} from 'react';
+
+export default function LabelScreen() {{
+  const [on, setOn] = useState(false);
+  return (
+    <div style={{{{ display: 'flex', flexDirection: 'column', width: 200 }}}}>
+      <{wrapper} style={{{{ display: 'flex', alignItems: 'center', gap: 8 }}}}>
+        <input type="checkbox" checked={{on}} onChange={{(e) => setOn(e.target.checked)}} />
+        <span>Share metrics</span>
+      </{wrapper}>
+      <div style={{{{ width: 200, height: 150, backgroundColor: on ? '#10B981' : '#EF4444' }}}} />
+    </div>
+  );
+}}
+"#
+            );
+            std::fs::write(&tsx_path, tsx).expect("write tsx");
+            std::fs::write(
+                &steps_path,
+                "capture before.png\ntap \"Share metrics\"\ncapture after.png\n",
+            )
+            .expect("write steps");
+            let args = vec![
+                "aether_render".to_string(),
+                tsx_path.to_string_lossy().into_owned(),
+                "--viewport".to_string(),
+                "200x200".to_string(),
+                "--steps".to_string(),
+                steps_path.to_string_lossy().into_owned(),
+                "--output-dir".to_string(),
+                dir.to_string_lossy().into_owned(),
+            ];
+            run_cli(&args).expect("run_cli steps succeeded");
+            let before = image::open(dir.join("before.png")).expect("before.png").to_rgba8();
+            let after = image::open(dir.join("after.png")).expect("after.png").to_rgba8();
+            (before.get_pixel(100, 150).0, after.get_pixel(100, 150).0)
+        };
+        let (before, after) = run("label", "steps_tap_label");
+        assert!(before[0] > 200 && before[1] < 100, "label before: {before:?}");
+        assert!(after[0] < 50 && after[1] > 150, "label tap should toggle: {after:?}");
+        let (before, after) = run("div", "steps_tap_div_row");
+        assert!(before[0] > 200 && before[1] < 100, "div before: {before:?}");
+        assert!(after[0] > 200 && after[1] < 100, "div row tap must not toggle: {after:?}");
+    }
+
+    /// A control's `checked` may be any expression (`checked={plan === 'a'}`,
+    /// `checked={item.done}`), not only a bare state name: it draws in its evaluated
+    /// state, and tapping a checked one unchecks it.
+    #[test]
+    fn interactive_steps_expression_checked_draws_and_toggles_off() {
+        let dir = temp_dir("steps_expr_checked");
+        let tsx_path = dir.join("checked.tsx");
+        let steps_path = dir.join("steps.txt");
+        let tsx = r#"
+import { useState } from 'react';
+
+export default function CheckedScreen() {
+  const [done, setDone] = useState(true);
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 200 }}>
+      <div style={{ display: 'flex', flexDirection: 'row', height: 24 }}>
+        <Radio id="r_on" checked={done === true} onChange={() => setDone(true)} />
+        <Radio id="r_off" checked={done !== true} onChange={() => setDone(false)} />
+      </div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Checkbox checked={done === true} onChange={(e) => setDone(e.target.checked)} />
+        <span>Done</span>
+      </label>
+      <div style={{ width: 200, height: 100, backgroundColor: done ? '#10B981' : '#EF4444' }} />
+    </div>
+  );
+}
+"#;
+        std::fs::write(&tsx_path, tsx).expect("write tsx");
+        std::fs::write(&steps_path, "capture before.png\ntap \"Done\"\ncapture after.png\n")
+            .expect("write steps");
+        let args = vec![
+            "aether_render".to_string(),
+            tsx_path.to_string_lossy().into_owned(),
+            "--viewport".to_string(),
+            "200x200".to_string(),
+            "--steps".to_string(),
+            steps_path.to_string_lossy().into_owned(),
+            "--output-dir".to_string(),
+            dir.to_string_lossy().into_owned(),
+        ];
+        run_cli(&args).expect("run_cli steps succeeded");
+        let before = image::open(dir.join("before.png")).expect("before.png").to_rgba8();
+        let after = image::open(dir.join("after.png")).expect("after.png").to_rgba8();
+        let is_white = |p: [u8; 4]| p[0] > 230 && p[1] > 230 && p[2] > 230;
+        // Radio centers: each 24x24 radio's inner dot is filled only when checked.
+        assert!(!is_white(before.get_pixel(12, 12).0), "checked radio draws its dot");
+        assert!(is_white(before.get_pixel(36, 12).0), "unchecked radio has no dot");
+        let (b, a) = (before.get_pixel(100, 100).0, after.get_pixel(100, 100).0);
+        assert!(b[0] < 50 && b[1] > 150, "starts done: {b:?}");
+        assert!(a[0] > 200 && a[1] < 100, "tapping a checked box unchecks it: {a:?}");
+        assert!(is_white(after.get_pixel(12, 12).0), "radio follows the new state");
+        assert!(!is_white(after.get_pixel(36, 12).0), "radio follows the new state");
+    }
+
+    /// `type "<target>"` finds an input by its current, state-bound value (what the user
+    /// sees in the field), not only by placeholder, label or id.
+    #[test]
+    fn interactive_steps_type_matches_input_by_state_bound_value() {
+        let dir = temp_dir("steps_type_value");
+        let tsx_path = dir.join("url.tsx");
+        let steps_path = dir.join("steps.txt");
+        let tsx = r#"
+import { useState } from 'react';
+
+export default function UrlScreen() {
+  const [url, setUrl] = useState('https://example.com/welcome');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 300 }}>
+      <input value={url} onChange={(e) => setUrl(e.target.value)} style={{ width: 280 }} />
+      <span>{url}</span>
+    </div>
+  );
+}
+"#;
+        std::fs::write(&tsx_path, tsx).expect("write tsx");
+        std::fs::write(
+            &steps_path,
+            "capture before.png\ntype \"https://example.com/welcome\" \"https://aetherux.dev/demo\"\ncapture after.png\n",
+        )
+        .expect("write steps");
+        let args = vec![
+            "aether_render".to_string(),
+            tsx_path.to_string_lossy().into_owned(),
+            "--viewport".to_string(),
+            "300x120".to_string(),
+            "--steps".to_string(),
+            steps_path.to_string_lossy().into_owned(),
+            "--output-dir".to_string(),
+            dir.to_string_lossy().into_owned(),
+        ];
+        run_cli(&args).expect("type step should match the input by its current value");
+        let before = std::fs::read(dir.join("before.png")).expect("before.png");
+        let after = std::fs::read(dir.join("after.png")).expect("after.png");
+        assert_ne!(before, after, "typing must change the rendered value");
     }
 
     #[test]
@@ -1946,6 +2527,242 @@ export default function GeometryAuditScreen() {
             orig.inline_call_stack
         );
         assert!(trunc_diag.layout_context.is_some(), "expected layout_context on AE6105");
+
+        // Each geometry finding names the container and fits its fix to the cause.
+        let by_code = |code: &str| {
+            report
+                .diagnostics
+                .iter()
+                .find(|d| d.code.as_str() == code)
+                .unwrap_or_else(|| panic!("{code} diagnostic"))
+        };
+        let wide = by_code("AE6102");
+        assert!(wide.message.contains("fixed width of 520dp"), "{}", wide.message);
+        assert!(wide.message.contains("inside `"), "{}", wide.message);
+        assert!(wide.suggested_fix.as_deref().unwrap_or("").contains("fill-width"), "{wide:?}");
+        let clipped = by_code("AE6103");
+        assert!(clipped.message.contains("cut off vertically"), "{}", clipped.message);
+        assert!(clipped.message.contains("fixed height 30dp"), "{}", clipped.message);
+        let clip_fix = clipped.suggested_fix.as_deref().unwrap_or("");
+        assert!(clip_fix.contains("fixed height (30dp)"), "{clip_fix}");
+        assert!(!clip_fix.contains("narrower"), "vertical clip got a width fix: {clip_fix}");
+        let overlap = by_code("AE6104");
+        assert!(overlap.message.contains("inside `"), "{}", overlap.message);
+        assert!(overlap.message.contains("(row"), "{}", overlap.message);
+    }
+
+    #[test]
+    fn audit_names_textless_nodes_and_suggests_layering_overlapping_drawings() {
+        let tsx = r##"
+export default function RingScreen() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 390, backgroundColor: '#FFFFFF' }}>
+      <div style={{ display: 'flex', flexDirection: 'row', width: 200, height: 120 }}>
+        <div style={{ width: 40, height: 120 }}>
+          <svg width={120} height={120} viewBox="0 0 120 120">
+            <circle cx="60" cy="60" r="50" stroke="#E2E8F0" strokeWidth="10" fill="none" />
+          </svg>
+        </div>
+        <svg width={120} height={120} viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" stroke="#2563EB" strokeWidth="10" fill="none" />
+        </svg>
+      </div>
+      <span style={{ color: '#0F172A' }}>75%</span>
+    </div>
+  );
+}
+"##;
+        let opts = AuditOptions {
+            viewports: vec![AuditViewportProfile::phone_light()],
+            ..AuditOptions::standard_matrix()
+        };
+        let report = compile_and_audit_tsx(tsx, &opts);
+        let overlap = report
+            .diagnostics
+            .iter()
+            .find(|d| d.code.as_str() == "AE6104")
+            .unwrap_or_else(|| panic!("expected AE6104 in {:#?}", report.diagnostics));
+        // Neither sibling has text: they are named by what they contain instead of bare ids.
+        assert!(overlap.message.contains("is a `"), "{}", overlap.message);
+        let fix = overlap.suggested_fix.as_deref().unwrap_or("");
+        assert!(fix.contains("ZStack / Stack / Box"), "{fix}");
+        assert!(fix.contains("center label"), "{fix}");
+    }
+
+    /// Translated controls (`transform: translate(...)`, SwiftUI `.offset`) are drawn and tapped
+    /// where the translation moves them, so tap targets laid out in one slot but translated
+    /// apart do not overlap (`AE6202`), and the same targets left in place do.
+    #[test]
+    fn audit_reads_tap_targets_where_translations_move_them() {
+        let screen = |dx: [u32; 3]| {
+            format!(
+                r#"
+export default function Tabs() {{
+  const [step, setStep] = useState(1);
+  return (
+    <ZStack style={{{{ width: 400, height: 200, justifyContent: 'flex-start', alignItems: 'flex-start' }}}}>
+      <Button onClick={{() => setStep(1)}} style={{{{ width: 96, height: 48, transform: 'translate({}px, 54px)' }}}}>1. Cart</Button>
+      <Button onClick={{() => setStep(2)}} style={{{{ width: 96, height: 48, transform: 'translate({}px, 54px)' }}}}>2. Ship</Button>
+      <Button onClick={{() => setStep(3)}} style={{{{ width: 96, height: 48, transform: 'translate({}px, 54px)' }}}}>3. Pay</Button>
+    </ZStack>
+  );
+}}
+"#,
+                dx[0], dx[1], dx[2]
+            )
+        };
+        let opts = AuditOptions::standard_matrix();
+        let apart = compile_and_audit_tsx(&screen([27, 148, 277]), &opts);
+        let codes: Vec<&str> = apart.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(!codes.contains(&"AE6202"), "translated apart: {codes:?}");
+        let together = compile_and_audit_tsx(&screen([27, 27, 27]), &opts);
+        let codes: Vec<&str> = together.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(codes.contains(&"AE6202"), "translated onto each other: {codes:?}");
+    }
+
+    /// A decorative glow positioned past the edge of an `overflow: hidden` card that fits the
+    /// viewport is cut off at the card's edge: nothing overflows the screen, so no AE6102. The
+    /// same glow in a card that does not clip still overflows.
+    #[test]
+    fn audit_skips_viewport_overflow_clipped_by_a_fitting_ancestor() {
+        let screen = |overflow: &str| {
+            format!(
+                r#"
+export default function Card() {{
+  return (
+    <div style={{{{ position: 'relative', width: 380, height: 300, backgroundColor: '#0F172A'{overflow} }}}}>
+      <div aria-hidden="true" style={{{{ position: 'absolute', top: -30, right: -20, width: 180, height: 180, borderRadius: 90, backgroundColor: '#38BDF8', opacity: 0.2 }}}} />
+      <span style={{{{ color: '#FFFFFF' }}}}>Reykjavik, IS</span>
+    </div>
+  );
+}}
+"#
+            )
+        };
+        let opts = AuditOptions::standard_matrix();
+        let codes = |tsx: String| -> Vec<String> {
+            let mut o = opts.clone();
+            o.viewports = AuditOptions::parse_viewport_specs("380x440").expect("viewport");
+            compile_and_audit_tsx(&tsx, &o).diagnostics.into_iter().map(|d| d.code).collect()
+        };
+        let clipped = codes(screen(", overflow: 'hidden'"));
+        assert!(!clipped.iter().any(|c| c == "AE6102"), "clipped glow: {clipped:?}");
+        let unclipped = codes(screen(""));
+        assert!(unclipped.iter().any(|c| c == "AE6102"), "unclipped glow: {unclipped:?}");
+    }
+
+    /// `display: flex` on a block-level semantic element (`<header>`, `<nav>`, `<section>`,
+    /// `<main>`, ...) makes it a row flex container, as on a `<div>`: its two 40dp children sit
+    /// side by side inside the 48dp header instead of stacking into the next sibling.
+    #[test]
+    fn display_flex_on_block_semantic_tags_lays_out_a_row() {
+        for tag in ["div", "header", "nav", "section", "footer", "article", "aside"] {
+            let tsx = format!(
+                r#"
+export default function Bar() {{
+  return (
+    <div style={{{{ display: 'flex', flexDirection: 'column', width: 300, height: 200 }}}}>
+      <{tag} style={{{{ height: 48, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}}}>
+        <div style={{{{ width: 60, height: 40, backgroundColor: '#123456' }}}} />
+        <div style={{{{ width: 60, height: 40, backgroundColor: '#654321' }}}} />
+      </{tag}>
+      <div style={{{{ height: 40, backgroundColor: '#abcdef' }}}} />
+    </div>
+  );
+}}
+"#
+            );
+            let report = compile_and_audit_tsx(&tsx, &AuditOptions::standard_matrix());
+            let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
+            assert!(
+                !codes.iter().any(|c| matches!(*c, "AE6103" | "AE6104")),
+                "<{tag}> with display: flex: {codes:?}"
+            );
+        }
+    }
+
+    /// Viewport overflow is a layout check: a decorative glow `.offset` past the edge draws
+    /// there without making the screen scroll, so it is not AE6102. A box laid out past the edge
+    /// still is.
+    #[test]
+    fn audit_reads_viewport_overflow_from_the_untranslated_layout() {
+        let screen = |style: &str| {
+            format!(
+                r#"
+export default function Glow() {{
+  return (
+    <ZStack style={{{{ width: 380, height: 300, backgroundColor: '#0F172A' }}}}>
+      <Box style={{{{ {style} }}}} />
+    </ZStack>
+  );
+}}
+"#
+            )
+        };
+        let opts = AuditOptions::standard_matrix();
+        let codes = |tsx: String| -> Vec<String> {
+            compile_and_audit_tsx(&tsx, &opts).diagnostics.into_iter().map(|d| d.code).collect()
+        };
+        let offset = codes(screen(
+            "width: 240, height: 240, borderRadius: 9999, backgroundColor: '#38BDF8', opacity: 0.15, transform: 'translate(100px, -40px)'",
+        ));
+        assert!(!offset.iter().any(|c| c == "AE6102"), "translated glow: {offset:?}");
+        let laid_out = codes(screen("width: 480, height: 40, backgroundColor: '#38BDF8'"));
+        assert!(laid_out.iter().any(|c| c == "AE6102"), "laid out past the edge: {laid_out:?}");
+    }
+
+    /// A root with a fixed width wider than the viewport is reported once, on the root, and
+    /// every other check still runs: widening the root (as a numeric fit might) hides nothing.
+    #[test]
+    fn audit_reports_a_root_wider_than_the_viewport_and_keeps_checking() {
+        let tsx = r#"
+export default function Wide() {
+  return (
+    <VStack style={{ width: 420, height: 200, gap: 0 }}>
+      <HStack style={{ width: '100%', height: 20, paddingTop: 10, alignItems: 'center' }}>
+        <VStack style={{ gap: 1 }}>
+          <span style={{ fontSize: 15 }}>Harmonic Interference</span>
+          <span style={{ fontSize: 11 }}>Wave Superposition Explorer</span>
+        </VStack>
+      </HStack>
+      <HStack style={{ width: '100%', height: 36 }}>
+        <span style={{ fontSize: 13 }}>1x Fundamental</span>
+      </HStack>
+    </VStack>
+  );
+}
+"#;
+        let mut opts = AuditOptions::standard_matrix();
+        opts.viewports = AuditOptions::parse_viewport_specs("390x844").expect("viewport");
+        let report = compile_and_audit_tsx(tsx, &opts);
+        let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert_eq!(codes.iter().filter(|c| **c == "AE6102").count(), 1, "{codes:?}");
+        assert!(codes.contains(&"AE6104"), "the overlap is still reported: {codes:?}");
+    }
+
+    #[test]
+    fn slider_inside_compact_24dp_row_does_not_falsely_overlap_label_sibling() {
+        let tsx = r#"
+export default function S() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 300, height: 48, justifyContent: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 }}>
+        <label style={{ color: '#333' }}>Monthly Contribution</label>
+        <span>$500/mo</span>
+      </div>
+      <div style={{ width: 280, height: 24, display: 'flex', alignItems: 'center', backgroundColor: '#ddd' }}>
+        <input id="s1" type="range" min={0} max={1000} value={500} onChange={() => {}} style={{ width: '100%' }} />
+      </div>
+    </div>
+  );
+}
+"#;
+        let report = compile_and_audit_tsx(tsx, &AuditOptions::standard_matrix());
+        let codes: Vec<&str> = report.diagnostics.iter().map(|d| d.code.as_str()).collect();
+        assert!(
+            !codes.contains(&"AE6104"),
+            "slider touch-target box inside 24dp row should not trigger AE6104 against label row: {codes:?}"
+        );
     }
 
     #[test]
@@ -2200,6 +3017,111 @@ export default function CandidateScreen() {
     }
 
     #[test]
+    fn golden_calibration_shift_aware_ae6304_and_suppresses_misaligned_ae6302() {
+        let dir = temp_dir("golden_calibration_shift_aware");
+        let golden_tsx_path = dir.join("golden_shift.tsx");
+        let golden_png_path = dir.join("golden_shift.png");
+
+        // 1. Render golden screen at 320x260dp (2.0x density -> 640x520px).
+        let golden_tsx = r##"
+export default function GoldenShiftScreen() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 320, height: 260, padding: 16, gap: 12, backgroundColor: '#FFFFFF' }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', width: 288, height: 36, paddingLeft: 12, backgroundColor: '#F1F5F9', borderRadius: 8 }}>
+        <span style={{ fontSize: 14, fontWeight: 'bold', color: '#0F172A' }}>Top Navigation</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', width: 288, padding: 12, gap: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 8 }}>
+        <span style={{ fontSize: 16, fontWeight: 'bold', color: '#0F172A' }}>Article Headline</span>
+        <span style={{ fontSize: 13, color: '#475569' }}>Detailed body copy stays slate gray.</span>
+      </div>
+    </div>
+  );
+}
+"##;
+        std::fs::write(&golden_tsx_path, golden_tsx).expect("write golden shift tsx");
+        run_cli(&[
+            "aether_render".to_string(),
+            golden_tsx_path.to_string_lossy().into_owned(),
+            "-o".to_string(),
+            golden_png_path.to_string_lossy().into_owned(),
+            "--viewport".to_string(),
+            "320x260".to_string(),
+            "--density".to_string(),
+            "2.0".to_string(),
+            "--no-audit".to_string(),
+        ])
+        .expect("render golden shift PNG");
+
+        // 2. Candidate screen has a 60dp header instead of 36dp (+24dp vertical drift), keeps
+        //    "Detailed body copy stays slate gray." at #475569 (must NOT get a false AE6302 from
+        //    colliding with unshifted borders/headings), and changes "Article Headline" color to
+        //    #DC2626 (MUST get a shift-compensated AE6302 -> #0F172A).
+        let candidate_tsx = r##"
+export default function CandidateShiftScreen() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', width: 320, height: 260, padding: 16, gap: 12, backgroundColor: '#FFFFFF' }}>
+      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', width: 288, height: 60, paddingLeft: 12, backgroundColor: '#F1F5F9', borderRadius: 8 }}>
+        <span style={{ fontSize: 14, fontWeight: 'bold', color: '#0F172A' }}>Top Navigation</span>
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', width: 288, padding: 12, gap: 8, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 8 }}>
+        <span style={{ fontSize: 16, fontWeight: 'bold', color: '#DC2626' }}>Article Headline</span>
+        <span style={{ fontSize: 13, color: '#475569' }}>Detailed body copy stays slate gray.</span>
+      </div>
+    </div>
+  );
+}
+"##;
+        let golden_img = image::open(&golden_png_path).expect("open golden shift").to_rgba8();
+        let vp = AuditViewportProfile {
+            name: "golden_shift_vp".to_string(),
+            width_dp: 320.0,
+            height_dp: 260.0,
+            density: 2.0,
+            font_scale: 1.0,
+            is_rtl: false,
+            dark: false,
+        };
+        let opts = AuditOptions {
+            viewports: vec![vp],
+            golden_reference: Some(AuditGoldenReference {
+                viewport_name: Some("golden_shift_vp".to_string()),
+                golden_rgba: Arc::new(golden_img),
+                actual_rgba: None,
+                channel_tolerance: 16,
+            }),
+            ..AuditOptions::standard_matrix()
+        };
+        let report = compile_and_audit_tsx(candidate_tsx, &opts);
+        let ae6304: Vec<_> =
+            report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6304").collect();
+        assert!(!ae6304.is_empty(), "expected shift-aware AE6304 in {:?}", report.diagnostics);
+        assert!(
+            ae6304.iter().any(|d| {
+                d.message.contains("24.0dp down")
+                    && d.suggested_fix.as_deref().unwrap_or("").contains("Reduce vertical height")
+            }),
+            "expected 24.0dp down drift with actionable Reduce suggestion in {:?}",
+            ae6304
+        );
+
+        let ae6302: Vec<_> =
+            report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6302").collect();
+        assert!(
+            ae6302.iter().any(|d| {
+                d.message.contains("Article Headline")
+                    && d.suggested_fix.as_deref().unwrap_or("").contains("#0F172A")
+            }),
+            "expected shift-compensated AE6302 on Article Headline -> #0F172A in {:?}",
+            ae6302
+        );
+        assert!(
+            !ae6302.iter().any(|d| d.message.contains("Detailed body copy")),
+            "must not emit false-positive AE6302 on already-matching #475569 body copy: {:?}",
+            ae6302
+        );
+    }
+
+    #[test]
     fn renders_kt_and_dart_inputs_and_writes_contact_sheet() {
         let dir = temp_dir("kt_dart_contact_sheet");
         let kt_path = dir.join("Card.kt");
@@ -2212,7 +3134,7 @@ export default function CandidateScreen() {
 package com.example.eval
 
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import com.google.aetherux.*
 
 @Composable
 fun CardScreen() {
@@ -2318,6 +3240,235 @@ struct CardScreen: View {
         assert!(swift_png.exists(), "swift.png should exist");
     }
 
+    /// Compiles `src` as `file_name` the way `aether_render` does and audits it in one
+    /// viewport, attributing generated-TSX spans to the authored file.
+    fn compile_and_audit_dialect_file(
+        file_name: &str,
+        src: &str,
+    ) -> (aether_render_lib::AuditReport, PathBuf) {
+        let dir = temp_dir(&format!("audit_dialect_{}", file_name.replace('.', "_")));
+        let path = dir.join(file_name);
+        std::fs::write(&path, src).expect("write source");
+        let compiled = load_or_compile_input_detailed(
+            &path,
+            Some(&dir),
+            CompilerProfile::Permissive,
+            None,
+            true,
+        )
+        .unwrap_or_else(|f| panic!("compile {file_name}: {}", f.message));
+        assert!(compiled.span_table.is_some(), "{file_name}: expected a span table");
+        let mut opts = AuditOptions::standard_matrix();
+        opts.viewports = vec![AuditViewportProfile::phone_light()];
+        opts.generated_spans_authored_path = compiled.generated_spans_authored_path.clone();
+        let span_table = compiled.span_table;
+        let resolver_fn =
+            |node_id: &str| span_table.as_ref().and_then(|st| st.resolve_by_node_id(node_id));
+        let report =
+            aether_render_lib::audit_pb_bytes(&compiled.pb_bytes, &opts, Some(&resolver_fn))
+                .expect("audit_pb_bytes succeeded");
+        (report, path)
+    }
+
+    /// A pill row inside a horizontal scroller is meant to extend past the screen, so it is
+    /// not an AE6102 viewport overflow in any dialect. The scrollers lower to a row
+    /// `ScrollView`, whose scroll axis is its direction (as in `core::computed`).
+    #[test]
+    fn audit_skips_viewport_overflow_inside_horizontal_scroll_views_in_every_dialect() {
+        let swift_src = r#"
+import SwiftUI
+
+struct PillScreen: View {
+    let pills = ["Overview", "Layout", "State", "Routing", "Gestures", "Canvas"]
+    var body: some View {
+        VStack(alignment: .leading) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(pills, id: \.self) { p in
+                        Text(p).padding(.horizontal, 16).frame(height: 36)
+                    }
+                }
+            }
+        }
+    }
+}
+"#;
+        let dart_src = r#"
+import 'package:flutter/material.dart';
+
+class PillScreen extends StatelessWidget {
+  const PillScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final p in ['Overview', 'Layout', 'State', 'Routing', 'Gestures', 'Canvas'])
+                Container(width: 96, height: 36, child: Text(p)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+"#;
+        let kt_src = r#"
+package com.example.eval
+
+import androidx.compose.runtime.*
+import com.google.aetherux.*
+
+@Composable
+fun PillScreen() {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("Overview", "Layout", "State", "Routing", "Gestures", "Canvas").forEach { p ->
+                Box(modifier = Modifier.width(96.dp).height(36.dp)) { Text(p) }
+            }
+        }
+    }
+}
+"#;
+        for (file, src) in [
+            ("PillScreen.swift", swift_src),
+            ("PillScreen.dart", dart_src),
+            ("PillScreen.kt", kt_src),
+        ] {
+            let (report, _) = compile_and_audit_dialect_file(file, src);
+            let overflows: Vec<_> =
+                report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6102").collect();
+            assert!(overflows.is_empty(), "{file}: unexpected AE6102: {overflows:#?}");
+        }
+    }
+
+    #[test]
+    fn generated_tsx_dialects_coalesce_unrolled_rows_and_map_authored_source_spans() {
+        let kt_src = r#"package com.example.eval
+
+import androidx.compose.runtime.*
+import com.google.aetherux.*
+
+val CHIPS = listOf("Alpha", "Beta", "Gamma")
+
+@Composable
+fun WideChip(label: String) {
+    Row(modifier = Modifier.width(520.dp).height(40.dp).background(Color(0xFF1E293B))) {
+        Text(label, color = Color(0xFFFFFFFF))
+    }
+}
+
+@Composable
+fun ChipScreen() {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        CHIPS.forEach { chip -> WideChip(chip) }
+    }
+}
+"#;
+        let swift_src = r#"import SwiftUI
+
+struct WideChip: View {
+    let label: String
+    var body: some View {
+        HStack {
+            Text(label).foregroundStyle(Color(red: 1, green: 1, blue: 1))
+        }
+        .frame(width: 520, height: 40)
+        .background(Color(red: 0.1, green: 0.16, blue: 0.23))
+    }
+}
+
+struct ChipScreen: View {
+    let chips = ["Alpha", "Beta", "Gamma"]
+    var body: some View {
+        VStack(alignment: .leading) {
+            ForEach(chips, id: \.self) { chip in
+                WideChip(label: chip)
+            }
+        }
+    }
+}
+"#;
+        let dart_src = r#"import 'package:flutter/material.dart';
+
+class WideChip extends StatelessWidget {
+  final String label;
+  const WideChip({super.key, required this.label});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 520,
+      height: 40,
+      color: const Color(0xFF1E293B),
+      child: Text(label, style: const TextStyle(color: Color(0xFFFFFFFF))),
+    );
+  }
+}
+
+class ChipScreen extends StatelessWidget {
+  const ChipScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        for (final chip in ['Alpha', 'Beta', 'Gamma'])
+          WideChip(label: chip),
+      ],
+    );
+  }
+}
+"#;
+        for (fname, src, expected_line) in [
+            ("ChipScreen.kt", kt_src, 10usize),
+            ("ChipScreen.swift", swift_src, 6usize),
+            ("ChipScreen.dart", dart_src, 8usize),
+        ] {
+            let (report, authored_path) = compile_and_audit_dialect_file(fname, src);
+            let overflows: Vec<_> =
+                report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6102").collect();
+            assert_eq!(
+                overflows.len(),
+                1,
+                "{fname}: expected one coalesced AE6102: {:#?}",
+                report.diagnostics
+            );
+            let d = overflows[0];
+            // Flutter inlines same-file `StatelessWidget` helpers without a component frame or
+            // `component_name`, so only Compose and SwiftUI name the component here.
+            let names_component = !fname.ends_with(".dart");
+            if names_component {
+                assert_eq!(d.component_name.as_deref(), Some("WideChip"), "{fname}: {d:#?}");
+            }
+            assert_eq!(d.span.line, expected_line, "{fname}: wrong authored line: {d:#?}");
+            assert!(!d.span.snippet.is_empty(), "{fname}: missing authored snippet: {d:#?}");
+            assert_eq!(d.file_path, authored_path.to_string_lossy(), "{fname}: {d:#?}");
+            let orig = d.source_origin.as_ref().expect("source_origin");
+            assert_eq!(orig.span.line, expected_line, "{fname}: {orig:#?}");
+            assert_eq!(orig.file_path, authored_path.to_string_lossy(), "{fname}: {orig:#?}");
+            // Same-file helpers are inlined without a frame; any frame that is recorded must
+            // point at an authored line, never at generated TSX (line 0 or a `.tsx` path).
+            assert!(
+                orig.inline_call_stack
+                    .iter()
+                    .all(|cs| cs.span.line > 0 && !cs.file_path.ends_with(".tsx")),
+                "{fname}: call frames must carry authored spans: {orig:#?}"
+            );
+            let md = report.to_llm_feedback_markdown();
+            assert!(!md.contains(".tsx"), "{fname}: markdown mentions generated TSX:\n{md}");
+            assert!(
+                !names_component || md.contains("in WideChip"),
+                "{fname}: markdown should name WideChip:\n{md}"
+            );
+            assert!(
+                md.contains(&format!(":{expected_line}:")),
+                "{fname}: markdown should include authored line {expected_line}:\n{md}"
+            );
+        }
+    }
+
     #[test]
     fn sr_only_container_and_children_do_not_trigger_clipping_or_zero_size() {
         let tsx = r#"
@@ -2340,5 +3491,768 @@ struct CardScreen: View {
         let geom_findings: Vec<_> =
             report.diagnostics.iter().filter(|d| d.code.as_str().starts_with("AE61")).collect();
         assert!(geom_findings.is_empty(), "unexpected geometry findings: {geom_findings:?}");
+    }
+
+    #[test]
+    fn subpixel_hr_and_compose_horizontal_divider_do_not_collapse_to_zero_height() {
+        let tsx = r#"
+            export default function SubpixelHrTest() {
+                return (
+                    <div style={{ display: 'flex', flexDirection: 'column', width: 200, height: 60, padding: 8, justifyContent: 'space-between' }}>
+                        <span>A</span>
+                        <hr style={{ height: 0.8, backgroundColor: '#334155', margin: 0, flexShrink: 0 }} />
+                        <span>B</span>
+                    </div>
+                );
+            }
+        "#;
+        let opts = AuditOptions {
+            viewports: vec![AuditViewportProfile::phone_light()],
+            ..AuditOptions::standard_matrix()
+        };
+        let report = compile_and_audit_tsx(tsx, &opts);
+        let collapsed: Vec<_> =
+            report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6101").collect();
+        assert!(collapsed.is_empty(), "subpixel <hr> collapsed: {collapsed:?}");
+
+        let kt_src = r#"
+package com.example.eval
+import androidx.compose.runtime.*
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+@Composable
+fun DividerScreen() {
+    Column(modifier = Modifier.width(200.dp).height(60.dp).padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Text("A")
+        HorizontalDivider(color = Color(0xFF334155), thickness = 0.8.dp)
+        Text("B")
+    }
+}
+"#;
+        let (kt_report, _) = compile_and_audit_dialect_file("DividerScreen.kt", kt_src);
+        let kt_collapsed: Vec<_> =
+            kt_report.diagnostics.iter().filter(|d| d.code.as_str() == "AE6101").collect();
+        assert!(kt_collapsed.is_empty(), "subpixel HorizontalDivider collapsed: {kt_collapsed:?}");
+    }
+
+    #[test]
+    fn jsx_inline_style_tag_applies_class_and_media_query_rules() {
+        let tsx = r#"
+            export default function InlineStyleScreen() {
+                return (
+                    <div className="hotel-container">
+                        <style>{`
+                            .hotel-container {
+                                display: flex;
+                                flex-direction: column;
+                                width: 300px;
+                                height: 120px;
+                                justifyContent: space-between;
+                            }
+                            @media (min-width: 500px) {
+                                .hotel-container {
+                                    flex-direction: row;
+                                }
+                            }
+                        `}</style>
+                        <div style={{ width: 80, height: 40, backgroundColor: '#2563EB' }} />
+                        <div style={{ width: 80, height: 40, backgroundColor: '#10B981' }} />
+                    </div>
+                );
+            }
+        "#;
+        let (report, _) = compile_and_audit_dialect_file("InlineStyleScreen.tsx", tsx);
+        let unknown_tags: Vec<_> =
+            report.diagnostics.iter().filter(|d| d.code.as_str() == "AE1019").collect();
+        assert!(unknown_tags.is_empty(), "<style> should not trigger AE1019: {unknown_tags:?}");
+        let geom_findings: Vec<_> =
+            report.diagnostics.iter().filter(|d| d.code.as_str().starts_with("AE61")).collect();
+        assert!(geom_findings.is_empty(), "unexpected geometry findings: {geom_findings:?}");
+    }
+
+    #[test]
+    fn jsx_custom_media_and_breakpoint_hooks_compile_without_window_errors() {
+        let tsx = r#"
+            import React, { useState, useEffect } from 'react';
+
+            function useMedia(query: string): boolean {
+                const [matches, setMatches] = useState<boolean>(() => {
+                    if (typeof window !== 'undefined' && window.matchMedia) {
+                        return window.matchMedia(query).matches;
+                    }
+                    return false;
+                });
+                useEffect(() => {
+                    if (typeof window === 'undefined' || !window.matchMedia) return;
+                    const media = window.matchMedia(query);
+                    const update = () => setMatches(media.matches);
+                    media.addEventListener('change', update);
+                    return () => media.removeEventListener('change', update);
+                }, [query]);
+                return matches;
+            }
+
+            function useIsWide(breakpoint: number = 500) {
+                const [isWide, setIsWide] = useState(() => {
+                    if (typeof window !== 'undefined') {
+                        return window.innerWidth >= breakpoint;
+                    }
+                    return false;
+                });
+                useEffect(() => {
+                    const handleResize = () => setIsWide(window.innerWidth >= breakpoint);
+                    window.addEventListener('resize', handleResize);
+                    return () => window.removeEventListener('resize', handleResize);
+                }, [breakpoint]);
+                return isWide;
+            }
+
+            export default function MediaHookScreen() {
+                const wideByQuery = useMedia('(min-width: 500px)');
+                const wideByPx = useIsWide(500);
+                return (
+                    <div style={{ display: 'flex', flexDirection: wideByQuery && wideByPx ? 'row' : 'column', width: 320, height: 120, gap: 8 }}>
+                        <div style={{ width: 80, height: 40, backgroundColor: '#2563EB' }} />
+                        <div style={{ width: 80, height: 40, backgroundColor: '#10B981' }} />
+                    </div>
+                );
+            }
+        "#;
+        let (report, _) = compile_and_audit_dialect_file("MediaHookScreen.tsx", tsx);
+        let errors: Vec<_> = report
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == aether_web_ssr::DiagnosticSeverity::Error)
+            .collect();
+        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
+    }
+
+    #[test]
+    fn flutter_positioned_listview_clips_items_above_bottom_bar() {
+        let dart = r#"
+import 'package:flutter/material.dart';
+
+class FlightSearchScreen extends StatefulWidget {
+  const FlightSearchScreen({super.key});
+  @override
+  State<FlightSearchScreen> createState() => _FlightSearchScreenState();
+}
+
+class _FlightSearchScreenState extends State<FlightSearchScreen> {
+  final List<String> flights = ['DL 402', 'UA 108', 'AA 215', 'B6 512', 'AS 330'];
+  int selectedIdx = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: SizedBox(
+        width: 390,
+        height: 500,
+        child: Stack(
+          children: [
+            Positioned(
+              top: 16,
+              left: 16,
+              right: 16,
+              height: 240,
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemCount: flights.length,
+                itemBuilder: (context, index) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: InkWell(
+                      onTap: () => setState(() => selectedIdx = index),
+                      child: Container(
+                        height: 72,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E293B),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(flights[index], style: const TextStyle(color: Colors.white)),
+                            const Text('\$299', style: TextStyle(color: Colors.white)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Positioned(
+              top: 280,
+              left: 16,
+              right: 16,
+              height: 60,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                color: const Color(0xFF131D33),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Selected Flight', style: TextStyle(color: Colors.white)),
+                    ElevatedButton(
+                      onPressed: () {},
+                      child: const Text('Book Flight'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+"#;
+        let (report, _) = compile_and_audit_dialect_file("FlightSearchScreen.dart", dart);
+        let overlaps: Vec<_> = report
+            .diagnostics
+            .iter()
+            .filter(|d| matches!(d.code.as_str(), "AE6104" | "AE6202"))
+            .collect();
+        assert!(overlaps.is_empty(), "unexpected list/button overlap findings: {overlaps:?}");
+    }
+
+    #[test]
+    fn flutter_column_with_expanded_child_stretches_inside_start_aligned_row() {
+        let dart = r#"
+import 'package:flutter/material.dart';
+
+class StepperTimelineItem extends StatelessWidget {
+  const StepperTimelineItem({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: SizedBox(
+        width: 390,
+        height: 160,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Column(
+                children: [
+                  Container(
+                    width: 24,
+                    height: 24,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFF10B981),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      width: 2,
+                      color: const Color(0xFF10B981),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Container(
+                  height: 120,
+                  padding: const EdgeInsets.all(12),
+                  color: const Color(0xFF1E293B),
+                  child: const Text('Step Details', style: TextStyle(color: Colors.white)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+"#;
+        let (report, _) = compile_and_audit_dialect_file("StepperTimelineItem.dart", dart);
+        let collapsed: Vec<_> = report.diagnostics.iter().filter(|d| d.code == "AE6108").collect();
+        assert!(collapsed.is_empty(), "unexpected collapsed connector line: {collapsed:?}");
+    }
+
+    #[test]
+    fn flutter_sizedbox_tight_constraints_and_outer_scaffold_shell_center() {
+        let dir = temp_dir("flutter_sizedbox_shell");
+        let dart_path = dir.join("EqualizerShell.dart");
+        let out_png = dir.join("out.png");
+        let dart = r#"
+import 'package:flutter/material.dart';
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      home: Scaffold(
+        backgroundColor: Color(0xFF0A0D12),
+        body: Center(
+          child: SizedBox(
+            width: 200,
+            height: 100,
+            child: InnerCard(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class InnerCard extends StatefulWidget {
+  const InnerCard({super.key});
+
+  @override
+  State<InnerCard> createState() => _InnerCardState();
+}
+
+class _InnerCardState extends State<InnerCard> {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: const Color(0xFF2563EB),
+      alignment: Alignment.center,
+      child: const Text('Centered Box', style: TextStyle(color: Colors.white)),
+    );
+  }
+}
+"#;
+        std::fs::write(&dart_path, dart).expect("write dart");
+        let args = vec![
+            "aether_render".to_string(),
+            dart_path.to_string_lossy().into_owned(),
+            "--viewport".to_string(),
+            "300x200".to_string(),
+            "-o".to_string(),
+            out_png.to_string_lossy().into_owned(),
+        ];
+        run_cli(&args).expect("run_cli succeeded");
+        let img = image::open(&out_png).expect("open out.png").to_rgba8();
+        let corner = img.get_pixel(10, 10).0;
+        let center_box = img.get_pixel(60, 60).0;
+        assert_eq!(&corner[..3], &[0x0A, 0x0D, 0x12], "outer MyApp Scaffold background at (10,10)");
+        assert_eq!(
+            &center_box[..3],
+            &[0x25, 0x63, 0xEB],
+            "centered 200x100 SizedBox child at (60,60)"
+        );
+    }
+
+    #[test]
+    fn flutter_data_class_block_getter_evaluates_on_constructed_models() {
+        let dart = r#"
+import 'package:flutter/material.dart';
+
+class FlightModel {
+  final String carrier;
+  final int durationMin;
+
+  const FlightModel({required this.carrier, required this.durationMin});
+
+  String get durationString {
+    final h = durationMin ~/ 60;
+    final m = durationMin % 60;
+    return '${h}h ${m}m';
+  }
+}
+
+class FlightScreen extends StatefulWidget {
+  const FlightScreen({super.key});
+
+  @override
+  State<FlightScreen> createState() => _FlightScreenState();
+}
+
+class _FlightScreenState extends State<FlightScreen> {
+  final List<FlightModel> flights = const [
+    FlightModel(carrier: 'SkyWings', durationMin: 340),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0F172A),
+      body: Column(
+        children: [
+          for (final f in flights)
+            Text(
+              '${f.carrier}: ${f.durationString}',
+              style: const TextStyle(color: Colors.white),
+            ),
+        ],
+      ),
+    );
+  }
+}
+"#;
+        let (report, dart_path) = compile_and_audit_dialect_file("FlightGetterScreen.dart", dart);
+        assert!(
+            report.diagnostics.is_empty(),
+            "unexpected audit findings: {:?}",
+            report.diagnostics
+        );
+        let (pb_bytes, _, _) =
+            load_or_compile_input(&dart_path, dart_path.parent(), CompilerProfile::Strict, None)
+                .expect("compile dart");
+        let screen_str = String::from_utf8_lossy(&pb_bytes);
+        assert!(
+            screen_str.contains("durationString"),
+            "expected durationString getter in compiled screen"
+        );
+    }
+
+    #[test]
+    fn compose_canvas_multi_path_brush_and_local_window_param_renders() {
+        let dir = temp_dir("compose_canvas_multi_path");
+        let kt_path = dir.join("ChartScreen.kt");
+        let out_png = dir.join("out.png");
+        let kt = r#"
+package com.example.chart
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
+
+data class MetricPair(val label: String, val delta: String)
+
+@Composable
+fun ChartScreen() {
+    var selected by remember { mutableStateOf("24H") }
+    val (label, delta) = when (selected) {
+        "24H" -> MetricPair("Revenue", "+14%")
+        else -> MetricPair("Revenue", "+82%")
+    }
+
+    Column(
+        modifier = Modifier
+            .width(200.dp)
+            .height(140.dp)
+            .background(Color(0xFF0B0F17))
+    ) {
+        Row {
+            listOf("24H", "7D").forEach { window ->
+                Text(text = "$window $label $delta", color = Color.White)
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .width(200.dp)
+                .height(100.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val strokePath = Path().apply {
+                moveTo(0f, h * 0.2f)
+                lineTo(w, h * 0.2f)
+            }
+            val fillPath = Path().apply {
+                addPath(strokePath)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFF10B981), Color(0xFF10B981)),
+                    startY = 0f,
+                    endY = h
+                )
+            )
+            drawPath(
+                path = strokePath,
+                color = Color(0xFF38BDF8),
+                style = Stroke(width = 4f)
+            )
+        }
+    }
+}
+"#;
+        std::fs::write(&kt_path, kt).expect("write kt");
+        let args = vec![
+            "aether_render".to_string(),
+            kt_path.to_string_lossy().into_owned(),
+            "--viewport".to_string(),
+            "200x140".to_string(),
+            "-o".to_string(),
+            out_png.to_string_lossy().into_owned(),
+        ];
+        run_cli(&args).expect("run_cli succeeded");
+        let img = image::open(&out_png).expect("open out.png").to_rgba8();
+        let mut saw_green_fill = false;
+        for y in 40..135 {
+            let px = img.get_pixel(100, y).0;
+            if px[1] > 120 && px[1] > px[0] {
+                saw_green_fill = true;
+                break;
+            }
+        }
+        assert!(saw_green_fill, "expected Canvas verticalGradient fillPath to render green pixels");
+    }
+
+    #[test]
+    fn audit_skips_empty_spacer_overlap_and_respects_viewport_state_and_compact_buttons() {
+        let dir = temp_dir("audit_spacer_and_compact_buttons");
+        let kt_path = dir.join("SpacerOverlap.kt");
+        let kt = r#"
+package com.example.spacer
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+@Composable
+fun SpacerOverlap() {
+    Column(
+        modifier = Modifier
+            .width(300.dp)
+            .height(200.dp)
+            .background(Color(0xFF0F172A))
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "$48,290.50",
+            fontSize = 36.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "+12.4% today",
+            fontSize = 13.sp,
+            color = Color(0xFF10B981)
+        )
+    }
+}
+"#;
+        std::fs::write(&kt_path, kt).expect("write kt");
+        let compiled_kt =
+            load_or_compile_input_detailed(&kt_path, None, CompilerProfile::Parity, None, true)
+                .unwrap_or_else(|e| panic!("compile kt: {}", e.message));
+        let mut session_kt = RenderSession::from_pb_bytes(
+            &compiled_kt.pb_bytes,
+            RenderOptions { width_dp: 300.0, height_dp: 200.0, ..Default::default() },
+        )
+        .expect("session kt");
+        let mut audit_opts = AuditOptions::standard_matrix();
+        audit_opts.viewports = vec![AuditViewportProfile {
+            name: "test".to_string(),
+            width_dp: 300.0,
+            height_dp: 200.0,
+            density: 1.0,
+            font_scale: 1.0,
+            is_rtl: false,
+            dark: false,
+        }];
+        let report_kt = audit_session(&mut session_kt, &audit_opts, None).expect("audit kt");
+        let has_overlap_error = report_kt.diagnostics.iter().any(|d| d.code == "AE6104");
+        assert!(
+            !has_overlap_error,
+            "empty invisible Spacer must not trigger AE6104 sibling overlap: {:?}",
+            report_kt.diagnostics
+        );
+
+        let tsx_path = dir.join("ResponsiveBlock.tsx");
+        let tsx = r#"
+import React, { useState, useEffect } from 'react';
+
+export default function ResponsiveBlock() {
+  const [width, setWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1024);
+  useEffect(() => {
+    const onResize = () => setWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const isMobile = width < 768;
+  return (
+    <div style={{ width: '100%', height: '100%', display: isMobile ? 'block' : 'flex', padding: 12, boxSizing: 'border-box', backgroundColor: '#0F172A' }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button style={{ padding: '4px 8px', fontSize: 11, backgroundColor: '#1E293B', color: '#F8FAFC', border: 'none', borderRadius: 4 }}>1D</button>
+          <button style={{ padding: '4px 8px', fontSize: 11, backgroundColor: '#1E293B', color: '#F8FAFC', border: 'none', borderRadius: 4 }}>1W</button>
+        </div>
+      </div>
+      <div style={{ width: isMobile ? '100%' : 240, height: 120, backgroundColor: '#1E293B', borderRadius: 8 }} />
+    </div>
+  );
+}
+"#;
+        std::fs::write(&tsx_path, tsx).expect("write tsx");
+        let compiled_tsx =
+            load_or_compile_input_detailed(&tsx_path, None, CompilerProfile::Parity, None, true)
+                .unwrap_or_else(|e| panic!("compile tsx: {}", e.message));
+        let mut session_tsx = RenderSession::from_pb_bytes(
+            &compiled_tsx.pb_bytes,
+            RenderOptions { width_dp: 390.0, height_dp: 844.0, ..Default::default() },
+        )
+        .expect("session tsx");
+        let mut tsx_audit_opts = AuditOptions::standard_matrix();
+        tsx_audit_opts.viewports = vec![AuditViewportProfile {
+            name: "mobile_portrait".to_string(),
+            width_dp: 390.0,
+            height_dp: 844.0,
+            density: 1.0,
+            font_scale: 1.0,
+            is_rtl: false,
+            dark: false,
+        }];
+        let report_tsx = audit_session(&mut session_tsx, &tsx_audit_opts, None).expect("audit tsx");
+        let has_overflow_error = report_tsx.diagnostics.iter().any(|d| d.code == "AE6102");
+        assert!(
+            !has_overflow_error,
+            "responsive display:block with window.innerWidth useState and compact buttons must not overflow mobile_portrait: {:?}",
+            report_tsx.diagnostics
+        );
+    }
+
+    #[test]
+    fn full_height_weighted_scroll_and_platform_form_controls_render() {
+        let dir = temp_dir("full_height_and_platform_controls");
+        let kt_path = dir.join("WeightedScroll.kt");
+        let kt = r#"
+package com.example.gallery
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun WeightedScroll() {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(text = "Header")
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            Box(modifier = Modifier.fillMaxWidth().height(400.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(400.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(400.dp))
+        }
+    }
+}
+"#;
+        std::fs::write(&kt_path, kt).expect("write kt");
+        let out_kt_png = dir.join("weighted_scroll.png");
+        run_cli(&[
+            "aether_render".to_string(),
+            kt_path.to_string_lossy().into_owned(),
+            "--width".to_string(),
+            "390".to_string(),
+            "--height".to_string(),
+            "0".to_string(),
+            "--no-audit".to_string(),
+            "-o".to_string(),
+            out_kt_png.to_string_lossy().into_owned(),
+        ])
+        .expect("run_cli weighted_scroll");
+        let img_kt = image::open(&out_kt_png).expect("open weighted_scroll.png").to_rgba8();
+        assert!(
+            img_kt.height() >= 1200,
+            "expected --height 0 with Modifier.weight(1f).verticalScroll(...) to expand to full content height (>= 1200px), got {}",
+            img_kt.height()
+        );
+
+        let tsx_path = dir.join("GalleryControls.tsx");
+        let tsx = r#"
+import Aether, {
+  VStack,
+  Switch,
+  Checkbox,
+  Slider,
+  SegmentedControl,
+  Picker,
+  DatePicker,
+  ActivityIndicator,
+  Gauge,
+} from 'aetherux';
+
+export default function GalleryControls() {
+  return (
+    <VStack style={{ padding: 16, gap: 12, backgroundColor: 'var(--color-surface)' }}>
+      <Switch checked={true} label="Push notifications" />
+      <Checkbox checked={true} label="Crash diagnostics" />
+      <Slider value={65} min={0} max={100} />
+      <SegmentedControl value="Weekly" options={['Daily', 'Weekly', 'Monthly']} />
+      <Picker value="Professional" options={['Starter', 'Professional', 'Enterprise']} style={{ alignSelf: 'flex-start' }} />
+      <DatePicker value="2026-04-15" style={{ alignSelf: 'flex-start' }} />
+      <ActivityIndicator size="small" />
+      <Gauge value={32} min={0} max={100} low={50} high={80} optimum={20} style={{ width: '100%' }} />
+      <Gauge value={68} min={0} max={100} low={50} high={80} optimum={20} style={{ width: '100%' }} />
+      <Gauge value={94} min={0} max={100} low={50} high={80} optimum={20} style={{ width: '100%' }} />
+    </VStack>
+  );
+}
+"#;
+        std::fs::write(&tsx_path, tsx).expect("write tsx");
+        let mut platform_bytes = Vec::new();
+        for platform in ["android", "ios", "web"] {
+            let out_png = dir.join(format!("controls_{platform}.png"));
+            run_cli(&[
+                "aether_render".to_string(),
+                tsx_path.to_string_lossy().into_owned(),
+                "--platform".to_string(),
+                platform.to_string(),
+                "--width".to_string(),
+                "390".to_string(),
+                "--height".to_string(),
+                "0".to_string(),
+                "--no-audit".to_string(),
+                "-o".to_string(),
+                out_png.to_string_lossy().into_owned(),
+            ])
+            .unwrap_or_else(|e| panic!("render {platform}: {e}"));
+            let img = image::open(&out_png).expect("open controls png").to_rgba8();
+            assert!(
+                img.height() > 280,
+                "expected controls height > 280 for {platform}, got {}",
+                img.height()
+            );
+            platform_bytes.push((platform, img.into_raw()));
+        }
+        assert_ne!(
+            platform_bytes[0].1, platform_bytes[1].1,
+            "expected --platform android and --platform ios to produce distinct control visuals"
+        );
+        assert_ne!(
+            platform_bytes[0].1, platform_bytes[2].1,
+            "expected --platform android and --platform web to produce distinct control visuals"
+        );
+        assert_ne!(
+            platform_bytes[1].1, platform_bytes[2].1,
+            "expected --platform ios and --platform web to produce distinct control visuals"
+        );
     }
 }

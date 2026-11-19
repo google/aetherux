@@ -187,9 +187,9 @@ fn c_abi_tree_and_node_accessors_work() {
     let bytes = screen.serialize().expect("serialize UIScreen");
 
     let tree = UpbNodeTree::parse(&linked.bytes(&bytes)).expect("parse tree");
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     vp.render_tree.store(Some(std::sync::Arc::new(tree)));
-    let vp_ptr = &vp as *const crate::UIViewportState as i64;
+    let vp_ptr = &vp as *const crate::AetherHostState as i64;
 
     unsafe {
         let root_handle = crate::c_node_tree::c_upb_tree_root(vp_ptr);
@@ -295,9 +295,9 @@ fn c_abi_indexed_repeated_accessors_work() {
     let bytes = screen.serialize().expect("serialize UIScreen");
 
     let tree = UpbNodeTree::parse(&bytes).expect("parse tree");
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     vp.render_tree.store(Some(std::sync::Arc::new(tree)));
-    let vp_ptr = &vp as *const crate::UIViewportState as i64;
+    let vp_ptr = &vp as *const crate::AetherHostState as i64;
 
     unsafe {
         use crate::c_node_accessors as acc;
@@ -418,7 +418,7 @@ fn real_layout_publishes_tree_with_children() {
     let raw = UpbNodeTree::parse(bytes).expect("fixture should parse");
     let raw_children = raw.child_count(raw.root());
 
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     let store = std::sync::Arc::new(crate::StateStore::new());
     crate::upb_parser::apply_serialized_layout(bytes, &vp, store, None)
         .expect("layout should parse");

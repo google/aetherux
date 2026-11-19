@@ -119,9 +119,9 @@ final class WindowedRepeaterTests: XCTestCase {
 
   /// Applies `root` the way the canvas does: the window first, then the layout.
   private func apply(_ root: Aetherux_Protocol_UINode, stateStore: StateStore) throws
-    -> UiViewportState
+    -> AetherHostState
   {
-    let viewport = UiViewportState()
+    let viewport = AetherHostState()
     var screen = Aetherux_Protocol_UIScreen()
     screen.root = root
     viewport.syncRepeaterWindow()
@@ -138,7 +138,7 @@ final class WindowedRepeaterTests: XCTestCase {
   }
 
   /// The instance handles of `list`, in order.
-  private func instanceHandles(_ viewport: UiViewportState) throws -> [Int64] {
+  private func instanceHandles(_ viewport: AetherHostState) throws -> [Int64] {
     let list = try XCTUnwrap(viewport.findNodeById("list"))
     return list.children(vp: viewport.getRawPointerOrZero()).map(\.handle)
   }
@@ -290,11 +290,11 @@ final class WindowedRepeaterTests: XCTestCase {
       let window: NSWindow
       let hostingView: NSHostingView<AnyView>
     #endif
-    let viewport: UiViewportState
+    let viewport: AetherHostState
     let stateStore: StateStore
     let tracker = NodeInvalidationTracker()
 
-    init(viewport: UiViewportState, stateStore: StateStore) throws {
+    init(viewport: AetherHostState, stateStore: StateStore) throws {
       self.viewport = viewport
       self.stateStore = stateStore
       let root = try XCTUnwrap(viewport.findNodeById("page"))

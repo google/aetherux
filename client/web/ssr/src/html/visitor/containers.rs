@@ -160,8 +160,13 @@ impl<'a> SinglePassVisitor<'a> {
             }
             self.html_buf
                 .push_str(&format!(" class=\"{}\" {}=\"\">", CLASS_NATIVE_VIEW, CLASS_NATIVE_VIEW));
-            for child in node.children().iter() {
-                self.visit_node_inplace(&child);
+            // A host naming no view shows its fallback: its only child (contract 3).
+            if let Some(fb) =
+                node.children().iter().find(|c| c.r#type() == layout_rust_proto::NodeType::Fallback)
+            {
+                for child in fb.children().iter() {
+                    self.visit_node_inplace(&child);
+                }
             }
             self.html_buf.push_str("</div>");
             return true;

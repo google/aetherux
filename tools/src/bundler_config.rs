@@ -61,17 +61,35 @@ pub(super) struct AppConfigSettings {
     app_styles: aether_web_ssr::css::AppStylesConfig,
     pub(super) web_head: aether_web_ssr::web::WebHeadConfig,
     pub(super) compression_dictionary: bool,
-    pub(super) web_plugins_configured: bool,
+    /// The app's web runtime plan (`aether_runtime_plan::resolve`, for this
+    /// build's mode), or every problem with its `web.plugins`. The build fails
+    /// on an error ([`AppConfigSettings::plan`]).
+    pub(super) runtime_plan: Result<aether_runtime_plan::Plan, aether_runtime_plan::PlanError>,
+    /// Every plugin the app's pages can use: the plan's, plus the app's own
+    /// compiled plugins (`web.custom_plugins`).
     pub(super) enabled_web_plugins: std::collections::HashSet<String>,
     pub(super) custom_plugins: Vec<String>,
+    /// The app's web runtime (`(code, hash)`), once built: what every page
+    /// renders with.
+    pub(super) app_runtime: Option<(String, String)>,
+    /// `studio.static`: a production build also ships a read-only Aether
+    /// Studio at `/_aether/studio` for static hosts.
+    pub(super) static_studio: bool,
     /// `base_path`, normalized (`aether_common::route::normalize_base_path`).
     pub(super) base_path: String,
+    /// `url_style` (`"clean"` or `"html"`): how a static build's pages link
+    /// their routes and show them in the address bar (`sys.url_style`).
+    /// `"html"` for a plain static host that only serves `<route>.html`.
+    pub(super) url_style: String,
     pub(super) default_locale: String,
     pub(super) supported_locales: Vec<String>,
     pub(super) locales_dir: String,
     pub(super) platforms: Vec<String>,
     pub(super) app_kind: String,
+    pub(super) app_icon_svg: Option<PathBuf>,
     pub(super) bundle_mock_data: Option<bool>,
+    pub(super) icons_config: Result<aether_common::icons_config::IconsConfig, String>,
+    pub(super) config_warnings: Vec<String>,
 }
 
 /// Returns `true` when the bundler is executing a production/release build
@@ -147,14 +165,6 @@ impl AppConfigSettings {
         !is_production_build()
     }
 
-    /// Whether this build should emit `.flutter.` design-token, seed, and bundle
-    /// artifacts in `dist/`. True only when `--target flutter` is passed or the app's
-    /// `aether_app_config.json` includes `"flutter"` in `"platforms"`.
-    pub(super) fn has_flutter_target(&self, cli_target: &str) -> bool {
-        cli_target.eq_ignore_ascii_case("flutter")
-            || self.platforms.iter().any(|p| p.eq_ignore_ascii_case("flutter"))
-    }
-
     /// Whether this build should emit `.windows.` design-token, seed, and bundle
     /// artifacts in `dist/`. True only when `--target windows` is passed or the app's
     /// `aether_app_config.json` includes `"windows"` in `"platforms"`.
@@ -205,17 +215,23 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
         framework_scripts: aether_web_ssr::css::FrameworkScriptsConfig::default(),
         app_styles: aether_web_ssr::css::AppStylesConfig::default(),
         web_head: aether_web_ssr::web::WebHeadConfig::default(),
-        compression_dictionary: true,
-        web_plugins_configured: false,
+        compression_dictionary: false,
+        runtime_plan: runtime_plan_for(&serde_json::json!({}), "aether_app_config.json"),
         enabled_web_plugins: std::collections::HashSet::new(),
         custom_plugins: Vec::new(),
+        static_studio: false,
+        app_runtime: None,
         base_path: String::new(),
+        url_style: String::new(),
         default_locale: "en".to_string(),
         supported_locales: vec!["en".to_string()],
         locales_dir: "locales".to_string(),
         platforms: Vec::new(),
         app_kind: String::new(),
+        app_icon_svg: None,
         bundle_mock_data: None,
+        icons_config: Ok(aether_common::icons_config::IconsConfig::default()),
+        config_warnings: Vec::new(),
     };
 
     let mut cand_list = Vec::new();
@@ -282,13 +298,54 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
                             }
                         }
                     }
+                    let (default_app_logo, app_icon_warning) =
+                        aether_common::icons_config::resolve_app_icon_value(&v);
+                    if let Some(warn) = app_icon_warning {
+                        let msg = format!("{}: {warn}", cand.display());
+                        eprintln!("⚠️  [Bundler Config Warning] {msg}");
+                        settings.config_warnings.push(msg);
+                    }
+                    let is_app_local_cfg = src_path
+                        .parent()
+                        .is_some_and(|p| cand == &p.join("aether_app_config.json"))
+                        || cand == &src_path.join("aether_app_config.json");
+                    if is_app_local_cfg {
+                        if let Some(logo_val) = default_app_logo {
+                            let rel_opt = logo_val.as_str().or_else(|| {
+                                logo_val
+                                    .get("light")
+                                    .or_else(|| logo_val.get("src"))
+                                    .and_then(|s| s.as_str())
+                            });
+                            if let Some(rel) = rel_opt {
+                                let cleaned = rel.trim().trim_start_matches('/');
+                                if cleaned.to_ascii_lowercase().ends_with(".svg") {
+                                    let cand_in_src = src_path.join(cleaned);
+                                    let cand_in_app = src_path.parent().map(|p| p.join(cleaned));
+                                    if cand_in_src.is_file() {
+                                        settings.app_icon_svg = Some(cand_in_src);
+                                    } else if let Some(p) = cand_in_app.filter(|p| p.is_file()) {
+                                        settings.app_icon_svg = Some(p);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Some(mm) = v.get("markdown_mounts").and_then(|m| m.as_array()) {
                         settings.markdown_mounts = mm.clone();
                         aether_md_compiler::apply_default_logo_to_mounts(
                             &mut settings.markdown_mounts,
-                            v.get("icon").or_else(|| v.get("logo")),
+                            default_app_logo,
                         );
                     }
+                    let app_dir = cand.parent().unwrap_or(src_path);
+                    settings.icons_config =
+                        aether_common::icons_config::IconsConfig::from_app_config(&v)
+                            .and_then(|mut ic| {
+                                ic.discover_dir_entries(app_dir)?;
+                                Ok(ic)
+                            })
+                            .map_err(|e| format!("{}: {e}", cand.display()));
                     if let Some(sd) = v
                         .pointer("/styles/dir")
                         .or_else(|| v.get("styles_dir"))
@@ -459,14 +516,14 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
                             settings.web_head = wh_cfg;
                         }
                     }
-                    if let Some(cd) =
-                        v.pointer("/server/compression_dictionary").and_then(|c| c.as_bool())
-                    {
+                    // The plugins pages load, and how: the same plan the runtime builder
+                    // and the server resolve, so pages and the bundle agree.
+                    settings.runtime_plan = runtime_plan_for(&v, &cand.display().to_string());
+                    settings.static_studio =
+                        v.pointer("/studio/static").and_then(|b| b.as_bool()).unwrap_or(false);
+                    if let Some(cd) = compression_dictionary_setting(&v) {
                         settings.compression_dictionary = cd;
                     }
-                    let (plugins_configured, enabled_plugins) = parse_enabled_web_plugins(&v);
-                    settings.web_plugins_configured = plugins_configured;
-                    settings.enabled_web_plugins = enabled_plugins;
                     if let Some(arr) = v
                         .pointer("/web/custom_plugins")
                         .or_else(|| v.get("custom_plugins"))
@@ -480,30 +537,6 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
                                 }
                             }
                         }
-                    }
-                    if aether_common::notifications::NotificationsPolicy::from_app_config(&v)
-                        .is_ok_and(|n| n.is_enabled())
-                        && v.pointer("/web/plugins/notifications")
-                            .is_none_or(is_plugin_value_enabled)
-                        && v.pointer("/plugins/notifications").is_none_or(is_plugin_value_enabled)
-                    {
-                        let load_mode = v
-                            .pointer("/web/plugins/notifications")
-                            .or_else(|| v.pointer("/plugins/notifications"))
-                            .and_then(|val| {
-                                val.as_str().or_else(|| val.get("load").and_then(|l| l.as_str()))
-                            })
-                            .filter(|s| s.eq_ignore_ascii_case("eager"))
-                            .map(|_| "eager".to_string())
-                            .unwrap_or_else(|| "lazy".to_string());
-                        settings
-                            .web_head
-                            .plugins
-                            .entry("notifications".to_string())
-                            .or_insert_with(|| aether_web_ssr::web::PluginDetails {
-                                load: load_mode,
-                                ..Default::default()
-                            });
                     }
                     if let Some(dl) = v.pointer("/i18n/default_locale").and_then(|s| s.as_str()) {
                         let trimmed = dl.trim();
@@ -553,6 +586,10 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
                         .map(aether_common::route::normalize_base_path)
                         .unwrap_or_default();
                     settings.base_path = bp.clone();
+                    if let Some(us) = v.get("url_style").and_then(|u| u.as_str()) {
+                        settings.url_style =
+                            aether_common::route_url::UrlStyle::parse(us).as_str().to_string();
+                    }
                     if !bp.is_empty() {
                         let bp_no_slash = bp.trim_start_matches('/');
                         let mut extra_trusted = Vec::new();
@@ -600,80 +637,83 @@ pub(super) fn load_app_config(src_path: &Path) -> AppConfigSettings {
     }
     // Pages link only the icons the icon pipeline below will serve.
     settings.web_head.icon_assets = Some(aether_web_ssr::web::IconAssets::detect(src_path));
+    settings.sync_url_base();
+    if let Ok(plan) = &settings.runtime_plan {
+        settings.web_head.plugins = plan.head.clone();
+        settings.enabled_web_plugins = plan.enabled().into_iter().collect();
+    }
 
     settings
 }
 
-fn is_plugin_value_enabled(val: &serde_json::Value) -> bool {
-    match val {
-        serde_json::Value::Bool(b) => *b,
-        serde_json::Value::String(s) => !matches!(
-            s.trim().to_ascii_lowercase().as_str(),
-            "off" | "false" | "disabled" | "none" | ""
-        ),
-        serde_json::Value::Object(obj) => {
-            if let Some(en) = obj.get("enabled") {
-                is_plugin_value_enabled(en)
-            } else if let Some(load) = obj.get("load") {
-                is_plugin_value_enabled(load)
-            } else {
-                true
-            }
+impl AppConfigSettings {
+    /// Overrides `base_path` / `url_style` (`--base-path` / `--url-style`),
+    /// keeping the page head and the trusted markdown mounts in step.
+    pub(super) fn override_url_base(&mut self, base_path: Option<&str>, url_style: Option<&str>) {
+        if let Some(bp) = base_path {
+            self.base_path = aether_common::route::normalize_base_path(bp);
+            aether_common::route::extend_trusted_routes_with_markdown_mounts(
+                &mut self.trusted_routes,
+                &self.markdown_mounts,
+                &self.base_path,
+            );
         }
-        _ => false,
+        if let Some(us) = url_style {
+            self.url_style = aether_common::route_url::UrlStyle::parse(us).as_str().to_string();
+        }
+        self.sync_url_base();
+    }
+
+    /// Copies `base_path` / `url_style` into the page head (`sys.base_path` /
+    /// `sys.url_style` in `__AE_SYSTEM__`).
+    fn sync_url_base(&mut self) {
+        self.web_head.base_path = self.base_path.clone();
+        self.web_head.url_style = self.url_style.clone();
+    }
+
+    /// Runs `f` inside `aether_web_ssr::url_base::with_url_base` for this
+    /// app, so the page it renders links routes and loads assets under
+    /// `base_path`.
+    pub(super) fn with_url_base<R>(&self, f: impl FnOnce() -> R) -> R {
+        aether_web_ssr::url_base::with_url_base(&self.base_path, &self.url_style, f)
+    }
+
+    /// Stamps `sys.base_path` / `sys.url_style` into a static
+    /// `LayoutResponse` (`<route>.pb`) for native clients.
+    pub(super) fn stamp_url_base(&self, resp: &mut layout_rust_proto::LayoutResponse) {
+        resp.set_base_path(self.base_path.clone());
+        if aether_common::route_url::UrlStyle::parse(&self.url_style)
+            != aether_common::route_url::UrlStyle::Clean
+        {
+            resp.set_url_style(self.url_style.clone());
+        }
     }
 }
 
-pub(super) fn parse_enabled_web_plugins(
+/// The app's web runtime plan for this build's mode (`is_production_build`).
+pub(super) fn runtime_plan_for(
     v: &serde_json::Value,
-) -> (bool, std::collections::HashSet<String>) {
-    let plugins_obj = v
-        .pointer("/web/plugins")
-        .and_then(|p| p.as_object())
-        .or_else(|| v.get("plugins").and_then(|p| p.as_object()));
-    let Some(map) = plugins_obj else {
-        return (false, std::collections::HashSet::new());
+    config_name: &str,
+) -> Result<aether_runtime_plan::Plan, aether_runtime_plan::PlanError> {
+    let mode = if is_production_build() {
+        aether_runtime_plan::Mode::Production
+    } else {
+        aether_runtime_plan::Mode::Development
     };
-    let mut enabled = std::collections::HashSet::new();
-    for (name, val) in map {
-        if is_plugin_value_enabled(val) {
-            enabled.insert(name.clone());
-        }
+    aether_runtime_plan::resolve(v, mode, config_name)
+}
+
+impl AppConfigSettings {
+    /// The runtime pages render with: the app's, once the build has it.
+    pub(super) fn runtime_for_pages(&self) -> Option<(&str, &str)> {
+        self.app_runtime.as_ref().map(|(js, hash)| (js.as_str(), hash.as_str()))
     }
-    if let Some(arr) = v.get("plugins").and_then(|p| p.as_array()) {
-        for item in arr {
-            if let Some(s) = item.as_str() {
-                enabled.insert(s.to_string());
-            }
-        }
+
+    /// The app's runtime plan, or the build's error listing every problem
+    /// with `web.plugins`.
+    pub(super) fn plan(&self) -> Result<&aether_runtime_plan::Plan, String> {
+        self.runtime_plan.as_ref().map_err(|e| e.to_string())
     }
-    // `sandbox` is automatically bundled by `gen_aether_entry.py` unless
-    // explicitly disabled in `web.plugins`.
-    if map.get("sandbox").is_none_or(is_plugin_value_enabled) {
-        enabled.insert("sandbox".to_string());
-    }
-    // An endpoint with `"web": "grpc"` enables the lazy `grpc` chunk unless
-    // `web.plugins.grpc` says otherwise (the server does the same).
-    if !map.contains_key("grpc")
-        && aether_common::endpoints::EndpointsConfig::from_app_config(v)
-            .is_ok_and(|c| c.uses_web_grpc())
-    {
-        enabled.insert("grpc".to_string());
-    }
-    // Enabling `notifications` in `aether_app_config.json` automatically enables
-    // the lazy `notifications` plugin unless `web.plugins.notifications` disables it.
-    if !map.contains_key("notifications")
-        && aether_common::notifications::NotificationsPolicy::from_app_config(v)
-            .is_ok_and(|n| n.is_enabled())
-    {
-        enabled.insert("notifications".to_string());
-    }
-    if !map.contains_key("range_stream")
-        && (enabled.contains("actions") || enabled.contains("rpc") || enabled.contains("sse"))
-    {
-        enabled.insert("range_stream".to_string());
-    }
-    (true, enabled)
 }
 
 fn html_has_form_bind(html: &str) -> bool {
@@ -689,16 +729,32 @@ fn html_has_form_bind(html: &str) -> bool {
     false
 }
 
+const JSON_ACTION_ATTRS: &[&str] =
+    &["ae-click=\"", "ae-change=\"", "ae-submit=\"", "ae-input=\"", "ae-appear=\"", "ae-action=\""];
+
+/// Whether a JSON/object action command (an `ae-click`, ... attribute whose
+/// value is a JSON object or list) contains any of `needles`. Only the
+/// attribute values are searched, never the page's text.
+fn json_action_commands_mention(html: &str, needles: &[&str]) -> bool {
+    for attr in JSON_ACTION_ATTRS {
+        let mut rest = html;
+        while let Some(pos) = rest.find(attr) {
+            let after = &rest[pos + attr.len()..];
+            let value = &after[..after.find('"').unwrap_or(after.len())];
+            let trimmed = value.trim_start();
+            let is_json =
+                ["{", "[", "&#123;", "&quot;{", "&quot;["].iter().any(|p| trimmed.starts_with(p));
+            if is_json && needles.iter().any(|n| value.contains(n)) {
+                return true;
+            }
+            rest = after;
+        }
+    }
+    false
+}
+
 fn html_has_json_action_command(html: &str) -> bool {
-    const ATTRS: &[&str] = &[
-        "ae-click=\"",
-        "ae-change=\"",
-        "ae-submit=\"",
-        "ae-input=\"",
-        "ae-appear=\"",
-        "ae-action=\"",
-    ];
-    for attr in ATTRS {
+    for attr in JSON_ACTION_ATTRS {
         let mut rest = html;
         while let Some(pos) = rest.find(attr) {
             let after = &rest[pos + attr.len()..];
@@ -747,6 +803,20 @@ pub fn validate_route_web_plugins(
         &["range_patching"],
     );
     check(html_has_form_bind(html), "`ae-bind` form binding", &["forms", "state"]);
+    // The kernel keeps single-key slots current on its own; text whose
+    // expression reads several keys re-renders on the others only through
+    // the state plugin (`<!--ae-td:...-->`), and list mutations are applied
+    // as `StateDelta` operations, which only the state plugin understands.
+    check(
+        html.contains("<!--ae-td:"),
+        "text bound to an expression over several state keys",
+        &["state"],
+    );
+    check(
+        json_action_commands_mention(html, &["stateDelta", "mutateResource"]),
+        "`stateDelta` / `mutateResource` list mutations",
+        &["actions", "state"],
+    );
     check(
         html.contains(":entities.")
             || html.contains("<!--ae-e:")
@@ -796,6 +866,17 @@ pub fn validate_route_web_plugins(
 /// `mcp` and `sandbox.trusted_embeds` are validated here too
 /// (`aether_common::mcp_config`), for the same reason: they decide which MCP servers embeds are
 /// read from and which embeds are trusted.
+
+/// The app's shared Brotli dictionary setting (`server.compression_dictionary`,
+/// or the older `compression.dictionary`). Off unless configured: pages link
+/// `/_aether/dict/aether_v1.dict` only when the build also writes it.
+pub(super) fn compression_dictionary_setting(config: &serde_json::Value) -> Option<bool> {
+    config
+        .pointer("/server/compression_dictionary")
+        .or_else(|| config.pointer("/compression/dictionary"))
+        .and_then(|c| c.as_bool())
+}
+
 #[cfg(test)]
 pub(super) fn load_app_policy(raw_config: &str) -> Result<AppPolicy, Box<dyn std::error::Error>> {
     load_app_policy_for(raw_config, aether_common::app_policy::Distribution::Default)
@@ -900,6 +981,7 @@ pub(super) fn load_app_policy_for(
 /// so a static export and a live server never disagree about a route.
 pub(super) fn is_route_trusted(route: &str, trusted_routes: &[String]) -> bool {
     aether_web_ssr::route::is_route_trusted(route, trusted_routes)
+        || (!is_production_build() && aether_common::route::is_studio_framework_route(route))
 }
 
 /// Whether `node` or any node inside its subtree sets `media_remote_playback = true`

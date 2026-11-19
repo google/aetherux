@@ -25,7 +25,12 @@ Aether では、コンポーネント ライブラリを拡張する 3 つの方
 *   **カスタム コンポーネント（`src/components/`）**: JSX、Compose、または Dart で Aether
     プリミティブ（`Column`、`Row`、`Box`、`Text`、`Button`）を組み合わせて構築します。プラットフォーム固有のホストコードは不要で、Android、iOS、ウェブのすべてでレンダリングされます。
 * **ネイティブ ビュー パッケージ（`src/native_views/` または `@aether/*`）**: マニフェスト（`aether_native_view.json`）およびフォールバック UI とペアになった、Jetpack Compose、SwiftUI、ウェブのカスタム要素または React コンポーネントによるプラットフォーム固有の実装を基盤とするコンポーネントです。
-* **ホスト登録コンポーネント**: クライアント アプリケーションのカスタム コンポーネント レジストリに直接登録されたコンポーネントです。一致するソース モジュールがないコンポーネントをインポートすると（例: `import Chart from "./widgets/Chart"`）、コンパイラは診断警告 `AE1062` を出力し、ホスト ランタイムがレンダリングできるようにタグを `Chart` としてシリアライズします。
+*   **ホスト登録コンポーネント**: クライアント アプリケーションの
+    カスタム コンポーネント レジストリに直接登録されたカスタム要素です
+    （例: `<my-chart />` や `<NativeView type="Chart" />`）。
+    ディスク上に存在しない相対パスをインポートすると、診断エラー `AE1062`
+    が出力されます（Permissive モードでのみホスト レンダリングのカスタム
+    コンポーネントとしてリカバリされます）。
 
 ## ディレクトリ構造
 
@@ -37,19 +42,25 @@ src/native_views/NativeMapView/
 ├── android/                 # Jetpack Compose implementation
 ├── ios/                     # SwiftUI implementation
 ├── web/                     # Web custom element or React module
+├── flutter/                 # Flutter implementation (optional)
 └── fallback.tsx             # Default Aether fallback component
 ```
 
 ## ルート内でネイティブ ビューを宣言する
 
-プロジェクトにネイティブ ビュー パッケージを設定すると、コンパイル時のプロップチェック付きで JSX、Compose、または Dart から使用できます。
+プロジェクトにネイティブ ビュー パッケージを設定すると、コンパイル時のプロップチェック付きで Compose、SwiftUI、JSX、または Flutter
+から使用できます。
 
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
 
-@Screen(id = "store_locator", title = "Store Locator")
 @Composable
 fun StoreLocatorScreen() {
   NativeMapView(
@@ -66,7 +77,7 @@ fun StoreLocatorScreen() {
 ```swift
 import SwiftUI
 
-@Screen(id: "store_locator", title: "Store Locator")
+@Screen(title: "Store Locator")
 struct StoreLocatorScreen: View {
   var body: some View {
     NativeMapView(
@@ -82,8 +93,8 @@ struct StoreLocatorScreen: View {
 
 === "JSX"
 
-```jsx
-import { NativeMapView } from "aetherux";
+```tsx
+import { NativeMapView } from "@aether/maps";
 
 export default function StoreLocatorScreen() {
   return (
@@ -103,11 +114,9 @@ export default function StoreLocatorScreen() {
 \=== "Flutter"
 
 ```dart
-import 'package:aether_flutter/aether_annotations.dart';
 import 'package:aether_flutter/native_map_view.dart';
 import 'package:flutter/material.dart';
 
-@Screen(id: 'store_locator', title: 'Store Locator')
 class StoreLocatorScreen extends StatelessWidget {
   const StoreLocatorScreen({super.key});
 
@@ -117,10 +126,10 @@ class StoreLocatorScreen extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: SizedBox(
         height: 300,
-        child: NativeMapView(
-          latitude: '37.7749',
-          longitude: '-122.4194',
-          zoom: '14',
+        child: const NativeMapView(
+          latitude: 37.7749,
+          longitude: -122.4194,
+          zoom: 14,
         ),
       ),
     );
@@ -163,21 +172,30 @@ class StoreLocatorScreen extends StatelessWidget {
     用）、`aether_native_views.kt`（Kotlin 用）、および Dart
     バインディングを生成し、コンパイル時にプロップの型を検証（`AE1066`）し、未宣言のプロップにフラグを立てます（`AE1049`）。
 4. モバイル クライアント ハーネス用に `NativeViewsRegistry.kt` と `NativeViewsRegistry.swift` を生成し、`X-Aether-Client-Version` リクエスト ヘッダーで送信されるクライアント バージョンを埋め込みます。
-5. サーバー側では、リクエスト元クライアントの `X-Aether-Client-Version` にルート上で使用されているネイティブ ビュー パッケージが含まれていない場合、レイアウト レスポンスを送信する前にそのネイティブ ビューを自動的にフォールバックの子要素に置き換えます。
+5.  サーバー側では、リクエスト元クライアントの `X-Aether-Client-Version` にルート上で使用されているネイティブ ビュー
+    パッケージが含まれていない場合、レイアウト レスポンスを送信する前にそのネイティブ
+    ビューを自動的にフォールバック（`fallback`）に置き換えます。
 
 ## 公式ファーストパーティ パッケージ
 
-Aether には、2 つの公式ファーストパーティ ネイティブ ビュー パッケージが含まれています。
+Aether には、公式ファーストパーティ ネイティブ ビュー パッケージが含まれています。
 
 * **`@aether/lottie`（`<Lottie>` / `Lottie()`）**: Bodymovin JSON（`.json`）および `dotLottie`（`.lottie`）ベクター アニメーションを Android（`lottie-compose`）、iOS（`lottie-ios`）、ウェブ（`lottie-web`）でレンダリングします。
 * **`@aether/three-live`（`<ThreeLive>` / `ThreeLive()`、`<xr-live>`）**: ウェブ（`<three-live>` WebGL2/WebXR）、Android（Filament）、iOS（RealityKit）全体でインタラクティブな 3D シーンと GLB/glTF アセットをレンダリングします。
+*   **`@aether/mermaid-live`（`<MermaidLive>` / `MermaidLive()`）**: スタンドアロンの
+    Mermaid-Live エンジンを通じて、Android、iOS、ウェブ、Flutter 全体で Mermaid
+    互換ダイアグラムをレンダリングします。
 
-サポートされているプロパティ、イベント、およびプラットフォーム設定の完全な一覧については、`native_views/lottie/` および `native_views/three-live/` 内のソース パッケージ（`aether_native_view.json` マニフェストを含む）を参照してください。
+サポートされているプロパティ、イベント、およびプラットフォーム設定の完全な一覧については、各ライブラリのドキュメントおよび
+`native_views/lottie/`、`native_views/three-live/`、`native_views/mermaid-live/`
+内のラッパー パッケージ（`aether_native_view.json` マニフェストを含む）を参照してください。
 
 \=== "Compose"
 
 ```kotlin
-import com.google.aetherux.dsl.*
+import androidx.compose.runtime.Composable
+import coil3.compose.AsyncImage
+import com.google.aetherux.Lottie
 
 @Composable
 fun CelebrationBanner() {
@@ -185,9 +203,10 @@ fun CelebrationBanner() {
     url = "/assets/confetti.lottie",
     playbackState = "playing",
     loop = true,
-  ) {
-    Image(src = "/assets/confetti_poster.png", alt = "Celebration confetti")
-  }
+    fallback = {
+      AsyncImage(model = "/assets/confetti_poster.png", contentDescription = "Celebration confetti")
+    },
+  )
 }
 ```
 
@@ -201,12 +220,12 @@ struct CelebrationBanner: View {
     Lottie(
       url: "/assets/confetti.lottie",
       playbackState: "playing",
-      loop: true
-    ) {
-      Fallback {
-        AsyncImage(url: "/assets/confetti_poster.png", alt: "Celebration confetti")
+      loop: true,
+      fallback: {
+        AsyncImage(url: URL(string: "/assets/confetti_poster.png"))
+          .accessibilityLabel("Celebration confetti")
       }
-    }
+    )
   }
 }
 ```
@@ -214,13 +233,16 @@ struct CelebrationBanner: View {
 \=== "JSX"
 
 ```tsx
-import { Lottie, Image } from "aetherux";
+import { Lottie } from "@aether/lottie";
 
 export default function CelebrationBanner() {
   return (
-    <Lottie url="/assets/confetti.lottie" playbackState="playing" loop>
-      <Image src="/assets/confetti_poster.png" alt="Celebration confetti" />
-    </Lottie>
+    <Lottie
+      url="/assets/confetti.lottie"
+      playbackState="playing"
+      loop
+      fallback={<img src="/assets/confetti_poster.png" alt="Celebration confetti" />}
+    />
   );
 }
 ```
@@ -252,14 +274,21 @@ class CelebrationBanner extends StatelessWidget {
 
 完全なネイティブ ビュー パッケージ ディレクトリには、次のファイルが含まれます。
 
-* `aether_native_view.json`: `name`、`version`、`contract`（`"^2"`）、`component`、`props`、`types`、`events`、`playback`、`security`、およびプラットフォーム ブロック（`android`、`ios`、`web`）を宣言するパッケージ マニフェスト。
+*   `aether_native_view.json`:
+    `name`、`version`、`contract`（`"^3"`）、`component`、`props`、`types`、`events`、`playback`、`security`、およびプラットフォーム
+    ブロック（`android`、`ios`、`web`）を宣言するパッケージ マニフェスト。
 * `android/<View>.kt` および `ios/<View>.swift`: `NativeViews.register("<Component>", allowUntrusted = ...)` を使用してコンポーネントを登録するプラットフォーム実装。
 * `web/web.html` および `web/<view>.mjs`: ウェブのカスタム要素または React コンポーネント モジュール。
-* `fallback.tsx`: インスタンスごとのフォールバック子要素が指定されていない場合にレンダリングされるデフォルトの Aether フォールバック コンポーネント。
+*   `fallback.tsx`: パッケージがネイティブに実装していないプラットフォーム向けの、パッケージの Aether 実装。
 
 ### Android での登録
 
 Android では、ネイティブ ビュー パッケージは `NativeViews.register` を使用して Jetpack Compose 実装を登録します。
+
+<!-- snippet: host
+@androidx.compose.runtime.Composable
+fun GoogleMapView(latitude: Double, longitude: Double, modifier: androidx.compose.ui.Modifier) {}
+-->
 
 ```kotlin
 package com.google.aetherux.views.maps
@@ -279,18 +308,29 @@ fun registerNativeMapView() {
 
 * `props`: 型付きアクセサ（`string`、`number`、`boolean`、`list`、`obj`）を使用してノードのプロパティを読み取り、リアクティブ バインディングが更新されたときに自動的に再コンポーズします。
 * `dispatch("onMarkerClick", "id" to markerId)`: `$event` ペイロード フィールドとともに、宣言されたノードのイベント ハンドラをトリガーします。
-* `Fallback(modifier)`: ノードのフォールバック子要素をレンダリングします。
+*   `Fallback(modifier)`: ノードの `fallback` をレンダリングします。
 
 iOS では、SwiftUI で対応する `NativeViews.register("NativeMapView") { scope in ... }` API が提供されます。
 
-### フォールバック子要素
+### フォールバック（`fallback`）
 
-ネイティブ ビュー タグの内部に渡した子要素は、そのインスタンス固有のフォールバック UI として機能します。クライアント バイナリにパッケージが含まれていない場合、パッケージが信頼できない実行を許可していない信頼できないルート上、およびウェブでのサーバー レンダリング HTML の初回描画時に自動的にレンダリングされます。
+ネイティブ ビューの `fallback` プロップは、そのインスタンス固有のフォールバック UI です。ネイティブ
+ビューは子要素を受け取りません。パッケージは Aether ノードを解釈できないため、子要素を渡すとコンパイル
+エラー（`AE1104`）になります。フォールバックは、クライアント
+バイナリにパッケージが含まれていない場合、パッケージが信頼できない実行を許可していない信頼できないルート上、およびウェブでのサーバー レンダリング HTML
+の初回描画時に自動的にレンダリングされます。
+
+<!-- snippet: expr
+import { Lottie } from "@aether/lottie";
+---
+-->
 
 ```jsx
-<Lottie url="https://example.com/heart.json" playbackState="playing">
-  <Image src="/heart_poster.png" alt="Heart illustration" />
-</Lottie>
+<Lottie
+  url="https://example.com/heart.json"
+  playbackState="playing"
+  fallback={<Image src="/heart_poster.png" alt="Heart illustration" />}
+/>
 ```
 
 ## ウェブでの React ネイティブ ビュー
@@ -304,6 +344,8 @@ iOS では、SwiftUI で対応する `NativeViews.register("NativeMapView") { sc
 #### モデル 1: 標準の React コンポーネント（再利用に推奨）
 
 プロップとイベント コールバックを直接受け取る標準の React コンポーネントを記述します。
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CustomCard/web.mjs
@@ -324,6 +366,8 @@ Aether はリアクティブなプロップの更新を自動的に渡し、イ�
 #### モデル 2: Aether React ブリッジフック
 
 React コンポーネントが共有の画面状態キーをサブスクライブしたり、アクションを直接ディスパッチしたりする必要がある場合は、`@aetherux/react-bridge` から `useAetherState` と `useAetherAction` をインポートします。
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/CartDrawer/web.mjs
@@ -346,6 +390,8 @@ export default function CartDrawer() {
 #### モデル 3: 注入されたランタイム プロップ
 
 マウントされたすべての React ネイティブ ビューは、`@aetherux/react-bridge` をインポートせずに軽量な統合を行えるよう、props オブジェクト内で `state` と `Aether` も受け取ります。
+
+<!-- snippet: host -->
 
 ```jsx
 // src/native_views/MetricCard/web.mjs

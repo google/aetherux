@@ -108,7 +108,8 @@ flowchart TB
 ```text
 client/web/runtime/
 ├── BUILD                        # esbuild genrules for core runtime, lazy plugins, sandbox runner, and embedded Rust assets
-├── gen_aether_entry.py          # Generates deterministic esbuild entry importing core plugins from aether_app_config.json
+├── plugins.json                 # The plugins: order, load modes (bundle / lazy), requirements, dev-only plugins
+├── plan/                        # aether_runtime_plan: resolves an app's web.plugins into its runtime plan; aether_runtime_builder
 ├── aether.d.ts                  # Canonical TypeScript declarations for authored TSX screens and scripts
 ├── ambient.d.ts                 # Ambient module and asset declarations installed into scaffolded apps
 ├── tsconfig.json                # Canonical TypeScript configuration for Aether apps
@@ -123,7 +124,8 @@ client/web/runtime/
 │   ├── reset.css                # Framework CSS reset
 │   ├── aether-base.web.css      # Core web layout and scroll/transition mechanics
 │   ├── aether-components.web.css # Web-only companion styles for standard components
-│   ├── aether-docs.web.css      # Web-only companion styles for the documentation shell
+│   ├── aether-docs.web.css      # Web-only structure of the documentation shell (@layer components)
+│   ├── aether-docs-theme.web.css # Web-only look of the documentation shell (@layer theme)
 │   ├── aether-camera.css        # Styles for camera/media capture components
 │   ├── aether-lightbox.css      # Styles for image lightbox overlays
 │   └── plugins/
@@ -133,7 +135,7 @@ client/web/runtime/
 │       ├── range_patching.ts    # <template> instantiation and keyed DOM reconciliation for ForEach / If ranges
 │       ├── spa.ts               # Client-side router, View Transitions, prefetching (hover/viewport), and head swapping
 │       ├── route_cache.ts       # In-memory SWR route document cache and ETag / 304 revalidation
-│       ├── lazy_views.ts        # IntersectionObserver loader for deferred <aether-screen> / lazy subtrees
+│       ├── lazy_views.ts        # IntersectionObserver loader for deferred <aether-host> / lazy subtrees
 │       ├── component_cache.ts   # Client-side fragment cache for reusable component subtrees
 │       ├── forms.ts             # Declarative form validation (Aether.errors, Aether.touched) and submission
 │       ├── storage.ts           # Reactive localStorage (Aether.storage) and sessionStorage (Aether.session) proxies
@@ -248,7 +250,7 @@ After indexing comments, `init()`:
 1.  Parses initial state from `<script id="__AE_STATE__"
     type="application/json">` into `liveState` (filtering out
     prototype-pollution keys via `isForbiddenStateKey`).
-2.  Runs each plugin's `seedState(root)` hook in `plugin_order.txt` order (e.g.
+2.  Runs each plugin's `seedState(root)` hook in `plugins.json` order (e.g.
     `storage` merges persisted `localStorage` (`storage.*`) or `sessionStorage`
     (`session.*`) overrides).
 3.  Calls `initAllPlugins(root)`, promotes cold-preloaded stylesheets (`<link
@@ -564,19 +566,20 @@ order, and a throwing hook is logged and isolated. A lazy plugin that registers
 after boot runs `init`, `claims`, `seedState`, `hydrate` and `afterHydrate`
 once, against the current page.
 
-**Order.** [`plugin_order.txt`](plugin_order.txt) is the single plugin order.
-`gen_aether_entry.py` imports the bundled plugins in that order (so plugins
+**Order.** [`plugins.json`](plugins.json) is the single plugin order.
+An app's runtime imports its bundled plugins in that order (so plugins
 register, and every hook runs, in that order), and the SSR emits lazy-plugin
 `modulepreload` links in the same order. The kernel does no sorting at runtime.
 `tools/testing/run_web_runtime_test.py` asserts the file's constraints (e.g.
-`storage` and `range_patching` before `state`, `hooks` last) and that it lists
-every plugin.
+`storage` and `range_patching` before `state`, `hooks` last), that it lists
+every plugin, and that every `AetherPlugins.<name>` a plugin reads is in its
+`requires` or `optional`.
 
 ### 1. Core Bundled Plugins (`dist/aether.latest.js`)
 
-[`gen_aether_entry.py`](gen_aether_entry.py) reads `aether_app_config.json` and
-generates the esbuild entry for `:compile_aether_ts`, bundling
-[`src/aether.ts`](src/aether.ts) together with the enabled core plugins:
+[`plan/`](plan/) (`aether_runtime_plan`) resolves an app's `web.plugins` against
+`plugins.json` and generates the esbuild entry for its runtime, bundling
+[`src/aether.ts`](src/aether.ts) together with the plugins the plan bundles:
 
 | Plugin            | Source File                                                        | Responsibility                                        |
 | :---------------- | :----------------------------------------------------------------- | :---------------------------------------------------- |
@@ -611,7 +614,7 @@ generates the esbuild entry for `:compile_aether_ts`, bundling
 :                   :                                                                    : rollback.                                             :
 | `entities`        | [`src/plugins/entities.ts`](src/plugins/entities.ts)               | Normalized entity store (`entity_id` / `set_id` delta |
 :                   :                                                                    : synchronization across components).                   :
-| `lazy_views`      | [`src/plugins/lazy_views.ts`](src/plugins/lazy_views.ts)           | Hydrates deferred `<aether-screen>` custom elements   |
+| `lazy_views`      | [`src/plugins/lazy_views.ts`](src/plugins/lazy_views.ts)           | Hydrates deferred `<aether-host>` custom elements   |
 :                   :                                                                    : and viewport-triggered lazy fragments.                :
 | `component_cache` | [`src/plugins/component_cache.ts`](src/plugins/component_cache.ts) | Client-side caching of rendered component HTML        |
 :                   :                                                                    : fragments.                                            :
@@ -660,15 +663,36 @@ are tree-shaken from bundles that do not use them.
 ### Debug logging
 
 Runtime code logs with plain `console.debug` / `console.log` / `console.info`.
-Every build marks those calls `--pure`, so minified bundles drop them (and
-production builds pass `--drop:console`). `console.warn` / `console.error`
-survive in dev builds.
+Production builds pass `--drop:console --drop:debugger` (so no `console.*`
+call survives) and `--define:IS_DEV=false`; development builds keep logging
+and set `IS_DEV`.
+
+### Per-app runtimes and the size ratchet
+
+Each app's runtime is built from its `aether_app_config.json` by
+[`plan/`](plan/) (`aether_runtime_builder`, and `aether_bundler` for apps):
+the resolver turns `web.plugins` into a plan against
+[`plugins.json`](plugins.json), and the builder writes `aether.<hash>.js`, the
+plan's lazy chunks, the sandbox runner when the app has untrusted routes, and
+`runtime.json`. A plugin module reaching the runtime through another plugin's
+import, instead of the plan, fails the build.
+
+`plan/testdata/size_ledger.json` pins the min.gz size and exact source modules
+of a set of configurations (core only, TableBench, a standard SPA, the blank
+template, AetherUX, Aether Studio). `aether_runtime_build_test` fails when one
+grows, or shrinks without the ledger being lowered, and prints the ledger to
+check in.
+
+`compile_preview_runtime` (from `preview_app_config.json`) is the full runtime
+compiled into the SSR, the server and the tools for pages that are not an app's
+own build: previews, `aether_render`, MCP App resources and tests. No app
+ships it.
 
 ### 2. Lazy ESM Plugins (`dist/plugins/<name>.js`)
 
-Heavy or feature-specific plugins are listed in `SKIP_PLUGINS` in
-[`gen_aether_entry.py`](gen_aether_entry.py) (or lazy-loaded by default in the
-case of `sandbox`) and compiled by [`BUILD`](BUILD) as
+Heavy or feature-specific plugins have `"load": ["lazy"]` in
+[`plugins.json`](plugins.json) (`sandbox` and `i18n` can also be bundled) and
+are compiled as
 separate ES module bundles under `/_aether/scripts/plugins/<name>.js`. When the
 SSR compiler detects that a screen uses one of these features, it adds the
 plugin name to `CanonicalLayoutArtifacts.required_plugins` and emits a `<link

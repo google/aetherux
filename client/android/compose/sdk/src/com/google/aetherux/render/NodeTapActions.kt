@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Moved from UiViewportCanvas.kt / ComponentRegistry.kt unchanged, including their IO dispatch.
+// Moved from AetherHost.kt / ComponentRegistry.kt unchanged, including their IO dispatch.
 @file:Suppress("GlobalCoroutineDispatchers")
 
 package com.google.aetherux.render
@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
  * deduplicated against the field's last commit), so the handler reads the value the user typed.
  * Tapping another node in Compose does not blur the field by itself.
  */
-internal fun flushLiveFormDrafts(viewportState: UiViewportState) {
+internal fun flushLiveFormDrafts(viewportState: AetherHostState) {
   viewportState.flushPendingInputCommit()
 }
 
@@ -56,7 +56,7 @@ internal fun performNodeTap(
   eagerTapAction: ClientAction?,
   linkNav: TypedLinkNavigation?,
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   scope: CoroutineScope,
   navigationListener: NavigationListener?,
   layoutCache: LayoutCache?,
@@ -123,7 +123,7 @@ internal fun performNodeLongPress(
   vp: Long,
   tapNodeId: String,
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   scope: CoroutineScope,
   navigationListener: NavigationListener?,
   layoutCache: LayoutCache?,
@@ -200,7 +200,7 @@ internal fun performButtonClick(
   hasClickActions: Boolean,
   nav: TypedLinkNavigation?,
   stateStore: StateStore,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   scope: CoroutineScope,
   navigationListener: NavigationListener?,
   layoutCache: LayoutCache?,

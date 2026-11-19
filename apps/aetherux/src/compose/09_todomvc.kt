@@ -16,8 +16,26 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import coil3.compose.AsyncImage
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
+
+/** One todo. `rememberStorageState` persists the list as JSON objects with these fields. */
+data class Todo(val id: String, val text: String, val completed: Boolean = false)
 
 @Screen(
   title = "Lesson 9: TodoMVC application",
@@ -40,9 +58,9 @@ fun TodoMvcScreen() {
       rememberStorageState(
         "todoList",
         listOf(
-          mapOf("id" to "todo_1", "text" to "Learn Aether fundamentals", "completed" to false),
-          mapOf("id" to "todo_2", "text" to "Deploy dev server on Cloudtop", "completed" to true),
-          mapOf("id" to "todo_3", "text" to "Verify hot reload sync", "completed" to false),
+          Todo(id = "todo_1", text = "Learn Aether fundamentals", completed = false),
+          Todo(id = "todo_2", text = "Deploy dev server on Cloudtop", completed = true),
+          Todo(id = "todo_3", text = "Verify hot reload sync", completed = false),
         ),
       )
     var filter by remember { mutableStateOf("all") }
@@ -94,20 +112,24 @@ fun TodoMvcScreen() {
             onValueChange = { todoInput = it },
             placeholder = { Text("What needs to be done? (Max 24 tasks)") },
             singleLine = true,
-            onKeyDown = {
-              if (todoInput != "" && todoList.size < 24) {
-                todoList =
-                  todoList +
-                    listOf(
-                      mapOf(
-                        "id" to "todo_${todoList.size + 1}",
-                        "text" to todoInput,
-                        "completed" to false,
-                      )
-                    )
-              }
-              todoInput = ""
-            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions =
+              KeyboardActions(
+                onDone = {
+                  if (todoInput != "" && todoList.size < 24) {
+                    todoList =
+                      todoList +
+                        listOf(
+                          Todo(
+                            id = "todo_${todoList.size + 1}",
+                            text = todoInput,
+                            completed = false,
+                          )
+                        )
+                  }
+                  todoInput = ""
+                }
+              ),
             modifier = Modifier.id("todo_main_input").weight(1.0f).flexShrink(1.0f),
           )
         }
@@ -136,12 +158,9 @@ fun TodoMvcScreen() {
                 Checkbox(
                   checked = item.completed,
                   onCheckedChange = {
-                    todoList =
-                      todoList.map { t ->
-                        if (t.id == item.id)
-                          mapOf("id" to t.id, "text" to t.text, "completed" to !t.completed)
-                        else t
-                      }
+                    todoList = todoList.map { t ->
+                      if (t.id == item.id) t.copy(completed = !t.completed) else t
+                    }
                   },
                   modifier = Modifier.id("todo_checkbox").a11yLabel("Toggle todo item"),
                 )
@@ -168,10 +187,10 @@ fun TodoMvcScreen() {
                       .a11yLabel("Delete todo item")
                       .clickable { todoList = todoList.filter { t -> t.id != item.id } }
                 ) {
-                  Image(
-                    url =
+                  AsyncImage(
+                    model =
                       "https://fonts.gstatic.com/s/i/short-term/release/googlesymbols/delete/default/24px.svg",
-                    alt = "",
+                    contentDescription = "",
                     modifier = Modifier.size(20.dp).a11yHidden(true),
                   )
                 }
@@ -218,29 +237,40 @@ fun TodoMvcScreen() {
             ) {
               Button(
                 onClick = { filter = "all" },
-                id = "btn_filter_all",
-                variant = if (filter == "all") ComponentVariant.Primary else ComponentVariant.Ghost,
-                size = ComponentSize.ExtraSmall,
+                colors =
+                  if (filter == "all") ButtonDefaults.buttonColors()
+                  else ButtonDefaults.textButtonColors(),
+                modifier =
+                  Modifier.id("btn_filter_all").height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("All")
               }
 
               Button(
                 onClick = { filter = "active" },
-                id = "btn_filter_active",
-                variant =
-                  if (filter == "active") ComponentVariant.Primary else ComponentVariant.Ghost,
-                size = ComponentSize.ExtraSmall,
+                colors =
+                  if (filter == "active") ButtonDefaults.buttonColors()
+                  else ButtonDefaults.textButtonColors(),
+                modifier =
+                  Modifier.id("btn_filter_active").height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Active")
               }
 
               Button(
                 onClick = { filter = "completed" },
-                id = "btn_filter_completed",
-                variant =
-                  if (filter == "completed") ComponentVariant.Primary else ComponentVariant.Ghost,
-                size = ComponentSize.ExtraSmall,
+                colors =
+                  if (filter == "completed") ButtonDefaults.buttonColors()
+                  else ButtonDefaults.textButtonColors(),
+                modifier =
+                  Modifier.id("btn_filter_completed")
+                    .height(ButtonDefaults.ExtraSmallContainerHeight),
+                contentPadding =
+                  ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
               ) {
                 Text("Completed")
               }
@@ -248,13 +278,14 @@ fun TodoMvcScreen() {
 
             Spacer(modifier = Modifier.weight(1.0f))
 
-            Button(
+            TextButton(
               onClick = { todoList = activeTodos },
-              id = "btn_clear_completed",
-              variant = ComponentVariant.Ghost,
-              size = ComponentSize.ExtraSmall,
-              disabled = completedTodos.size == 0,
-              modifier = Modifier.color(AetherTheme.colors.error),
+              enabled = !(completedTodos.size == 0),
+              modifier =
+                Modifier.id("btn_clear_completed").height(ButtonDefaults.ExtraSmallContainerHeight),
+              colors = ButtonDefaults.textButtonColors(contentColor = AetherTheme.colors.error),
+              contentPadding =
+                ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
             ) {
               Text("Clear completed")
             }

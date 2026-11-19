@@ -76,17 +76,23 @@ per-endpoint overrides in `aether_app_config.json`:
 Layouts read `sys.auth.*` and dispatch `COMMAND_TYPE_AUTH` operations
 (`sign_in`, `sign_out`, `switch_account`, `refresh`) through `rememberAuth()` in
 Compose, `@Environment(\.aetherAuth)` in SwiftUI, `useAuth()` in JSX, or
-`Aether.auth.*` in Flutter:
+`useAuth()` in Flutter:
 
 \=== "Compose"
 
 ```kotlin
 package app.screens
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 
-@Screen(title = "Account")
 @Composable
 fun AccountBanner() {
   var authError by remember { mutableStateOf("") }
@@ -103,7 +109,7 @@ fun AccountBanner() {
       Button(
         onClick = {
           Aether.auth.signIn(
-            hint = "user@example.com",
+            loginHint = "user@example.com",
             onSuccess = { authError = "" },
             onError = { err -> authError = err.error }
           )
@@ -124,13 +130,14 @@ import SwiftUI
 @Screen(title: "Account")
 struct AccountBanner: View {
   @State private var authError = ""
-  let auth = useAuth()
+  @Environment(\.aetherAuth) private var auth
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       if auth.status == "signed_in" {
         HStack(spacing: 12) {
-          AsyncImage(url: auth.account.avatarUrl)
+          AsyncImage(url: URL(string: auth.account.avatarUrl))
+            .accessibilityLabel(auth.account.displayName)
             .frame(width: 40, height: 40)
             .cornerRadius(20)
           VStack(alignment: .leading, spacing: 2) {
@@ -149,7 +156,7 @@ struct AccountBanner: View {
       }
       if !authError.isEmpty {
         Text(authError)
-          .foregroundStyle(Color(hex: 0xD93025))
+          .foregroundStyle(Color(red: 217 / 255, green: 48 / 255, blue: 37 / 255))
       }
     }
     .padding(16)
@@ -160,37 +167,35 @@ struct AccountBanner: View {
 \=== "JSX"
 
 ```tsx
-import Aether, { useState, useAuth, Column, Row, Text, Button, Image } from 'aetherux';
-
 export default function AccountBanner() {
   const { status, account, accounts, signIn, signOut, switchAccount } = useAuth();
   const [authError, setAuthError] = useState("");
 
   return (
-    <Column style={{ gap: 12, padding: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16 }}>
       {status === "signed_in" ? (
-        <Row style={{ gap: 12, alignItems: "center" }}>
-          <Image src={account.avatarUrl} style={{ width: 40, height: 40, borderRadius: 20 }} />
-          <Column>
-            <Text style={{ fontWeight: "600" }}>{account.displayName}</Text>
-            <Text>{account.email}</Text>
-          </Column>
-          <Button onTap={() => switchAccount(accounts[0].id)}>Switch</Button>
-          <Button onTap={() => signOut()}>Sign out</Button>
-        </Row>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <img src={account.avatarUrl} alt={account.displayName} style={{ width: 40, height: 40, borderRadius: 20 }} />
+          <div>
+            <p style={{ fontWeight: 600, margin: 0 }}>{account.displayName}</p>
+            <p style={{ margin: 0 }}>{account.email}</p>
+          </div>
+          <button onClick={() => switchAccount(accounts[0].id)}>Switch</button>
+          <button onClick={() => signOut()}>Sign out</button>
+        </div>
       ) : (
-        <Button
-          onTap={() =>
+        <button
+          onClick={() =>
             signIn({ hint: "user@example.com" })
               .then(() => setAuthError(""))
               .catch((err) => setAuthError(err.error))
           }
         >
           Sign in
-        </Button>
+        </button>
       )}
-      {authError !== "" && <Text style={{ color: "#d93025" }}>{authError}</Text>}
-    </Column>
+      {authError !== "" && <p style={{ color: "#d93025" }}>{authError}</p>}
+    </div>
   );
 }
 ```
@@ -198,10 +203,8 @@ export default function AccountBanner() {
 \=== "Flutter"
 
 ```dart
-import 'package:aether_flutter/aether_annotations.dart';
 import 'package:flutter/material.dart';
 
-@Screen(title: 'Account')
 class AccountBanner extends StatefulWidget {
   const AccountBanner({super.key});
 
@@ -289,6 +292,13 @@ as Google Accounts or an enterprise SSO SDK) or one of the built-in providers
 
 ### Android
 
+<!-- snippet: host
+object tokenStore {
+  fun currentBearerCredential(): Credential? = null
+  fun refreshBearerCredential(rejected: Credential): Credential? = null
+}
+-->
+
 ```kotlin
 import com.google.aetherux.render.Auth
 import com.google.aetherux.render.AuthAccountInfo
@@ -306,8 +316,16 @@ Auth.provider = OidcCredentialProvider(
 
 ### iOS
 
+<!-- snippet: host
+import Foundation
+enum keyChainStore {
+  static func currentToken() -> (token: String, expiresAt: Date?)? { nil }
+  static func refreshToken(rejected: Credential) async -> (token: String, expiresAt: Date?)? { nil }
+}
+-->
+
 ```swift
-import aether_client_ios_sdk
+import AetherUXSdk
 
 Auth.shared.provider = OidcCredentialProvider(
   issuer: "https://accounts.example.com",
@@ -323,6 +341,14 @@ Auth.shared.provider = OidcCredentialProvider(
 
 The web runtime installs the provider API on `window.Aether`. Token callbacks
 return `{token, expiresAt?}` (or `null` when there is none):
+
+<!-- snippet: host
+declare const sessionTokenStore: {
+  getAccessToken(): Promise<{token: string; expiresAt?: number} | null>;
+  refreshAccessToken(): Promise<{token: string; expiresAt?: number} | null>;
+};
+---
+-->
 
 ```ts
 const {OidcCredentialProvider, registerCredentialProvider} = window.Aether;

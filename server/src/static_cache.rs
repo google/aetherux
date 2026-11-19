@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// High-Performance In-Memory Static Asset Cache (Immune to CitC network/FUSE latency)
+// High-Performance In-Memory Static Asset Cache (immune to network filesystem latency)
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

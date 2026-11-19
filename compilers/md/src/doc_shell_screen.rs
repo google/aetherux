@@ -329,7 +329,6 @@ pub fn assemble_declarative_doc_screen_into_root<F>(
                         mount_route_str,
                         false,
                         ComponentVariant::Unspecified,
-                        ComponentSize::Unspecified,
                     );
                     docs_link.class_selectors_mut().push("ae-doc-helper");
                     docs_link.class_selectors_mut().push("ae-doc-link");

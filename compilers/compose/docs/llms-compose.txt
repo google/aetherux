@@ -1,0 +1,146 @@
+# Aether Kotlin Compose Compiler Reference (`llms-compose.txt`)
+
+Write standard idiomatic Jetpack Compose / Material 3 Kotlin (`.kt` / `.kts`).
+The Aether Kotlin compiler (`ktc` / `aether_compose_compiler`) lowers Compose screens
+directly into deterministic `UIScreen` Protocol Buffer payloads (`0` runtime JVM).
+
+## 1. File Structure & Entry Points
+- Annotate top-level screens or components:
+  ```kotlin
+  package app.screens
+
+  import androidx.compose.runtime.*
+  import com.google.aetherux.Screen
+
+  @Screen(title = "Counter", description = "Interactive counter screen")
+  @Composable
+  fun CounterScreen() { ... }
+  ```
+- Also supports `@Screen(...) class CounterScreen { @Composable fun Content() { ... } }`.
+- Screen policies on `@Screen`: `revalidateSeconds = 60` (background revalidation of the cached screen; `0` never, the default, `-1` every visit) and `channels = ["matches/101"]` (server push channels).
+- Import only stock `androidx.compose.*` for UI. Import from `com.google.aetherux` only for
+  Aether-only APIs (`@Screen`, `@McpApp`, `rememberTool`, `rememberPersistentState`,
+  `rememberQuery`, `rememberEntity`, ...). A screen that uses none of them has no Aether import.
+- Child `@Composable fun` components with typed parameters work in the same file or imported files.
+
+## 2. State, Persistence & Data Hooks
+- **Local UI state** (prefer Kotlin property delegation `var ... by remember { ... }`):
+  - `var text by remember { mutableStateOf("") }`
+  - `var count by remember { mutableIntStateOf(0) }` (`mutableLongStateOf`, `mutableFloatStateOf`, `mutableDoubleStateOf`)
+  - `val items = remember { mutableStateListOf("a", "b") }`
+  - Plain `val x = derivedExpr` computes derived state on every recomposition.
+- **Session & persistent state**:
+  - `var filter by rememberSaveable { mutableStateOf("all") }`
+  - `var step by rememberSessionState("step", 0)`
+  - `var todos by rememberStorageState("todos", emptyList<Todo>())`
+- **System & Configuration**:
+  - `val theme = rememberSystemState("theme")` (`"light"` | `"dark"`)
+  - `val config = LocalConfiguration.current` (`config.screenWidthDp`, `config.screenHeightDp`)
+- **Async Data & Normalized Entities**:
+  - `val (feed, feedMeta) = rememberQuery("feed_id", "/api/feed.json")` (`feedMeta.loading`, `feedMeta.error`, `feedMeta.refetch()`)
+  - `val (product, updateProduct) = rememberEntity("product", productId)` (`updateProduct(mapOf(...), rollbackId = "...")`)
+  - `val (rows, setMeta) = rememberEntitySet("items", "/api/items.json", entityType = "product", staleTimeMs = 300000)`
+  - Screen data (the route loader's result or mock JSON) arrives as the screen's parameters, as a Compose screen takes its data: `@Screen @Composable fun FeedScreen(newsFeed: List<Map<String, Any?>> = emptyList()) { LazyColumn { items(newsFeed, key = { it["id"] as String }) { ... } } }` reads the key `news_feed` (parameter names in snake_case). Filter with `newsFeed.filter { ... }`.
+  - Server data (query results, entities, entity-set rows) are `Map<String, Any?>`: read fields with `row["title"] as String`, `row["price"] as String? ?: "-"`, `row["done"] as Boolean`. Screen-owned lists can be a `data class` (`data class Todo(val id: String, val text: String, val completed: Boolean)`, updated with `todo.copy(completed = true)`).
+  - `?:` replaces only null, never `""`, `0` or `false`: write `draft.ifEmpty { saved }` for "empty means unset", and `isNotEmpty()` / `isNullOrEmpty()` for checks.
+
+## 3. Layout, Scrolling & Lists
+- Containers: `Column`, `Row`, `Box`, `Surface`, `Card` (with `CardDefaults`), `FlowRow`, `FlowColumn`, `Spacer`, `HorizontalDivider`, `VerticalDivider`.
+- Spacing & alignment (prefer Compose arrangement/alignment params over CSS modifiers):
+  - `Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()))`
+  - `Row(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically)`
+  - `Box(contentAlignment = Alignment.Center)`
+- Flex / sizing: `Modifier.weight(1f)`, `Modifier.fillMaxWidth()`, `Modifier.fillMaxHeight()`, `Modifier.fillMaxSize()`, `Modifier.size(width, height)` / `Modifier.size(48.dp)`, `Modifier.width(...)`, `Modifier.height(...)`.
+- Lazy & repeating lists (use `LazyColumn`, `LazyRow`, or Kotlin collection lambdas):
+  ```kotlin
+  LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      items(todos, key = { it.id }) { todo ->
+          TodoRow(todo)
+      }
+  }
+  ```
+  `items(count) { idx -> ... }` and `list.forEach { item -> ... }` / `list.map { ... }` are also supported.
+
+## 4. Typography & Material 3 Controls
+- **Text, headings & rich spans**:
+  - `Text(text = "Title", style = MaterialTheme.typography.headlineLarge)` is a heading: `displayLarge`/`displayMedium`/`displaySmall`/`headlineLarge` -> `h1`, `headlineMedium` -> `h2`, `headlineSmall` -> `h3`, `titleLarge` -> `h4`, `titleMedium` -> `h5`, `titleSmall` -> `h6`. `Modifier.semantics { heading() }` alone is an `h2`. Other `Text` is plain text.
+  - Use only stock Compose composables. Web-style names (`Paragraph`, `H1`, `Link`, `Input`, `Select`, `Table`, `ScrollView`, ...) are unknown components (`AE2005`).
+  - `Text(text = "Hello $name", color = AetherTheme.colors.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, textDecoration = TextDecoration.LineThrough, maxLines = 2)`
+  - Fit and truncation: `maxLines = 1, overflow = TextOverflow.Ellipsis` (`StartEllipsis` / `MiddleEllipsis` for single lines), `autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 16.sp)`.
+  - Rich inline text & standalone links (`<span>` / `<a>`):
+    - Standalone link (`<a>` with `role="link"`): `Text(buildAnnotatedString { withLink(LinkAnnotation.Url("/docs")) { append("Docs") } }, color = AetherTheme.colors.primary)` or `LinkAnnotation.Clickable("tag") { count += 1 }`.
+    - Mixed inline text: `Text(buildAnnotatedString { withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = AetherTheme.colors.primary)) { append("Note: ") }; append("read "); withLink(LinkAnnotation.Url("/docs")) { append("the guide") } })`
+- **Buttons & chips**:
+  - `Button(onClick = { ... }, enabled = isValid) { Text("Save") }`
+  - Variants are the stock buttons: `Button` (filled primary), `FilledTonalButton` (secondary), `OutlinedButton` (outline), `TextButton` (ghost), plus `DestructiveButton(onClick = { ... }) { Text("Delete") }` from `com.google.aetherux` (or `Button(colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError))`). Also `ElevatedButton`, `IconButton`, `FloatingActionButton`, `Badge`.
+  - A button whose variant follows state is one button with stock colors: `Button(onClick = { filter = "all" }, colors = if (filter == "all") ButtonDefaults.buttonColors() else ButtonDefaults.textButtonColors()) { Text("All") }` (`filledTonalButtonColors()` secondary, `outlinedButtonColors()` with `border = ButtonDefaults.outlinedButtonBorder(enabled = true)` outline).
+  - Badges are Material 3's `Badge(containerColor = MaterialTheme.colorScheme.primary) { Text("New") }`: `primary`, `secondaryContainer` (secondary), `error` (destructive), or `Color.Transparent` with `Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)` (outline).
+  - Leave buttons at their default size. A compact button uses Material 3 Expressive sizes: `Button(onClick = { ... }, modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight), contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight)) { Text("Edit") }` (`ExtraSmall` 32dp, `Small` 40dp default, `Medium` 56dp).
+  - `FilterChip(selected = ..., onClick = { ... }, label = { Text("Active") })`, `AssistChip`
+- **Inputs & selection**:
+  - `OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("Name") }, placeholder = { Text("Enter name") }, singleLine = true, isError = hasError)`
+  - `TextField(...)`, `Checkbox(checked = ..., onCheckedChange = { ... })`, `Switch(checked = ..., onCheckedChange = { ... })`, `RadioButton(selected = ..., onClick = { ... })`, `Slider(value = ..., valueRange = 0f..100f, steps = 19, onValueChange = { ... })`, `DatePicker(value = dateStr, onValueChange = { dateStr = it }, placeholder = "YYYY-MM-DD")`
+  - Single choice: `SingleChoiceSegmentedButtonRow { options.forEachIndexed { i, o -> SegmentedButton(selected = choice == o, onClick = { choice = o }, shape = SegmentedButtonDefaults.itemShape(i, options.size)) { Text(o) } } }` (a segmented control), or `ExposedDropdownMenuBox(expanded, onExpandedChange) { OutlinedTextField(value = choice, onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)); ExposedDropdownMenu(expanded, onDismissRequest) { options.forEach { o -> DropdownMenuItem(text = { Text(o) }, onClick = { choice = o; expanded = false }) } } }` (a native menu picker)
+- **Indicators, dialogs, sheets, tabs & drawers**:
+  - `LinearProgressIndicator(progress = { 0.6f })`, `CircularProgressIndicator()`, `AsyncImage(model = "https://...", contentDescription = "...", modifier = Modifier.size(48.dp))` (`import coil3.compose.AsyncImage`); Aether image extensions are modifiers: `Modifier.zoomable()` (pinch to zoom), `Modifier.loading("lazy")` / `"eager"` and `Modifier.gallery("id")`.
+  - `AlertDialog(onDismissRequest = { open = false }, title = { ... }, text = { ... }, confirmButton = { ... }, dismissButton = { ... })`
+  - `ModalBottomSheet(onDismissRequest = { ... }) { ... }`, `ModalNavigationDrawer`, `ModalDrawerSheet`, `NavigationDrawerItem`
+  - Right-opening drawer / contextual side sheet (`<Drawer direction="right">`): wrap `ModalNavigationDrawer` in `CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)` and reset `LocalLayoutDirection provides LayoutDirection.Ltr` inside `drawerContent` and body.
+  - `PrimaryTabRow(selectedTabIndex = tabIdx) { Tab(selected = ..., onClick = { ... }, text = { Text("Tab") }) }`
+- **Video, audio & sandboxed web embeds**:
+  - Stock Media3 video: `val exoPlayer = remember { ExoPlayer.Builder(LocalContext.current).build().apply { setMediaItem(MediaItem.fromUri(url)); prepare() } }` with `DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }`, rendered via `PlayerSurface(player = exoPlayer, modifier = ...)` (chromeless `controls={false}`) or `AndroidView(factory = { PlayerView(it).apply { player = exoPlayer } }, modifier = ...)` (`controls={true}`). Imperative `exoPlayer.play()`, `pause()`, `seekTo(ms)`, `seekBack()`, `seekForward()`, `setPlaybackSpeed(r)`, and `volume = v` lower to media commands.
+  - Use `Video(...)` from `com.google.aetherux` when `poster`, `pip`, `background`, or `remotePlayback` are needed, and `Audio(src = "...", controls = true)` for standalone audio controls.
+  - Sandboxed web embeds (`<iframe>`): `AndroidView(factory = { WebView(it).apply { loadUrl("https://...") /* or loadDataWithBaseURL(null, html, "text/html", "UTF-8", null) */ } }, modifier = ...)` (locked-down sandbox by default; `settings.javaScriptEnabled = true` maps to `sandbox="allow-scripts"`). Arbitrary `AndroidView` factories are rejected (`AE2002`).
+
+## 5. Modifiers & Design Tokens
+- Order & chain on `Modifier`:
+  `Modifier.padding(16.dp).background(AetherTheme.colors.surface, RoundedCornerShape(12.dp)).border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))`
+- Common modifiers:
+  - `.padding(all)` / `.padding(horizontal = ..., vertical = ...)` / `.padding(start = ..., top = ..., end = ..., bottom = ...)`
+  - `.background(Color, Shape)`, `.border(width, Color, Shape)`, `.clip(RoundedCornerShape(r))` / `CircleShape`
+  - `.clickable { ... }`, `.combinedClickable(onDoubleClick = { ... }, onLongClick = { ... }, onClick = { ... })`, `.pointerInput(...) { ... }`
+  - Event rate (`com.google.aetherux`): `onValueChange = debounce({ q: String -> query = q }, 300)`, `onClick = throttle({ taps += 1 }, 1000)`.
+  - Accessible names and hints are modifiers, never button arguments: `Modifier.semantics { contentDescription = "Delete draft" }.a11yHint("Cannot be undone")` (read a `stringResource` into a `val` first; `semantics { }` is not composable).
+  - `.semantics { contentDescription = "..."; role = Role.Button; heading() }`, `.testTag("id")`, `.id("id")`, `.focusRequester(focusRequester)`
+  - `.onFocusChanged { focused = it.isFocused }`, `.onKeyEvent { e -> if (e.key == Key.Enter) { submit(); true } else false }`, `.formField("email", required = true, minLength = 2)`, `Button(onClick = {}, modifier = Modifier.formSubmit())`
+- Theme colors: `AetherTheme.colors.primary`, `.onPrimary`, `.primarySubtle`, `.surface`, `.surfaceSubtle`, `.background`, `.text`, `.textMuted`, `.border`, `.error`, `Color(0xFF...)`, `Color.Transparent`, `Color.White`.
+
+## 6. Navigation (`NavHost`, `composable`, `rememberNavController`)
+- Embedded sub-routes:
+  ```kotlin
+  val navController = rememberNavController()
+  NavHost(navController = navController, startDestination = "/home") {
+      composable("/home") { HomeContent(onOpen = { navController.navigate("/detail") }) }
+      composable("/detail") { DetailContent(onBack = { navController.popBackStack() }) }
+  }
+  ```
+- Multi-screen page navigation inside event lambdas: `navigate("next_screen")` or `back()`.
+
+## 7. Vector & Immediate-Mode Graphics (`Canvas` `DrawScope`)
+- Use standard `Canvas(modifier = Modifier.size(300.dp, 160.dp)) { ... }` (`androidx.compose.foundation.Canvas`). Declarative shapes, `rememberTextMeasurer()` text, `Brush.*` gradients, transforms (`rotate`, `scale`, `translate`, `inset`, `withTransform`), and `rememberInfiniteTransition().animateFloat(...)` / `animateColor(...)` lower statically to `<svg>` (with SMIL `<animate>` / `<animateTransform>`); procedural or frame-stepped loops (`t`, `pointer`, `scratch`, `while`, mutable `var`) lower to immediate-mode `<canvas>`:
+  - `drawRect(color = ..., topLeft = Offset(0f, 0f), size = size)` (or `brush = Brush.linearGradient(...)`)
+  - `drawLine(color = ..., start = Offset(0f, center.y), end = Offset(size.width, center.y), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)`
+  - `drawCircle(color = ..., radius = pulseR, center = center)` or `style = Stroke(width = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f)))`
+  - `drawRoundRect(..., cornerRadius = CornerRadius(8f))`, `drawOval(...)`, `drawArc(..., startAngle = 0f, sweepAngle = 180f, useCenter = true)`, `drawPoints(points = listOf(...), pointMode = PointMode.Polygon, ...)`
+  - `val path = Path().apply { moveTo(x, y); lineTo(x2, y2); quadraticTo(...); cubicTo(...); close() }; drawPath(path = path, color = ..., style = Stroke(width = 2f))`
+  - `val textMeasurer = rememberTextMeasurer()` -> `drawText(textMeasurer = textMeasurer, text = "Label", topLeft = Offset(12f, 20f), style = TextStyle(color = ..., fontSize = 12.sp))`
+
+## 8. Animations & Visibility
+- `val alpha by animateFloatAsState(targetValue = if (active) 1f else 0.4f)`
+- Also `animateDpAsState`, `animateIntAsState`, `animateColorAsState`, `animateSizeAsState`, `animateOffsetAsState`.
+- `AnimatedVisibility(visible = expanded) { ... }`
+
+## 9. CompositionLocals, Focus & Device Actions
+- `val clipboard = LocalClipboardManager.current` -> `clipboard.setText(AnnotatedString(value))`
+- `val haptic = LocalHapticFeedback.current` -> `haptic.performHapticFeedback(HapticFeedbackType.LongPress)`
+- `val focusManager = LocalFocusManager.current` -> `focusManager.clearFocus()`
+- `val uriHandler = LocalUriHandler.current` -> `uriHandler.openUri("https://...")`
+- `val focusRequester = remember { FocusRequester() }` + `Modifier.focusRequester(focusRequester)` -> `focusRequester.requestFocus()`
+
+## 10. i18n, WebMCP Tools & MCP Apps
+- i18n: `stringResource("key")`, `pluralStringResource("key", count)`, `formatNumber(v, "currency:USD")`, `parseNumber(s, opts)`, `formatDateTime(ts, "medium")`, `formatRelativeTime(delta, "day")`, `formatList(list)`, `LocalAetherSys.current`.
+- Agent tools: `rememberTool(name = "...", description = "...", form = "...", autoSubmit = true, parameters = mapOf(...)) { args -> ... }`; name each form control with `Modifier.formField("field", required = true)`.
+- MCP Apps: `@McpApp(uri = "ui://...")`, `rememberMcpApp()`, `Aether.mcpApp.callTool(...)` / `sendMessage(...)`, `McpApp(...)`.
+
+## Avoid Non-Idiomatic Shorthands
+Write Jetpack Compose idioms above rather than JSX/legacy forms: use `Column`/`Row`/`Modifier.verticalScroll(rememberScrollState())` instead of `VStack`/`HStack`/`ScrollView`, `Arrangement.spacedBy(...)` instead of `Modifier.gap(...)`, `RoundedCornerShape(...)` instead of `Modifier.borderRadius(...)`, `Text(fontSize = ...)` instead of `Modifier.fontSize(...)`, `remember { mutableStateOf(...) }` instead of `rememberState(...)`, and `OutlinedTextField` instead of `Input`/`TextArea`. Directly mutate state inside lambdas (`count += 1`) instead of `setState(...)`/`actions(...)`.

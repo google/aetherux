@@ -175,7 +175,7 @@ public final class LayoutStreams: @unchecked Sendable {
   /// Applies the rest of `reader`'s stream to `viewportState`, frame by frame on the main actor
   /// (where the suspension sources register too), until the stream ends or the viewport shows
   /// another layout. A suspense the stream never delivers keeps its `FALLBACK`, as on the web.
-  func drain(_ reader: LayoutStreamReader, into viewportState: UiViewportState) {
+  func drain(_ reader: LayoutStreamReader, into viewportState: AetherHostState) {
     let vp = viewportState.getRawPointerOrZero()
     guard vp != 0 else {
       reader.cancel()

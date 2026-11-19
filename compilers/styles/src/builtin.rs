@@ -17,8 +17,8 @@
 //!
 //! Web gives a sized control its size class (`<button class="ae-button-sm">`, and swaps it at
 //! runtime when `size` is bound to state), and the stylesheet sizes it from there
-//! (`.ae-button-sm { height: 32px }` beats the `button` rule's `40px`). The native linker matches
-//! the same rules:
+//! (`.ae-button-sm { height: 32px }`; an unsized button is the platform's own). The native
+//! linker matches the same rules:
 //! - a static `size` becomes the class itself ([`crate::StyleIntent::with_builtin_classes`]);
 //! - a bound `size` becomes one `class=<prefix>-<size>` binding per size
 //!   ([`add_size_class_bindings`]), at most one of them true at a time. The linker enumerates them
@@ -68,23 +68,6 @@ pub fn size_class_prefix(node: UINodeView<'_>) -> Option<&'static str> {
         NodeType::Picker => Some("ae-select"),
         NodeType::Input | NodeType::DatePicker => Some("ae-input"),
         NodeType::Text if has_class("ae-badge") => Some("ae-badge"),
-        _ => None,
-    }
-}
-
-/// The class web always gives a node of this type, whatever its `size`: `<input class="ae-input">`
-/// (text fields and date pickers) and `<select class="ae-select">`. Their rules carry the
-/// control's box (`.ae-input, .ae-select { height: 44px }` in `aether-components.css`), so the
-/// native cascade has to see them too, or a field is as tall as its text on Android and iOS.
-///
-/// A textarea with `rows` is left out: web sizes it by its rows (`textarea.ae-input[rows] {
-/// height: auto }` in `aether-components.web.css`), as the native fields do. Without `rows` it is
-/// 44px tall like a single-line field.
-pub fn base_class(node: UINodeView<'_>) -> Option<&'static str> {
-    match node.r#type() {
-        NodeType::Input if node.input_multiline() && node.visible_line_count() > 0 => None,
-        NodeType::Input | NodeType::DatePicker => Some("ae-input"),
-        NodeType::Picker => Some("ae-select"),
         _ => None,
     }
 }

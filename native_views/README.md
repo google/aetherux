@@ -47,44 +47,56 @@ anywhere.
 
 ## 2. Manifest (`aether_native_view.json`)
 
-| Field       | Required | Meaning                                             |
-| :---------- | :------- | :-------------------------------------------------- |
-| `name`      | yes      | Package name: `@scope/name` (`@aether/*` is         |
-:             :          : first-party), or `local/<Folder>` for implicit      :
-:             :          : local packages (§4).                                :
-| `version`   | yes      | Semver `MAJOR.MINOR.PATCH` (§3).                    |
-| `contract`  | yes      | Range of native view runtime contract versions the  |
-:             :          : package implements, e.g. `"^2"`.                    :
-| `component` | yes      | The component name used in layouts (`<Lottie>`,     |
-:             :          : `NATIVE_VIEW "Lottie"`). Unique within an app.      :
-| `props`     | no       | Typed props: `{name: {type, default?, reactive?,    |
-:             :          : values?, items?, format?, platforms?, doc?}}`.      :
-:             :          : Types\: `string`, `number`, `integer`, `boolean`,   :
-:             :          : `enum`, `image`, `list`, `object`, `any`.           :
-| `types`     | no       | Named object types referenced by `items` of `list`  |
-:             :          : props.                                              :
-| `events`    | no       | `{trigger: {field: type}}`: the `$event` payload of |
-:             :          : each trigger.                                       :
-| `playback`  | no       | `true` if the view is driven by `Playback` (§6.4).  |
-| `android`   | no       | `{sources, register, bazel_deps?, maven?,           |
-:             :          : jni_libs?, permissions?}`. `register` is the fully  :
-:             :          : qualified Kotlin function. `jni_libs` is a          :
-:             :          : directory (or `${ENV_VAR}`) of `<abi>/*.so`.        :
-| `ios`       | no       | `{sources, register, bazel_deps?, spm?,             |
-:             :          : frameworks?}`. `register` is the Swift function     :
-:             :          : name.                                               :
-| `web`       | no       | `{entry, assets?, vendor?, imports?, csp?,          |
-:             :          : preload?}`. `entry` is a `web.html` template        :
-:             :          : (rendered by SSR with the props substituted) or an  :
-:             :          : ES module. `vendor` maps a staged path to candidate :
-:             :          : sources for third-party files the package uses but  :
-:             :          : doesn't ship (`third_party/...`,                    :
-:             :          : `node_modules/...`, or `${ENV_VAR}` for a build     :
-:             :          : output).                                            :
-| `binaries`  | no       | `[{path, sha256}]`: prebuilt files shipped in the   |
-:             :          : package, verified on resolve.                       :
-| `security`  | no       | `{untrusted_routes: "allowed" \| "blocked",         |
-:             :          : network?\: [schemes]}`. Default `blocked`.          :
+| Field          | Required | Meaning                                          |
+| :------------- | :------- | :----------------------------------------------- |
+| `name`         | yes      | Package name: `@scope/name` (`@aether/*` is      |
+:                :          : first-party), or `local/<Folder>` for implicit   :
+:                :          : local packages (§4).                             :
+| `version`      | yes      | Semver `MAJOR.MINOR.PATCH` (§3).                 |
+| `contract`     | yes      | Range of native view runtime contract versions   |
+:                :          : the package implements, e.g. `"^3"`.             :
+| `component`    | yes      | The component name used in layouts (`<Lottie>`,  |
+:                :          : `NATIVE_VIEW "Lottie"`). Unique within an app.   :
+| `props`        | no       | Typed props: `{name: {type, default?, reactive?, |
+:                :          : values?, items?, format?, platforms?, doc?}}`.   :
+:                :          : Types\: `string`, `number`, `integer`,           :
+:                :          : `boolean`, `enum`, `image`, `list`, `object`,    :
+:                :          : `any`.                                           :
+| `types`        | no       | Named object types referenced by `items` of      |
+:                :          : `list` props.                                    :
+| `events`       | no       | `{trigger: {field: type}}`: the `$event` payload |
+:                :          : of each trigger.                                 :
+| `playback`     | no       | `true` if the view is driven by `Playback`       |
+:                :          : (§6.4).                                          :
+| `android`      | no       | `{sources, register, bazel_deps?, maven?,        |
+:                :          : jni_libs?, permissions?}`. `register` is the     :
+:                :          : fully qualified Kotlin function. `jni_libs` is a :
+:                :          : directory (or `${ENV_VAR}`) of `<abi>/*.so`.     :
+| `ios`          | no       | `{sources, register, bazel_deps?, spm?,          |
+:                :          : frameworks?}`. `register` is the Swift function  :
+:                :          : name.                                            :
+| `web`          | no       | `{entry, assets?, vendor?, imports?, csp?,       |
+:                :          : preload?}`. `entry` is a `web.html` template     :
+:                :          : (rendered by SSR with the props substituted) or  :
+:                :          : an ES module. `vendor` maps a staged path to     :
+:                :          : candidate sources for third-party files the      :
+:                :          : package uses but doesn't ship                    :
+:                :          : (`third_party/...`, `node_modules/...`, or       :
+:                :          : `${ENV_VAR}` for a build output).                :
+| `binaries`     | no       | `[{path, sha256}]`: prebuilt files shipped in    |
+:                :          : the package, verified on resolve.                :
+| `capabilities` | no       | `{cap_name: {props?, events?, schemes?}}`:       |
+:                :          : capabilities the package declares and the        :
+:                :          : props/events each gates.                         :
+| `security`     | no       | `{untrusted?: {allow: [...]},                    |
+
+\: : : untrusted_routes?: "allowed" \| "blocked", : : : : network?:
+[schemes]}`. Apps may narrow or : : : : widen`untrusted`in`aether_app_config.json`: : : : (`camera`, `microphone`, `network`widening : : : : requires concrete`origins`). : |`script_modules`| no |`[{name?,
+sources, limits?, | : : : kernel_extensions?, :
+
+\: : : platforms?}]`: JavaScript run in the core's Boa on : : : : native clients
+(§8.2). : |`build` | no |`{command, outputs, inputs?}`: generates package
+| : : : files before staging (§8.2). :
 
 A package implements a platform when it has that platform's block. A client for
 a platform it doesn't implement renders the per-instance fallback (§6.3).
@@ -102,7 +114,7 @@ Every package, first- or third-party, versions independently.
 :                             :             : new optional props or events.    :
 :                             :             : **Patch\:** fixes.               :
 | `contract`                  | Aether      | The native view runtime contract |
-:                             :             : (§6 is contract **2**). The      :
+:                             :             : (§6 is contract **3**). The      :
 :                             :             : resolver rejects a package whose :
 :                             :             : range excludes the SDK's         :
 :                             :             : contract.                        :
@@ -146,7 +158,7 @@ the given version; `^0.x` pins the minor), `~1.2` (same minor), `>=1.2 <3`
 *   **Implicit packages:** a folder without a manifest using the legacy layout
     (`android.kt`, `ios.swift`, `web.html` / `web.mjs` / `web.js`,
     `fallback.tsx`). Its manifest is inferred: name `local/<Folder>`, version
-    `1.0.0`, component `<Folder>`, contract `^2`.
+    `1.0.0`, component `<Folder>`, contract `^3`.
 *   If `native_views` is absent, every folder under `src/native_views/` is an
     implicit package (today's behaviour). If it's present, only the listed
     packages are used.
@@ -194,11 +206,11 @@ package majors that build linked:
 *   The build stamps the client version into the app (Android asset, iOS
     resource, web manifest), so the client reports the version it was built as.
 
-*   Clients render a native view they didn't link as its fallback children. For
-    a native client's protobuf the server also prunes such a node
+*   Clients render a native view they didn't link as its fallback (§6.3). For a
+    native client's protobuf the server also prunes such a node
     (`prune_unlinked_native_views`, `server/src/jit/web.rs`): it keeps id,
-    layout, style, actions and children and drops `component_props` (an inline
-    Lottie payload, say). Pruning runs *before* LFH deduplication and
+    layout, style, actions and its fallback and drops `component_props` (an
+    inline Lottie payload, say). Pruning runs *before* LFH deduplication and
     `is_root_match` evaluation and salts every ancestor `UINode.lfh` up to the
     root (`salt_lfh_for_pruned_native_views`), so a client upgrading from `v1`
     (unlinked) to `v2` (linked) never reuses a pruned cached root or subtree
@@ -210,7 +222,7 @@ package majors that build linked:
     never writes it: a missing entry fails with a message to run `bin/aether
     build` and commit the file.
 
-## 6. Runtime contract 2
+## 6. Runtime contract 3
 
 1.  **Typed, reactive props.** A `NATIVE_VIEW` node carries its props as typed
     `component_props` (`LiteralValue`, including lists and structs) or bound
@@ -223,13 +235,17 @@ package majors that build linked:
     SSR put in the template for `trigger`) run the node's actions for `trigger`
     with the fields as `$event`, through the normal action pipeline (trust, rate
     limits, `once`). Every primitive field reaches `$event` on all three.
-3.  **Per-instance fallback.** A `NATIVE_VIEW` node's children render when the
-    view is unavailable on this client (not linked, or its package blocks
-    untrusted routes and the route is untrusted) and, on web, as the SSR first
-    paint until the element mounts. Android / iOS take the untrusted policy from
-    `register(allowUntrusted)`; web SSR from the build stamp
-    (`dist/native_views/native_views.json`, `untrusted_blocked`) or the
-    manifest. Both follow `security.untrusted_routes`.
+3.  **Per-instance fallback.** A native view takes no children (JSX children are
+    `error[AE1104]`): its package can't interpret Aether nodes. Its one
+    per-instance fallback is the `fallback={…}` prop, which the compiler lowers
+    to the node's only child, a `FALLBACK` node, so no package can declare a
+    `fallback` prop. The fallback renders when the view is unavailable on this
+    client (not linked, or its package blocks untrusted routes and the route is
+    untrusted) and, on web, as the SSR first paint until the element mounts.
+    Android / iOS take the untrusted policy from `register(allowUntrusted)`; web
+    SSR from the build stamp (`dist/native_views/native_views.json`,
+    `untrusted_blocked`) or the manifest. Both follow
+    `security.untrusted_routes`.
 4.  **Shared playback.** Packages with `"playback": true` get `Playback`
     (`com.google.aetherux.render.Playback` on Android, `Playback` in the iOS
     SDK, `playback.ts` on web), which implements STATE_SEMANTICS §16 (speed
@@ -285,10 +301,11 @@ are for standalone workspaces.
 :                 : (`tools\:native_view_stager stage-web`).                   :
 | Types & DSL     | Write `aether_native_views.d.ts` and                       |
 
-\: : `aether_native_views.kt` next to the app config: each : : : component
-declared in the `aetherux` TS module and : : : `com.google.aetherux.dsl` Kotlin
-package (`@AetherNativeView`) : : : with its props, enums, list item types and
-event payloads, : : : so `tsc` and `kotlinc` check
+\: : `aether_native_views.kt` next to the app config: each : : : packaged
+component declared under its own TypeScript module (`@aether/lottie`, etc.),
+local `src/native_views/<View>/` packages written to `<View>/index.d.ts`, and
+: : : `com.google.aetherux` Kotlin package (`@AetherNativeView`) : : :
+with its props, enums, list item types and event payloads, : : : so `tsc` and `kotlinc` check
 `<Lottie : : : playbackState="playing" />` /
 `Lottie(playbackState = : : : "playing")`. Both the JSX compiler and Kotlin K2
 FIR : : : compiler read the manifest\: declared props become typed : : :
@@ -299,16 +316,91 @@ Bazel | `aether_native_view(name, package_dir, ...)` | : :
 `_android` (android_library) and `_ios` : : : (swift_library, built by
 `_ios_build_test`). :
 
+### 8.1 Build-provided files and engines
+
+A package whose third-party code is a separate project (an engine) keeps its
+manifest location-free:
+
+-   **Web.** `aether_native_view(web_vendor = {"<staged>": <label>})` builds the
+    package's `web.vendor` files in Bazel (`:<name>_web_vendor`), and
+    `aether_app_dist(native_view_vendor = [...])` stages them ahead of the
+    manifest's candidates (the default lists the first-party packages'). Outside
+    Bazel, `build_app.py --native-view-vendor <file.json>` (or
+    `$AETHER_NATIVE_VIEW_VENDOR`) passes the same map:
+    `{"@aether/three-live": {"three-live-full.js": "<path>"}}`. Without either,
+    the manifest's `node_modules/...` candidates apply.
+-   **Android / iOS.** The manifest names the engine's published artifacts:
+    `maven` coordinates (plus `maven_repositories` for a repository other than
+    Google / Maven Central, e.g. JitPack, written to `native_views.repositories`
+    for the harness's `settings.gradle.kts`) and `spm` packages
+    (`local_path_env` names a variable pointing at a local checkout to use
+    instead). Bazel targets come from `android_deps` / `ios_deps`.
+-   **Rust.** An engine that ships Rust ships its own library. On Apple
+    platforms its prebuilt framework must export only its C API (Rust's standard
+    library, compiler-rt and its crates hidden), so it links next to Aether's
+    core, which carries a separate Rust runtime: the app pays for a second
+    standard library only when it uses the package. In Bazel both build from
+    source with one toolchain and share one.
+-   **One place for the engine.** Its Bazel labels live in one `.bzl` file in
+    the package (`three-live/engine.bzl`); moving the engine changes only that
+    file.
+
+### 8.2 Script modules
+
+A package whose native implementation needs JavaScript (a compiler bundle, a
+layout engine) runs it in Aether's Boa instead of shipping a JS engine:
+
+```json
+"script_modules": [{
+  "name": "@aether/three-live/compiler",
+  "sources": [["dist/three-live-compiler-bundle.min.js",
+               "node_modules/three-live/dist/three-live-compiler-bundle.min.js"]],
+  "limits": "engine-requirements.json",
+  "kernel_extensions": ["three-live"]
+}]
+```
+
+-   **Sources** are evaluated in order. Each is a path or a list of candidates,
+    looked up like `web.vendor` (package, `${ENV_VAR}`, workspace, app).
+-   **Limits** are an object or a JSON file, in Aether's form (`loopIterations`,
+    `recursion`, `stackSlots`, `callCeilingMs`, `loadCeilingMs`) or an engine's
+    `engine-requirements.json`. The core caps them (`SECURITY_PACKAGE_MAX_*` in
+    `core/src/constants.rs`).
+-   **Kernel extensions** are native kernel tables (C ABI v1, as in Three-Live's
+    `three_live_kernels.h`) bound into the module's realm before its sources
+    run. The package registers its table at startup:
+    `ScriptModules.registerKernelLibrary(...)` (Android) or
+    `ScriptModules.registerKernelTable(...)` (Apple).
+-   The resolver stages modules into the app's assets / resources with an
+    `aether_script_modules.json` index; `ScriptModules.registerBundled(...)`
+    registers them. Each module gets its own realm on a package worker thread (8
+    MiB stack), loads on first call, stays warm, and gets
+    `globalThis.__aether_host__` (`version`, `now`, `log`, `charge`,
+    `measureText`). Calls are `ScriptModules.call(name, "Fn.path", args)`.
+-   The web runs package JavaScript in the browser and ignores `script_modules`.
+
+`build` runs `command` (an argv, no shell) in the package root when an output is
+missing or older than an `inputs` glob, before staging. First-party and path
+packages build; a git or npm package builds only when the app sets
+`"allow_build": true` on its `native_views` entry. The hermetic Bazel bundle
+never runs it: use Bazel targets there (§8.1).
+
+See `docs/package_script_benchmarks.md` for what this costs on device.
+
 ## 9. Writing a package
 
-*   **Android:** `NativeViews.register("Component", allowUntrusted = ...) {
-    modifier -> ... }`. The receiver is a `NativeViewScope`: `props` (typed
-    accessors over `component_props`), `nodeId`, `isTrusted`, `dispatch(trigger,
-    "field" to value, ...)` and `Fallback(modifier)`.
-*   **iOS:** `NativeViews.register("Component", allowUntrusted: ...) { scope in
-    AnyView(...) }` with the same `NativeViewScope` API (`scope.fallback()`).
+*   **Android:** `NativeViews.register("Component", policy =
+    NativeViewPolicy(...)) { modifier -> ... }` (or `allowUntrusted = ...` for
+    simple all-or-nothing views). The receiver is a `NativeViewScope`: `props`
+    (typed accessors over `component_props`), `nodeId`, `isTrusted`,
+    `capabilities`, `hasCapability(name)`, `isNetworkUrlAllowed(url)`,
+    `capabilitySpec()`, `dispatch(trigger, "field" to value, ...)` and
+    `Fallback(modifier)`.
+*   **iOS:** `NativeViews.register("Component", policy: NativeViewPolicy(...)) {
+    scope in AnyView(...) }` with the same `NativeViewScope` API
+    (`scope.fallback()`).
 *   **Web:** a `web.html` template whose `${prop||default}` placeholders SSR
-    fills in (escaped), `${children}` for the fallback, and `${trigger}` for an
+    fills in (escaped), `${fallback}` for the fallback, and `${trigger}` for an
     action id to pass to `Aether.executeAction(id, element, event)`. A bound
     prop's attribute (the prop name, lowercased) is kept live by the runtime.
     Playback views use `Aether.playback.Playback`.

@@ -17,114 +17,122 @@ sidebar_title: "Generación con IA"
 layout: "default"
 ---
 
-Aether está diseñado para la ingeniería de interfaces de usuario asistida por IA
-y la UI generativa en vivo. Debido a que Aether compila **Compose** idiomático
-(`.kt`, el dialecto predeterminado), **SwiftUI** (`.swift`), **JSX** (`.tsx`),
-**Flutter** (`.dart`) y **A2UI** (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) en Rust
-puro en un paquete de UI multiplataforma compacto, los LLM pueden generar
-pantallas multiplataforma que se renderizan de forma nativa en Android, iOS,
-Web, Windows y Flutter sin código específico para cada cliente.
+Aether está diseñado para la ingeniería de IU asistida por IA y la IU generativa
+en vivo en **Android, iOS, Web y Flutter**.
 
-## Cómo elegir un modo de generación de código
+Dado que Aether compila **Compose** idiomático (`.kt`), **SwiftUI** (`.swift`),
+**JSX** sin importaciones (`.tsx`), **Flutter** (`.dart`) y **A2UI** (`.a2ui` y
+`.a2ui.json`) rápidamente, los agentes de programación pueden validar,
+autorreparar, ajustar al píxel y simular superficies de IU, tanto si integras
+superficies en vivo dentro de una aplicación existente como si creas una
+aplicación multiplataforma greenfield.
 
-Selecciona el flujo de trabajo que coincida con tus requisitos de entrada y
-latencia (usa el dialecto de creación de tu proyecto: **Compose**, **SwiftUI**,
-**JSX** o **Flutter**, con **Compose** como opción predeterminada para proyectos
-nuevos):
+## Elige un flujo de trabajo de generación
 
-| Modo             | Entrada           | Dialectos         | Cuándo usarlo     |
-:                  :                   : compatibles       :                   :
-| :--------------- | :---------------- | :---------------- | :---------------- |
-| **1.             | Instrucción de    | Aether Compose    | Generar           |
-: Prompt-to-UI     : texto o           : (`.kt`), SwiftUI  : formularios       :
-: (GenUI semántico : especificación    : (`.swift`), JSX   : interactivos,     :
-: sin CSS)**       : funcional         : (`.tsx`) o        : paneles, tarjetas :
-:                  :                   : Flutter (`.dart`) : y flujos con ~36% :
-:                  :                   : sin estilos       : menos tokens de   :
-:                  :                   :                   : salida y          :
-:                  :                   :                   : adaptación        :
-:                  :                   :                   : automática al     :
-:                  :                   :                   : tema.             :
-| **2.             | Captura de        | Aether Compose    | Reproducir un     |
-: Design-to-Code   : pantalla, diseño  : (`.kt`), SwiftUI  : diseño visual     :
-: (De diseño a     : PNG o exportación : (`.swift`), JSX   : específico, una   :
-: UI)**            : de Figma          : (`.tsx`) o        : paleta de colores :
-:                  :                   : Flutter (`.dart`) : y una jerarquía   :
-:                  :                   : estilizados con   : de espaciado en   :
-:                  :                   : tokens            : Android, iOS,     :
-:                  :                   :                   : Web, Windows y    :
-:                  :                   :                   : Flutter.          :
-| **3. Streaming   | Salida de         | A2UI (`.a2ui`,    | Transmitir        |
-: de A2UI en       : herramientas de   : `.a2ui.json`,     : tarjetas y        :
-: vivo**           : un agente o       : `.a2ui.jsonl`)    : formularios de UI :
-:                  : respuesta de LLM  :                   : declarativos      :
-:                  : en streaming      :                   : ligeros           :
-:                  :                   :                   : directamente      :
-:                  :                   :                   : desde un agente   :
-:                  :                   :                   : mediante SSE o    :
-:                  :                   :                   : WebSockets.       :
-:                  :                   :                   : Consulta [UI      :
-:                  :                   :                   : generativa con    :
-:                  :                   :                   : A2UI](a2ui).      :
+En la siguiente tabla se comparan los tres flujos de trabajo de IU con IA de
+Aether:
+
+| Flujo de trabajo | Entrada          | Formato de        | Cuándo usarlo      |
+:                  :                  : creación          :                    :
+| :--------------- | :--------------- | :---------------- | :----------------- |
+| **De instrucción | Instrucción de   | Compose (`.kt`),  | Generar            |
+: a IU (GenUI      : texto o          : SwiftUI           : formularios        :
+: semántico)**     : especificación   : (`.swift`), JSX   : interactivos,      :
+:                  : funcional        : (`.tsx`) o        : paneles, tarjetas  :
+:                  :                  : Flutter (`.dart`) : y flujos con ~36%  :
+:                  :                  :                   : menos tokens de    :
+:                  :                  :                   : salida y           :
+:                  :                  :                   : adaptación         :
+:                  :                  :                   : automática a los   :
+:                  :                  :                   : temas claro y      :
+:                  :                  :                   : oscuro.            :
+| **De diseño a    | Captura de       | Compose (`.kt`),  | Reproducir límites |
+: código (maqueta  : pantalla,        : SwiftUI           : exactos,           :
+: a IU)**          : maqueta PNG o    : (`.swift`), JSX   : tipografía,        :
+:                  : exportación de   : (`.tsx`) o        : paletas de colores :
+:                  : Figma            : Flutter (`.dart`) : y jerarquías de    :
+:                  :                  :                   : espaciado en       :
+:                  :                  :                   : **Android, iOS,    :
+:                  :                  :                   : Web y Flutter**    :
+:                  :                  :                   : mediante           :
+:                  :                  :                   : [`bin/aether       :
+:                  :                  :                   : mcp`](mcp).        :
+| **Transmisión en | Salida de        | A2UI (`.a2ui`,    | Transmitir         |
+: vivo con A2UI**  : herramientas de  : `.a2ui.json`,     : tarjetas,          :
+:                  : un agente o      : `.a2ui.jsonl`)    : formularios y      :
+:                  : respuesta de LLM :                   : modales de IU      :
+:                  : en transmisión   :                   : declarativa        :
+:                  :                  :                   : directamente desde :
+:                  :                  :                   : un agente de       :
+:                  :                  :                   : backend hacia      :
+:                  :                  :                   : `AetherHost` :
+:                  :                  :                   : o `<AetherHost>`.  :
+:                  :                  :                   : Consulta [A2UI y   :
+:                  :                  :                   : transmisión de     :
+:                  :                  :                   : agentes en         :
+:                  :                  :                   : vivo](a2ui).       :
 
 ## Habilidades de agente preinstaladas y `llms.txt`
 
-Cada proyecto creado con `bin/aether init <app_name>` incluye:
+Cada proyecto creado con `bin/aether init <app_name>` (y cada sesión conectada a
+[`bin/aether mcp`](mcp)) incluye:
 
-* **`AGENTS.md`**: instrucciones a nivel de espacio de trabajo para agentes de
-  codificación con IA.
-* **`.agents/skills/`**: habilidades específicas por tarea adaptadas al dialecto
-    de tu proyecto:
-    *   `aether_kt_genui` / `aether_swift_genui` / `aether_jsx_genui` /
-        `aether_dart_genui`: reglas de creación semántica de Prompt-to-UI.
-    *   `aether_kt_design_to_code` / `aether_swift_design_to_code` /
-        `aether_jsx_design_to_code` / `aether_dart_design_to_code`: inspección
-        visual de diseños y ajuste de ciclo cerrado.
-    *   `aether_kt_migrate` / `aether_swift_migrate` / `aether_dart_migrate`:
-        migración automatizada y guiada desde Jetpack Compose, SwiftUI y
-        Flutter.
-    * `aether_a2ui`: flujos de trabajo y reglas de creación de UI generativa con
-      [A2UI](https://a2ui.org).
-* **`llms.txt`**: una referencia compacta en un solo archivo en la raíz del
-  repositorio (`llms.txt`) y en `/docs/llms.txt` que puedes pegar en cualquier
-  prompt de un LLM externo.
+*   **`AGENTS.md`**: instrucciones del espacio de trabajo para agentes de
+    programación.
+*   **`.agents/skills/`**: habilidades específicas por tarea adaptadas a tu
+    dialecto:
+    *   `aether_compose_genui`, `aether_swiftui_genui`, `aether_jsx_genui` y
+        `aether_flutter_genui`: reglas de creación semántica de instrucción a
+        IU.
+    *   `aether_compose_design_to_code`, `aether_swiftui_design_to_code`,
+        `aether_jsx_design_to_code` y `aether_flutter_design_to_code`:
+        calibración de maquetas, auditoría de diseño y ajuste numérico de
+        estilos en ciclo cerrado.
+    *   `aether_compose_migrate`, `aether_swiftui_migrate` y
+        `aether_flutter_migrate`: migración guiada entre frameworks nativos y
+        rutas de Aether.
+    *   `aether_a2ui`: reglas de sintaxis de transmisión para **A2UI**.
+*   **`llms.txt`**: una referencia compacta en un solo archivo en la raíz del
+    repositorio (`llms.txt`) y en `/docs/llms.txt` para pegarla en cualquier
+    instrucción de LLM.
 
-## Prompt-to-UI: creación semántica sin CSS
+## De instrucción a IU: creación semántica
 
-Al generar una interfaz de usuario a partir de un prompt de texto (sin una
-maqueta de píxeles), indica al modelo que **omita los atributos `style={{...}}`
-en línea y `className`** y que componga las pantallas a partir de las primitivas
-semánticas HTML/JSX de Aether (`<Screen>`, `<VStack>`, `<HStack>`, `<fieldset>`,
-`<legend>`, `<h1>`–`<h6>`, `<p>`, `<label>`, `<Input>`, `<SegmentedControl>`,
-`<Picker>`, `<DatePicker>`, `<Chip>`, `<Badge>`, `<Button>`, `<Dialog>`).
+Al generar IU a partir de una instrucción funcional sin una maqueta de píxeles,
+indica al modelo que componga las pantallas a partir de componentes semánticos
+—usando importaciones estándar de plataforma en Compose (`androidx.compose.*`),
+SwiftUI (`SwiftUI`) y Flutter (`package:flutter/material.dart`), y etiquetas y
+hooks ambientales sin importaciones en JSX— en lugar de CSS en línea detallado:
 
-Dado que `aether-components.css` y los resolutores nativos de tokens de Compose,
-SwiftUI y Flutter aplican estilos automáticamente a los componentes semánticos a
-partir de `tokens.json`, Aether JSX sin CSS logra:
-
-* **~36% menos tokens de salida** y **~46% menos líneas de código** que el JSX
-  estilizado manualmente.
-*   **Adaptación automática al modo claro y oscuro** en Android, iOS, Web y
-    Flutter.
-* **Cero código repetitivo de importación**: todas las primitivas, componentes
-  semánticos y hooks están declarados de forma ambiental en `ambient.d.ts`.
+*   **~36% menos tokens de salida** y **~46% menos líneas de código** que los
+    diseños estilizados manualmente.
+*   **Adaptación automática a los modos claro y oscuro** en **Android, iOS, Web
+    y Flutter**.
+*   **Renderizado nativo directo** mediante las primitivas de IU de cada
+    plataforma sin un DOM virtual.
 
 \=== "Compose"
 
 ```kotlin
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import com.google.aetherux.dsl.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-@Screen(title = "Submit Expense Claim")
 @Composable
 fun ExpenseClaimScreen() {
   var title by remember { mutableStateOf("") }
   var amount by remember { mutableStateOf("") }
   var category by remember { mutableStateOf("Travel") }
-  var date by remember { mutableStateOf("2026-05-01") }
 
-  Card {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
       Text(
         "Submit Expense Claim",
         fontSize = 20.sp,
@@ -135,38 +143,24 @@ fun ExpenseClaimScreen() {
         onValueChange = { title = it },
         label = { Text("Description") },
         placeholder = { Text("Client dinner or flight") },
-        rules = listOf(required("Description is required")),
       )
       OutlinedTextField(
         value = amount,
         onValueChange = { amount = it },
         label = { Text("Amount (USD)") },
-        type = "number",
-        rules = listOf(required("Amount is required")),
       )
-      Text("Category", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-      SegmentedControl(
-        value = category,
-        options = listOf("Travel", "Meals", "Lodging"),
-        onValueChange = { category = it },
-      )
-      Text("Receipt Date", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-      DatePicker(
-        value = date,
-        min = "2026-01-01",
-        max = "2026-12-31",
-        onValueChange = { date = it },
-      )
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Travel", "Meals", "Lodging").forEach { item ->
+          FilterChip(
+            selected = category == item,
+            onClick = { category = item },
+            label = { Text(item) },
+          )
+        }
+      }
       Button(
-        variant = ComponentVariant.Primary,
         enabled = title.isNotEmpty() && amount.isNotEmpty(),
-        onClick = Aether.host(
-          "submit_expense",
-          "title" to title,
-          "amount" to amount,
-          "category" to category,
-          "date" to date,
-        ),
+        onClick = { title = ""; amount = "" },
       ) {
         Text("Submit Claim")
       }
@@ -180,44 +174,31 @@ fun ExpenseClaimScreen() {
 ```swift
 import SwiftUI
 
-@Screen(title: "Submit Expense Claim")
 struct ExpenseClaimScreen: View {
   @State private var title = ""
   @State private var amount = ""
   @State private var category = "Travel"
-  @State private var date = "2026-05-01"
 
   var body: some View {
-    Card {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("Submit Expense Claim")
-          .font(.title2.bold())
-        Text("Description")
-        TextField("Client dinner or flight", text: $title)
-        Text("Amount (USD)")
-        TextField("0.00", text: $amount)
-        Text("Category")
-        SegmentedControl(
-          selection: $category,
-          options: ["Travel", "Meals", "Lodging"]
-        )
-        Text("Receipt Date")
-        DatePicker("Receipt Date", selection: $date)
-        Button("Submit Claim") {
-          Aether.host(
-            "submit_expense",
-            [
-              "title": title,
-              "amount": amount,
-              "category": category,
-              "date": date,
-            ]
-          )
-        }
-        .buttonStyle(.borderedProminent)
-        .disabled(title.isEmpty || amount.isEmpty)
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Submit Expense Claim")
+        .font(.title2.bold())
+      TextField("Client dinner or flight", text: $title)
+      TextField("Amount (USD)", text: $amount)
+      Picker("Category", selection: $category) {
+        Text("Travel").tag("Travel")
+        Text("Meals").tag("Meals")
+        Text("Lodging").tag("Lodging")
       }
+      .pickerStyle(.segmented)
+      Button("Submit Claim") {
+        title = ""
+        amount = ""
+      }
+      .buttonStyle(.borderedProminent)
+      .disabled(title.isEmpty || amount.isEmpty)
     }
+    .padding(16)
   }
 }
 ```
@@ -226,66 +207,50 @@ struct ExpenseClaimScreen: View {
 
 ```tsx
 export default function ExpenseClaimScreen() {
-  const [title, setTitle] = useState("");
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState("Travel");
-  const [date, setDate] = useState("2026-05-01");
+  const [title, setTitle] = useState('');
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState('Travel');
 
   return (
-    <Screen title="Submit Expense Claim">
-      <fieldset>
-        <legend>Expense Details</legend>
-        <VStack>
-          <h2>Submit Expense Claim</h2>
-          <label>
-            Description
-            <Input
-              placeholder="Client dinner or flight"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required="Description is required"
-            />
-          </label>
-          <label>
-            Amount (USD)
-            <Input
-              type="number"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              required="Amount is required"
-              min={1}
-              max={10000}
-            />
-          </label>
-          <label>
-            Category
-            <SegmentedControl
-              options={["Travel", "Meals", "Lodging"]}
-              selected={category}
-              onChange={(e) => setCategory(e.target.value)}
-            />
-          </label>
-          <label>
-            Receipt Date
-            <DatePicker
-              value={date}
-              min="2026-01-01"
-              max="2026-12-31"
-              onChange={(e) => setDate(e.target.value)}
-            />
-          </label>
-          <Button
-            variant="primary"
-            disabled={!title || !amount}
-            onClick={() =>
-              Aether.host("submit_expense", { title, amount, category, date })
-            }
-          >
-            Submit Claim
-          </Button>
-        </VStack>
-      </fieldset>
-    </Screen>
+    <fieldset>
+      <legend>Expense Details</legend>
+      <h2>Submit Expense Claim</h2>
+      <label>
+        Description
+        <input
+          placeholder="Client dinner or flight"
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Amount (USD)
+        <input
+          type="number"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Category
+        <select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <option value="Travel">Travel</option>
+          <option value="Meals">Meals</option>
+          <option value="Lodging">Lodging</option>
+        </select>
+      </label>
+      <button
+        disabled={!title || !amount}
+        onClick={() => {
+          setTitle('');
+          setAmount('');
+        }}
+      >
+        Submit Claim
+      </button>
+    </fieldset>
   );
 }
 ```
@@ -294,10 +259,7 @@ export default function ExpenseClaimScreen() {
 
 ```dart
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:aether_flutter/aether_flutter.dart';
 
-@Screen(title: 'Submit Expense Claim')
 class ExpenseClaimScreen extends StatefulWidget {
   const ExpenseClaimScreen({super.key});
 
@@ -309,111 +271,138 @@ class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
   String title = '';
   String amount = '';
   String category = 'Travel';
-  String date = '2026-05-01';
 
   @override
   Widget build(BuildContext context) {
     return Card(
-      child: Column(
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('Submit Expense Claim', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-          TextField(
-            decoration: const InputDecoration(
-              labelText: 'Description',
-              hintText: 'Client dinner or flight',
+      margin: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          spacing: 12,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Submit Expense Claim',
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-            onChanged: (v) => setState(() => title = v),
-          ),
-          TextField(
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Amount (USD)'),
-            onChanged: (v) => setState(() => amount = v),
-          ),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'Travel', label: Text('Travel')),
-              ButtonSegment(value: 'Meals', label: Text('Meals')),
-              ButtonSegment(value: 'Lodging', label: Text('Lodging')),
-            ],
-            selected: {category},
-            onSelectionChanged: (selection) => setState(() => category = selection.first),
-          ),
-          InputDatePickerFormField(
-            initialDate: DateTime.parse(date),
-            firstDate: DateTime(2026),
-            lastDate: DateTime(2026, 12, 31),
-            onDateSubmitted: (picked) => setState(
-              () => date = picked.toIso8601String().substring(0, 10),
+            TextField(
+              decoration: const InputDecoration(
+                labelText: 'Description',
+                hintText: 'Client dinner or flight',
+              ),
+              onChanged: (v) => setState(() => title = v),
             ),
-          ),
-          ElevatedButton(
-            onPressed: (title.isEmpty || amount.isEmpty)
-                ? null
-                : () => const MethodChannel('aether/host').invokeMethod('submit_expense', {
-                      'title': title,
-                      'amount': amount,
-                      'category': category,
-                      'date': date,
-                    }),
-            child: const Text('Submit Claim'),
-          ),
-        ],
+            TextField(
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Amount (USD)'),
+              onChanged: (v) => setState(() => amount = v),
+            ),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'Travel', label: Text('Travel')),
+                ButtonSegment(value: 'Meals', label: Text('Meals')),
+                ButtonSegment(value: 'Lodging', label: Text('Lodging')),
+              ],
+              selected: {category},
+              onSelectionChanged: (s) => setState(() => category = s.first),
+            ),
+            ElevatedButton(
+              onPressed: (title.isEmpty || amount.isEmpty)
+                  ? null
+                  : () => setState(() {
+                        title = '';
+                        amount = '';
+                      }),
+              child: const Text('Submit Claim'),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 ```
 
-## Design-to-Code: traducción de diseños y capturas de pantalla
+## De diseño a código: la canalización de cuatro etapas en ciclo cerrado
 
-Al traducir una maqueta visual o una captura de pantalla de Figma a código de
-Aether, usa las herramientas de inspección visual de Aether en lugar de adivinar
-las dimensiones en píxeles a simple vista:
+En lugar de pedirle a un LLM que adivine coordenadas en píxeles a lo largo de
+costosos reintentos con modelos de visión, Aether separa la **optimización
+determinista de AST y valores numéricos** (cero tokens de LLM) de la **creación
+semántica de diseños**:
 
-### 1. Extrae la estructura de diseño y color (`bin/aether inspect`)
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    M["1. Inspeccionar maqueta<br/>(aether inspect)"] --> G["Generación 0-shot<br/>(.kt, .swift, .tsx, .dart)"]
+    G --> X["2. Autocorrección AST<br/>(aether fix, 0 tokens)"]
+    X --> F["3. Ajuste por descenso de coordenadas<br/>(aether fit, 0 tokens)"]
+    F --> R["4. Auditar y simular<br/>(aether_render / aether_sim)"]
+```
 
-Ejecuta `bin/aether inspect` sobre el PNG de referencia para segmentar la imagen
-en un árbol jerárquico de cuadros delimitadores con colores hexadecimales de
-fondo y primer plano medidos, relleno, espaciado y relaciones de aspecto:
+### Etapa 1: Calibra límites y colores (`bin/aether inspect`)
+
+Ejecuta `bin/aether inspect` sobre un PNG de destino o una exportación de Figma
+antes de generar código:
 
 ```bash
-bin/aether inspect path/to/mockup.png
+bin/aether inspect designs/checkout_mock.png
 ```
 
 De forma predeterminada, el inspector imprime en `stdout` una tabla Markdown de
-calibración de diseño y color, y escribe superposiciones visuales anotadas
-(`<frame>.annotated.png`, `<frame>.annotated.layout.png`) en
-`./<mockup>.inspect/`. Pasa `--emit md,json,overlay` cuando también quieras el
-JSON `MockIR` con:
+calibración de diseño y color ajustada a un presupuesto de tokens (regiones
+`[x, y, width, height]`, colores hexadecimales dominantes de superficie y texto,
+relleno medido y espaciados entre elementos hermanos) y escribe superposiciones
+visuales anotadas (`<frame>.annotated.png` y `<frame>.annotated.layout.png`) en
+`./designs/checkout_mock.png.inspect/`. Pasa `--emit md,json,overlay` cuando
+también necesites el JSON `MockIR` sin procesar.
 
-* **`bbox`**: `[x, y, width, height]` en píxeles para cada región detectada.
-* **`bg` y `fg`**: colores hexadecimales dominantes de superficie y primer plano
-  (`#RRGGBB`).
-* **`padding` y `gap`**: relleno interior medido y espaciado entre elementos
-  hermanos.
-* **`children`**: regiones secundarias anidadas ordenadas de arriba hacia abajo
-  y de izquierda a derecha.
+### Etapa 2: Aplica autocorrecciones de AST sin tokens (`bin/aether fix`)
 
-### 2. Asigna colores y espaciados compartidos a `tokens.json`
+Antes de gastar otro turno de LLM en un error de compilación, ejecuta
+`bin/aether fix` (o la herramienta MCP `aether_fix`). Aplica ediciones
+deterministas en los cuatro dialectos:
 
-Coloca la paleta principal y los tokens de superficie del diseño en
-`src/styles/tokens.json` y haz referencia a ellos mediante
-`var(--color-surface)`, `var(--color-primary)` y `var(--color-text-muted)` (o
-`AetherTheme.colors.*` en Compose).
+*   **Compose, SwiftUI y Flutter**: normaliza las variantes de íconos no
+    portátiles a glifos del catálogo multiplataforma (`AE1093`) y elimina
+    importaciones exclusivas de la plataforma sin usar (`AE2002`).
+*   **JSX y TSX**: escapa `<`, `>`, `}` sin procesar y llaves matemáticas TeX en
+    el texto JSX (`AE1001` y `AE1101`), inserta importaciones faltantes de
+    componentes locales (`AE1047`) y elimina atributos `attr="default"` no
+    válidos (`AE1066`).
 
-### 3. Compilación de ciclo cerrado y depuración en tiempo de ejecución
+```bash
+bin/aether fix --input src/CheckoutScreen.kt
+```
 
-1. **Diagnósticos del compilador legibles por máquina**: ejecuta
-   `bin/aether build --diagnostic-format json` para que los agentes de
-   codificación puedan analizar códigos de error estructurados
-   (`AE1xxx`–`AE2xxx`), rangos de código fuente y correcciones sugeridas
-   (`suggested_fix`).
-2. **Registros de ejecución con formato para IA**: ejecuta
-   `bin/aether logs --format=ai` (o `bin/aether logs -e`) para inspeccionar
-   errores en tiempo de ejecución, errores 404 y fallos en un formato compacto
-   de una sola línea adaptado a las ventanas de contexto de los LLM.
-3. **Verificación visual iterativa**: vuelve a ejecutar `bin/aether inspect` en
-   las capturas renderizadas para comparar los cuadros delimitadores medidos, el
-   espaciado y los colores de superficie con el diseño de referencia.
+### Etapa 3: Ajusta al píxel los literales numéricos de estilo (`bin/aether fit`)
+
+Los LLM suelen aproximar los tamaños de fuente, el relleno, los espaciados y los
+radios de esquina con una diferencia de algunos píxeles. `bin/aether fit` (y
+`aether_fit` en MCP) ejecuta descenso de coordenadas determinista directamente
+sobre los literales numéricos del AST (`fontSize`, `padding`, `gap`,
+`borderRadius`, `width` y `height`), volviendo a renderizar en memoria tras cada
+paso candidato para maximizar el SSIM frente al PNG de maqueta de destino,
+usando **cero tokens de LLM**:
+
+```bash
+bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
+```
+
+### Etapa 4: Ejecuta auditorías de diseño sin interfaz gráfica y simulaciones interactivas
+
+Verifica la salud del diseño y el comportamiento interactivo antes de confirmar
+tus cambios:
+
+*   **Auditorías visuales y de diseño (`AE4001`–`AE4008`)**: `aether_inspect` y
+    `aether_render` detectan recortes de texto, superposición de elementos
+    hermanos, desbordamiento del área visible, objetivos táctiles diminutos y
+    pares de primer plano y fondo con bajo contraste en una hoja de contacto
+    multiventana de dos por dos (`320x568`, `390x844`, `768x1024` y `1280x800`).
+*   **Tiras de imágenes interactivas (`aether_sim`)**: programa acciones del
+    usuario (`click`, `input`, `submit` y `navigate`) e inspecciona la tira
+    horizontal de imágenes PNG renderizada junto con las diferencias de estado
+    tras cada paso.
+*   **Arnés de evaluación (`evals/`)**: mide tu modelo o instrucción con el
+    conjunto de evaluación multidialecto de 50 tareas de Aether (`0-Shot` →
+    `+ Fix` → `+ Fit` → `+ Repair`), documentado en `evals/README.md`.

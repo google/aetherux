@@ -1,5 +1,3 @@
-import {AE} from '../constants';
-import {mountSuspenseContent} from '../suspense';
 // Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -14,12 +12,15 @@ import {mountSuspenseContent} from '../suspense';
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import {AE} from '../constants';
 import {installAetherFetch} from '../fetch';
+import {mountSuspenseContent} from '../suspense';
 import {trustedScriptURL} from '../trusted_types';
 import {
   AetherLayoutPayload,
   SlotFragment,
   activeAppLocale,
+  appAssetUrl,
   applyStateDeltaViaStatePlugin,
   isBackgroundActivityPermitted,
   isLocaleSwitchPending,
@@ -34,11 +35,10 @@ import {
   ROUTE_DOCUMENT_ACCEPT,
   ROUTE_DOCUMENT_MEDIA_TYPES,
   adoptLandingDerive,
-  fetchRouteDocumentWithStaticFallback,
+  fetchRouteDocument,
   isForeignRuntime,
-  isRouteScriptExecuted,
-  isRouteScriptUrl,
   parseInertFragment,
+  preloadRouteScript,
   readRouteDocument,
   routeDocumentUrl,
   routeScriptFromLink,
@@ -453,7 +453,9 @@ export async function applyStylesheetAndLayout(
       }
       if (isJsDifferent || isCssDifferent) {
         const cssPart = liveCssHash ? `|css:${liveCssHash}` : '';
-        document.cookie = `ae_cache=js:${liveJsHash}${cssPart}; Path=/; Max-Age=31536000; SameSite=Lax`;
+        try {
+          document.cookie = `ae_cache=js:${liveJsHash}${cssPart}; Path=/; Max-Age=31536000; SameSite=Lax`;
+        } catch (_) {}
       }
 
       const incomingRouteStyles: string[] = Array.isArray(data.route_style_urls)
@@ -502,7 +504,7 @@ export async function applyStylesheetAndLayout(
           data.style_url ||
             data.css_url ||
             (data.style_hash
-              ? `/_aether/styles/aether.${data.style_hash}.css`
+              ? appAssetUrl(`/_aether/styles/aether.${data.style_hash}.css`)
               : undefined),
           AE.ATTR_STYLES,
           data.style_hash,
@@ -877,20 +879,26 @@ export function switchInPageRoute(
   ) {
     const currentPath =
       window.location.pathname + window.location.search + window.location.hash;
-    if (!window.history.state?.inPageRoute) {
-      const initPath = routerEl.getAttribute(AE.ATTR_INITIAL) || '/home';
-      window.history.replaceState(
-        {inPageRoute: true, subroute: initPath, route: currentPath},
-        '',
-        currentPath,
-      );
-    }
-    const state = {inPageRoute: true, subroute: targetPath, route: currentPath};
-    if (replace) {
-      window.history.replaceState(state, '', currentPath);
-    } else {
-      window.history.pushState(state, '', currentPath);
-    }
+    try {
+      if (!window.history.state?.inPageRoute) {
+        const initPath = routerEl.getAttribute(AE.ATTR_INITIAL) || '/home';
+        window.history.replaceState(
+          {inPageRoute: true, subroute: initPath, route: currentPath},
+          '',
+          currentPath,
+        );
+      }
+      const state = {
+        inPageRoute: true,
+        subroute: targetPath,
+        route: currentPath,
+      };
+      if (replace) {
+        window.history.replaceState(state, '', currentPath);
+      } else {
+        window.history.pushState(state, '', currentPath);
+      }
+    } catch (_) {}
   }
 
   const historyStack: string[] =
@@ -1121,15 +1129,17 @@ export async function navigate(
       scrollElementIntoContainer(el, 'smooth');
       if (!options?.isPopState) {
         const currentPath = window.location.pathname + window.location.search;
-        window.history.pushState(
-          {
-            route: currentPath,
-            scrollX: window.scrollX,
-            scrollY: window.scrollY,
-          },
-          '',
-          `${currentPath}${targetHash || cleanPath}`,
-        );
+        try {
+          window.history.pushState(
+            {
+              route: currentPath,
+              scrollX: window.scrollX,
+              scrollY: window.scrollY,
+            },
+            '',
+            `${currentPath}${targetHash || cleanPath}`,
+          );
+        } catch (_) {}
       }
     }
     return;
@@ -1186,6 +1196,11 @@ export async function navigate(
     );
     return;
   }
+
+  const isOpaque =
+    typeof window !== 'undefined' &&
+    (window.origin === 'null' ||
+      (window.location && window.location.origin === 'null'));
 
   if (!options?.isPopState) {
     saveCurrentScrollPosition();
@@ -1261,6 +1276,16 @@ export async function navigate(
     } catch (_) {}
   }
 
+  if (isOpaque && !cachedData && !options?.isPopState) {
+    const dest = `${pathOnly || cleanPath}${targetHash}`;
+    if (options?.replace) {
+      window.location.replace(dest);
+    } else {
+      window.location.assign(dest);
+    }
+    return;
+  }
+
   function finishNav(
     route: string,
     data: AetherLayoutPayload,
@@ -1292,8 +1317,10 @@ export async function navigate(
     const finalUrl = `${displayUrl ?? route}${targetHash}`;
     if (!options?.isPopState) {
       const stateObj = {route, scrollX: 0, scrollY: 0};
-      if (replace) window.history.replaceState(stateObj, '', finalUrl);
-      else window.history.pushState(stateObj, '', finalUrl);
+      try {
+        if (replace) window.history.replaceState(stateObj, '', finalUrl);
+        else window.history.pushState(stateObj, '', finalUrl);
+      } catch (_) {}
     }
   }
 
@@ -1414,7 +1441,7 @@ export async function navigate(
   );
   const fetchFn = (window as any).Aether?.fetch || fetch;
 
-  return fetchRouteDocumentWithStaticFallback(fetchFn, docFetchUrl, {
+  return fetchRouteDocument(fetchFn, docFetchUrl, {
     headers: {
       Accept: ROUTE_DOCUMENT_ACCEPT,
       ...extraHeaders,
@@ -1450,15 +1477,10 @@ export async function navigate(
           ),
         );
       }
-      // Start the route script as soon as the headers name it; the import
-      // after the swap then finds it loaded.
-      const earlyScript = routeScriptFromLink(res);
-      if (
-        isRouteScriptUrl(earlyScript) &&
-        !isRouteScriptExecuted(earlyScript)
-      ) {
-        import(/* @vite-ignore */ earlyScript).catch(() => {});
-      }
+      // Preload (fetch + compile without evaluating) the route module as soon
+      // as headers name it so `runRouteScripts` after the swap finds it warm
+      // without prematurely executing top-level effects or derive state.
+      preloadRouteScript(routeScriptFromLink(res));
       const headerVal = res.headers.get('X-Aether-Telemetry');
       let headerTelemetry: any = null;
       try {
@@ -1515,15 +1537,11 @@ export async function navigate(
         console.debug(
           `⚠️ [Aether SPA] 304 received without cached payload for "${respRoute}". Re-fetching...`,
         );
-        const fallbackRes = await fetchRouteDocumentWithStaticFallback(
-          fetchFn,
-          docFetchUrl,
-          {
-            headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
-            cache: 'no-store',
-            aetherAuth: {kind: 'route', trusted: true},
-          },
-        );
+        const fallbackRes = await fetchRouteDocument(fetchFn, docFetchUrl, {
+          headers: {Accept: ROUTE_DOCUMENT_ACCEPT},
+          cache: 'no-store',
+          aetherAuth: {kind: 'route', trusted: true},
+        });
         if (
           !fallbackRes.ok ||
           !verifyRouteResponse(fallbackRes, ROUTE_DOCUMENT_MEDIA_TYPES)
@@ -1555,17 +1573,13 @@ export async function navigate(
               ? `/${activeLocale}/index`
               : `/${activeLocale}${routeDocUrl}`;
           try {
-            const locRes = await fetchRouteDocumentWithStaticFallback(
-              fetchFn,
-              staticLocalePath,
-              {
-                headers: {
-                  Accept: ROUTE_DOCUMENT_ACCEPT,
-                  ...extraHeaders,
-                },
-                aetherAuth: {kind: 'route', trusted: true},
+            const locRes = await fetchRouteDocument(fetchFn, staticLocalePath, {
+              headers: {
+                Accept: ROUTE_DOCUMENT_ACCEPT,
+                ...extraHeaders,
               },
-            );
+              aetherAuth: {kind: 'route', trusted: true},
+            });
             if (
               locRes &&
               locRes.ok &&
@@ -1701,6 +1715,14 @@ export async function navigate(
         `⚠️ Network/Server error fetching route "${pathOnly || cleanPath}":`,
         err,
       );
+      if (!options?.isPopState && typeof window !== 'undefined') {
+        const dest = `${displayUrl || pathOnly || cleanPath}${targetHash}`;
+        if (options?.replace) {
+          window.location.replace(dest);
+        } else {
+          window.location.assign(dest);
+        }
+      }
     });
 }
 
@@ -1734,7 +1756,7 @@ async function revalidateRouteInBackground(
     const revalQuery = activeLocale
       ? `?format=spa&lang=${encodeURIComponent(activeLocale)}`
       : '?format=spa';
-    const res = await fetchRouteDocumentWithStaticFallback(
+    const res = await fetchRouteDocument(
       fetchFn,
       `${routeDocumentUrl(canonicalRoute)}${revalQuery}`,
       {

@@ -59,7 +59,7 @@ struct VectorCanvasScreen: View {
                       p.addLine(to: CGPoint(x: 300, y: 40))
                     },
                     with: .color(
-                      colorScheme == .dark ? Color(hex: 0x334155) : Color(hex: 0xE2E8F0)),
+                      colorScheme == .dark ? Color(red: 51 / 255, green: 65 / 255, blue: 85 / 255) : Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)),
                     lineWidth: 1
                     )
                   context.stroke(
@@ -68,7 +68,7 @@ struct VectorCanvasScreen: View {
                       p.addLine(to: CGPoint(x: 300, y: 80))
                     },
                     with: .color(
-                      colorScheme == .dark ? Color(hex: 0x334155) : Color(hex: 0xE2E8F0)),
+                      colorScheme == .dark ? Color(red: 51 / 255, green: 65 / 255, blue: 85 / 255) : Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)),
                     lineWidth: 1
                     )
                   context.stroke(
@@ -77,7 +77,7 @@ struct VectorCanvasScreen: View {
                       p.addLine(to: CGPoint(x: 300, y: 120))
                     },
                     with: .color(
-                      colorScheme == .dark ? Color(hex: 0x334155) : Color(hex: 0xE2E8F0)),
+                      colorScheme == .dark ? Color(red: 51 / 255, green: 65 / 255, blue: 85 / 255) : Color(red: 226 / 255, green: 232 / 255, blue: 240 / 255)),
                     lineWidth: 1
                   )
                   context.fill(
@@ -85,21 +85,21 @@ struct VectorCanvasScreen: View {
                       roundedRect: CGRect(x: 40, y: 160 - bar1, width: 40, height: bar1),
                       cornerRadius: 4
                     ),
-                    with: .color(Color(hex: 0x3B82F6))
+                    with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255))
                   )
                   context.fill(
                     Path(
                       roundedRect: CGRect(x: 120, y: 160 - bar2, width: 40, height: bar2),
                       cornerRadius: 4
                     ),
-                    with: .color(Color(hex: 0x10B981))
+                    with: .color(Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255))
                   )
                   context.fill(
                     Path(
                       roundedRect: CGRect(x: 200, y: 160 - bar3, width: 40, height: bar3),
                       cornerRadius: 4
                     ),
-                    with: .color(Color(hex: 0xF59E0B))
+                    with: .color(Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255))
                   )
                   context.stroke(
                     Path { p in
@@ -115,7 +115,7 @@ struct VectorCanvasScreen: View {
                         control2: CGPoint(x: 180, y: 160 - bar3)
                       )
                     },
-                    with: .color(Color(hex: 0xEF4444)),
+                    with: .color(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255)),
                     lineWidth: 3
                   )
                   context.draw(
@@ -173,7 +173,7 @@ struct VectorCanvasScreen: View {
                 .buttonStyle(.borderedProminent)
               .controlSize(.small)
               .frame(maxWidth: .infinity)
-              .background(Color(hex: 0x2563EB))
+              .background(Color(red: 37 / 255, green: 99 / 255, blue: 235 / 255))
               .foregroundStyle(Color.white)
                 Button("+ Green") {
                   bar2 = bar2 >= 140 ? 40 : bar2 + 20
@@ -181,7 +181,7 @@ struct VectorCanvasScreen: View {
                 .buttonStyle(.borderedProminent)
               .controlSize(.small)
               .frame(maxWidth: .infinity)
-              .background(Color(hex: 0x047857))
+              .background(Color(red: 4 / 255, green: 120 / 255, blue: 87 / 255))
               .foregroundStyle(Color.white)
               Button("+ Yellow") {
                   bar3 = bar3 >= 140 ? 40 : bar3 + 20
@@ -189,7 +189,7 @@ struct VectorCanvasScreen: View {
                 .buttonStyle(.borderedProminent)
               .controlSize(.small)
               .frame(maxWidth: .infinity)
-              .background(Color(hex: 0xB45309))
+              .background(Color(red: 180 / 255, green: 83 / 255, blue: 9 / 255))
               .foregroundStyle(Color.white)
             }
           }
@@ -201,13 +201,23 @@ struct VectorCanvasScreen: View {
           TutorialCard {
             VStack(spacing: 12) {
               VStack {
-                Svg(viewBox: "0 0 300 80", width: "100%", height: "100%") {
-                  Circle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") {
-                    Animate(
-                      attributeName: "r", values: "8;22;8", dur: "1.5s", repeatCount: "indefinite")
+                // A circle whose radius pulses 8 -> 22 -> 8 every 1.5s, redrawn every frame.
+                TimelineView(.animation) { timeline in
+                  Canvas { context, size in
+                    let phase =
+                      timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(
+                        dividingBy: 1.5) / 1.5
+                    let radius = 8 + 14 * (1 - abs(1 - 2 * phase))
+                    context.fill(
+                      Path(
+                        ellipseIn: CGRect(
+                          x: 150 - radius, y: 40 - radius, width: radius * 2,
+                          height: radius * 2)),
+                      with: .color(Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)))
                   }
                 }
                 .id("pulse_svg")
+                .frame(width: 300, height: 80)
               }
               .frame(width: 300, height: 80)
               .background(AetherTheme.colors.surface)
@@ -217,7 +227,7 @@ struct VectorCanvasScreen: View {
                   .stroke(AetherTheme.colors.border, lineWidth: 1)
               )
 
-              Canvas(
+              ScriptCanvas(
                 width: 300,
                 height: 120,
                 animate: true,
@@ -331,7 +341,7 @@ struct VectorCanvasScreen: View {
                   """
               )
               .frame(maxWidth: .infinity, minHeight: 220, maxHeight: 220)
-              .background(colorScheme == .dark ? Color(hex: 0x0F172A) : Color(hex: 0xF8FAFC))
+              .background(colorScheme == .dark ? Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255) : Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
               .clipShape(RoundedRectangle(cornerRadius: 8))
               .overlay(
                 RoundedRectangle(cornerRadius: 8)

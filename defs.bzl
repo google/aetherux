@@ -14,6 +14,7 @@
 
 """Starlark build rules for AetherUX applications."""
 
+load("//native_views:providers.bzl", "AetherNativeViewVendorInfo")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
 
@@ -140,6 +141,111 @@ aether_combined_static_lib = rule(
     doc = "Combines a rust_library and all its transitive Rust (.rlib) and C/C++ (.a) static libraries into a single self-contained .a archive.",
 )
 
+def _runtime_mode(ctx, mode):
+    """`mode`, or under "auto" the build's.
+
+    `--define=aether_mode=development|production` decides when given (bin/aether
+    passes it for the development server's builds, which share `-c opt` with the
+    server binary); otherwise `-c opt` is production and anything else development.
+    """
+    if mode != "auto":
+        return mode
+    defined = ctx.var.get("aether_mode", "")
+    if defined:
+        if defined not in ("development", "production"):
+            fail("--define=aether_mode must be development or production, not %r" % defined)
+        return defined
+    return "production" if ctx.var["COMPILATION_MODE"] == "opt" else "development"
+
+def _runtime_src_dir(files):
+    for f in files:
+        if f.path.endswith("/src/aether.ts"):
+            return f.dirname
+    fail("the runtime sources must include src/aether.ts")
+
+def build_runtime_action(ctx, config, out_dir, mode, scripts_base = "/_aether/scripts", all_lazy_chunks = False):
+    """Builds an app's web runtime into `out_dir` (a declared directory).
+
+    Runs `aether_runtime_builder build` on `config`: the main runtime, its lazy
+    chunks, the sandbox runner and `runtime.json`.
+
+    Args:
+      ctx: the rule context. Needs the private `_runtime_builder`, `_esbuild`
+        and `_runtime_sources` attributes (`AETHER_RUNTIME_ATTRS`).
+      config: the app's `aether_app_config.json` File.
+      out_dir: the declared output directory.
+      mode: the build mode, `dev` or `prod`.
+      scripts_base: the URL prefix the runtime's scripts are served from.
+      all_lazy_chunks: build every lazy plugin chunk, not just the planned ones.
+    """
+    sources = ctx.files._runtime_sources
+    args = ctx.actions.args()
+    args.add("build")
+    args.add("--config", config)
+    args.add("--src", _runtime_src_dir(sources))
+    args.add("--out", out_dir.path)
+    args.add("--mode", mode)
+    args.add("--esbuild", ctx.executable._esbuild)
+    args.add("--scripts-base", scripts_base)
+    args.add("--quiet")
+    if all_lazy_chunks:
+        args.add("--all-lazy-chunks")
+    ctx.actions.run(
+        inputs = [config] + sources,
+        tools = [ctx.executable._esbuild],
+        outputs = [out_dir],
+        executable = ctx.executable._runtime_builder,
+        arguments = [args],
+        mnemonic = "AetherRuntime",
+        progress_message = "Building the %s web runtime for %s" % (mode, config.short_path),
+    )
+
+AETHER_RUNTIME_ATTRS = {
+    "_runtime_builder": attr.label(
+        default = Label("//client/web/runtime/plan:aether_runtime_builder"),
+        executable = True,
+        cfg = "exec",
+    ),
+    "_esbuild": attr.label(
+        default = Label("//third_party/golang/esbuild/cmd/esbuild"),
+        executable = True,
+        cfg = "exec",
+    ),
+    "_runtime_sources": attr.label(
+        default = Label("//client/web/runtime:runtime_sources"),
+        allow_files = True,
+    ),
+}
+
+def _aether_runtime_impl(ctx):
+    out = ctx.actions.declare_directory(ctx.attr.out_dir_name or ctx.attr.name)
+    build_runtime_action(
+        ctx,
+        ctx.file.config,
+        out,
+        _runtime_mode(ctx, ctx.attr.mode),
+        scripts_base = ctx.attr.scripts_base,
+        all_lazy_chunks = ctx.attr.all_lazy_chunks,
+    )
+    return [DefaultInfo(files = depset([out]), runfiles = ctx.runfiles(files = [out]))]
+
+aether_runtime = rule(
+    implementation = _aether_runtime_impl,
+    attrs = dict(AETHER_RUNTIME_ATTRS, **{
+        "config": attr.label(allow_single_file = True, mandatory = True, doc = "The app's aether_app_config.json."),
+        "mode": attr.string(
+            default = "auto",
+            values = ["auto", "development", "production"],
+            doc = "`auto` follows the build: `-c opt` is production, anything else development.",
+        ),
+        "scripts_base": attr.string(default = "/_aether/scripts", doc = "The URL the directory is served at."),
+        "all_lazy_chunks": attr.bool(default = False, doc = "Build every lazy chunk, not just the plan's."),
+        "out_dir_name": attr.string(default = "", doc = "Output directory name (default: the target name)."),
+    }),
+    doc = "Builds an app's web runtime from its aether_app_config.json into a directory: " +
+          "aether.<hash>.js, plugins/<name>.<hash>.js, the sandbox runner and runtime.json.",
+)
+
 def _aether_app_dist_impl(ctx):
     out_dir_name = ctx.attr.out_dir_name if ctx.attr.out_dir_name else ctx.attr.name
     out_dir = ctx.actions.declare_directory(out_dir_name)
@@ -156,19 +262,51 @@ def _aether_app_dist_impl(ctx):
     # Native view packages' web files (native_views/README.md §8).
     args.add("--native-view-stager", ctx.executable._native_view_stager.path)
 
-    all_inputs = list(ctx.files.srcs) + list(ctx.files.data) + list(ctx.files._hermetic_fonts)
+    # Where the app's routes and assets live on its host, and how pages link
+    # routes (aether_common::route_url). Unset keeps the app config's values.
+    if ctx.attr.base_path != "<config>":
+        args.add("--base-path=" + ctx.attr.base_path)
+    if ctx.attr.url_style:
+        args.add("--url-style", ctx.attr.url_style)
+
+    all_inputs = (
+        list(ctx.files.srcs) +
+        list(ctx.files.data) +
+        list(ctx.files._hermetic_fonts) +
+        list(ctx.files._icon_fonts)
+    )
     if ctx.file.entry_src and ctx.file.entry_src not in all_inputs:
         all_inputs.append(ctx.file.entry_src)
     if ctx.file.config and ctx.file.config not in all_inputs:
         all_inputs.append(ctx.file.config)
 
+    # Native view packages' Bazel-built `web.vendor` files (native_views/defs.bzl
+    # `web_vendor`), which the stager prefers over the manifests' candidates.
     env = {}
-    if ctx.file.three_live_bundle:
-        env["THREE_LIVE_WEB_BUNDLE"] = ctx.file.three_live_bundle.path
-        all_inputs.append(ctx.file.three_live_bundle)
-    if ctx.file.xr_live_bundle:
-        env["XR_LIVE_WEB_BUNDLE"] = ctx.file.xr_live_bundle.path
-        all_inputs.append(ctx.file.xr_live_bundle)
+    vendor_map = {}
+    for target in ctx.attr.native_view_vendor:
+        info = target[AetherNativeViewVendorInfo]
+        for staged, f in info.files.items():
+            vendor_map.setdefault(info.package, {})[staged] = f.path
+            all_inputs.append(f)
+    if vendor_map:
+        vendor_json = ctx.actions.declare_file(ctx.attr.name + "_native_view_vendor.json")
+        ctx.actions.write(vendor_json, json.encode_indent(vendor_map))
+        all_inputs.append(vendor_json)
+        env["AETHER_NATIVE_VIEW_VENDOR"] = vendor_json.path
+
+    # The app's own web runtime, from its config, in the build's mode: `-c opt`
+    # is a production build (minified, logging stripped, precompressed), any
+    # other compilation mode a development build (Aether Studio integration).
+    mode = _runtime_mode(ctx, "auto")
+    if not ctx.file.config:
+        fail("aether_app_dist needs `config` (the app's aether_app_config.json): its " +
+             "web runtime is built from it")
+    runtime_dir = ctx.actions.declare_directory(ctx.attr.name + "_runtime")
+    build_runtime_action(ctx, ctx.file.config, runtime_dir, mode)
+    args.add("--runtime-dir", runtime_dir.path)
+    all_inputs.append(runtime_dir)
+    env["AETHER_MODE"] = mode
 
     ctx.actions.run(
         inputs = all_inputs,
@@ -190,21 +328,30 @@ def _aether_app_dist_impl(ctx):
 
 aether_app_dist = rule(
     implementation = _aether_app_dist_impl,
-    attrs = {
+    attrs = dict(AETHER_RUNTIME_ATTRS, **{
         "srcs": attr.label_list(allow_files = True, mandatory = True, doc = "Source files to bundle."),
         "data": attr.label_list(allow_files = True, default = [], doc = "Additional data files/dependencies."),
         "entry_src": attr.label(allow_single_file = True, doc = "Entry source file to determine src root."),
-        "config": attr.label(allow_single_file = True, doc = "Application config json."),
+        "config": attr.label(allow_single_file = True, doc = "Application config json (required: the app's web runtime is built from it)."),
         "out_dir_name": attr.string(default = "", doc = "Optional output directory name."),
-        "three_live_bundle": attr.label(
-            allow_single_file = True,
-            doc = "Optional ThreeLive web bundle target (e.g. //three_live/three-live:compile_three_live_full_min), " +
-                  "the `${THREE_LIVE_WEB_BUNDLE}` vendor source of `@aether/three-live`.",
+        "base_path": attr.string(
+            default = "<config>",
+            doc = "Overrides the app config's `base_path`: the path the app's routes and assets " +
+                  "live under on its host (e.g. `/apps/demo` on a CDN; `\"\"` for the root). " +
+                  "The default keeps the config's value.",
         ),
-        "xr_live_bundle": attr.label(
-            allow_single_file = True,
-            doc = "Optional XRLive web bundle target (e.g. //three_live/xr-live:compile_xr_live_full_min), " +
-                  "the `${XR_LIVE_WEB_BUNDLE}` vendor source of `@aether/three-live`.",
+        "url_style": attr.string(
+            default = "",
+            values = ["", "clean", "html"],
+            doc = "Overrides the app config's `url_style`: `html` links and shows routes as " +
+                  "`<route>.html`, for a plain static host. Empty keeps the config's value.",
+        ),
+        "native_view_vendor": attr.label_list(
+            providers = [AetherNativeViewVendorInfo],
+            default = [],
+            doc = "Native view packages' Bazel-built `web.vendor` files (`:<name>_web_vendor` " +
+                  "targets). Defaults to the first-party packages'; a package the app doesn't " +
+                  "use is not staged.",
         ),
         "_native_view_stager": attr.label(
             default = Label("//tools:native_view_stager"),
@@ -220,6 +367,10 @@ aether_app_dist = rule(
             default = Label("//core:hermetic_test_fonts"),
             allow_files = True,
         ),
-    },
+        "_icon_fonts": attr.label(
+            default = Label("//common/material_icons:icon_fonts"),
+            allow_files = True,
+        ),
+    }),
     doc = "Compiles and bundles an Aether application into a complete distribution directory (TreeArtifact).",
 )

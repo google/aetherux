@@ -130,6 +130,11 @@ fn apps_dir() -> PathBuf {
 /// `sandbox.trusted_routes` of one application's `aether_app_config.json`,
 /// exactly the list the server hands to `route::is_route_trusted`.
 fn trusted_routes(app: &str) -> Vec<String> {
+    // Aether Studio's page is a framework route the server always trusts
+    // (`route::is_studio_framework_route`), whatever any config says.
+    if app == "studio" {
+        return vec!["index".to_string()];
+    }
     let rel = match app {
         "aetherux" => "aetherux/aether_app_config.json",
         "blank" => "templates/blank/aether_app_config.json",
@@ -464,14 +469,16 @@ fn raw_page(
 /// and their size, so the golden pins where they are emitted without
 /// carrying them.
 fn normalise(mut html: String) -> String {
-    let embedded: [(&str, &str); 10] = [
+    let embedded: [(&str, &str); 12] = [
         ("reset.css", aether_web_ssr::get_core_reset_css()),
         ("aether-base.css", aether_web_ssr::get_aether_base_css()),
         ("aether-components.css", aether_web_ssr::get_aether_components_css()),
         ("aether-docs.css", aether_web_ssr::get_aether_docs_css()),
+        ("aether-docs-theme.css", aether_web_ssr::get_aether_docs_theme_css()),
         ("aether-base.web.css", aether_web_ssr::get_aether_base_web_css()),
         ("aether-components.web.css", aether_web_ssr::get_aether_components_web_css()),
         ("aether-docs.web.css", aether_web_ssr::get_aether_docs_web_css()),
+        ("aether-docs-theme.web.css", aether_web_ssr::get_aether_docs_theme_web_css()),
         ("aether-camera.css", aether_web_ssr::get_core_camera_css()),
         ("aether-lightbox.css", aether_web_ssr::get_core_lightbox_css()),
         ("color_scheme.js", aether_web_ssr::get_aether_color_scheme_js()),

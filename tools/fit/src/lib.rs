@@ -33,6 +33,7 @@
 //! Structure, text, colours and logic are never touched: a draft whose layout
 //! is wrong plateaus below the target, and the result says so.
 
+pub mod native;
 pub mod params;
 pub mod pixel;
 
@@ -61,6 +62,10 @@ pub struct FitOptions {
     pub min_gain: f64,
     /// The score of the unmodified source, if the caller already has it.
     pub start_score: Option<f64>,
+    /// Keep font sizes on whole points (or a calibrated `snap_font_sizes` value): no `13.5`
+    /// sizes tuned to the fast preview's glyph widths. For standalone code scored by Aether's
+    /// renderer, whose text metrics only approximate SF Pro / Roboto.
+    pub integer_font_sizes: bool,
 }
 
 impl Default for FitOptions {
@@ -73,6 +78,7 @@ impl Default for FitOptions {
             snap_font_sizes: Vec::new(),
             min_gain: 0.05,
             start_score: None,
+            integer_font_sizes: false,
         }
     }
 }
@@ -250,6 +256,16 @@ pub fn fit(
                 let mut deltas: Vec<f64> = lead.kind.deltas().to_vec();
                 if lead.kind == Kind::FontSize {
                     let current = values[group[0]];
+                    if opts.integer_font_sizes {
+                        // Whole-point targets only: `14.5 -> 14 / 15`, `14 -> 13 / 15 / 12 / 16`.
+                        deltas.retain(|d| ((current + d) - (current + d).round()).abs() < 1e-9);
+                        for target in [current.floor(), current.ceil()] {
+                            let d = target - current;
+                            if d.abs() > 1e-9 {
+                                deltas.push(d);
+                            }
+                        }
+                    }
                     deltas.extend(
                         opts.snap_font_sizes
                             .iter()
@@ -304,6 +320,71 @@ pub fn fit(
         considered: params.len(),
         stop,
     })
+}
+
+/// A two-speed fit ([`fit_hybrid`]): a coarse pass scored by Aether's fast renderer, then a
+/// fine pass scored by the native renderer.
+#[derive(Clone, Debug)]
+pub struct HybridFit {
+    /// The coarse pass, when one ran.
+    pub coarse: Option<FitResult>,
+    /// The fine pass, from the coarse result.
+    pub fine: FitResult,
+    /// Both passes as one result against the input: `start` is the fine scorer's score of the
+    /// input, `best` its score of the final source, `changes` every literal that moved.
+    pub combined: FitResult,
+}
+
+/// Fits `src` in two passes: `coarse` (Aether's renderer, ~1 ms a candidate) gets close, then
+/// `fine` (a native renderer, ~0.1–1 s a candidate) polishes typography and control metrics with
+/// a small budget. With no `coarse` pass this is [`fit`] with `fine`, plus the combined report.
+pub fn fit_hybrid(
+    src: &str,
+    coarse: Option<(&mut dyn FnMut(&str) -> Option<f64>, &FitOptions)>,
+    fine: &mut dyn FnMut(&str) -> Option<f64>,
+    fine_opts: &FitOptions,
+) -> Result<HybridFit, FitError> {
+    let began = Instant::now();
+    let native_start = fine(src).ok_or(FitError::Unscorable)?;
+    let coarse_result = match coarse {
+        Some((scorer, opts)) => Some(fit(src, scorer, opts)?),
+        None => None,
+    };
+    let mid = coarse_result.as_ref().map_or(src, |r| r.source.as_str());
+    let mut opts = fine_opts.clone();
+    opts.start_score = Some(if coarse_result.as_ref().is_some_and(|r| r.source != src) {
+        fine(mid).ok_or(FitError::Unscorable)?
+    } else {
+        native_start
+    });
+    let fine_result = fit(mid, fine, &opts)?;
+    let params_before = find_params(src).map_err(FitError::Parse)?;
+    let params_after = find_params(&fine_result.source).map_err(FitError::Parse)?;
+    let changes = if params_before.len() == params_after.len() {
+        params_before
+            .iter()
+            .zip(&params_after)
+            .filter(|(a, b)| (a.value - b.value).abs() > 1e-9)
+            .map(|(a, b)| Change { line: a.line, key: a.key.clone(), old: a.value, new: b.value })
+            .collect()
+    } else {
+        coarse_result
+            .iter()
+            .flat_map(|r| r.changes.iter().cloned())
+            .chain(fine_result.changes.iter().cloned())
+            .collect()
+    };
+    let combined = FitResult {
+        source: fine_result.source.clone(),
+        start: native_start,
+        best: fine_result.best,
+        changes,
+        renders: coarse_result.as_ref().map_or(0, |r| r.renders) + fine_result.renders + 1,
+        elapsed: began.elapsed(),
+        considered: params_before.len(),
+        stop: fine_result.stop,
+    };
+    Ok(HybridFit { coarse: coarse_result, fine: fine_result, combined })
 }
 
 struct Search<'f> {
@@ -550,6 +631,40 @@ export default function EvalComponent() {
         // Snapping is still bounded by the font cap of 2.
         let far = fit(SRC, &mut scorer, &opts).expect("fits");
         assert_eq!(value(&far.source, "fontSize", 0), 16.0);
+    }
+
+    #[test]
+    fn integer_font_sizes_never_land_on_half_points() {
+        // The preview's optimum is 16.5; standalone fitting stops at a whole size.
+        let mut scorer = |s: &str| Some(100.0 - (value(s, "fontSize", 0) - 16.5).abs() * 4.0);
+        let free = fit(SRC, &mut scorer, &unbounded()).expect("fits");
+        assert_eq!(value(&free.source, "fontSize", 0), 16.5);
+        let opts = FitOptions { integer_font_sizes: true, ..unbounded() };
+        let whole = fit(SRC, &mut scorer, &opts).expect("fits");
+        let size = value(&whole.source, "fontSize", 0);
+        assert_eq!(size.fract(), 0.0, "{size}");
+        assert!(size == 16.0 || size == 17.0, "{size}");
+    }
+
+    #[test]
+    fn hybrid_fit_coarse_then_fine() {
+        // The coarse scorer is a proxy whose optimum is 15; the fine (native) scorer's is 16.
+        let mut coarse = |s: &str| Some(100.0 - (value(s, "fontSize", 0) - 15.0).abs() * 4.0);
+        let mut fine = |s: &str| Some(100.0 - (value(s, "fontSize", 0) - 16.0).abs() * 4.0);
+        let src17 = SRC.replace("fontSize: 18", "fontSize: 17");
+        let opts = unbounded();
+        let r = fit_hybrid(&src17, Some((&mut coarse, &opts)), &mut fine, &opts).expect("fits");
+        assert_eq!(value(&r.coarse.as_ref().expect("coarse").source, "fontSize", 0), 15.0);
+        assert_eq!(value(&r.combined.source, "fontSize", 0), 16.0);
+        assert!(r.combined.best >= r.combined.start);
+        assert!(
+            r.combined.changes.iter().all(|c| c.old == 17.0 && c.new == 16.0),
+            "{:?}",
+            r.combined.changes
+        );
+        let native_only = fit_hybrid(&src17, None, &mut fine, &opts).expect("fits");
+        assert!(native_only.coarse.is_none());
+        assert_eq!(value(&native_only.combined.source, "fontSize", 0), 16.0);
     }
 
     #[test]

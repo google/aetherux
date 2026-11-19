@@ -303,7 +303,7 @@ export default function Screen() {
         engine
             .load_js_bundle(include_str!("shared_bundle.js").to_owned())
             .expect("the shared bundle loads");
-        let viewport = Arc::new(crate::UIViewportState::new());
+        let viewport = Arc::new(crate::AetherHostState::new());
         crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
             .expect("the layout applies");
         assert_eq!(
@@ -513,7 +513,7 @@ export default function TableBench() {
             BoaRuntime::reset_context();
             let store = Arc::new(StateStore::new());
             let engine = crate::AotEngine::new(store.clone(), None);
-            let viewport = Arc::new(crate::UIViewportState::new());
+            let viewport = Arc::new(crate::AetherHostState::new());
             crate::upb_parser::apply_serialized_layout(&linked, &viewport, store.clone(), None)
                 .expect("the layout applies");
             engine.run_state_derivation(viewport.clone());

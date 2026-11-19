@@ -20,6 +20,11 @@
 //! runs the `aether_fit` search over its literal font sizes, line heights,
 //! spacing, sizes and radii. Writes the fitted file back (keeping a `.bak`)
 //! unless `--dry-run`; with `--watch`, refits every time the file is saved.
+//!
+//! With `--audit`, the score also counts the layout violations the eval gates on
+//! (AE6101-AE6104, AE6202) at the mock's size, or at `--viewport WxH` when there is
+//! no mock: a Prompt-to-Code component is fit to lay out cleanly, and a design to
+//! match its mocks without overflowing or overlapping.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -28,13 +33,17 @@ use aether_compiler::{
     compile_screen, preload_dependencies, CompileOptions, CompilerProfile, DiagnosticSink,
     MemoryFileResolver, Source, Trust,
 };
-use aether_dart_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
-use aether_dart_compiler::{compile_dart_str, DartCompileOptions};
 use aether_fit::{
     calibrated_font_sizes, compile_kotlin_with_profile, fit, is_dart_source, is_kotlin_source,
     is_swift_source, pixel, FitOptions, Stop,
 };
-use aether_render_lib::{RenderOptions, RenderSession};
+use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
+use aether_flutter_compiler::{compile_dart_str, DartCompileOptions};
+use aether_render_lib::{
+    audit_layout_penalty as audit_penalty, audit_pb_bytes, audit_violation_dp as violation_dp,
+    parse_icon_set_spec, AuditOptions, AuditViewportProfile, IconSet, RenderOptions,
+    RenderPlatform, RenderSession, AUDIT_CLEAN_SCORE, AUDIT_GATED_LAYOUT_CODES as GATED_CODES,
+};
 use aether_swift_compiler::diag::{SwiftCompilerProfile, SwiftDiagnosticSink};
 use aether_swift_compiler::{compile_swift_str, SwiftCompileOptions};
 use image::{Rgba, RgbaImage};
@@ -44,12 +53,38 @@ Usage: aether_fit --input Component.kt|Component.swift|Component.tsx|Component.d
                   [--density 1.5] [--assets-dir DIR] [--state JSON] [--profile parity|strict|permissive]
                   [--calibration inspect/CALIBRATION.md] [--target 92] [--margin 1.5]
                   [--max-renders 120] [--max-seconds 20] [--dry-run] [--watch]
+                  [--audit [--viewport WxH]] [--platform auto|android|ios|web]
+                  [--icon-set material|sfsymbols] [--standalone]
+                  [--render-cmd 'CMD {source_file} {out_png} {width_px} {height_px}']
+                  [--native-only] [--native-max-renders 25] [--render-timeout 120]
 
 Tunes literal font sizes, line heights, spacing, sizes and corner radii in the
 component (never structure, text, colours or logic) so its render matches the
 mocks. Each mock is rendered at its own pixel size / density; the worst mock's
 similarity is the score. Writes the result back (original kept as <file>.bak)
-unless --dry-run. --watch refits whenever the file changes.";
+unless --dry-run. --watch refits whenever the file changes.
+
+--audit also scores layout violations (overflow, clipping, overlap, collapsed
+views, overlapping tap targets) at the mock's size; with no --golden it fits
+only those, at --viewport WxH (dp).
+
+--platform defaults to android (Material controls and icons); `auto` picks the
+input's own platform (.swift -> ios with SF Symbols, .tsx/.jsx -> web).
+
+--standalone fits stock Compose/SwiftUI/Flutter/React code that will run
+without Aether: font sizes stay on whole points (or --calibration sizes), the
+default --target is 90 with no margin (Aether's text metrics only approximate
+the platform's), unbundled native icons render as placeholders, and Aether-only
+constructs are reported (AE2119) before fitting.
+
+--render-cmd scores candidates with a native renderer instead (Playwright,
+SwiftUI ImageRenderer, Paparazzi, flutter test; see tools/fit/harnesses/). The
+command gets {source_file} (the candidate, same file name), {original_file},
+{out_png} (write the PNG here), {width_px}, {height_px}, {width_dp},
+{height_dp} and {density}, also as AETHER_* environment variables. When Aether
+compiles the file, a coarse pass on Aether's renderer runs first and the
+native pass polishes within --native-max-renders; --native-only skips the
+coarse pass (and works on files Aether cannot compile).";
 
 struct Args {
     input: PathBuf,
@@ -58,10 +93,26 @@ struct Args {
     assets_dir: Option<PathBuf>,
     state: Option<String>,
     profile: CompilerProfile,
+    platform: RenderPlatform,
+    icon_set: IconSet,
     calibration: Option<PathBuf>,
     opts: FitOptions,
     dry_run: bool,
     watch: bool,
+    /// `--audit`: score layout violations too.
+    audit: bool,
+    /// `--viewport WxH`, in dp: where `--audit` lays out a component without mocks.
+    viewport: Option<(f32, f32)>,
+    /// `--standalone`: the component is stock platform code (see USAGE).
+    standalone: bool,
+    /// `--render-cmd`: score candidates with a native renderer.
+    render_cmd: Option<String>,
+    /// `--native-only`: skip the coarse Aether pass before `--render-cmd`.
+    native_only: bool,
+    /// `--native-max-renders`: the native pass's render budget.
+    native_max_renders: usize,
+    /// `--render-timeout`, in seconds, per native render.
+    render_timeout: Duration,
 }
 
 fn parse_args(args: &[String]) -> Result<Args, String> {
@@ -72,11 +123,23 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         assets_dir: None,
         state: None,
         profile: CompilerProfile::Parity,
+        platform: RenderPlatform::Android,
+        icon_set: IconSet::Material,
         calibration: None,
         opts: FitOptions::default(),
         dry_run: false,
         watch: false,
+        audit: false,
+        viewport: None,
+        standalone: false,
+        render_cmd: None,
+        native_only: false,
+        native_max_renders: DEFAULT_NATIVE_MAX_RENDERS,
+        render_timeout: Duration::from_secs(120),
     };
+    let mut target_given = false;
+    let mut platform_spec: Option<String> = None;
+    let mut icon_set_override: Option<IconSet> = None;
     let mut i = 1;
     let value = |i: usize| -> Result<&str, String> {
         args.get(i + 1).map(String::as_str).ok_or_else(|| format!("{} needs a value", args[i]))
@@ -97,8 +160,19 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 a.profile = CompilerProfile::from_str_opt(p_str)
                     .ok_or_else(|| format!("Unknown --profile value: {p_str}\n\n{USAGE}"))?;
             }
+            "--platform" => {
+                platform_spec = Some(value(i)?.to_string());
+            }
+            "--icon-set" => {
+                let raw = value(i)?;
+                icon_set_override =
+                    Some(parse_icon_set_spec(raw).map_err(|e| format!("{e}\n\n{USAGE}"))?);
+            }
             "--calibration" => a.calibration = Some(PathBuf::from(value(i)?)),
-            "--target" => a.opts.target = number(i)?,
+            "--target" => {
+                a.opts.target = number(i)?;
+                target_given = true;
+            }
             "--margin" => a.opts.margin = number(i)?,
             "--max-renders" => a.opts.max_renders = number(i)? as usize,
             "--max-seconds" => a.opts.max_time = Duration::from_secs_f64(number(i)?),
@@ -112,22 +186,95 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 i += 1;
                 continue;
             }
+            "--audit" => {
+                a.audit = true;
+                i += 1;
+                continue;
+            }
+            "--standalone" => {
+                a.standalone = true;
+                i += 1;
+                continue;
+            }
+            "--native-only" => {
+                a.native_only = true;
+                i += 1;
+                continue;
+            }
+            "--render-cmd" => a.render_cmd = Some(value(i)?.to_string()),
+            "--native-max-renders" => a.native_max_renders = number(i)?.max(1.0) as usize,
+            "--render-timeout" => {
+                a.render_timeout = Duration::from_secs_f64(number(i)?.max(0.1));
+            }
+            "--viewport" => {
+                let v = value(i)?;
+                let (w, h) = v
+                    .split_once(['x', 'X'])
+                    .and_then(|(w, h)| {
+                        Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?))
+                    })
+                    .filter(|(w, h)| *w > 0.0 && *h > 0.0)
+                    .ok_or_else(|| format!("--viewport takes WxH in dp, not {v}"))?;
+                a.viewport = Some((w, h));
+            }
             other => return Err(format!("Unknown argument: {other}\n\n{USAGE}")),
         }
         i += 2;
     }
-    if a.input.as_os_str().is_empty() || a.goldens.is_empty() {
-        return Err(format!("--input and at least one --golden are required\n\n{USAGE}"));
+    if a.input.as_os_str().is_empty() {
+        return Err(format!("--input is required\n\n{USAGE}"));
     }
+    if let Some(ref spec) = platform_spec {
+        let ext = a.input.extension().and_then(|e| e.to_str());
+        let (plat, icons) =
+            RenderPlatform::parse_spec(spec, ext).map_err(|e| format!("{e}\n\n{USAGE}"))?;
+        a.platform = plat;
+        a.icon_set = icons;
+    }
+    if let Some(icons) = icon_set_override {
+        a.icon_set = icons;
+    }
+    if a.render_cmd.is_some() && a.goldens.is_empty() {
+        return Err(format!("--render-cmd needs at least one --golden to compare with\n\n{USAGE}"));
+    }
+    if a.native_only && a.render_cmd.is_none() {
+        return Err(format!("--native-only needs --render-cmd\n\n{USAGE}"));
+    }
+    if a.goldens.is_empty() && !(a.audit && a.viewport.is_some()) {
+        return Err(format!(
+            "at least one --golden, or --audit with --viewport, is required\n\n{USAGE}"
+        ));
+    }
+    if a.goldens.is_empty() {
+        // Nothing to match: the score is the layout alone, and clean is the goal.
+        a.opts.target = AUDIT_CLEAN_SCORE;
+        a.opts.margin = 0.0;
+    } else if a.standalone && !target_given {
+        a.opts.target = STANDALONE_TARGET;
+        a.opts.margin = 0.0;
+    }
+    a.opts.integer_font_sizes = a.standalone;
     if !(a.density.is_finite() && a.density > 0.0) {
         return Err("--density must be positive".to_string());
     }
     Ok(a)
 }
 
+/// The native pass's default render budget: each native render costs 0.1–1 s.
+const DEFAULT_NATIVE_MAX_RENDERS: usize = 25;
+
+/// The coarse Aether pass stops this far below the target and leaves the rest to the native
+/// renderer, whose text metrics are the real ones.
+const COARSE_TARGET_SLACK: f64 = 2.0;
+
+/// The default `--standalone` target against mocks: the last points depend on native text
+/// metrics Aether's renderer only approximates.
+const STANDALONE_TARGET: f64 = 90.0;
+
 /// Compiles and renders candidate sources against the mocks.
 struct Scorer {
     input: PathBuf,
+    resolve_dir: Option<PathBuf>,
     vfs: std::collections::HashMap<PathBuf, String>,
     /// The app config's `compiler.component_libraries`.
     libraries: Vec<String>,
@@ -136,6 +283,13 @@ struct Scorer {
     assets_dir: Option<PathBuf>,
     state: Option<String>,
     profile: CompilerProfile,
+    platform: RenderPlatform,
+    icon_set: IconSet,
+    /// Where `--audit` lays the component out, or `None` without `--audit`.
+    audit_viewport: Option<AuditViewportProfile>,
+    standalone: bool,
+    /// `--render-cmd`.
+    render_cmd: Option<aether_fit::native::RenderCommand>,
 }
 
 impl Scorer {
@@ -149,45 +303,114 @@ impl Scorer {
                     .map_err(|e| format!("cannot read mock {}: {e}", p.display()))
             })
             .collect::<Result<Vec<_>, _>>()?;
+        let resolve_dir = a.input.parent().map(Path::to_path_buf).and_then(|parent| {
+            if parent.join("styles/global.css").is_file() {
+                return Some(parent);
+            }
+            if let Some(gp) = parent.parent() {
+                if gp.join("styles/global.css").is_file() {
+                    return Some(gp.to_path_buf());
+                }
+            }
+            Some(parent)
+        });
         let ext = a.input.extension().and_then(|e| e.to_str());
         let is_non_tsx = matches!(ext, Some("kt" | "swift" | "dart"));
-        let libraries = aether_compiler::component_libraries_from_app_config(&a.input);
+        let libraries = aether_compiler::component_libraries_from_app_config(
+            resolve_dir.as_deref().unwrap_or(&a.input),
+        );
         let vfs = if is_non_tsx {
             std::collections::HashMap::new()
         } else {
             let mut files = aether_compiler::preload_component_libraries(
                 &libraries,
                 &a.input,
-                a.input.parent(),
+                resolve_dir.as_deref(),
             );
-            files.extend(preload_dependencies(&a.input, a.input.parent())?);
+            match preload_dependencies(&a.input, resolve_dir.as_deref()) {
+                Ok(deps) => files.extend(deps),
+                // A native renderer can score a file whose imports Aether cannot resolve.
+                Err(_) if a.render_cmd.is_some() => {}
+                Err(e) => return Err(e),
+            }
             files
         };
+        let state = a.state.clone().or_else(|| {
+            let mock_path = a.input.with_extension("mock.json");
+            std::fs::read_to_string(&mock_path).ok().filter(|s| !s.trim().is_empty())
+        });
+        let audit_viewport = a.audit.then(|| {
+            let (width_dp, height_dp) = a.viewport.unwrap_or_else(|| {
+                goldens.first().map_or((390.0, 844.0), |g| {
+                    (g.width() as f32 / a.density, g.height() as f32 / a.density)
+                })
+            });
+            AuditViewportProfile {
+                name: format!("{}x{}", width_dp.round(), height_dp.round()),
+                width_dp,
+                height_dp,
+                density: a.density,
+                font_scale: 1.0,
+                is_rtl: false,
+                dark: false,
+            }
+        });
+        let assets_dir = a
+            .assets_dir
+            .clone()
+            .or_else(|| {
+                resolve_dir
+                    .as_ref()
+                    .filter(|rd| rd.join("images").is_dir() || rd.join("resources").is_dir())
+                    .cloned()
+            })
+            .or_else(|| a.input.parent().map(Path::to_path_buf));
         Ok(Self {
+            audit_viewport,
             input: a.input.clone(),
+            resolve_dir,
             vfs,
             libraries,
             goldens,
             density: a.density,
-            assets_dir: a.assets_dir.clone().or_else(|| a.input.parent().map(Path::to_path_buf)),
-            state: a.state.clone(),
+            assets_dir,
+            state,
             profile: a.profile,
+            platform: a.platform,
+            icon_set: a.icon_set,
+            standalone: a.standalone,
+            render_cmd: a.render_cmd.as_ref().map(|t| aether_fit::native::RenderCommand {
+                timeout: a.render_timeout,
+                ..aether_fit::native::RenderCommand::new(t.clone())
+            }),
         })
     }
 
     fn compile(&self, src: &str) -> Result<Vec<u8>, String> {
+        let initial_state: Option<serde_json::Value> = self
+            .state
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| serde_json::from_str(s).ok());
         let ext = self.input.extension().and_then(|e| e.to_str());
         if ext == Some("kt") || is_kotlin_source(src) {
-            let profile_str = match self.profile {
-                CompilerProfile::Permissive => "permissive",
-                CompilerProfile::Parity => "parity",
-                CompilerProfile::Strict => "strict",
+            use aether_compose_compiler::diag::{ComposeCompilerProfile, ComposeDiagnosticSink};
+            use aether_compose_compiler::{compile_compose_str, ComposeCompileOptions};
+            let kt_profile = match self.profile {
+                CompilerProfile::Permissive => ComposeCompilerProfile::Permissive,
+                CompilerProfile::Parity => ComposeCompilerProfile::Parity,
+                CompilerProfile::Strict => ComposeCompilerProfile::Strict,
             };
-            return compile_kotlin_with_profile(
-                src,
-                &self.input.display().to_string(),
-                profile_str,
-            );
+            let opts = ComposeCompileOptions {
+                profile: kt_profile,
+                scripting: true,
+                resolve_dir: self.resolve_dir.clone(),
+                initial_state,
+                ..Default::default()
+            };
+            let mut sink = ComposeDiagnosticSink::new();
+            return compile_compose_str(src, &self.input, &opts, &mut sink)
+                .map_err(|e| format!("{e}\n{}", sink.to_text()));
         }
         if ext == Some("swift") || is_swift_source(src) {
             let swift_profile = match self.profile {
@@ -198,7 +421,8 @@ impl Scorer {
             let opts = SwiftCompileOptions {
                 profile: swift_profile,
                 scripting: true,
-                resolve_dir: self.input.parent().map(Path::to_path_buf),
+                resolve_dir: self.resolve_dir.clone(),
+                initial_state,
                 ..Default::default()
             };
             let mut sink = SwiftDiagnosticSink::new();
@@ -214,7 +438,8 @@ impl Scorer {
             let opts = DartCompileOptions {
                 profile: dart_profile,
                 scripting: true,
-                resolve_dir: self.input.parent().map(Path::to_path_buf),
+                resolve_dir: self.resolve_dir.clone(),
+                initial_state,
                 ..Default::default()
             };
             let mut sink = DartDiagnosticSink::new();
@@ -231,8 +456,8 @@ impl Scorer {
             profile: self.profile,
             scripting: true,
             trust: Trust::Trusted,
-            resolve_dir: self.input.parent(),
-            initial_state: None,
+            resolve_dir: self.resolve_dir.as_deref(),
+            initial_state: initial_state.as_ref(),
             component_libraries: &self.libraries,
         };
         let mut sink = DiagnosticSink::new();
@@ -252,16 +477,18 @@ impl Scorer {
             font_scale: 1.0,
             is_rtl: false,
             dark: false,
+            platform: self.platform,
+            icon_set: self.icon_set,
+            placeholder_unknown_icons: self.standalone,
             background_argb: Some(0xFFFF_FFFF),
             assets_dir: self.assets_dir.clone(),
             initial_state_json: Some(self.state.clone().unwrap_or_else(|| {
                 format!(r#"{{"sys.screenWidth":{wi},"sys.screenHeight":{hi}}}"#)
             })),
+            ..RenderOptions::default()
         };
         let mut session = RenderSession::from_pb_bytes(pb, options)?;
-        let script = session.viewport.get_script_module();
-        if !script.is_empty() {
-            let _ = session.engine.load_js_bundle(script);
+        if !session.viewport.get_script_module().is_empty() {
             for (k, v) in [
                 ("sys.viewportWidth", wi),
                 ("sys.viewportHeight", hi),
@@ -277,12 +504,72 @@ impl Scorer {
         Ok(over_white(pixmap.width(), pixmap.height(), pixmap.data(), w_px, h_px))
     }
 
-    /// The worst mock's similarity, in percent.
+    /// The gated layout findings at the audit viewport, as `(code, message)`.
+    fn audit(&self, pb: &[u8]) -> Result<Vec<(String, String)>, String> {
+        let Some(vp) = &self.audit_viewport else { return Ok(Vec::new()) };
+        let (wi, hi) = (vp.width_dp.round() as i32, vp.height_dp.round() as i32);
+        let opts = AuditOptions {
+            viewports: vec![vp.clone()],
+            initial_state_json: Some(self.state.clone().unwrap_or_else(|| {
+                format!(r#"{{"sys.screenWidth":{wi},"sys.screenHeight":{hi}}}"#)
+            })),
+            assets_dir: self.assets_dir.clone(),
+            platform: self.platform,
+            icon_set: self.icon_set,
+            standalone: self.standalone,
+            ..AuditOptions::standard_matrix()
+        };
+        let report = audit_pb_bytes(pb, &opts, None)?;
+        Ok(report
+            .diagnostics
+            .into_iter()
+            .filter(|d| GATED_CODES.contains(&d.code.as_str()))
+            .map(|d| (d.code, d.message))
+            .collect())
+    }
+
+    /// [`Self::score`] with the mocks compared against `--render-cmd` renders. The layout
+    /// penalty (with `--audit`) still comes from Aether's audit when the candidate compiles.
+    fn score_native(&self, src: &str) -> Result<f64, String> {
+        let cmd = self.render_cmd.as_ref().ok_or("no --render-cmd")?;
+        let mut worst = 100.0_f64;
+        for golden in &self.goldens {
+            let target = aether_fit::native::RenderTarget {
+                width_px: golden.width(),
+                height_px: golden.height(),
+                density: self.density,
+            };
+            let img = cmd.render(src, &self.input, target)?;
+            worst = worst.min(pixel::similarity_pct(&img, golden));
+        }
+        if self.audit_viewport.is_some() {
+            if let Ok(pb) = self.compile(src) {
+                worst -= audit_penalty(&self.audit(&pb)?, 3.0, 0.05);
+            }
+        }
+        Ok(worst)
+    }
+
+    /// The worst mock's similarity, in percent, less the layout penalty with `--audit`. With no
+    /// mocks it is [`AUDIT_CLEAN_SCORE`] less the penalty.
     fn score(&self, src: &str) -> Result<f64, String> {
         let pb = self.compile(src)?;
         let mut worst = 100.0_f64;
         for golden in &self.goldens {
             worst = worst.min(pixel::similarity_pct(&self.render(&pb, golden)?, golden));
+        }
+        if self.audit_viewport.is_some() {
+            let findings = self.audit(&pb)?;
+            // Without mocks the layout is the whole score; with them a violation weighs about
+            // as much as a few points of similarity, so the fit trades a little likeness to lay
+            // out cleanly, as the eval requires.
+            let penalty = if self.goldens.is_empty() {
+                audit_penalty(&findings, 10.0, 0.25)
+            } else {
+                audit_penalty(&findings, 3.0, 0.05)
+            };
+            // Not clamped at 0: a layout far from clean still improves as it gets closer.
+            worst -= penalty;
         }
         Ok(worst)
     }
@@ -317,6 +604,26 @@ fn over_white(pw: u32, ph: u32, data: &[u8], w: u32, h: u32) -> RgbaImage {
 fn fit_once(a: &Args) -> Result<(), String> {
     let src = std::fs::read_to_string(&a.input)
         .map_err(|e| format!("cannot read {}: {e}", a.input.display()))?;
+    if a.standalone {
+        let dialect = a
+            .input
+            .extension()
+            .and_then(|e| e.to_str())
+            .and_then(aether_fix::standalone::StandaloneDialect::from_hint);
+        if let Some(d) = dialect {
+            for v in aether_fix::standalone::standalone_violations(d, &src) {
+                eprintln!(
+                    "{}:{}:{} {} {} Fix: {}",
+                    a.input.display(),
+                    v.line,
+                    v.column,
+                    aether_fix::standalone::STANDALONE_CODE,
+                    v.message,
+                    v.suggestion
+                );
+            }
+        }
+    }
     let scorer = Scorer::new(a)?;
     let mut opts = a.opts.clone();
     if let Some(cal) = &a.calibration {
@@ -324,10 +631,14 @@ fn fit_once(a: &Args) -> Result<(), String> {
             .map_err(|e| format!("cannot read {}: {e}", cal.display()))?;
         opts.snap_font_sizes = calibrated_font_sizes(&md);
     }
-    opts.start_score = Some(scorer.score(&src)?);
-    let mut score = |candidate: &str| scorer.score(candidate).ok();
-    let r = fit(&src, &mut score, &opts).map_err(|e| e.to_string())?;
     let file = a.input.file_name().and_then(|n| n.to_str()).unwrap_or("component");
+    let r = if a.render_cmd.is_some() {
+        fit_with_native(a, &scorer, &src, &opts, file)?
+    } else {
+        opts.start_score = Some(scorer.score(&src)?);
+        let mut score = |candidate: &str| scorer.score(candidate).ok();
+        fit(&src, &mut score, &opts).map_err(|e| e.to_string())?
+    };
     println!(
         "aether fit: {:.2}% -> {:.2}% in {} renders ({:.1}s, {} numeric style values considered)",
         r.start,
@@ -353,12 +664,70 @@ fn fit_once(a: &Args) -> Result<(), String> {
         println!("--dry-run: {file} left unchanged.");
         return Ok(());
     }
-    let ext = a.input.extension().and_then(|e| e.to_str()).unwrap_or("tsx");
-    let backup = a.input.with_extension(format!("{ext}.bak"));
+    let backup = PathBuf::from(format!("{}.bak", a.input.display()));
     std::fs::copy(&a.input, &backup).map_err(|e| format!("cannot back up: {e}"))?;
     std::fs::write(&a.input, &r.source).map_err(|e| format!("cannot write: {e}"))?;
     println!("Wrote {file} (original kept at {}).", backup.display());
     Ok(())
+}
+
+/// `--render-cmd`: a coarse pass on Aether's renderer when the file compiles (and not
+/// `--native-only`), then a native pass within `--native-max-renders`.
+fn fit_with_native(
+    a: &Args,
+    scorer: &Scorer,
+    src: &str,
+    opts: &FitOptions,
+    file: &str,
+) -> Result<aether_fit::FitResult, String> {
+    let coarse_ok = !a.native_only && scorer.score(src).is_ok();
+    let mut coarse_opts = opts.clone();
+    coarse_opts.target = (opts.target - COARSE_TARGET_SLACK).max(0.0);
+    coarse_opts.margin = 0.0;
+    // The proxy's glyph widths are not the platform's: keep its typography moves whole.
+    coarse_opts.integer_font_sizes = true;
+    let mut fine_opts = opts.clone();
+    fine_opts.max_renders = a.native_max_renders;
+    fine_opts.integer_font_sizes = false;
+    fine_opts.start_score = None;
+    let mut coarse_score = |candidate: &str| scorer.score(candidate).ok();
+    let mut native_failure: Option<String> = None;
+    let mut fine_score = |candidate: &str| match scorer.score_native(candidate) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            native_failure.get_or_insert(e);
+            None
+        }
+    };
+    let coarse_arg: Option<(&mut dyn FnMut(&str) -> Option<f64>, &FitOptions)> =
+        if coarse_ok { Some((&mut coarse_score, &coarse_opts)) } else { None };
+    let r = aether_fit::fit_hybrid(src, coarse_arg, &mut fine_score, &fine_opts).map_err(|e| {
+        match &native_failure {
+            Some(why) => format!("{e}: {why}"),
+            None => e.to_string(),
+        }
+    })?;
+    if let Some(c) = &r.coarse {
+        println!(
+            "aether fit (coarse, Aether renderer): {:.2}% -> {:.2}% in {} renders ({:.1}s)",
+            c.start,
+            c.best,
+            c.renders,
+            c.elapsed.as_secs_f64()
+        );
+    } else if !a.native_only {
+        println!(
+            "aether fit: Aether cannot compile {file}; fitting with the native renderer only."
+        );
+    }
+    println!(
+        "aether fit (native, --render-cmd): {:.2}% -> {:.2}% in {} renders ({:.1}s); overall:",
+        r.fine.start,
+        r.fine.best,
+        r.fine.renders,
+        r.fine.elapsed.as_secs_f64()
+    );
+    Ok(r.combined)
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
@@ -414,6 +783,29 @@ mod tests {
     }
 
     #[test]
+    fn standalone_caps_typography_and_target() {
+        let a = parse_args(&args(&["--input", "A.swift", "--golden", "m.png", "--standalone"]))
+            .expect("parses");
+        assert!(a.standalone && a.opts.integer_font_sizes);
+        assert_eq!((a.opts.target, a.opts.margin), (STANDALONE_TARGET, 0.0));
+        let explicit = parse_args(&args(&[
+            "--input",
+            "A.swift",
+            "--golden",
+            "m.png",
+            "--standalone",
+            "--target",
+            "95",
+        ]))
+        .expect("parses");
+        assert_eq!(explicit.opts.target, 95.0);
+        let plain =
+            parse_args(&args(&["--input", "A.swift", "--golden", "m.png"])).expect("parses");
+        assert!(!plain.standalone && !plain.opts.integer_font_sizes);
+        assert_eq!(plain.opts.target, FitOptions::default().target);
+    }
+
+    #[test]
     fn parses_flags() {
         let a = parse_args(&args(&[
             "--input",
@@ -436,6 +828,96 @@ mod tests {
         assert_eq!(a.opts.target, 95.0);
         assert_eq!(a.opts.max_renders, 50);
         assert!(a.dry_run && !a.watch);
+        assert_eq!((a.platform, a.icon_set), (RenderPlatform::Android, IconSet::Material));
+        let swift =
+            parse_args(&args(&["--input", "A.swift", "--golden", "m.png", "--platform", "auto"]))
+                .expect("parses");
+        assert_eq!((swift.platform, swift.icon_set), (RenderPlatform::Ios, IconSet::SfSymbols));
+        let web = parse_args(&args(&[
+            "--input",
+            "A.tsx",
+            "--golden",
+            "m.png",
+            "--platform",
+            "auto",
+            "--icon-set",
+            "sfsymbols",
+        ]))
+        .expect("parses");
+        assert_eq!((web.platform, web.icon_set), (RenderPlatform::Web, IconSet::SfSymbols));
+        assert!(parse_args(&args(&["--input", "A.tsx", "--golden", "m.png", "--platform", "tv"]))
+            .is_err());
+    }
+
+    #[test]
+    fn render_cmd_flags_and_a_native_only_fit() {
+        assert!(parse_args(&args(&["--input", "A.swift", "--render-cmd", "x"])).is_err());
+        assert!(parse_args(&args(&["--input", "A.swift", "--golden", "m.png", "--native-only"]))
+            .is_err());
+        let a = parse_args(&args(&[
+            "--input",
+            "A.swift",
+            "--golden",
+            "m.png",
+            "--render-cmd",
+            "r {source_file} {out_png}",
+            "--native-max-renders",
+            "7",
+            "--render-timeout",
+            "3",
+        ]))
+        .expect("parses");
+        assert_eq!(a.render_cmd.as_deref(), Some("r {source_file} {out_png}"));
+        assert_eq!((a.native_max_renders, a.render_timeout), (7, Duration::from_secs(3)));
+
+        // A stand-in native renderer that matches the mock once `width: 100`; the file need not
+        // compile with Aether in --native-only mode.
+        let dir =
+            std::env::temp_dir().join(format!("aether_fit_native_cli_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let golden = RgbaImage::from_fn(20, 10, |x, _| {
+            if x < 10 {
+                Rgba([0, 0, 0, 255])
+            } else {
+                Rgba([255, 255, 255, 255])
+            }
+        });
+        let mock = dir.join("mock.png");
+        golden.save(&mock).expect("save");
+        let blank = dir.join("blank.png");
+        RgbaImage::from_pixel(20, 10, Rgba([255, 255, 255, 255])).save(&blank).expect("save");
+        let input = dir.join("Box.tsx");
+        std::fs::write(
+            &input,
+            "import { Missing } from './nowhere';\nexport default function Box() {\n  return <Missing style={{ width: 96 }} />;\n}\n",
+        )
+        .expect("write");
+        let cmd = format!(
+            "if grep -q 'width: 100' {{source_file}}; then cp '{}' {{out_png}}; else cp '{}' {{out_png}}; fi",
+            mock.display(),
+            blank.display()
+        );
+        let a = parse_args(&args(&[
+            "--input",
+            &input.display().to_string(),
+            "--golden",
+            &mock.display().to_string(),
+            "--density",
+            "1",
+            "--render-cmd",
+            &cmd,
+            "--native-only",
+            "--target",
+            "100",
+            "--margin",
+            "0",
+        ]))
+        .expect("parses");
+        fit_once(&a).expect("fits");
+        let written = std::fs::read_to_string(&input).unwrap_or_default();
+        assert!(written.contains("width: 100"), "{written}");
+        assert!(dir.join("Box.tsx.bak").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -443,6 +925,35 @@ mod tests {
         assert!(parse_args(&args(&["--input", "A.tsx"])).is_err());
         assert!(parse_args(&args(&["--golden", "m.png"])).is_err());
         assert!(parse_args(&args(&["--input", "A.tsx", "--golden", "m.png", "--bogus"])).is_err());
+        // `--audit` needs a mock or a viewport to lay the component out at.
+        assert!(parse_args(&args(&["--input", "A.tsx", "--audit"])).is_err());
+        assert!(parse_args(&args(&["--input", "A.tsx", "--audit", "--viewport", "40"])).is_err());
+        let a = parse_args(&args(&["--input", "A.tsx", "--audit", "--viewport", "380x440"]))
+            .expect("parses");
+        assert!(a.audit && a.goldens.is_empty());
+        assert_eq!(a.viewport, Some((380.0, 440.0)));
+        assert_eq!((a.opts.target, a.opts.margin), (AUDIT_CLEAN_SCORE, 0.0));
+    }
+
+    #[test]
+    fn layout_violations_score_by_count_and_distance() {
+        assert_eq!(violation_dp("AE6102", "`Box` overflows the `380x440` viewport (380dp wide) by 129.0dp. Node rect: [1, 2] dp."), 129.0);
+        assert_eq!(
+            violation_dp(
+                "AE6104",
+                "`a` overlaps the sibling before it, `b`, by 420.0x6.0dp inside `Stack`"
+            ),
+            6.0
+        );
+        assert_eq!(violation_dp("AE6103", "is cut off horizontally by its container `c`, a `Stack` (column, 384x189dp), by 6.0dp x 0.0dp in viewport"), 6.0);
+        assert_eq!(violation_dp("AE6101", "zero height"), 10.0);
+        let findings = vec![
+            ("AE6104".to_string(), "overlaps by 420.0x6.0dp inside".to_string()),
+            ("AE6203".to_string(), "low contrast".to_string()),
+        ];
+        // AE6203 (contrast) is not gated: one finding, 6dp from clean.
+        assert!((audit_penalty(&findings, 10.0, 0.25) - 11.5).abs() < 1e-9);
+        assert_eq!(audit_penalty(&[], 10.0, 0.25), 0.0);
     }
 
     #[test]

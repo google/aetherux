@@ -1313,14 +1313,52 @@
 
       const profileChanged = changedKeys.has('profile');
       const epochChanged = changedKeys.has('cacheEpoch');
+      const storageResetChanged = changedKeys.has('storageResetEpoch');
       const forceTurnedOn =
         changedKeys.has('forceRecompile') &&
         Boolean(currentParams.forceRecompile);
 
-      if (profileChanged || epochChanged || forceTurnedOn) {
+      if (storageResetChanged) {
+        try {
+          const aether = (
+            window as Window & {
+              Aether?: {clearStorage?: () => void; clearSession?: () => void};
+            }
+          ).Aether;
+          if (typeof aether?.clearStorage === 'function') {
+            aether.clearStorage();
+          }
+          if (typeof aether?.clearSession === 'function') {
+            aether.clearSession();
+          }
+          const prefix = '__ae_storage__:';
+          if (typeof window.name === 'string' && window.name.startsWith(prefix)) {
+            const parsed = JSON.parse(window.name.slice(prefix.length));
+            if (parsed && typeof parsed === 'object') {
+              for (const bucket of ['local', 'session']) {
+                const store = parsed[bucket];
+                if (!store || typeof store !== 'object') continue;
+                const keyPrefix = bucket === 'local' ? 'storage.' : 'session.';
+                for (const k of Object.keys(store)) {
+                  if (k.startsWith(keyPrefix)) delete store[k];
+                }
+              }
+              window.name = prefix + JSON.stringify(parsed);
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (
+        profileChanged ||
+        epochChanged ||
+        storageResetChanged ||
+        forceTurnedOn
+      ) {
         try {
           if (
             epochChanged ||
+            storageResetChanged ||
             forceTurnedOn ||
             Boolean(currentParams.forceRecompile)
           ) {
@@ -1344,6 +1382,7 @@
           }
           if (
             epochChanged ||
+            storageResetChanged ||
             Boolean(currentParams.forceRecompile) ||
             forceTurnedOn
           ) {

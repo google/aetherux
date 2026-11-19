@@ -241,6 +241,36 @@ android_local_test(
     ],
 )
 
+android_library(
+    name = "script_modules_test_lib",
+    testonly = True,
+    srcs = ["test/ScriptModulesTest.kt"],
+    manifest = "AndroidManifest.xml",
+    deps = [
+        "//client/android/compose:aether_client_android_sdk",
+        "//third_party/java/junit:junit-android",
+        "//third_party/java/robolectric",
+        "//third_party/java/truth:truth-android",
+    ],
+)
+
+# `ScriptModules` over the real JNI core (`jni_script_modules.rs`).
+android_local_test(
+    name = "script_modules_test",
+    data = [
+        ":aether_client_core_shared",
+    ],
+    jvm_flags = [
+        "-Djava.library.path=client/core/android",
+    ],
+    manifest = "AndroidManifest.xml",
+    test_class = "com.google.aetherux.render.ScriptModulesTest",
+    deps = [
+        ":aether_client_core_shared_cc",
+        ":script_modules_test_lib",
+    ],
+)
+
 # Unit tests of the JNI crate (`--cfg=jni`): `jni_node_tree.rs` and `jni_bridge.rs` are not
 # compiled into `aether-client-core_test`. Runs `flat_scene_thread_tests` (prefetch thread vs
 # edits and a concurrent viewport close) on the host. `crate = ":aether_client_core_shared"` is
@@ -257,6 +287,7 @@ rust_test(
         "//conformance:testdata/notifications_tap_routing_corpus.json",
         "//conformance:testdata/state_semantics_corpus.json",
         "//conformance:testdata/agent_tools_corpus.json",
+        "//conformance:testdata/canvas_budget_corpus.json",
         "//conformance:testdata/transition_vectors.json",
         "//core:src/jni_node_accessors.rs",
         "//core:src/node_shallow_copy.rs",
@@ -290,6 +321,7 @@ rust_test(
         "PLAYBACK_CORPUS_JSON": "$(execpath //conformance:testdata/playback_corpus.json)",
         "STATE_SEMANTICS_CORPUS_JSON": "$(execpath //conformance:testdata/state_semantics_corpus.json)",
         "TRANSITION_VECTORS_JSON": "$(execpath //conformance:testdata/transition_vectors.json)",
+        "CANVAS_BUDGET_CORPUS_JSON": "$(execpath //conformance:testdata/canvas_budget_corpus.json)",
     },
     rustc_flags = [
         "--cfg=jni",
@@ -338,6 +370,7 @@ rust_test(
         "//conformance:testdata/notifications_tap_routing_corpus.json",
         "//conformance:testdata/state_semantics_corpus.json",
         "//conformance:testdata/agent_tools_corpus.json",
+        "//conformance:testdata/canvas_budget_corpus.json",
         "//conformance:testdata/transition_vectors.json",
         "//core:src/c_node_accessors.rs",
         # Read as text by `jni_bridge_declares_no_panic_sites`, as in
@@ -379,6 +412,7 @@ rust_test(
         "PLAYBACK_CORPUS_JSON": "$(execpath //conformance:testdata/playback_corpus.json)",
         "STATE_SEMANTICS_CORPUS_JSON": "$(execpath //conformance:testdata/state_semantics_corpus.json)",
         "TRANSITION_VECTORS_JSON": "$(execpath //conformance:testdata/transition_vectors.json)",
+        "CANVAS_BUDGET_CORPUS_JSON": "$(execpath //conformance:testdata/canvas_budget_corpus.json)",
     },
     rustc_flags = [
         "-Cpanic=unwind",

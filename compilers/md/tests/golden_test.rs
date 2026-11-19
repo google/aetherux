@@ -20,7 +20,7 @@
 //! silence. Each golden is stored twice: `<name>.pb` is the binary message and
 //! is what this test compares, and `<name>.textpb` next to it is the decoded
 //! text form, generated and verified by `testdata/golden_text.py`, so a golden
-//! change reads as a proto diff in Critique.
+//! change reads as a proto diff in code review.
 //!
 //! Regenerate with `testdata/update_goldens.sh`.
 //!

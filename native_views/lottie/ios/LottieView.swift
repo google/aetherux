@@ -20,9 +20,17 @@ import SwiftUI
 /// Payloads larger than this are not parsed (native_views/lottie/README.md, Security).
 private let maxLottieBytes = 4 * 1024 * 1024
 
+private let lottiePolicy = NativeViewPolicy(
+  declaredCapabilities: ["network"],
+  untrustedAllow: ["network"],
+  untrustedBlocked: false,
+  networkSchemes: ["https"],
+  gatedProps: ["url": ["network"]]
+)
+
 /// Registers `@aether/lottie` (`component: "Lottie"`). Called by the generated registry.
 public func registerLottie() {
-  NativeViews.register("Lottie", allowUntrusted: true) { scope in
+  NativeViews.register("Lottie", policy: lottiePolicy) { scope in
     AnyView(LottiePlayerView(scope: scope))
   }
 }
@@ -41,7 +49,7 @@ private final class LottieModel: ObservableObject {
     let props = scope.props
     let src = props.string("src") ?? ""
     let url = props.string("url").flatMap { u in
-      scope.isTrusted || u.hasPrefix("https://") ? URL(string: u) : nil
+      scope.isNetworkUrlAllowed(u) ? URL(string: u) : nil
     }
     let resource = props.string("resource") ?? ""
     let key = "\(src.utf8.count):\(src.hashValue)|\(url?.absoluteString ?? "")|\(resource)"

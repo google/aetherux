@@ -89,7 +89,7 @@ fn golden_routes() -> Vec<(String, PathBuf)> {
 /// stylesheet, exactly as the bundler builds it.
 fn app_sheet() -> StyleSheet {
     // The bundler only reads an absolute path when no app directory is given.
-    let css = std::fs::canonicalize(runfile("apps/aetherux/src/styles/global.css")).unwrap();
+    let css = std::path::absolute(runfile("apps/aetherux/src/styles/global.css")).unwrap();
     build_global_style_bundle(
         &[css.display().to_string()],
         None,

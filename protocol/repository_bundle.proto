@@ -60,6 +60,8 @@ message ProtoLayoutTemplate {
   // development or showcase builds) layered over `UIScreen.initial_state`
   // without mutating `visual_tree` or `lfh`.
   StateDelta state_delta = 13;
+  // Hash of the app's `IconBundle`.
+  string icon_bundle_hash = 14;
 }
 
 // Encapsulated stylesheet definition with hashed identifier.
@@ -243,6 +245,8 @@ message ProtoWebLayoutTemplate {
   // the screen references no messages.
   string messages_json = 40;
   repeated ProtoWebRepeaterSlot repeater_slots = 41;
+  // Hash of the app's `IconBundle`.
+  string icon_bundle_hash = 42;
 }
 
 // Pre-compiled multi-screen repository bundle artifact for client distribution.
@@ -283,6 +287,9 @@ message ProtoRepositoryBundle {
   // view requests (`aether_common::route::apply_base_path`), as the web
   // runtime does to its navigation targets.
   string base_path = 13;
+  // Per-app vector icon bundle (Material Symbols instances, styled catalog
+  // glyphs, and custom SVG icons).
+  IconBundle icon_bundle = 14;
 }
 
 // See `aether_common::app_policy` for the config it is built from. Every
@@ -410,4 +417,7 @@ message NativeAssetSeed {
   // The wire protocol epoch of `style_table` (`LayoutResponse.protocol_epoch`).
   // The core ignores a seed of another epoch; 0 means unstamped.
   uint32 protocol_epoch = 4;
+  // Serialized `IconBundle` for offline cold-start rendering of `material:` and
+  // custom SVG icons.
+  bytes icon_bundle = 5;
 }

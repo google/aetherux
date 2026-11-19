@@ -16,6 +16,7 @@
 
 use super::*;
 
+#[cfg(test)]
 pub(super) fn compile_single_layout(
     file_path: &Path,
     rel_route: &str,
@@ -33,6 +34,51 @@ pub(super) fn compile_single_layout(
     frozen_registry: &aether_web_ssr::css::FrozenAtomicRegistry,
     known_mcp_app_uris: &std::collections::BTreeSet<String>,
     plugin_errors: &std::sync::Mutex<Vec<String>>,
+) -> Option<ProcessedRouteOutput> {
+    let fallback_icons = aether_common::icons_config::IconsConfig::default();
+    let icons_cfg = app_config.icons_config.as_ref().unwrap_or(&fallback_icons);
+    let icon_cache = std::sync::Mutex::new((PersistedIconCache::default(), false));
+    compile_single_layout_with_icons(
+        file_path,
+        rel_route,
+        src_path,
+        dist_path,
+        app_config,
+        global_css_hash,
+        global_style_url,
+        global_css_content,
+        token_hash,
+        multi_tokens,
+        kt_compiler_bin,
+        docs_manifest,
+        docs_sidebar,
+        frozen_registry,
+        known_mcp_app_uris,
+        plugin_errors,
+        icons_cfg,
+        &icon_cache,
+    )
+}
+
+pub(super) fn compile_single_layout_with_icons(
+    file_path: &Path,
+    rel_route: &str,
+    src_path: &Path,
+    dist_path: &Path,
+    app_config: &AppConfigSettings,
+    global_css_hash: &str,
+    global_style_url: &str,
+    global_css_content: &str,
+    token_hash: Option<&str>,
+    multi_tokens: Option<&MultiplatformTokensInfo>,
+    kt_compiler_bin: Option<&str>,
+    docs_manifest: Option<&DocsManifest>,
+    docs_sidebar: Option<&aether_md_compiler::ImmutableDocSidebar>,
+    frozen_registry: &aether_web_ssr::css::FrozenAtomicRegistry,
+    known_mcp_app_uris: &std::collections::BTreeSet<String>,
+    plugin_errors: &std::sync::Mutex<Vec<String>>,
+    icons_config: &aether_common::icons_config::IconsConfig,
+    shared_icon_cache: &std::sync::Mutex<(PersistedIconCache, bool)>,
 ) -> Option<ProcessedRouteOutput> {
     let route_key = if rel_route.is_empty() { "index".to_string() } else { rel_route.to_string() };
     let ext_str = file_path.extension().map_or("", |e| e.to_str().unwrap_or(""));
@@ -127,6 +173,7 @@ pub(super) fn compile_single_layout(
                 },
                 resolve_dir: Some(src_path.to_path_buf()),
                 known_mcp_app_uris: known_mcp_app_uris.iter().cloned().collect(),
+                icons_config: app_config.icons_config.as_ref().ok().cloned(),
                 ..Default::default()
             };
             let mut sink = ComposeDiagnosticSink::new();
@@ -178,6 +225,7 @@ pub(super) fn compile_single_layout(
             },
             resolve_dir: Some(src_path.to_path_buf()),
             known_mcp_app_uris: known_mcp_app_uris.iter().cloned().collect(),
+            icons_config: app_config.icons_config.as_ref().ok().cloned(),
             ..Default::default()
         };
         let mut sink = SwiftDiagnosticSink::new();
@@ -225,8 +273,8 @@ pub(super) fn compile_single_layout(
         );
         (final_bytes, u_screen, diag_payload, diag_summary)
     } else if is_dart {
-        use aether_dart_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
-        use aether_dart_compiler::{compile_dart_file, DartCompileOptions};
+        use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
+        use aether_flutter_compiler::{compile_dart_file, DartCompileOptions};
 
         let profile = match app_config.compiler_profile.trim().to_ascii_lowercase().as_str() {
             "strict" => DartCompilerProfile::Strict,
@@ -246,6 +294,7 @@ pub(super) fn compile_single_layout(
             },
             resolve_dir: Some(src_path.to_path_buf()),
             known_mcp_app_uris: known_mcp_app_uris.iter().cloned().collect(),
+            icons_config: app_config.icons_config.as_ref().ok().cloned(),
             ..Default::default()
         };
         let mut sink = DartDiagnosticSink::new();
@@ -273,12 +322,12 @@ pub(super) fn compile_single_layout(
             sink.diagnostics().iter().map(|d| FrontendDiagnostic {
                 code: d.code,
                 severity: match d.severity {
-                    aether_dart_compiler::diag::Severity::Suggestion => {
+                    aether_flutter_compiler::diag::Severity::Suggestion => {
                         DiagnosticSeverity::Suggestion
                     }
-                    aether_dart_compiler::diag::Severity::Warning => DiagnosticSeverity::Warning,
-                    aether_dart_compiler::diag::Severity::Error => DiagnosticSeverity::Error,
-                    aether_dart_compiler::diag::Severity::Fatal => DiagnosticSeverity::Fatal,
+                    aether_flutter_compiler::diag::Severity::Warning => DiagnosticSeverity::Warning,
+                    aether_flutter_compiler::diag::Severity::Error => DiagnosticSeverity::Error,
+                    aether_flutter_compiler::diag::Severity::Fatal => DiagnosticSeverity::Fatal,
                 },
                 message: &d.message,
                 line: d.span.line,
@@ -354,18 +403,22 @@ pub(super) fn compile_single_layout(
             .unwrap_or(DiagnosticLogLevel::Warn);
         let pub_route =
             if rel_route.is_empty() { "/".to_string() } else { format!("/{}", rel_route) };
-        let is_trusted = is_route_trusted(&pub_route, &app_config.trusted_routes);
+        let is_studio =
+            !is_production_build() && aether_common::route::is_studio_framework_route(&pub_route);
+        let is_trusted = is_studio || is_route_trusted(&pub_route, &app_config.trusted_routes);
+        let route_scripting = app_config.scripting_enabled || is_studio;
 
         let resolver = aether_compiler::KnownMcpAppsResolver::new(
             &aether_compiler::DiskFileResolver,
             known_mcp_app_uris,
-        );
+        )
+        .with_icons_config(app_config.icons_config.as_ref().ok());
         let res = aether_compiler::compile_screen(
             aether_compiler::Source::File { path: file_path },
             &resolver,
             &aether_compiler::CompileOptions {
                 profile,
-                scripting: app_config.scripting_enabled,
+                scripting: route_scripting,
                 trust: if is_trusted {
                     aether_compiler::Trust::Trusted
                 } else {
@@ -598,6 +651,24 @@ pub(super) fn compile_single_layout(
             return None;
         }
     }
+    let mock_state_json =
+        if app_config.should_bundle_mock_state() { load_route_mock_json(file_path) } else { None };
+    let default_tokens_opt = multi_tokens.and_then(|m| m.default_tokens.as_ref()).map(|t| &t.proto);
+    let owned_route_frozen = build_route_ssr_icon_bundle(
+        src_path,
+        icons_config,
+        default_tokens_opt,
+        upb_screen.as_view(),
+        mock_state_json.as_deref(),
+        shared_icon_cache,
+    )
+    .map(|ib| {
+        let tok_view = multi_tokens
+            .and_then(|m| m.web_tokens.as_ref().or(m.default_tokens.as_ref()))
+            .map(|t| t.proto.as_view());
+        frozen_registry.clone().with_icon_bundle(ib.as_view(), tok_view)
+    });
+    let effective_frozen = owned_route_frozen.as_ref().unwrap_or(frozen_registry);
     let mut artifacts = match aether_web_ssr::transcode_upb_screen_direct_with_trust(
         &upb_screen,
         pub_route,
@@ -605,7 +676,7 @@ pub(super) fn compile_single_layout(
         global_css_hash,
         &initial_state_json,
         is_development,
-        frozen_registry,
+        effective_frozen,
         is_trusted,
     ) {
         Ok(a) => a,
@@ -654,7 +725,7 @@ pub(super) fn compile_single_layout(
         }
     }
 
-    if app_config.web_plugins_configured {
+    {
         let mut combined_html = artifacts.shell_root_html.clone();
         for frag in &artifacts.deferred_fragments {
             combined_html.push_str(&frag.html_content);
@@ -676,8 +747,6 @@ pub(super) fn compile_single_layout(
     }
 
     let hash_key = artifacts.lfh.clone();
-    let mock_state_json =
-        if app_config.should_bundle_mock_state() { load_route_mock_json(file_path) } else { None };
 
     let mut layout_resp = LayoutResponse::new();
     layout_resp.set_lfh(hash_key.clone());
@@ -691,6 +760,7 @@ pub(super) fn compile_single_layout(
     }
     layout_resp.set_styles_hash(effective_css_hash.clone());
     layout_resp.set_is_trusted(is_trusted);
+    app_config.stamp_url_base(&mut layout_resp);
     if !is_content_doc {
         if let Some(th) = token_hash {
             layout_resp.set_tokens_hash(th.to_string());
@@ -759,13 +829,8 @@ pub(super) fn compile_single_layout(
     } else {
         &app_config.web_head
     };
-    let full_html = aether_web_ssr::web::build_aether_full_html_from_artifacts_full(
+    let full_html = aether_web_ssr::web::build_aether_full_html_with_runtime(
         &artifacts,
-        if let Some(ref pub_r) = doc_public_route {
-            pub_r.as_str()
-        } else {
-            route_key_clean.as_str()
-        },
         css_to_embed,
         &effective_css_hash,
         &initial_state_json,
@@ -775,6 +840,7 @@ pub(super) fn compile_single_layout(
         Some(&app_config.framework_scripts),
         Some(effective_web_head),
         app_config.compression_dictionary,
+        app_config.runtime_for_pages(),
     );
     let _ = fs::write(&target_html, &full_html);
     // Named from `artifacts.route` and placed at the URL the page names
@@ -785,9 +851,9 @@ pub(super) fn compile_single_layout(
         &artifacts.route,
         &artifacts.route_scripts,
     );
-    let script_url = |rel: Option<String>| {
-        rel.map(|r| format!("{}{}", aether_web_ssr::ROUTE_SCRIPTS_URL_PREFIX, r))
-    };
+    // The URLs the offline manifest names the scripts by: under the app's
+    // base path, like the page's own references (`route_script_url`).
+    let script_url = |rel: Option<String>| rel.map(|r| aether_web_ssr::route_script_url(&r));
     let route_script_url =
         script_url(artifacts.route_scripts.page_path(&artifacts.route)).unwrap_or_default();
     let sandbox_script_url = script_url(artifacts.route_scripts.sandbox_path(&artifacts.route));
@@ -885,4 +951,250 @@ pub(super) fn frontend_diagnostics<'a>(
         return (Vec::new(), None);
     }
     (sink.to_studio_diagnostics(&file_label), Some(sink.to_summary_json(&file_label, route_key)))
+}
+
+/// Compiles Aether Studio's UI (`server/studio/app`) into `dist/_aether/studio/`
+/// with Studio's own runtime (`dist/_aether/studio/scripts/`), for development
+/// builds and for apps that ship a static Studio (`"studio": {"static": true}`).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn compile_embedded_studio_into_dist(
+    dist_path: &Path,
+    app_config: &AppConfigSettings,
+    global_css_hash: &str,
+    global_style_url: &str,
+    global_css_content: &str,
+    frozen_registry: &aether_web_ssr::css::FrozenAtomicRegistry,
+) -> Result<(), String> {
+    let mut files = std::collections::HashMap::new();
+    #[cfg(feature = "bazel")]
+    {
+        for &(rel, content) in crate::aether_studio_assets::EMBEDDED_STUDIO_SOURCES {
+            files.insert(PathBuf::from(format!("/studio/{rel}")), content.to_string());
+        }
+    }
+    #[cfg(not(feature = "bazel"))]
+    {
+        let studio_src_fallback = std::env::current_dir()
+            .ok()
+            .map(|d| d.join("server/studio/app"))
+            .filter(|d| d.is_dir());
+        if let Some(root) = studio_src_fallback {
+            let mut stack = vec![root.clone()];
+            while let Some(dir) = stack.pop() {
+                if let Ok(entries) = fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let p = entry.path();
+                        if p.is_dir() {
+                            stack.push(p);
+                        } else if p.is_file() {
+                            if let (Ok(rel), Ok(text)) =
+                                (p.strip_prefix(&root), fs::read_to_string(&p))
+                            {
+                                let rel_s = rel.to_string_lossy().replace('\\', "/");
+                                files.insert(PathBuf::from(format!("/studio/{rel_s}")), text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !files.contains_key(Path::new("/studio/index.tsx")) {
+        return Ok(());
+    }
+
+    let resolver = aether_compiler::MemoryFileResolver::new(files);
+    let mut sink = DiagnosticSink::new();
+    let res = aether_compiler::compile_screen(
+        aether_compiler::Source::File { path: Path::new("/studio/index.tsx") },
+        &resolver,
+        &aether_compiler::CompileOptions {
+            profile: CompilerProfile::Parity,
+            scripting: true,
+            trust: aether_compiler::Trust::Trusted,
+            resolve_dir: Some(Path::new("/studio")),
+            initial_state: None,
+            component_libraries: &[],
+        },
+        &mut sink,
+    );
+    let compiled = match res {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("⚠️  [Bundler] Failed to compile embedded Studio UI: {e}");
+            return Err(e.to_string());
+        }
+    };
+    let Ok(upb_screen) = aether_web_ssr::parse_upb_screen_from_bytes(&compiled.bytes) else {
+        return Err("the compiled Studio UI does not parse".to_string());
+    };
+
+    let mut initial_state_map = serde_json::Map::new();
+    for (k, v) in upb_screen.as_view().initial_state() {
+        if let Ok(key) = k.to_str() {
+            initial_state_map
+                .insert(key.to_string(), aether_literal_json::literal_value_to_json(&v));
+        }
+    }
+    let initial_state_json = serde_json::to_string(&serde_json::Value::Object(initial_state_map))
+        .unwrap_or_else(|_| "{}".to_string());
+
+    let pub_route = "/_aether/studio/index";
+    let mut artifacts = match aether_web_ssr::transcode_upb_screen_direct_with_trust(
+        &upb_screen,
+        pub_route,
+        global_style_url,
+        global_css_hash,
+        &initial_state_json,
+        true,
+        frozen_registry,
+        true,
+    ) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("⚠️  [Bundler] Failed to transcode embedded Studio UI: {e}");
+            return Err(e.to_string());
+        }
+    };
+    artifacts.is_trusted = true;
+    let trusted_attr_check = format!("{}=", aether_web_ssr::ATTR_TRUSTED);
+    if !artifacts.shell_root_html.contains(&trusted_attr_check) {
+        let root_id_double = format!(r#"id="{}""#, aether_web_ssr::ID_ROOT);
+        let trusted_injection = format!(r#" {}="true""#, aether_web_ssr::ATTR_TRUSTED);
+        if let Some(idx) = artifacts.shell_root_html.find(&root_id_double) {
+            let insert_at = idx + root_id_double.len();
+            artifacts.shell_root_html.insert_str(insert_at, &trusted_injection);
+            aether_web_ssr::web::shift_slots_after(
+                &mut artifacts.state_slots,
+                insert_at,
+                trusted_injection.len() as isize,
+            );
+            aether_web_ssr::web::shift_repeater_slots_after(
+                &mut artifacts.repeater_slots,
+                insert_at,
+                trusted_injection.len() as isize,
+            );
+        }
+    }
+
+    // Studio's runtime, never the app's: its own plan, files and URL.
+    let Some(runtime) = studio_runtime() else {
+        eprintln!("⚠️  [Bundler] This bundler has no embedded Studio runtime; skipping Studio.");
+        return Ok(());
+    };
+    let studio_web_head = aether_web_ssr::web::WebHeadConfig {
+        open_graph: false,
+        twitter: false,
+        canonical: false,
+        favicons: false,
+        plugins: runtime.head.clone(),
+        scripts_base: runtime.scripts_base.clone(),
+        base_path: app_config.web_head.base_path.clone(),
+        url_style: app_config.web_head.url_style.clone(),
+        ..Default::default()
+    };
+    let scripts_dir = dist_path.join("_aether/studio/scripts");
+    let mut runtime_js = String::new();
+    for rel in runtime.files().into_iter().chain(["runtime.json"]) {
+        let Some(content) = studio_runtime_file(rel) else { continue };
+        if rel == runtime.runtime.file {
+            runtime_js = content.to_string();
+        }
+        let out = scripts_dir.join(rel);
+        if let Some(parent) = out.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(out, content);
+    }
+
+    // Studio's pages must only use plugins Studio's own config enables.
+    let enabled: std::collections::HashSet<String> = runtime.head.keys().cloned().collect();
+    let mut studio_html = artifacts.shell_root_html.clone();
+    for frag in &artifacts.deferred_fragments {
+        studio_html.push_str(&frag.html_content);
+    }
+    if let Err(e) = validate_route_web_plugins(
+        pub_route,
+        &studio_html,
+        &artifacts.route_scripts.page_js,
+        &artifacts.required_plugins,
+        true,
+        &enabled,
+    ) {
+        eprintln!(
+            "❌ [Bundler] Aether Studio needs plugins its config \
+             (server/studio/aether_app_config.json) leaves out:\n{e}"
+        );
+        return Err(e);
+    }
+
+    let css_to_embed = match app_config.framework_styles.inline {
+        aether_web_ssr::css::StyleInlineStrategy::Never => "",
+        _ => global_css_content,
+    };
+    let mut full_html = aether_web_ssr::web::build_aether_full_html_with_runtime(
+        &artifacts,
+        css_to_embed,
+        global_css_hash,
+        &initial_state_json,
+        Some("dark"),
+        None,
+        Some(&app_config.framework_styles),
+        Some(&app_config.framework_scripts),
+        Some(&studio_web_head),
+        app_config.compression_dictionary,
+        Some((runtime_js.as_str(), runtime.runtime.hash.as_str())),
+    );
+    let studio_css_link = r#"<link rel="stylesheet" href="/_aether/studio/styles/studio.css">"#;
+    if !full_html.contains("/_aether/studio/styles/studio.css") {
+        if let Some(head_end) = full_html.find("</head>") {
+            full_html.insert_str(head_end, studio_css_link);
+        }
+    }
+
+    let studio_dir = dist_path.join("_aether/studio");
+    let _ = fs::create_dir_all(&studio_dir);
+    let _ = fs::write(studio_dir.join("index.html"), &full_html);
+
+    let mut layout_resp = LayoutResponse::new();
+    layout_resp.set_lfh(artifacts.lfh.clone());
+    layout_resp.set_styles_hash(global_css_hash);
+    layout_resp.set_dynamic_state(initial_state_json.as_bytes());
+    layout_resp.set_visual_tree(compiled.bytes.clone());
+    layout_resp.set_is_trusted(true);
+    let final_pb_bytes = layout_resp.serialize().unwrap_or(compiled.bytes);
+    let _ = fs::write(studio_dir.join("index.pb"), &final_pb_bytes);
+
+    let _ = write_route_scripts(
+        &dist_path.join(aether_web_ssr::ROUTE_SCRIPTS_URL_PREFIX.trim_matches('/')),
+        &artifacts.route,
+        &artifacts.route_scripts,
+    );
+    Ok(())
+}
+
+/// Aether Studio's web runtime, as the bundler embeds it
+/// (`server/studio:studio_runtime`); `None` in a bundler built without it.
+pub(super) fn studio_runtime() -> Option<&'static aether_runtime_plan::build::BuiltRuntime> {
+    static RUNTIME: std::sync::OnceLock<Option<aether_runtime_plan::build::BuiltRuntime>> =
+        std::sync::OnceLock::new();
+    RUNTIME
+        .get_or_init(|| {
+            let json = studio_runtime_file("runtime.json")?;
+            aether_runtime_plan::build::BuiltRuntime::parse(json).ok()
+        })
+        .as_ref()
+}
+
+fn studio_runtime_file(rel: &str) -> Option<&'static str> {
+    #[cfg(feature = "bazel")]
+    {
+        crate::aether_studio_assets::studio_runtime_file(rel)
+    }
+    #[cfg(not(feature = "bazel"))]
+    {
+        let _ = rel;
+        None
+    }
 }

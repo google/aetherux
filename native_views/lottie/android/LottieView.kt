@@ -40,6 +40,7 @@ import com.airbnb.lottie.compose.LottieDynamicProperty
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.airbnb.lottie.model.KeyPath
 import com.airbnb.lottie.value.ScaleXY
+import com.google.aetherux.render.NativeViewPolicy
 import com.google.aetherux.render.NativeViewProps
 import com.google.aetherux.render.NativeViews
 import com.google.aetherux.render.Playback
@@ -47,15 +48,24 @@ import com.google.aetherux.render.Playback
 /** Payloads larger than this are not parsed (native_views/lottie/README.md, Security). */
 private const val MAX_LOTTIE_BYTES = 4 * 1024 * 1024
 
+private val LOTTIE_POLICY =
+  NativeViewPolicy(
+    declaredCapabilities = setOf("network"),
+    untrustedAllow = setOf("network"),
+    untrustedBlocked = false,
+    networkSchemes = setOf("https"),
+    gatedProps = mapOf("url" to setOf("network")),
+  )
+
 /** Registers `@aether/lottie` (`component: "Lottie"`). Called by the generated registry. */
 fun registerLottie() {
-  NativeViews.register("Lottie", allowUntrusted = true) { modifier -> LottieView(modifier) }
+  NativeViews.register("Lottie", policy = LOTTIE_POLICY) { modifier -> LottieView(modifier) }
 }
 
 @Composable
 private fun com.google.aetherux.render.NativeViewScope.LottieView(modifier: Modifier) {
   val src = props.string("src")
-  val url = props.string("url")?.takeIf { isTrusted || it.startsWith("https://") }
+  val url = props.string("url")?.takeIf { isNetworkUrlAllowed(it) }
   val resource = props.string("resource")
   val spec =
     when {
@@ -82,7 +92,7 @@ private fun com.google.aetherux.render.NativeViewScope.LottieView(modifier: Modi
   }
 
   if (composition == null) {
-    // The poster / fallback children while loading and after a failure.
+    // The `fallback` (poster) while loading and after a failure.
     Fallback(modifier)
     return
   }

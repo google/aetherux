@@ -112,11 +112,20 @@ pub(in crate::html) fn html_comment(payload: &str) -> String {
 /// `state_json`, so this is a request-reachable sink, not a layout one.
 #[inline]
 pub(in crate::html) fn url_attr(name: &str, url: &str) -> String {
+    // Inside a static build's `url_base` scope, root-absolute links and
+    // loads go under the app's base path (`href`: the route's page URL;
+    // `src` / `poster` / `data`: the file). `ae-to` stays the canonical
+    // route; the runtime resolves it. `action` / `formaction` name endpoints.
+    let url = match name {
+        "href" | "xlink:href" => crate::url_base::page_link(url),
+        "src" | "poster" | "data" => crate::url_base::asset_url(url),
+        _ => std::borrow::Cow::Borrowed(url),
+    };
     let mut s = String::with_capacity(name.len() + url.len() + 4);
     s.push(' ');
     s.push_str(name);
     s.push_str("=\"");
-    crate::escape_html_into(&mut s, &crate::safe_url(url));
+    crate::escape_html_into(&mut s, &crate::safe_url(&url));
     s.push('"');
     s
 }
@@ -125,11 +134,12 @@ pub(in crate::html) fn url_attr(name: &str, url: &str) -> String {
 /// URLs (LQIP placeholders; see [`crate::safe_image_url`]).
 #[inline]
 pub(in crate::html) fn image_url_attr(name: &str, url: &str) -> String {
+    let url = crate::url_base::asset_url(url);
     let mut s = String::with_capacity(name.len() + url.len() + 4);
     s.push(' ');
     s.push_str(name);
     s.push_str("=\"");
-    crate::escape_html_into(&mut s, &crate::safe_image_url(url));
+    crate::escape_html_into(&mut s, &crate::safe_image_url(&url));
     s.push('"');
     s
 }

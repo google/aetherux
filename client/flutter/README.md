@@ -16,7 +16,7 @@ consumed via `dart:ffi`.
 
 | Path                     | Description                                       |
 | :----------------------- | :------------------------------------------------ |
-| [`sdk/`](sdk/)           | The `aether_flutter` package (`UiViewportCanvas`, |
+| [`sdk/`](sdk/)           | The `aether_flutter` package (`AetherHost`,       |
 :                          : `RenderFlexLayout`, `UpbNode`, `ClientProtocol`,  :
 :                          : `StateStore`, `StateBridge`, `NetworkClient`,     :
 :                          : `SseClient`, `WebViewport`).                      :
@@ -104,13 +104,15 @@ This creates:
     (`pubspec.yaml`, `lib/main.dart`, `lib/aether_bundle.dart`,
     `lib/native/native_views_registry.dart`, and bundled offline seed assets
     under `assets/aether/`).
-*   `apps/my-app/dist/` containing server-served route `.pb` payloads and
-    `dist/_aether/styles/tokens.flutter.<hash>.pb` token tables.
+*   `apps/my-app/dist/` containing server-served route `.pb` payloads and the
+    Android, iOS and macOS token tables
+    (`dist/_aether/styles/tokens.<os>.<hash>.pb`): a Flutter app uses the tokens
+    of the OS it runs on.
 
-### 2. Brownfield Embedding in an Existing Flutter App
+### 2. Embedding in an Existing Flutter App
 
 Embed an AetherUX screen inside an existing Flutter route or subtree using
-`AppScreen` or `UiViewportCanvas`, and bridge host state with `StateBridge`:
+`AppScreen` or `AetherHost`, and bridge host state with `StateBridge`:
 
 ```dart
 import 'package:aether_flutter/aether_flutter.dart';
@@ -159,7 +161,7 @@ class _CartHostPageState extends State<CartHostPage> {
           builder: (context, count, _) => Text('Cart ($count)'),
         ),
       ),
-      body: UiViewportCanvas(controller: _controller),
+      body: AetherHost(controller: _controller),
     );
   }
 }

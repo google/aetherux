@@ -154,7 +154,7 @@ internal fun columnFieldWidthDp(
  */
 internal fun UpbNode.hasExplicitCssWidth(
   vp: Long,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   renderFlags: Long,
 ): Boolean =
   (renderFlags and (RENDER_FLAG_HAS_EXPLICIT_WIDTH or RENDER_FLAG_IS_FULL_WIDTH)) != 0L ||
@@ -170,7 +170,7 @@ internal fun UpbNode.hasExplicitCssWidth(
 internal fun rememberColumnFieldWidth(
   node: UpbNode,
   vp: Long,
-  viewportState: UiViewportState,
+  viewportState: AetherHostState,
   renderFlags: Long,
   textStyle: TextStyle,
   horizontalPadding: Dp,
@@ -210,7 +210,7 @@ internal fun RenderContentEditableText(
   node: UpbNode,
   vp: Long,
   modifier: Modifier,
-  viewportState: UiViewportState?,
+  viewportState: AetherHostState?,
   env: LeanRenderEnv?,
 ) {
   val runEnv = LocalRunActionEnv.current

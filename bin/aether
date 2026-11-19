@@ -43,6 +43,10 @@ if [ -d "$SCRIPT_DIR/../lib/tools" ]; then
   AETHER_TOOLS_DIR="$AETHER_HOME/lib/tools"
   AETHER_TEMPLATES_DIR="$AETHER_HOME/lib/templates"
   AETHER_ASSETS_DIR="$AETHER_HOME/lib/assets"
+  # The web runtime's sources, which every app's own runtime is built from.
+  if [ -d "$AETHER_HOME/lib/runtime/src" ]; then
+    export AETHER_RUNTIME_SRC="${AETHER_RUNTIME_SRC:-$AETHER_HOME/lib/runtime/src}"
+  fi
 else
   AETHER_HOME="$PROJECT_ROOT"
   AETHER_TOOLS_DIR="$PROJECT_ROOT/tools"
@@ -263,21 +267,7 @@ find_bundler_binary() {
 }
 
 find_i18n_binary() {
-  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_i18n.darwin_arm64"; then
-    echo "$AETHER_OUT_ROOT/tools/aether_i18n.darwin_arm64"
-    return 0
-  fi
-  if is_runnable_host_binary "$SCRIPT_DIR/aether_i18n"; then
-    echo "$SCRIPT_DIR/aether_i18n"
-    return 0
-  fi
-  if is_runnable_host_binary "$AETHER_OUT_ROOT/tools/aether_i18n"; then
-    echo "$AETHER_OUT_ROOT/tools/aether_i18n"
-  elif is_runnable_host_binary "$PROJECT_ROOT/tools/aether_i18n"; then
-    echo "$PROJECT_ROOT/tools/aether_i18n"
-  else
-    echo ""
-  fi
+  find_tool_binary aether_i18n
 }
 
 # Locates a tool binary built under `//tools` (or staged next to bin/aether / in lib/tools).
@@ -315,6 +305,10 @@ find_compiler_cli_binary() {
     echo "$SCRIPT_DIR/aether_compiler_cli"
     return 0
   fi
+  if [ -n "${AETHER_TOOLS_DIR:-}" ] && is_runnable_host_binary "$AETHER_TOOLS_DIR/aether_compiler_cli"; then
+    echo "$AETHER_TOOLS_DIR/aether_compiler_cli"
+    return 0
+  fi
   if is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli"; then
     echo "$AETHER_OUT_ROOT/compilers/jsx/aether_compiler_cli"
   elif is_runnable_host_binary "$PROJECT_ROOT/compilers/jsx/aether_compiler_cli"; then
@@ -337,20 +331,20 @@ run_rust_tests() {
 }
 
 find_kt_compiler_binary() {
-  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler.darwin_arm64"; then
-    echo "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler.darwin_arm64"
+  if [ "$(uname -s)" = "Darwin" ] && is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/compose/kotlin_compiler.darwin_arm64"; then
+    echo "$AETHER_OUT_ROOT/compilers/compose/kotlin_compiler.darwin_arm64"
     return 0
   fi
   if is_runnable_host_binary "$SCRIPT_DIR/kotlin_compiler"; then
     echo "$SCRIPT_DIR/kotlin_compiler"
     return 0
   fi
-  if is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler"; then
-    echo "$AETHER_OUT_ROOT/compilers/kt/kotlin_compiler"
-  elif is_runnable_host_binary "$PROJECT_ROOT/compilers/kt/kotlin_compiler"; then
-    echo "$PROJECT_ROOT/compilers/kt/kotlin_compiler"
-  elif [ -f "$PROJECT_ROOT/compilers/kt/kotlin_compiler.jar" ]; then
-    echo "$PROJECT_ROOT/compilers/kt/kotlin_compiler.jar"
+  if is_runnable_host_binary "$AETHER_OUT_ROOT/compilers/compose/kotlin_compiler"; then
+    echo "$AETHER_OUT_ROOT/compilers/compose/kotlin_compiler"
+  elif is_runnable_host_binary "$PROJECT_ROOT/compilers/compose/kotlin_compiler"; then
+    echo "$PROJECT_ROOT/compilers/compose/kotlin_compiler"
+  elif [ -f "$PROJECT_ROOT/compilers/compose/kotlin_compiler.jar" ]; then
+    echo "$PROJECT_ROOT/compilers/compose/kotlin_compiler.jar"
   else
     echo ""
   fi
@@ -502,7 +496,7 @@ case "$COMMAND" in
     if [ -f "$PROJECT_ROOT/tools/build_platform.py" ]; then
       python3 "$PROJECT_ROOT/tools/build_platform.py" "$PROJECT_ROOT"
     fi
-    aether_bazel build "//server:aether_server" "//tools:aether_bundler" "//apps/aetherux:dist"
+    aether_bazel build --define=aether_mode=development "//server:aether_server" "//tools:aether_bundler" "//apps/aetherux:dist"
     echo "✨ Aether setup complete."
     ;;
 
@@ -818,6 +812,10 @@ EOF
       store_distribution=true
     fi
 
+    # The bundler builds the app's own web runtime with esbuild.
+    if type -t aether_ensure_esbuild >/dev/null 2>&1; then
+      aether_ensure_esbuild || true
+    fi
     BUNDLER_BIN=$(find_bundler_binary)
     if [ -z "$BUNDLER_BIN" ] && ! has_prebuilt_bundles "$default_dist_dir"; then
       echo "🔨 Compiling aether_bundler via Bazel..."
@@ -1084,6 +1082,10 @@ EOF
           dev_args+=(--no-kotlin)
         fi
 
+        # dev_runner builds the app's development web runtime with esbuild.
+        if type -t aether_ensure_esbuild >/dev/null 2>&1; then
+          aether_ensure_esbuild || true
+        fi
         dev_runner_tool="$AETHER_TOOLS_DIR/dev_runner.py"
         if [ ! -f "$dev_runner_tool" ]; then
           dev_runner_tool="$PROJECT_ROOT/tools/dev_runner.py"
@@ -1105,7 +1107,7 @@ EOF
         SERVER_BIN=$(find_server_binary "debug")
         if [ -z "$SERVER_BIN" ]; then
           echo "🔨 Compiling Aether Server via Bazel..."
-          aether_bazel build "//server:aether_server" "//apps/aetherux:dist"
+          aether_bazel build --define=aether_mode=development "//server:aether_server" "//apps/aetherux:dist"
           SERVER_BIN=$(find_server_binary "debug")
         fi
 
@@ -1191,7 +1193,7 @@ EOF
         SERVER_BIN=$(find_server_binary "release")
         if [ -z "$SERVER_BIN" ]; then
           echo "🔨 Compiling Aether Production Server via Bazel..."
-          aether_bazel build "//server:aether_server" "//apps/aetherux:dist"
+          aether_bazel build --define=aether_mode=production "//server:aether_server" "//apps/aetherux:dist"
           SERVER_BIN=$(find_server_binary "release")
         fi
 
@@ -1241,15 +1243,15 @@ EOF
         ;;
       kt|compose)
         echo "🧪 Running Compose compiler test targets..."
-        aether_bazel test "//compilers/kt/..." "$@"
+        aether_bazel test "//compilers/compose/..." "$@"
         ;;
       swift|swiftui)
         echo "🧪 Running SwiftUI compiler test targets..."
-        aether_bazel test "//compilers/swift/..." "$@"
+        aether_bazel test "//compilers/swiftui/..." "$@"
         ;;
       dart)
         echo "🧪 Running Flutter/Dart compiler test targets..."
-        aether_bazel test "//compilers/dart/..." "$@"
+        aether_bazel test "//compilers/flutter/..." "$@"
         ;;
       flutter)
         echo "🧪 Running Flutter runtime test targets..."

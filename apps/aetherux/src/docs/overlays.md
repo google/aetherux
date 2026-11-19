@@ -75,13 +75,15 @@ if (showConfirmModal) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showConfirmModal = false
+-->
+
 ```swift
-Dialog(
-  isPresented: $showConfirmModal,
-  modal: true,
-  backdropBlur: true,
-  dismissible: true
-) {
+Button("Open dialog") {
+  showConfirmModal = true
+}
+.popover(isPresented: $showConfirmModal) {
   VStack(alignment: .leading, spacing: 16) {
     Text("Confirm action")
       .font(.system(size: 18, weight: .bold))
@@ -106,14 +108,18 @@ Dialog(
 
 \=== "JSX"
 
+<!-- snippet: expr
+const [showConfirmModal, setShowConfirmModal] = useState(false);
+-->
+
 ```jsx
 <Dialog
   visibleKey="showConfirmModal"
   modal
-  backdropBlur
+  backdropBlur={8}
   dismissible
 >
-  <Column
+  <VStack
     style={{
       backgroundColor: "var(--color-surface)",
       padding: 24,
@@ -125,15 +131,15 @@ Dialog(
     <Text style={{ color: "var(--color-on-surface-variant)" }}>
       Are you sure you want to proceed?
     </Text>
-    <Row style={{ gap: 12, justifyContent: "flex-end" }}>
+    <HStack style={{ gap: 12, justifyContent: "flex-end" }}>
       <Button variant="ghost" onClick={() => setShowConfirmModal(false)}>
         Cancel
       </Button>
       <Button variant="primary" onClick={() => setShowConfirmModal(false)}>
         Confirm
       </Button>
-    </Row>
-  </Column>
+    </HStack>
+  </VStack>
 </Dialog>
 ```
 
@@ -164,7 +170,11 @@ ElevatedButton(
 
 ## Side drawers
 
-`Drawer` renders a slide-over panel anchored to the `left`, `right`, `top`, or `bottom` edge of the viewport:
+`Drawer` renders a slide-over panel anchored to the `left`, `right`, `top`, or
+`bottom` edge of the viewport (in Compose, wrap `ModalNavigationDrawer` in
+`CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl)`
+and reset `LayoutDirection.Ltr` inside `drawerContent` and body to anchor on the
+right edge):
 
 \=== "Compose"
 
@@ -200,21 +210,23 @@ ModalNavigationDrawer(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showNavDrawer = false
+-->
+
 ```swift
-Drawer(
-  isPresented: $showNavDrawer,
-  edge: .leading,
-  modal: true,
-  dismissible: true
-) {
+Button("Open navigation") {
+  showNavDrawer = true
+}
+.sheet(isPresented: $showNavDrawer) {
   VStack(alignment: .leading, spacing: 12) {
     Text("Navigation")
       .fontWeight(.bold)
     Button("Dashboard") {
-      Aether.navigate("/dashboard")
+      Aether.router.push("/dashboard")
     }
     Button("Settings") {
-      Aether.navigate("/settings")
+      Aether.router.push("/settings")
     }
   }
   .padding(24)
@@ -230,11 +242,11 @@ Drawer(
   modal
   dismissible
 >
-  <Column style={{ padding: 24, gap: 12 }}>
+  <VStack style={{ padding: 24, gap: 12 }}>
     <Text style={{ fontWeight: "bold" }}>Navigation</Text>
-    <Button onClick={() => navigate("/dashboard")}>Dashboard</Button>
-    <Button onClick={() => navigate("/settings")}>Settings</Button>
-  </Column>
+    <Button onClick={() => Aether.navigate("/dashboard")}>Dashboard</Button>
+    <Button onClick={() => Aether.navigate("/settings")}>Settings</Button>
+  </VStack>
 </Drawer>
 ```
 
@@ -302,13 +314,15 @@ if (showFilterSheet) {
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showFilterSheet = false
+-->
+
 ```swift
-Drawer(
-  isPresented: $showFilterSheet,
-  edge: .bottom,
-  modal: true,
-  dismissible: true
-) {
+Button("Filter options") {
+  showFilterSheet = true
+}
+.sheet(isPresented: $showFilterSheet) {
   VStack(alignment: .leading, spacing: 16) {
     Text("Filter options")
       .font(.system(size: 18, weight: .bold))
@@ -322,16 +336,20 @@ Drawer(
 
 \=== "JSX"
 
+<!-- snippet: expr
+const [showFilterSheet, setShowFilterSheet] = useState(false);
+-->
+
 ```jsx
 <BottomSheet
   visibleKey="showFilterSheet"
   modal
   dismissible
 >
-  <Column style={{ padding: 24, gap: 16 }}>
+  <VStack style={{ padding: 24, gap: 16 }}>
     <Text style={{ fontSize: 18, fontWeight: "bold" }}>Filter options</Text>
     <Button onClick={() => setShowFilterSheet(false)}>Apply filters</Button>
-  </Column>
+  </VStack>
 </BottomSheet>
 ```
 
@@ -390,26 +408,37 @@ Button(
 
 \=== "SwiftUI"
 
+<!-- snippet: expr
+@State private var showDeletePrompt = false
+@State private var deleted = false
+-->
+
 ```swift
 Button("Delete item") {
-  Aether.confirm(
-    "Delete this item permanently?",
-    [
-      "title": "Delete item",
-      "confirmLabel": "Delete",
-      "cancelLabel": "Cancel",
-    ]
-  )
-  deleted = true
+  showDeletePrompt = true
+}
+.confirmationDialog(
+  "Delete this item permanently?",
+  isPresented: $showDeletePrompt,
+  titleVisibility: .visible
+) {
+  Button("Delete", role: .destructive) {
+    deleted = true
+  }
+  Button("Cancel", role: .cancel) {}
 }
 ```
 
 === "JSX"
 
+<!-- snippet: expr
+const [deleted, setDeleted] = useState(false);
+-->
+
 ```jsx
 <Button
   onClick={() =>
-    Aether.confirm("Delete this item permanently?", {
+    Aether.dialog.confirm("Delete this item permanently?", {
       title: "Delete item",
       confirmLabel: "Delete",
       cancelLabel: "Cancel",
@@ -422,6 +451,10 @@ Button("Delete item") {
 ```
 
 \=== "Flutter"
+
+<!-- snippet: expr
+bool deleted = false;
+-->
 
 ```dart
 ElevatedButton(
@@ -468,9 +501,15 @@ ElevatedButton(
 
 \=== "Compose"
 
+<!-- snippet: expr
+@Composable fun DetailedProductCard(id: String) { Text("DetailedProductCard") }
+---
+val productId = "42"
+-->
+
 ```kotlin
 Suspense {
-  DetailedProductCard(id = props.productId)
+  DetailedProductCard(id = productId)
   Fallback {
     Text("Loading product details...")
   }
@@ -481,25 +520,44 @@ Suspense {
 
 ```swift
 Suspense(fallback: { Text("Loading product details...") }) {
-  LazyView(src: "/products/details")
+  LazyView(src: "/products/details") {
+    EmptyView()
+  }
 }
 ```
 
 \=== "JSX"
 
+<!-- snippet: expr
+function DetailedProductCard({ id }) { return <Text>Product {id}</Text>; }
+---
+-->
+
 ```jsx
-<Suspense fallback={<Fallback><Text>Loading product details...</Text></Fallback>}>
+<Suspense fallback={<Text>Loading product details...</Text>}>
   <DetailedProductCard id={props.productId} />
 </Suspense>
 ```
 
 \=== "Flutter"
 
+<!-- snippet: expr
+class DetailedProductCard extends StatelessWidget {
+  const DetailedProductCard({super.key, required this.id});
+  final String id;
+  @override
+  Widget build(BuildContext context) => Text('Product $id');
+}
+---
+final String productId = '42';
+final Future<Map<String, dynamic>> productFuture = Future.value(const {});
+-->
+
 ```dart
 FutureBuilder<Map<String, dynamic>>(
   future: productFuture,
   builder: (context, snapshot) => !snapshot.hasData
       ? const Text('Loading product details...')
-      : DetailedProductCard(id: widget.productId),
+      : DetailedProductCard(id: productId),
 )
 ```

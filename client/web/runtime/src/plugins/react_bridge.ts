@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { appAssetUrl } from "../app_base";
 import { AE } from "../constants";
 
 let ReactInstance: any =
@@ -235,7 +236,7 @@ export async function resolveNativeViewComponent(compName: string): Promise<any>
 
   // Dynamic import fallback for native view component
   try {
-    const mod = await import(/* @vite-ignore */ `/_aether/native_views/${compName}/web.js`);
+    const mod = await import(/* @vite-ignore */ appAssetUrl(`/_aether/native_views/${compName}/web.js`));
     comp = mod.default || mod[compName] || mod;
     if (comp) {
       loadedNativeViewModules.set(compName, comp);
@@ -243,7 +244,7 @@ export async function resolveNativeViewComponent(compName: string): Promise<any>
     }
   } catch (e1) {
     try {
-      const mod = await import(/* @vite-ignore */ `/_aether/native_views/${compName}/web.mjs`);
+      const mod = await import(/* @vite-ignore */ appAssetUrl(`/_aether/native_views/${compName}/web.mjs`));
       comp = mod.default || mod[compName] || mod;
       if (comp) {
         loadedNativeViewModules.set(compName, comp);

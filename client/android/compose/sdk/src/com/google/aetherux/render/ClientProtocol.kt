@@ -318,11 +318,33 @@ class ClientStateBinding(val key: String = "", private val _ast: ClientExpr? = n
 }
 
 /**
+ * Pure-Kotlin representation of `com.google.aetherux.protocol.SvgHitRegion` (`STATE_SEMANTICS.md`
+ * §16.1).
+ */
+class ClientSvgHitRegion(
+  val id: String = "",
+  val kind: String = "",
+  val label: String = "",
+  val x: Float = 0f,
+  val y: Float = 0f,
+  val width: Float = 0f,
+  val height: Float = 0f,
+  val callback: String = "",
+  val tooltip: String = "",
+  /** Optional exact outline `[x0, y0, x1, y1, ...]` inside the bounds (§16.1). */
+  val polygon: FloatArray = FloatArray(0),
+  /** When positive, [polygon] is an open polyline hit within this distance. */
+  val strokeSlop: Float = 0f,
+)
+
+/**
  * Pure-Kotlin representation of `com.google.aetherux.protocol.SvgElement` for the fields rendered
  * on Android.
  */
 class ClientSvgElement(
   val type: SvgElementType = SvgElementType.SVG_ELEMENT_TYPE_UNSPECIFIED,
+  val viewBox: String = "",
+  val preserveAspectRatio: String = "",
   private val _x: ClientExpr? = null,
   private val _y: ClientExpr? = null,
   private val _width: ClientExpr? = null,
@@ -340,6 +362,7 @@ class ClientSvgElement(
   private val _fill: ClientExpr? = null,
   private val _stroke: ClientExpr? = null,
   private val _strokeWidth: ClientExpr? = null,
+  val hitRegions: List<ClientSvgHitRegion> = emptyList(),
   val childrenList: List<ClientSvgElement> = emptyList(),
   val needsAe2dAttributes: Boolean = false,
 ) {
@@ -2369,6 +2392,8 @@ internal object ClientProtocolDecoder {
 
   fun readSvgElement(c: UpbBinaryCursor): ClientSvgElement {
     val type = SvgElementType.forNumber(c.readInt()) ?: SvgElementType.SVG_ELEMENT_TYPE_UNSPECIFIED
+    val viewBox = c.readString()
+    val preserveAspectRatio = c.readString()
     val needsAe2dAttributes = c.readBool()
     val x = readNullableExpr(c)
     val y = readNullableExpr(c)
@@ -2387,6 +2412,43 @@ internal object ClientProtocolDecoder {
     val fill = readNullableExpr(c)
     val stroke = readNullableExpr(c)
     val strokeWidth = readNullableExpr(c)
+    val hitRegionCount = c.readInt()
+    val hitRegions =
+      if (hitRegionCount > 0) {
+        ArrayList<ClientSvgHitRegion>(hitRegionCount).apply {
+          for (i in 0 until hitRegionCount) {
+            val id = c.readString()
+            val kind = c.readString()
+            val label = c.readString()
+            val x = c.readFloat()
+            val y = c.readFloat()
+            val width = c.readFloat()
+            val height = c.readFloat()
+            val callback = c.readString()
+            val tooltip = c.readString()
+            val strokeSlop = c.readFloat()
+            val polygonCount = c.readInt()
+            val polygon = FloatArray(polygonCount.coerceAtLeast(0)) { c.readFloat() }
+            add(
+              ClientSvgHitRegion(
+                id = id,
+                kind = kind,
+                label = label,
+                x = x,
+                y = y,
+                width = width,
+                height = height,
+                callback = callback,
+                tooltip = tooltip,
+                polygon = polygon,
+                strokeSlop = strokeSlop,
+              )
+            )
+          }
+        }
+      } else {
+        emptyList()
+      }
     val childCount = c.readInt()
     val children =
       if (childCount > 0) {
@@ -2398,6 +2460,8 @@ internal object ClientProtocolDecoder {
       }
     return ClientSvgElement(
       type = type,
+      viewBox = viewBox,
+      preserveAspectRatio = preserveAspectRatio,
       _x = x,
       _y = y,
       _width = width,
@@ -2415,6 +2479,7 @@ internal object ClientProtocolDecoder {
       _fill = fill,
       _stroke = stroke,
       _strokeWidth = strokeWidth,
+      hitRegions = hitRegions,
       childrenList = children,
       needsAe2dAttributes = needsAe2dAttributes,
     )

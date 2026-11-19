@@ -37,16 +37,15 @@ Android, iOS and the web, and the same as Aether's SVG animations.
 
 ```jsx
 <Lottie url="https://example.com/heart.json" playbackState={playing ? "playing" : "paused"}
-        loop onAnimationComplete={() => setState("loops", loops + 1)}>
-  <Image src="/heart_poster.png" />   {/* poster: shown until the first frame and on error */}
-</Lottie>
+        loop onAnimationComplete={() => setState("loops", loops + 1)}
+        fallback={<Image src="/heart_poster.png" />} />
 ```
 
 Props, events and their types are in
-[`aether_native_view.json`](aether_native_view.json). The children are the
-poster and the fallback: they render while the animation loads, if it fails to
-load, on untrusted routes where a `url` isn't `https`, and on clients that
-didn't link the package.
+[`aether_native_view.json`](aether_native_view.json). `fallback` is the poster
+and the fallback (a native view takes no children): it renders while the
+animation loads, if it fails to load, on untrusted routes where a `url` isn't
+`https`, and on clients that didn't link the package.
 
 ## Security
 

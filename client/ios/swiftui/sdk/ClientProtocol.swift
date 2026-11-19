@@ -1784,12 +1784,47 @@ struct CursorWriter {
 
 // MARK: - SVG
 
+/// One interactive region of `SvgElement.hit_regions` (`STATE_SEMANTICS.md` §16.1): bounds, plus an
+/// optional exact outline.
+public struct ClientSvgHitRegion: Hashable, Sendable {
+  public var id: String = ""
+  public var kind: String = ""
+  public var label: String = ""
+  public var x: Float = 0
+  public var y: Float = 0
+  public var width: Float = 0
+  public var height: Float = 0
+  public var callback: String = ""
+  public var tooltip: String = ""
+  /// Optional exact outline `[x0, y0, x1, y1, ...]` inside the bounds.
+  public var polygon: [Float] = []
+  /// When positive, `polygon` is an open polyline hit within this distance.
+  public var strokeSlop: Float = 0
+
+  public init() {}
+
+  init(cursor c: inout UpbBinaryCursor) {
+    id = c.str()
+    kind = c.str()
+    label = c.str()
+    x = c.f32()
+    y = c.f32()
+    width = c.f32()
+    height = c.f32()
+    callback = c.str()
+    tooltip = c.str()
+    strokeSlop = c.f32()
+    polygon = c.list { $0.f32() }
+  }
+}
+
 /// The static SVG renderer's view of one `SvgElement` (`write_static_svg_element` in
 /// `core/src/proto_cursor.rs`). Presentation attributes the static renderer cannot draw are folded
 /// into `needsAe2dAttributes`; such an element is handed to AE2D instead.
 public struct ClientSvgElement: Hashable, Sendable {
   public var type: SvgElementType = .unspecified
   public var viewBox: String = ""
+  public var preserveAspectRatio: String = ""
   public var animate: Bool = false
   /// A transform, an opacity, a dash, a clip path or a non-default line cap / join is set.
   public var needsAe2dAttributes: Bool = false
@@ -1811,6 +1846,7 @@ public struct ClientSvgElement: Hashable, Sendable {
   public var fill: ClientExpr?
   public var stroke: ClientExpr?
   public var strokeWidth: ClientExpr?
+  public var hitRegions: [ClientSvgHitRegion] = []
   public var children: [ClientSvgElement] = []
 
   public init() {}
@@ -1825,6 +1861,7 @@ public struct ClientSvgElement: Hashable, Sendable {
   init(cursor c: inout UpbBinaryCursor) {
     type = clientEnum(c.i32(), .unspecified)
     viewBox = c.str()
+    preserveAspectRatio = c.str()
     animate = c.bool()
     needsAe2dAttributes = c.bool()
     func expr(_ c: inout UpbBinaryCursor) -> ClientExpr? {
@@ -1848,6 +1885,7 @@ public struct ClientSvgElement: Hashable, Sendable {
     fill = expr(&c)
     stroke = expr(&c)
     strokeWidth = expr(&c)
+    hitRegions = c.list { ClientSvgHitRegion(cursor: &$0) }
     children = c.list { ClientSvgElement(cursor: &$0) }
   }
 }

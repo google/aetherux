@@ -25,6 +25,14 @@ package(
 
 exports_files([
     "aether_app_config.json",
+    "locales/en.json",
+    "src/debug.tsx",
+    "src/dev_menu.tsx",
+    "src/error.tsx",
+    "src/icon.svg",
+    "src/index.tsx",
+    "src/native_views/CustomCard/fallback.tsx",
+    "src/native_views/CustomCard/index.d.ts",
     "src/images/aetherux_icon_black.svg",
     "src/images/aetherux_icon_white.svg",
     "src/images/aetherux_logo_black.svg",
@@ -50,12 +58,14 @@ filegroup(
     srcs = [
         "BUILD",
         "aether_app_config.json",
+        "src/icon.svg",
     ] + glob([
         "locales/**/*.json",
         "src/.well-known/*",
         "src/**/*.tsx",
         "src/**/*.md",
         "src/images/**/*",
+        "src/native_views/**/*",
         "src/resources/**/*",
     ]) + [
         "//apps/aetherux/src/compose:compose_sources",
@@ -69,6 +79,15 @@ filegroup(
 
 # i18next JSON v4 message catalogs (`i18n.locales_dir`): read by the compilers
 # for default messages and key validation, and by the server per request.
+# The site docs (all locales), for the docs snippet type-check (`docs_typecheck/`).
+filegroup(
+    name = "docs_markdown",
+    srcs = glob(["src/docs/**/*.md"]),
+    visibility = [
+        "//:__subpackages__",
+    ],
+)
+
 filegroup(
     name = "locales",
     srcs = glob(["locales/**/*.json"]),
@@ -112,6 +131,4 @@ aether_app_dist(
     ],
     entry_src = "src/index.tsx",
     out_dir_name = "dist",
-    three_live_bundle = "//three_live/three-live:compile_three_live_full_min",
-    xr_live_bundle = "//three_live/xr-live:compile_xr_live_full_min",
 )

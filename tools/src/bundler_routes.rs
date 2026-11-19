@@ -36,15 +36,21 @@ fn build_native_asset_seed(
     platform: &str,
 ) -> repository_bundle_rust_proto::NativeAssetSeed {
     use aether_common::native_assets::{
-        style_table_file_name, tokens_file_name, LATEST, STYLES_DIR,
+        icons_bundle_file_name, style_table_file_name, tokens_file_name, ICONS_DIR, LATEST,
+        STYLES_DIR,
     };
     let style_table = fs::read(styles_dir.join(style_table_file_name(LATEST))).unwrap_or_default();
     let tokens = fs::read(dist_path.join(STYLES_DIR).join(tokens_file_name(platform, LATEST)))
+        .unwrap_or_default();
+    let icon_bundle = fs::read(dist_path.join(ICONS_DIR).join(icons_bundle_file_name(LATEST)))
         .unwrap_or_default();
     let mut seed = repository_bundle_rust_proto::NativeAssetSeed::new();
     seed.set_platform(platform.to_string());
     seed.set_style_table(style_table);
     seed.set_tokens(tokens);
+    if !icon_bundle.is_empty() {
+        seed.set_icon_bundle(icon_bundle);
+    }
     seed.set_protocol_epoch(aether_common::PROTOCOL_EPOCH);
     seed
 }
@@ -52,20 +58,16 @@ fn build_native_asset_seed(
 /// Writes `aether_seed.<platform>.pb` for every native platform into
 /// `bundles_dist_dir` and returns the seeds by platform. Apps package the seed
 /// so the core holds the shipped styles and tokens before the first request.
-/// `.flutter.` and `.windows.` seeds are emitted only when `emit_flutter` /
-/// `emit_windows` are true.
+/// The `.windows.` seed is emitted only when `emit_windows` is true. Flutter
+/// apps package the seed of the OS they run on (client/flutter/tools/stage_flutter.py).
 pub(super) fn write_native_asset_seeds(
     dist_path: &Path,
     styles_dir: &Path,
     bundles_dist_dir: &Path,
-    emit_flutter: bool,
     emit_windows: bool,
 ) -> Vec<(&'static str, repository_bundle_rust_proto::NativeAssetSeed)> {
     let _ = fs::create_dir_all(bundles_dist_dir);
     let mut platforms: Vec<&'static str> = NATIVE_SEED_PLATFORMS.to_vec();
-    if emit_flutter {
-        platforms.push("flutter");
-    }
     if emit_windows {
         platforms.push("windows");
     }
@@ -119,7 +121,21 @@ pub(super) fn link_route_styles(
         let Some(mut screen) = aether_styles::ScreenBytes::parse(&item.pb_bytes) else {
             continue;
         };
-        for finding in screen.link(&index, &mut builder) {
+        let inline_css = screen.screen.css_passthrough().to_str().unwrap_or("").to_string();
+        let findings = if inline_css.trim().is_empty() {
+            screen.link(&index, &mut builder)
+        } else {
+            let mut route_index = index.clone();
+            let (style_layer, ..) = aether_web_ssr::css::parse_css_to_layer_with_profile(
+                aether_web_ssr::Layer::App,
+                "app",
+                &inline_css,
+                aether_web_ssr::CompilerProfile::Permissive,
+            );
+            let _ = route_index.add_layer(protobuf::AsView::as_view(&style_layer), "<inline>");
+            screen.link(&route_index, &mut builder)
+        };
+        for finding in findings {
             eprintln!(
                 "  [WARN] [Styles] {} {} #{}: {}",
                 finding.code, item.route_key, finding.node_id, finding.message
@@ -731,8 +747,6 @@ pub struct AetherBuildCache {
     #[serde(default)]
     pub macos_token_hash: String,
     #[serde(default)]
-    pub flutter_token_hash: String,
-    #[serde(default)]
     pub windows_token_hash: String,
     #[serde(default)]
     pub web_token_hash: String,
@@ -816,7 +830,6 @@ pub(super) fn check_cache_entry(
     android_token_hash: &str,
     ios_token_hash: &str,
     macos_token_hash: &str,
-    flutter_token_hash: &str,
     windows_token_hash: &str,
     web_token_hash: &str,
 ) -> Option<ProcessedRouteOutput> {
@@ -826,7 +839,6 @@ pub(super) fn check_cache_entry(
         || cache.android_token_hash != android_token_hash
         || cache.ios_token_hash != ios_token_hash
         || cache.macos_token_hash != macos_token_hash
-        || cache.flutter_token_hash != flutter_token_hash
         || cache.windows_token_hash != windows_token_hash
         || cache.web_token_hash != web_token_hash
     {

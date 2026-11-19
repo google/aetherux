@@ -21,6 +21,7 @@
 <ae-three-live
   id="${id}"
   class="${class||}"
+  data-ae-capabilities="${capabilities||none}"
   src="${src||}"
   scene-src="${sceneSrc||}"
   ios-src="${iosSrc||}"
@@ -147,6 +148,6 @@
   ae-on-score-change="${onScoreChange||}"
   ae-on-scenario-end="${onScenarioEnd||}"
   style="display: block; ${style||}">
-  ${children||}
+  ${fallback||}
 </ae-three-live>
 <script src="/native_views/ThreeLive/web/three_live_view.js" defer></script>

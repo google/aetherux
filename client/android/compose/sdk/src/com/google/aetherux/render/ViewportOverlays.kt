@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.sp
  * action is triggered. Constrained within the Aether viewport and prominently badged.
  */
 @Composable
-fun UntrustedDialogOverlay(dialog: UiViewportState.DialogModel, onDismiss: () -> Unit) {
+fun UntrustedDialogOverlay(dialog: AetherHostState.DialogModel, onDismiss: () -> Unit) {
   Box(
     modifier = Modifier.fillMaxSize().background(Color(0x66000000)).clickable(onClick = onDismiss),
     contentAlignment = Alignment.Center,

@@ -495,6 +495,7 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     let probe_cells: [std::cell::OnceCell<Vec<serde_json::Value>>; 16] =
         std::array::from_fn(|_| std::cell::OnceCell::new());
     let agent_stamps = super::agent_tools::AgentToolStamps::from_screen(&screen, is_trusted);
+    let mut icon_symbols = std::collections::BTreeMap::new();
     let mut visitor = SinglePassVisitor {
         html_buf: &mut body_html,
         manifest_entries: &mut manifest_entries,
@@ -533,6 +534,7 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
         referenced_node_ids: &active_prepass.referenced_node_ids,
         row_recorder: std::cell::RefCell::new(None),
         agent_stamps: &agent_stamps,
+        icon_symbols: Some(&mut icon_symbols),
     };
     visitor.visit_node_inplace(&root_view);
     let atomic_sink = std::mem::take(&mut visitor.atomic);
@@ -796,6 +798,12 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
         required_plugins.insert("webmcp".to_string());
     }
 
+    // Per-page deduplicated SVG `<symbol>` sprite for all static and branch-bound icons on this
+    // route; rides inside `#ae-root` so SPA navigations swap it with the route's markup.
+    if !icon_symbols.is_empty() {
+        body_html.push_str(&super::icon::format_icon_sprite_svg(&icon_symbols));
+    }
+
     let script_mod = screen.script_module().to_str().unwrap_or("");
     let route_scripts = generate_route_scripts_with_bindings(
         &manifest_entries,
@@ -906,6 +914,12 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
             serde_json::Value::Number(revalidate_seconds.into()),
         );
     }
+    if let Some(ih) =
+        frozen_registry.icons.as_ref().map(|b| b.bundle_hash()).filter(|s| !s.is_empty())
+    {
+        manifest_map
+            .insert("icon_bundle_hash".to_string(), serde_json::Value::String(ih.to_string()));
+    }
     let lfh_manifest_tag = format!(
         "<script id=\"{}\" type=\"application/json\">{}</script>",
         ID_MANIFEST,
@@ -987,8 +1001,13 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     // any other rule names a layer.
     // Atomic rules the global stylesheet (inlined on a cold start, else cached) already has are
     // not repeated.
-    let inlined_css =
-        format!("{}{}", atomic_sink.page_css_excluding(&frozen_registry.global_classes), page_css);
+    let passthrough_css = screen.css_passthrough().to_str().unwrap_or("");
+    let inlined_css = format!(
+        "{}{}{}",
+        atomic_sink.page_css_excluding(&frozen_registry.global_classes),
+        page_css,
+        passthrough_css
+    );
 
     let description_str = screen.description().to_str().unwrap_or("");
     let description = if !description_str.trim().is_empty() {
@@ -1328,6 +1347,7 @@ pub fn transcode_tree_patches(
             referenced_node_ids: &prepass.referenced_node_ids,
             row_recorder: std::cell::RefCell::new(None),
             agent_stamps: &agent_stamps,
+            icon_symbols: None,
         };
         visitor.visit_node_inplace(&node_view);
         atomic =

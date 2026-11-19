@@ -1,0 +1,148 @@
+/*
+ * Copyright 2026 Google LLC
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The documentation shell's Web companion theme: drawer animations, table
+   striping, heading link icons and browser control resets for apps that mount
+   markdown (`FrameworkStylesConfig.docs`). Ships in `@layer theme` after the
+   app's theme and `aether-docs-theme.css`. */
+
+.ae-doc-category-group:last-child {
+  margin-bottom: 0;
+}
+
+@keyframes ae-backdrop-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ae-drawer-slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.ae-doc-drawer,
+.ae-drawer {
+  animation: ae-backdrop-fade-in 0.22s ease-out forwards;
+}
+
+.ae-drawer > aside.ae-doc-sidebar,
+.ae-doc-drawer aside.ae-doc-sidebar,
+.ae-drawer-left .ae-drawer-content {
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-4);
+  animation: ae-drawer-slide-in 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.ae-doc-sidebar-nav .ae-button {
+  width: 100%;
+  height: auto;
+  min-height: 32px;
+  font-size: var(--text-xs);
+  padding: 7px 12px;
+  line-height: var(--leading-normal);
+}
+
+.ae-doc-sidebar-nav .ae-button.active {
+  color: var(--color-primary);
+  background-color: var(--color-primary-subtle);
+  font-weight: 600;
+}
+
+.markdown-body table {
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.markdown-body :is(th, td) {
+  border: 1px solid var(--color-border);
+}
+
+.markdown-body th {
+  background-color: var(--color-surface-subtle);
+  font-weight: 600;
+}
+
+.markdown-body tr:nth-child(even) {
+  background-color: var(--color-surface-subtle);
+}
+
+aside.ae-doc-toc nav {
+  border-left: 1px solid var(--color-border);
+  padding-left: var(--space-3);
+}
+
+.ae-doc-nav-card {
+  transition: var(--transition-fast);
+}
+
+.ae-doc-pre {
+  tab-size: 2;
+}
+
+dialog.ae-doc-search-modal[open] {
+  align-items: flex-start;
+  padding-top: 12vh;
+}
+
+select.ae-doc-lang-picker,
+select.ae-doc-lang-picker:focus,
+select.ae-doc-lang-picker:focus-visible {
+  border: none;
+  box-shadow: none;
+}
+
+.markdown-body :is(h2, h3)[id] {
+  cursor: pointer;
+}
+
+.markdown-body :is(h2, h3)[id]::after {
+  content: "";
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  margin-inline-start: 8px;
+  vertical-align: middle;
+  background-color: var(--color-text-muted);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.markdown-body :is(h2, h3)[id]:hover::after {
+  opacity: 0.75;
+}
+
+.markdown-body :is(h2, h3)[id][data-copied="true"]::after {
+  opacity: 1;
+  background-color: var(--color-success);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+}

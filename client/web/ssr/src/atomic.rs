@@ -78,7 +78,9 @@ impl WebStyles {
         for layer in sheet.layers() {
             match layer.layer() {
                 Layer::App => index.add_layer(layer, "app"),
-                Layer::Components => {
+                // The framework's and the theme's rules stay native CSS on web
+                // (`@layer components` / `@layer theme`): their classes stay on the DOM.
+                Layer::Components | Layer::Theme => {
                     for cls in layer.classes() {
                         framework.insert(cls.class_name().to_str().unwrap_or_default().to_string());
                     }
@@ -1141,7 +1143,7 @@ impl AtomicSink {
 
 /// The web cascade layers, lowest first. `inline` (the nodes' own `style={{}}`) is above the
 /// app's `*.web.css`, as inline styles beat stylesheets.
-pub const LAYER_ORDER: &str = "@layer reset, tokens, components, app, atomic, web, inline;";
+pub const LAYER_ORDER: &str = "@layer reset, tokens, components, theme, app, atomic, web, inline;";
 
 /// `@layer atomic { … }`, then `@layer inline { … }` when any rule renders an inline style;
 /// each in [`rule_order_key`] order.
@@ -1537,7 +1539,7 @@ mod tests {
         sink.emit_with(&resolved, &ctx, &origin);
         let css = sink.page_css();
         assert!(
-            css.starts_with("@layer reset, tokens, components, app, atomic, web, inline;"),
+            css.starts_with("@layer reset, tokens, components, theme, app, atomic, web, inline;"),
             "{css}"
         );
         let inline_at = css.find("@layer inline {").expect(&css);

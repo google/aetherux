@@ -59,6 +59,91 @@ pub(super) fn jsx_tag_name<'a>(elem: &'a JSXElement<'a>) -> &'a str {
     get_element_tag_name(&elem.opening_element.name)
 }
 
+/// Whether `elem` has a block-level element child (`<div>`, `<VStack>`, `<img>`, a list, …):
+/// an `<a>` or a `<button>` holding one lays out as a box rather than inline content.
+pub(super) fn has_block_element_children(elem: &JSXElement<'_>) -> bool {
+    elem.children.iter().any(|c| match c {
+        JSXChild::Element(el) => matches!(
+            get_element_tag_name(&el.opening_element.name),
+            "Box"
+                | "ZStack"
+                | "div"
+                | "VStack"
+                | "HStack"
+                | "Stack"
+                | "ScrollView"
+                | "Image"
+                | "img"
+                | "section"
+                | "article"
+                | "main"
+                | "header"
+                | "footer"
+                | "nav"
+                | "aside"
+                | "ul"
+                | "ol"
+                | "dl"
+                | "li"
+        ),
+        _ => false,
+    })
+}
+
+/// Whether the HTML `<button>` `elem` lowers to a pressable `BOX` (button semantics) instead of
+/// a `BUTTON`: its static inline style lays it out as a column (`flexDirection: 'column'` /
+/// `'column-reverse'`), or it holds block content. Every client draws a `BUTTON`'s children
+/// in one centered row (Compose's `Button` content is a `RowScope`), so such a button would
+/// render differently from the browser. A button whose behaviour only a `BUTTON` carries keeps
+/// it: a form `type="submit"` / `"reset"` (or a dynamic `type`), one inside a `<form>` (`in_form`)
+/// without `type="button"` (HTML's default type there is `submit`), `disabled`, form-owner
+/// attributes (`form`, `formAction`, ...), or a spread that may set any of them.
+pub(super) fn html_button_lays_out_as_box(elem: &JSXElement<'_>, in_form: bool) -> bool {
+    let mut column = false;
+    let mut plain_button_type = false;
+    for item in &elem.opening_element.attributes {
+        let JSXAttributeItem::Attribute(attr) = item else { return false };
+        let JSXAttributeName::Identifier(id) = &attr.name else { continue };
+        match id.name.as_str() {
+            "type" => match attr.value.as_ref() {
+                Some(JSXAttributeValue::StringLiteral(s)) if s.value.as_str() == "button" => {
+                    plain_button_type = true;
+                }
+                _ => return false,
+            },
+            "disabled" | "form" | "formAction" | "formaction" | "formMethod" | "formmethod"
+            | "formTarget" | "formtarget" | "formNoValidate" | "formnovalidate" | "formEncType"
+            | "formenctype" | "popoverTarget" | "popovertarget" | "commandfor" | "command" => {
+                return false
+            }
+            "style" => {
+                let Some(JSXAttributeValue::ExpressionContainer(c)) = attr.value.as_ref() else {
+                    continue;
+                };
+                let Some(Expression::ObjectExpression(obj)) =
+                    c.expression.as_expression().map(Expression::without_parentheses)
+                else {
+                    continue;
+                };
+                for prop in &obj.properties {
+                    let ObjectPropertyKind::ObjectProperty(p) = prop else { continue };
+                    if p.key.static_name().as_deref() != Some("flexDirection") {
+                        continue;
+                    }
+                    if let Expression::StringLiteral(s) = p.value.without_parentheses() {
+                        column = matches!(s.value.as_str(), "column" | "column-reverse");
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if in_form && !plain_button_type {
+        return false;
+    }
+    column || has_block_element_children(elem)
+}
+
 /// Renders `node` only while `cond` holds. A node that already carries a
 /// render condition -- from an `&&` or a ternary nested inside this one --
 /// keeps it, conjoined with `cond`: the runtimes read one
@@ -306,12 +391,90 @@ impl<'a> Lowerer<'a> {
                 }
                 return Ok(());
             }
+            if tag_name == "style" {
+                return self.lower_style_element(elem);
+            }
             self.one_output_level_deeper(elem.span, |cx| {
                 cx.emit(parent, |cx, node| cx.lower_host_element(elem, tag_name, node))
             })
         })();
         self.scope.script_locales.truncate(prev_script_locales);
         result
+    }
+
+    fn extract_static_css_expr(&self, expr: &'a Expression<'a>) -> Option<Cow<'a, str>> {
+        let unwrapped = expr.without_parentheses();
+        if let Some(s) = self.extract_static_expr_value(unwrapped) {
+            return Some(s);
+        }
+        if let Expression::TemplateLiteral(tpl) = unwrapped {
+            if let Some(s) = self.extract_static_template_literal(tpl) {
+                return Some(Cow::Owned(s));
+            }
+        }
+        if let Ok(cel) = self.try_to_proto_cel(unwrapped) {
+            if let Some(s) = crate::expr::const_fold::const_text(&cel) {
+                return Some(Cow::Owned(s));
+            }
+        }
+        None
+    }
+
+    fn lower_style_element(&mut self, elem: &'a JSXElement<'a>) -> Result<(), CompileError> {
+        let mut css_accum = String::new();
+        for attr in &elem.opening_element.attributes {
+            let JSXAttributeItem::Attribute(jsx_attr) = attr else { continue };
+            let attr_name = match &jsx_attr.name {
+                JSXAttributeName::Identifier(id) => id.name.as_str(),
+                JSXAttributeName::NamespacedName(ns) => ns.name.name.as_str(),
+            };
+            if attr_name == "dangerouslySetInnerHTML" {
+                if let Some(JSXAttributeValue::ExpressionContainer(c)) = &jsx_attr.value {
+                    if let Some(Expression::ObjectExpression(obj)) =
+                        c.expression.as_expression().map(Expression::without_parentheses)
+                    {
+                        for prop in &obj.properties {
+                            if let ObjectPropertyKind::ObjectProperty(p) = prop {
+                                let key_name = match &p.key {
+                                    PropertyKey::StaticIdentifier(id) => id.name.as_str(),
+                                    PropertyKey::StringLiteral(s) => s.value.as_str(),
+                                    _ => "",
+                                };
+                                if key_name == "__html" {
+                                    if let Some(s) = self.extract_static_css_expr(&p.value) {
+                                        css_accum.push_str(&s);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for child in &elem.children {
+            match child {
+                JSXChild::Text(t) => {
+                    if !t.value.trim().is_empty() {
+                        css_accum.push_str(t.value.as_str());
+                    }
+                }
+                JSXChild::ExpressionContainer(c) => match &c.expression {
+                    JSXExpression::StringLiteral(s) => css_accum.push_str(s.value.as_str()),
+                    _ => {
+                        if let Some(expr) = c.expression.as_expression() {
+                            if let Some(s) = self.extract_static_css_expr(expr) {
+                                css_accum.push_str(&s);
+                            }
+                        }
+                    }
+                },
+                _ => {}
+            }
+        }
+        if !css_accum.trim().is_empty() {
+            self.styles.inline_css.push(css_accum);
+        }
+        Ok(())
     }
 
     /// Runs `lower` with the output tree one level deeper and one node
@@ -683,7 +846,7 @@ impl<'a> Lowerer<'a> {
                 }
                 NodeType::Canvas
             }
-            "Suspense" => NodeType::Suspense,
+            "Suspense" | "React.Suspense" => NodeType::Suspense,
             "CameraView" => {
                 node.class_selectors_mut().push("camera-view");
                 NodeType::CameraView
@@ -742,51 +905,24 @@ impl<'a> Lowerer<'a> {
             }
             "meter" | "Gauge" => {
                 node.set_a11y_role("meter");
-                if tag_name == "meter" {
-                    node.set_semantic_tag(SemanticTag::Meter);
-                }
+                node.set_semantic_tag(SemanticTag::Meter);
+                NodeType::Box
+            }
+            "button" if html_button_lays_out_as_box(elem, self.walk.inside_form) => {
+                // A `<button>` laid out as a column (or holding block content) is a
+                // pressable box with button semantics, as in the browser: the native
+                // `BUTTON` puts its children in one centered row (`RenderButtonNode`'s
+                // `RowScope`, `place_button`), which would draw this column as a row.
+                node.set_a11y_role("button");
+                node.set_semantic_tag(SemanticTag::Button);
                 NodeType::Box
             }
             "Button" | "button" => {
                 node.set_a11y_role("button");
                 NodeType::Button
             }
-            "Link" | "a" => {
-                let has_block_children = elem.children.iter().any(|c| match c {
-                    JSXChild::Element(el) => {
-                        let child_tag = match &el.opening_element.name {
-                            JSXElementName::Identifier(ident) => ident.name.as_str(),
-                            JSXElementName::IdentifierReference(ident) => ident.name.as_str(),
-                            JSXElementName::NamespacedName(ns) => ns.name.name.as_str(),
-                            JSXElementName::MemberExpression(mem) => mem.property.name.as_str(),
-                            JSXElementName::ThisExpression(_) => "this",
-                        };
-                        matches!(
-                            child_tag,
-                            "Box"
-                                | "ZStack"
-                                | "div"
-                                | "VStack"
-                                | "HStack"
-                                | "Stack"
-                                | "ScrollView"
-                                | "Image"
-                                | "img"
-                                | "section"
-                                | "article"
-                                | "main"
-                                | "header"
-                                | "footer"
-                                | "nav"
-                                | "aside"
-                                | "ul"
-                                | "ol"
-                                | "dl"
-                                | "li"
-                        )
-                    }
-                    _ => false,
-                });
+            "Link" | "NavLink" | "a" => {
+                let has_block_children = has_block_element_children(elem);
 
                 node.set_a11y_role("link");
                 node.set_semantic_tag(SemanticTag::A);
@@ -972,30 +1108,39 @@ impl<'a> Lowerer<'a> {
                         }
                         self.sink.push(diag);
                         NodeType::Box
-                    } else if let Some(import_src) =
-                        self.module().imports.get(tag_name).map(|bound| bound.source)
+                    } else if let Some((import_src, import_kind)) = self
+                        .module()
+                        .imports
+                        .get(tag_name)
+                        .map(|bound| (bound.source, bound.kind.clone()))
                     {
-                        let is_native_src = import_src == "aetherux"
-                            || import_src == "aether"
-                            || import_src.starts_with("@aether/")
-                            || import_src.contains("native_views");
-                        if let Some(builtin) = is_native_src
+                        let is_lucide_src =
+                            import_src == "lucide-react" || import_src == "lucide-react-native";
+                        let is_framework_src = matches!(
+                            import_src,
+                            "aether"
+                                | "Aether"
+                                | "aetherux"
+                                | "@aether/client"
+                                | "@aether/ui"
+                                | "@aetherux/client"
+                                | "@aetherux/react"
+                        );
+                        if let ImportKind::NativeView(component_name) = import_kind {
+                            node.set_custom_type(component_name);
+                            NodeType::NativeView
+                        } else if matches!(import_kind, ImportKind::FailedModule) {
+                            node.set_custom_type(tag_name);
+                            NodeType::Custom
+                        } else if is_lucide_src {
+                            let icon_name = Self::lucide_tag_to_icon_name(tag_name);
+                            node.set_text_value(&icon_name);
+                            NodeType::Icon
+                        } else if let Some(builtin) = is_framework_src
                             .then(|| Self::lower_builtin_component(tag_name, elem, node))
                             .flatten()
                         {
                             builtin
-                        } else if is_native_src
-                            && aether_web_ssr::native_views::is_registered_native_view(tag_name)
-                        {
-                            node.set_custom_type(tag_name);
-                            NodeType::NativeView
-                        } else if import_src.starts_with('.')
-                            || import_src.contains("custom_types")
-                            || import_src.contains("components")
-                            || is_native_src
-                        {
-                            node.set_custom_type(tag_name);
-                            NodeType::Custom
                         } else {
                             let span = self.resolve_source_span(
                                 elem.opening_element.span.start as usize,
@@ -1076,7 +1221,7 @@ impl<'a> Lowerer<'a> {
                                     "Unknown component <{tag_name}>. Components, custom types, and native views must be explicitly imported before use."
                                 ),
                                 format!(
-                                    "Import {{ {tag_name} }} from \"path/to/{tag_name}\" or \"/native_views/{tag_name}\"."
+                                    "Import {{ {tag_name} }} from \"path/to/{tag_name}\", \"../native_views/{tag_name}\", or its `@aether/*` package."
                                 ),
                             )
                         };
@@ -1623,7 +1768,11 @@ impl<'a> Lowerer<'a> {
                         && matches!(child, JSXChild::Element(e)
                             if get_element_tag_name(&e.opening_element.name) == "source"))
                 });
-                if mapped_type != NodeType::Picker {
+                if node.r#type() == NodeType::NativeView {
+                    // Contract 3: a native view's fallback is `fallback={…}`
+                    // (lowered below), and it takes no children.
+                    self.refuse_native_view_children(tag_name, elem);
+                } else if mapped_type != NodeType::Picker {
                     self.lower_jsx_children(
                         &mut Parent::Node(node),
                         children,
@@ -1720,6 +1869,10 @@ impl<'a> Lowerer<'a> {
             }
         }
 
+        if node.r#type() == NodeType::NativeView && node.custom_type() == "MermaidLive" {
+            self.lower_mermaid_live_node(elem, node);
+        }
+
         // After the children: AE1081 reads the rows as lowered.
         if node.r#type() == NodeType::ScrollView {
             self.validate_scroll_item_size(tag_name, current_node_id, elem, node);
@@ -1808,92 +1961,6 @@ impl<'a> Lowerer<'a> {
         } else {
             None
         }
-    }
-
-    /// The text a static expression stands for -- a literal, a name bound to
-    /// one, an image import, a literal array or object as JSON -- borrowed
-    /// from the source wherever the source spells it the same way.
-    pub(super) fn extract_static_expr_value(
-        &self,
-        expr: &'a Expression<'a>,
-    ) -> Option<Cow<'a, str>> {
-        self.extract_static_expr_value_in(expr, self.scope.view)
-    }
-
-    /// [`Self::extract_static_expr_value`] for an expression written at
-    /// `view`: a value followed out of a prop or constant is read where it
-    /// was written.
-    pub(super) fn extract_static_expr_value_in(
-        &self,
-        expr: &'a Expression<'a>,
-        view: View,
-    ) -> Option<Cow<'a, str>> {
-        let unwrapped = expr.without_parentheses();
-        match unwrapped {
-            Expression::StringLiteral(s) => Some(Cow::Borrowed(s.value.as_str())),
-            Expression::NumericLiteral(n) => Some(number_text(n)),
-            Expression::BooleanLiteral(b) => Some(bool_text(b.value)),
-            Expression::Identifier(ident) => {
-                if let Some(img_path) = self.image_import(ident.name.as_str()) {
-                    return Some(Cow::Owned(img_path.to_owned()));
-                }
-                match self.bound_in(ident.name.as_str(), view)? {
-                    Bound { value: BoundValue::String(s), .. } => Some(Cow::Borrowed(s)),
-                    Bound { value: BoundValue::Number(n), .. } => Some(Cow::Owned(n.to_string())),
-                    Bound { value: BoundValue::Bool(b), .. } => Some(bool_text(b)),
-                    Bound { value: BoundValue::Expression(e), view } => {
-                        self.extract_static_expr_value_in(e, view)
-                    }
-                    _ => None,
-                }
-            }
-            Expression::StaticMemberExpression(mem) => {
-                if let Expression::Identifier(obj_id) = mem.object.without_parentheses() {
-                    if mem.property.name.as_str() == "src" {
-                        if let Some(img_path) = self.image_import(obj_id.name.as_str()) {
-                            return Some(Cow::Owned(img_path.to_owned()));
-                        }
-                    }
-                }
-                None
-            }
-            Expression::ArrayExpression(_) | Expression::ObjectExpression(_) => {
-                literal_json(unwrapped)
-                    .map(|jv| Cow::Owned(serde_json::to_string(&jv).unwrap_or_default()))
-            }
-            _ => None,
-        }
-    }
-
-    pub(super) fn extract_static_template_literal(
-        &self,
-        tpl: &TemplateLiteral<'a>,
-    ) -> Option<String> {
-        self.extract_static_template_literal_in(tpl, self.scope.view)
-    }
-
-    /// [`Self::extract_static_template_literal`] for a literal written at `view`.
-    pub(super) fn extract_static_template_literal_in(
-        &self,
-        tpl: &TemplateLiteral<'a>,
-        view: View,
-    ) -> Option<String> {
-        let mut out = String::new();
-        for (i, quasi) in tpl.quasis.iter().enumerate() {
-            out.push_str(
-                quasi.value.cooked.as_ref().map_or(quasi.value.raw.as_str(), |c| c.as_str()),
-            );
-            if i < tpl.expressions.len() {
-                if let Some(static_val) =
-                    self.extract_static_expr_value_in(&tpl.expressions[i], view)
-                {
-                    out.push_str(&static_val);
-                } else {
-                    return None;
-                }
-            }
-        }
-        Some(out)
     }
 
     /// What `child` contributes to an `<Html>` document. Anything that is
@@ -1994,175 +2061,6 @@ impl<'a> Lowerer<'a> {
                 HtmlChildKind::Invalid
             }
         }
-    }
-
-    pub(super) fn expr_to_initial_json(&self, expr: &Expression<'a>) -> serde_json::Value {
-        self.expr_to_initial_json_in(expr, self.scope.view)
-    }
-
-    /// [`Self::expr_to_initial_json`] for an expression written at `view`.
-    pub(super) fn expr_to_initial_json_in(
-        &self,
-        expr: &Expression<'a>,
-        view: View,
-    ) -> serde_json::Value {
-        let unwrapped = expr.without_parentheses();
-        match unwrapped {
-            Expression::StringLiteral(s) => serde_json::Value::String(s.value.to_string()),
-            Expression::NumericLiteral(n) => json_number(n.value),
-            Expression::BooleanLiteral(b) => serde_json::Value::Bool(b.value),
-            Expression::NullLiteral(_) => serde_json::Value::Null,
-            Expression::ArrayExpression(arr) => {
-                let elements: Vec<serde_json::Value> = arr
-                    .elements
-                    .iter()
-                    .filter_map(|el| {
-                        el.as_expression().map(|e| self.expr_to_initial_json_in(e, view))
-                    })
-                    .collect();
-                serde_json::Value::Array(elements)
-            }
-            Expression::ObjectExpression(obj) => {
-                let mut map = serde_json::Map::new();
-                for prop in &obj.properties {
-                    if let ObjectPropertyKind::ObjectProperty(p) = prop {
-                        let key_name = match &p.key {
-                            PropertyKey::StaticIdentifier(ident) => Some(ident.name.to_string()),
-                            PropertyKey::Identifier(ident) => Some(ident.name.to_string()),
-                            PropertyKey::StringLiteral(str_lit) => Some(str_lit.value.to_string()),
-                            _ => None,
-                        };
-                        if let Some(k) = key_name {
-                            map.insert(k, self.expr_to_initial_json_in(&p.value, view));
-                        }
-                    }
-                }
-                serde_json::Value::Object(map)
-            }
-            Expression::Identifier(ident) => {
-                let name = ident.name.as_str();
-                if let Some(init_val) = self.state.initial.get(name) {
-                    return init_val.clone();
-                }
-                if let Some((_, Binding::StateValue { key })) =
-                    self.binding_named_within(name, view.body)
-                {
-                    if let Some(init_val) = self.state.initial.get(key) {
-                        return init_val.clone();
-                    }
-                }
-                match self.bound_in(name, view) {
-                    Some(Bound { value: BoundValue::String(s), .. }) => {
-                        serde_json::Value::String(s.to_owned())
-                    }
-                    Some(Bound { value: BoundValue::Number(n), .. }) => serde_json::json!(n),
-                    Some(Bound { value: BoundValue::Bool(b), .. }) => serde_json::Value::Bool(b),
-                    Some(Bound { value: BoundValue::Expression(e), view }) => {
-                        self.expr_to_initial_json_in(e, view)
-                    }
-                    _ => serde_json::Value::Null,
-                }
-            }
-            Expression::LogicalExpression(logical) => {
-                let left = self.expr_to_initial_json_in(&logical.left, view);
-                let is_truthy =
-                    !matches!(&left, serde_json::Value::Null | serde_json::Value::Bool(false))
-                        && left.as_f64() != Some(0.0)
-                        && left.as_str() != Some("");
-                let keep_left = match logical.operator {
-                    LogicalOperator::Or => is_truthy,
-                    LogicalOperator::Coalesce => !left.is_null(),
-                    LogicalOperator::And => !is_truthy,
-                };
-                if keep_left {
-                    left
-                } else {
-                    self.expr_to_initial_json_in(&logical.right, view)
-                }
-            }
-            Expression::ConditionalExpression(cond) => {
-                let t = self.expr_to_initial_json_in(&cond.test, view);
-                let is_truthy =
-                    !matches!(&t, serde_json::Value::Null | serde_json::Value::Bool(false))
-                        && t.as_f64() != Some(0.0)
-                        && t.as_str() != Some("");
-                let branch = if is_truthy { &cond.consequent } else { &cond.alternate };
-                self.expr_to_initial_json_in(branch, view)
-            }
-            _ => serde_json::Value::Null,
-        }
-    }
-
-    pub(super) fn is_static_expr(&self, expr: &Expression<'a>) -> bool {
-        self.is_static_expr_in(expr, self.scope.view)
-    }
-
-    /// [`Self::is_static_expr`] for an expression written at `view`.
-    pub(super) fn is_static_expr_in(&self, expr: &Expression<'a>, view: View) -> bool {
-        let unwrapped = expr.without_parentheses();
-        match unwrapped {
-            Expression::StringLiteral(_)
-            | Expression::NumericLiteral(_)
-            | Expression::BooleanLiteral(_)
-            | Expression::NullLiteral(_) => true,
-            Expression::Identifier(ident) => matches!(
-                self.bound_in(ident.name.as_str(), view).map(|bound| bound.value),
-                Some(
-                    BoundValue::String(_)
-                        | BoundValue::Number(_)
-                        | BoundValue::Bool(_)
-                        | BoundValue::Null
-                )
-            ),
-            Expression::ArrayExpression(arr) => arr.elements.iter().all(|el| match el {
-                ArrayExpressionElement::SpreadElement(_) => false,
-                ArrayExpressionElement::Elision(_) => true,
-                _ => el.as_expression().map_or(false, |e| self.is_static_expr_in(e, view)),
-            }),
-            Expression::ObjectExpression(obj) => obj.properties.iter().all(|p| match p {
-                ObjectPropertyKind::ObjectProperty(prop) => {
-                    self.is_static_expr_in(&prop.value, view)
-                }
-                _ => false,
-            }),
-            Expression::TemplateLiteral(tpl) => {
-                tpl.expressions.iter().all(|e| self.is_static_expr_in(e, view))
-            }
-            _ => false,
-        }
-    }
-
-    /// Reads a statically-known string attribute off a JSX element.
-    ///
-    /// Only literal forms resolve: an attribute whose value is a dynamic
-    /// expression has no compile-time string and yields `None`.
-    pub(super) fn static_attribute_value(
-        &self,
-        elem: &JSXElement<'a>,
-        name: &str,
-    ) -> Option<Cow<'a, str>> {
-        for attr in &elem.opening_element.attributes {
-            let JSXAttributeItem::Attribute(jsx_attr) = attr else {
-                continue;
-            };
-            let attr_name = match &jsx_attr.name {
-                JSXAttributeName::Identifier(ident) => ident.name.as_str(),
-                JSXAttributeName::NamespacedName(ns) => ns.name.name.as_str(),
-            };
-            if attr_name != name {
-                continue;
-            }
-            return match &jsx_attr.value {
-                Some(JSXAttributeValue::StringLiteral(s)) => Some(Cow::Borrowed(s.value.as_str())),
-                Some(JSXAttributeValue::ExpressionContainer(c)) => match &c.expression {
-                    JSXExpression::StringLiteral(s) => Some(Cow::Borrowed(s.value.as_str())),
-                    JSXExpression::NumericLiteral(n) => Some(number_text(n)),
-                    _ => None,
-                },
-                _ => None,
-            };
-        }
-        None
     }
 
     /// Folds one `<option>` node into `parent.select_options`.
@@ -2427,131 +2325,6 @@ impl<'a> Lowerer<'a> {
     /// a JSX render-helper call, or a static JSX lookup -- rather than a value?
     pub(super) fn is_jsx_like(&self, e: &'a Expression<'a>) -> bool {
         self.expr_renders_jsx_in(e, self.scope.view, 8)
-    }
-
-    /// Why `e` is a number whenever it has a value -- "a number", "an
-    /// arithmetic result", "a `.length`", "state that starts as a number",
-    /// "a numeric constant" -- or `None` when nothing says so. Syntax, plus
-    /// what the compiler already knows about names: a prop or constant bound
-    /// to a number or to such an expression, and state whose initial value
-    /// is a number.
-    pub(super) fn known_numeric(&self, e: &'a Expression<'a>) -> Option<&'static str> {
-        self.known_numeric_within(e, 8, self.scope.view)
-    }
-
-    /// [`Self::known_numeric`] for an expression written at `view`,
-    /// following at most `depth` names (constants can name each other in a
-    /// cycle).
-    pub(super) fn known_numeric_within(
-        &self,
-        e: &'a Expression<'a>,
-        depth: usize,
-        view: View,
-    ) -> Option<&'static str> {
-        use oxc_syntax::operator::{BinaryOperator, UnaryOperator};
-        if depth == 0 {
-            return None;
-        }
-        match e.get_inner_expression() {
-            Expression::NumericLiteral(_) => Some("a number"),
-            Expression::UnaryExpression(unary) => match unary.operator {
-                UnaryOperator::UnaryNegation
-                | UnaryOperator::UnaryPlus
-                | UnaryOperator::BitwiseNot => Some("an arithmetic result"),
-                _ => None,
-            },
-            Expression::BinaryExpression(bin) => match bin.operator {
-                BinaryOperator::Subtraction
-                | BinaryOperator::Multiplication
-                | BinaryOperator::Division
-                | BinaryOperator::Remainder
-                | BinaryOperator::Exponential => Some("an arithmetic result"),
-                // `+` concatenates as soon as either side is a string.
-                BinaryOperator::Addition
-                    if self.known_numeric_within(&bin.left, depth, view).is_some()
-                        && self.known_numeric_within(&bin.right, depth, view).is_some() =>
-                {
-                    Some("an arithmetic result")
-                }
-                _ => None,
-            },
-            Expression::StaticMemberExpression(mem)
-                if matches!(mem.property.name.as_str(), "length" | "size") =>
-            {
-                Some("a `.length`")
-            }
-            Expression::CallExpression(call) => match call.callee.get_inner_expression() {
-                Expression::StaticMemberExpression(mem)
-                    if matches!(
-                        mem.property.name.as_str(),
-                        "indexOf" | "lastIndexOf" | "findIndex"
-                    ) =>
-                {
-                    Some("an index")
-                }
-                Expression::StaticMemberExpression(mem) if matches!(mem.object.get_inner_expression(), Expression::Identifier(id) if id.name == "Math") => {
-                    Some("a `Math` result")
-                }
-                Expression::Identifier(id)
-                    if matches!(id.name.as_str(), "parseInt" | "parseFloat" | "Number") =>
-                {
-                    Some("a parsed number")
-                }
-                _ => None,
-            },
-            Expression::Identifier(id) => {
-                let name = id.name.as_str();
-                match self.bound_in(name, view) {
-                    Some(Bound { value: BoundValue::Number(_), .. }) => {
-                        return Some("a numeric constant")
-                    }
-                    Some(Bound { value: BoundValue::Expression(inner), view }) => {
-                        return self.known_numeric_within(inner, depth - 1, view);
-                    }
-                    Some(_) => return None,
-                    None => {}
-                }
-                let named = self.binding_named_within(name, view.body);
-                if let Some((body, Binding::ModuleValue { init: Some(constant) })) = named {
-                    let module_scope = View { frame: None, body: Some(body) };
-                    return self
-                        .known_numeric_within(constant, depth - 1, module_scope)
-                        .map(|_| "a numeric constant");
-                }
-                // A state value by its key; a bare name is its own key.
-                let key = match named {
-                    Some((_, Binding::StateValue { key })) => key.as_str(),
-                    _ => name,
-                };
-                if let Some(spec) = self.state.repeater_scoped.get(key) {
-                    if spec.default_cel.has_const_expr() {
-                        let c = spec.default_cel.const_expr();
-                        if c.has_int64_value() || c.has_double_value() || c.has_uint64_value() {
-                            return Some("state that starts as a number");
-                        }
-                    }
-                }
-                if let Some(reason) = self.cel_derived_known_numeric(key) {
-                    return Some(reason);
-                }
-                matches!(self.state.initial.get(key), Some(serde_json::Value::Number(_)))
-                    .then_some("state that starts as a number")
-            }
-            _ => None,
-        }
-    }
-
-    /// The truth value of a ternary's test when it is decided at compile
-    /// time: a name bound to a literal prop or constant -- a string, a
-    /// number, a boolean, `null` -- or to markup, which is an object and so
-    /// true (`{icon ? <Slot>{icon}</Slot> : null}`).
-    pub(super) fn static_truthiness(&self, test: &'a Expression<'a>) -> Option<bool> {
-        let bound = match test.without_parentheses() {
-            Expression::Identifier(ident) => self.bound(ident.name.as_str())?,
-            Expression::StaticMemberExpression(m) => self.bound_member(m)?,
-            _ => return None,
-        };
-        super::static_eval::bound_truthiness(bound.value)
     }
 
     fn lower_flat_list_repeater(

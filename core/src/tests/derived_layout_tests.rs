@@ -389,7 +389,7 @@ fn test_pre_derived_layout_retains_reactive_bindings_and_metadata() {
     )
     .expect("pre_derive_layout should succeed");
 
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let hit = load_pre_derived_layout(viewport.clone(), "/welcome".to_string())
         .expect("load_pre_derived_layout should succeed");
     assert!(hit, "expected pre-derived layout cache hit");
@@ -451,7 +451,7 @@ fn test_pre_derived_layout_retains_reactive_bindings_and_metadata() {
 #[test]
 #[cfg(not(jni))] // Uses the C ABI modules, which `--cfg=jni` leaves out.
 fn apply_changed_key_fast_reports_handles_and_drains_list_deltas() {
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     let state_store = std::sync::Arc::new(StateStore::new());
     viewport.set_state_store(state_store.clone());
     viewport.apply_patch_instruction(
@@ -547,7 +547,7 @@ fn has_state_derivation_tracks_top_level_state_access() {
     let state_store = std::sync::Arc::new(StateStore::new());
     let layout_cache = std::sync::Arc::new(LayoutCache::new());
     let engine = AotEngine::new(state_store.clone(), Some(layout_cache));
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     viewport.set_state_store(state_store.clone());
 
     assert!(!viewport.has_state_derivation.load(std::sync::atomic::Ordering::Relaxed));
@@ -630,7 +630,7 @@ fn dynamic_lang_and_dir_bindings_set_typed_fields_and_semantics_extras_flag() {
     store.set_state("cur_lang".to_string(), "ar-EG".to_string());
     store.set_state("cur_dir".to_string(), "rtl".to_string());
 
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     apply_serialized_layout(screen_bytes, viewport.clone(), store.clone())
         .expect("apply_serialized_layout");
 
@@ -732,7 +732,7 @@ fn layout_direction_auto_resolves_first_strong_and_skips_explicit_dir_children()
     store.set_state("msg".to_string(), "Hello".to_string());
 
     let linked = crate::test_link::lock();
-    let viewport = std::sync::Arc::new(UIViewportState::new());
+    let viewport = std::sync::Arc::new(AetherHostState::new());
     apply_serialized_layout(linked.bytes(&screen_bytes), viewport.clone(), store.clone())
         .expect("apply_serialized_layout");
 

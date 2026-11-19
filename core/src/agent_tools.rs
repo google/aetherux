@@ -30,7 +30,7 @@
 //! action through their dispatcher, and waiting for the user to submit a form-linked tool that
 //! has no `auto_submit` (as Chrome's declarative WebMCP forms do).
 //!
-//! Wire format of [`UIViewportState::agent_tool_prepare_invocation`] (cursor encoding of
+//! Wire format of [`AetherHostState::agent_tool_prepare_invocation`] (cursor encoding of
 //! `cursor_codec.rs`), read by every native client:
 //!
 //! ```text
@@ -43,7 +43,7 @@
 
 use crate::ast_evaluator::{AstEvaluator, EvaluatedValue};
 use crate::cursor_codec::{write_action, write_bool, write_i32, write_str};
-use crate::{layout_proto, LockRecover, ProtoExpr, StateStore, StateWriteSource, UIViewportState};
+use crate::{layout_proto, AetherHostState, LockRecover, ProtoExpr, StateStore, StateWriteSource};
 use std::sync::Arc;
 
 /// The advisory output budget of a tool's result, in characters (Chrome's ~1.5K).
@@ -459,7 +459,7 @@ fn refused(error: &str) -> Vec<u8> {
     buf
 }
 
-impl UIViewportState {
+impl AetherHostState {
     /// Takes a new screen's tools.
     pub(crate) fn install_agent_tools(&self, specs: Arc<Vec<AgentToolSpec>>) {
         self.agent_tools.lock_recover().specs = specs;
@@ -478,7 +478,7 @@ impl UIViewportState {
     ),
     uniffi::export
 )]
-impl UIViewportState {
+impl AetherHostState {
     /// Whether the viewport's screen declares agent tools.
     pub fn agent_tools_has_tools(&self) -> bool {
         !self.agent_tools.lock_recover().specs.is_empty()

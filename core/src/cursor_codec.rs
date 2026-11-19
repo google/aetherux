@@ -606,6 +606,8 @@ pub fn write_action(buf: &mut Vec<u8>, action: lp::ActionView<'_>) {
 
 pub fn write_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
     write_i32(buf, i32::from(svg.r#type()));
+    write_str(buf, svg.view_box().as_bytes());
+    write_str(buf, svg.preserve_aspect_ratio().as_bytes());
     let needs_ae2d = svg.animate()
         || svg.has_transform()
         || svg.has_opacity()
@@ -640,6 +642,26 @@ pub fn write_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
     write_nullable_expr(buf, svg.has_fill(), svg.fill());
     write_nullable_expr(buf, svg.has_stroke(), svg.stroke());
     write_nullable_expr(buf, svg.has_stroke_width(), svg.stroke_width());
+    let hit_regions = svg.hit_regions();
+    write_i32(buf, hit_regions.len() as i32);
+    for region in hit_regions.iter() {
+        write_str(buf, region.id().as_bytes());
+        write_str(buf, region.kind().as_bytes());
+        write_str(buf, region.label().as_bytes());
+        write_f32(buf, region.x());
+        write_f32(buf, region.y());
+        write_f32(buf, region.width());
+        write_f32(buf, region.height());
+        write_str(buf, region.callback().as_bytes());
+        write_str(buf, region.tooltip().as_bytes());
+        // Outline: stroke slop, then the float count and floats (STATE_SEMANTICS §16.1).
+        write_f32(buf, region.stroke_slop());
+        let polygon = region.polygon();
+        write_i32(buf, polygon.len() as i32);
+        for v in polygon.iter() {
+            write_f32(buf, v);
+        }
+    }
     let children = svg.children();
     write_i32(buf, children.len() as i32);
     for child in children.iter() {

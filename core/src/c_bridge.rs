@@ -44,8 +44,8 @@ use crate::layout_ffi::{
 };
 use crate::proto_cursor::{aether_expr_reads, aether_proto_to_cursor, ProtoCursorKind};
 use crate::{
-    AotEngine, LayoutCache, RouteParam, Router, ShellNavigationCommand, StateChangeSink,
-    StateStore, StateWriteSource, UIViewportState,
+    AetherHostState, AotEngine, LayoutCache, RouteParam, Router, ShellNavigationCommand,
+    StateChangeSink, StateStore, StateWriteSource,
 };
 
 std::thread_local! {
@@ -54,12 +54,12 @@ std::thread_local! {
 }
 
 #[inline]
-fn catch_ffi<R>(default: R, f: impl FnOnce() -> R) -> R {
+pub(crate) fn catch_ffi<R>(default: R, f: impl FnOnce() -> R) -> R {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(default)
 }
 
 #[inline]
-unsafe fn slice_from_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+pub(crate) unsafe fn slice_from_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     if ptr.is_null() || len == 0 {
         &[]
     } else {
@@ -68,7 +68,7 @@ unsafe fn slice_from_raw<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
 }
 
 #[inline]
-unsafe fn str_from_raw<'a>(ptr: *const u8, len: usize) -> &'a str {
+pub(crate) unsafe fn str_from_raw<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(slice_from_raw(ptr, len)).unwrap_or("")
 }
 
@@ -135,7 +135,7 @@ unsafe fn copy_or_park_bytes(bytes: &[u8], out_buf: *mut u8, buf_cap: usize) -> 
 /// Same as [`copy_or_park_bytes`] for an owned `Vec<u8>`, moving instead of
 /// cloning on overflow.
 #[inline]
-unsafe fn move_or_park_bytes(bytes: Vec<u8>, out_buf: *mut u8, buf_cap: usize) -> usize {
+pub(crate) unsafe fn move_or_park_bytes(bytes: Vec<u8>, out_buf: *mut u8, buf_cap: usize) -> usize {
     LAST_C_BRIDGE_BYTES.with(|slot| slot.borrow_mut().clear());
     let len = bytes.len();
     if len == 0 {
@@ -208,20 +208,20 @@ pub unsafe extern "C" fn c_aether_take_parked_handles(out_buf: *mut i64, buf_cap
 }
 
 // =============================================================================
-// UIViewportState Lifecycle & Layout Application
+// AetherHostState Lifecycle & Layout Application
 // =============================================================================
 
-/// Allocates a new `UIViewportState` (`+1` strong reference). Release with
+/// Allocates a new `AetherHostState` (`+1` strong reference). Release with
 /// [`c_aether_viewport_free`] or `c_upb_viewport_release`.
 #[no_mangle]
 pub extern "C" fn c_aether_viewport_new() -> i64 {
-    catch_ffi(0, || Arc::into_raw(Arc::new(UIViewportState::new())) as i64)
+    catch_ffi(0, || Arc::into_raw(Arc::new(AetherHostState::new())) as i64)
 }
 
 /// Releases one strong reference on `viewport_ptr`.
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_free(viewport_ptr: i64) {
-    catch_ffi((), || release_arc::<UIViewportState>(viewport_ptr));
+    catch_ffi((), || release_arc::<AetherHostState>(viewport_ptr));
 }
 
 /// Snapshots `viewport_ptr`'s current `UpbNodeTree` into a lightweight new
@@ -229,7 +229,7 @@ pub unsafe extern "C" fn c_aether_viewport_free(viewport_ptr: i64) {
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_snapshot_tree(viewport_ptr: i64) -> i64 {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         if vp.render_tree.load().is_none() {
@@ -244,7 +244,7 @@ pub unsafe extern "C" fn c_aether_viewport_snapshot_tree(viewport_ptr: i64) -> i
 pub unsafe extern "C" fn c_aether_viewport_bind_state_store(viewport_ptr: i64, store_ptr: i64) {
     catch_ffi((), || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return;
         };
@@ -257,7 +257,7 @@ pub unsafe extern "C" fn c_aether_viewport_bind_state_store(viewport_ptr: i64, s
 pub unsafe extern "C" fn c_aether_viewport_bind_layout_cache(viewport_ptr: i64, cache_ptr: i64) {
     catch_ffi((), || {
         let (Some(vp), Some(cache)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<LayoutCache>(cache_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<LayoutCache>(cache_ptr))
         else {
             return;
         };
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn c_aether_viewport_bind_layout_cache(viewport_ptr: i64, 
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_set_native_asset_scope(viewport_ptr: i64, scope: u64) {
     catch_ffi((), || {
-        if let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) {
+        if let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) {
             vp.set_native_asset_scope(scope);
         }
     });
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn c_aether_viewport_apply_layout(
 ) -> i32 {
     catch_ffi(-1, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return -1;
         };
@@ -319,7 +319,7 @@ pub unsafe extern "C" fn c_aether_viewport_title(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         move_or_park_bytes(vp.get_title().into_bytes(), out_buf, buf_cap)
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn c_aether_viewport_script_module(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         move_or_park_bytes(vp.get_script_module().into_bytes(), out_buf, buf_cap)
@@ -353,7 +353,7 @@ pub unsafe extern "C" fn c_aether_viewport_apply_color_scheme(
     out_cap: usize,
 ) -> i32 {
     catch_ffi(-1, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return -1;
         };
         write_handles_or_park(vp.apply_color_scheme(dark != 0), out_handles, out_cap)
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn c_aether_viewport_apply_contrast(
     out_cap: usize,
 ) -> i32 {
     catch_ffi(-1, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return -1;
         };
         write_handles_or_park(vp.apply_contrast(high != 0), out_handles, out_cap)
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn c_aether_viewport_apply_contrast(
 }
 
 /// Makes `viewport_ptr`'s root inherit the text properties in effect for the children of
-/// `node_handle` in `parent_viewport_ptr` (`UIViewportState::inherit_text_from`): a lazy view's
+/// `node_handle` in `parent_viewport_ptr` (`AetherHostState::inherit_text_from`): a lazy view's
 /// layout inherits from the lazy view, as on the web. Writes the handles whose style changed
 /// (parking overflow like [`c_aether_viewport_apply_contrast`]); `-1` when either viewport is null.
 #[no_mangle]
@@ -390,8 +390,8 @@ pub unsafe extern "C" fn c_aether_viewport_inherit_text_from(
 ) -> i32 {
     catch_ffi(-1, || {
         let (Some(vp), Some(parent)) = (
-            clone_arc::<UIViewportState>(viewport_ptr),
-            clone_arc::<UIViewportState>(parent_viewport_ptr),
+            clone_arc::<AetherHostState>(viewport_ptr),
+            clone_arc::<AetherHostState>(parent_viewport_ptr),
         ) else {
             return -1;
         };
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn c_aether_viewport_inherit_text_from(
 }
 
 /// Writes the UTF-8 value of runtime theme variable `key` on `viewport_ptr`
-/// (`UIViewportState::get_theme_variable`) using the one-call byte convention. Returns the value's
+/// (`AetherHostState::get_theme_variable`) using the one-call byte convention. Returns the value's
 /// byte length, or `-1` when the variable is unset or the viewport is null.
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_get_theme_variable(
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn c_aether_viewport_get_theme_variable(
     buf_cap: usize,
 ) -> i64 {
     catch_ffi(-1, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return -1;
         };
         match vp.get_theme_variable(str_from_raw(key_ptr, key_len).to_owned()) {
@@ -424,7 +424,7 @@ pub unsafe extern "C" fn c_aether_viewport_get_theme_variable(
 }
 
 /// Sets runtime theme variable `key` to `value` on `viewport_ptr`
-/// (`UIViewportState::set_theme_variable`).
+/// (`AetherHostState::set_theme_variable`).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_set_theme_variable(
     viewport_ptr: i64,
@@ -434,7 +434,7 @@ pub unsafe extern "C" fn c_aether_viewport_set_theme_variable(
     val_len: usize,
 ) {
     catch_ffi((), || {
-        if let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) {
+        if let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) {
             vp.set_theme_variable(
                 str_from_raw(key_ptr, key_len).to_owned(),
                 str_from_raw(val_ptr, val_len).to_owned(),
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn c_aether_viewport_set_theme_variable(
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_lifecycle_has_scopes(viewport_ptr: i64) -> u8 {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         u8::from(vp.lifecycle_has_scopes())
@@ -456,7 +456,7 @@ pub unsafe extern "C" fn c_aether_viewport_lifecycle_has_scopes(viewport_ptr: i6
 }
 
 /// Runs one pass of `viewport_ptr`'s `UIScreen.lifecycle_scopes` against
-/// `store_ptr` (`UIViewportState::lifecycle_pass`) and writes cursor-encoded
+/// `store_ptr` (`AetherHostState::lifecycle_pass`) and writes cursor-encoded
 /// transitions (`i32 count`, then `(str scope_id, i32 kind, i32 n, n x Action)`).
 /// Returns `0` when all scopes settled.
 #[no_mangle]
@@ -468,7 +468,7 @@ pub unsafe extern "C" fn c_aether_viewport_lifecycle_pass(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return 0;
         };
@@ -481,7 +481,7 @@ pub unsafe extern "C" fn c_aether_viewport_lifecycle_pass(
 }
 
 /// Marks all live `UIScreen.lifecycle_scopes` on `viewport_ptr` as unmounted
-/// (`UIViewportState::lifecycle_leave`) and writes their deepest-first
+/// (`AetherHostState::lifecycle_leave`) and writes their deepest-first
 /// teardowns in the same cursor format as [`c_aether_viewport_lifecycle_pass`].
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_lifecycle_leave(
@@ -490,7 +490,7 @@ pub unsafe extern "C" fn c_aether_viewport_lifecycle_leave(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         let encoded = vp.lifecycle_leave();
@@ -506,18 +506,18 @@ pub unsafe extern "C" fn c_aether_viewport_lifecycle_leave(
 // =============================================================================
 
 /// Returns `1` when the mounted screen on `viewport_ptr` declares one or more
-/// `UIScreen.mcp_app_embeds` (`UIViewportState::mcp_app_has_embeds`), or `0` otherwise.
+/// `UIScreen.mcp_app_embeds` (`AetherHostState::mcp_app_has_embeds`), or `0` otherwise.
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_has_embeds(viewport_ptr: i64) -> u8 {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         u8::from(vp.mcp_app_has_embeds())
     })
 }
 
-/// Writes `viewport_ptr`'s `UIScreen.mcp_app_embeds` table (`UIViewportState::mcp_app_embeds`)
+/// Writes `viewport_ptr`'s `UIScreen.mcp_app_embeds` table (`AetherHostState::mcp_app_embeds`)
 /// as cursor bytes (`i32 count`, then `count x { str id, str server, str display_mode }`).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_embeds(
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_embeds(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
         move_or_park_bytes(vp.mcp_app_embeds(), out_buf, buf_cap)
@@ -534,7 +534,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_embeds(
 }
 
 /// Evaluates the current `ui://` URI of embed `id` on `viewport_ptr` against `store_ptr`
-/// (`UIViewportState::mcp_app_uri`) and writes its UTF-8 bytes (`0` when empty or not a string).
+/// (`AetherHostState::mcp_app_uri`) and writes its UTF-8 bytes (`0` when empty or not a string).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_uri(
     viewport_ptr: i64,
@@ -546,7 +546,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_uri(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -556,7 +556,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_uri(
 }
 
 /// Writes the actions of embed `id` for `trigger` with `$event` (`event_json`) bound in
-/// `Action.row_scope` (`UIViewportState::mcp_app_actions`: `i32 n, n x write_action`).
+/// `Action.row_scope` (`AetherHostState::mcp_app_actions`: `i32 n, n x write_action`).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_actions(
@@ -571,7 +571,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_actions(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
         let id = str_from_raw(id_ptr, id_len).to_owned();
@@ -582,7 +582,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_actions(
 }
 
 /// Resets the SEP-1865 bridge session of embed `id` on `viewport_ptr`
-/// (`UIViewportState::mcp_app_reset_session`), writing the `ui/resource-teardown` JSON-RPC request
+/// (`AetherHostState::mcp_app_reset_session`), writing the `ui/resource-teardown` JSON-RPC request
 /// to send to the outgoing document (`0` when the previous session was not ready).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_reset_session(
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_reset_session(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
         let id = str_from_raw(id_ptr, id_len).to_owned();
@@ -602,7 +602,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_reset_session(
 }
 
 /// Processes one incoming SEP-1865 JSON-RPC message from embed `id` on `viewport_ptr`
-/// (`UIViewportState::mcp_app_handle_message_encoded`) and writes the `BridgeOutcome` cursor bytes:
+/// (`AetherHostState::mcp_app_handle_message_encoded`) and writes the `BridgeOutcome` cursor bytes:
 /// `str reply, i32 n, n x write_action, str tool_call_id, str event, f64 height, str open_url, bool
 /// became_ready`.
 #[no_mangle]
@@ -621,7 +621,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_handle_message(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
         let id = str_from_raw(id_ptr, id_len).to_owned();
@@ -634,7 +634,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_handle_message(
 }
 
 /// Evaluates `tool_call_result_expr` for embed `id` after its `onToolCall` action ran
-/// (`UIViewportState::mcp_app_complete_tool_call`) and writes the JSON-RPC reply UTF-8 bytes.
+/// (`AetherHostState::mcp_app_complete_tool_call`) and writes the JSON-RPC reply UTF-8 bytes.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_complete_tool_call(
@@ -651,7 +651,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_complete_tool_call(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -664,7 +664,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_complete_tool_call(
 }
 
 /// Writes queued SEP-1865 notifications (`tool-input`, `tool-result`, `host-context-changed`) for
-/// a ready embed `id` (`UIViewportState::mcp_app_pending_notifications`: `i32 n, n x str message`).
+/// a ready embed `id` (`AetherHostState::mcp_app_pending_notifications`: `i32 n, n x str message`).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_pending_notifications(
@@ -679,7 +679,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_pending_notifications(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -757,7 +757,7 @@ pub unsafe extern "C" fn c_aether_mcp_app_validate_resolution(
 }
 
 /// Writes the negotiated `accept` query token (`"aether"`, `"html"`, or `"aether,html"`) for embed
-/// `id` on `viewport_ptr` (`UIViewportState::mcp_app_accept`).
+/// `id` on `viewport_ptr` (`AetherHostState::mcp_app_accept`).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_accept(
     viewport_ptr: i64,
@@ -767,7 +767,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_accept(
     buf_cap: usize,
 ) -> usize {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
         let id = str_from_raw(id_ptr, id_len).to_owned();
@@ -855,7 +855,7 @@ pub unsafe extern "C" fn c_aether_mcp_app_check_connect_url(
 }
 
 /// Initializes `guest_store_ptr` as an isolated child store for native `.pb` embed `id` on
-/// `viewport_ptr` (`UIViewportState::mcp_app_init_guest_store`). `domains_nul` is NUL-delimited.
+/// `viewport_ptr` (`AetherHostState::mcp_app_init_guest_store`). `domains_nul` is NUL-delimited.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_viewport_mcp_app_init_guest_store(
@@ -874,7 +874,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_init_guest_store(
 ) {
     catch_ffi((), || {
         let (Some(vp), Some(parent_store), Some(guest_store)) = (
-            clone_arc::<UIViewportState>(viewport_ptr),
+            clone_arc::<AetherHostState>(viewport_ptr),
             clone_arc::<StateStore>(parent_store_ptr),
             clone_arc::<StateStore>(guest_store_ptr),
         ) else {
@@ -901,7 +901,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_init_guest_store(
 }
 
 /// Synchronizes `mcp.input`, `mcp.result`, and `mcp.hostContext` from `parent_store_ptr` / `theme`
-/// onto `guest_store_ptr` (`UIViewportState::mcp_app_sync_guest_store`). Returns `1` if any `mcp.*`
+/// onto `guest_store_ptr` (`AetherHostState::mcp_app_sync_guest_store`). Returns `1` if any `mcp.*`
 /// key changed, `0` otherwise.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
@@ -916,7 +916,7 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_sync_guest_store(
 ) -> u8 {
     catch_ffi(0, || {
         let (Some(vp), Some(parent_store), Some(guest_store)) = (
-            clone_arc::<UIViewportState>(viewport_ptr),
+            clone_arc::<AetherHostState>(viewport_ptr),
             clone_arc::<StateStore>(parent_store_ptr),
             clone_arc::<StateStore>(guest_store_ptr),
         ) else {
@@ -929,11 +929,11 @@ pub unsafe extern "C" fn c_aether_viewport_mcp_app_sync_guest_store(
 }
 
 /// Returns `1` when the mounted screen on `viewport_ptr` declares one or more
-/// `UIScreen.agent_tools` (`UIViewportState::agent_tools_has_tools`), or `0` otherwise.
+/// `UIScreen.agent_tools` (`AetherHostState::agent_tools_has_tools`), or `0` otherwise.
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_agent_tools_has_tools(viewport_ptr: i64) -> u8 {
     catch_ffi(0, || {
-        let Some(vp) = clone_arc::<UIViewportState>(viewport_ptr) else {
+        let Some(vp) = clone_arc::<AetherHostState>(viewport_ptr) else {
             return 0;
         };
         u8::from(vp.agent_tools_has_tools())
@@ -941,7 +941,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tools_has_tools(viewport_ptr: i
 }
 
 /// Writes the JSON array catalog of declared `UIScreen.agent_tools` with their current
-/// `available` status evaluated against `store_ptr` (`UIViewportState::agent_tools_catalog`).
+/// `available` status evaluated against `store_ptr` (`AetherHostState::agent_tools_catalog`).
 #[no_mangle]
 pub unsafe extern "C" fn c_aether_viewport_agent_tools_catalog(
     viewport_ptr: i64,
@@ -951,7 +951,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tools_catalog(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -960,7 +960,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tools_catalog(
 }
 
 /// Prepares an invocation of `name_or_wire` with `wire_args_json` against `store_ptr`
-/// (`UIViewportState::agent_tool_prepare_invocation`): remaps wire parameter names to author
+/// (`AetherHostState::agent_tool_prepare_invocation`): remaps wire parameter names to author
 /// names, writes `bound_state_key` values, and writes the cursor bytes documented in
 /// `agent_tools.rs` (the controls to fill and the bound `on_execute` action).
 #[no_mangle]
@@ -977,7 +977,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tool_prepare_invocation(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -988,7 +988,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tool_prepare_invocation(
 }
 
 /// Evaluates `result_expr` of `name_or_wire` with `$event` (`event_json`, as the prepared
-/// invocation returned it) after `on_execute` ran (`UIViewportState::agent_tool_evaluate_result`)
+/// invocation returned it) after `on_execute` ran (`AetherHostState::agent_tool_evaluate_result`)
 /// and writes its UTF-8 bytes (`0` when the tool has no result expression).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
@@ -1004,7 +1004,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tool_evaluate_result(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -1019,7 +1019,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tool_evaluate_result(
 }
 
 /// For a form-linked tool without `auto_submit`, once the user submitted its form
-/// (`UIViewportState::agent_tool_submission`): writes `str event_json, str result` (cursor).
+/// (`AetherHostState::agent_tool_submission`): writes `str event_json, str result` (cursor).
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn c_aether_viewport_agent_tool_submission(
@@ -1034,7 +1034,7 @@ pub unsafe extern "C" fn c_aether_viewport_agent_tool_submission(
 ) -> usize {
     catch_ffi(0, || {
         let (Some(vp), Some(store)) =
-            (clone_arc::<UIViewportState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
+            (clone_arc::<AetherHostState>(viewport_ptr), clone_arc::<StateStore>(store_ptr))
         else {
             return move_or_park_bytes(Vec::new(), out_buf, buf_cap);
         };
@@ -2231,7 +2231,7 @@ pub unsafe extern "C" fn c_aether_aot_row_scopes_for_each(
 pub unsafe extern "C" fn c_aether_aot_run_state_derivation(engine_ptr: i64, viewport_ptr: i64) {
     catch_ffi((), || {
         let (Some(engine), Some(vp)) =
-            (clone_arc::<AotEngine>(engine_ptr), clone_arc::<UIViewportState>(viewport_ptr))
+            (clone_arc::<AotEngine>(engine_ptr), clone_arc::<AetherHostState>(viewport_ptr))
         else {
             return;
         };
@@ -2641,6 +2641,44 @@ pub unsafe extern "C" fn c_aether_native_assets_to_fetch(
     })
 }
 
+/// Writes `aetherux_client_route_url(route, base_path)` (the URL path of
+/// `route`'s `.pb` page under `base_path`) as raw UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_route_url(
+    route_ptr: *const u8,
+    route_len: usize,
+    base_ptr: *const u8,
+    base_len: usize,
+    out_buf: *mut u8,
+    buf_cap: usize,
+) -> usize {
+    catch_ffi(0, || {
+        let url = crate::aetherux_client_route_url(
+            str_from_raw(route_ptr, route_len).to_owned(),
+            str_from_raw(base_ptr, base_len).to_owned(),
+        );
+        move_or_park_bytes(url.into_bytes(), out_buf, buf_cap)
+    })
+}
+
+/// Writes `aetherux_client_layout_base_path(layout_bytes)` (a
+/// `LayoutResponse`'s normalized `base_path`, empty without one) as raw UTF-8
+/// bytes.
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_layout_base_path(
+    layout_ptr: *const u8,
+    layout_len: usize,
+    out_buf: *mut u8,
+    buf_cap: usize,
+) -> usize {
+    catch_ffi(0, || {
+        let base_path = crate::aetherux_client_layout_base_path(
+            slice_from_raw(layout_ptr, layout_len).to_vec(),
+        );
+        move_or_park_bytes(base_path.into_bytes(), out_buf, buf_cap)
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn c_aether_token_generation() -> u64 {
     catch_ffi(0, token_generation)
@@ -2721,6 +2759,49 @@ pub unsafe extern "C" fn c_aether_resolve_material_icon(
 pub unsafe extern "C" fn c_aether_icon_flags(name_ptr: *const u8, name_len: usize) -> i32 {
     catch_ffi(0, || {
         crate::token_resolver::aether_icon_flags(str_from_raw(name_ptr, name_len).to_owned())
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_load_icon_bundle_bytes(
+    bytes_ptr: *const u8,
+    bytes_len: usize,
+) -> u8 {
+    catch_ffi(0, || {
+        if bytes_ptr.is_null() || bytes_len == 0 {
+            return 0;
+        }
+        let slice = std::slice::from_raw_parts(bytes_ptr, bytes_len);
+        u8::from(crate::token_resolver::aether_load_icon_bundle_bytes(slice.to_vec()))
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_clear_icon_bundle() {
+    let _ = std::panic::catch_unwind(|| {
+        crate::token_resolver::aether_clear_icon_bundle();
+    });
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_icon_bundle_generation() -> u64 {
+    catch_ffi(0, crate::token_resolver::aether_icon_bundle_generation)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn c_aether_icon_glyph(
+    name_ptr: *const u8,
+    name_len: usize,
+    fill: i32,
+    weight: i32,
+    platform: i32,
+    out_buf: *mut u8,
+    buf_cap: usize,
+) -> usize {
+    catch_ffi(0, || {
+        let name = str_from_raw(name_ptr, name_len).to_owned();
+        let bytes = crate::token_resolver::aether_icon_glyph(name, fill, weight, platform);
+        move_or_park_bytes(bytes, out_buf, buf_cap)
     })
 }
 
@@ -3034,7 +3115,7 @@ pub unsafe extern "C" fn c_aether_layout_children(
         if viewport_ptr == 0 {
             return aether_layout_solver::record::ERR_STALE_HANDLE;
         }
-        let vp = &*(viewport_ptr as *const UIViewportState);
+        let vp = &*(viewport_ptr as *const AetherHostState);
         let guard = vp.render_tree.load();
         let Some(tree) = guard.as_ref() else {
             return aether_layout_solver::record::ERR_STALE_HANDLE;
@@ -3064,7 +3145,7 @@ pub unsafe extern "C" fn c_aether_layout_insets(
         if viewport_ptr == 0 || out_4_f32s.is_null() {
             return aether_layout_solver::record::ERR_INVALID_INPUT;
         }
-        let vp = &*(viewport_ptr as *const UIViewportState);
+        let vp = &*(viewport_ptr as *const AetherHostState);
         let guard = vp.render_tree.load();
         let Some(tree) = guard.as_ref() else {
             return aether_layout_solver::record::ERR_STALE_HANDLE;
@@ -3085,7 +3166,7 @@ pub unsafe extern "C" fn c_aether_layout_mark_dirty(viewport_ptr: i64, handle: i
         if viewport_ptr == 0 {
             return;
         }
-        let vp = &*(viewport_ptr as *const UIViewportState);
+        let vp = &*(viewport_ptr as *const AetherHostState);
         let guard = vp.render_tree.load();
         if let Some(tree) = guard.as_ref() {
             vp.flex_solve_cache.mark_dirty(tree, handle);
@@ -3113,7 +3194,7 @@ pub unsafe extern "C" fn c_aether_layout_solve(
         if viewport_ptr == 0 || input.is_null() || out_floats.is_null() {
             return aether_layout_solver::record::ERR_INVALID_INPUT;
         }
-        let vp = &*(viewport_ptr as *const UIViewportState);
+        let vp = &*(viewport_ptr as *const AetherHostState);
         let guard = vp.render_tree.load();
         let Some(tree) = guard.as_ref() else {
             return aether_layout_solver::record::ERR_STALE_HANDLE;
@@ -3298,7 +3379,7 @@ mod tests {
     }
 
     #[test]
-    fn flutter_platform_header_and_tokens_fallback_work_without_proto_changes() {
+    fn flutter_uses_the_design_tokens_of_the_os_it_runs_on() {
         let _lock = crate::token_resolver::NATIVE_ASSETS_TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
@@ -3308,17 +3389,33 @@ mod tests {
             let len = c_aether_native_asset_headers(buf.as_mut_ptr(), buf.len());
             assert!(len > 0);
             let headers = crate::token_resolver::aether_native_asset_headers();
-            assert_eq!(headers.get("X-Aether-Platform").map(String::as_str), Some("flutter"));
+            // Flutter renders with the host OS's tokens (Android's on hosts
+            // that are neither iOS nor macOS, like this test's).
+            let host = if cfg!(target_os = "ios") {
+                "ios"
+            } else if cfg!(target_os = "macos") {
+                "macos"
+            } else {
+                "android"
+            };
+            assert_eq!(headers.get("X-Aether-Platform").map(String::as_str), Some(host));
 
             let mut resp = crate::layout_rust_proto::LayoutResponse::new();
             resp.set_tokens_hash("deadbeef");
             let fetches = crate::token_resolver::native_assets_to_fetch(&resp);
             assert!(
-                fetches
-                    .iter()
-                    .any(|f| f.kind == "tokens"
-                        && f.path == "_aether/styles/tokens.flutter.deadbeef.pb"),
-                "expected tokens.flutter.deadbeef.pb in {fetches:?}"
+                fetches.iter().any(|f| f.kind == "tokens"
+                    && f.path == format!("/_aether/styles/tokens.{host}.deadbeef.pb")),
+                "expected tokens.{host}.deadbeef.pb in {fetches:?}"
+            );
+            // A static page from a sub-path host names its assets under its
+            // `base_path`.
+            resp.set_base_path("/apps/site");
+            let fetches = crate::token_resolver::native_assets_to_fetch(&resp);
+            assert!(
+                fetches.iter().any(|f| f.kind == "tokens"
+                    && f.path == format!("/apps/site/_aether/styles/tokens.{host}.deadbeef.pb")),
+                "expected the base path in {fetches:?}"
             );
             c_aether_set_native_platform(std::ptr::null(), 0);
         }

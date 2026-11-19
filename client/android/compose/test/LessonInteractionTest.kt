@@ -46,12 +46,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import com.google.aetherux.render.AetherHost
+import com.google.aetherux.render.AetherHostState
 import com.google.aetherux.render.ResolvedRoute
 import com.google.aetherux.render.RouteResolver
 import com.google.aetherux.render.RuntimeEnv
 import com.google.aetherux.render.StateStore
-import com.google.aetherux.render.UiViewportCanvas
-import com.google.aetherux.render.UiViewportState
 import com.google.aetherux.render.applyResolvedRoute
 import com.google.aetherux.render.urlConnectionFactory
 import com.google.common.truth.Truth.assertThat
@@ -79,9 +79,9 @@ import org.robolectric.shadows.ShadowLooper
  * End-to-end interaction tests over the real compiled aetherux lessons, the Android counterpart of
  * the Flutter SDK's `route_interaction_test.dart`.
  *
- * Each test mounts a lesson's compiled route in a [UiViewportCanvas] and drives it the way a user
- * would -- taps, typing, the keyboard's action key, drags -- through Compose's pointer input and
- * text input, then asserts what the screen shows. A fake HTTP layer serves
+ * Each test mounts a lesson's compiled route in a [AetherHost] and drives it the way a user would
+ * -- taps, typing, the keyboard's action key, drags -- through Compose's pointer input and text
+ * input, then asserts what the screen shows. A fake HTTP layer serves
  * `apps/aetherux/src/resources/` for resource fetches and server actions (as the dev server does)
  * and the other compiled lessons for navigations, trusted as the app's own server's routes are.
  * Mid-flow screenshots are written to `TEST_UNDECLARED_OUTPUTS_DIR` as `aetherux_flow_<name>.png`,
@@ -98,7 +98,7 @@ class LessonInteractionTest {
   @get:Rule(order = 1) val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
   private lateinit var stateStore: StateStore
-  private lateinit var viewportState: UiViewportState
+  private lateinit var viewportState: AetherHostState
   private val activePath = mutableStateOf("")
 
   /** Every request path the fake server answered, in order (`GET /x` or `POST /x`). */
@@ -161,7 +161,7 @@ class LessonInteractionTest {
     open("02_interactive_states")
     tapText("Next", substring = true)
     awaitText("Lesson 3", "Next opens the following lesson", substring = true)
-    assertThat(requests.any { it.endsWith("03_design_tokens_theming") }).isTrue()
+    assertThat(requests.any { it.endsWith("03_design_tokens_theming.pb") }).isTrue()
     tapText("Previous", substring = true)
     awaitText("Lesson 2: State and user inputs", "Previous returns")
   }
@@ -369,7 +369,7 @@ class LessonInteractionTest {
   /** Mounts the compiled lesson [name] as the app's server would serve it, trusted. */
   private fun open(name: String) {
     stateStore = StateStore()
-    viewportState = UiViewportState().apply { serverBaseUrl = ORIGIN }
+    viewportState = AetherHostState().apply { serverBaseUrl = ORIGIN }
     val path = "/jsx/$name"
     applyResolvedRoute(
       ResolvedRoute(
@@ -386,7 +386,7 @@ class LessonInteractionTest {
     mock(name)?.let { stateStore.applyJsonResponse(it) }
     activePath.value = path
     composeTestRule.setContent {
-      UiViewportCanvas(
+      AetherHost(
         viewportState = viewportState,
         stateStore = stateStore,
         activePath = activePath.value,

@@ -430,7 +430,6 @@ fn build_immutable_doc_sidebar_inner(
                                 &item.route,
                                 true,
                                 ComponentVariant::Ghost,
-                                ComponentSize::Sm,
                             );
                         });
                         bind_sidebar_link_active_route(&mut link_d, &item.route);
@@ -445,7 +444,6 @@ fn build_immutable_doc_sidebar_inner(
                                 &item.route,
                                 true,
                                 ComponentVariant::Ghost,
-                                ComponentSize::Sm,
                             );
                         });
                         bind_sidebar_link_active_route(&mut link_m, &item.route);
@@ -617,7 +615,6 @@ fn build_immutable_doc_sidebar_inner(
                                         &route,
                                         true,
                                         ComponentVariant::Ghost,
-                                        ComponentSize::Sm,
                                     );
                                 });
                                 bind_sidebar_link_active_route(&mut link_d, &route);
@@ -632,7 +629,6 @@ fn build_immutable_doc_sidebar_inner(
                                         &route,
                                         true,
                                         ComponentVariant::Ghost,
-                                        ComponentSize::Sm,
                                     );
                                 });
                                 bind_sidebar_link_active_route(&mut link_m, &route);

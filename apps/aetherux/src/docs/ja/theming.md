@@ -195,13 +195,13 @@ Column(
 ) {
   Text(
     "Adaptive theme card",
-    color = AetherTheme.colors.onSurface,
+    color = MaterialTheme.colorScheme.onSurface,
     fontWeight = FontWeight.Bold,
     fontSize = 16.sp,
   )
   Text(
     "Styling updates automatically when switching light, dark, and high-contrast modes.",
-    color = AetherTheme.colors.onSurfaceVariant,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
     fontSize = 14.sp,
   )
 }
@@ -227,7 +227,7 @@ VStack(alignment: .leading, spacing: 4) {
 === "JSX"
 
 ```jsx
-<Column
+<VStack
   style={{
     backgroundColor: "var(--color-surface)",
     padding: "var(--space-4)",
@@ -253,7 +253,7 @@ VStack(alignment: .leading, spacing: 4) {
   >
     Styling updates automatically when switching light, dark, and high-contrast modes.
   </Text>
-</Column>
+</VStack>
 ```
 
 \=== "Flutter"
@@ -307,3 +307,64 @@ Container(
 | **デザイントークン参照** | `var(--color-primary)`、`var(--space-4)` | ライト、ダーク、ハイコントラストの各モードでアクティブなデザイントークンに動的に解決されます。 |
 
 モバイル CSS セレクタの制約やコンパイラ プロファイルの詳細については、[React と Compose の互換性](compatibility)をご覧ください。
+
+## `theme.css` でアプリにテーマを適用する
+
+Aether 自身のスタイルシートが提供するのは、構造とデザイントークンです。レイアウト、 オーバーレイ、ユーザー補助、そして各コンポーネント
+バリアントを着色するトークン ロールが含まれます。コントロールの見た目は、アプリのテーマ `src/styles/theme.css` から決まります。
+
+ファイル                                        | レイヤ      | 内容
+:------------------------------------------ | :------- | :--
+`src/styles/tokens.json`                    | `tokens` | デザイントークン（色、余白、角丸、タイポグラフィ）
+`src/styles/theme.css`（+ `theme.web.css`）   | `theme`  | コンポーネントの見た目（ボタンのサイズ、入力欄のボックス、バッジとチップの形状、本文）
+`src/styles/global.css`（+ `global.web.css`） | `app`    | アプリ独自のクラスと画面
+
+バンドラは規約により `global.css` の隣にある `theme.css` を見つけ、Android、iOS、 Flutter、ウェブの `theme`
+レイヤ（`@layer components, theme, app`）にコンパイルします。
+テーマのルールはフレームワークの構造を上書きし、`global.css` のルールは詳細度に 関係なくテーマを上書きします。`bin/aether init`
+は Aether のデフォルト テーマ （`core/styles/aether-theme.css`）を新しいアプリにコピーします。編集、置き換え、
+削除のいずれも可能です。`theme.css` がない場合、コントロールはプラットフォーム 本来の見た目（Android では Material 3、iOS
+では SwiftUI、ウェブではブラウザ標準） のままになります。
+
+markdown のドキュメント サイトのシェルも同じように分かれています。構造（バー、レール、
+スクロール、ブレークポイント）は `components` に、見た目はテーマのルールの後の `theme`
+にあるため、テーマのボタンや入力欄のサイズがシェル自身のコントロールのサイズを変えることは
+ありません。シェルのスタイルは `global.css` から変更します。
+
+### トークンでバリアントのスタイルを変更する
+
+コンポーネント バリアントは見た目ではなくトークン ロールです。 `.ae-button-primary` は
+`--button-primary-bg`、`--button-primary-fg`、 `--button-primary-border`
+を読み取り、これらはセマンティック カラー （`--color-primary`、`--color-on-primary`）にフォールバックします。破壊的な
+ボタンは `--color-error` と `--color-on-error` に、バッジは `--badge-<variant>-*` に、チップは
+`--chip-<variant>-*` に従います。Android、iOS、 Flutter は同じセマンティック トークンから同じバリアントを描画するため、
+`tokens.json` のトークンを変更するだけで全プラットフォームのブランドを変更できます。
+
+```json
+{
+  "color": {
+    "primary": { "$type": "color", "$value": "#7C3AED", "modes": { "dark": "#A78BFA" } },
+    "error": { "$type": "color", "$value": "#E11D48", "modes": { "dark": "#FB7185" } }
+  }
+}
+```
+
+セマンティック パレットを変えずに特定のバリアントだけに独自の色を付けるには、
+そのロール トークンを `tokens.json` に定義します。すべてのプラットフォームがこれを
+読み取ります。ウェブは `var(--button-secondary-bg, ...)` のフォールバック チェーンで、
+Android、iOS、Flutter はバリアントを描画するときに読み取ります。
+
+```json
+{
+  "button": {
+    "secondary": {
+      "bg": { "$type": "color", "$value": "#EDE9FE", "modes": { "dark": "#2E1065" } },
+      "fg": { "$type": "color", "$value": "#5B21B6", "modes": { "dark": "#DDD6FE" } }
+    }
+  }
+}
+```
+
+`theme.css` や `global.css` でバリアント クラスに色を付けないでください
+（`.ae-button-secondary { background-color: ... }`）。そのルールを読むのはウェブだけです。
+コンパイラはこれを警告し（`AE5009`）、代わりに定義すべきロール トークンを示します。

@@ -1,0 +1,219 @@
+{
+  "_doc": [
+    "Pinned web runtime configurations, built in production mode by",
+    "aether_runtime_build_test: each runtime's min.gz size (minified, logging stripped,",
+    "gzipped as production builds ship it: Zopfli, a few percent under gzip -9) and its",
+    "exact source modules. Growth or a module change fails the test; so does a shrink",
+    "until the ledger is lowered. The failure message prints the ledger to check in."
+  ],
+  "tolerance_bytes": 32,
+  "configs": [
+    {
+      "name": "core_only",
+      "config": {
+        "sandbox": {
+          "trusted_routes": [
+            "*"
+          ]
+        }
+      },
+      "min_gz_bytes": 7555,
+      "modules": [
+        "aether.ts",
+        "attr_spec.ts",
+        "constants.ts"
+      ]
+    },
+    {
+      "name": "tablebench",
+      "config": {
+        "web": {
+          "plugins": {
+            "range_patching": true
+          }
+        }
+      },
+      "min_gz_bytes": 16030,
+      "modules": [
+        "aether.ts",
+        "attr_spec.ts",
+        "constants.ts",
+        "plugins/range_patching.ts",
+        "trusted_types.ts"
+      ]
+    },
+    {
+      "name": "standard_spa",
+      "config": {
+        "sandbox": {
+          "trusted_routes": [
+            "*"
+          ]
+        },
+        "web": {
+          "plugins": {
+            "spa": true,
+            "range_patching": true,
+            "state": true
+          }
+        }
+      },
+      "min_gz_bytes": 37555,
+      "modules": [
+        "aether.ts",
+        "app_base.ts",
+        "attr_spec.ts",
+        "auth.ts",
+        "constants.ts",
+        "entity_key.ts",
+        "fetch.ts",
+        "plugins/common.ts",
+        "plugins/range_patching.ts",
+        "plugins/route_document.ts",
+        "plugins/spa.ts",
+        "plugins/state.ts",
+        "route_url.ts",
+        "suspense.ts",
+        "trusted_types.ts"
+      ]
+    },
+    {
+      "name": "standard_spa_untrusted",
+      "config": {
+        "web": {
+          "plugins": {
+            "common": true,
+            "spa": true,
+            "route_cache": true,
+            "range_patching": true,
+            "state": true
+          }
+        }
+      },
+      "min_gz_bytes": 43553,
+      "modules": [
+        "aether.ts",
+        "app_base.ts",
+        "attr_spec.ts",
+        "auth.ts",
+        "constants.ts",
+        "entity_key.ts",
+        "fetch.ts",
+        "plugins/common.ts",
+        "plugins/range_patching.ts",
+        "plugins/route_cache.ts",
+        "plugins/route_document.ts",
+        "plugins/spa.ts",
+        "plugins/state.ts",
+        "route_url.ts",
+        "suspense.ts",
+        "trusted_types.ts"
+      ]
+    },
+    {
+      "name": "blank_template",
+      "config_file": "AETHER_BLANK_APP_CONFIG",
+      "min_gz_bytes": 93189,
+      "modules": [
+        "aether.ts",
+        "app_base.ts",
+        "attr_spec.ts",
+        "auth.ts",
+        "constants.ts",
+        "entity_key.ts",
+        "fetch.ts",
+        "http_errors.ts",
+        "outbox.ts",
+        "plugins/actions.ts",
+        "plugins/common.ts",
+        "plugins/component_cache.ts",
+        "plugins/device.ts",
+        "plugins/entities.ts",
+        "plugins/error_boundary.ts",
+        "plugins/forms.ts",
+        "plugins/hooks.ts",
+        "plugins/images.ts",
+        "plugins/lazy_views.ts",
+        "plugins/range_patching.ts",
+        "plugins/range_stream.ts",
+        "plugins/route_cache.ts",
+        "plugins/route_document.ts",
+        "plugins/rpc.ts",
+        "plugins/spa.ts",
+        "plugins/state.ts",
+        "plugins/storage.ts",
+        "route_url.ts",
+        "scroll_views.ts",
+        "suspense.ts",
+        "trusted_types.ts"
+      ]
+    },
+    {
+      "name": "aetherux",
+      "config_file": "AETHER_UX_APP_CONFIG",
+      "min_gz_bytes": 104673,
+      "modules": [
+        "aether.ts",
+        "app_base.ts",
+        "attr_spec.ts",
+        "auth.ts",
+        "constants.ts",
+        "entity_key.ts",
+        "fetch.ts",
+        "http_errors.ts",
+        "i18n_format.ts",
+        "outbox.ts",
+        "plugins/actions.ts",
+        "plugins/common.ts",
+        "plugins/component_cache.ts",
+        "plugins/device.ts",
+        "plugins/entities.ts",
+        "plugins/error_boundary.ts",
+        "plugins/forms.ts",
+        "plugins/hooks.ts",
+        "plugins/i18n.ts",
+        "plugins/images.ts",
+        "plugins/lazy_views.ts",
+        "plugins/range_patching.ts",
+        "plugins/range_stream.ts",
+        "plugins/route_cache.ts",
+        "plugins/route_document.ts",
+        "plugins/rpc.ts",
+        "plugins/spa.ts",
+        "plugins/sse.ts",
+        "plugins/state.ts",
+        "plugins/storage.ts",
+        "plugins/subtree.ts",
+        "route_url.ts",
+        "scroll_views.ts",
+        "suspense.ts",
+        "trusted_types.ts"
+      ]
+    },
+    {
+      "name": "aether_studio",
+      "config_file": "AETHER_STUDIO_APP_CONFIG",
+      "min_gz_bytes": 57416,
+      "modules": [
+        "aether.ts",
+        "app_base.ts",
+        "attr_spec.ts",
+        "auth.ts",
+        "constants.ts",
+        "entity_key.ts",
+        "fetch.ts",
+        "plugins/actions.ts",
+        "plugins/common.ts",
+        "plugins/forms.ts",
+        "plugins/hooks.ts",
+        "plugins/range_patching.ts",
+        "plugins/range_stream.ts",
+        "plugins/sse.ts",
+        "plugins/state.ts",
+        "plugins/storage.ts",
+        "route_url.ts",
+        "trusted_types.ts"
+      ]
+    }
+  ]
+}

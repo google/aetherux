@@ -158,7 +158,7 @@ fn test_atomic_registry_and_extraction() {
 
     // Emit global CSS
     let (css_out, css_hash) = registry.emit_global_css(":root { --color-surface: #fff; }");
-    assert!(css_out.contains("@layer reset, tokens, components, app, atomic, web, inline;"));
+    assert!(css_out.contains("@layer reset, tokens, components, theme, app, atomic, web, inline;"));
     assert!(css_out.contains("@layer atomic {"));
     assert!(css_out.contains(".ae_"));
     assert!(!css_hash.is_empty());
@@ -386,7 +386,9 @@ fn test_atomic_registry_accumulation_and_emit_global_css() {
 
     let (emitted_css, hash) = reg1.emit_global_css("/* base app css */");
     assert!(!hash.is_empty());
-    assert!(emitted_css.contains("@layer reset, tokens, components, app, atomic, web, inline;"));
+    assert!(
+        emitted_css.contains("@layer reset, tokens, components, theme, app, atomic, web, inline;")
+    );
     assert!(emitted_css.contains("@layer atomic {"));
     assert!(emitted_css.contains("padding: 24px;"));
     assert!(emitted_css.contains("background: #1a73e8;"));
@@ -548,7 +550,7 @@ fn test_distinct_layers_in_proto_stylesheet() {
     // 1. Verify Web Stylesheet contains all 5 cascade layers
     assert!(bundle
         .global_css_content
-        .contains("@layer reset, tokens, components, app, atomic, web, inline;"));
+        .contains("@layer reset, tokens, components, theme, app, atomic, web, inline;"));
     assert!(bundle.global_css_content.contains("@layer reset {"));
     assert!(bundle.global_css_content.contains("@layer tokens {"));
     assert!(bundle.global_css_content.contains("@layer components {"));
@@ -559,11 +561,14 @@ fn test_distinct_layers_in_proto_stylesheet() {
 
     // 2. Verify in-memory Protobuf StyleSheet contains distinct layers
     let layers = bundle.proto_stylesheet.layers();
-    assert_eq!(layers.len(), 2);
+    // The documentation shell's look is in the theme layer (the app has no `theme.css`).
+    assert_eq!(layers.len(), 3);
     assert_eq!(layers.get(0).unwrap().layer(), Layer::Components);
     assert_eq!(layers.get(0).unwrap().layer_name(), "components");
-    assert_eq!(layers.get(1).unwrap().layer(), Layer::App);
-    assert_eq!(layers.get(1).unwrap().layer_name(), "app");
+    assert_eq!(layers.get(1).unwrap().layer(), Layer::Theme);
+    assert_eq!(layers.get(1).unwrap().layer_name(), "theme");
+    assert_eq!(layers.get(2).unwrap().layer(), Layer::App);
+    assert_eq!(layers.get(2).unwrap().layer_name(), "app");
 
     let atomic_layers = bundle.atomic_proto_stylesheet.layers();
     assert_eq!(atomic_layers.len(), 1);
@@ -571,7 +576,7 @@ fn test_distinct_layers_in_proto_stylesheet() {
     assert_eq!(atomic_layers.get(0).unwrap().layer_name(), "atomic");
 
     // Verify class origin layer tags
-    for cls in layers.get(1).unwrap().classes() {
+    for cls in layers.get(2).unwrap().classes() {
         assert_eq!(cls.layer(), Layer::App);
     }
     for cls in atomic_layers.get(0).unwrap().classes() {
@@ -864,6 +869,7 @@ fn framework_stylesheets_are_strict_clean() {
         (AETHER_BASE_CSS_SOURCE, crate::get_aether_base_css()),
         (AETHER_COMPONENTS_CSS_SOURCE, crate::get_aether_components_css()),
         (AETHER_DOCS_CSS_SOURCE, crate::get_aether_docs_css()),
+        (AETHER_DOCS_THEME_CSS_SOURCE, crate::get_aether_docs_theme_css()),
     ] {
         let mut sink = DiagnosticSink::new();
         let (_, _, drops) = parse_css_to_layer_with_sink(
@@ -931,6 +937,7 @@ fn framework_stylesheets_use_design_tokens_not_raw_colors() {
         (AETHER_BASE_CSS_SOURCE, crate::get_aether_base_css()),
         (AETHER_COMPONENTS_CSS_SOURCE, crate::get_aether_components_css()),
         (AETHER_DOCS_CSS_SOURCE, crate::get_aether_docs_css()),
+        (AETHER_DOCS_THEME_CSS_SOURCE, crate::get_aether_docs_theme_css()),
     ] {
         let rules = parse_css(css);
         for (sel, props) in &rules {
@@ -1311,144 +1318,237 @@ fn framework_tokens_disabled_flags_unfallback_system_tokens() {
     assert!(ae5008[0].message.contains("--color-primary"));
 }
 
+/// `styles/theme.css` (next to `styles/global.css`) compiles into the theme layer: between the
+/// framework's components and the app's rules, in the native `StyleSheet` and as real CSS in the
+/// web's `@layer theme`, together with its `theme.web.css` companion.
 #[test]
-fn docs_shell_two_stage_responsive_rules_override_hidden() {
+fn theme_stylesheet_compiles_into_the_theme_layer() {
     let registry = AtomicStyleRegistry::new(CompilationMode::Development);
-    let mut cfg = FrameworkStylesConfig::default();
-    cfg.docs = Some(true);
-    let bundle = build_global_style_bundle_with_config(
-        &[],
-        None,
-        None,
-        &registry,
-        CompilerProfile::Strict,
-        &cfg,
-    );
-    let css = &bundle.global_css_content;
-    let hidden_pos = css.find("[hidden],\n[ae-hidden]").expect("base [hidden] rule present");
-    let sidebar_pos = css
-        .find(".ae-doc-layout > aside.ae-doc-sidebar[hidden]")
-        .expect("stage 1 desktop sidebar override present");
-    let toc_pos = css
-        .find(".ae-doc-layout > aside.ae-doc-toc[hidden]")
-        .expect("stage 2 desktop toc override present");
-    assert!(
-        sidebar_pos > hidden_pos && toc_pos > hidden_pos,
-        "desktop rail [hidden] overrides must appear after base [hidden] rule in @layer components"
-    );
-    assert!(css.contains("@media (max-width:1149px)"));
-    assert!(css.contains("@media (min-width:1150px)"));
-    assert!(css.contains(".ae-doc-toc-accordion {\n  display: none;\n}"));
-}
-
-#[test]
-fn extract_font_faces_reads_family_weight_style_and_the_native_source() {
-    let css = r#"
-        /* @font-face { font-family: Commented; src: url(x.ttf); } */
-        @font-face {
-          font-family: "Brand Sans";
-          src: url("fonts/BrandSans.woff2") format("woff2"), url(fonts/BrandSans.ttf) format("truetype");
-          font-weight: bold;
-        }
-        @layer app {
-          @font-face { font-family: 'Brand Var'; src: url("fonts/Var.otf?v=2"); font-weight: 100 900; font-style: oblique 10deg; }
-        }
-        @font-face { font-family: WebOnly; src: url(fonts/W.woff2) format("woff2"); }
-        @font-face { src: url(fonts/NoFamily.ttf); }
-        .card { color: red; }
-    "#;
-    let faces = extract_font_faces(css);
-    assert_eq!(faces.len(), 3, "{faces:?}");
-    assert_eq!(faces[0].family, "Brand Sans");
-    assert_eq!((faces[0].weight, faces[0].max_weight, faces[0].italic), (700, 0, false));
-    assert_eq!(faces[0].native_src.as_deref(), Some("fonts/BrandSans.ttf"));
-    assert_eq!(faces[0].srcs, vec!["fonts/BrandSans.woff2", "fonts/BrandSans.ttf"]);
-    assert_eq!(faces[1].family, "Brand Var");
-    assert_eq!((faces[1].weight, faces[1].max_weight, faces[1].italic), (100, 900, true));
-    assert_eq!(faces[1].native_src.as_deref(), Some("fonts/Var.otf?v=2"));
-    assert_eq!(faces[2].native_src, None, "only a web format");
-}
-
-#[test]
-fn font_face_rules_are_not_reported_as_dropped_for_native() {
-    let (_, dropped) = preprocess_css_extracting_dropped_at_rules(
-        "@font-face { font-family: A; src: url(a.ttf); } @supports (display: grid) { .a { color: red; } }",
-    );
-    assert_eq!(dropped.len(), 1, "{dropped:?}");
-    assert!(dropped[0].selector.starts_with("@supports"));
-}
-
-#[test]
-fn font_face_css_for_web_serves_relative_urls_from_the_app_root() {
-    let root = std::env::temp_dir().join(format!("aether_fonts_web_{}", std::process::id()));
-    let styles = root.join("styles");
-    std::fs::create_dir_all(root.join("fonts")).unwrap();
+    let temp_dir = std::env::temp_dir().join(format!("aether_theme_layer_{}", std::process::id()));
+    let styles = temp_dir.join("styles");
     std::fs::create_dir_all(&styles).unwrap();
-    std::fs::write(root.join("fonts/A.ttf"), b"x").unwrap();
-    let css = r#"@font-face { font-family: A; src: url("../fonts/A.ttf#x") format("truetype"), url(https://cdn.example/A.woff2), url(/fonts/B.ttf); }
-        .a { color: red; }"#;
-    let out = font_face_css_for_web(css, &styles, &root);
-    assert!(out.contains(r#"url("/fonts/A.ttf#x") format("truetype")"#), "{out}");
-    assert!(out.contains("url(https://cdn.example/A.woff2)"), "{out}");
-    assert!(out.contains("url(/fonts/B.ttf)"), "{out}");
-    assert!(!out.contains(".a"), "{out}");
-    let _ = std::fs::remove_dir_all(&root);
-}
+    std::fs::write(styles.join("global.css"), ".card { padding: 4px; }\n").unwrap();
+    std::fs::write(
+        styles.join("theme.css"),
+        ".ae-button-sm { height: 30px; }\n.ae-chip.ae-chip-sm { padding: 2px; }\n",
+    )
+    .unwrap();
+    std::fs::write(styles.join("theme.web.css"), "button:focus-visible { outline: none; }\n")
+        .unwrap();
 
-#[test]
-fn root_custom_properties_reads_root_declarations() {
-    let props = root_custom_properties(
-        ":root { --font-sans: \"Test Sans\", sans-serif; color: red; --font-mono: monospace }",
-    );
-    assert_eq!(
-        props,
-        vec![
-            ("--font-sans".to_string(), "\"Test Sans\", sans-serif".to_string()),
-            ("--font-mono".to_string(), "monospace".to_string()),
-        ]
-    );
-}
-
-#[test]
-fn doc_sidebar_link_overrides_fixed_button_height_with_auto() {
-    let registry = AtomicStyleRegistry::new(CompilationMode::Development);
+    // No documentation shell, whose look follows the theme's in the same layer.
     let mut cfg = FrameworkStylesConfig::default();
-    cfg.docs = Some(true);
+    cfg.docs = Some(false);
+    let build = || {
+        build_global_style_bundle_with_config(
+            &["styles/global.css".to_string()],
+            Some(&temp_dir),
+            None,
+            &registry,
+            CompilerProfile::Strict,
+            &cfg,
+        )
+    };
+    let bundle = build();
+    let without_theme = {
+        std::fs::remove_file(styles.join("theme.css")).unwrap();
+        build()
+    };
+    let _ = std::fs::remove_dir_all(&temp_dir);
+
+    assert!(bundle.diagnostics.is_empty(), "{:?}", bundle.diagnostics);
+    let layers: Vec<Layer> = bundle.proto_stylesheet.layers().iter().map(|l| l.layer()).collect();
+    assert_eq!(layers, vec![Layer::Components, Layer::Theme, Layer::App]);
+    let theme = bundle.proto_stylesheet.layers().iter().find(|l| l.layer() == Layer::Theme);
+    let names: Vec<String> =
+        theme.unwrap().classes().iter().map(|c| c.class_name().to_string()).collect();
+    assert!(names.contains(&"ae-button-sm".to_string()), "{names:?}");
+
+    let css = &bundle.global_css_content;
+    let at = |needle: &str| css.find(needle).unwrap_or_else(|| panic!("no {needle} in {css}"));
+    assert!(at("@layer components {") < at("@layer theme {"));
+    assert!(at("@layer theme {") < at("@layer app {"));
+    // The theme's rules stay real CSS: their classes stay on the DOM.
+    assert!(at("height: 30px") > at("@layer theme {"));
+    assert!(at("button:focus-visible") > at("@layer theme {"));
+    // App class rules still render as atomic classes.
+    assert!(!css.contains(".card {"));
+
+    // No `theme.css`: no theme, the framework ships structure only.
+    assert!(!without_theme.global_css_content.contains("@layer theme {"));
+    assert!(without_theme.proto_stylesheet.layers().iter().all(|l| l.layer() != Layer::Theme));
+}
+
+/// AE5009: an app stylesheet that colors a button variant class restyles web only (Android, iOS
+/// and Flutter draw a variant from its role tokens), so the finding names the role token. A rule
+/// that reads the role token itself, or sets a non-color property, draws none.
+#[test]
+fn variant_color_in_app_stylesheets_points_to_its_token_role() {
+    let registry = AtomicStyleRegistry::new(CompilationMode::Development);
+    let temp_dir =
+        std::env::temp_dir().join(format!("aether_variant_role_lint_{}", std::process::id()));
+    let styles = temp_dir.join("styles");
+    std::fs::create_dir_all(&styles).unwrap();
+    std::fs::write(
+        styles.join("theme.css"),
+        ".ae-button-secondary { background-color: #ff0000; padding: 4px; }\n\
+         .ae-button-primary { color: var(--button-primary-fg, #fff); }\n\
+         .ae-button-primary-like { color: #00ff00; }\n",
+    )
+    .unwrap();
+    std::fs::write(styles.join("global.css"), ".ae-button-text:hover { color: #0000ff; }\n")
+        .unwrap();
+    let mut cfg = FrameworkStylesConfig::default();
+    cfg.docs = Some(false);
     let bundle = build_global_style_bundle_with_config(
-        &[],
-        None,
+        &["styles/global.css".to_string()],
+        Some(&temp_dir),
         None,
         &registry,
         CompilerProfile::Parity,
         &cfg,
     );
-    let comp_layer = bundle
-        .proto_stylesheet
-        .layers()
+    let _ = std::fs::remove_dir_all(&temp_dir);
+
+    let found: Vec<&str> = bundle
+        .diagnostics
         .iter()
-        .find(|l| l.layer() == Layer::Components)
-        .expect("components layer");
-    let sm_idx = comp_layer
-        .classes()
-        .iter()
-        .position(|c| c.class_name().to_str() == Ok("ae-button-sm"))
-        .expect(".ae-button-sm in components layer");
-    let link_idx = comp_layer
-        .classes()
-        .iter()
-        .position(|c| c.class_name().to_str() == Ok("ae-doc-sidebar-link"))
-        .expect(".ae-doc-sidebar-link in components layer");
-    assert!(
-        link_idx > sm_idx,
-        ".ae-doc-sidebar-link must follow .ae-button-sm so height: auto wins in cascade"
+        .filter(|d| d.code == "AE5009")
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.iter().any(|m| m.contains("'button.secondary.bg'")), "{found:?}");
+    // `.ae-button-text` is the ghost role; a hover color is its `hover-fg`.
+    assert!(found.iter().any(|m| m.contains("'button.ghost.hover-fg'")), "{found:?}");
+}
+
+/// The framework's own stylesheets carry no theme: the button size scale and press feedback are
+/// in `aether-theme.css`, which apps copy to `styles/theme.css`.
+#[test]
+fn framework_stylesheets_carry_no_button_size_scale() {
+    for size in ["xs", "sm", "md", "lg", "xl"] {
+        let selector = format!(".ae-button-{size} {{ height");
+        assert!(!crate::get_aether_components_css().contains(&selector), "{selector}");
+    }
+    assert!(!crate::get_aether_components_css().contains("scale(0.98)"));
+}
+
+/// The documentation shell's structure (layout, scrolling, what shows at each width) is in the
+/// components layer; its look (colors, spacing, the size of its own controls) is in the theme
+/// layer, after the app's theme, so a theme's `.ae-button-sm` does not resize a sidebar link.
+#[test]
+fn docs_shell_structure_is_in_components_and_its_look_follows_the_theme() {
+    let registry = AtomicStyleRegistry::new(CompilationMode::Development);
+    let temp_dir =
+        std::env::temp_dir().join(format!("aether_docs_over_theme_{}", std::process::id()));
+    let styles = temp_dir.join("styles");
+    std::fs::create_dir_all(&styles).unwrap();
+    std::fs::write(styles.join("global.css"), ".card { padding: 4px; }\n").unwrap();
+    std::fs::write(styles.join("theme.css"), ".ae-button-sm { height: 32px; }\n").unwrap();
+    let mut cfg = FrameworkStylesConfig::default();
+    cfg.docs = Some(true);
+    let bundle = build_global_style_bundle_with_config(
+        &["styles/global.css".to_string()],
+        Some(&temp_dir),
+        None,
+        &registry,
+        CompilerProfile::Parity,
+        &cfg,
     );
-    let link_style = comp_layer.classes().get(link_idx).unwrap().base_style();
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    let layer = |l: Layer| {
+        bundle.proto_stylesheet.layers().iter().find(|x| x.layer() == l).expect("layer")
+    };
+    let position = |l: Layer, name: &str| {
+        layer(l).classes().iter().position(|c| c.class_name().to_str() == Ok(name))
+    };
+
+    // Structure: in the components layer, and not in the theme layer.
+    let comp = layer(Layer::Components);
+    let comp_link = comp
+        .classes()
+        .get(position(Layer::Components, "ae-doc-sidebar-link").expect("structure"))
+        .unwrap()
+        .base_style();
+    assert_eq!(comp_link.text_style().white_space(), layout_rust_proto::CssWhiteSpace::Normal);
+    assert!(!comp_link.min_height().has_dp(), "the link's size is the shell's look");
+    assert!(position(Layer::Components, "ae-doc-layout").is_some());
+    assert!(position(Layer::Theme, "ae-doc-layout").is_none());
+
+    // Look: in the theme layer, after the app theme's `.ae-button-sm`.
+    let sm_idx = position(Layer::Theme, "ae-button-sm").expect(".ae-button-sm in theme layer");
+    let link_idx =
+        position(Layer::Theme, "ae-doc-sidebar-link").expect(".ae-doc-sidebar-link look");
+    assert!(link_idx > sm_idx, "the shell's look must follow the app's theme");
+    let link_style = layer(Layer::Theme).classes().get(link_idx).unwrap().base_style();
     assert!(link_style.height().has_auto(), "expected height: auto on .ae-doc-sidebar-link");
     assert!(!link_style.height().has_dp(), "expected no fixed height dp on .ae-doc-sidebar-link");
     assert_eq!(link_style.min_height().dp(), 32.0);
     assert_eq!(link_style.padding().top().dp(), 7.0);
-    assert_eq!(link_style.padding().bottom().dp(), 7.0);
     assert_eq!(link_style.padding().left().dp(), 12.0);
-    assert_eq!(link_style.padding().right().dp(), 12.0);
-    assert_eq!(link_style.text_style().white_space(), layout_rust_proto::CssWhiteSpace::Normal);
+
+    // On web: structure in `@layer components`, look in `@layer theme` after the app's theme.
+    let css = &bundle.global_css_content;
+    let at = |needle: &str| css.find(needle).unwrap_or_else(|| panic!("no {needle} in {css}"));
+    assert!(at("@layer components {") < at("position: sticky"));
+    assert!(at("position: sticky") < at("@layer theme {"));
+    assert!(at("Layer 3b: App Theme ---") < at("Layer 3b: Documentation Shell Theme ---"));
+    assert!(at("@layer theme {") < at("ae-drawer-slide-in 0.25s"));
+}
+
+#[test]
+fn material_type_scale_classes_size_headings_and_yield_to_app_stylesheet_rules() {
+    use aether_styles::{resolve, LinkOptions, RuleIndex, StyleIntent};
+    use layout_rust_proto::{NodeType, SemanticTag, UINode};
+    use protobuf::AsView as _;
+
+    let registry = AtomicStyleRegistry::new(CompilationMode::Development);
+    let default_bundle =
+        build_global_style_bundle(&[], None, None, &registry, CompilerProfile::Parity);
+
+    let h1_intent = |classes: &[&str]| {
+        let mut n = UINode::new();
+        n.set_id("t");
+        n.set_type(NodeType::Text);
+        n.set_semantic_tag(SemanticTag::H1);
+        for c in classes {
+            n.class_selectors_mut().push((*c).to_string());
+        }
+        StyleIntent::from_ui_node(n.as_view())
+    };
+
+    let mut default_rules = RuleIndex::new();
+    default_rules.add_sheet(default_bundle.proto_stylesheet.as_view(), "default");
+    for (cls, expected_dp) in [
+        ("ae-display-lg", 57.0),
+        ("ae-display-md", 45.0),
+        ("ae-display-sm", 36.0),
+        ("ae-headline-lg", 32.0),
+        ("ae-text-headline-lg", 30.0),
+        ("ae-text-title-lg", 18.0),
+    ] {
+        let r = resolve(&h1_intent(&[cls]), &default_rules, &LinkOptions::CSS);
+        assert_eq!(r.base.text_style().font_size().dp(), expected_dp, "{cls}");
+    }
+    let swift_h1 = resolve(&h1_intent(&["ae-font-headline"]), &default_rules, &LinkOptions::CSS);
+    assert_eq!(swift_h1.base.text_style().font_size().token_key(), "text-lg");
+
+    // Any rule in `@layer app` — even a bare `h1` tag selector — overrides `.ae-*` in `@layer
+    // components`.
+    let (app_layer, _, _) = parse_css_to_layer_with_sink(
+        Layer::App,
+        "app",
+        "h1 { font-size: 40px; } .hero { font-size: 42px; }",
+        CompilerProfile::Parity,
+        "app.css",
+        &mut DiagnosticSink::new(),
+    );
+    let mut app_rules = default_rules;
+    app_rules.add_layer(app_layer.as_view(), "app.css");
+    for cls in ["ae-display-md", "ae-font-headline", "ae-text-headline-lg"] {
+        let bare_h1 = resolve(&h1_intent(&[cls]), &app_rules, &LinkOptions::CSS);
+        assert_eq!(bare_h1.base.text_style().font_size().dp(), 40.0, "{cls}");
+        let class_h1 = resolve(&h1_intent(&[cls, "hero"]), &app_rules, &LinkOptions::CSS);
+        assert_eq!(class_h1.base.text_style().font_size().dp(), 42.0, "{cls}");
+    }
 }

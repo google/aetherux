@@ -887,7 +887,7 @@ mod golden {
     }
 
     fn plans_for(bytes: &[u8]) -> Vec<Value> {
-        let vp = crate::UIViewportState::new();
+        let vp = crate::AetherHostState::new();
         let store = std::sync::Arc::new(crate::StateStore::new());
         crate::upb_parser::apply_serialized_layout(bytes, &vp, store, None)
             .expect("golden route should parse");

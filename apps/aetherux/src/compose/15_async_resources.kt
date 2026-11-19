@@ -16,7 +16,17 @@
 
 package demo.compose
 
-import com.google.aetherux.dsl.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.unit.*
+import com.google.aetherux.*
 import com.google.aetherux.styles.*
 
 @Screen(
@@ -34,6 +44,7 @@ fun AsyncResourcesScreen() {
       // names one cache entry for the whole app (AE1089 otherwise).
       staleTimeMs = 300000,
     )
+  var selectedId by rememberSessionState<String>("selectedId")
   var resourceStatus by remember { mutableStateOf("⚡ Live catalog synchronized") }
 
   Column(modifier = Modifier.tutorialScreenContainer()) {
@@ -105,36 +116,40 @@ fun AsyncResourcesScreen() {
               fetchResource("inventory_items", force = true)
               resourceStatus = "⚡ Live catalog synchronized"
             },
-            variant = ComponentVariant.Primary,
-            size = ComponentSize.Small,
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Reload from server")
           }
-          Button(
-            onClick = { dispatchAction("/resources/delta_append.json") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+          FilledTonalButton(
+            onClick = { serverAction("/resources/delta_append.json") },
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Add")
           }
-          Button(
-            onClick = { dispatchAction("/resources/delta_update.json") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+          FilledTonalButton(
+            onClick = { serverAction("/resources/delta_update.json") },
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Update")
           }
-          Button(
-            onClick = { dispatchAction("/resources/delta_remove.json") },
-            variant = ComponentVariant.Secondary,
-            size = ComponentSize.Small,
+          FilledTonalButton(
+            onClick = { serverAction("/resources/delta_remove.json") },
+            modifier = Modifier.height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
           ) {
             Text("Delete")
           }
         }
 
         Box(
-          contentAlignment = Alignment.CenterHorizontally,
+          contentAlignment = Alignment.CenterStart,
           modifier =
             Modifier.padding(vertical = 10.dp, horizontal = 14.dp)
               .minHeight(38.dp)
@@ -142,11 +157,7 @@ fun AsyncResourcesScreen() {
                 Color("var(--color-surface-container, #f1f5f9)"),
                 RoundedCornerShape(8.dp),
               )
-              .border(
-                1.dp,
-                Color("var(--color-border, #e2e8f0)"),
-                RoundedCornerShape(8.dp),
-              )
+              .border(1.dp, Color("var(--color-border, #e2e8f0)"), RoundedCornerShape(8.dp))
               .display("flex"),
         ) {
           Text(
@@ -163,7 +174,7 @@ fun AsyncResourcesScreen() {
           modifier = Modifier.padding(top = 8.dp),
         ) {
           LazyColumn {
-            items(inventoryItems, key = { it.id }) { item ->
+            items(inventoryItems, key = { it["id"] as String }) { item ->
               Box(
                 modifier =
                   Modifier.padding(12.dp)
@@ -171,7 +182,7 @@ fun AsyncResourcesScreen() {
                     .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp))
                     .cursor("pointer")
                     .clickable {
-                      setState("session.selectedId", item.id)
+                      selectedId = item["id"] as String
                       navigate("16_entities", prefetch = "hover", transition = "slide-left")
                     }
               ) {
@@ -182,7 +193,7 @@ fun AsyncResourcesScreen() {
                 ) {
                   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                      text = item.title,
+                      text = item["title"] as String,
                       fontSize = 14.sp,
                       fontWeight = FontWeight.SemiBold,
                       color = AetherTheme.colors.text,
@@ -192,7 +203,7 @@ fun AsyncResourcesScreen() {
                       verticalAlignment = Alignment.CenterVertically,
                     ) {
                       Text(
-                        text = "ID: ${item.id}",
+                        text = "ID: ${item["id"]}",
                         fontSize = 12.sp,
                         color = AetherTheme.colors.textMuted,
                       )
@@ -200,26 +211,26 @@ fun AsyncResourcesScreen() {
                         modifier =
                           Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             .background(
-                              if (item.status == "Low Stock") Color(0xfffbeb)
-                              else if (item.status == "New Arrival") Color(0xeff6ff)
+                              if (item["status"] == "Low Stock") Color(0xfffbeb)
+                              else if (item["status"] == "New Arrival") Color(0xeff6ff)
                               else Color(0xecfdf5),
                               RoundedCornerShape(4.dp),
                             )
                             .border(
                               1.dp,
-                              if (item.status == "Low Stock") Color(0xfde68a)
-                              else if (item.status == "New Arrival") Color(0xbfdbfe)
+                              if (item["status"] == "Low Stock") Color(0xfde68a)
+                              else if (item["status"] == "New Arrival") Color(0xbfdbfe)
                               else Color(0xa7f3d0),
                               RoundedCornerShape(4.dp),
                             )
                       ) {
                         Text(
-                          text = item.status ?: "In Stock",
+                          text = (item["status"] as String?).orEmpty().ifEmpty { "In Stock" },
                           fontSize = 12.sp,
                           fontWeight = FontWeight.SemiBold,
                           color =
-                            if (item.status == "Low Stock") Color(0x92400e)
-                            else if (item.status == "New Arrival") Color(0x1e40af)
+                            if (item["status"] == "Low Stock") Color(0x92400e)
+                            else if (item["status"] == "New Arrival") Color(0x1e40af)
                             else Color(0x065f46),
                         )
                       }
@@ -227,7 +238,7 @@ fun AsyncResourcesScreen() {
                   }
                   Spacer(modifier = Modifier.weight(1f))
                   Text(
-                    text = item.price ?: "",
+                    text = item["price"] as String? ?: "",
                     maxLines = 1,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,

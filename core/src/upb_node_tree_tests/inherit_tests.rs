@@ -742,7 +742,7 @@ fn button_state_bound_variant_and_size_apply_on_mount_and_reconcile() {
     let bytes = screen.serialize().unwrap();
 
     let store = std::sync::Arc::new(crate::StateStore::new());
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     vp.set_state_store(store.clone());
     crate::upb_parser::apply_serialized_layout(&bytes, &vp, store.clone(), None).unwrap();
 
@@ -792,7 +792,7 @@ fn trusted_route_remount_after_reset_route_state_reads_storage_without_archetype
     let bytes = screen.serialize().unwrap();
 
     let store = std::sync::Arc::new(crate::StateStore::new());
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     vp.set_state_store(store.clone());
 
     // First mount while untrusted populates the untrusted archetype in the archetype cache and
@@ -868,7 +868,7 @@ fn input_and_icon_state_bound_size_updates_inheritance_and_dimensions() {
     let bytes = screen.serialize().unwrap();
 
     let store = std::sync::Arc::new(crate::StateStore::new());
-    let vp = crate::UIViewportState::new();
+    let vp = crate::AetherHostState::new();
     vp.set_state_store(store.clone());
     crate::upb_parser::apply_serialized_layout(&bytes, &vp, store.clone(), None).unwrap();
 

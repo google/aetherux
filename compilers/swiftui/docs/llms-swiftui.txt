@@ -1,0 +1,43 @@
+# Aether SwiftUI Compact LLM Reference (`compilers/swiftui`)
+
+- Entry point: `import SwiftUI` (optional `import AVKit`, `import WebKit`, `import Foundation`, `import Observation`) + `@Screen(title: "...") struct MyScreen: View { var body: some View { ... } }`.
+- State & Resource Wrappers:
+  - `@State private var x = init` -> screen state
+  - `@FocusState private var isFocused: Bool` + `.focused($isFocused)` on `TextField` -> `isFocused = true` focuses input
+  - `@AppStorage("key") private var x = init` -> persistent `storage.key`
+  - `@SceneStorage("key") private var x = init` -> session `session.key`
+  - `@Binding var x: T` -> child View two-way binding (`Child(x: $x)`)
+  - `@Environment(\.colorScheme) private var colorScheme` -> `.dark` / `.light`
+  - `@Environment(\.locale) private var locale` -> `locale.identifier`
+  - `@Environment(\.layoutDirection) private var layoutDirection` -> `.leftToRight` / `.rightToLeft`
+  - `@Environment(\.aetherRouter) private var router` -> `router.push(...)` / `router.replace(...)` / `router.back()` (or `NavigationStack(path: $path)` + `NavigationLink(value:)`)
+  - `@AetherQuery("id", url: "/api/...") private var rows` -> `$rows.reload(force: true)`
+  - `@AetherEntity("type", id: "item_1") private var item` -> `$item.update(["field": v], rollbackId: "...")`, `$item.remove()`; an id that follows state is a key path (wrapper arguments can't read properties): `@AetherEntity("product", id: \ProductScreen.productId)` with `var productId: String { ... }`
+  - `@AetherEntitySet("id", fetchUrl: "/api/...", entityType: "type") private var items` -> `$items.reload(force: true)`
+- Layout, Media & Controls:
+  - `VStack(alignment: .leading, spacing: 12) { ... }` (defaults: `.center`, `8`)
+  - `HStack(alignment: .center, spacing: 8) { ... }`, `ZStack(alignment: .topLeading) { ... }`
+  - `Spacer()`, `Divider()`, `ScrollView { ... }`, `LazyVStack`, `LazyVGrid(columns: [GridItem(.flexible())])`, `Grid { GridRow { ... } }`
+  - `ForEach(items, id: \.id) { item in ... }`
+  - `Text("Hello \(name)")`, `Label("Add", systemImage: "plus")`, `Image(systemName: "star.fill")`
+  - `Button("Save") { ... }`, `Button { ... } label: { ... }`
+  - `Badge("New", variant: .primary)` (Aether's; also `.secondary`, `.outline`, `.destructive`): SwiftUI's `.badge(_:)` only decorates list rows and tab items
+  - `TextField("Prompt", text: $text)`, `Toggle("Wi-Fi", isOn: $on)`, `Slider(value: $v, in: 0...100, step: 1)`, `Picker("Sort", selection: $s) { Text("A").tag("a") }.pickerStyle(.segmented)`
+  - Stock media and web: `AsyncImage(url: URL(string: "https://...")) { image in image.resizable().scaledToFill() } placeholder: { Color.clear }` + `.accessibilityLabel("...")` (the image's alt text), `VideoPlayer(player: AVPlayer(url: URL(string: "https://...")!))`, iOS 26 WebKit `WebView(url: URL(string: "https://...")!)`, or `@State private var page = WebPage()` + `WebView(page).onAppear { page.load(html: "...") }`
+  - Aether media: `Video(url: "...", poster: "...", controls: true, playsInline: true)` (poster/autoplay that `VideoPlayer` lacks), `Audio(url: "...", controls: true, preload: "metadata")`
+  - Aether semantic table: `DataTable { TableCaption("..."); ColGroup { Col(width: "30%"); Col(width: "70%") }; Thead { DataTableRow { TableHeader("Region", scope: "col") } }; TableBody { DataTableRow { TableHeader("us", scope: "row"); TableCell("99%") } } }` (stock `Table` is the data-driven `Table(rows) { TableColumn(...) }`)
+  - Aether layout and boundaries: `FlowLayout(spacing: 8) { ... }` (wrapping row), `Suspense(fallback: { ... }) { ... }`, `LazyView(src: "/route") { placeholder }`
+  - Button variants: stock `.buttonStyle(.borderedProminent)` / `.bordered` / `.borderless`; Aether `.outline`, `.ghost`, `.destructive`, and `.primary` / `.secondary` so a style can follow state: `.buttonStyle(isOn ? .primary : .outline)`
+  - Shapes & Graphics: `Circle()`, `Capsule()`, `RoundedRectangle(cornerRadius: 12)`, `Canvas { context, size in ... }` (compiles to SVG), animated by `TimelineView(.animation) { timeline in Canvas { ... } }` reading `timeline.date.timeIntervalSinceReferenceDate` (a periodic drawing, e.g. `t.truncatingRemainder(dividingBy: 1.5)` or `sin(k * t)`, compiles to SVG `<animate>`); Aether `Svg(viewBox: "0 0 300 80") { SvgCircle(cx: 150, cy: 40, r: 8, fill: "#3b82f6") { SvgAnimate(attributeName: "r", values: "8;22;8", dur: "1.5s", repeatCount: "indefinite") } }` for SMIL animation, `ScriptCanvas(animate: true, onDraw: "(ctx, frame) => { ... }")` for a JavaScript-drawn canvas
+- Formatting, Localization & Device Actions:
+  - `String(localized: "key")`, `String(localized: "key", count: n)`, `String(localized: "key", values: ["name": user])` (named ICU arguments)
+  - `1234.5.formatted(.number)`, `1234.5.formatted(.currency(code: "EUR"))`, `0.256.formatted(.percent)`, `1234567.formatted(.number.notation(.compactName))`
+  - `Date(timeIntervalSince1970: ts).formatted(date: .long, time: .omitted)`, `Calendar.current.date(byAdding: .day, value: -1, to: .now)!.formatted(.relative(presentation: .named))`, `["Ada", "Grace"].formatted(.list(type: .and))`
+  - `try? Double(str, format: .currency(code: "USD").locale(Locale(identifier: "en-US")))`
+  - `UIPasteboard.general.string = "..."`, `ShareLink("Share", item: URL(string: "...")!)`, `haptic(.success)` (or `UIImpactFeedbackGenerator(style: .medium).impactOccurred()`)
+- Inside-Out Modifiers & Theme Tokens:
+  - Place inner `.padding(...)` BEFORE `.background(...)` / `.overlay(...)` / `.clipShape(...)`, and outer spacing `.padding(...)` AFTER `.background(...)`.
+  - A stylesheet class is a modifier named after it: `.tutorialCard()` for `tutorial-card`, `.animatePulse()` for `animate-pulse`
+  - `.background(Color.surface, in: RoundedRectangle(cornerRadius: 12))` and leading-dot semantic colors (`.foregroundStyle(.textMuted)`, `.background(.surfaceSubtle)`) are supported alongside `AetherTheme.colors.*`.
+  - Every screen type-checks in Xcode against `compilers/swiftui/lib/AetherSwiftDSL.swift`: never shadow a stock type with extra arguments.
+  - Never import `UIKit`, `AppKit`, `Combine`, or use `Thread.sleep` (use `.task { try? await Task.sleep(for: .milliseconds(500)) }`).

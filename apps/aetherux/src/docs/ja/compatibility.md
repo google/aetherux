@@ -89,10 +89,11 @@ Android では、`bin/aether build --platform=android` によって Boa エン�
 
 ### クライアント フットプリントの削減
 
-アプリケーション全体でスクリプティングを無効にすると、次の 2 つの方法でクライアント バイナリのサイズが削減されます。
+アプリケーション全体でスクリプティングを無効にすると、クライアント バイナリのサイズが削減されます。
 
-1. **コンパイル時の除外**: コンパイル中にスクリプトの実行が無効化され、スクリプト エンジンのオーバーヘッドがない軽量ビルドが生成されます。
-2. **軽量ネイティブ ターゲット**: モバイル ハーネスは Android および iOS で軽量コア ライブラリにリンクされ、パッケージ サイズを数メガバイト節約します。
+*   **コンパイル時の除外**: コンパイル中にスクリプトの実行が無効化され、スクリプト エンジンのオーバーヘッドがない軽量ビルドが生成されます。
+*   **軽量ネイティブ ターゲット**: モバイル ハーネスは Android および iOS で軽量コア ライブラリにリンクされ、パッケージ
+    サイズを数メガバイト節約します。
 
 ## 軽量アプリ向けのコンパイラ診断
 
@@ -408,12 +409,10 @@ CSS コンパイラがモバイルのレイアウト ツリーに変換できな
 
 次の例では、Aether プリミティブで記述された商品カードと標準の HTML マークアップを比較しています。どちらも同じマルチプラットフォーム レイアウト ツリーにコンパイルされます。
 
-=== "Aether プリミティブ"
+\=== "アンビエント レイアウト プリミティブ"
 
-```jsx
-import { Box, Stack, Text, Image, Button, useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (
@@ -445,10 +444,8 @@ export function ProductCard({ item }) {
 
 === "標準の HTML マークアップ"
 
-```jsx
-import { useState } from 'aetherux';
-
-export function ProductCard({ item }) {
+```tsx
+export function ProductCard({ item }: { item: { imageUrl: string; title: string } }) {
   const [likes, setLikes] = useState(0);
 
   return (
