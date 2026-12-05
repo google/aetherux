@@ -1066,7 +1066,9 @@ describeDom('canvas2d plugin on a booted page', () => {
     );
     expect(preload).not.toBeNull();
     expect(page.window.AetherPlugins.canvas2d).toBeDefined();
-    await page.settle();
+    // The first draw waits for the sandbox chunk, which loads alongside this
+    // one and may land a few retries (50 ms apart) after boot on a slow host.
+    for (let i = 0; i < 40 && !log.includes('stroke'); i++) await wait(50);
     expect(log).toContain('lineTo');
     expect(log).toContain('stroke');
   });

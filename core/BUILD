@@ -371,7 +371,9 @@ genrule(
     cmd = """
     # Sort sources alphabetically to ensure stable cat order
     SORTED_SRCS=$$(echo $(SRCS) | tr ' ' '\\n' | sort)
-    HASH=$$(cat $$SORTED_SRCS | md5sum | cut -d' ' -f1)
+    # md5sum on Linux, /sbin/md5 on macOS (outside the action PATH): the same digest.
+    if command -v md5sum >/dev/null; then MD5=md5sum; else MD5='/sbin/md5 -r'; fi
+    HASH=$$(cat $$SORTED_SRCS | $$MD5 | cut -d' ' -f1)
     echo '// Auto-generated. Do not edit.' > $@
     echo 'pub const WORKSPACE_BUILD_ID: &str = "'$$HASH'";' >> $@
     echo 'pub const DEV_MAGIC_MARKER: [u8; 4] = [0xAE, 0x0B, 0x1D, 0x1D];' >> $@

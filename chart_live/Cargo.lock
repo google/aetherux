@@ -240,6 +240,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "chart-live-ai"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "chart-live-cli"
 version = "0.1.0"
 dependencies = [
@@ -311,6 +318,7 @@ dependencies = [
 name = "d3-live-cli"
 version = "0.1.0"
 dependencies = [
+ "chart-live-ai",
  "chart-live-scene",
  "chart-live-share",
  "d3-live",
@@ -322,9 +330,17 @@ dependencies = [
 name = "d3-live-ffi"
 version = "0.1.0"
 dependencies = [
+ "chart-live-ai",
  "d3-live",
  "jni",
  "serde_json",
+]
+
+[[package]]
+name = "d3-live-kernels"
+version = "0.1.0"
+dependencies = [
+ "chart-live-accel",
 ]
 
 [[package]]

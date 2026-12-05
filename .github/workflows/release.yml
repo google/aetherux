@@ -157,13 +157,17 @@ jobs:
           gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
             || gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft --verify-tag --notes ""
           gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
-            dist/*.tar.gz dist/chart-live-* dist/*.sha256
+            dist/*.tar.gz dist/*.sha256 \
+            dist/chart-live-linux-x86_64 dist/chart-live-linux-aarch64 dist/chart-live-macos-arm64
 
   prepare:
     name: Check the draft release
     needs: attach
     if: always() && (needs.attach.result == 'success' || needs.attach.result == 'skipped')
     runs-on: ubuntu-latest
+    # Draft releases are visible only to a token that can write to the repository.
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -212,6 +216,9 @@ jobs:
   smoke:
     name: Smoke test (${{ matrix.target }}, ${{ matrix.flavor }})
     needs: prepare
+    # `always()`: with "Build" unchecked, the skipped build jobs would
+    # otherwise skip everything after them.
+    if: always() && needs.prepare.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -242,7 +249,7 @@ jobs:
   github-release:
     name: Publish the GitHub Release
     needs: [prepare, smoke]
-    if: inputs.publish
+    if: always() && inputs.publish && needs.smoke.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -260,7 +267,7 @@ jobs:
   npm:
     name: Publish to npm
     needs: [prepare, github-release]
-    if: inputs.registries
+    if: always() && inputs.registries && needs.github-release.result == 'success'
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -291,7 +298,7 @@ jobs:
   crates:
     name: Publish to crates.io
     needs: [prepare, github-release]
-    if: inputs.registries
+    if: always() && inputs.registries && needs.github-release.result == 'success'
     runs-on: ubuntu-latest
     environment: crates
     permissions:
@@ -311,6 +318,7 @@ jobs:
   container:
     name: Publish the container image
     needs: [prepare, github-release]
+    if: always() && needs.github-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -354,6 +362,7 @@ jobs:
   mcp-registry:
     name: Publish to the MCP Registry
     needs: [prepare, npm]
+    if: always() && needs.npm.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
