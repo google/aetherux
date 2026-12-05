@@ -41,7 +41,7 @@
     "test": "node --test test/*.test.js"
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "^15.11.0"
+    "@happy-dom/global-registrator": "^21.0.4"
   },
   "engines": {
     "node": ">=18"
