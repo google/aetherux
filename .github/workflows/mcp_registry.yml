@@ -1,0 +1,72 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+# Publishes server.json (`io.github.google/aetherux`) to the MCP Registry for a
+# released version, after `@aetherux/mcp` is on npm. The release workflow runs
+# it after its npm job; run it by hand (Actions > MCP Registry > Run workflow)
+# after publishing to npm with tools/publish_packages.py.
+name: MCP Registry
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Released version (X.Y.Z) whose @aetherux/mcp is on npm"
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to the MCP Registry
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - name: Publish server.json (GitHub OIDC)
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import json, os
+          v = os.environ["VERSION"]
+          with open("server.json") as f:
+            data = json.load(f)
+          data["version"] = v
+          for pkg in data.get("packages", []):
+            if pkg.get("registryType") == "npm":
+              pkg["version"] = v
+            elif pkg.get("registryType") == "oci":
+              pkg["identifier"] = f"ghcr.io/google/aetherux:{v}"
+          with open("server.json", "w") as f:
+            json.dump(data, f, indent=2)
+          EOF
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json

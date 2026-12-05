@@ -13,22 +13,30 @@
 // limitations under the License.
 
 /**
- * `d3-live/ai`: bring-your-own-model AI for D3-Live (and Mermaid-Live) charts
+ * `@aetherux/d3-live/ai`: bring-your-own-model AI for D3-Live (and Mermaid-Live) charts
  * on the web, as an opt-in bundle (`d3-live-ai.min.mjs`) that adds nothing to
  * the engine or element bundles. Mirrors `chart-live-ai` (Rust): the same
  * prompts, code extraction, constraints, talk-to-select and image-to-chart
  * loop, so web, CLI, MCP, Android and iOS behave alike.
  *
- *     import {installChartAI} from 'd3-live/ai';
+ *     import {installChartAI} from '@aetherux/d3-live/ai';
  *     const ai = installChartAI(el, {provider: {api: 'gemini', model, apiKey}});
  *     el.selectByText('the top 3 bars');          // no model call
  *     await el.editChart('make these orange');     // validated, undoable
  *     el.undoEdit();
  */
 
-import {type SelectablePick, type SelectResult, selectByText} from './ai-select';
+import {
+  type SelectablePick,
+  type SelectResult,
+  selectByText,
+} from './ai-select';
 
-export {selectByText, type SelectResult, type SelectablePick} from './ai-select';
+export {
+  selectByText,
+  type SelectablePick,
+  type SelectResult,
+} from './ai-select';
 
 // -----------------------------------------------------------------------------
 // Providers
@@ -55,16 +63,22 @@ export interface ChatMessage {
 }
 
 /** A function that completes a chat: a provider config wrapped by `chatClient`, or your own. */
-export type ChatFn = (messages: ChatMessage[], signal?: AbortSignal) => Promise<string>;
+export type ChatFn = (
+  messages: ChatMessage[],
+  signal?: AbortSignal,
+) => Promise<string>;
 
 const DEFAULT_ENDPOINTS: Record<string, (m: string) => string> = {
   openai: () => 'https://api.openai.com/v1/chat/completions',
   anthropic: () => 'https://api.anthropic.com/v1/messages',
-  gemini: () => 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-  'gemini-native': (m) => `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
+  gemini: () =>
+    'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+  'gemini-native': (m) =>
+    `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,
 };
 
-const partsOf = (m: ChatMessage): Part[] => (typeof m.content === 'string' ? [{text: m.content}] : m.content);
+const partsOf = (m: ChatMessage): Part[] =>
+  typeof m.content === 'string' ? [{text: m.content}] : m.content;
 const textOf = (m: ChatMessage) =>
   partsOf(m)
     .map((p) => ('text' in p ? p.text : ''))
@@ -72,10 +86,16 @@ const textOf = (m: ChatMessage) =>
     .join('\n');
 
 /** The HTTP request for `messages` (same wire formats as `chart-live-ai`). */
-export function buildRequest(cfg: ProviderConfig, messages: ChatMessage[]): {url: string; headers: Record<string, string>; body: string} {
+export function buildRequest(
+  cfg: ProviderConfig,
+  messages: ChatMessage[],
+): {url: string; headers: Record<string, string>; body: string} {
   const api = cfg.api ?? 'openai';
   const url = cfg.endpoint ?? DEFAULT_ENDPOINTS[api](cfg.model);
-  const headers: Record<string, string> = {'Content-Type': 'application/json', ...(cfg.headers ?? {})};
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(cfg.headers ?? {}),
+  };
   const maxTokens = cfg.maxTokens ?? 8192;
   let body: Record<string, unknown>;
   if (api === 'anthropic') {
@@ -84,27 +104,52 @@ export function buildRequest(cfg: ProviderConfig, messages: ChatMessage[]): {url
     body = {
       model: cfg.model,
       max_tokens: maxTokens,
-      system: messages.filter((m) => m.role === 'system').map(textOf).join('\n\n') || undefined,
+      system:
+        messages
+          .filter((m) => m.role === 'system')
+          .map(textOf)
+          .join('\n\n') || undefined,
       messages: messages
         .filter((m) => m.role !== 'system')
         .map((m) => ({
           role: m.role,
           content: partsOf(m).map((p) =>
-            'text' in p ? {type: 'text', text: p.text} : {type: 'image', source: {type: 'base64', media_type: p.image.mime, data: p.image.base64}},
+            'text' in p
+              ? {type: 'text', text: p.text}
+              : {
+                  type: 'image',
+                  source: {
+                    type: 'base64',
+                    media_type: p.image.mime,
+                    data: p.image.base64,
+                  },
+                },
           ),
         })),
     };
   } else if (api === 'gemini-native') {
     if (cfg.apiKey) headers['x-goog-api-key'] = cfg.apiKey;
-    const system = messages.filter((m) => m.role === 'system').map(textOf).join('\n\n');
+    const system = messages
+      .filter((m) => m.role === 'system')
+      .map(textOf)
+      .join('\n\n');
     body = {
       contents: messages
         .filter((m) => m.role !== 'system')
         .map((m) => ({
           role: m.role === 'assistant' ? 'model' : 'user',
-          parts: partsOf(m).map((p) => ('text' in p ? {text: p.text} : {inline_data: {mime_type: p.image.mime, data: p.image.base64}})),
+          parts: partsOf(m).map((p) =>
+            'text' in p
+              ? {text: p.text}
+              : {inline_data: {mime_type: p.image.mime, data: p.image.base64}},
+          ),
         })),
-      generationConfig: {maxOutputTokens: maxTokens, ...(cfg.temperature !== undefined ? {temperature: cfg.temperature} : {})},
+      generationConfig: {
+        maxOutputTokens: maxTokens,
+        ...(cfg.temperature !== undefined
+          ? {temperature: cfg.temperature}
+          : {}),
+      },
       ...(system ? {systemInstruction: {parts: [{text: system}]}} : {}),
     };
   } else {
@@ -118,31 +163,54 @@ export function buildRequest(cfg: ProviderConfig, messages: ChatMessage[]): {url
           : {
               role: m.role,
               content: m.content.map((p) =>
-                'text' in p ? {type: 'text', text: p.text} : {type: 'image_url', image_url: {url: `data:${p.image.mime};base64,${p.image.base64}`}},
+                'text' in p
+                  ? {type: 'text', text: p.text}
+                  : {
+                      type: 'image_url',
+                      image_url: {
+                        url: `data:${p.image.mime};base64,${p.image.base64}`,
+                      },
+                    },
               ),
             },
       ),
     };
   }
-  if (cfg.temperature !== undefined && api !== 'gemini-native') body['temperature'] = cfg.temperature;
+  if (cfg.temperature !== undefined && api !== 'gemini-native')
+    body['temperature'] = cfg.temperature;
   return {url, headers, body: JSON.stringify(body)};
 }
 
 /** The assistant text in a response body. */
-export function parseResponse(api: ProviderConfig['api'], body: string): string {
+export function parseResponse(
+  api: ProviderConfig['api'],
+  body: string,
+): string {
   let v: any;
   try {
     v = JSON.parse(body);
   } catch {
     throw new Error(`model response is not JSON: ${body.slice(0, 200)}`);
   }
-  if (v?.error) throw new Error(`model error: ${v.error.message ?? JSON.stringify(v.error)}`);
+  if (v?.error)
+    throw new Error(
+      `model error: ${v.error.message ?? JSON.stringify(v.error)}`,
+    );
   let text: string | undefined;
-  if (api === 'anthropic') text = (v.content ?? []).map((p: any) => p.text ?? '').join('');
-  else if (api === 'gemini-native') text = (v.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
+  if (api === 'anthropic')
+    text = (v.content ?? []).map((p: any) => p.text ?? '').join('');
+  else if (api === 'gemini-native')
+    text = (v.candidates?.[0]?.content?.parts ?? [])
+      .map((p: any) => p.text ?? '')
+      .join('');
   else {
     const c = v.choices?.[0]?.message?.content;
-    text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((p: any) => p.text ?? '').join('') : undefined;
+    text =
+      typeof c === 'string'
+        ? c
+        : Array.isArray(c)
+          ? c.map((p: any) => p.text ?? '').join('')
+          : undefined;
   }
   if (!text || !text.trim()) throw new Error('model returned no text');
   return text;
@@ -152,9 +220,15 @@ export function parseResponse(api: ProviderConfig['api'], body: string): string 
 export function chatClient(cfg: ProviderConfig): ChatFn {
   return async (messages, signal) => {
     const req = buildRequest(cfg, messages);
-    const res = await (cfg.fetch ?? fetch)(req.url, {method: 'POST', headers: req.headers, body: req.body, signal});
+    const res = await (cfg.fetch ?? fetch)(req.url, {
+      method: 'POST',
+      headers: req.headers,
+      body: req.body,
+      signal,
+    });
     const body = await res.text();
-    if (!res.ok) throw new Error(`AI endpoint HTTP ${res.status}: ${body.slice(0, 300)}`);
+    if (!res.ok)
+      throw new Error(`AI endpoint HTTP ${res.status}: ${body.slice(0, 300)}`);
     return parseResponse(cfg.api, body);
   };
 }
@@ -182,7 +256,8 @@ export const MERMAID_SYSTEM_PROMPT =
 
 export type Dialect = 'd3' | 'mermaid';
 
-const trunc = (s: string, n: number) => ([...s].length <= n ? s : [...s].slice(0, n).join('') + '…');
+const trunc = (s: string, n: number) =>
+  [...s].length <= n ? s : [...s].slice(0, n).join('') + '…';
 
 /** A compact description of `data` for prompts. */
 export function describeData(data: unknown): string {
@@ -193,7 +268,16 @@ export function describeData(data: unknown): string {
       if (r && typeof r === 'object' && !Array.isArray(r)) {
         for (const [k, v] of Object.entries(r)) {
           if (!fields.some(([f]) => f === k)) {
-            fields.push([k, v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'object' ? 'object' : typeof v]);
+            fields.push([
+              k,
+              v === null
+                ? 'null'
+                : Array.isArray(v)
+                  ? 'array'
+                  : typeof v === 'object'
+                    ? 'object'
+                    : typeof v,
+            ]);
           }
         }
       }
@@ -206,7 +290,9 @@ export function describeData(data: unknown): string {
   if (data && typeof data === 'object') {
     return `data: object with keys ${Object.keys(data).slice(0, 12).join(', ')}: ${trunc(JSON.stringify(data), 400)}`;
   }
-  return data === null || data === undefined ? 'data: none' : `data: ${trunc(JSON.stringify(data), 200)}`;
+  return data === null || data === undefined
+    ? 'data: none'
+    : `data: ${trunc(JSON.stringify(data), 200)}`;
 }
 
 export interface EditConstraints {
@@ -233,14 +319,16 @@ export function editMessages(o: {
   else user += `Current code:\n\`\`\`${fence}\n${o.code.trimEnd()}\n\`\`\`\n`;
   if (dialect === 'd3') {
     user += `\n${describeData(o.data ?? null)}\n`;
-    if (o.state && typeof o.state === 'object' && Object.keys(o.state).length) user += `state: ${trunc(JSON.stringify(o.state), 400)}\n`;
+    if (o.state && typeof o.state === 'object' && Object.keys(o.state).length)
+      user += `state: ${trunc(JSON.stringify(o.state), 400)}\n`;
   }
   if (o.selection?.length) {
     const lines = o.selection.slice(0, 24).map((p) => {
       let l = `- ${p.kind || 'mark'} \`${p.id}\``;
       if (p.label && p.label !== p.id) l += ` "${p.label}"`;
       if (p.from) l += ` (${p.from} → ${p.to ?? ''})`;
-      if (p.datum !== undefined && p.datum !== null) l += ` datum ${trunc(JSON.stringify(p.datum), 160)}`;
+      if (p.datum !== undefined && p.datum !== null)
+        l += ` datum ${trunc(JSON.stringify(p.datum), 160)}`;
       return l;
     });
     user += `\nThe user has selected these marks; "this", "these", "selected" and "it" refer to them:\n${lines.join('\n')}\n`;
@@ -250,10 +338,14 @@ export function editMessages(o: {
   const rules: string[] = [];
   if (c.preserveDataBinding) rules.push('keep drawing from `data`');
   if (c.preserveAxes) rules.push('keep the axes, labels and legend');
-  if (c.preservePicks?.length) rules.push(`keep these mark ids: ${c.preservePicks.join(', ')}`);
+  if (c.preservePicks?.length)
+    rules.push(`keep these mark ids: ${c.preservePicks.join(', ')}`);
   if (rules.length) user += `Constraints: ${rules.join('; ')}.\n`;
   return [
-    {role: 'system', content: dialect === 'd3' ? D3_SYSTEM_PROMPT : MERMAID_SYSTEM_PROMPT},
+    {
+      role: 'system',
+      content: dialect === 'd3' ? D3_SYSTEM_PROMPT : MERMAID_SYSTEM_PROMPT,
+    },
     {role: 'user', content: user},
   ];
 }
@@ -266,8 +358,13 @@ export interface Diagnostic {
   suggestedFix?: string;
 }
 
-export function repairMessage(dialect: Dialect, diagnostics: readonly Diagnostic[], violations: readonly string[]): ChatMessage {
-  let text = 'That code has problems. Fix them and reply with the complete code again.\n';
+export function repairMessage(
+  dialect: Dialect,
+  diagnostics: readonly Diagnostic[],
+  violations: readonly string[],
+): ChatMessage {
+  let text =
+    'That code has problems. Fix them and reply with the complete code again.\n';
   for (const d of diagnostics.slice(0, 12)) {
     text += `- ${d.code} (${d.severity}): ${d.message}`;
     const hint = d.hint || d.suggestedFix;
@@ -299,9 +396,18 @@ export function extractCode(reply: string, dialect: Dialect = 'd3'): string {
     blocks.push([lang, after.slice(bodyStart, end)]);
     rest = after.slice(end + 3);
   }
-  const wanted = dialect === 'd3' ? ['js', 'javascript', 'd3', 'ts', 'typescript', 'jsx'] : ['mermaid', 'mmd'];
-  const longest = (xs: Array<[string, string]>) => xs.reduce<[string, string] | null>((a, b) => (!a || b[1].length > a[1].length ? b : a), null);
-  const pick = longest(blocks.filter(([l]) => wanted.includes(l))) ?? longest(blocks.filter(([l]) => l !== 'json'));
+  const wanted =
+    dialect === 'd3'
+      ? ['js', 'javascript', 'd3', 'ts', 'typescript', 'jsx']
+      : ['mermaid', 'mmd'];
+  const longest = (xs: Array<[string, string]>) =>
+    xs.reduce<[string, string] | null>(
+      (a, b) => (!a || b[1].length > a[1].length ? b : a),
+      null,
+    );
+  const pick =
+    longest(blocks.filter(([l]) => wanted.includes(l))) ??
+    longest(blocks.filter(([l]) => l !== 'json'));
   return (pick ? pick[1] : reply).trim() + '\n';
 }
 
@@ -324,20 +430,32 @@ export interface Validation {
   pickIds: string[];
 }
 
-export function checkConstraints(c: EditConstraints, before: Validation, after: Validation): string[] {
+export function checkConstraints(
+  c: EditConstraints,
+  before: Validation,
+  after: Validation,
+): string[] {
   const b = before.diagnostics.map((d) => d.code);
   const a = after.diagnostics.map((d) => d.code);
   const isNew = (code: string) => a.includes(code) && !b.includes(code);
   const out: string[] = [];
-  if (c.preserveDataBinding && isNew('DL407')) out.push('The edit stopped binding `data` (DL407): draw marks from `data`.');
-  if (c.preserveAxes && isNew('DL406')) out.push('The edit removed axes, labels or the legend (DL406): keep them.');
+  if (c.preserveDataBinding && isNew('DL407'))
+    out.push(
+      'The edit stopped binding `data` (DL407): draw marks from `data`.',
+    );
+  if (c.preserveAxes && isNew('DL406'))
+    out.push('The edit removed axes, labels or the legend (DL406): keep them.');
   if (c.noLintRegressions) {
     for (const code of a.filter((x) => /^(DL4|DL6|ML4)/.test(x))) {
-      if (!b.includes(code) && !out.some((o) => o.includes(code))) out.push(`The edit introduced ${code}: fix it.`);
+      if (!b.includes(code) && !out.some((o) => o.includes(code)))
+        out.push(`The edit introduced ${code}: fix it.`);
     }
   }
-  const missing = (c.preservePicks ?? []).filter((id) => !after.pickIds.includes(id));
-  if (missing.length) out.push(`These mark ids must still exist: ${missing.join(', ')}.`);
+  const missing = (c.preservePicks ?? []).filter(
+    (id) => !after.pickIds.includes(id),
+  );
+  if (missing.length)
+    out.push(`These mark ids must still exist: ${missing.join(', ')}.`);
   return out;
 }
 
@@ -366,9 +484,18 @@ export async function editCode(o: {
   signal?: AbortSignal;
 }): Promise<EditResult> {
   const dialect = o.dialect ?? 'd3';
-  const before = o.code.trim() ? await o.validate(o.code) : {ok: true, diagnostics: [], pickIds: []};
+  const before = o.code.trim()
+    ? await o.validate(o.code)
+    : {ok: true, diagnostics: [], pickIds: []};
   const messages = editMessages(o);
-  const result: EditResult = {applied: false, code: o.code, attempts: 0, diagnostics: [], violations: [], summary: ''};
+  const result: EditResult = {
+    applied: false,
+    code: o.code,
+    attempts: 0,
+    diagnostics: [],
+    violations: [],
+    summary: '',
+  };
   for (let i = 0; i <= (o.maxRepairs ?? 2); i++) {
     result.attempts++;
     let reply: string;
@@ -380,17 +507,37 @@ export async function editCode(o: {
     }
     const candidate = extractCode(reply, dialect);
     const after = await o.validate(candidate);
-    const violations = after.ok ? checkConstraints(o.constraints ?? {}, before, after) : [];
+    const violations = after.ok
+      ? checkConstraints(o.constraints ?? {}, before, after)
+      : [];
     result.diagnostics = after.diagnostics;
     result.violations = violations;
     if (after.ok && !violations.length) {
       const tail = reply.split('```').pop() ?? '';
-      return {...result, applied: true, code: candidate, rejected: undefined, summary: trunc(tail.trim().split('\n').find((l) => l.trim()) ?? '', 200)};
+      return {
+        ...result,
+        applied: true,
+        code: candidate,
+        rejected: undefined,
+        summary: trunc(
+          tail
+            .trim()
+            .split('\n')
+            .find((l) => l.trim()) ?? '',
+          200,
+        ),
+      };
     }
     result.rejected = candidate;
     messages.push({role: 'assistant', content: reply});
     const errors = after.diagnostics.filter((d) => d.severity === 'error');
-    messages.push(repairMessage(dialect, after.ok ? [] : errors.length ? errors : after.diagnostics, violations));
+    messages.push(
+      repairMessage(
+        dialect,
+        after.ok ? [] : errors.length ? errors : after.diagnostics,
+        violations,
+      ),
+    );
   }
   return result;
 }
@@ -406,7 +553,10 @@ export interface ChartHost extends HTMLElement {
   state?: unknown;
   readonly picks: readonly SelectablePick[];
   selectedMarks: string[];
-  setSelection(ids: readonly string[], opts?: {mode?: string; source?: string}): string[];
+  setSelection(
+    ids: readonly string[],
+    opts?: {mode?: string; source?: string},
+  ): string[];
   /** Compiles `code` without touching the shown chart. */
   validateCode?(code: string): Validation;
 }
@@ -423,8 +573,19 @@ export interface ChartAIOptions {
 }
 
 export interface ChartAI {
-  editChart(instruction: string, opts?: {constraints?: EditConstraints; selection?: string[]; dryRun?: boolean; signal?: AbortSignal}): Promise<EditResult>;
-  selectByText(query: string, opts?: {useModel?: boolean}): Promise<SelectResult>;
+  editChart(
+    instruction: string,
+    opts?: {
+      constraints?: EditConstraints;
+      selection?: string[];
+      dryRun?: boolean;
+      signal?: AbortSignal;
+    },
+  ): Promise<EditResult>;
+  selectByText(
+    query: string,
+    opts?: {useModel?: boolean},
+  ): Promise<SelectResult>;
   undoEdit(): boolean;
   redoEdit(): boolean;
   acceptEdit(): boolean;
@@ -436,23 +597,47 @@ export interface ChartAI {
 }
 
 /** Model-picked selection when the offline matcher is unsure. */
-async function modelSelect(chat: ChatFn, picks: readonly SelectablePick[], query: string): Promise<SelectResult | null> {
+async function modelSelect(
+  chat: ChatFn,
+  picks: readonly SelectablePick[],
+  query: string,
+): Promise<SelectResult | null> {
   const catalog = picks.slice(0, 128).map((p) => {
     let l = `${p.id} [${p.kind || 'mark'}] ${p.label ?? ''}`;
     if (p.from) l += ` ${p.from}→${p.to ?? ''}`;
-    if (p.datum !== undefined && p.datum !== null) l += ` ${trunc(JSON.stringify(p.datum), 100)}`;
+    if (p.datum !== undefined && p.datum !== null)
+      l += ` ${trunc(JSON.stringify(p.datum), 100)}`;
     return l;
   });
   const reply = await chat([
-    {role: 'system', content: 'You map a user\'s request to chart marks. Reply with JSON only: {"ids": [mark ids], "mode": "replace"|"add"|"remove"|"clear"}. Use only ids from the list.'},
-    {role: 'user', content: `Marks:\n${catalog.join('\n')}\n\nRequest: ${query}`},
+    {
+      role: 'system',
+      content:
+        'You map a user\'s request to chart marks. Reply with JSON only: {"ids": [mark ids], "mode": "replace"|"add"|"remove"|"clear"}. Use only ids from the list.',
+    },
+    {
+      role: 'user',
+      content: `Marks:\n${catalog.join('\n')}\n\nRequest: ${query}`,
+    },
   ]);
   try {
-    const v = JSON.parse(reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1));
+    const v = JSON.parse(
+      reply.slice(reply.indexOf('{'), reply.lastIndexOf('}') + 1),
+    );
     const known = new Set(picks.map((p) => p.id));
-    const ids = (Array.isArray(v.ids) ? v.ids : []).filter((x: unknown): x is string => typeof x === 'string' && known.has(x));
-    const mode = ['add', 'remove', 'clear', 'toggle'].includes(v.mode) ? v.mode : 'replace';
-    return {ids, mode, confidence: ids.length || mode === 'clear' ? 0.8 : 0, candidates: [], reason: 'model'};
+    const ids = (Array.isArray(v.ids) ? v.ids : []).filter(
+      (x: unknown): x is string => typeof x === 'string' && known.has(x),
+    );
+    const mode = ['add', 'remove', 'clear', 'toggle'].includes(v.mode)
+      ? v.mode
+      : 'replace';
+    return {
+      ids,
+      mode,
+      confidence: ids.length || mode === 'clear' ? 0.8 : 0,
+      candidates: [],
+      reason: 'model',
+    };
   } catch {
     return null;
   }
@@ -463,11 +648,18 @@ async function modelSelect(chat: ChatFn, picks: readonly SelectablePick[], query
  * `el.undoEdit`, `el.redoEdit`, `el.acceptEdit`, `el.rejectEdit`. Edits are
  * validated before they replace the chart; failures leave it untouched.
  */
-export function installChartAI(el: ChartHost, options: ChartAIOptions): ChartAI {
-  const chat = options.chat ?? (options.provider ? chatClient(options.provider) : null);
+export function installChartAI(
+  el: ChartHost,
+  options: ChartAIOptions,
+): ChartAI {
+  const chat =
+    options.chat ?? (options.provider ? chatClient(options.provider) : null);
   const validate =
     options.validate ??
-    ((code: string) => (el.validateCode ? el.validateCode(code) : {ok: true, diagnostics: [], pickIds: []}));
+    ((code: string) =>
+      el.validateCode
+        ? el.validateCode(code)
+        : {ok: true, diagnostics: [], pickIds: []});
   const limit = options.historyLimit ?? 30;
   const undo: Array<{code: string; instruction: string}> = [];
   const redo: Array<{code: string; instruction: string}> = [];
@@ -478,7 +670,13 @@ export function installChartAI(el: ChartHost, options: ChartAIOptions): ChartAI 
     if (undo.length > limit) undo.shift();
     redo.length = 0;
     el.code = code;
-    el.dispatchEvent(new CustomEvent('d3-ai-edit', {detail: {code, instruction}, bubbles: true, composed: true}));
+    el.dispatchEvent(
+      new CustomEvent('d3-ai-edit', {
+        detail: {code, instruction},
+        bubbles: true,
+        composed: true,
+      }),
+    );
   };
 
   const ai: ChartAI = {
@@ -511,7 +709,8 @@ export function installChartAI(el: ChartHost, options: ChartAIOptions): ChartAI 
         const m = await modelSelect(chat, el.picks, query).catch(() => null);
         if (m && (m.ids.length || m.mode === 'clear')) res = m;
       }
-      if (res.ids.length || res.mode === 'clear') el.setSelection(res.ids, {mode: res.mode, source: 'ai'});
+      if (res.ids.length || res.mode === 'clear')
+        el.setSelection(res.ids, {mode: res.mode, source: 'ai'});
       return res;
     },
     undoEdit() {
@@ -582,18 +781,41 @@ async function loadImage(src: string): Promise<HTMLImageElement> {
   return img;
 }
 
-function fitDraw(ctx: CanvasRenderingContext2D, img: CanvasImageSource & {width: number; height: number}, w: number, h: number) {
+function fitDraw(
+  ctx: CanvasRenderingContext2D,
+  img: CanvasImageSource & {width: number; height: number},
+  w: number,
+  h: number,
+) {
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
   const s = Math.min(w / img.width, h / img.height);
-  ctx.drawImage(img, (w - img.width * s) / 2, (h - img.height * s) / 2, img.width * s, img.height * s);
+  ctx.drawImage(
+    img,
+    (w - img.width * s) / 2,
+    (h - img.height * s) / 2,
+    img.width * s,
+    img.height * s,
+  );
 }
 
 function masks(d: Uint8ClampedArray, w: number, h: number) {
   const px = (i: number) => [d[i * 4], d[i * 4 + 1], d[i * 4 + 2]];
   const corners = [0, w - 1, (h - 1) * w, h * w - 1].map(px);
-  const dist = (a: number[], b: number[]) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-  const bg = corners.reduce((best, c) => (corners.filter((o) => dist(c, o) < 24).length > corners.filter((o) => dist(best, o) < 24).length ? c : best), corners[0]);
+  const dist = (a: number[], b: number[]) =>
+    Math.max(
+      Math.abs(a[0] - b[0]),
+      Math.abs(a[1] - b[1]),
+      Math.abs(a[2] - b[2]),
+    );
+  const bg = corners.reduce(
+    (best, c) =>
+      corners.filter((o) => dist(c, o) < 24).length >
+      corners.filter((o) => dist(best, o) < 24).length
+        ? c
+        : best,
+    corners[0],
+  );
   const fg = new Uint8Array(w * h);
   const lum = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) {
@@ -605,10 +827,19 @@ function masks(d: Uint8ClampedArray, w: number, h: number) {
   for (let y = 1; y < h - 1; y++) {
     for (let x = 1; x < w - 1; x++) {
       const a = (dx: number, dy: number) => lum[(y + dy) * w + x + dx];
-      const gx = a(1, -1) + 2 * a(1, 0) + a(1, 1) - a(-1, -1) - 2 * a(-1, 0) - a(-1, 1);
-      const gy = a(-1, 1) + 2 * a(0, 1) + a(1, 1) - a(-1, -1) - 2 * a(0, -1) - a(1, -1);
+      const gx =
+        a(1, -1) + 2 * a(1, 0) + a(1, 1) - a(-1, -1) - 2 * a(-1, 0) - a(-1, 1);
+      const gy =
+        a(-1, 1) + 2 * a(0, 1) + a(1, 1) - a(-1, -1) - 2 * a(0, -1) - a(1, -1);
       if (Math.hypot(gx, gy) > 96) {
-        for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) edge[(y + dy) * w + x + dx] = 1;
+        for (const [dx, dy] of [
+          [0, 0],
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ])
+          edge[(y + dy) * w + x + dx] = 1;
       }
     }
   }
@@ -626,7 +857,12 @@ const iou = (a: Uint8Array, b: Uint8Array) => {
 };
 
 /** Compares an SVG chart with a reference image in the browser (`REFERENCE | RENDER / OVERLAY | DIFF`). */
-export async function compareWithReference(svg: string, reference: string, w: number, h: number): Promise<ImageComparison> {
+export async function compareWithReference(
+  svg: string,
+  reference: string,
+  w: number,
+  h: number,
+): Promise<ImageComparison> {
   const [refImg, outImg] = await Promise.all([
     loadImage(reference),
     loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)),
@@ -647,7 +883,11 @@ export async function compareWithReference(svg: string, reference: string, w: nu
   const diff = dctx.createImageData(w, h);
   let total = 0;
   for (let i = 0; i < w * h; i++) {
-    const d = (Math.abs(rd[i * 4] - od[i * 4]) + Math.abs(rd[i * 4 + 1] - od[i * 4 + 1]) + Math.abs(rd[i * 4 + 2] - od[i * 4 + 2])) / 3;
+    const d =
+      (Math.abs(rd[i * 4] - od[i * 4]) +
+        Math.abs(rd[i * 4 + 1] - od[i * 4 + 1]) +
+        Math.abs(rd[i * 4 + 2] - od[i * 4 + 2])) /
+      3;
     total += d;
     const v = 255 - Math.min(255, d * 3);
     diff.data.set([255, v, v, 255], i * 4);
@@ -655,7 +895,11 @@ export async function compareWithReference(svg: string, reference: string, w: nu
   dctx.putImageData(diff, 0, 0);
   const rm = masks(rd, w, h);
   const om = masks(od, w, h);
-  const result = {pixelSimilarity: 1 - total / (w * h * 255), foregroundIou: iou(rm.fg, om.fg), edgeIou: iou(rm.edge, om.edge)};
+  const result = {
+    pixelSimilarity: 1 - total / (w * h * 255),
+    foregroundIou: iou(rm.fg, om.fg),
+    edgeIou: iou(rm.edge, om.edge),
+  };
   const G = 16;
   const L = 22;
   const [sc, s] = canvas(2 * w + 3 * G, 2 * (h + L) + 3 * G);
@@ -663,11 +907,26 @@ export async function compareWithReference(svg: string, reference: string, w: nu
   s.fillRect(0, 0, sc.width, sc.height);
   s.font = 'bold 13px sans-serif';
   s.fillStyle = '#18181b';
-  const cells: Array<[number, number, string, Array<[HTMLCanvasElement, number]>]> = [
+  const cells: Array<
+    [number, number, string, Array<[HTMLCanvasElement, number]>]
+  > = [
     [0, 0, 'REFERENCE', [[rc, 1]]],
     [1, 0, 'RENDER', [[oc, 1]]],
-    [0, 1, 'OVERLAY', [[rc, 1], [oc, 0.5]]],
-    [1, 1, `DIFF  px ${result.pixelSimilarity.toFixed(2)}  fg ${result.foregroundIou.toFixed(2)}  edge ${result.edgeIou.toFixed(2)}`, [[dc, 1]]],
+    [
+      0,
+      1,
+      'OVERLAY',
+      [
+        [rc, 1],
+        [oc, 0.5],
+      ],
+    ],
+    [
+      1,
+      1,
+      `DIFF  px ${result.pixelSimilarity.toFixed(2)}  fg ${result.foregroundIou.toFixed(2)}  edge ${result.edgeIou.toFixed(2)}`,
+      [[dc, 1]],
+    ],
   ];
   for (const [col, row, label, layers] of cells) {
     const x = G + col * (w + G);
@@ -686,7 +945,8 @@ export async function compareWithReference(svg: string, reference: string, w: nu
 async function blobToBase64(b: Blob): Promise<string> {
   const bytes = new Uint8Array(await b.arrayBuffer());
   let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
@@ -712,7 +972,10 @@ export async function compileFromImage(
     chat?: ChatFn;
     provider?: ProviderConfig;
     validate: (code: string, data: unknown) => Validation | Promise<Validation>;
-    render?: (code: string, data: unknown) => string | null | Promise<string | null>;
+    render?: (
+      code: string,
+      data: unknown,
+    ) => string | null | Promise<string | null>;
     data?: unknown;
     prompt?: string;
     width?: number;
@@ -727,21 +990,35 @@ export async function compileFromImage(
   const h = o.height ?? 400;
   const [mime, base64] =
     typeof image === 'string'
-      ? [image.slice(5, image.indexOf(';')), image.slice(image.indexOf(',') + 1)]
+      ? [
+          image.slice(5, image.indexOf(';')),
+          image.slice(image.indexOf(',') + 1),
+        ]
       : [image.type || 'image/png', await blobToBase64(image)];
   const dataUrl = `data:${mime};base64,${base64}`;
-  const extractData = o.data === undefined || o.data === null || (Array.isArray(o.data) && !o.data.length);
+  const extractData =
+    o.data === undefined ||
+    o.data === null ||
+    (Array.isArray(o.data) && !o.data.length);
   let text = `Recreate the chart in this image as D3-Live code for a ${w}×${h} chart.\n`;
   text += extractData
     ? 'Read the values from the image. First reply with the extracted data as a JSON array of row objects in a ```json block (it will be passed as `data`), then the code in a ```js block that reads `data`.\n'
     : `Bind this data (it is passed as \`data\`):\n${describeData(o.data)}\n`;
-  text += 'Match the chart type, orientation, ordering, scales, labels, legend and colors (map colors onto theme.palette when close).\n';
+  text +=
+    'Match the chart type, orientation, ordering, scales, labels, legend and colors (map colors onto theme.palette when close).\n';
   if (o.prompt?.trim()) text += `Also: ${o.prompt.trim()}\n`;
   const messages: ChatMessage[] = [
     {role: 'system', content: D3_SYSTEM_PROMPT},
     {role: 'user', content: [{text}, {image: {mime, base64}}]},
   ];
-  const out: FromImageResult = {ok: false, code: '', data: o.data ?? null, attempts: 0, diagnostics: [], scores: []};
+  const out: FromImageResult = {
+    ok: false,
+    code: '',
+    data: o.data ?? null,
+    attempts: 0,
+    diagnostics: [],
+    scores: [],
+  };
   for (let i = 0; i <= (o.maxRepairs ?? 2); i++) {
     out.attempts++;
     let reply: string;
@@ -763,7 +1040,13 @@ export async function compileFromImage(
       out.ok = true;
       break;
     }
-    messages.push(repairMessage('d3', v.diagnostics.filter((d) => d.severity === 'error'), []));
+    messages.push(
+      repairMessage(
+        'd3',
+        v.diagnostics.filter((d) => d.severity === 'error'),
+        [],
+      ),
+    );
   }
   if (!out.ok || !o.render || typeof document === 'undefined') return out;
   const check = async (code: string, data: unknown) => {
@@ -774,7 +1057,13 @@ export async function compileFromImage(
   if (!last) return out;
   const score = (c: ImageComparison) => (c.foregroundIou + c.edgeIou) / 2;
   out.scores.push(score(last));
-  let best = {score: score(last), code: out.code, data: out.data, cmp: last, diags: out.diagnostics};
+  let best = {
+    score: score(last),
+    code: out.code,
+    data: out.data,
+    cmp: last,
+    diags: out.diagnostics,
+  };
   for (let t = 0; t < Math.min(5, o.visualTurns ?? 1); t++) {
     out.attempts++;
     const {sheetPngBase64, ...metrics} = last;
@@ -785,7 +1074,9 @@ export async function compileFromImage(
           text:
             `Here is REFERENCE (target) | RENDER (your chart) / OVERLAY | DIFF (red = different). Similarity: ${JSON.stringify(metrics)}. ` +
             'List the visual discrepancies to yourself, then reply with the corrected complete code in one ```js block' +
-            (extractData ? ' (and a ```json block if the data needs fixing).' : '.'),
+            (extractData
+              ? ' (and a ```json block if the data needs fixing).'
+              : '.'),
         },
         {image: {mime: 'image/png', base64: sheetPngBase64}},
       ],
@@ -799,17 +1090,26 @@ export async function compileFromImage(
     }
     messages.push({role: 'assistant', content: reply});
     const code = extractCode(reply);
-    const data = extractData ? (extractJsonBlock(reply) ?? best.data) : best.data;
+    const data = extractData
+      ? (extractJsonBlock(reply) ?? best.data)
+      : best.data;
     const v = await o.validate(code, data);
     if (!v.ok) continue;
     const c = await check(code, data);
     if (!c) break;
     out.scores.push(score(c));
-    if (score(c) > best.score) best = {score: score(c), code, data, cmp: c, diags: v.diagnostics};
+    if (score(c) > best.score)
+      best = {score: score(c), code, data, cmp: c, diags: v.diagnostics};
     last = c;
   }
   const {sheetPngBase64: _sheet, ...cmp} = best.cmp;
-  return {...out, code: best.code, data: best.data, diagnostics: best.diags, comparison: cmp};
+  return {
+    ...out,
+    code: best.code,
+    data: best.data,
+    diagnostics: best.diags,
+    comparison: cmp,
+  };
 }
 
 // -----------------------------------------------------------------------------
@@ -820,19 +1120,42 @@ export async function compileFromImage(
 export const VOICE_TOOLS = [
   {
     name: 'select_marks',
-    description: "Select chart marks or edges by description, e.g. 'Q3 and Q4', 'the top 3 bars', 'edges from API', 'clear'.",
-    parameters: {type: 'object', properties: {query: {type: 'string'}}, required: ['query']},
+    description:
+      "Select chart marks or edges by description, e.g. 'Q3 and Q4', 'the top 3 bars', 'edges from API', 'clear'.",
+    parameters: {
+      type: 'object',
+      properties: {query: {type: 'string'}},
+      required: ['query'],
+    },
   },
   {
     name: 'edit_chart',
-    description: 'Change the chart: style, chart type, labels, annotations, sorting, filters. Refers to the current selection when the user says this/these/it.',
-    parameters: {type: 'object', properties: {instruction: {type: 'string'}}, required: ['instruction']},
+    description:
+      'Change the chart: style, chart type, labels, annotations, sorting, filters. Refers to the current selection when the user says this/these/it.',
+    parameters: {
+      type: 'object',
+      properties: {instruction: {type: 'string'}},
+      required: ['instruction'],
+    },
   },
-  {name: 'describe_selection', description: 'Get the selected marks with their data values, to answer questions about them.', parameters: {type: 'object', properties: {}}},
-  {name: 'undo_edit', description: 'Undo the last chart edit.', parameters: {type: 'object', properties: {}}},
+  {
+    name: 'describe_selection',
+    description:
+      'Get the selected marks with their data values, to answer questions about them.',
+    parameters: {type: 'object', properties: {}},
+  },
+  {
+    name: 'undo_edit',
+    description: 'Undo the last chart edit.',
+    parameters: {type: 'object', properties: {}},
+  },
 ];
 
-export function voiceContext(title: string, selection: readonly SelectablePick[], brush: unknown): string {
+export function voiceContext(
+  title: string,
+  selection: readonly SelectablePick[],
+  brush: unknown,
+): string {
   let out = `Chart: ${title || 'untitled'}\n`;
   if (!selection.length) out += 'Nothing is selected.\n';
   else {
@@ -840,11 +1163,13 @@ export function voiceContext(title: string, selection: readonly SelectablePick[]
     for (const p of selection.slice(0, 24)) {
       out += `- ${p.id} ${p.label ?? ''}`;
       if (p.from) out += ` (${p.from} → ${p.to ?? ''})`;
-      if (p.datum !== undefined && p.datum !== null) out += ` ${JSON.stringify(p.datum)}`;
+      if (p.datum !== undefined && p.datum !== null)
+        out += ` ${JSON.stringify(p.datum)}`;
       out += '\n';
     }
   }
-  if (brush !== undefined && brush !== null) out += `Brushed range: ${JSON.stringify(brush)}\n`;
+  if (brush !== undefined && brush !== null)
+    out += `Brushed range: ${JSON.stringify(brush)}\n`;
   return out;
 }
 
@@ -867,8 +1192,20 @@ export interface VoiceSession {
  * endpoint, `voiceFallback` uses the browser's speech recognition.
  */
 export async function startVoice(
-  el: ChartHost & Partial<{editChart: ChartAI['editChart']; selectByText: ChartAI['selectByText']; undoEdit: ChartAI['undoEdit']}>,
-  o: {url: string; model: string; voice?: string; title?: string; brush?: unknown; onTranscript?: (role: 'user' | 'model', text: string) => void},
+  el: ChartHost &
+    Partial<{
+      editChart: ChartAI['editChart'];
+      selectByText: ChartAI['selectByText'];
+      undoEdit: ChartAI['undoEdit'];
+    }>,
+  o: {
+    url: string;
+    model: string;
+    voice?: string;
+    title?: string;
+    brush?: unknown;
+    onTranscript?: (role: 'user' | 'model', text: string) => void;
+  },
 ): Promise<VoiceSession> {
   const selection = el.picks.filter((p) => el.selectedMarks.includes(p.id));
   const ws = new WebSocket(o.url);
@@ -886,8 +1223,25 @@ export async function startVoice(
     JSON.stringify({
       setup: {
         model: o.model.startsWith('models/') ? o.model : `models/${o.model}`,
-        generationConfig: {responseModalities: ['AUDIO'], ...(o.voice ? {speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: o.voice}}}} : {})},
-        systemInstruction: {parts: [{text: voiceInstructions(voiceContext(o.title ?? '', selection, o.brush ?? null))}]},
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          ...(o.voice
+            ? {
+                speechConfig: {
+                  voiceConfig: {prebuiltVoiceConfig: {voiceName: o.voice}},
+                },
+              }
+            : {}),
+        },
+        systemInstruction: {
+          parts: [
+            {
+              text: voiceInstructions(
+                voiceContext(o.title ?? '', selection, o.brush ?? null),
+              ),
+            },
+          ],
+        },
         tools: [{functionDeclarations: VOICE_TOOLS}],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
@@ -898,16 +1252,25 @@ export async function startVoice(
     if (ws.readyState !== WebSocket.OPEN) return;
     const f = e.inputBuffer.getChannelData(0);
     const pcm = new Int16Array(f.length);
-    for (let i = 0; i < f.length; i++) pcm[i] = Math.max(-1, Math.min(1, f[i])) * 0x7fff;
+    for (let i = 0; i < f.length; i++)
+      pcm[i] = Math.max(-1, Math.min(1, f[i])) * 0x7fff;
     let s = '';
     const b = new Uint8Array(pcm.buffer);
     for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
-    ws.send(JSON.stringify({realtimeInput: {audio: {mimeType: 'audio/pcm;rate=16000', data: btoa(s)}}}));
+    ws.send(
+      JSON.stringify({
+        realtimeInput: {
+          audio: {mimeType: 'audio/pcm;rate=16000', data: btoa(s)},
+        },
+      }),
+    );
   };
   src.connect(proc);
   proc.connect(ac.destination);
   ws.onmessage = async (ev) => {
-    const msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text());
+    const msg = JSON.parse(
+      typeof ev.data === 'string' ? ev.data : await (ev.data as Blob).text(),
+    );
     for (const part of msg.serverContent?.modelTurn?.parts ?? []) {
       const data = part.inlineData?.data;
       if (!data) continue;
@@ -922,13 +1285,19 @@ export async function startVoice(
       node.start(playAt);
       playAt += buf.duration;
     }
-    if (msg.serverContent?.inputTranscription?.text) o.onTranscript?.('user', msg.serverContent.inputTranscription.text);
-    if (msg.serverContent?.outputTranscription?.text) o.onTranscript?.('model', msg.serverContent.outputTranscription.text);
+    if (msg.serverContent?.inputTranscription?.text)
+      o.onTranscript?.('user', msg.serverContent.inputTranscription.text);
+    if (msg.serverContent?.outputTranscription?.text)
+      o.onTranscript?.('model', msg.serverContent.outputTranscription.text);
     const calls = msg.toolCall?.functionCalls ?? [];
     if (!calls.length) return;
     const responses = [];
     for (const call of calls) {
-      responses.push({id: call.id, name: call.name, response: await runVoiceTool(el, call.name, call.args ?? {})});
+      responses.push({
+        id: call.id,
+        name: call.name,
+        response: await runVoiceTool(el, call.name, call.args ?? {}),
+      });
     }
     ws.send(JSON.stringify({toolResponse: {functionResponses: responses}}));
   };
@@ -946,14 +1315,22 @@ export async function startVoice(
 
 /** Runs one voice tool call against the chart. */
 export async function runVoiceTool(
-  el: ChartHost & Partial<{editChart: ChartAI['editChart']; selectByText: ChartAI['selectByText']; undoEdit: ChartAI['undoEdit']}>,
+  el: ChartHost &
+    Partial<{
+      editChart: ChartAI['editChart'];
+      selectByText: ChartAI['selectByText'];
+      undoEdit: ChartAI['undoEdit'];
+    }>,
   name: string,
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   switch (name) {
     case 'select_marks': {
-      const r = el.selectByText ? await el.selectByText(String(args['query'] ?? '')) : selectByText(el.picks, String(args['query'] ?? ''));
-      if (!el.selectByText && (r.ids.length || r.mode === 'clear')) el.setSelection(r.ids, {mode: r.mode, source: 'ai'});
+      const r = el.selectByText
+        ? await el.selectByText(String(args['query'] ?? ''))
+        : selectByText(el.picks, String(args['query'] ?? ''));
+      if (!el.selectByText && (r.ids.length || r.mode === 'clear'))
+        el.setSelection(r.ids, {mode: r.mode, source: 'ai'});
       return {selected: el.selectedMarks};
     }
     case 'edit_chart': {
@@ -962,7 +1339,17 @@ export async function runVoiceTool(
       return {applied: r.applied, summary: r.summary, problems: r.violations};
     }
     case 'describe_selection':
-      return {selection: el.picks.filter((p) => el.selectedMarks.includes(p.id)).map((p) => ({id: p.id, label: p.label, from: p.from, to: p.to, datum: p.datum}))};
+      return {
+        selection: el.picks
+          .filter((p) => el.selectedMarks.includes(p.id))
+          .map((p) => ({
+            id: p.id,
+            label: p.label,
+            from: p.from,
+            to: p.to,
+            datum: p.datum,
+          })),
+      };
     case 'undo_edit':
       return {undone: el.undoEdit ? el.undoEdit() : false};
     default:
@@ -976,11 +1363,18 @@ export async function runVoiceTool(
  * `editChart`. Resolves with the transcript.
  */
 export function voiceFallback(
-  el: ChartHost & Partial<{editChart: ChartAI['editChart']; selectByText: ChartAI['selectByText']}>,
+  el: ChartHost &
+    Partial<{
+      editChart: ChartAI['editChart'];
+      selectByText: ChartAI['selectByText'];
+    }>,
   lang = 'en-US',
 ): Promise<string> {
-  const SR = (globalThis as any).SpeechRecognition ?? (globalThis as any).webkitSpeechRecognition;
-  if (!SR) return Promise.reject(new Error('speech recognition is not available'));
+  const SR =
+    (globalThis as any).SpeechRecognition ??
+    (globalThis as any).webkitSpeechRecognition;
+  if (!SR)
+    return Promise.reject(new Error('speech recognition is not available'));
   return new Promise((resolve, reject) => {
     const rec = new SR();
     rec.lang = lang;
@@ -988,8 +1382,15 @@ export function voiceFallback(
     rec.onerror = (e: any) => reject(new Error(e.error ?? 'speech error'));
     rec.onresult = async (e: any) => {
       const text = String(e.results?.[0]?.[0]?.transcript ?? '').trim();
-      const isSelect = /^(select|highlight|show|pick|choose|clear|deselect|unselect|also|add)\b/i.test(text);
-      await runVoiceTool(el, isSelect ? 'select_marks' : 'edit_chart', isSelect ? {query: text} : {instruction: text});
+      const isSelect =
+        /^(select|highlight|show|pick|choose|clear|deselect|unselect|also|add)\b/i.test(
+          text,
+        );
+      await runVoiceTool(
+        el,
+        isSelect ? 'select_marks' : 'edit_chart',
+        isSelect ? {query: text} : {instruction: text},
+      );
       resolve(text);
     };
     rec.start();

@@ -44,7 +44,8 @@ and voice. See [`docs/d3-live.md`](docs/d3-live.md) and the
 
 `chart-live` is one command line and one MCP server for both engines
 (`chart-live mermaid ...`, `chart-live d3 ...`, `chart-live mcp`, or
-`npx chart-live mcp`); `mermaid-live` and `d3-live` remain available alone.
+`npx chart-live mcp`); `mermaid-live` and `@aetherux/d3-live` remain available
+alone.
 
 ## What it draws
 

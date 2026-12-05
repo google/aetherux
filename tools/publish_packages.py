@@ -19,7 +19,7 @@
   assets
   CARGO_REGISTRY_TOKEN=... python3 tools/publish_packages.py crates
 
-`npm` publishes chart-live's packages (`d3-live`, `mermaid-live`,
+`npm` publishes chart-live's packages (`@aetherux/d3-live`, `mermaid-live`,
 `chart-live`) and the `@aetherux/mcp` packages built from the release's MCP
 tarballs (tools/package_npm.py). `crates` publishes the chart-live crates.
 Both skip what the registry already has at this version, so a failed run can be
@@ -31,21 +31,29 @@ their own tokens instead.
 """
 
 import argparse
+import email.utils
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_LIVE = os.path.join(ROOT, "chart_live")
 
-# chart-live's npm packages, in publishing order.
+# chart-live's npm packages (their directories under chart_live/packages), in
+# publishing order.
 CHART_LIVE_NPM = ("d3-live", "mermaid-live", "chart-live")
+
+# crates.io's answer when an account publishes new crates faster than it allows
+# (a burst of five, then one every ten minutes).
+_RATE_LIMITED = re.compile(r"try again after ([^.]+GMT)")
 
 # The chart-live crates, each after the crates it depends on.
 CRATES = (
@@ -102,6 +110,25 @@ def _crate_published(name: str, version: str) -> bool:
     if e.code == 404:
       return False
     raise
+
+
+def _cargo_publish(name: str) -> None:
+  """Publishes crate `name`, waiting out crates.io's new-crate rate limit."""
+  cmd = ["cargo", "publish", "-p", name, "--allow-dirty"]
+  while True:
+    print("+", " ".join(cmd), flush=True)
+    result = subprocess.run(cmd, cwd=CHART_LIVE, capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    if result.returncode == 0:
+      return
+    limited = _RATE_LIMITED.search(result.stderr)
+    if not limited:
+      raise subprocess.CalledProcessError(result.returncode, cmd)
+    retry_at = email.utils.parsedate_to_datetime(limited.group(1)).timestamp()
+    wait = max(15, int(retry_at - time.time()) + 15)
+    print(f"crates.io rate limit; retrying {name} in {wait} s.", flush=True)
+    time.sleep(wait)
 
 
 def _npm_env(work: str) -> dict[str, str]:
@@ -205,7 +232,7 @@ def publish_crates(dry_run: bool) -> None:
     if _crate_published(name, versions[name]):
       print(f"{name} {versions[name]} is already published; skipping.")
       continue
-    _run(["cargo", "publish", "-p", name, "--allow-dirty"], cwd=CHART_LIVE)
+    _cargo_publish(name)
 
 
 def main() -> None:

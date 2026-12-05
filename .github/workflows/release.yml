@@ -38,6 +38,8 @@
 #      NPM_TOKEN=... python3 tools/publish_packages.py npm --version X.Y.Z --tarballs assets
 #      CARGO_REGISTRY_TOKEN=... python3 tools/publish_packages.py crates
 #
+#    and then runs the MCP Registry workflow (mcp_registry.yml) for X.Y.Z.
+#
 # Nothing is published unless every smoke test passes.
 name: Release
 
@@ -363,34 +365,9 @@ jobs:
     name: Publish to the MCP Registry
     needs: [prepare, npm]
     if: always() && needs.npm.result == 'success'
-    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - name: Publish server.json (GitHub OIDC)
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          python3 - <<'EOF'
-          import json, os
-          v = os.environ["VERSION"]
-          with open("server.json") as f:
-            data = json.load(f)
-          data["version"] = v
-          for pkg in data.get("packages", []):
-            if pkg.get("registryType") == "npm":
-              pkg["version"] = v
-            elif pkg.get("registryType") == "oci":
-              pkg["identifier"] = f"ghcr.io/google/aetherux:{v}"
-          with open("server.json", "w") as f:
-            json.dump(data, f, indent=2)
-          EOF
-          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
-          ./mcp-publisher validate server.json
-          ./mcp-publisher login github-oidc
-          ./mcp-publisher publish server.json
+    uses: ./.github/workflows/mcp_registry.yml
+    with:
+      version: ${{ needs.prepare.outputs.version }}

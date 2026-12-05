@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# `d3-live`
+# `@aetherux/d3-live`
 
 Cross-platform D3 v7.9.0 chart engine (566/566 exports, 1,398/1,398 methods,
 including full `d3-geo`) that evaluates standard `d3.*` scripts over a
@@ -29,7 +29,7 @@ lazily on demand.
 ## Headless API
 
 ```js
-import { compile, compileAsync, dispatch } from "d3-live";
+import { compile, compileAsync, dispatch } from "@aetherux/d3-live";
 
 // Synchronous `compile` works immediately for Core charts (bar, line, area, scatter, pie).
 // Use `await compileAsync(...)` (or `await preloadChunks(code)`) when a script uses
@@ -59,7 +59,7 @@ const res = await compileAsync({
 ## Custom Element
 
 ```html
-<script type="module" src="d3-live/element"></script>
+<script type="module" src="@aetherux/d3-live/element"></script>
 <d3-live width="360" height="240">
   svg.append("circle").attr("cx", 180).attr("cy", 120).attr("r", 48).attr("fill", "steelblue");
 </d3-live>
