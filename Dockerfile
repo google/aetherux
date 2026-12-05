@@ -37,4 +37,6 @@ RUN set -eu; \
     ln -s /opt/aether/bin/aether /usr/local/bin/aether; \
     ln -s /opt/aether/bin/aether_render /usr/local/bin/aether_render
 ENV PATH="/opt/aether/bin:${PATH}"
+# The MCP Registry checks that the image belongs to this server (server.json).
+LABEL io.modelcontextprotocol.server.name="io.github.google/aetherux"
 ENTRYPOINT ["/usr/local/bin/aether", "mcp"]

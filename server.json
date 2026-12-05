@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.google/aetherux",
   "title": "AetherUX: Native UI. Built for Agents.",
-  "description": "Headless visual preview, design-to-code fitting, layout audits, and auto-fix for SwiftUI, Jetpack Compose, Flutter, and React UI—in existing codebases or Aether apps.",
+  "description": "Headless preview, design fitting, layout audits, and auto-fix for SwiftUI, Compose, Flutter, React",
   "repository": {
     "url": "https://github.com/google/aetherux",
     "source": "github"

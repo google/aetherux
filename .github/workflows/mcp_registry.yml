@@ -26,11 +26,20 @@ on:
         description: "Released version (X.Y.Z) whose @aetherux/mcp is on npm"
         required: true
         type: string
+      oci:
+        description: "List the container image too (it must carry the io.modelcontextprotocol.server.name label)"
+        required: true
+        default: true
+        type: boolean
   workflow_call:
     inputs:
       version:
         required: true
         type: string
+      oci:
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -43,13 +52,15 @@ jobs:
       contents: read
       id-token: write
     steps:
+      # server.json from the default branch: its metadata is current, and the
+      # version comes from the input.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: v${{ inputs.version }}
           persist-credentials: false
       - name: Publish server.json (GitHub OIDC)
         env:
           VERSION: ${{ inputs.version }}
+          OCI: ${{ inputs.oci }}
         run: |
           set -euo pipefail
           python3 - <<'EOF'
@@ -58,6 +69,8 @@ jobs:
           with open("server.json") as f:
             data = json.load(f)
           data["version"] = v
+          if os.environ["OCI"] != "true":
+            data["packages"] = [p for p in data["packages"] if p.get("registryType") != "oci"]
           for pkg in data.get("packages", []):
             if pkg.get("registryType") == "npm":
               pkg["version"] = v
