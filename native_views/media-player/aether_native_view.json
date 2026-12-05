@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "contract": "^3",
   "component": "MediaPlayer",
+  "media": true,
   "description": "Advanced adaptive streaming media player (ExoPlayer / Media3 on Android, AVFoundation on iOS, Shaka Player on Web) with DASH/HLS, tracks, captions, and PiP.",
   "props": {
     "src": {"type": "string", "format": "url", "reactive": true, "doc": "Media or manifest URL (.mpd, .m3u8, .mp4, .webm)"},
@@ -68,7 +69,13 @@
   },
   "ios": {
     "sources": ["ios/*.swift"],
-    "register": "registerMediaPlayer"
+    "register": "registerMediaPlayer",
+    "bazel_deps": [
+      "//deps/apple:AVFoundation",
+      "//deps/apple:AVKit",
+      "//deps/apple:SwiftUI",
+      "//deps/apple:UIKit"
+    ]
   },
   "web": {
     "entry": "web/web.html",

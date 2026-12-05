@@ -34,6 +34,8 @@ object MermaidLiveNative {
   const val THEME_DARK = 1
   const val THEME_CSS_VARS = 2
   const val STREAMING = 1 shl 4
+  /** Also report edges, transitions and relationships as `edge` hit targets. */
+  const val EDGE_HITS = 1 shl 5
 
   const val OUTPUT_SVG = 0
   const val OUTPUT_CL2D = 1
@@ -53,25 +55,31 @@ object MermaidLiveNative {
 
 /** Renders Mermaid source with the native compiler. Thread-safe; call it off the main thread. */
 object MermaidRenderer {
-  /** The compiler flags for [theme] and [streaming]. */
-  fun flags(theme: MermaidTheme, streaming: Boolean): Int {
+  /** The compiler flags for [theme], [streaming] and [edgeHits]. */
+  fun flags(theme: MermaidTheme, streaming: Boolean, edgeHits: Boolean = false): Int {
     val t =
       when (theme) {
         MermaidTheme.LIGHT -> MermaidLiveNative.THEME_LIGHT
         MermaidTheme.DARK -> MermaidLiveNative.THEME_DARK
         MermaidTheme.AUTO -> MermaidLiveNative.THEME_CSS_VARS
       }
-    return t or if (streaming) MermaidLiveNative.STREAMING else 0
+    return t or
+      (if (streaming) MermaidLiveNative.STREAMING else 0) or
+      (if (edgeHits) MermaidLiveNative.EDGE_HITS else 0)
   }
 
-  /** Renders [code] to a scene and report (about 50 µs for a typical diagram). */
+  /**
+   * Renders [code] to a scene and report (about 50 µs for a typical diagram). With [edgeHits],
+   * edges are hit targets too (`kind == "edge"`).
+   */
   fun render(
     code: String,
     theme: MermaidTheme = MermaidTheme.AUTO,
     streaming: Boolean = false,
+    edgeHits: Boolean = false,
   ): MermaidRender {
     val bundle =
-      MermaidLiveNative.renderBundle(code, flags(theme, streaming))
+      MermaidLiveNative.renderBundle(code, flags(theme, streaming, edgeHits))
         ?: throw IllegalStateException("Mermaid-Live failed to render")
     return decodeBundle(bundle)
   }

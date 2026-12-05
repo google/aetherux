@@ -345,10 +345,28 @@ pub(super) fn segmented_button(call: &Call) -> Lowered {
             "`SegmentedButton(segments:)` must be a list literal of `ButtonSegment`s",
         );
     };
-    let options: Vec<String> = items
+    // `(value, label)`: the label is a `Text('...')` literal's string, when there is one.
+    let segments: Vec<(String, Option<String>)> = items
         .iter()
-        .filter_map(|seg| seg.call()?.named("value").map(|v| v.text().to_string()))
+        .filter_map(|seg| {
+            let seg = seg.call()?;
+            let value = seg.named("value")?.text().to_string();
+            let label = seg
+                .named("label")
+                .and_then(|l| l.call().filter(|c| c.name == "Text" && c.ctor.is_none()))
+                .and_then(|t| t.positional().and_then(Ex::string_lit).map(dart_quote));
+            Some((value, label))
+        })
         .collect();
+    // Labels that differ from their values (`value: 'jsx', label: Text('JSX')`) keep both.
+    let options: Vec<String> = if segments.iter().any(|(v, l)| l.as_ref().is_some_and(|l| l != v)) {
+        segments
+            .iter()
+            .map(|(v, l)| format!("{{'label': {}, 'value': {v}}}", l.as_deref().unwrap_or(v)))
+            .collect()
+    } else {
+        segments.into_iter().map(|(v, _)| v).collect()
+    };
     let sel_text = sel.text().trim().trim_start_matches("const").trim();
     let value = sel_text.trim_start_matches('{').trim_end_matches('}').trim().trim_end_matches(',');
     let mut args = vec![
@@ -357,6 +375,9 @@ pub(super) fn segmented_button(call: &Call) -> Lowered {
     ];
     if let Some(cb) = call.named("onSelectionChanged") {
         args.push(Arg::named("onChanged", without_set_first(cb)));
+    }
+    if let Some(style) = call.named("style") {
+        args.push(Arg::named("style", style.text()));
     }
     Lowered::Replace(Call::new("SegmentedControl", args).render())
 }

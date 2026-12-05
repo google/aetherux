@@ -13,8 +13,8 @@
 // limitations under the License.
 
 //! Lowers Flutter platform/host-backed views (`AndroidView`, `UiKitView`,
-//! `PlatformViewLink`, `NativeView`, `ThreeLive`, `Lottie`, `NativeMapView`,
-//! `CameraView`) into canonical `<NativeView>` / `<ThreeLive>` TSX.
+//! `PlatformViewLink`, `NativeView`, `CameraView`, and every native view
+//! package's component) into canonical `<NativeView>` / `<Component>` TSX.
 
 use crate::ast::WidgetNode;
 use crate::lower::actions::lower_dart_callback_to_tsx;
@@ -59,8 +59,13 @@ pub fn lower_native_view_tsx(
             continue;
         }
         let trimmed = v.as_str().trim();
-        if is_callback_prop_name(k) {
+        // A package's own handler names (`dialects.flutter.events`: `onMarkTap`)
+        // map to the manifest's events (`onMarkClick`).
+        let canonical = aether_native_view_registry::by_dialect_name("flutter", tag_name)
+            .and_then(|p| p.dialect_event("flutter", k));
+        if is_callback_prop_name(k) || canonical.is_some() {
             let cb_tsx = lower_dart_callback_to_tsx(trimmed, setter_ctx);
+            let k = canonical.unwrap_or(k.as_str());
             extra.push_str(&format!(" {k}={{{cb_tsx}}}"));
             continue;
         }
@@ -141,18 +146,27 @@ mod tests {
             import 'package:aether_flutter/mermaid_live.dart';
             import 'package:flutter/material.dart';
 
-            class DiagramScreen extends StatelessWidget {
+            class DiagramScreen extends StatefulWidget {
               const DiagramScreen({super.key});
+
+              @override
+              State<DiagramScreen> createState() => _DiagramScreenState();
+            }
+
+            class _DiagramScreenState extends State<DiagramScreen> {
+              String picked = '';
 
               @override
               Widget build(BuildContext context) {
                 return Column(
-                  children: const [
+                  children: [
                     MermaidLive(
-                      key: ValueKey('tier1'),
+                      key: const ValueKey('tier1'),
                       code: 'flowchart LR\n  Client --> API',
+                      onNodeTap: (e) => setState(() { picked = e.label; }),
+                      onEdgeTap: (e) => setState(() { picked = e.from; }),
                     ),
-                    MermaidLive(
+                    const MermaidLive(
                       key: ValueKey('tier3'),
                       code: 'flowchart LR\n  Client --> API',
                       streaming: true,
@@ -174,9 +188,69 @@ mod tests {
         let screen = UIScreen::parse(&pb).unwrap();
         let tier1 = screen.root().children().get(0).unwrap();
         assert_eq!(tier1.r#type(), NodeType::Svg);
+        let regions = tier1.svg_element().hit_regions();
+        let edge = regions.iter().find(|r| r.kind() == "edge").expect("edge region");
+        assert_eq!(edge.from_id(), "Client");
+        assert_eq!(edge.to_id(), "API");
+        assert!(regions.iter().any(|r| r.id() == "Client"));
 
         let tier3 = screen.root().children().get(1).unwrap();
         assert_eq!(tier3.r#type(), NodeType::NativeView);
         assert_eq!(tier3.custom_type(), "MermaidLive");
+    }
+
+    #[test]
+    fn test_flutter_d3_live_tier1_and_tier3_lowering() {
+        let dart = r##"
+            import 'package:aether_flutter/d3_live.dart';
+            import 'package:flutter/material.dart';
+
+            class ChartScreen extends StatefulWidget {
+              const ChartScreen({super.key});
+
+              @override
+              State<ChartScreen> createState() => _ChartScreenState();
+            }
+
+            class _ChartScreenState extends State<ChartScreen> {
+              String picked = '';
+
+              @override
+              Widget build(BuildContext context) {
+                return Column(
+                  children: [
+                    D3Live(
+                      key: const ValueKey('tier1'),
+                      code: 'svg.append("rect").attr("id", "bar-1").attr("x", 10).attr("y", 10).attr("width", 40).attr("height", 60).attr("fill", "#2563eb");',
+                      onMarkTap: (e) => setState(() { picked = e.id; }),
+                    ),
+                    D3Live(
+                      key: const ValueKey('tier3'),
+                      code: 'svg.append("rect").attr("width", 30).attr("height", 30).on("click", () => emit("tap", "1"));',
+                      onEmit: (e) => setState(() { picked = e.name; }),
+                    ),
+                  ],
+                );
+              }
+            }
+        "##;
+        let mut sink = DartDiagnosticSink::new();
+        let pb = compile_dart_str(
+            dart,
+            Path::new("chart_screen.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("Flutter D3Live should compile");
+        assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&pb).unwrap();
+        let tier1 = screen.root().children().get(0).unwrap();
+        assert_eq!(tier1.r#type(), NodeType::Svg);
+        assert_eq!(tier1.svg_element().hit_regions().len(), 1);
+        assert_eq!(tier1.svg_element().hit_regions().get(0).unwrap().id(), "bar-1");
+
+        let tier3 = screen.root().children().get(1).unwrap();
+        assert_eq!(tier3.r#type(), NodeType::NativeView);
+        assert_eq!(tier3.custom_type(), "D3Live");
     }
 }

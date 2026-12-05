@@ -12,217 +12,219 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "A2UI とライブ エージェント ストリーミング"
-sidebar_title: "A2UI"
-description: "A2UI（.a2ui、.a2ui.json、および .a2ui.jsonl）エージェント サーフェスをコンパイルしてストリーミングし、Android、iOS、Web、Flutter 全体でネイティブ UI として描画します。"
-tags: [a2ui, streaming, agents, mcp, generative-ui]
+title: "ライブ A2UI サーフェスをストリーミングする"
+sidebar_title: "ライブ A2UI サーフェスをストリーミングする"
+description: "A2UI Express (.a2ui) および A2UI v1.0 の JSON・JSONL サーフェスをコンパイルし、エージェントから Android、iOS、ウェブ、Flutter、React Native のネイティブアプリへ直接ストリーミングします。"
+tags: [a2ui, genui, streaming, agents, mcp, usetool]
 layout: "default"
 ---
 
-Aether は **[A2UI](https://a2ui.org)**（**v1.0** および **v0.9** の JSON と
-JSONL、さらにコンパクトな **A2UI Express** `.a2ui`）を決定論的な UI レイアウト ツリーおよび増分 UI 更新にネイティブ
-コンパイルします。これにより、バックエンドの AI エージェントは個別の A2UI クライアント SDK
-を同梱することなく、**Android、iOS、Web、Flutter** 上でインタラクティブなフォーム、カード、リスト、モーダルをストリーミングできます。
+`AetherHost` を使用すると、モデルが生成した A2UI レスポンスを
+ネイティブの Jetpack Compose、SwiftUI、HTML、Flutter、React Native の
+ビューに直接ストリーミングできます。Aether は標準の A2UI v1.0 JSON と
+コンパクトな A2UI Express（`.a2ui`）の両方をサーバー上でコンパイルし、
+サンドボックス内で変更されたノードのみをワイヤ経由でパッチ適用します。
 
-## A2UI Express、A2UI JSON、フル機能言語の使い分け
+![同じ booking.a2ui.json のレストラン予約カードが Android Jetpack Compose、iOS SwiftUI、ウェブのセマンティック HTML で並べてネイティブレンダリングされた様子](/images/docs/native_embed_platforms.png)
 
-次の表に、Aether のエージェント向け UI フォーマットの比較を示します。
+## はじめに
 
-| フォーマット                              | トークン量        | 用途                                   |
-| :---------------------------------- | :----------- | :----------------------------------- |
-| **A2UI Express（`.a2ui`）**           | A2UI JSON    | 出力トークンコストと初回フレーム表示までの時間が最も重要となる、LLM  |
-:                                     : と比較して        : からの低レイテンシなカード、フォーム、モーダルのストリーミング。A2UI :
-:                                     : **トークン数を 51% : v1.0 JSON とロスレスで相互変換できます。            :
-:                                     : 削減**、**行数を   :                                      :
-:                                     : 77% 削減**     :                                      :
-| **A2UI JSON /                       | 標準の A2UI     | 既存の [A2UI v1.0](https://a2ui.org)    |
-: JSONL（`.a2ui.json`、`.a2ui.jsonl`）** : v1.0 ワイヤ     : エージェント、ツールサーバー、およびメッセージ              :
-:                                     : エンベロープ       : バスと直接相互運用する場合。                       :
-| **Compose、SwiftUI、JSX、または Flutter** | スタイル指定ありの UI | カスタム スタイリング、`map`/`filter`           |
-:                                     : と比較してトークン数を約 : 内包表記、レスポンシブ ブレークポイント、2D              :
-:                                     : 36% 削減       : `<Canvas>`、またはカスタム クライアント            :
-:                                     :              : ロジックを必要とする画面を作成する場合。[AI              :
-:                                     :              : コード生成](ai_codegen)をご覧ください。           :
+*   ホストアプリに `AetherHost`（ウェブでは `<aether-host>`）を
+    埋め込みます。詳しくは
+    [AI 生成 UI を埋め込む](quickstart)をご覧ください。
+*   非信頼のエージェントボタンが安全にサーバーアクションを送信できる
+    よう、`aether_app_config.json` の `sandbox.allowed_rpc` に
+    サーバーエンドポイント（例: `"/api/a2ui"`）を登録します。
 
-## A2UI Express でエージェントの出力トークンを 51% 削減する
+## エージェント UI フォーマットを選択する
 
-標準の A2UI JSON は、すべてのウィジェットを ID の隣接リスト、ネストされたラッパー オブジェクト、冗長なバリデーション
-バインディングへと平坦化します。**A2UI Express**（`.a2ui`）は、任意の `~data` プリアンブルとネストされた `~view`
-ツリーを使用して、まったく同じ A2UI v1.0 セマンティクスを表現します。
+Aether は 3 つの記述フォーマットを同じネイティブワイヤプロトコルに
+コンパイルします。
 
-\=== "A2UI Express (.a2ui)"
+| フォーマット | トークン量 | 適した用途 |
+| :--- | :--- | :--- |
+| **A2UI Express（`.a2ui`）** | A2UI JSON 比でトークン数 51% 減・行数 77% 減 | 出力トークンコストと初回フレーム表示時間が重要となる、LLM からの低レイテンシなカード、フォーム、モーダルのストリーミング。A2UI v1.0 JSON とロスレスに相互変換できます。 |
+| **A2UI JSON および JSONL（`.a2ui.json`、`.a2ui.jsonl`）** | 標準 A2UI v1.0 ワイヤエンベロープ | 既存の [A2UI v1.0](https://a2ui.org) エージェント、ツールサーバー、メッセージバスとの直接的な相互運用。 |
+| **Compose、SwiftUI、JSX、Flutter** | スタイル付き UI 比で約 36% 少ないトークン数 | カスタムスタイル、リスト内包表記、レスポンシブブレークポイント、2D キャンバス描画、カスタムクライアント状態を必要とする画面の作成。 |
 
-```text
+## A2UI Express でエージェントの出力トークンを削減する
+
+標準の A2UI JSON は、すべてのウィジェットを ID の隣接リスト、ネスト
+されたラッパーオブジェクト、冗長なバリデーションバインディングに平坦化
+します。A2UI Express（`.a2ui`）は、同じリアクティブなデータモデル
+（`~data`）とコンポーネントツリー（`~view`）を、ストリーミングに適した
+コンパクトな構文で維持します。
+
+=== "A2UI Express (.a2ui)"
+
+```html
+<a2ui surface="booking">
 ~data
-/guestName: ""
-/email: ""
-/partySize: 2
-
+restaurant = "Osteria Mozza"
+party_size = "2"
+date = "2026-07-14"
 ~view
-Card() {
-  Column() {
-    Text("Reserve a Table", h2)
-    TextField("Guest Name", $/guestName, checks=[
-      check(required($/guestName), "Name is required")
-    ])
-    TextField("Email", $/email, checks=[
-      check(required($/email), "Email is required"),
-      check(email($/email), "Enter a valid email")
-    ])
-    Slider("Party Size", 1, 12, $/partySize)
-    Button("Confirm Reservation", variant="primary",
-      checks=[check(required($/guestName), ""), check(email($/email), "")],
-      action=event("book_table", {
-        guestName: $/guestName,
-        email: $/email,
-        partySize: $/partySize
-      })
-    )
-  }
-}
+<Card>
+  <Column gap="md">
+    <Text variant="h2">Reserve a table at {restaurant}</Text>
+    <TextField label="Party size" bind="party_size" />
+    <DateTimeInput label="Date" bind="date" />
+    <Button variant="primary" onClick="submit_booking">
+      Confirm for {party_size} guests
+    </Button>
+  </Column>
+</Card>
+</a2ui>
 ```
 
-\=== "Equivalent A2UI v1.0 JSON (.a2ui.json)"
+=== "A2UI v1.0 JSON (.a2ui.json)"
 
 ```json
-{
-  "version": "v1.0",
-  "messages": [
-    {
-      "createSurface": {
-        "surfaceId": "main",
-        "root": "card_1",
-        "dataModel": {
-          "guestName": "",
-          "email": "",
-          "partySize": 2
-        },
-        "components": [
-          { "id": "card_1", "type": "Card", "child": "col_1" },
-          {
-            "id": "col_1",
-            "type": "Column",
-            "children": ["title_1", "name_1", "email_1", "party_1", "btn_1"]
-          },
-          { "id": "title_1", "type": "Text", "text": "## Reserve a Table" },
-          {
-            "id": "name_1",
-            "type": "TextField",
-            "label": "Guest Name",
-            "value": { "@path": "/guestName" },
-            "checks": [
-              {
-                "condition": { "call": "required", "args": { "value": { "@path": "/guestName" } } },
-                "message": "Name is required"
-              }
-            ]
-          },
-          {
-            "id": "email_1",
-            "type": "TextField",
-            "label": "Email",
-            "value": { "@path": "/email" },
-            "checks": [
-              {
-                "condition": { "call": "required", "args": { "value": { "@path": "/email" } } },
-                "message": "Email is required"
-              },
-              {
-                "condition": { "call": "email", "args": { "value": { "@path": "/email" } } },
-                "message": "Enter a valid email"
-              }
-            ]
-          },
-          {
-            "id": "party_1",
-            "type": "Slider",
-            "label": "Party Size",
-            "min": 1,
-            "max": 12,
-            "value": { "@path": "/partySize" }
-          },
-          {
-            "id": "btn_1",
-            "type": "Button",
-            "label": "Confirm Reservation",
-            "variant": "primary",
-            "action": {
-              "event": {
-                "name": "book_table",
-                "context": {
-                  "guestName": { "@path": "/guestName" },
-                  "email": { "@path": "/email" },
-                  "partySize": { "@path": "/partySize" }
-                }
-              }
-            }
-          }
-        ]
+[
+  {
+    "version": "v1.0",
+    "createSurface": {
+      "surfaceId": "booking",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "v1.0",
+    "updateDataModel": {
+      "surfaceId": "booking",
+      "path": "/",
+      "value": {
+        "restaurant": "Osteria Mozza",
+        "party_size": "2",
+        "date": "2026-07-14"
       }
     }
-  ]
-}
+  },
+  {
+    "version": "v1.0",
+    "updateComponents": {
+      "surfaceId": "booking",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["heading", "guests", "date", "confirm"]
+        },
+        {
+          "id": "heading",
+          "component": "Text",
+          "variant": "h2",
+          "text": { "@call": "formatString", "args": { "value": "Reserve a table at ${/restaurant}" } }
+        },
+        { "id": "guests", "component": "TextField", "label": "Party size", "value": { "@path": "/party_size" } },
+        { "id": "date", "component": "DateTimeInput", "label": "Date", "value": { "@path": "/date" } },
+        {
+          "id": "confirm",
+          "component": "Button",
+          "variant": "primary",
+          "child": "confirm_label",
+          "action": { "event": { "name": "submit_booking" } }
+        },
+        {
+          "id": "confirm_label",
+          "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "Confirm for ${/party_size} guests" } }
+        }
+      ]
+    }
+  }
+]
 ```
 
-Aether は `.a2ui` と A2UI v1.0 JSON 間のロスレスな往復変換を提供するため、LLM にはコンパクトな A2UI Express
-で出力させながら、必要に応じて通信経路上では標準の A2UI v1.0 JSON をやり取りできます。
+Aether は `.a2ui` と A2UI v1.0 JSON をロスレスに相互変換するため、
+モデルへのプロンプトにはコンパクトな A2UI Express を使いつつ、ワイヤ上
+では標準の A2UI v1.0 JSON をやり取りできます。
 
-## ライブ エージェント チャンクのストリーミング
+## 増分チャンクを `AetherHost` にストリーミングする
 
-LLM が Server-Sent Events（SSE）や WebSocket を介して A2UI レスポンスをストリーミングする際、Aether
-は到着した各チャンクを増分コンパイルし、更新後のサーフェスと直前のフレームとの差分を計算します。
+バックエンドエージェントが Server-Sent Events（SSE）や WebSocket
+経由で `.a2ui` または `.a2ui.jsonl` のチャンクをストリーミングすると、
+Aether は各チャンクを増分コンパイルし、変更されたノードと状態の差分
+のみをマウント済みの `AetherHost` に送信します。
 
 ```mermaid
 %%{aether: {mirrorInRtl: true}}%%
 sequenceDiagram
-    participant LLM as エージェント / LLM ストリーム
-    participant Srv as Aether ストリーミング コンパイラ
+    participant LLM as エージェントストリーム
+    participant Srv as Aether ストリーミングコンパイラ
     participant UI as AetherHost
-    LLM->>Srv: .a2ui または JSONL チャンクをストリーミング
-    Srv->>Srv: チャンクのコンパイル + レイアウト差分
+    LLM->>Srv: .a2ui または JSONL チャンクを送信
+    Srv->>Srv: チャンクのコンパイル + レイアウト差分計算
     Srv-->>UI: 増分 UI + 状態更新 (sandbox.a2ui.*)
     UI->>Srv: ユーザーが Button をタップ (SERVER_ACTION /api/a2ui)
-    Srv->>LLM: A2UI v1.0 クライアント アクション エンベロープ
+    Srv->>LLM: A2UI v1.0 クライアントアクションエンベロープ
 ```
 
-*   **サンドボックス化された状態分離**: サーフェス データは `sandbox.a2ui.<surfaceId>`
-    配下にバインドされます。信頼されていないエージェント ルートも安全に書き込むことができ、画面遷移時には Aether によって自動的に消去されます。
-*   **増分ネイティブ パッチ適用**: 変更されたノードと状態の値のみが通信経路を流れるため、**Android、iOS、Web、Flutter**
-    全体でアニメーション、フォーカス、スクロール位置が維持されます。
+サーバー側では、受信したモデルのチャンクを
+`aether_a2ui_compiler::session::Session`
+に入力し、増分の `LayoutResponse`（または `ActionResponse`）の差分を
+シリアライズして接続中のクライアントへ返送します。
 
-## UI ツールを公開し（`useTool`）、`<McpApp>` を埋め込む
+```rust
+use aether_a2ui_compiler::session::Session;
+use aether_a2ui_compiler::ACTION_URL;
+use aether_common::DiagnosticSink;
+use aether_server_lib::protobuf::Serialize as _;
 
-Aether はエージェント UI を双方向に接続します。つまり、エージェントは A2UI を介して UI をレンダリングでき、Aether
-の画面はツールを公開したり埋め込み MCP App をホストしたりできます。
+let mut session = Session::new("/booking").with_action_url(ACTION_URL);
+let mut sink = DiagnosticSink::new();
+for chunk in llm_token_stream {
+    if let Some(update) = session.push(&chunk, &mut sink) {
+        let bytes = update.incremental_response().serialize()?;
+        tx.send(bytes.to_vec()).await?;
+    }
+}
+```
 
-*   **画面アクションのエージェントへの公開（`useTool`）**: `useTool("apply_coupon", { description:
-    "...", parameters: { ... }, execute: (args) => ... })` を宣言する（または
-    `form: "<form_id>"` をバインドする）と、ブラウザや OS のエージェントが **Android**（`AgentTools`
-    およびオプトインの AppFunctions）、**iOS**（`Intents` および App
-    Intents）、**Web**（WebMCP）、**Flutter**（`AgentToolBridge`）全体で画面アクションを呼び出せるようになります。
-    信頼されていないルートでは、人間がアクションを確認できるよう、`consequential: true` とマークされたツールには
-    `autoSubmit` を持たないリンク済みの `<form>` が必須となります（`AE1099`）。
-*   **MCP App の埋め込み（`<McpApp>`）**: `<Suspense>` と `<ErrorBoundary>` でラップした
-    `<McpApp uri="ui://server/resource" input={{...}} onToolCall={(e) => ...}
-    />` を使用して、インタラクティブな `ui://` MCP App リソースをインラインでレンダリングできます。Aether ルートで
+ストリーミングサーフェスは、すべてのプラットフォームで 2 つの
+ランタイム保証を強制します。
+
+*   **サンドボックス化された状態分離**: サーフェスデータは
+    `sandbox.a2ui.<surfaceId>` 配下にバインドされます。非信頼の
+    エージェントルートから安全に書き込むことができ、画面遷移時には
+    Aether によって自動的に消去されます。
+*   **増分ネイティブパッチ**: 変更されたノードと状態値のみがワイヤ経由
+    で送信されるため、Android、iOS、ウェブ、Flutter 上でアニメーション、
+    入力フォーカス、スクロール位置が維持されます。
+
+## 画面ツールの公開と MCP App の埋め込み
+
+Aether は双方向のエージェント連携をサポートしています。
+
+*   **`useTool` で画面アクションを公開する**:
+    `useTool("apply_coupon", { description, parameters, execute })`
+    を宣言する（または `form: "<form_id>"` をリンクする）ことで、
+    Android（`AgentTools` およびオプトインの AppFunctions）、
+    iOS（`Intents` および App Intents）、ウェブ（WebMCP）、
+    Flutter（`AgentToolBridge`）全体でブラウザや OS のエージェントから
+    画面アクションを呼び出せます。非信頼ルートでは、
+    `consequential: true` が指定されたツールには `autoSubmit` なしの
+    リンクされた `<form>` が必須となり（`AE1099`）、人間が操作を
+    確認します。
+*   **`<McpApp>` で MCP App を埋め込む**:
+    `<McpApp uri="ui://server/resource" input={{...}} />`
+    （任意の `onToolCall` 付き）を使用すると、インタラクティブな
+    `ui://` MCP App リソースを `<Suspense>` および `<ErrorBoundary>`
+    内にインラインでレンダリングできます。
     `export const mcpApp = { uri: "ui://..." }`
-    を公開すると、**Android、iOS、Web、Flutter** 上の分離されたゲスト サンドボックス内でネイティブにレンダリングされます。
+    をエクスポートすると、Android、iOS、ウェブ、Flutter 全体で Aether
+    ルートをサンドボックス化された MCP App リソースとして公開できます。
+    マニフェスト形式とゲストブリッジ API については、
+    [ウェブに埋め込む](web#publish-a-screen-as-an-mcp-app)
+    をご覧ください。
 
-## 静的な A2UI ルートを `src/` にバンドルする
+## 次のステップ
 
-`.kt`、`.swift`、`.tsx`、`.dart`、`.md` ルートと並べて、`.a2ui`、`.a2ui.json`、または
-`.a2ui.jsonl` ファイルを `src/` 内に直接配置することもできます。
-
-```text
-my_app/
-├── aether_app_config.json
-└── src/
-    ├── index.kt
-    └── dining/
-        └── reserve.a2ui
-```
-
-`bin/aether dev` または `bin/aether build` を実行すると、Aether はすべての A2UI
-ルートを自動的に検出してコンパイルします。また、スキャフォールディングされたすべてのプロジェクトには
-`.agents/skills/aether_a2ui/SKILL.md` が含まれているため、コーディング エージェントは最初から正確な A2UI
-Express の文法を把握できます。
+*   実行可能な Restaurant Finder の A2UI デモを確認する:
+    [`apps/aether_a2ui/README.md`](https://github.com/google/aetherux/blob/main/apps/aether_a2ui/README.md)
+*   [Android](android)、[iOS](ios)、
+    [ウェブ](web)、[Flutter](flutter)、または
+    [React Native](react_native) に `AetherHost` を埋め込みます。
+*   [アプリを作成してプレビューする](multiplatform_apps)で、
+    スタンドアロンアプリ内に静的な `.a2ui` ルートをバンドルします。

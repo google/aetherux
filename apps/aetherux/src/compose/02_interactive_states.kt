@@ -68,7 +68,7 @@ fun InteractiveStatesScreen() {
         Text(
           text =
             "Learn how to accept text input and bind user interactions, such as taps and typing, to dynamic local variables.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 

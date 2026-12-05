@@ -16,61 +16,58 @@
 
 # {{APP_NAME}}
 
-An Aether cross-platform application layout.
+An Aether multiplatform application targeting Android, iOS, Web, and Flutter.
 
-## 🚀 Getting Started
+## Start local development
 
 Start the local development server targeting this app:
 
 ```bash
-bin/aether dev --app apps/{{APP_NAME}}
+aether dev --app apps/{{APP_NAME}}
 ```
 
-Open [http://localhost:8080](http://localhost:8080) to preview your live layout, design tokens, and state interactions with hot reloading.
+Open [http://localhost:8080](http://localhost:8080) to preview live screens,
+design tokens, and state interactions with hot reload (or open
+`http://localhost:8080/_aether` for Aether Studio).
 
-## 📁 Project Structure
+## Project structure
 
-- **`src/index.tsx`**: Main entrypoint layout component.
--   **`src/login.tsx`**: The sign-in screen, at `/login` by convention
-    (`auth.login_route` in `aether_app_config.json` renames it). Protected
-    routes show it to signed-out users; configure which routes are protected,
-    and how the server checks sessions, in `server.auth`.
-- **`src/index.mock.json`**: Mock state data for local browser preview.
-- **`src/components/`**: Modular sub-components.
-- **`src/styles/`**:
-  - `tokens.json`: Design tokens (colors, typography, spacing).
-  - `global.css`: Global styles and CSS resets.
--   **`src/native_views/`**: Your own native views (local packages).
--   **`src/host_functions/`** (optional): `android.kt`, `ios.swift` and
-    `web.ts`, the app code your layouts call with `Aether.host(id, args)`.
--   **`client_versions.json`**: The native view packages each client version
-    linked. The build writes new entries and fails if a released version's
-    packages change; bump `client_version` in `aether_app_config.json` when they
-    do.
--   **`aether_app_config.json`**: App manifest, plugin configuration,
-    `client_version`, and the `native_views` packages the app uses.
+*   **`src/index.tsx`**: Main landing screen (or `.kt`, `.swift`, or `.dart`
+    depending on your chosen dialect).
+*   **`src/login.tsx`**: Sign-in screen at `/login` by convention
+    (`auth.login_route` in `aether_app_config.json` renames it). Configure
+    protected routes and session checks under `server.auth`.
+*   **`src/index.mock.json`**: Offline mock state data for local previews.
+*   **`src/components/`**: Reusable UI sub-components.
+*   **`src/styles/`**: Design tokens (`tokens.json`) and shared styles
+    (`global.css`).
+*   **`src/native_views/`**: Local custom native view packages.
+*   **`src/host_functions/`** *(optional)*: `android.kt`, `ios.swift`, and
+    `web.ts` host callbacks called through `Aether.host(id, args)`.
+*   **`client_versions.json`**: Native view packages linked by each released
+    client version; bump `client_version` in `aether_app_config.json` when
+    packages change.
+*   **`aether_app_config.json`**: App manifest, plugin configuration,
+    `client_version`, and `native_views` dependencies.
 
-## 🔒 Routes and trust
+## Configure routes and trust
 
-`sandbox` in `aether_app_config.json` decides how far each route is trusted:
+The `sandbox` block in `aether_app_config.json` controls route trust:
 
--   **`trusted_routes`**: the routes your app owns. Their scripts run in the app
-    with full access to its state, storage and device APIs. Every other route
+*   **`trusted_routes`**: First-party routes your app owns. Their scripts run
+    with full access to app state, storage, and device APIs; every other route
     runs sandboxed.
--   **`external_routes`**: URLs from other origins. With the default
-    `"allow": []` they open in the system browser. List origins in `allow`
-    (`"https://*.partner.example"`, or `"local_network"` for this device and the
-    local network) to show them in-app, untrusted.
+*   **`external_routes`**: Cross-origin URLs open in the system browser by
+    default (`"allow": []`). Add origins (`"https://*.partner.example"` or
+    `"local_network"`) to display them in-app as untrusted routes.
 
-To try this app on a phone before building your own, open it in the AetherUX
-app by scanning the QR code `bin/aether dev` prints. AetherUX is a developer
-host: it opens your app in a session of its own and believes your server's
-`trusted_routes`.
+To preview this app on a phone before building your own binary, scan the QR
+code printed by `aether dev` in the **AetherUX** companion app.
 
-## 🧩 Native view packages
+## Add native view packages
 
-Official views ship as packages you opt into by reference; an app that doesn't
-list one carries none of its code. Add them under `native_views` in
+Official views ship as opt-in packages; apps that don't list a package carry
+none of its code. Declare packages under `native_views` in
 `aether_app_config.json`:
 
 ```json
@@ -80,12 +77,12 @@ list one carries none of its code. Add them under `native_views` in
 }
 ```
 
-See `native_views/README.md` in the Aether tree for the package format.
+See `native_views/README.md` in the Aether repository for the package format.
 
-## 🔌 Host functions
+## Register host functions
 
-When a layout needs app code that the built-in device APIs don't cover, put it
-in `src/host_functions/` and call it by id:
+When a layout needs host code beyond built-in device APIs, place handlers in
+`src/host_functions/` and invoke them by ID:
 
 ```tsx
 <Button onClick={() => Aether.host('acme.logEvent', {name: 'opened'})}>Log</Button>
@@ -100,8 +97,8 @@ export default {
 } satisfies HostFunctions;
 ```
 
-`bin/aether build` builds `android.kt` and `ios.swift` into the generated apps
-and `web.ts` into the web build. A platform without a file gets an empty
-default, and calling an id that nothing registered does nothing. Host functions
-run on trusted routes only, unless you set `allowUntrusted: true` on one. See
-the Host functions page in the Aether docs for the Android and iOS file formats.
+`aether build` bundles `android.kt` and `ios.swift` into generated native
+targets and `web.ts` into the web build. Host functions run on trusted routes
+only unless you set `allowUntrusted: true`. See
+[Call host functions](https://aetherux.dev/docs/host_functions) for Android and
+iOS handler formats.

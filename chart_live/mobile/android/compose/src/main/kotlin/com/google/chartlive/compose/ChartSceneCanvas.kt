@@ -62,10 +62,13 @@ import com.google.chartlive.scene.Viewport
 
 /**
  * Draws a `CL2D` [scene] on a Compose canvas, fitted and centered, with optional pinch-zoom and
- * pan, and reports taps on hit targets. Shared by Mermaid-Live and later D3-Live.
+ * pan, and reports taps on hit targets. Shared by Mermaid-Live and D3-Live.
  *
  * @param dark resolves theme tokens to their dark values (scenes rendered with CSS variables).
  * @param tokenOverrides token colors to use instead (`"mermaid-node-bg" to 0xFF102030.toInt()`).
+ * @param selectedIds hit ids drawn with a selection ring that follows each target's outline.
+ * @param selectionColor the selection ring's color.
+ * @param onMiss a tap landed on no target (clears a selection).
  */
 @Composable
 fun ChartSceneCanvas(
@@ -75,13 +78,17 @@ fun ChartSceneCanvas(
   panZoom: Boolean = false,
   tokenOverrides: Map<String, Int> = emptyMap(),
   contentDescription: String? = null,
+  selectedIds: Set<String> = emptySet(),
+  selectionColor: Color = DEFAULT_SELECTION_COLOR,
   onHit: ((HitTarget) -> Unit)? = null,
+  onMiss: (() -> Unit)? = null,
 ) {
   val measurer = rememberTextMeasurer()
   var zoom by remember(scene.viewBox.contentHashCode()) { mutableFloatStateOf(1f) }
   var pan by remember(scene.viewBox.contentHashCode()) { mutableStateOf(Offset.Zero) }
   var canvasSize by remember { mutableStateOf(Size.Zero) }
   val currentOnHit by rememberUpdatedState(onHit)
+  val currentOnMiss by rememberUpdatedState(onMiss)
   val currentScene by rememberUpdatedState(scene)
 
   fun viewport() =
@@ -91,12 +98,13 @@ fun ChartSceneCanvas(
     modifier
       .onSizeChanged { canvasSize = Size(it.width.toFloat(), it.height.toFloat()) }
       .semantics { contentDescription?.let { this.contentDescription = it } }
-  if (onHit != null) {
+  if (onHit != null || onMiss != null) {
     gestures =
       gestures.pointerInput(Unit) {
         detectTapGestures { tap ->
           val (sx, sy) = viewport().toScene(tap.x, tap.y)
-          currentScene.hitTest(sx, sy)?.let { hit -> currentOnHit?.invoke(hit) }
+          val hit = currentScene.hitTest(sx, sy)
+          if (hit != null) currentOnHit?.invoke(hit) else currentOnMiss?.invoke()
         }
       }
   }
@@ -113,6 +121,58 @@ fun ChartSceneCanvas(
   Canvas(gestures) {
     val viewport = Viewport(size.width, size.height, scene.viewBox, zoom, pan.x, pan.y)
     drawChartScene(scene, viewport, measurer, dark, tokenOverrides)
+    if (selectedIds.isNotEmpty()) drawSelectionRings(scene, viewport, selectedIds, selectionColor)
+  }
+}
+
+/** The default selection ring color (`--chart-select-ring` on the web). */
+val DEFAULT_SELECTION_COLOR = Color(0xFF2563EB)
+
+/**
+ * Draws a ring around each hit in [selectedIds] that follows its outline: the closed polygon, the
+ * open polyline of an edge, or the padded bounds. Strokes stay [ringWidthPx] wide at any zoom.
+ */
+fun DrawScope.drawSelectionRings(
+  scene: ChartScene,
+  viewport: Viewport,
+  selectedIds: Set<String>,
+  color: Color = DEFAULT_SELECTION_COLOR,
+  ringWidthPx: Float = 2f * density,
+) {
+  val vb = scene.viewBox
+  val w = ringWidthPx / viewport.scale
+  withTransform({
+    translate(viewport.originX, viewport.originY)
+    scale(viewport.scale, viewport.scale, pivot = Offset.Zero)
+    translate(-vb[0], -vb[1])
+  }) {
+    for (hit in scene.hits) {
+      if (hit.id !in selectedIds) continue
+      val n = hit.polygon.size - hit.polygon.size % 2
+      val open = hit.strokeSlop > 0f
+      if (n >= (if (open) 4 else 6)) {
+        val path = ComposePath()
+        path.moveTo(hit.polygon[0], hit.polygon[1])
+        for (i in 2 until n step 2) path.lineTo(hit.polygon[i], hit.polygon[i + 1])
+        if (!open) {
+          path.close()
+          drawPath(path, color.copy(alpha = 0.12f), style = Fill)
+        }
+        drawPath(
+          path,
+          if (open) color.copy(alpha = 0.7f) else color,
+          style =
+            Stroke(width = if (open) w * 2f else w, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+      } else {
+        val pad = 2f / viewport.scale
+        val tl = Offset(hit.x - pad, hit.y - pad)
+        val sz = Size(hit.width + pad * 2, hit.height + pad * 2)
+        val r = CornerRadius(3f / viewport.scale)
+        drawRoundRect(color.copy(alpha = 0.12f), tl, sz, r, Fill)
+        drawRoundRect(color, tl, sz, r, Stroke(w))
+      }
+    }
   }
 }
 

@@ -314,15 +314,21 @@ fn expand_widget_node_helpers(w: &WidgetNode, helpers: &[&MethodDecl], depth: us
     }
     if !w.children_ui.is_empty() {
         let mut new_children_ui = Vec::new();
-        for item in &w.children_ui {
+        let mut new_scaffold_body_index = None;
+        for (i, item) in w.children_ui.iter().enumerate() {
+            let start = new_children_ui.len();
             let exp = expand_ui_helper_calls(item, helpers, depth);
             if let UiExpr::Fragment(sub) = exp {
                 new_children_ui.extend(sub);
             } else {
                 new_children_ui.push(exp);
             }
+            if w.scaffold_body_index == Some(i) {
+                new_scaffold_body_index = Some(start);
+            }
         }
         cloned.children_ui = new_children_ui;
+        cloned.scaffold_body_index = new_scaffold_body_index;
     }
     for val in cloned.named_ui_args.values_mut() {
         *val = expand_ui_helper_calls(val, helpers, depth);
@@ -752,6 +758,18 @@ fn collapse_widget_calls_in_cond(cond: &DartCode) -> DartCode {
 }
 
 /// Lowers any [`UiExpr`] node (`Widget`, `If`, `Ternary`, `MapCall`, `StringLit`, `Expr`)
+/// Parent layout context passed to a direct child during widget lowering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChildLayoutCtx {
+    Default,
+    /// Direct child of a `Row` whose cross-axis is not stretched.
+    NonStretchRow,
+    /// Sole `body:` child of a `Scaffold` (bounded to the full viewport height).
+    ScaffoldSoleBody,
+    /// `body:` slot of a `Scaffold` alongside `appBar` / `bottomNavigationBar` / FAB.
+    ScaffoldSharedBody,
+}
+
 /// into TSX markup.
 pub fn lower_ui_expr_to_tsx(
     ui: &UiExpr,
@@ -760,21 +778,21 @@ pub fn lower_ui_expr_to_tsx(
     indent: usize,
     in_jsx_child: bool,
 ) -> String {
-    lower_ui_expr_to_tsx_with_row_ctx(ui, ws, setter_ctx, indent, in_jsx_child, false)
+    lower_ui_expr_to_tsx_with_ctx(ui, ws, setter_ctx, indent, in_jsx_child, ChildLayoutCtx::Default)
 }
 
-fn lower_ui_expr_to_tsx_with_row_ctx(
+fn lower_ui_expr_to_tsx_with_ctx(
     ui: &UiExpr,
     ws: &DartWorkspace,
     setter_ctx: &SetterContext,
     indent: usize,
     in_jsx_child: bool,
-    in_non_stretch_row: bool,
+    layout_ctx: ChildLayoutCtx,
 ) -> String {
     let pad = "  ".repeat(indent);
     match ui {
         UiExpr::Widget(w) => {
-            lower_widget_node_to_tsx_with_row_ctx(w, ws, setter_ctx, indent, in_non_stretch_row)
+            lower_widget_node_to_tsx_with_ctx(w, ws, setter_ctx, indent, layout_ctx)
         }
         UiExpr::Fragment(items) => {
             if items.is_empty() {
@@ -784,13 +802,8 @@ fn lower_ui_expr_to_tsx_with_row_ctx(
                 items
                     .iter()
                     .map(|item| {
-                        lower_ui_expr_to_tsx_with_row_ctx(
-                            item,
-                            ws,
-                            setter_ctx,
-                            indent,
-                            true,
-                            in_non_stretch_row,
+                        lower_ui_expr_to_tsx_with_ctx(
+                            item, ws, setter_ctx, indent, true, layout_ctx,
                         )
                     })
                     .collect::<Vec<_>>()
@@ -799,13 +812,13 @@ fn lower_ui_expr_to_tsx_with_row_ctx(
                 let inner = items
                     .iter()
                     .map(|item| {
-                        lower_ui_expr_to_tsx_with_row_ctx(
+                        lower_ui_expr_to_tsx_with_ctx(
                             item,
                             ws,
                             setter_ctx,
                             indent + 1,
                             true,
-                            in_non_stretch_row,
+                            layout_ctx,
                         )
                     })
                     .collect::<Vec<_>>()
@@ -816,13 +829,13 @@ fn lower_ui_expr_to_tsx_with_row_ctx(
         UiExpr::If { cond, then_branch } => {
             let clean_cond = collapse_widget_calls_in_cond(cond);
             let cond_tsx = wrap_compound_cond(&lower_dart_code(&clean_cond));
-            let then_tsx = lower_ui_expr_to_tsx_with_row_ctx(
+            let then_tsx = lower_ui_expr_to_tsx_with_ctx(
                 then_branch,
                 ws,
                 setter_ctx,
                 indent + 1,
                 false,
-                in_non_stretch_row,
+                layout_ctx,
             );
             if in_jsx_child {
                 format!("{pad}{{{cond_tsx} && (\n{then_tsx}\n{pad})}}")
@@ -834,13 +847,13 @@ fn lower_ui_expr_to_tsx_with_row_ctx(
             let clean_cond = collapse_widget_calls_in_cond(cond);
             let cond_tsx = wrap_compound_cond(&lower_dart_code(&clean_cond));
             if matches!(else_branch.as_ref(), UiExpr::Expr(e) if e.is_null()) {
-                let then_tsx = lower_ui_expr_to_tsx_with_row_ctx(
+                let then_tsx = lower_ui_expr_to_tsx_with_ctx(
                     then_branch,
                     ws,
                     setter_ctx,
                     indent + 1,
                     false,
-                    in_non_stretch_row,
+                    layout_ctx,
                 );
                 return if in_jsx_child {
                     format!("{pad}{{{cond_tsx} ? (\n{then_tsx}\n{pad}) : null}}")
@@ -859,21 +872,21 @@ fn lower_ui_expr_to_tsx_with_row_ctx(
                 )
             };
             if is_jsx_branch(then_branch) || is_jsx_branch(else_branch) {
-                let then_tsx = lower_ui_expr_to_tsx_with_row_ctx(
+                let then_tsx = lower_ui_expr_to_tsx_with_ctx(
                     then_branch,
                     ws,
                     setter_ctx,
                     indent + 1,
                     false,
-                    in_non_stretch_row,
+                    layout_ctx,
                 );
-                let else_tsx = lower_ui_expr_to_tsx_with_row_ctx(
+                let else_tsx = lower_ui_expr_to_tsx_with_ctx(
                     else_branch,
                     ws,
                     setter_ctx,
                     indent + 1,
                     false,
-                    in_non_stretch_row,
+                    layout_ctx,
                 );
                 if in_jsx_child {
                     format!("{pad}{{{cond_tsx} ? (\n{then_tsx}\n{pad}) : (\n{else_tsx}\n{pad})}}")
@@ -1399,21 +1412,21 @@ pub fn lower_widget_node_to_tsx(
     setter_ctx: &SetterContext,
     indent: usize,
 ) -> String {
-    lower_widget_node_to_tsx_with_row_ctx(node, ws, setter_ctx, indent, false)
+    lower_widget_node_to_tsx_with_ctx(node, ws, setter_ctx, indent, ChildLayoutCtx::Default)
 }
 
-fn lower_widget_node_to_tsx_with_row_ctx(
+fn lower_widget_node_to_tsx_with_ctx(
     node: &WidgetNode,
     ws: &DartWorkspace,
     setter_ctx: &SetterContext,
     indent: usize,
-    in_non_stretch_row: bool,
+    layout_ctx: ChildLayoutCtx,
 ) -> String {
     // The outermost authored widget of a folded wrapper chain (`Container(width: ..., child:
     // Text(...))` lowers to one node): its line is where the folded size/padding/decoration live.
     let (target, _) = fold_wrapper_chain(node);
     let sp = if node.span.line > 0 { node.span } else { target.span };
-    let mut out = lower_widget_node_to_tsx_inner(node, ws, setter_ctx, indent, in_non_stretch_row);
+    let mut out = lower_widget_node_to_tsx_inner(node, ws, setter_ctx, indent, layout_ctx);
     aether_compiler::span_table::inject_span_marks_in_str(&mut out, sp.line, sp.col, sp.offset);
     out
 }
@@ -1423,7 +1436,7 @@ fn lower_widget_node_to_tsx_inner(
     ws: &DartWorkspace,
     setter_ctx: &SetterContext,
     indent: usize,
-    in_non_stretch_row: bool,
+    layout_ctx: ChildLayoutCtx,
 ) -> String {
     let (target, mut folded) = fold_wrapper_chain(node);
     let pad = "  ".repeat(indent);
@@ -1481,8 +1494,13 @@ fn lower_widget_node_to_tsx_inner(
                 target, &folded, ws, setter_ctx, indent,
             );
         }
-        "NativeView" | "AndroidView" | "UiKitView" | "PlatformViewLink" | "ThreeLive"
-        | "MermaidLive" | "Lottie" | "NativeMapView" | "CameraView" | "CameraPreview" => {
+        "NativeView" | "AndroidView" | "UiKitView" | "PlatformViewLink" | "CameraView"
+        | "CameraPreview" => {
+            return crate::lower::native_views::lower_native_view_tsx(
+                target, &folded, ws, setter_ctx, indent,
+            );
+        }
+        name if aether_native_view_registry::by_dialect_name("flutter", name).is_some() => {
             return crate::lower::native_views::lower_native_view_tsx(
                 target, &folded, ws, setter_ctx, indent,
             );
@@ -2303,7 +2321,7 @@ fn lower_widget_node_to_tsx_inner(
         );
         // In a `Row` the width is unbounded: an `Align` or a childless box there takes its
         // child's (or no) width rather than the row's.
-        let fills_only_bounded = (in_non_stretch_row
+        let fills_only_bounded = (layout_ctx == ChildLayoutCtx::NonStretchRow
             || node.named_args.contains_key(ROW_CHILD_ARG))
             && (chain_has_filling_align(node) || is_childless_box(target));
         if !is_non_zero_abs_inset
@@ -2344,12 +2362,53 @@ fn lower_widget_node_to_tsx_inner(
         folded.set_style("flexGrow", "1");
     }
 
-    if in_non_stretch_row
-        && folded.get_style("height").is_none()
-        && folded.get_style("alignSelf").is_none()
-        && widget_stretches_vertical(node)
-    {
-        folded.set_style("alignSelf", "'stretch'");
+    // `Scaffold` imposes tight viewport-height constraints on its `body:` slot. Without an
+    // explicit height on a vertically-stretching body (such as `Column(children: [header,
+    // Expanded(child: SingleChildScrollView(...))])`), CSS Flexbox treats the `Column` as
+    // `height: auto` and collapses its `flex: 1 1 0%; min-height: 0` scroll child to 0px.
+    match layout_ctx {
+        ChildLayoutCtx::ScaffoldSoleBody
+            if folded.get_style("height").is_none()
+                && folded.get_style("flexGrow").is_none()
+                && folded.get_style("position") != Some("'absolute'")
+                && widget_stretches_vertical(node) =>
+        {
+            folded.set_style("height", "'100%'");
+        }
+        ChildLayoutCtx::ScaffoldSharedBody
+            if folded.get_style("height").is_none()
+                && folded.get_style("flexGrow").is_none()
+                && folded.get_style("position") != Some("'absolute'")
+                && (widget_stretches_vertical(node)
+                    || matches!(
+                        target.widget_type.as_str(),
+                        "SingleChildScrollView"
+                            | "ScrollView"
+                            | "ListView"
+                            | "ListView.builder"
+                            | "ListView.separated"
+                            | "ReorderableListView"
+                            | "ReorderableListView.builder"
+                            | "GridView"
+                            | "GridView.builder"
+                            | "GridView.count"
+                    )) =>
+        {
+            folded.set_style("flexGrow", "1");
+            folded.set_style("flexShrink", "1");
+            folded.set_style("flexBasis", "0");
+            if folded.get_style("minHeight").is_none() {
+                folded.set_style("minHeight", "0");
+            }
+        }
+        ChildLayoutCtx::NonStretchRow
+            if folded.get_style("height").is_none()
+                && folded.get_style("alignSelf").is_none()
+                && widget_stretches_vertical(node) =>
+        {
+            folded.set_style("alignSelf", "'stretch'");
+        }
+        _ => {}
     }
 
     if matches!(tag.as_str(), "h1" | "h2")
@@ -2436,6 +2495,17 @@ fn lower_widget_node_to_tsx_inner(
         }
     }
 
+    if tag == "SegmentedControl"
+        && (target.named_args.get("visualDensity").is_some_and(|v| v.as_str().contains("compact"))
+            || target
+                .named_args
+                .get("style")
+                .is_some_and(|s| s.as_str().contains("VisualDensity.compact")))
+        && !folded.class_names.iter().any(|c| c == "ae-segment-sm")
+    {
+        folded.class_names.push("ae-segment-sm".to_string());
+    }
+
     let base_attrs = format_element_attrs(&folded, ws, setter_ctx);
     let all_attrs = format!("{base_attrs}{extra_attrs}");
 
@@ -2483,7 +2553,8 @@ fn lower_widget_node_to_tsx_inner(
         let children_tsx = target
             .children_ui
             .iter()
-            .map(|c| {
+            .enumerate()
+            .map(|(idx, c)| {
                 // A row's children get an unbounded width (marked for `fills_only_bounded`).
                 let marked;
                 let c = if tag == "HStack" {
@@ -2492,14 +2563,16 @@ fn lower_widget_node_to_tsx_inner(
                 } else {
                     c
                 };
-                lower_ui_expr_to_tsx_with_row_ctx(
-                    c,
-                    ws,
-                    setter_ctx,
-                    indent + 1,
-                    true,
-                    child_in_non_stretch_row,
-                )
+                let child_ctx = if child_in_non_stretch_row {
+                    ChildLayoutCtx::NonStretchRow
+                } else if target.widget_type == "Scaffold"
+                    && target.scaffold_body_index == Some(idx)
+                {
+                    ChildLayoutCtx::ScaffoldSharedBody
+                } else {
+                    ChildLayoutCtx::Default
+                };
+                lower_ui_expr_to_tsx_with_ctx(c, ws, setter_ctx, indent + 1, true, child_ctx)
             })
             .collect::<Vec<_>>()
             .join("\n");
@@ -2536,7 +2609,13 @@ fn lower_widget_node_to_tsx_inner(
                 return format!("{pad}<{tag}{all_attrs}>{content}</{tag}>");
             }
         }
-        let child_tsx = lower_ui_expr_to_tsx(child_ui, ws, setter_ctx, indent + 1, true);
+        let child_ctx = if target.widget_type == "Scaffold" {
+            ChildLayoutCtx::ScaffoldSoleBody
+        } else {
+            ChildLayoutCtx::Default
+        };
+        let child_tsx =
+            lower_ui_expr_to_tsx_with_ctx(child_ui, ws, setter_ctx, indent + 1, true, child_ctx);
         return format!("{pad}<{tag}{all_attrs}>\n{child_tsx}\n{pad}</{tag}>");
     }
 

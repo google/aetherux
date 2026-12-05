@@ -48,6 +48,16 @@ SDK_PREFIXES = (
 
 RULE = re.compile(r"^([HSP]*)(L[^;\s]+;.*)$")
 
+# The Kotlin module suffix of `internal` member names and Compose lambda getters
+# (`getRawHandle$<module>()J`). The module name depends on the build: the
+# monorepo's `<package path>_aether_client_android_sdk`, the open-source Bazel
+# build's `aetherux`, and Gradle's `client_android_sdk_<variant>`. Rules keep a
+# `*` wildcard in its place (profgen's `*` matches one name part), so the same
+# file is effective in every build.
+KOTLIN_MODULE_SUFFIX = re.compile(
+    r"\$(?:aetherux|\w*_android_sdk(?:_\w+)?)(?=\()"
+)
+
 HEADER = """\
 # AetherUX Compose SDK baseline profile (ART HRF rules).
 #
@@ -63,7 +73,8 @@ HEADER = """\
 # warm (RenderBenchmarkHarness over the 18 golden routes, update scenario on)
 # run of the benchmark APK with no AOT code, dumped with
 # `pm dump-profiles --dump-classes-and-methods`, filtered to the SDK's classes
-# (make_baseline_profile.py SDK_PREFIXES).
+# (make_baseline_profile.py SDK_PREFIXES). Kotlin module suffixes of member
+# names are `$*` wildcards, since the module name differs between builds.
 #
 # Consumers: Bazel merges this file into every android_binary that depends on
 # :aether_client_android_sdk (android_library.baseline_profiles); AGP packages
@@ -88,6 +99,7 @@ def parse(lines):
     flags, body = m.groups()
     if not body.startswith(SDK_PREFIXES):
       continue
+    body = KOTLIN_MODULE_SUFFIX.sub("$*", body, count=1)
     merged = set(rules.get(body, "")) | set(flags)
     rules[body] = "".join(f for f in "HSP" if f in merged)
   return rules

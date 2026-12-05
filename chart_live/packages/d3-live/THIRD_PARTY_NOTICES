@@ -1,0 +1,37 @@
+THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
+============================================
+
+`d3-live` does not ship copies of D3's sources. Its built bundles (`dist/`)
+compile in the D3 v7 module line (as of D3 v7.9.0) and its triangulation
+dependencies, which are build-time `devDependencies` resolved from npm (see
+`package.json`). All of them are permissively licensed (ISC, BSD-3-Clause, MIT,
+Apache-2.0, and Unlicense).
+
+Summary of Third-Party Packages in the Bundles
+----------------------------------------------
+
+1. d3-array (v3.2.4) — ISC License — Copyright 2010-2023 Mike Bostock
+2. d3-chord (v3.0.1) — ISC License — Copyright 2010-2021 Mike Bostock
+3. d3-color (v3.1.0) — ISC License — Copyright 2010-2022 Mike Bostock
+4. d3-contour (v4.0.2) — ISC License — Copyright 2012-2023 Mike Bostock
+5. d3-delaunay (v6.0.4) — ISC License — Copyright 2018-2021 Observable, Inc.; Copyright 2021 Mapbox
+6. d3-dsv (v3.0.1) — ISC License — Copyright 2013-2021 Mike Bostock
+7. d3-ease (v3.0.1) — BSD-3-Clause License — Copyright 2010-2021 Mike Bostock; Copyright 2001 Robert Penner
+8. d3-force (v3.0.0) — ISC License — Copyright 2010-2021 Mike Bostock
+9. d3-format (v3.1.2) — ISC License — Copyright 2010-2026 Mike Bostock
+10. d3-geo (v3.1.1) — ISC License (Copyright 2010-2024 Mike Bostock) & MIT License (GeographicLib, Copyright 2008-2012 Charles Karney)
+11. d3-hierarchy (v3.1.2) — ISC License — Copyright 2010-2021 Mike Bostock
+12. d3-interpolate (v3.0.1) — ISC License — Copyright 2010-2021 Mike Bostock
+13. d3-path (v3.1.0) — ISC License — Copyright 2015-2022 Mike Bostock
+14. d3-polygon (v3.0.1) — ISC License — Copyright 2010-2021 Mike Bostock
+15. d3-quadtree (v3.0.1) — ISC License — Copyright 2010-2021 Mike Bostock
+16. d3-scale (v4.0.2) — ISC License — Copyright 2010-2021 Mike Bostock
+17. d3-scale-chromatic (v3.1.0) — ISC License (Copyright 2010-2024 Mike Bostock) & Apache-2.0 License (ColorBrewer, Copyright 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University)
+18. d3-shape (v3.2.0) — ISC License — Copyright 2010-2022 Mike Bostock
+19. d3-time (v3.1.0) — ISC License — Copyright 2010-2022 Mike Bostock
+20. d3-time-format (v4.1.0) — ISC License — Copyright 2010-2021 Mike Bostock
+21. delaunator (v5.1.0) — ISC License — Copyright (c) 2026 Mapbox
+22. robust-predicates (v3.0.3) — Unlicense (Public Domain)
+
+See `third_party/d3/LICENSE` in this package for the full verbatim license text
+of every component listed above.

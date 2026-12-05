@@ -1444,6 +1444,53 @@ mod tests {
             assert_eq!(store.get_state("title".to_string()).as_deref(), Some("compiled"));
         }
 
+        /// A compiled string seed that looks like JSON (or a number) stays a
+        /// string through the screen's typed `initial_state`, on the first
+        /// apply and when the same layout is applied again from the template
+        /// archetype cache, after a host echoes the value back through the
+        /// string API (a no-op), and after a route reset re-seeds it.
+        #[test]
+        fn json_looking_string_seeds_stay_strings() {
+            let document = "{\n  \"kind\": \"plan2d\",\n  \"walls\": [1, 2]\n}";
+            let mut screen = make_repeater_screen("feed.items");
+            for (key, text) in [("code", document), ("list", "[1,2]"), ("zip", "007")] {
+                screen.initial_state_mut().insert(
+                    key,
+                    aether_literal_json::json_to_literal_value(&serde_json::json!(text)),
+                );
+            }
+            let mut resp = ProtoLayoutResponse::new();
+            resp.set_visual_tree(screen.serialize().unwrap_or_default());
+            let bytes = resp.serialize().unwrap_or_default().to_vec();
+            let expect_strings = |store: &StateStore, when: &str| {
+                for (key, text) in [("code", document), ("list", "[1,2]"), ("zip", "007")] {
+                    assert_eq!(
+                        store.get_evaluated_state(key).as_deref(),
+                        Some(&EvaluatedValue::String(text.to_string())),
+                        "{when}: `{key}`"
+                    );
+                    assert_eq!(store.get_state(key.to_string()).as_deref(), Some(text), "{when}");
+                }
+            };
+
+            let viewport = AetherHostState::new();
+            let store = Arc::new(StateStore::new());
+            apply_serialized_layout(&bytes, &viewport, store.clone(), None).expect("applies");
+            expect_strings(&store, "first apply");
+
+            store.set_state("code".to_string(), document.to_string());
+            expect_strings(&store, "host echo");
+
+            store.reset_route_state();
+            apply_serialized_layout(&bytes, &viewport, store.clone(), None).expect("re-applies");
+            expect_strings(&store, "re-apply after a route reset");
+
+            let other = Arc::new(StateStore::new());
+            apply_serialized_layout(&bytes, &AetherHostState::new(), other.clone(), None)
+                .expect("applies on a second store");
+            expect_strings(&other, "second store");
+        }
+
         #[test]
         fn layout_response_populates_sys_locale_and_dir() {
             let screen = make_repeater_screen("feed.items");

@@ -64,11 +64,27 @@ impl<'a> SinglePassVisitor<'a> {
         let static_ph = node.input_placeholder().to_str().unwrap_or("");
         let mut ph_bind_ast_opt: Option<ProtoExprView<'_>> = None;
         let mut state_k = node.input_state_key().to_str().unwrap_or("").to_string();
+        // A computed value (`draft === '' ? template : draft`) with no
+        // two-way key: shown as evaluated and re-rendered from the expression
+        // through `ATTR_VALUE_DEP` comments, never bound to a key the
+        // expression reads (that would show the key's raw value).
+        let mut computed_value: Option<(String, String)> = None;
         for b in node.state_bindings().iter() {
             match aether_style_kv::effective_binding_field(b) {
-                Some(layout_rust_proto::BindingField::Value) if state_k.is_empty() => {
-                    if let Some(key) = crate::expr::find_proto_input_binding_key(&b.ast()) {
-                        state_k = key;
+                Some(layout_rust_proto::BindingField::Value)
+                    if state_k.is_empty() && computed_value.is_none() =>
+                {
+                    let ast = b.ast();
+                    if is_plain_control_read(&ast) {
+                        if let Some(key) = crate::expr::find_proto_input_binding_key(&ast) {
+                            state_k = key;
+                        }
+                    } else {
+                        // In a list row the row re-renders the value itself
+                        // (`computed_control_value_comments` is `None`).
+                        let comments =
+                            self.computed_control_value_comments(node_id, &ast).unwrap_or_default();
+                        computed_value = Some((comments, self.eval_expr(&ast).unwrap_or_default()));
                     }
                 }
                 Some(layout_rust_proto::BindingField::InputPlaceholder)
@@ -116,7 +132,7 @@ impl<'a> SinglePassVisitor<'a> {
         } else {
             (static_ph.to_string(), None, String::new())
         };
-        if state_k.is_empty() {
+        if state_k.is_empty() && computed_value.is_none() {
             // Fall back to the key the change handler writes: the first
             // typed `SetState` / `ToggleState` command of an
             // `onChange`-family action. Keys already carry their
@@ -166,7 +182,9 @@ impl<'a> SinglePassVisitor<'a> {
         } else {
             String::new()
         };
-        if let Some(ctx) = self.state_val {
+        if let Some((_, evaluated)) = &computed_value {
+            val_str = evaluated.clone();
+        } else if let Some(ctx) = self.state_val {
             if let Some(found) = crate::expr::lookup_state_scalar_cow(ctx, &state_k) {
                 val_str = found.into_owned();
             }
@@ -274,6 +292,9 @@ impl<'a> SinglePassVisitor<'a> {
 
         if !ph_comment.is_empty() {
             self.html_buf.push_str(&ph_comment);
+        }
+        if let Some((comments, _)) = &computed_value {
+            self.html_buf.push_str(comments);
         }
 
         if is_textarea {

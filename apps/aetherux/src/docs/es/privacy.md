@@ -17,13 +17,13 @@ sidebar_title: "Privacidad"
 layout: "default"
 ---
 
-AetherUX es un framework de interfaz de usuario multiplataforma de código
+Aether es un framework de interfaz de usuario multiplataforma de código
 abierto y una herramienta para desarrolladores: ejecuta lecciones interactivas
 incluidas y abre aplicaciones que los desarrolladores están creando desde sus
 propios servidores de desarrollo. No tiene cuentas de usuario ni analíticas o
 telemetría, y no recopila, vende ni comparte datos personales.
 
-> **Nota:** AetherUX es un proyecto de código abierto bajo la licencia Apache
+> **Nota:** Aether es un proyecto de código abierto bajo la licencia Apache
 > 2.0. No es un producto de Google con soporte oficial.
 
 ## Qué permanece en tu dispositivo

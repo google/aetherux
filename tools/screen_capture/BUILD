@@ -12,9 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_library")
+load("//build_defs:python.bzl", "py_library")
 
 py_library(
     name = "render_screenshot",
     srcs = ["render_screenshot.py"],
+    type_checking = True,
 )

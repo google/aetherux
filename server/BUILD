@@ -14,7 +14,7 @@
 
 # High-Performance, Unified AetherUX serving platform and developer JIT gateway
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -34,19 +34,19 @@ rust_library(
     crate_root = "src/push.rs",
     edition = "2021",
     proc_macro_deps = [
-        "@crate_index//:async_trait",
+        "//deps/rust:async-trait",
     ],
     deps = [
         "//common:aether_common",
-        "@crate_index//:aes_gcm",
-        "@crate_index//:base64",
-        "@crate_index//:p256",
-        "@crate_index//:rand",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:sha2",
-        "@crate_index//:tokio",
-        "@crate_index//:ureq",
+        "//deps/rust:aes-gcm",
+        "//deps/rust:base64",
+        "//deps/rust:p256",
+        "//deps/rust:rand",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:sha2",
+        "//deps/rust:tokio",
+        "//deps/rust:ureq",
     ],
 )
 
@@ -55,7 +55,7 @@ rust_test(
     crate = ":aether_push",
     edition = "2021",
     proc_macro_deps = [
-        "@crate_index//:async_trait",
+        "//deps/rust:async-trait",
     ],
 )
 
@@ -84,7 +84,7 @@ rust_library(
     ],
     edition = "2021",
     proc_macro_deps = [
-        "@crate_index//:async_trait",
+        "//deps/rust:async-trait",
     ],
     deps = [
         ":aether_push",
@@ -101,37 +101,39 @@ rust_library(
         "//compilers/styles:aether_styles",
         "//compilers/swiftui:aether_swift_compiler",
         "//core:aether_host_resolver",
+        "//deps/proto:upb_rust_sys",
+        "//deps/rust:axum",
+        "//deps/rust:base64",
+        "//deps/rust:brotli",
+        "//deps/rust:brotli-decompressor",
+        "//deps/rust:flate2",
+        "//deps/rust:hyper",
+        "//deps/rust:hyper-util",
+        "//deps/rust:icu_locale",
+        "//deps/rust:percent-encoding",
+        "//deps/rust:pulldown-cmark",
+        "//deps/rust:rand_v0_8",
+        "//deps/rust:regex",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:sha2_v0_10",
+        "//deps/rust:tokio",
+        "//deps/rust:tokio-stream",
+        "//deps/rust:tower",
+        "//deps/rust:ureq",
+        "//native_views:aether_native_view_aot_registry",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_literal_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
         "//protocol/wire:aether_wire",
         "//server/studio:aether_studio_assets",
         "//tools:aether_render_lib",
-        "@crate_index//:axum",
-        "@crate_index//:base64",
-        "@crate_index//:brotli",
-        "@crate_index//:brotli_decompressor",
-        "@crate_index//:flate2",
-        "@crate_index//:hyper",
-        "@crate_index//:hyper_util",
-        "@crate_index//:icu_locale",
-        "@crate_index//:percent_encoding",
-        "@crate_index//:pulldown_cmark",
-        "@crate_index//:rand",
-        "@crate_index//:regex",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:sha2",
-        "@crate_index//:tokio",
-        "@crate_index//:tokio_stream",
-        "@crate_index//:tower",
-        "@crate_index//:ureq",
-        "//third_party/upb/rust/sys",
     ] + select({
-        "@platforms//os:macos": [],
+        "//build_defs:macos": [],
         "//conditions:default": [
-            "@crate_index//:notify",
+            "//deps/rust:notify",
         ],
     }),
 )
@@ -149,9 +151,9 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_server_lib",
-        "@crate_index//:hyper_util",
-        "@crate_index//:serde_json",
-        "@crate_index//:tokio",
+        "//deps/rust:hyper-util",
+        "//deps/rust:serde_json",
+        "//deps/rust:tokio",
     ],
 )
 
@@ -165,7 +167,7 @@ rust_test(
     ],
     edition = "2021",
     proc_macro_deps = [
-        "@crate_index//:async_trait",
+        "//deps/rust:async-trait",
     ],
 )
 

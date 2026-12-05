@@ -93,10 +93,15 @@ public struct HitTarget: Equatable, Sendable, Identifiable {
   public var polygon: [Float]
   /// When positive, `polygon` is an open polyline that hits within this distance.
   public var strokeSlop: Float
+  /// An edge's source node id (`[*]` for a state diagram's start or end); nil otherwise.
+  public var from: String?
+  /// An edge's target node id.
+  public var to: String?
 
   public init(
     kind: String, id: String, label: String, x: Float, y: Float, width: Float, height: Float,
-    callback: String? = nil, tooltip: String? = nil, polygon: [Float] = [], strokeSlop: Float = 0
+    callback: String? = nil, tooltip: String? = nil, polygon: [Float] = [], strokeSlop: Float = 0,
+    from: String? = nil, to: String? = nil
   ) {
     self.kind = kind
     self.id = id
@@ -109,6 +114,8 @@ public struct HitTarget: Equatable, Sendable, Identifiable {
     self.tooltip = tooltip
     self.polygon = polygon
     self.strokeSlop = strokeSlop
+    self.from = from
+    self.to = to
   }
 
   private var isPolyline: Bool { strokeSlop > 0 && polygon.count >= 4 && polygon.count % 2 == 0 }
@@ -186,6 +193,15 @@ public struct HitTarget: Equatable, Sendable, Identifiable {
 
   /// Whether it groups other targets (taps prefer what is inside).
   public var isGroup: Bool { kind == "subgraph" }
+
+  /// Tap priority: nodes (and everything else) 0, edges 1, groups 2; lower wins.
+  public var rank: Int {
+    switch kind {
+    case "edge": return 1
+    case "subgraph": return 2
+    default: return 0
+    }
+  }
 }
 
 /// Why a `CL2D` buffer could not be read.
@@ -199,8 +215,8 @@ public enum CL2DError: Error, Equatable {
 
 /// A decoded `CL2D` scene (see `chart-scene/src/cl2d.rs`): size, viewBox, items and hit index.
 public struct ChartScene: Equatable, Sendable {
-  /// The `CL2D` version this decoder follows; it also reads version 1 (no hit outlines).
-  public static let version: UInt16 = 2
+  /// The `CL2D` version this decoder follows; it also reads versions 1 and 2.
+  public static let version: UInt16 = 3
 
   public var width: Float
   public var height: Float
@@ -226,14 +242,12 @@ public struct ChartScene: Equatable, Sendable {
     self.hits = hits
   }
 
-  /// The target at scene point `(x, y)`: the smallest (by outline area), preferring anything over a
-  /// group; of equal ones, the last (topmost in paint order).
+  /// The target at scene point `(x, y)`: nodes beat edges beat groups, then the smallest (by
+  /// outline area), then the last (topmost in paint order).
   public func hitTest(_ x: Float, _ y: Float) -> HitTarget? {
     var best: HitTarget?
     for h in hits where h.contains(x, y) {
-      if let b = best,
-        b.isGroup != h.isGroup ? !b.isGroup : b.area < h.area
-      {
+      if let b = best, b.rank < h.rank || (b.rank == h.rank && b.area < h.area) {
         continue
       }
       best = h
@@ -305,7 +319,7 @@ private struct CL2DReader {
   mutating func scene() throws -> ChartScene {
     guard Array(try take(4)) == Array("CL2D".utf8) else { throw CL2DError.badMagic }
     let version = try u16()
-    guard version == 1 || version == ChartScene.version else {
+    guard (1...ChartScene.version).contains(version) else {
       throw CL2DError.unsupportedVersion(version)
     }
     _ = try u16()  // flags
@@ -335,6 +349,10 @@ private struct CL2DReader {
         // Each float takes four bytes: a larger count is corrupt.
         guard 4 * n <= bytes.count - i else { throw CL2DError.truncated }
         hit.polygon = try (0..<n).map { _ in try f32() }
+      }
+      if version >= 3 {
+        hit.from = try optStr()
+        hit.to = try optStr()
       }
       return hit
     }
@@ -453,7 +471,7 @@ public struct SceneViewport: Equatable, Sendable {
   }
 }
 
-/// Dark values of the `mermaid-*` tokens, for scenes rendered with CSS variables.
+/// Dark values of the `mermaid-*` and `chart-*` tokens, for scenes rendered with CSS variables.
 public enum DarkTokens {
   public static let argb: [String: UInt32] = [
     "mermaid-card-bg": 0xFF18_181B,
@@ -474,6 +492,23 @@ public enum DarkTokens {
     "mermaid-inner-stroke": 0xFF33_3336,
     "mermaid-faint-text": 0xFF51_5153,
     "mermaid-key-badge-bg": 0xFF2E_2E31,
+    // D3-Live `theme` tokens (`theme="auto"` / `css-vars`; see `packages/d3-live/src/theme.ts`).
+    "chart-bg": 0xFF18_181B,
+    "chart-text": 0xFFFA_FAFA,
+    "chart-muted": 0xFFA1_A1AA,
+    "chart-grid": 0xFF3F_3F46,
+    "chart-axis": 0xFFA1_A1AA,
+    "chart-accent": 0xFF60_A5FA,
+    "chart-palette-0": 0xFF60_A5FA,
+    "chart-palette-1": 0xFFFB_923C,
+    "chart-palette-2": 0xFF4A_DE80,
+    "chart-palette-3": 0xFFF8_7171,
+    "chart-palette-4": 0xFFC0_84FC,
+    "chart-palette-5": 0xFFFA_CC15,
+    "chart-palette-6": 0xFFF4_72B6,
+    "chart-palette-7": 0xFF9C_A3AF,
+    "chart-palette-8": 0xFFA3_E635,
+    "chart-palette-9": 0xFF22_D3EE,
   ]
 
   /// `paint`'s color under a theme: its dark token value when `dark`, else its own.

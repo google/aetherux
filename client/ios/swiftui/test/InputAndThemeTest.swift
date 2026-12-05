@@ -20,7 +20,7 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Everything here drives the process-wide singletons (`FormRegistry`, `PrefetchManager`,
 /// `Router`, `TokenResolver`) directly, so each test restores whatever global it touched.

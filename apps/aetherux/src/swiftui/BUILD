@@ -12,9 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("//build_defs:apple.bzl", "ios_build_test", "swift_library")
 load("//compilers/swiftui:defs.bzl", "aether_swift_bundle_compile")
-load("//tools/build_defs/apple:ios.bzl", "ios_build_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
 
 licenses(["notice"])
 
@@ -28,6 +27,14 @@ exports_files(glob(["**/*"]))
 filegroup(
     name = "swiftui_sources",
     srcs = glob(["**/*"]),
+)
+
+aether_swift_bundle_compile(
+    name = "index_pb",
+    srcs = [
+        "index.swift",
+        "//apps/aetherux/src/styles:global.css",
+    ],
 )
 
 aether_swift_bundle_compile(
@@ -233,17 +240,17 @@ swift_library(
     srcs = [
         ":global_css_styles_swift",
         ":showcase_typecheck_srcs",
-        "//compilers/swiftui:lib/AetherSwiftDSL.swift",
+        "//compilers/swiftui:aether_swift_dsl_srcs",
         "//compilers/swiftui:testdata/typecheck/ScreenMetadata.swift",
     ],
     tags = ["manual"],
     deps = [
-        "//third_party/apple_frameworks:AVKit",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:UniformTypeIdentifiers",
-        "//third_party/apple_frameworks:WebKit",
+        "//deps/apple:AVKit",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:UniformTypeIdentifiers",
+        "//deps/apple:WebKit",
     ],
 )
 

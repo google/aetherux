@@ -28,7 +28,14 @@ fn max_channel_delta(a: Rgba<u8>, e: Rgba<u8>) -> i32 {
     (0..4).map(|i| (a[i] as i32 - e[i] as i32).abs()).max().unwrap_or(0)
 }
 
-fn within_shift(actual: &RgbaImage, expected: &RgbaImage, x: u32, y: u32, tol: i32, shift: i32) -> bool {
+fn within_shift(
+    actual: &RgbaImage,
+    expected: &RgbaImage,
+    x: u32,
+    y: u32,
+    tol: i32,
+    shift: i32,
+) -> bool {
     let (ac, ec) = (*actual.get_pixel(x, y), *expected.get_pixel(x, y));
     let (w, h) = (expected.width() as i32, expected.height() as i32);
     let (xi, yi) = (x as i32, y as i32);
@@ -67,6 +74,171 @@ pub fn similarity_pct(actual: &RgbaImage, expected: &RgbaImage) -> f64 {
     100.0 * (total - diff) as f64 / total as f64
 }
 
+/// Estimates the dominant canvas background RGB from the perimeter of `img`.
+fn estimate_canvas_rgb(img: &RgbaImage) -> [i32; 3] {
+    let (w, h) = img.dimensions();
+    if w == 0 || h == 0 {
+        return [255, 255, 255];
+    }
+    let mut samples: Vec<[u8; 3]> = Vec::with_capacity(64);
+    let step_x = (w / 16).max(1);
+    let step_y = (h / 16).max(1);
+    for x in (0..w).step_by(step_x as usize) {
+        let top = img.get_pixel(x, 0);
+        let bot = img.get_pixel(x, h - 1);
+        samples.push([top[0], top[1], top[2]]);
+        samples.push([bot[0], bot[1], bot[2]]);
+    }
+    for y in (0..h).step_by(step_y as usize) {
+        let left = img.get_pixel(0, y);
+        let right = img.get_pixel(w - 1, y);
+        samples.push([left[0], left[1], left[2]]);
+        samples.push([right[0], right[1], right[2]]);
+    }
+    // Quantized mode (`>> 3`) picks the true solid card/screen canvas even if a border touches one
+    // edge.
+    let mut best_rgb = samples[0];
+    let mut best_count = 0usize;
+    for &cand in &samples {
+        let count = samples
+            .iter()
+            .filter(|s| {
+                (s[0] as i32 - cand[0] as i32).abs() <= 8
+                    && (s[1] as i32 - cand[1] as i32).abs() <= 8
+                    && (s[2] as i32 - cand[2] as i32).abs() <= 8
+            })
+            .count();
+        if count > best_count {
+            best_count = count;
+            best_rgb = cand;
+        }
+    }
+    [best_rgb[0] as i32, best_rgb[1] as i32, best_rgb[2] as i32]
+}
+
+fn normalized_cdf_emd(a: &[f64], b: &[f64], sum_a: f64, sum_b: f64) -> f64 {
+    let n = a.len();
+    if n == 0 {
+        return 0.0;
+    }
+    if sum_a <= 1e-6 && sum_b <= 1e-6 {
+        return 0.0;
+    }
+    if sum_a <= 1e-6 || sum_b <= 1e-6 {
+        return 1.0;
+    }
+    let mut cdf_a = 0.0_f64;
+    let mut cdf_b = 0.0_f64;
+    let mut acc = 0.0_f64;
+    for i in 0..n {
+        cdf_a += a[i] / sum_a;
+        cdf_b += b[i] / sum_b;
+        acc += (cdf_a - cdf_b).abs();
+    }
+    acc / (n as f64)
+}
+
+/// Shift- and scale-aware guidance score in `[0, 100]` for coarse layout alignment.
+///
+/// Combines strict `±2px` pixel similarity with:
+/// 1. A `4x` area-downsampled pyramid similarity (`±1` block = `±4..8px` basin),
+/// 2. 1D row and column foreground-contrast Wasserstein (CDF L1) alignment so moving a misplaced
+///    row from `20px` off to `12px` off produces a smooth positive gradient, and
+/// 3. Foreground contrast mass conservation so shrinking unaligned text or thin bars is penalized
+///    instead of rewarded for painting fewer foreground pixels over background.
+pub fn alignment_guidance_pct(actual: &RgbaImage, expected: &RgbaImage) -> f64 {
+    if actual.dimensions() != expected.dimensions()
+        || expected.width() == 0
+        || expected.height() == 0
+    {
+        return 0.0;
+    }
+    let strict = similarity_pct(actual, expected);
+    let (w, h) = expected.dimensions();
+    let (wu, hu) = (w as usize, h as usize);
+    let bg = estimate_canvas_rgb(expected);
+
+    let mut row_act = vec![0.0_f64; hu];
+    let mut row_exp = vec![0.0_f64; hu];
+    let mut col_act = vec![0.0_f64; wu];
+    let mut col_exp = vec![0.0_f64; wu];
+
+    let bw = wu.div_ceil(4);
+    let bh = hu.div_ceil(4);
+    let mut blk_act = vec![[0u32; 4]; bw * bh]; // [r, g, b, count]
+    let mut blk_exp = vec![[0u32; 4]; bw * bh];
+
+    for y in 0..hu {
+        let by = y / 4;
+        for x in 0..wu {
+            let ap = actual.get_pixel(x as u32, y as u32);
+            let ep = expected.get_pixel(x as u32, y as u32);
+            let a_contrast = ((ap[0] as i32 - bg[0]).abs())
+                .max((ap[1] as i32 - bg[1]).abs())
+                .max((ap[2] as i32 - bg[2]).abs());
+            let e_contrast = ((ep[0] as i32 - bg[0]).abs())
+                .max((ep[1] as i32 - bg[1]).abs())
+                .max((ep[2] as i32 - bg[2]).abs());
+            if a_contrast > 12 {
+                let v = a_contrast as f64;
+                row_act[y] += v;
+                col_act[x] += v;
+            }
+            if e_contrast > 12 {
+                let v = e_contrast as f64;
+                row_exp[y] += v;
+                col_exp[x] += v;
+            }
+            let bi = by * bw + (x / 4);
+            blk_act[bi][0] += ap[0] as u32;
+            blk_act[bi][1] += ap[1] as u32;
+            blk_act[bi][2] += ap[2] as u32;
+            blk_act[bi][3] += 1;
+            blk_exp[bi][0] += ep[0] as u32;
+            blk_exp[bi][1] += ep[1] as u32;
+            blk_exp[bi][2] += ep[2] as u32;
+            blk_exp[bi][3] += 1;
+        }
+    }
+
+    let mean_rgb = |b: [u32; 4]| -> [f64; 3] {
+        let c = b[3].max(1) as f64;
+        [b[0] as f64 / c, b[1] as f64 / c, b[2] as f64 / c]
+    };
+    let mut blk_err_sum = 0.0_f64;
+    for by in 0..bh {
+        for bx in 0..bw {
+            let a_rgb = mean_rgb(blk_act[by * bw + bx]);
+            let mut best_l1 = f64::MAX;
+            for ny in by.saturating_sub(1)..=(by + 1).min(bh - 1) {
+                for nx in bx.saturating_sub(1)..=(bx + 1).min(bw - 1) {
+                    let e_rgb = mean_rgb(blk_exp[ny * bw + nx]);
+                    let l1 = ((a_rgb[0] - e_rgb[0]).abs()
+                        + (a_rgb[1] - e_rgb[1]).abs()
+                        + (a_rgb[2] - e_rgb[2]).abs())
+                        / (3.0 * 255.0);
+                    if l1 < best_l1 {
+                        best_l1 = l1;
+                    }
+                }
+            }
+            blk_err_sum += best_l1;
+        }
+    }
+    let coarse_pct = 100.0 * (1.0 - blk_err_sum / ((bw * bh).max(1) as f64)).clamp(0.0, 1.0);
+
+    let mass_act: f64 = row_act.iter().sum();
+    let mass_exp: f64 = row_exp.iter().sum();
+    let emd_y = normalized_cdf_emd(&row_act, &row_exp, mass_act, mass_exp);
+    let emd_x = normalized_cdf_emd(&col_act, &col_exp, mass_act, mass_exp);
+    let proj_pct = 100.0 * (1.0 - 2.0 * (emd_y + emd_x)).clamp(0.0, 1.0);
+
+    let mass_denom = mass_act.max(mass_exp).max(1.0);
+    let mass_pct = 100.0 * (1.0 - (mass_act - mass_exp).abs() / mass_denom).clamp(0.0, 1.0);
+
+    0.55 * strict + 0.20 * coarse_pct + 0.15 * proj_pct + 0.10 * mass_pct
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,5 +267,42 @@ mod tests {
     #[test]
     fn size_mismatch_scores_zero() {
         assert_eq!(similarity_pct(&canvas(10, 10), &canvas(10, 11)), 0.0);
+    }
+
+    #[test]
+    fn guidance_rewards_closing_large_shifts_and_penalizes_shrinking_bars() {
+        let mut golden = RgbaImage::from_pixel(100, 100, Rgba([15, 23, 42, 255]));
+        for y in 50..64 {
+            for x in 10..90 {
+                golden.put_pixel(x, y, Rgba([16, 185, 129, 255]));
+            }
+        }
+        // Bar at y=24..32 (8px tall, 26px too high) vs y=34..42 (16px too high) vs shrunk 4px bar
+        // at y=24..28.
+        let mut far = RgbaImage::from_pixel(100, 100, Rgba([15, 23, 42, 255]));
+        for y in 24..32 {
+            for x in 10..90 {
+                far.put_pixel(x, y, Rgba([16, 185, 129, 255]));
+            }
+        }
+        let mut closer = RgbaImage::from_pixel(100, 100, Rgba([15, 23, 42, 255]));
+        for y in 34..42 {
+            for x in 10..90 {
+                closer.put_pixel(x, y, Rgba([16, 185, 129, 255]));
+            }
+        }
+        let mut shrunk = RgbaImage::from_pixel(100, 100, Rgba([15, 23, 42, 255]));
+        for y in 24..28 {
+            for x in 10..90 {
+                shrunk.put_pixel(x, y, Rgba([16, 185, 129, 255]));
+            }
+        }
+        // Strict similarity has zero signal between 26px off and 16px off, and wrongly prefers
+        // `shrunk`!
+        assert_eq!(similarity_pct(&far, &golden), similarity_pct(&closer, &golden));
+        assert!(similarity_pct(&shrunk, &golden) > similarity_pct(&far, &golden));
+        // Alignment guidance strictly prefers moving closer AND rejects destructive shrinkage!
+        assert!(alignment_guidance_pct(&closer, &golden) > alignment_guidance_pct(&far, &golden));
+        assert!(alignment_guidance_pct(&far, &golden) > alignment_guidance_pct(&shrunk, &golden));
     }
 }

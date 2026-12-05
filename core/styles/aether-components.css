@@ -365,12 +365,15 @@ h6 {
 .ae-text-label-lg { font-size: 14px; font-weight: 700; color: var(--color-text); }
 .ae-text-label-md { font-size: 13px; font-weight: 600; color: var(--color-text); }
 .ae-text-label-sm { font-size: 12px; font-weight: 600; color: var(--color-text); }
+/* `--leading-normal`, as `#ae-root` gives app UI on the web and `.ae-text` gives Compose,
+   SwiftUI, and Flutter `Text`. Set here rather than inherited: a native page has no root
+   text context, so an inheriting `<p>` would draw at the native 1.4em default instead. */
 p {
   display: block;
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: var(--leading-relaxed);
   color: var(--color-text);
+  line-height: var(--leading-normal);
   margin: 0;
 }
 strong, b {

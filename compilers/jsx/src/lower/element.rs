@@ -1337,6 +1337,10 @@ impl<'a> Lowerer<'a> {
             &mut self.walk.component_props_element,
             is_component_props_tag(tag_name),
         );
+        let prev_control_value = std::mem::replace(
+            &mut self.walk.control_value,
+            text_control_value(tag_name, &elem.opening_element.attributes),
+        );
         let is_mcp_app = tag_name == "McpApp";
         if is_mcp_app {
             self.begin_mcp_app(elem.opening_element.span);
@@ -1388,6 +1392,7 @@ impl<'a> Lowerer<'a> {
             }
         }
         self.walk.component_props_element = prev_component_props_element;
+        self.walk.control_value = prev_control_value;
         if is_mcp_app {
             self.finish_mcp_app(elem, node);
         }
@@ -1869,8 +1874,9 @@ impl<'a> Lowerer<'a> {
             }
         }
 
-        if node.r#type() == NodeType::NativeView && node.custom_type() == "MermaidLive" {
-            self.lower_mermaid_live_node(elem, node);
+        if node.r#type() == NodeType::NativeView {
+            let component = node.custom_type().to_str().unwrap_or("").to_string();
+            self.lower_native_view_aot(elem, node, &component);
         }
 
         // After the children: AE1081 reads the rows as lowered.
@@ -2524,4 +2530,48 @@ fn bind_render_item_params(
     if let Some(BindingPattern::BindingIdentifier(id)) = params.items.get(1).map(|p| &p.pattern) {
         *index_var = id.name.to_string();
     }
+}
+
+/// The `value={...}` expression of a text control (`<input>` other than a
+/// checkbox or radio, whose `value` is the choice it stands for rather than
+/// the state it edits, `<textarea>`, `<Input>`, `<TextInput>`), for its
+/// change handler to check a two-way binding against. `None` for any other
+/// element, and for a control with no `value`, a literal one or a spread.
+fn text_control_value<'a>(
+    tag_name: &str,
+    attrs: &'a [JSXAttributeItem<'a>],
+) -> Option<&'a Expression<'a>> {
+    if !matches!(tag_name, "input" | "textarea" | "Input" | "TextInput") {
+        return None;
+    }
+    let mut value = None;
+    for item in attrs {
+        let JSXAttributeItem::Attribute(attr) = item else {
+            return None;
+        };
+        let JSXAttributeName::Identifier(ident) = &attr.name else {
+            continue;
+        };
+        match (ident.name.as_str(), &attr.value) {
+            ("type", Some(JSXAttributeValue::StringLiteral(s)))
+                if matches!(s.value.as_str(), "checkbox" | "radio") =>
+            {
+                return None;
+            }
+            // A computed `type` may be a checkbox or a radio at run time.
+            ("type", Some(JSXAttributeValue::ExpressionContainer(_))) => return None,
+            ("value", Some(JSXAttributeValue::ExpressionContainer(c))) => {
+                value = c.expression.as_expression().filter(|e| {
+                    !matches!(
+                        e.without_parentheses(),
+                        Expression::StringLiteral(_)
+                            | Expression::NumericLiteral(_)
+                            | Expression::BooleanLiteral(_)
+                    )
+                });
+            }
+            _ => {}
+        }
+    }
+    value
 }

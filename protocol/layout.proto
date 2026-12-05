@@ -1324,16 +1324,18 @@ enum SvgCalcMode {
 //
 // When `SvgElement.hit_regions` is non-empty on a `NODE_TYPE_SVG` node, a tap
 // (or assistive activation of a region) resolves the smallest-area containing
-// region (preferring `kind != "subgraph"` over `"subgraph"`, then the later
-// region) and dispatches the node's `onTap` / `onClick` / `onPress` action
-// with `$event` bound to `{id, kind, label, callback, tooltip, x, y}`. Taps
-// outside all hit regions do not fire `onTap`.
+// region (nodes and the like beat `kind == "edge"`, which beats
+// `"subgraph"`; then the smaller area; then the later region) and dispatches
+// the node's `onTap` / `onClick` / `onPress` action with `$event` bound to
+// `{id, kind, label, callback, tooltip, from, to, x, y}`. Taps outside all
+// hit regions do not fire `onTap`.
 message SvgHitRegion {
   // Logical target identifier (for example, `"Client"`).
   string id = 1;
 
   // Semantic category (for example, `"node"`, `"subgraph"`, `"participant"`,
-  // `"state"`, `"class"`, `"entity"`, `"slice"`, `"bar"`, or `"point"`).
+  // `"state"`, `"class"`, `"entity"`, `"slice"`, `"bar"`, `"point"`, or
+  // `"edge"`).
   string kind = 2;
 
   // Human-readable label announced by assistive technologies (falls back to
@@ -1362,6 +1364,11 @@ message SvgHitRegion {
 
   // When positive, `polygon` is an open polyline hit within this distance.
   float stroke_slop = 11;
+
+  // An edge's source and target ids (`kind == "edge"`), surfaced as
+  // `$event.from` / `$event.to`; empty otherwise.
+  string from_id = 12;
+  string to_id = 13;
 }
 
 message SvgElement {

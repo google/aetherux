@@ -54,7 +54,7 @@ use crate::upb_node_tree::{
     TYPO_HI_FONT_STYLE_MASK, TYPO_HI_FONT_STYLE_SHIFT, TYPO_HI_FONT_WEIGHT_MASK,
     TYPO_HI_FONT_WEIGHT_SHIFT, TYPO_HI_LINE_HEIGHT_KIND_MASK, TYPO_HI_LINE_HEIGHT_KIND_SHIFT,
     TYPO_HI_TEXT_ALIGN_MASK, TYPO_HI_TEXT_ALIGN_SHIFT, TYPO_HI_TEXT_DECORATION_MASK,
-    TYPO_HI_TEXT_DECORATION_SHIFT, TYPO_HI_TEXT_TRANSFORM_MASK, TYPO_HI_TEXT_TRANSFORM_SHIFT
+    TYPO_HI_TEXT_DECORATION_SHIFT, TYPO_HI_TEXT_TRANSFORM_MASK, TYPO_HI_TEXT_TRANSFORM_SHIFT,
 };
 
 /// Returned by [`measure_tree_node_fast_text`] when a node requires platform `StaticLayout`
@@ -135,7 +135,7 @@ pub struct LoadedFont {
     pub bitmap_strike_ppems: [u8; MAX_BITMAP_STRIKES],
     /// A face the app bundles ([`register_app_font`]): while a generic family has one, its system
     /// faces are not drawn.
-    pub is_app: bool
+    pub is_app: bool,
 }
 
 /// Strikes of a bitmap-only face that FastText keeps (Noto Color Emoji has one).
@@ -163,7 +163,7 @@ impl LoadedFont {
             path: None,
             ttc_index: 0,
             bitmap_strike_ppems: [0; MAX_BITMAP_STRIKES],
-            is_app: false
+            is_app: false,
         }
     }
 
@@ -189,7 +189,7 @@ pub(crate) struct FontManager {
     /// `(path, ttc_index, weight, italic)` of each resolver face, to its font id.
     pub(crate) resolver_faces: HashMap<(String, u32, u16, bool), i32>,
     /// The hermetic fallback chain ([`HERMETIC_FALLBACK_FONTS`]).
-    pub(crate) hermetic_fallback_paths: Vec<String>
+    pub(crate) hermetic_fallback_paths: Vec<String>,
 }
 
 // -------------------------------------------------------------------------------------------
@@ -212,7 +212,7 @@ pub enum GlyphAdvanceMode {
     GridFit = 1,
     /// Linear (fractional, unhinted) advances, as the platform measures when it uses linear
     /// metrics (the x86 emulators).
-    Linear = 2
+    Linear = 2,
 }
 
 pub(crate) static GLYPH_ADVANCE_MODE: AtomicU8 = AtomicU8::new(GlyphAdvanceMode::Rounded as u8);
@@ -231,7 +231,7 @@ pub fn glyph_advance_mode() -> GlyphAdvanceMode {
     match GLYPH_ADVANCE_MODE.load(Ordering::Acquire) {
         1 => GlyphAdvanceMode::GridFit,
         2 => GlyphAdvanceMode::Linear,
-        _ => GlyphAdvanceMode::Rounded
+        _ => GlyphAdvanceMode::Rounded,
     }
 }
 
@@ -275,7 +275,7 @@ pub(crate) fn glyph_advance_px(
             grid_fit_advance_px(advance_units, upem, size_px)
                 + kerning_units * grid_fit_ppem(size_px) / upem_f
         }
-        GlyphAdvanceMode::Linear => shaped_advance_units as f32 * scale
+        GlyphAdvanceMode::Linear => shaped_advance_units as f32 * scale,
     }
 }
 
@@ -295,13 +295,13 @@ pub struct FallbackRequest<'a> {
     /// Emoji presentation (VS16, keycap, modifier, flag or an `Emoji_Presentation` base).
     pub prefer_emoji: bool,
     /// Text presentation requested with VS15.
-    pub text_presentation: bool
+    pub text_presentation: bool,
 }
 
 /// A font file face, as answered by a [`FontFallbackResolver`].
 pub struct ResolvedFace {
     pub path: String,
-    pub ttc_index: u32
+    pub ttc_index: u32,
 }
 
 /// The platform's font fallback (Android `AFontMatcher`, a hermetic chain in tests). Without one
@@ -445,7 +445,7 @@ pub(crate) fn node_locale_id(tree: &UpbNodeTree, handle: i64) -> u32 {
 pub(crate) enum Presentation {
     Default,
     Text,
-    Emoji
+    Emoji,
 }
 
 /// A resolver question: one base character in one style and locale.
@@ -456,7 +456,7 @@ pub(crate) struct FallbackKey {
     pub(crate) italic: bool,
     pub(crate) locale_id: u32,
     pub(crate) base: char,
-    pub(crate) presentation: Presentation
+    pub(crate) presentation: Presentation,
 }
 
 /// The per-paragraph shaping context.
@@ -464,7 +464,7 @@ pub(crate) struct ShapeCtx {
     /// [`font_fallback_active`].
     pub(crate) fallback: bool,
     pub(crate) locale_id: u32,
-    pub(crate) language: Option<Language>
+    pub(crate) language: Option<Language>,
 }
 
 impl ShapeCtx {
@@ -574,7 +574,7 @@ pub(crate) fn shaper_cmap_subtable<'a>(
         (PlatformId::Unicode, 2),
         (PlatformId::Unicode, 1),
         (PlatformId::Unicode, 0),
-        (PlatformId::Macintosh, 0)
+        (PlatformId::Macintosh, 0),
     ];
     for &(platform_id, encoding_id) in PRIORITY {
         for subtable in subtables {
@@ -667,7 +667,7 @@ pub(crate) enum FaceChoice {
     /// The resolver has not been asked about this key yet.
     Unresolved(FallbackKey),
     /// No face draws the cluster: the paragraph falls back to the platform.
-    Missing
+    Missing,
 }
 
 /// Minikin-style face for one grapheme cluster of a slice whose own face is `primary`.
@@ -700,7 +700,7 @@ pub(crate) fn choose_face(
             italic: slice.italic,
             locale_id: ctx.locale_id,
             base: cluster_base(cluster),
-            presentation
+            presentation,
         };
         match mgr.fallback_cache.get(&key) {
             None => return FaceChoice::Unresolved(key),
@@ -732,6 +732,7 @@ pub(crate) fn choose_face(
     if cluster.chars().all(char::is_whitespace) {
         return FaceChoice::Face(prev.unwrap_or(primary.font_id));
     }
+    note_missing_cluster(cluster);
     FaceChoice::Missing
 }
 
@@ -756,7 +757,7 @@ pub(crate) fn resolve_fallback_misses(misses: &[(FallbackKey, String)]) {
             italic: key.italic,
             locale: &locale,
             prefer_emoji: key.presentation == Presentation::Emoji,
-            text_presentation: key.presentation == Presentation::Text
+            text_presentation: key.presentation == Presentation::Text,
         };
         let id = resolver
             .as_ref()
@@ -769,42 +770,122 @@ pub(crate) fn resolve_fallback_misses(misses: &[(FallbackKey, String)]) {
     }
 }
 
-/// Runfiles-relative faces the headless runtime and core tests register up front
-/// (`:hermetic_test_fonts` in `core/BUILD`): `(path, family_code, weight, italic, is_fallback)`.
+/// Faces the headless runtime and core tests register up front, by file name in the fonts
+/// directory (`fonts/` in the repository, `:hermetic_test_fonts` in `core/BUILD`): `(path, family_code, weight, italic, is_fallback)`.
 /// As on Android (`FastTextFontRegistry.initApi31`): the primary families, then the symbol faces
 /// of the registry's symbol probe as registered fallbacks. The Noto faces are variable: registered
 /// at `weight`, they match the static faces.
 pub(crate) const HERMETIC_PRIMARY_FONTS: &[(&str, u8, u16, bool, bool)] = &[
-    ("third_party/roboto/unhinted/Roboto-Regular.ttf", 1, 400, false, false),
-    ("third_party/roboto/unhinted/Roboto-Medium.ttf", 1, 500, false, false),
-    ("third_party/roboto/unhinted/Roboto-Bold.ttf", 1, 700, false, false),
-    ("third_party/roboto/unhinted/Roboto-Italic.ttf", 1, 400, true, false),
-    ("third_party/googlefonts/api/ofl/notoserif/NotoSerif[wdth,wght].ttf", 2, 400, false, false),
-    (
-        3,
-        400,
-        false,
-        false,
-    ),
-    ("third_party/googlefonts/api/ofl/notosansmath/NotoSansMath-Regular.ttf", 1, 400, false, true),
-    (
-        1,
-        400,
-        false,
-        true,
-    ),
-    (
-        1,
-        400,
-        false,
-        true,
-    )
+    ("Roboto-Regular.ttf", 1, 400, false, false),
+    ("Roboto-Medium.ttf", 1, 500, false, false),
+    ("Roboto-Bold.ttf", 1, 700, false, false),
+    ("Roboto-Italic.ttf", 1, 400, true, false),
+    ("NotoSerif[wdth,wght].ttf", 2, 400, false, false),
+    ("NotoSansMono[wdth,wght].ttf", 3, 400, false, false),
+    ("NotoSansMath-Regular.ttf", 1, 400, false, true),
+    ("NotoSansSymbols[wght].ttf", 1, 400, false, true),
+    ("NotoSansSymbols2-Regular.ttf", 1, 400, false, true),
 ];
 
-/// Runfiles-relative fallback chain of the headless runtime and core tests, in Android `fonts.xml`
+/// The fallback chain of the headless runtime and core tests, by file name, in Android `fonts.xml`
 /// order: per-locale CJK faces, and Noto Color Emoji (with monochrome Noto Emoji as fallback).
 pub(crate) const HERMETIC_FALLBACK_FONTS: &[&str] = &[
+    "NotoNaskhArabic[wght].ttf",
+    "NotoSansHebrew[wdth,wght].ttf",
+    "NotoSansJP[wght].ttf",
+    "NotoSansKR[wght].ttf",
+    "NotoSansSC[wght].ttf",
+    "NotoSansTC[wght].ttf",
+    "NotoSansMath-Regular.ttf",
+    "NotoSansSymbols[wght].ttf",
+    "NotoSansSymbols2-Regular.ttf",
+    "NotoColorEmoji.ttf",
+    "NotoEmoji[wght].ttf",
 ];
+
+/// The environment variable naming a directory that holds the bundled fonts
+/// (`<dir>/Roboto-Regular.ttf`, ...).
+pub const FONTS_DIR_ENV: &str = "AETHER_FONTS_DIR";
+
+/// The optional font packs of an installed toolchain (`aether fonts install <pack>`), each with
+/// the [`HERMETIC_FALLBACK_FONTS`] it adds. The primary faces always ship.
+pub const FONT_PACKS: &[(&str, &[&str])] = &[
+    (
+        "cjk",
+        &[
+            "NotoSansJP[wght].ttf",
+            "NotoSansKR[wght].ttf",
+            "NotoSansSC[wght].ttf",
+            "NotoSansTC[wght].ttf",
+        ],
+    ),
+    ("emoji", &["NotoColorEmoji.ttf", "NotoEmoji[wght].ttf"]),
+    ("rtl", &["NotoNaskhArabic[wght].ttf", "NotoSansHebrew[wdth,wght].ttf"]),
+];
+
+/// Bit per [`FONT_PACKS`] entry: a cluster of that pack's scripts that no loaded face draws.
+static MISSING_FONT_PACKS: AtomicU8 = AtomicU8::new(0);
+
+/// The [`FONT_PACKS`] index whose faces draw `cluster`'s script, for clusters no face drew.
+fn font_pack_for_cluster(cluster: &str) -> Option<usize> {
+    let pack = |name: &str| FONT_PACKS.iter().position(|(n, _)| *n == name);
+    cluster.chars().find_map(|c| match c as u32 {
+        0x1100..=0x11FF
+        | 0x2E80..=0x2FDF
+        | 0x3000..=0x303F
+        | 0x3040..=0x30FF
+        | 0x3100..=0x31FF
+        | 0x3200..=0x9FFF
+        | 0xA960..=0xA97F
+        | 0xAC00..=0xD7FF
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE4F
+        | 0xFF00..=0xFFEF
+        | 0x20000..=0x3FFFF => pack("cjk"),
+        0x0590..=0x06FF | 0x0750..=0x077F | 0x0870..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF => {
+            pack("rtl")
+        }
+        0x1F000..=0x1FAFF | 0x2600..=0x27BF => pack("emoji"),
+        _ => None,
+    })
+}
+
+/// Records that no loaded face draws `cluster` (see [`take_missing_font_packs`]).
+fn note_missing_cluster(cluster: &str) {
+    if let Some(i) = font_pack_for_cluster(cluster) {
+        MISSING_FONT_PACKS.fetch_or(1 << i, Ordering::Relaxed);
+    }
+}
+
+/// The [`FONT_PACKS`] whose scripts appeared in text no loaded face could draw since the last
+/// call (the text drew as missing glyphs), and clears the record. Tools report these so a slim
+/// install says `aether fonts install cjk` instead of silently measuring tofu.
+pub fn take_missing_font_packs() -> Vec<&'static str> {
+    let bits = MISSING_FONT_PACKS.swap(0, Ordering::Relaxed);
+    FONT_PACKS
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| bits & (1 << i) != 0)
+        .map(|(_, (name, _))| *name)
+        .collect()
+}
+
+/// The [`FONT_PACKS`] whose faces are all present beside the primary faces.
+pub fn installed_font_packs() -> Vec<&'static str> {
+    let Some(root) = hermetic_runfiles_root() else {
+        return Vec::new();
+    };
+    FONT_PACKS
+        .iter()
+        .filter(|(_, files)| files.iter().all(|f| root.join(f).exists()))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
+/// The directory the bundled fonts load from, if found.
+pub fn bundled_fonts_dir() -> Option<std::path::PathBuf> {
+    hermetic_runfiles_root()
+}
 
 /// Whether the bundled font set (`:hermetic_test_fonts`: Roboto, Noto symbols, CJK, emoji) can
 /// be found. Without it, headless text falls back to a single system face (or synthetic widths),
@@ -815,29 +896,59 @@ pub fn hermetic_fonts_available() -> bool {
     })
 }
 
+/// The [`FONTS_DIR_ENV`] value as a font root, when it holds the primary faces.
+pub(crate) fn fonts_dir_from_env(value: Option<std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    let dir = std::path::PathBuf::from(value.filter(|d| !d.is_empty())?);
+    dir.join(HERMETIC_PRIMARY_FONTS[0].0).exists().then_some(dir)
+}
+
 /// Locates the root directory containing [`HERMETIC_PRIMARY_FONTS`] in runfiles or ancestor
 /// directories.
 pub(crate) fn hermetic_runfiles_root() -> Option<std::path::PathBuf> {
     let probe = HERMETIC_PRIMARY_FONTS[0].0;
+    // An installed toolchain: `$AETHER_FONTS_DIR` (the npm shim sets it), then `lib/fonts` next
+    // to the binary's `bin/` (the release tarball). Both hold the font files.
+    if let Some(dir) = fonts_dir_from_env(std::env::var_os(FONTS_DIR_ENV)) {
+        return Some(dir);
+    }
+    // A Bazel runfiles tree: `fonts/` under the repository's directory, wherever the runfiles
+    // manifest puts it.
     let check_dir = |dir: &std::path::Path| -> Option<std::path::PathBuf> {
-        if dir.join(probe).exists() {
-            return Some(dir.to_path_buf());
+        for fonts in [dir.to_path_buf(), dir.join("fonts")] {
+            if fonts.join(probe).exists() {
+                return Some(fonts);
+            }
         }
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.flatten() {
-                let sub = entry.path();
-                if sub.is_dir() && sub.join(probe).exists() {
+                let sub = entry.path().join("fonts");
+                if sub.join(probe).exists() {
                     return Some(sub);
                 }
             }
         }
-        None
+        runfiles_manifest_dir(dir, &format!("fonts/{probe}"))
     };
 
-    if let (Ok(srcdir), Ok(ws)) = (std::env::var("TEST_SRCDIR"), std::env::var("TEST_WORKSPACE")) {
-        let root = std::path::Path::new(&srcdir).join(ws);
-        if root.join(probe).exists() {
-            return Some(root);
+    if let Ok(srcdir) = std::env::var("TEST_SRCDIR") {
+        let srcdir = std::path::Path::new(&srcdir);
+        if let Ok(ws) = std::env::var("TEST_WORKSPACE") {
+            if let Some(found) = check_dir(&srcdir.join(&ws)) {
+                return Some(found);
+            }
+            // The project's directory in the workspace (this file's path from the workspace
+            // root, less its path in the project), for a project that isn't the workspace root
+            // and a runfiles tree without a manifest.
+            if let Some(project) = file!().strip_suffix("core/src/fast_text.rs") {
+                if !project.is_empty() {
+                    if let Some(found) = check_dir(&srcdir.join(&ws).join(project)) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        if let Some(found) = check_dir(srcdir) {
+            return Some(found);
         }
     }
     if let Ok(runfiles) = std::env::var("RUNFILES_DIR") {
@@ -852,20 +963,49 @@ pub(crate) fn hermetic_runfiles_root() -> Option<std::path::PathBuf> {
         if let Some(found) = check_dir(&exe_runfiles) {
             return Some(found);
         }
+        // `<prefix>/bin/aether_render` -> `<prefix>/lib/fonts`, also through a symlink on PATH
+        // (`/usr/local/bin/aether_render -> /opt/aether/bin/aether_render`).
+        for bin in [Some(exe.clone()), std::fs::canonicalize(&exe).ok()].into_iter().flatten() {
+            if let Some(prefix) = bin.parent().and_then(std::path::Path::parent) {
+                let fonts = prefix.join("lib").join("fonts");
+                if fonts.join(probe).exists() {
+                    return Some(fonts);
+                }
+            }
+        }
         for anc in exe.ancestors() {
-            if anc.join(probe).exists() {
-                return Some(anc.to_path_buf());
+            for fonts in [anc.to_path_buf(), anc.join("fonts")] {
+                if fonts.join(probe).exists() {
+                    return Some(fonts);
+                }
             }
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
         for anc in cwd.ancestors() {
-            if anc.join(probe).exists() {
-                return Some(anc.to_path_buf());
+            for fonts in [anc.to_path_buf(), anc.join("fonts")] {
+                if fonts.join(probe).exists() {
+                    return Some(fonts);
+                }
             }
         }
     }
     None
+}
+
+/// The directory of the runfile ending in `suffix`, from the runfiles manifest in `runfiles`.
+fn runfiles_manifest_dir(runfiles: &std::path::Path, suffix: &str) -> Option<std::path::PathBuf> {
+    let manifest = std::fs::read_to_string(runfiles.join("MANIFEST")).ok()?;
+    let slashed = format!("/{suffix}");
+    manifest.lines().find_map(|line| {
+        let (key, target) = line.split_once(' ').unwrap_or((line, ""));
+        if key != suffix && !key.ends_with(&slashed) {
+            return None;
+        }
+        let in_tree = runfiles.join(key);
+        let file = if in_tree.exists() { in_tree } else { std::path::PathBuf::from(target) };
+        file.parent().map(std::path::Path::to_path_buf)
+    })
 }
 
 /// The hermetic stand-in for the platform resolver: the first face of
@@ -873,31 +1013,31 @@ pub(crate) fn hermetic_runfiles_root() -> Option<std::path::PathBuf> {
 /// others first otherwise. Of the per-locale CJK faces, only the locale's (like the `lang`
 /// attributes of Android's `fonts.xml` CJK families).
 pub(crate) struct HermeticResolver {
-    pub(crate) faces: Vec<(String, &'static [u8])>
+    pub(crate) faces: Vec<(String, &'static [u8])>,
 }
 
 impl HermeticResolver {
     const CJK_DIRS: [&'static str; 4] =
-        ["/notosansjp/", "/notosanskr/", "/notosanssc/", "/notosanstc/"];
+        ["/NotoSansJP[", "/NotoSansKR[", "/NotoSansSC[", "/NotoSansTC["];
 
-    /// The CJK face directory for `locale`: JP, KR, TC (Hant, TW, HK, MO), else SC.
+    /// The CJK face (a file name prefix) for `locale`: JP, KR, TC (Hant, TW, HK, MO), else SC.
     pub(crate) fn cjk_dir_for(locale: &str) -> &'static str {
         let first = locale.split(',').next().unwrap_or("").trim().to_ascii_lowercase();
         if first.starts_with("ja") {
-            "/notosansjp/"
+            "/NotoSansJP["
         } else if first.starts_with("ko") {
-            "/notosanskr/"
+            "/NotoSansKR["
         } else if ["zh-hant", "zh-tw", "zh-hk", "zh-mo"].iter().any(|p| first.starts_with(p)) {
-            "/notosanstc/"
+            "/NotoSansTC["
         } else {
-            "/notosanssc/"
+            "/NotoSansSC["
         }
     }
 
     /// A color face, or the monochrome Noto Emoji standing in for one.
     pub(crate) fn is_emoji_face(path: &str, face: &rustybuzz::ttf_parser::Face<'_>) -> bool {
         let t = face.tables();
-        path.contains("/notoemoji/")
+        path.contains("/NotoEmoji[")
             || t.cbdt.is_some()
             || t.sbix.is_some()
             || t.colr.is_some()
@@ -937,7 +1077,7 @@ impl FontManager {
             probed_primary_styles: Vec::new(),
             fallback_cache: HashMap::new(),
             resolver_faces: HashMap::new(),
-            hermetic_fallback_paths: Vec::new()
+            hermetic_fallback_paths: Vec::new(),
         }
     }
 
@@ -960,7 +1100,7 @@ impl FontManager {
             ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 1, 400, false),
             ("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", 1, 400, false),
             ("C:/Windows/Fonts/segoeui.ttf", 1, 400, false),
-            ("C:/Windows/Fonts/SegUIVar.ttf", 1, 400, false)
+            ("C:/Windows/Fonts/SegUIVar.ttf", 1, 400, false),
         ];
         // Only register the default sans-serif 400 upright face on cold start; other weights,
         // italics, and families are resolved lazily on first use by `ensure_primary_font`.
@@ -1059,7 +1199,7 @@ impl FontManager {
             match weight {
                 500 => 510.0,
                 600 => 590.0,
-                _ => weight as f32
+                _ => weight as f32,
             }
         } else {
             weight as f32
@@ -1067,7 +1207,7 @@ impl FontManager {
         let variations = [
             Variation { tag: Tag::from_bytes(b"wght"), value: wght_val },
             Variation { tag: Tag::from_bytes(b"ital"), value: if italic { 1.0 } else { 0.0 } },
-            Variation { tag: opsz_tag, value: 17.0 }
+            Variation { tag: opsz_tag, value: 17.0 },
         ];
         face.set_variations(&variations);
 
@@ -1126,7 +1266,7 @@ impl FontManager {
             path: Some(Arc::from(path)),
             ttc_index,
             bitmap_strike_ppems,
-            is_app: false
+            is_app: false,
         })
     }
 
@@ -1262,7 +1402,7 @@ impl FontManager {
                 italic,
                 locale: "",
                 prefer_emoji: false,
-                text_presentation: false
+                text_presentation: false,
             })
         {
             return Some((resolved.path, resolved.ttc_index));
@@ -1277,7 +1417,7 @@ impl FontManager {
                 italic,
                 locale: "",
                 prefer_emoji: false,
-                text_presentation: false
+                text_presentation: false,
             })
         {
             return Some((resolved.path, resolved.ttc_index));
@@ -1308,21 +1448,21 @@ impl FontManager {
                 "DejaVuSans-BoldOblique.ttf",
                 "DejaVuSans-Oblique.ttf",
                 "LiberationSans-BoldItalic.ttf",
-                "LiberationSans-Italic.ttf"
+                "LiberationSans-Italic.ttf",
             ],
             (1, true) => &[
                 "Roboto-Italic.ttf",
                 "RobotoStatic-Italic.ttf",
                 "segoeuii.ttf",
                 "DejaVuSans-Oblique.ttf",
-                "LiberationSans-Italic.ttf"
+                "LiberationSans-Italic.ttf",
             ],
             (1, false) if weight < 350 => &[
                 "Roboto-Light.ttf",
                 "RobotoStatic-Light.ttf",
                 "segoeuil.ttf",
                 "segoeuisl.ttf",
-                "SegUIVar.ttf"
+                "SegUIVar.ttf",
             ],
             (1, false) if weight >= 650 => &[
                 "Roboto-Bold.ttf",
@@ -1330,14 +1470,14 @@ impl FontManager {
                 "segoeuib.ttf",
                 "SegUIVar.ttf",
                 "DejaVuSans-Bold.ttf",
-                "LiberationSans-Bold.ttf"
+                "LiberationSans-Bold.ttf",
             ],
             (1, false) if (450..650).contains(&weight) => &[
                 "Roboto-Medium.ttf",
                 "RobotoStatic-Medium.ttf",
                 "seguisb.ttf",
                 "segoeui.ttf",
-                "SegUIVar.ttf"
+                "SegUIVar.ttf",
             ],
             (1, false) => &[
                 "Roboto-Regular.ttf",
@@ -1345,7 +1485,7 @@ impl FontManager {
                 "segoeui.ttf",
                 "SegUIVar.ttf",
                 "DejaVuSans.ttf",
-                "LiberationSans-Regular.ttf"
+                "LiberationSans-Regular.ttf",
             ],
             (2, true) if weight >= 600 => &[
                 "NotoSerif-BoldItalic.ttf",
@@ -1353,27 +1493,27 @@ impl FontManager {
                 "NotoSerif[wdth,wght].ttf",
                 "NotoSerif-Regular.ttf",
                 "timesbi.ttf",
-                "timesi.ttf"
+                "timesi.ttf",
             ],
             (2, true) => &[
                 "NotoSerif-Italic.ttf",
                 "NotoSerif[wdth,wght].ttf",
                 "NotoSerif-Regular.ttf",
-                "timesi.ttf"
+                "timesi.ttf",
             ],
             (2, false) if weight >= 600 => &[
                 "NotoSerif-Bold.ttf",
                 "NotoSerif[wdth,wght].ttf",
                 "NotoSerif-Regular.ttf",
                 "SitkaVF.ttf",
-                "timesbd.ttf"
+                "timesbd.ttf",
             ],
             (2, false) => &[
                 "NotoSerif-Regular.ttf",
                 "NotoSerif[wdth,wght].ttf",
                 "SitkaVF.ttf",
                 "times.ttf",
-                "georgia.ttf"
+                "georgia.ttf",
             ],
             (3, _) => &[
                 "DroidSansMono.ttf",
@@ -1382,10 +1522,10 @@ impl FontManager {
                 "CascadiaMono.ttf",
                 "consola.ttf",
                 "DejaVuSansMono.ttf",
-                "LiberationMono-Regular.ttf"
+                "LiberationMono-Regular.ttf",
             ],
             (4, _) => &["DancingScript-Regular.ttf", "segoesc.ttf"],
-            _ => &[]
+            _ => &[],
         };
         for &name in candidates {
             let candidate = base_dir.join(name);

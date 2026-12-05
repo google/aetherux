@@ -17,7 +17,7 @@ import Foundation
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Native streamed layouts (STATE_SEMANTICS.md §27 rule 6). Android's `LayoutStreamTest`.
 @MainActor

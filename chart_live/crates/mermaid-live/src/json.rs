@@ -24,9 +24,9 @@
 //!           "callback":null,"tooltip":null,"polygon":[138,138,138,28,166.47,31.75,...]}]}
 //! ```
 //!
-//! A hit has `"polygon"` only when it has an outline, and `"strokeSlop"` only when that
-//! outline is an open polyline (see `chart_live_scene::hit`), so rectangular targets keep
-//! their exact JSON.
+//! A hit has `"polygon"` only when it has an outline, `"strokeSlop"` only when that outline
+//! is an open polyline (see `chart_live_scene::hit`), and `"from"` / `"to"` only for edges
+//! (`"kind":"edge"`, with `Options::edge_hits`), so other targets keep their exact JSON.
 
 use std::fmt::Write as _;
 
@@ -46,6 +46,8 @@ pub(crate) trait HitRecord {
     fn tooltip(&self) -> Option<&str>;
     fn polygon(&self) -> &[f64];
     fn stroke_slop(&self) -> f64;
+    fn from(&self) -> Option<&str>;
+    fn to(&self) -> Option<&str>;
 }
 
 impl HitRecord for Hit {
@@ -81,6 +83,12 @@ impl HitRecord for Hit {
     }
     fn stroke_slop(&self) -> f64 {
         self.stroke_slop
+    }
+    fn from(&self) -> Option<&str> {
+        self.from.as_deref()
+    }
+    fn to(&self) -> Option<&str> {
+        self.to.as_deref()
     }
 }
 
@@ -155,6 +163,12 @@ pub(crate) fn report<H: HitRecord>(report: &CompileReport, hits: &[H]) -> String
                 out.push_str(",\"strokeSlop\":");
                 push_trimmed_f2(&mut out, h.stroke_slop());
             }
+        }
+        if let (Some(from), Some(to)) = (h.from(), h.to()) {
+            out.push_str(",\"from\":");
+            string(&mut out, from);
+            out.push_str(",\"to\":");
+            string(&mut out, to);
         }
         out.push('}');
     }
@@ -270,6 +284,12 @@ mod tests {
         }
         fn stroke_slop(&self) -> f64 {
             self.1
+        }
+        fn from(&self) -> Option<&str> {
+            None
+        }
+        fn to(&self) -> Option<&str> {
+            None
         }
     }
 

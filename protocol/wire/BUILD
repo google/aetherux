@@ -22,15 +22,13 @@
 # toolchain. See src/lib.rs for the contract.
 #
 # The shim needs the C mini tables generated for layout.proto and upb's C
-# runtime; both are visibility-restricted in //third_party/upb and this package
-# is allow-listed there (`//third_party/upb:friends` and `upb_clients` in
-# //third_party/upb/bazel/visibility.bzl).
+# runtime (//deps/proto).
 
-load("//third_party/bazel_rules/rules_cc/cc:cc_library.bzl", "cc_library")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
-load("//third_party/upb/bazel:upb_c_proto_library.bzl", "upb_c_proto_library")
-load("//third_party/upb/bazel:upb_minitable_proto_library.bzl", "upb_minitable_proto_library")
-load("//tools/build_defs/kotlin:rules.bzl", "kt_jvm_library")
+load("//build_defs:android.bzl", "kt_jvm_library")
+load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:proto.bzl", "upb_c_proto_library", "upb_minitable_proto_library")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -85,14 +83,21 @@ upb_minitable_proto_library(
 cc_library(
     name = "canonical_c",
     srcs = ["canonical.c"],
+    # Includes are from the project's root (`protocol/layout.upb_minitable.h`,
+    # `deps/proto/upb_api.h`), wherever the project is in the workspace: in the
+    # source tree for checked-in headers and in the output tree for generated
+    # ones.
+    copts = [
+        "-I" + project_path(),
+        "-I$(BINDIR)/" + project_path(),
+    ],
+    # Linked into the Rust crates, never loaded as a shared library.
+    linkstatic = True,
     visibility = ["//visibility:private"],
     deps = [
         ":layout_upb_minitable",
         ":repository_bundle_upb_minitable",
-        "//third_party/upb/upb/mem",
-        "//third_party/upb/upb/message",
-        "//third_party/upb/upb/mini_table",
-        "//third_party/upb/upb/wire",
+        "//deps/proto:upb",
     ],
 )
 
@@ -103,7 +108,7 @@ rust_library(
     deps = [
         ":canonical_c",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
     ],
 )

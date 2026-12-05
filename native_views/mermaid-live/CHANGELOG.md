@@ -16,6 +16,20 @@
 
 # Changelog
 
+## Unreleased
+
+-   Ahead-of-time compilation moves into the package (`aot/`), declared by the
+    manifest's `aot` block; the app-config `client_compiler` override is removed
+    in favor of the manifest's `aot.client_runtime` (`"auto"`).
+-   `onEdgeClick` (SwiftUI and Flutter: `onEdgeTap`): flowchart edges, state
+    transitions and class / ER relationships become interactive, with `from` /
+    `to`; edges are targets only when it is set, and nodes win where they
+    overlap. On Tier 1 both handlers share the diagram's one tap action,
+    branching on `$event.kind`.
+-   SwiftUI and Flutter name the node handler `onNodeTap` (was `onNodeClick`).
+-   Pie slices, diamonds and other non-rectangular targets hit-test by their
+    exact outline.
+
 ## 1.0.0
 
 -   Initial release of `@aether/mermaid-live` (`<MermaidLive>`) on native view

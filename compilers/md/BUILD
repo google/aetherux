@@ -12,9 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:python.bzl", "py_binary", "py_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -44,21 +43,22 @@ rust_library(
         "src/doc_shell_toc_footer.rs",
         "src/doc_shell_top_nav.rs",
         "src/lib.rs",
-        "src/mermaid.rs",
+        "src/native_view_fences.rs",
     ],
     edition = "2021",
     deps = [
         "//common:aether_common",
-        "//compilers/mermaid:aether_mermaid_compiler",
+        "//deps/rust:pulldown-cmark_v0_9",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views:aether_native_view_aot_registry",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_lfh",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
-        "@crate_index//:pulldown_cmark",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -119,16 +119,16 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_MD_DOCS_DIR": "compilers/md/testdata/docs",
-        "AETHER_MD_GOLDEN_DIR": "compilers/md/testdata/golden",
+        "AETHER_MD_DOCS_DIR": package_name() + "/testdata/docs",
+        "AETHER_MD_GOLDEN_DIR": package_name() + "/testdata/golden",
     },
     deps = [
         ":aether_md_compiler",
         "//common:aether_common",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -139,15 +139,15 @@ rust_test(
     data = [":doc_corpus"],
     edition = "2021",
     env = {
-        "AETHER_MD_DOCS_DIR": "compilers/md/testdata/docs",
+        "AETHER_MD_DOCS_DIR": package_name() + "/testdata/docs",
     },
     deps = [
         ":aether_md_compiler",
         "//common:aether_common",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -157,8 +157,8 @@ py_binary(
     data = [":screen_goldens"],
     main = "testdata/golden_text.py",
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -171,7 +171,13 @@ py_test(
     ],
     main = "testdata/golden_text.py",
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob(["src/**/*.rs"]),
 )

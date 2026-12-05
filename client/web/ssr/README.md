@@ -32,11 +32,11 @@ It pairs directly with the zero-VDOM TypeScript client in `client/web/runtime`.
 1.  **Two-Phase Pre-compilation & Sub-Microsecond Request Execution**: Separate
     expensive tree traversal and code generation from per-request serving:
     *   **Phase 1 (Pre-compilation — AOT or JIT)**: Walks the zero-copy
-        `UIScreenView` once in [`SinglePassVisitor`](src/html/visitor.rs), producing a
-        canonical `<main id="ae-root">` shell, route and sandbox ES modules,
-        atomic CSS rules, out-of-order streaming `<template>` fragments, and
-        sorted byte-offset [`HtmlSlot`](src/web.rs) records for dynamic state
-        bindings.
+        `UIScreenView` once in [`SinglePassVisitor`](src/html/visitor.rs),
+        producing a canonical `<main id="ae-root">` shell, route and sandbox ES
+        modules, atomic CSS rules, out-of-order streaming `<template>`
+        fragments, and sorted byte-offset [`HtmlSlot`](src/web.rs) records for
+        dynamic state bindings.
     *   **Phase 2 (Request-Time Slot Splicing & Assembly)**: Splices per-request
         state values directly into `shell_root_html` by byte offset (`O(slots)`,
         ~90 ns, or zero-copy `Cow::Borrowed` when state matches defaults)
@@ -153,10 +153,10 @@ client/web/ssr/
 
 ### 1. Phase 1: Single-Pass UPB Pre-compilation (`src/html/entry.rs`, `src/html/visitor.rs`)
 
-[`transcode_upb_screen_direct_with_options`](src/html/entry.rs) validates the incoming
-`UIScreenView` (requiring `ir_version >= 1`) and executes
-[`SinglePassVisitor`](src/html/visitor.rs) over the UPB node hierarchy in a single
-depth-first traversal using pre-allocated buffers:
+[`transcode_upb_screen_direct_with_options`](src/html/entry.rs) validates the
+incoming `UIScreenView` (requiring `ir_version >= 1`) and executes
+[`SinglePassVisitor`](src/html/visitor.rs) over the UPB node hierarchy in a
+single depth-first traversal using pre-allocated buffers:
 
 *   **`html_buf`**: Accumulates the rendered `<main id="ae-root" ...>...</main>`
     markup.
@@ -363,10 +363,10 @@ tier:
 
 #### Collision-Free Manifest Closure Signature & Demand-Driven Declarations
 
-[`render_manifest_js`](src/html/manifest_js.rs) emits the route's expression manifest into
-`window.__ae_expr_manifest`. In development, each entry is a readable `function`
-with its own `try` / `catch` that reports through `__ae_expr_err`, so DevTools
-shows the failing expression's own frame and id:
+[`render_manifest_js`](src/html/manifest_js.rs) emits the route's expression
+manifest into `window.__ae_expr_manifest`. In development, each entry is a
+readable `function` with its own `try` / `catch` that reports through
+`__ae_expr_err`, so DevTools shows the failing expression's own frame and id:
 
 ```javascript
 window.__ae_expr_err = window.__ae_expr_err || function(id, e) {
@@ -384,12 +384,12 @@ window.__ae_expr_manifest = Object.assign(window.__ae_expr_manifest || {}, {
 });
 ```
 
-In production, [`render_manifest_entry_compact`](src/html/manifest_js.rs) emits the same
-entries without the wrapper or the helper. A compiled expression or action is an
-arrow function whose reserved parameters are renamed to `s`, `p`, `v` (`Aether`
-keeps its name) and whose trailing unused parameters are dropped; a trusted
-route's `s_` script handler stays a `function` with the long names, since
-authored code may read `this` or `arguments`:
+In production, [`render_manifest_entry_compact`](src/html/manifest_js.rs) emits
+the same entries without the wrapper or the helper. A compiled expression or
+action is an arrow function whose reserved parameters are renamed to `s`, `p`,
+`v` (`Aether` keeps its name) and whose trailing unused parameters are dropped;
+a trusted route's `s_` script handler stays a `function` with the long names,
+since authored code may read `this` or `arguments`:
 
 ```javascript
 window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
@@ -399,11 +399,11 @@ window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
 
 The runtime's `evalExpr` catches a production entry's throw or async rejection,
 reports it in the same format, and renders `''`, exactly as the development
-wrapper does. [`shorten_reserved_params`](src/html/manifest_js.rs) renames only when the
-rename is provably exact (no short name already used as an identifier, no
-reserved name inside a string or template literal); otherwise that entry keeps
-the long names. A body that may declare `const` / `let` / `class` / `function`
-keeps its own block, as the development `try` block scoped it.
+wrapper does. [`shorten_reserved_params`](src/html/manifest_js.rs) renames only
+when the rename is provably exact (no short name already used as an identifier,
+no reserved name inside a string or template literal); otherwise that entry
+keeps the long names. A body that may declare `const` / `let` / `class` /
+`function` keeps its own block, as the development `try` block scoped it.
 
 Production also lifts repeated *closed* sub-expressions (array / object literals
 and the compiler's `__ae_`-parameter helper arrows, whose every identifier is a
@@ -438,13 +438,13 @@ Key design invariants of the manifest closure format:
     global `window.event` (which is `undefined` after an `await` or inside the
     sandbox `MessageEvent` loop).
 3.  **Demand-Driven Preamble Aliases**:
-    [`prepare_manifest_entries`](src/html/manifest_js.rs) scans each closure body with
-    [`expr_body_references_identifier`](src/html/manifest_js.rs) and emits `var` aliases
-    (`var e = __ae_event ?? {};`, `var event = __ae_event;`, `var sys = Aether
-    && Aether.sys;`, `var navigateTo = ...;`, `var errors = (Aether &&
-    Aether.errors) || {};`, `var touched = (Aether && Aether.touched) || {};`,
-    and repeater loop variables `var item = __ae_props?.item;`) **only** when
-    the expression body actually references that identifier.
+    [`prepare_manifest_entries`](src/html/manifest_js.rs) scans each closure
+    body with [`expr_body_references_identifier`](src/html/manifest_js.rs) and
+    emits `var` aliases (`var e = __ae_event ?? {};`, `var event = __ae_event;`,
+    `var sys = Aether && Aether.sys;`, `var navigateTo = ...;`, `var errors =
+    (Aether && Aether.errors) || {};`, `var touched = (Aether && Aether.touched)
+    || {};`, and repeater loop variables `var item = __ae_props?.item;`)
+    **only** when the expression body actually references that identifier.
 4.  **Synchronous Event Modifier Attributes (`ae-prevent` / `ae-stop`)**: When a
     handler calls `preventDefault()` or `stopPropagation()`, SSR records the
     handler ID in `ae-prevent` or `ae-stop` on the element so the client can
@@ -465,12 +465,13 @@ and `markdown_mounts` in `aether.json` (`is_route_trusted`,
 shared normalization and wildcard test cases from
 `tools/testing/testdata/route_trust_vectors.json`, which the TypeScript runtime
 also runs against its own mirror in `common.ts` so server and client trust
-decisions cannot drift.
+decisions can't drift.
 
 #### `RouteScripts` Partitioning (`page_js` vs. `sandbox_js`)
 
-[`generate_route_scripts`](src/html/route_scripts.rs) produces a [`RouteScripts`](src/html/route_scripts.rs)
-struct with 8-character hex FNV-1a content hashes:
+[`generate_route_scripts`](src/html/route_scripts.rs) produces a
+[`RouteScripts`](src/html/route_scripts.rs) struct with 8-character hex FNV-1a
+content hashes:
 
 *   **Trusted Routes (`is_trusted == true`)**:
     *   `page_js` (`/_aether/scripts/routes/<stem>.<page_hash>.js`) contains all

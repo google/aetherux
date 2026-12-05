@@ -744,7 +744,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text('AI-First Native UI', findRichText: true),
+        find.text('Native UI. Built for Agents.', findRichText: true),
         findsOneWidget,
       );
       expect(
@@ -2024,6 +2024,70 @@ void main() {
         final painter = canvasPaint.painter! as Canvas2DPainter;
         expect(painter.displayList, isNotNull);
         expect(painter.displayList!.length, greaterThan(12));
+      },
+    );
+
+    testWidgets(
+      'CAMERA_VIEW hands onBarcodeScanned to the host viewfinder with data and type',
+      (tester) async {
+        final controller = RuntimeController();
+        addTearDown(controller.dispose);
+        void Function(String data, String type)? report;
+        controller.cameraViewAdapter =
+            (
+              context, {
+              required facing,
+              required semanticLabel,
+              required overlayChildren,
+              onBarcodeScanned,
+            }) {
+              report = onBarcodeScanned;
+              return const SizedBox.expand();
+            };
+        _loadScreenFixture(controller, <String, Object?>{
+          'screen_id': 'camera_scan_test',
+          'root': <String, Object?>{
+            'id': 'root',
+            'type': 'STACK',
+            'children': <Object?>[
+              <String, Object?>{
+                'id': 'cam_node',
+                'type': 'CAMERA_VIEW',
+                'style': <String, Object?>{'width': '200px', 'height': '150px'},
+                'actions': <Object?>[
+                  <String, Object?>{
+                    'trigger': 'onBarcodeScanned',
+                    'commands': <Object?>[
+                      <String, Object?>{
+                        'kind': 'set_state',
+                        'key': 'scanned',
+                        'value_expr': <String, Object?>{
+                          'select': <String, Object?>{
+                            'operand': <String, Object?>{'ident': r'$event'},
+                            'field': 'data',
+                          },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        });
+
+        await tester.pumpWidget(
+          _wrapViewport(AetherHost(controller: controller)),
+        );
+        await tester.pump();
+
+        expect(report, isNotNull);
+        report!('https://example.com/app', 'qr');
+        await tester.pump();
+        expect(
+          controller.stateStore.getString('scanned'),
+          'https://example.com/app',
+        );
       },
     );
 

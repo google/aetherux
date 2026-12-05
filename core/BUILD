@@ -14,7 +14,7 @@
 
 # Exporting shared Rust Core source files for platform-specific wrapper compilation
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -424,12 +424,12 @@ rust_library(
     edition = "2021",
     deps = [
         "//common:aether_common",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//protocol:aether_literal_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -442,12 +442,12 @@ rust_test(
     edition = "2021",
     deps = [
         "//common:aether_common",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//protocol:aether_literal_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -458,26 +458,30 @@ rust_test(
 filegroup(
     name = "hermetic_test_fonts",
     srcs = [
-        "//third_party/googlefonts/api/ofl:notosansmono/NotoSansMono[wdth,wght].ttf",
-        "//third_party/googlefonts/api/ofl:notoserif/NotoSerif[wdth,wght].ttf",
-        "//third_party/roboto:unhinted/Roboto-Bold.ttf",
-        "//third_party/roboto:unhinted/Roboto-Italic.ttf",
-        "//third_party/roboto:unhinted/Roboto-Medium.ttf",
-        "//third_party/roboto:unhinted/Roboto-Regular.ttf",
+        "//fonts:NotoSansMono[wdth,wght].ttf",
+        "//fonts:NotoSerif[wdth,wght].ttf",
+        "//fonts:Roboto-Bold.ttf",
+        "//fonts:Roboto-Italic.ttf",
+        "//fonts:Roboto-Medium.ttf",
+        "//fonts:Roboto-Regular.ttf",
         "//conformance:test_sans_fonts",
         # The font fallback chain (Android `fonts.xml` order): per-locale CJK faces, and
         # Noto Color Emoji (with monochrome Noto Emoji as fallback).
-        "//third_party/googlefonts/api/ofl:notonaskharabic/NotoNaskhArabic[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosanshebrew/NotoSansHebrew[wdth,wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosansjp/NotoSansJP[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosanskr/NotoSansKR[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosanssc/NotoSansSC[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosanstc/NotoSansTC[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosansmath/NotoSansMath-Regular.ttf",
-        "//third_party/googlefonts/api/ofl:notosanssymbols/NotoSansSymbols[wght].ttf",
-        "//third_party/googlefonts/api/ofl:notosanssymbols2/NotoSansSymbols2-Regular.ttf",
-        "//third_party/notofonts:emoji/NotoColorEmoji_ttf",
-        "//third_party/googlefonts/api/ofl:notoemoji/NotoEmoji[wght].ttf",
+        "//fonts:NotoNaskhArabic[wght].ttf",
+        "//fonts:NotoSansHebrew[wdth,wght].ttf",
+        "//fonts:NotoSansJP[wght].ttf",
+        "//fonts:NotoSansKR[wght].ttf",
+        "//fonts:NotoSansSC[wght].ttf",
+        "//fonts:NotoSansTC[wght].ttf",
+        "//fonts:NotoSansMath-Regular.ttf",
+        "//fonts:NotoSansSymbols[wght].ttf",
+        "//fonts:NotoSansSymbols2-Regular.ttf",
+        "//fonts:NotoColorEmoji.ttf",
+        "//fonts:NotoEmoji[wght].ttf",
+        # Their licenses, which ship with them (tools/package_distribution.py).
+        "//fonts:LICENSE-Apache.txt",
+        "//fonts:LICENSE-OFL.txt",
+        "//fonts:README.md",
     ],
     visibility = ["//visibility:public"],
 )
@@ -517,7 +521,6 @@ rust_test(
     crate_features = [
         "boa_scripting",
         "jit_resolver",
-        "google3",
         "uniffi_bindings",
     ],
     data = [
@@ -535,6 +538,10 @@ rust_test(
         "//conformance:testdata/lazy_scroll_plans.json",
         ":hermetic_test_fonts",
     ],
+    # Tests share the core's process-wide state (the token resolver and style
+    # table, the entity arena, the script worker), which most of them write, so
+    # they run one at a time.
+    env = {"RUST_TEST_THREADS": "1"},
     rustc_env = {
         "AGENT_TOOLS_CORPUS_JSON": "$(execpath //conformance:testdata/agent_tools_corpus.json)",
         "AUTH_ACCOUNT_RESET_CORPUS_JSON": "$(execpath //conformance:testdata/auth_account_reset_corpus.json)",
@@ -555,8 +562,8 @@ rust_test(
         "//common:aether_common",
         "//compilers/jsx:aether_compiler",
         "//compilers/styles:aether_styles",
-        "@crate_index//:serde",
-        "@crate_index//:tempfile",
+        "//deps/rust:serde",
+        "//deps/rust:tempfile",
     ],
 )
 
@@ -577,9 +584,9 @@ rust_test(
         "//client/web/ssr:aether_web_ssr",
         "//compilers/styles:aether_styles",
         "//core/layout_solver:aether_layout_solver",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 

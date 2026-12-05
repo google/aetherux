@@ -669,40 +669,20 @@ fn extra_checks(fixture: &Fixture, compiled: &Compiled) -> Vec<String> {
                 None => out.push("no node `e1`".to_owned()),
             }
         }
-        // Stage 1.9: a string initial value that is JSON text is refused by
-        // name and shape, once per state, and ships as null; a string that
-        // merely begins with a bracket is a string.
+        // Stage 1.9, revised: compiled initial state is typed, so a string
+        // seed that is JSON text ships as exactly that string (no `AE1069`,
+        // which the fixture forbids), like a string that merely begins with
+        // a bracket; the code editor's multi-line JSON document included.
         "defects/state_json_string.tsx" => {
-            let sites = [
-                ("label", "\"[1,2]\"", "a list"),
-                ("note", "\"{}\"", "an object"),
-                ("nested", "\"{\\\"a\\\":[1]}\"", "an object"),
-            ];
-            for (key, quoted, shape) in sites {
-                let says = format!("The initial value of state `{key}` is the string {quoted}, which every client reads back as {shape}");
-                let found = compiled
-                    .sink
-                    .diagnostics()
-                    .iter()
-                    .filter(|d| d.code == "AE1069" && d.message.starts_with(&says))
-                    .count();
-                if found != 1 {
-                    out.push(format!(
-                        "`{key}`: expected one AE1069 starting {says:?}, found {found}"
-                    ));
-                }
-                match screen.initial_state().get(key) {
-                    Some(v) if v.has_string_value() => {
-                        out.push(format!("`{key}` shipped the string {:?}", text(v.string_value())))
-                    }
-                    Some(_) | None => {}
-                }
-            }
-            let loud = compiled.sink.diagnostics().iter().filter(|d| d.code == "AE1069").count();
-            if loud != sites.len() {
-                out.push(format!("{loud} AE1069 findings for {} sites", sites.len()));
-            }
-            for (key, expected) in [("bracket", "[not json"), ("prose", "a [b] c")] {
+            for (key, expected) in [
+                ("label", "[1,2]"),
+                ("note", "{}"),
+                ("nested", "{\"a\":[1]}"),
+                ("bracket", "[not json"),
+                ("prose", "a [b] c"),
+                ("plan", "{\n  \"kind\": \"plan2d\",\n  \"walls\": []\n}"),
+                ("session.recent", "[\"a\",\"b\"]"),
+            ] {
                 let got = screen
                     .initial_state()
                     .get(key)

@@ -245,7 +245,58 @@ if (msg.type === "editor:status") {
     }, 3e3);
   }
 } catch (e) {}}},
-"s_CqbEQ3":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;var d = __ae_props?.d;{const msg = event?.data;
+"s_LdVkWL":function(__ae_state,__ae_props,Aether,__ae_event){Aether.write("storage.activeTab", "compiler");
+Aether.helpers.fetchCompilerDiagnostics()},
+"s_Lg2gnE":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const nextVal = Boolean(event.target.checked);
+Aether.write("showWarnings", nextVal);
+Aether.helpers.applyCompilerDiagnosticFilter(Aether.read("allCompilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), nextVal, Aether.read("showSuggestions"))}},
+"s_QI6aLf":async function(__ae_state,__ae_props,Aether,__ae_event){var e = __ae_event ?? {};{(async () => {
+  const savedTab = Aether.read("storage.activeTab") || "logs";
+  const savedProfile = Aether.read("storage.compilerProfile") || "parity";
+  const savedForce = Boolean(Aether.read("storage.forceRecompile"));
+  clearStorage();
+  clearSession();
+  Aether.write("storage.studioTheme", "dark");
+  Aether.write("storage.viewportTheme", "system");
+  Aether.write("storage.activeTab", savedTab);
+  Aether.write("storage.compilerProfile", savedProfile);
+  Aether.write("storage.forceRecompile", savedForce);
+  try {
+    await fetch("/_aether/dev/api/cache/clear", { method: "POST" });
+  } catch (e) {}
+  Aether.write("storageResetEpoch", (Aether.read("storageResetEpoch") || 0) + 1);
+  Aether.write("cacheEpoch", (Aether.read("cacheEpoch") || 0) + 1);
+  Aether.helpers.fetchCompilerDiagnostics(Aether.read("sourcePath"), savedProfile, true);
+  Aether.write("SourceViewerPane_0__cacheCleared", true);
+  console.log("[CACHE] Cleared storage, session, and server cache");
+  setTimeout(() => Aether.write("SourceViewerPane_0__cacheCleared", false), 3e3);
+})()}},
+"s_RL2xiZ":function(__ae_state,__ae_props,Aether,__ae_event){var e = __ae_event ?? {};{try {
+  const prompt = Aether.helpers.formatAllDiagnosticsAiPrompt(Aether.read("sourcePath"), Aether.read("sourceRoot"), Aether.read("storage.compilerProfile"), Aether.read("compilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), Aether.read("showWarnings"), Aether.read("showSuggestions"));
+  Aether.clipboard.writeText(prompt);
+  Aether.write("InspectorSidebar_0__CompilerTab_0__copiedAllAiPrompt", true);
+  setTimeout(() => Aether.write("InspectorSidebar_0__CompilerTab_0__copiedAllAiPrompt", false), 1500);
+} catch (e) {}}},
+"s_Uioz1I":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const nextVal = Boolean(event.target.checked);
+Aether.write("showSuggestions", nextVal);
+Aether.helpers.applyCompilerDiagnosticFilter(Aether.read("allCompilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), Aether.read("showWarnings"), nextVal)}},
+"s_XpKdQV":function(__ae_state,__ae_props,Aether,__ae_event){{if ((__ae_props?.item?.is_dir ?? __ae_props?.is_dir)) {
+  Aether.helpers.loadBrowseDirectory((__ae_props?.item?.path ?? __ae_props?.path));
+} else if ((__ae_props?.item?.isSupported ?? __ae_props?.isSupported)) {
+  const resolved = Aether.helpers.resolveStudioFileUrl((__ae_props?.item?.path ?? __ae_props?.path));
+  Aether.write("viewportSrc", resolved.vpUrl);
+  Aether.write("sourcePath", resolved.appRel);
+  Aether.helpers.fetchCompilerDiagnostics(resolved.appRel);
+  Aether.helpers.syncBrowserUrlForFile(resolved.appRel, false);
+  Aether.write("showBrowseModal", false);
+}}},
+"s_Zu9ReT":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const val = event?.target?.value || "1.0";
+Aether.write("SimulatorWorkspace_0__autoFit", false);
+Aether.write("SimulatorWorkspace_0__viewportScale", val);
+try {
+  Aether.helpers.applyViewportScaling(undefined, false, val);
+} catch (err) {}}},
+"s_aYD9xr":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;var d = __ae_props?.d;{const msg = event?.data;
 if (!msg || typeof msg !== "object") return;
 if (msg.type === "AE_NAVIGATE") {
   const raw = !msg.isSubroute ? msg.file || msg.route || "" : "";
@@ -253,8 +304,8 @@ if (msg.type === "AE_NAVIGATE") {
     const withSlash = raw.startsWith("/") ? raw : "/" + raw;
     const normalized = withSlash === "/_aether" || withSlash === "/_aether/" ? "/" : withSlash.startsWith("/_aether/") ? withSlash.slice("/_aether".length) : withSlash;
     const nextPath = normalized === "/" ? "/index.tsx" : normalized;
-    const cleanNext = (nextPath === "/" ? "/index" : nextPath).replace(/\.(tsx|ts|jsx|js|kt|kts|md|markdown|html)$/, "").replace(/\/index$/, "");
-    const cleanCurr = (Aether.read("sourcePath") === "/" ? "/index" : Aether.read("sourcePath")).replace(/\.(tsx|ts|jsx|js|kt|kts|md|markdown|html)$/, "").replace(/\/index$/, "");
+    const cleanNext = (nextPath === "/" ? "/index" : nextPath).replace(/\.(tsx|ts|jsx|js|kt|kts|swift|dart|md|markdown|html)$/, "").replace(/\/index$/, "");
+    const cleanCurr = (Aether.read("sourcePath") === "/" ? "/index" : Aether.read("sourcePath")).replace(/\.(tsx|ts|jsx|js|kt|kts|swift|dart|md|markdown|html)$/, "").replace(/\/index$/, "");
     if (cleanNext !== cleanCurr) {
       Aether.write("sourcePath", nextPath);
       Aether.helpers.fetchCompilerDiagnostics(nextPath);
@@ -346,57 +397,6 @@ if (msg.type === "AE_NAVIGATE") {
     }
   }
 }}},
-"s_LdVkWL":function(__ae_state,__ae_props,Aether,__ae_event){Aether.write("storage.activeTab", "compiler");
-Aether.helpers.fetchCompilerDiagnostics()},
-"s_Lg2gnE":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const nextVal = Boolean(event.target.checked);
-Aether.write("showWarnings", nextVal);
-Aether.helpers.applyCompilerDiagnosticFilter(Aether.read("allCompilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), nextVal, Aether.read("showSuggestions"))}},
-"s_QI6aLf":async function(__ae_state,__ae_props,Aether,__ae_event){var e = __ae_event ?? {};{(async () => {
-  const savedTab = Aether.read("storage.activeTab") || "logs";
-  const savedProfile = Aether.read("storage.compilerProfile") || "parity";
-  const savedForce = Boolean(Aether.read("storage.forceRecompile"));
-  clearStorage();
-  clearSession();
-  Aether.write("storage.studioTheme", "dark");
-  Aether.write("storage.viewportTheme", "system");
-  Aether.write("storage.activeTab", savedTab);
-  Aether.write("storage.compilerProfile", savedProfile);
-  Aether.write("storage.forceRecompile", savedForce);
-  try {
-    await fetch("/_aether/dev/api/cache/clear", { method: "POST" });
-  } catch (e) {}
-  Aether.write("storageResetEpoch", (Aether.read("storageResetEpoch") || 0) + 1);
-  Aether.write("cacheEpoch", (Aether.read("cacheEpoch") || 0) + 1);
-  Aether.helpers.fetchCompilerDiagnostics(Aether.read("sourcePath"), savedProfile, true);
-  Aether.write("SourceViewerPane_0__cacheCleared", true);
-  console.log("[CACHE] Cleared storage, session, and server cache");
-  setTimeout(() => Aether.write("SourceViewerPane_0__cacheCleared", false), 3e3);
-})()}},
-"s_RL2xiZ":function(__ae_state,__ae_props,Aether,__ae_event){var e = __ae_event ?? {};{try {
-  const prompt = Aether.helpers.formatAllDiagnosticsAiPrompt(Aether.read("sourcePath"), Aether.read("sourceRoot"), Aether.read("storage.compilerProfile"), Aether.read("compilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), Aether.read("showWarnings"), Aether.read("showSuggestions"));
-  Aether.clipboard.writeText(prompt);
-  Aether.write("InspectorSidebar_0__CompilerTab_0__copiedAllAiPrompt", true);
-  setTimeout(() => Aether.write("InspectorSidebar_0__CompilerTab_0__copiedAllAiPrompt", false), 1500);
-} catch (e) {}}},
-"s_Uioz1I":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const nextVal = Boolean(event.target.checked);
-Aether.write("showSuggestions", nextVal);
-Aether.helpers.applyCompilerDiagnosticFilter(Aether.read("allCompilerDiagnostics"), Aether.read("showFatal"), Aether.read("showErrors"), Aether.read("showWarnings"), nextVal)}},
-"s_XpKdQV":function(__ae_state,__ae_props,Aether,__ae_event){{if ((__ae_props?.item?.is_dir ?? __ae_props?.is_dir)) {
-  Aether.helpers.loadBrowseDirectory((__ae_props?.item?.path ?? __ae_props?.path));
-} else if ((__ae_props?.item?.isSupported ?? __ae_props?.isSupported)) {
-  const resolved = Aether.helpers.resolveStudioFileUrl((__ae_props?.item?.path ?? __ae_props?.path));
-  Aether.write("viewportSrc", resolved.vpUrl);
-  Aether.write("sourcePath", resolved.appRel);
-  Aether.helpers.fetchCompilerDiagnostics(resolved.appRel);
-  Aether.helpers.syncBrowserUrlForFile(resolved.appRel, false);
-  Aether.write("showBrowseModal", false);
-}}},
-"s_Zu9ReT":function(__ae_state,__ae_props,Aether,__ae_event){var event = __ae_event;{const val = event?.target?.value || "1.0";
-Aether.write("SimulatorWorkspace_0__autoFit", false);
-Aether.write("SimulatorWorkspace_0__viewportScale", val);
-try {
-  Aether.helpers.applyViewportScaling(undefined, false, val);
-} catch (err) {}}},
 "s_bnV7Ou":function(__ae_state,__ae_props,Aether,__ae_event){var e = __ae_event ?? {};Aether.write("isRightCollapsed", true);
 try {
   setTimeout(() => Aether.helpers.applyViewportScaling(), 50);

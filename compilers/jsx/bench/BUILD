@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//build_defs:rust.bzl", "rust_binary")
 
 licenses(["notice"])
 
@@ -32,6 +32,6 @@ rust_binary(
     edition = "2021",
     deps = [
         "//compilers/jsx:aether_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )

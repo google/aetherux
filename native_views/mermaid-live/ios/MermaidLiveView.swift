@@ -45,6 +45,10 @@ private struct MermaidHitItem: Equatable {
   var polygon: [CGFloat] = []
   /// When positive, `polygon` is an open polyline hit within this distance.
   var strokeSlop: CGFloat = 0
+  /// An edge's source node id (`kind == "edge"`); empty otherwise.
+  var from: String = ""
+  /// An edge's target node id.
+  var to: String = ""
 
   /// The area when `(px, py)` hits: inside the bounds, then inside the outline (the rules of
   /// `chart_live/crates/chart-scene/src/hit.rs` and `STATE_SEMANTICS.md` §16.1); nil otherwise.
@@ -106,9 +110,11 @@ private final class MermaidLiveModel: ObservableObject {
 
   func update(scope: NativeViewScope, source: String, isDark: Bool, streaming: Bool, rtl: Bool) {
     let effective = rtl ? Self.mirrorDirection(source) : source
+    // Edges are hit targets only with an `onEdgeClick` handler.
     let flags: UInt32 =
       (isDark ? UInt32(MERMAID_LIVE_THEME_DARK) : UInt32(MERMAID_LIVE_THEME_LIGHT))
       | (streaming ? UInt32(MERMAID_LIVE_STREAMING) : 0)
+      | (scope.hasAction("onEdgeClick") ? UInt32(MERMAID_LIVE_EDGE_HITS) : 0)
     let key = "\(flags)|\(effective)"
     guard key != lastCompileKey else { return }
     lastCompileKey = key
@@ -181,7 +187,9 @@ private final class MermaidLiveModel: ObservableObject {
         callback: h["callback"] as? String ?? "",
         tooltip: h["tooltip"] as? String ?? "",
         polygon: ((h["polygon"] as? [NSNumber]) ?? []).map { CGFloat($0.doubleValue) },
-        strokeSlop: CGFloat((h["strokeSlop"] as? NSNumber)?.doubleValue ?? 0)
+        strokeSlop: CGFloat((h["strokeSlop"] as? NSNumber)?.doubleValue ?? 0),
+        from: h["from"] as? String ?? "",
+        to: h["to"] as? String ?? ""
       )
     }
 
@@ -197,7 +205,8 @@ private final class MermaidLiveModel: ObservableObject {
     var bestArea = CGFloat.infinity
     for hit in hits {
       guard let area = hit.area(at: x, y) else { continue }
-      let rank = hit.kind == "subgraph" ? 1 : 0
+      // Nodes beat edges beat subgraphs.
+      let rank = hit.kind == "edge" ? 1 : hit.kind == "subgraph" ? 2 : 0
       if rank < bestRank || (rank == bestRank && area <= bestArea) {
         best = hit
         bestRank = rank
@@ -413,14 +422,25 @@ private struct MermaidLiveNativeView: View {
           : nil
       )
       .overlay {
-        if scope.hasAction("onNodeClick") {
+        let onNode = scope.hasAction("onNodeClick")
+        let onEdge = scope.hasAction("onEdgeClick")
+        if onNode || onEdge {
           ZStack(alignment: .topLeading) {
             Color.clear
-            ForEach(Array(frame.hits.enumerated()), id: \.offset) { _, hit in
+            // Accessibility buttons only for kinds with a handler.
+            ForEach(
+              Array(frame.hits.enumerated()).filter { $0.element.kind == "edge" ? onEdge : onNode },
+              id: \.offset
+            ) { _, hit in
               let rw = max(hit.width * totalScale, 1)
               let rh = max(hit.height * totalScale, 1)
+              let edgeName =
+                hit.kind == "edge" && !hit.from.isEmpty && !hit.to.isEmpty
+                ? "\(hit.from) → \(hit.to)" : ""
               let desc =
-                !hit.tooltip.isEmpty ? hit.tooltip : (!hit.label.isEmpty ? hit.label : hit.id)
+                !hit.tooltip.isEmpty
+                ? hit.tooltip
+                : (!hit.label.isEmpty ? hit.label : (!edgeName.isEmpty ? edgeName : hit.id))
               Button(action: { dispatchHit(hit) }) {
                 Color.clear.frame(width: rw, height: rh)
               }
@@ -439,6 +459,18 @@ private struct MermaidLiveNativeView: View {
   }
 
   private func dispatchHit(_ hit: MermaidHitItem) {
+    if hit.kind == "edge" {
+      scope.dispatch(
+        "onEdgeClick",
+        [
+          ("id", .string(hit.id)),
+          ("kind", .string(hit.kind)),
+          ("label", .string(hit.label)),
+          ("from", .string(hit.from)),
+          ("to", .string(hit.to)),
+        ])
+      return
+    }
     scope.dispatch(
       "onNodeClick",
       [

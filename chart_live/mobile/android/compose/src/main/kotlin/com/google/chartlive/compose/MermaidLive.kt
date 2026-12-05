@@ -46,11 +46,20 @@ import kotlinx.coroutines.withContext
  *   theme = MermaidTheme.AUTO,
  *   panZoom = true,
  *   onNodeClick = { hit -> showDetails(hit.id) },
+ *   onEdgeClick = { edge -> showFlow(edge.from, edge.to) },
  *   onError = { diagnostics -> /* show, or send back to the model */ },
  * )
  * ```
  *
  * @param streaming [code] is a prefix still arriving (tokens from a model).
+ * @param onNodeClick a node, subgraph, participant, message, state, class, entity, slice, bar or
+ *   point was clicked (or activated by accessibility).
+ * @param onEdgeClick an edge, transition or relationship was clicked: `kind == "edge"`, with
+ *   [HitTarget.from] and [HitTarget.to]. Edges are tappable only when this is set; nodes win where
+ *   they overlap.
+ * @param selectedIds hit ids drawn with an outline-following selection ring.
+ * @param onSelectionChange enables tap-to-select: a tap replaces the selection with the tapped
+ *   target, a tap on empty space clears it. Hoist the result into [selectedIds].
  * @param renderer compiles the source; the default is the native library (tests pass fakes).
  */
 @Composable
@@ -62,19 +71,23 @@ fun MermaidLive(
   panZoom: Boolean = false,
   contentDescription: String? = null,
   onNodeClick: ((HitTarget) -> Unit)? = null,
+  onEdgeClick: ((HitTarget) -> Unit)? = null,
+  selectedIds: Set<String> = emptySet(),
+  onSelectionChange: ((Set<String>) -> Unit)? = null,
   onError: ((List<Diagnostic>) -> Unit)? = null,
   onRender: ((MermaidReport) -> Unit)? = null,
-  renderer: (String, MermaidTheme, Boolean) -> MermaidRender = MermaidRenderer::render,
+  renderer: (String, MermaidTheme, Boolean, Boolean) -> MermaidRender = MermaidRenderer::render,
 ) {
+  val edgeHits = onEdgeClick != null
   var shown by remember { mutableStateOf<MermaidRender?>(null) }
   val currentOnError by rememberUpdatedState(onError)
   val currentOnRender by rememberUpdatedState(onRender)
   val currentRenderer by rememberUpdatedState(renderer)
 
-  LaunchedEffect(code, theme, streaming) {
+  LaunchedEffect(code, theme, streaming, edgeHits) {
     val result =
       try {
-        withContext(Dispatchers.Default) { currentRenderer(code, theme, streaming) }
+        withContext(Dispatchers.Default) { currentRenderer(code, theme, streaming, edgeHits) }
       } catch (e: CancellationException) {
         // Newer code replaced this render: not an error.
         throw e
@@ -110,6 +123,8 @@ fun MermaidLive(
     contentDescription =
       contentDescription
         ?: "${report.kind} diagram, ${report.nodeCount} nodes, ${report.edgeCount} edges",
-    onHit = onNodeClick,
+    selectedIds = selectedIds,
+    onHit = chartHitHandler(onNodeClick, onEdgeClick, onSelectionChange),
+    onMiss = onSelectionChange?.let { cb -> { cb(emptySet()) } },
   )
 }

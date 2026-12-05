@@ -410,7 +410,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
             ssr_state_json: art.ssr_state_json,
             sub_screens: BTreeMap::new(),
             expected_ssr_substrings: vec![
-                "data-ae-tools".to_string(),
+                "ae-tools".to_string(),
                 tool_wire.clone(),
                 adults_wire,
             ],
@@ -509,7 +509,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
             ssr_page_js: art.ssr_page_js,
             ssr_state_json: art.ssr_state_json,
             sub_screens: BTreeMap::new(),
-            expected_ssr_substrings: vec!["data-ae-tools".to_string()],
+            expected_ssr_substrings: vec!["ae-tools".to_string()],
             forbidden_ssr_substrings: vec![],
             steps: vec![
                 AgentToolStep::AssertCatalog {
@@ -597,7 +597,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
             ssr_page_js: art.ssr_page_js,
             ssr_state_json: art.ssr_state_json,
             sub_screens: BTreeMap::new(),
-            expected_ssr_substrings: vec!["data-ae-tools".to_string()],
+            expected_ssr_substrings: vec!["ae-tools".to_string()],
             forbidden_ssr_substrings: vec!["toolname=".to_string()],
             steps: vec![
                 AgentToolStep::AssertCatalog {
@@ -1177,7 +1177,7 @@ fn build_canonical_corpus() -> AgentToolsCorpusFile {
             ssr_state_json: art.ssr_state_json,
             sub_screens,
             expected_ssr_substrings: vec![],
-            forbidden_ssr_substrings: vec!["data-ae-tools".to_string()],
+            forbidden_ssr_substrings: vec!["ae-tools".to_string()],
             steps: vec![
                 AgentToolStep::AssertCatalog {
                     all_wire_names: vec![],

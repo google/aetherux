@@ -506,6 +506,31 @@ fn upsert_flowchart_node(
     }
 }
 
+/// Splits the text before a connector (`A e1@`) into the node part (`A`) and the edge id
+/// Mermaid 11 lets authors give the edge (`e1` in `A e1@--> B`).
+fn split_edge_id(left: &str) -> (&str, Option<&str>) {
+    let Some(body) = left.trim_end().strip_suffix('@') else {
+        return (left, None);
+    };
+    let start = body.rfind(char::is_whitespace).map_or(0, |i| i + 1);
+    let (node, id) = (body[..start].trim_end(), &body[start..]);
+    if node.is_empty()
+        || id.is_empty()
+        || !id.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+    {
+        return (left, None);
+    }
+    (node, Some(id))
+}
+
+/// Whether `line` is Mermaid 11 edge metadata (`e1@{ animate: true }`) for an edge in `edges`.
+fn is_edge_metadata(line: &str, edges: &[ParsedEdge]) -> bool {
+    line.split_once("@{").is_some_and(|(id, _)| {
+        let id = id.trim();
+        !id.is_empty() && edges.iter().any(|e| e.id.as_deref() == Some(id))
+    })
+}
+
 /// Splits a Mermaid statement line on edge operators (`-->`, `-.->`, `==>`, `---`, `-.-`, `===`,
 /// `~~~`, `<-->`, `<-.->`, `<==>`, and inline-label forms), supporting chained edges
 /// (`A --> B --> C`) and `&` multi-node fan-out/fan-in (`A & B --> C`).
@@ -559,6 +584,10 @@ fn parse_flowchart_edges_in_line(
     }
 
     if segments.len() < 2 {
+        // Edge styling and animation are drawn as plain edges.
+        if is_edge_metadata(trimmed, edges) {
+            return true;
+        }
         if has_explicit_node_shape(trimmed)
             || trimmed.contains(":::")
             || (!trimmed.contains(char::is_whitespace)
@@ -582,7 +611,10 @@ fn parse_flowchart_edges_in_line(
         let has_arrow_start = !invisible && conn.starts_with('<');
         let has_arrow_end = !invisible && conn.ends_with('>');
 
+        let (left_raw, edge_id) = split_edge_id(left_raw);
         let left_specs = split_ampersand_nodes(left_raw);
+        // `B e2@` in `A --> B e2@--> C`: the id belongs to the next edge.
+        let (right_raw, _) = split_edge_id(right_raw);
         let right_specs = split_ampersand_nodes(right_raw);
 
         let mut from_indices = Vec::with_capacity(left_specs.len());
@@ -594,6 +626,7 @@ fn parse_flowchart_edges_in_line(
             to_indices.push(upsert_flowchart_node(spec, subgraph_stack, nodes, node_map));
         }
 
+        let mut edge_id = edge_id;
         for &from_idx in &from_indices {
             for &to_idx in &to_indices {
                 edges.push(ParsedEdge {
@@ -607,6 +640,8 @@ fn parse_flowchart_edges_in_line(
                     invisible,
                     custom_stroke: None,
                     custom_stroke_width: None,
+                    // An id names one edge: with `A & B e1@--> C`, the first.
+                    id: edge_id.take().map(str::to_string),
                 });
             }
         }

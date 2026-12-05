@@ -21,15 +21,16 @@ Bazel package, so moving `chart_live` to its own repository changes only
 
 MERMAID_LIVE_ROOT = "//chart_live"
 
-# `rules_swift` derives module names from the declaring package path with `/` and `-` mapped to `_`.
-MERMAID_LIVE_IOS_MODULE_PREFIX = MERMAID_LIVE_ROOT.lstrip("/").replace("/", "_").replace("-", "_")
-
 # Android / JVM shared library (`MermaidLiveNative` JNI + C ABI).
 MERMAID_LIVE_JNI_SHARED = MERMAID_LIVE_ROOT + "/crates/mermaid-ffi:mermaid_live_jni"
 
-# iOS / macOS C ABI header + Rust static archive (`include/mermaid_live.h`).
+# iOS / macOS C ABI header + Rust static archive (`include/mermaid_live.h`), the `MermaidLiveC`
+# Clang module (`module_name`).
 MERMAID_LIVE_IOS_C = MERMAID_LIVE_ROOT + "/crates/mermaid-ffi:mermaid_live_ffi_c"
-MERMAID_LIVE_IOS_C_MODULE = MERMAID_LIVE_IOS_MODULE_PREFIX + "_crates_mermaid_ffi_mermaid_live_ffi_c"
 
 # WebAssembly build (`mermaid_live.wasm`), staged for the sandboxed tier-3 web frame.
 MERMAID_LIVE_WASM = MERMAID_LIVE_ROOT + "/crates/mermaid-ffi:mermaid_live_wasm"
+
+# The Mermaid-Live compiler crate `aot/` (the package's ahead-of-time compiler)
+# draws diagrams with at build time.
+MERMAID_LIVE_COMPILER = MERMAID_LIVE_ROOT + "/crates/mermaid-compiler:mermaid_live_compiler"

@@ -2347,7 +2347,8 @@ public func handleProtoCommand(
         functionID: params.functionID, instanceID: params.instanceID, args: args,
         payload: payload, payloadType: params.payloadType,
         event: params.passEvent
-          ? (InteractionEvent.extractFields(fromScope: rowScope) ?? Data()) : Data())
+          ? (InteractionEvent.extractFields(fromScope: rowScope) ?? Data()) : Data(),
+        storeID: ObjectIdentifier(stateStore))
       if let delta = HostFunctionRegistry.shared.invoke(call, isTrusted: trust.isTrusted),
         !delta.isEmpty
       {

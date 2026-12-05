@@ -1047,8 +1047,87 @@ interface CameraAdapter {
   }
 }
 
+/**
+ * The system camera module: the system QR scanner behind `scan_qr`. Its implementation
+ * (`sdk/scanner/`, built by Gradle with Google's code scanner) is loaded by class name, so the SDK
+ * also builds without Play services; without it a scan reports [CameraResult.UNAVAILABLE].
+ */
+interface SystemCameraModule {
+  /** The adapter [DeviceHardware] uses when the host installs none. */
+  fun cameraAdapter(context: android.content.Context): CameraAdapter
+
+  companion object {
+    /** The implementation class `DeviceHardware` loads. */
+    const val IMPLEMENTATION = "com.google.aetherux.scanner.AetherScannerModule"
+  }
+}
+
+/**
+ * The optional viewfinder module (`viewfinder/`, CameraX and ML Kit): live `CAMERA_VIEW` previews
+ * that read barcodes, and the full-screen scanner one-shot scans fall back to where Google's code
+ * scanner cannot run. The scaffolder stages it only into apps that read barcodes from a viewfinder
+ * (or ask for it); without it `CAMERA_VIEW` draws a black box.
+ */
+interface ViewfinderModule {
+  /**
+   * A live preview bound to [lifecycleOwner], asking for the camera permission if needed.
+   * [onBarcode] gets `(payload, type)` on the main thread for each code it recognizes, the same
+   * payload again only after a pause.
+   */
+  fun createViewfinder(
+    context: android.content.Context,
+    lifecycleOwner: androidx.lifecycle.LifecycleOwner,
+    front: Boolean,
+    onBarcode: ((String, String) -> Unit)?,
+  ): android.view.View
+
+  /** Stops the camera behind a view [createViewfinder] returned. */
+  fun releaseViewfinder(view: android.view.View)
+
+  /** A full-screen one-shot QR scan. */
+  fun scan(context: android.content.Context, front: Boolean, onResult: (CameraResult) -> Unit)
+
+  companion object {
+    /** The implementation class `DeviceHardware` loads. */
+    const val IMPLEMENTATION = "com.google.aetherux.viewfinder.AetherViewfinderModule"
+  }
+}
+
 object DeviceHardware {
+  /**
+   * The host's camera adapter. Without one, the system camera module's adapter (the system QR
+   * scanner) answers once [installSystemCamera] has run.
+   */
   var cameraAdapter: CameraAdapter? = null
+    get() = field ?: systemCameraAdapter
+
+  @Volatile private var systemCameraAdapter: CameraAdapter? = null
+
+  /** The system camera module, or `null` when the build does not include it. */
+  val systemCameraModule: SystemCameraModule? by lazy {
+    loadModule<SystemCameraModule>(SystemCameraModule.IMPLEMENTATION)
+  }
+
+  /** The viewfinder module, or `null` when the app does not link it. */
+  val viewfinderModule: ViewfinderModule? by lazy {
+    loadModule<ViewfinderModule>(ViewfinderModule.IMPLEMENTATION)
+  }
+
+  private inline fun <reified T> loadModule(className: String): T? =
+    try {
+      Class.forName(className).getDeclaredConstructor().newInstance() as? T
+    } catch (e: ReflectiveOperationException) {
+      null
+    } catch (e: LinkageError) {
+      Log.w("$className unavailable: ${e.message}")
+      null
+    }
+
+  /** Makes the system camera module's adapter the fallback; `AetherHost` calls it. Idempotent. */
+  fun installSystemCamera(context: android.content.Context) {
+    if (systemCameraAdapter != null) return
+    systemCameraAdapter = systemCameraModule?.cameraAdapter(context.applicationContext)
+  }
 
   fun scanQrCode(options: CameraOptions, onResult: (String?) -> Unit) {
     val adapter = cameraAdapter

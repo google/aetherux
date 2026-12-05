@@ -108,6 +108,8 @@ ROUTES = (
     ("16_entities", "16: Normalized Entities"),
     ("17_i18n", "17: Internationalization (i18n)"),
     ("lazy_feed_item", "Lazy Feed Item Sub-Layout"),
+    # The home page: each dialect's `index` against the JSX `/index`.
+    ("index", "Home page"),
 )
 
 
@@ -276,7 +278,10 @@ class VerifyDartParityTest(unittest.TestCase):
           )
 
           jsx_golden_pb = os.path.join(
-              jsx_golden_dir, "aetherux", "jsx", f"{stem}.pb"
+              jsx_golden_dir,
+              "aetherux",
+              *(() if stem == "index" else ("jsx",)),
+              f"{stem}.pb",
           )
           with open(jsx_golden_pb, "rb") as f:
             jsx_bytes = f.read()

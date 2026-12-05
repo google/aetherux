@@ -207,7 +207,8 @@ fn is_ident_char(c: char) -> bool {
 
 fn has_token(text: &str, tok: &str) -> bool {
     // An emptiness check is not a compare against a literal.
-    let text = text.replace(&format!("{tok}().is_empty()"), "").replace(&format!("{tok}.is_empty()"), "");
+    let text =
+        text.replace(&format!("{tok}().is_empty()"), "").replace(&format!("{tok}.is_empty()"), "");
     text.match_indices(tok).any(|(i, _)| {
         let before = text[..i].chars().next_back();
         let after = text[i + tok.len()..].chars().next();
@@ -337,7 +338,9 @@ fn violations(src: &str, ts: bool) -> Vec<(usize, String)> {
                             !chunk[..p].chars().next_back().is_some_and(is_ident_char)
                                 && tokens.iter().any(|t| has_token(&chunk[p..], t))
                         })
-                    }) || ((head.starts_with("switch") || head.starts_with("when")) && mentions);
+                    }) || ((head.starts_with("switch")
+                        || head.starts_with("when"))
+                        && mentions);
                     if switch_head {
                         field_switch_depths.push(depth);
                     }
@@ -364,12 +367,55 @@ fn violations(src: &str, ts: bool) -> Vec<(usize, String)> {
 }
 
 fn aether_root() -> PathBuf {
-    let rel = "aether_ux";
-    let mut candidates = vec![PathBuf::from(rel)];
+    let mut candidates = vec![PathBuf::from(".")];
     if let (Ok(srcdir), Ok(ws)) = (std::env::var("TEST_SRCDIR"), std::env::var("TEST_WORKSPACE")) {
-        candidates.push(Path::new(&srcdir).join(ws).join(rel));
+        candidates.push(Path::new(&srcdir).join(ws));
     }
-    candidates.into_iter().find(|c| c.join("core/src").exists()).expect("aether_ux sources")
+    candidates
+        .into_iter()
+        .find(|c| c.join("core/src").exists())
+        .or_else(|| Some(runfile_by_suffix("core/src")?.parent()?.parent()?.to_path_buf()))
+        .expect("aether_ux sources")
+}
+
+/// The runfile for the project-relative `suffix`, wherever the project sits in the workspace:
+/// under the project's runfiles directory, else the runfiles manifest entry whose path is `suffix`
+/// or ends in `/{suffix}` (in the runfiles tree when that exists, else the entry's target). A
+/// directory `suffix` resolves through any manifest entry under it.
+fn runfile_by_suffix(suffix: &str) -> Option<PathBuf> {
+    let srcdir = std::env::var_os("TEST_SRCDIR").map(PathBuf::from);
+    // `file!()` is this source's path from the workspace root; less its project-relative path, it
+    // locates the project in the runfiles tree.
+    let project = file!().strip_suffix("conformance/custom_type_lint_test.rs").unwrap_or_default();
+    if let (Some(dir), Ok(ws)) = (&srcdir, std::env::var("TEST_WORKSPACE")) {
+        let path = dir.join(ws).join(project).join(suffix);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let manifest = [
+        std::env::var_os("RUNFILES_DIR").map(|d| PathBuf::from(d).join("MANIFEST")),
+        srcdir.as_ref().map(|d| d.join("MANIFEST")),
+        std::env::current_exe()
+            .ok()
+            .map(|exe| PathBuf::from(format!("{}.runfiles/MANIFEST", exe.display()))),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|p| std::fs::read_to_string(p).ok())?;
+    let resolve = |key: &str| srcdir.as_ref().map(|d| d.join(key));
+    let (file_suffix, dir_infix) = (format!("/{suffix}"), format!("/{suffix}/"));
+    manifest.lines().find_map(|line| {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key == suffix || key.ends_with(&file_suffix) {
+            let target = (!value.is_empty()).then(|| PathBuf::from(value));
+            return resolve(key).filter(|p| p.exists()).or(target);
+        }
+        let (dir_key, rest) = key.split_at(format!("/{key}").find(&dir_infix)? + suffix.len());
+        resolve(dir_key)
+            .filter(|d| d.is_dir())
+            .or_else(|| value.strip_suffix(rest).filter(|v| !v.is_empty()).map(PathBuf::from))
+    })
 }
 
 fn is_test_path(rel: &str) -> bool {
@@ -470,9 +516,15 @@ fn lint_catches_literal_compares_and_allows_data_reads() {
         r#"fn c(n: N) { let ct = n.custom_type(); registry.get(ct); match n.kind() { "k" => {} _ => {} } }"#,
     ];
     for src in ok_rs {
-        assert!(violations(src, false).is_empty(), "false positive: {src} -> {:?}", violations(src, false));
+        assert!(
+            violations(src, false).is_empty(),
+            "false positive: {src} -> {:?}",
+            violations(src, false)
+        );
     }
-    let ok_ts = [r#"const customType = card.getAttribute(AE.ATTR_CUSTOM_TYPE) || undefined; return { src, customType };"#];
+    let ok_ts = [
+        r#"const customType = card.getAttribute(AE.ATTR_CUSTOM_TYPE) || undefined; return { src, customType };"#,
+    ];
     for src in ok_ts {
         assert!(violations(src, true).is_empty(), "false positive: {src}");
     }

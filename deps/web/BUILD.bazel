@@ -1,0 +1,161 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Web tools and libraries: esbuild and CodeMirror at pinned versions
+# (bazel/downloads.bzl).
+
+load("@bazel_skylib//rules:native_binary.bzl", "native_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+config_setting(
+    name = "darwin_arm64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+config_setting(
+    name = "darwin_x64",
+    constraint_values = [
+        "@platforms//os:macos",
+        "@platforms//cpu:x86_64",
+    ],
+)
+
+config_setting(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+# esbuild (MIT), the prebuilt binary from npm for the host.
+native_binary(
+    name = "esbuild",
+    src = select({
+        ":darwin_arm64": "@aether_esbuild_darwin_arm64//:bin/esbuild",
+        ":darwin_x64": "@aether_esbuild_darwin_x64//:bin/esbuild",
+        ":linux_arm64": "@aether_esbuild_linux_arm64//:bin/esbuild",
+        "//conditions:default": "@aether_esbuild_linux_x64//:bin/esbuild",
+    }),
+    out = "esbuild_bin",
+)
+
+# @typescript-eslint/utils comes from npm (tools/eslint-plugin-aether-ux/package.json).
+filegroup(name = "typescript_eslint_utils_typings")
+
+# CodeMirror 5 (MIT), from npm.
+
+genrule(
+    name = "codemirror_addon_mode_overlay_js_copy",
+    srcs = ["@aether_codemirror//:addon/mode/overlay.js"],
+    outs = ["codemirror/addon/mode/overlay.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_lib_codemirror_css_copy",
+    srcs = ["@aether_codemirror//:lib/codemirror.css"],
+    outs = ["codemirror/lib/codemirror.css"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_lib_codemirror_js_copy",
+    srcs = ["@aether_codemirror//:lib/codemirror.js"],
+    outs = ["codemirror/lib/codemirror.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_clike_clike_js_copy",
+    srcs = ["@aether_codemirror//:mode/clike/clike.js"],
+    outs = ["codemirror/mode/clike/clike.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_css_css_js_copy",
+    srcs = ["@aether_codemirror//:mode/css/css.js"],
+    outs = ["codemirror/mode/css/css.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_dart_dart_js_copy",
+    srcs = ["@aether_codemirror//:mode/dart/dart.js"],
+    outs = ["codemirror/mode/dart/dart.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_gfm_gfm_js_copy",
+    srcs = ["@aether_codemirror//:mode/gfm/gfm.js"],
+    outs = ["codemirror/mode/gfm/gfm.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_htmlmixed_htmlmixed_js_copy",
+    srcs = ["@aether_codemirror//:mode/htmlmixed/htmlmixed.js"],
+    outs = ["codemirror/mode/htmlmixed/htmlmixed.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_javascript_javascript_js_copy",
+    srcs = ["@aether_codemirror//:mode/javascript/javascript.js"],
+    outs = ["codemirror/mode/javascript/javascript.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_jsx_jsx_js_copy",
+    srcs = ["@aether_codemirror//:mode/jsx/jsx.js"],
+    outs = ["codemirror/mode/jsx/jsx.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_markdown_markdown_js_copy",
+    srcs = ["@aether_codemirror//:mode/markdown/markdown.js"],
+    outs = ["codemirror/mode/markdown/markdown.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_swift_swift_js_copy",
+    srcs = ["@aether_codemirror//:mode/swift/swift.js"],
+    outs = ["codemirror/mode/swift/swift.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_mode_xml_xml_js_copy",
+    srcs = ["@aether_codemirror//:mode/xml/xml.js"],
+    outs = ["codemirror/mode/xml/xml.js"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "codemirror_theme_monokai_css_copy",
+    srcs = ["@aether_codemirror//:theme/monokai.css"],
+    outs = ["codemirror/theme/monokai.css"],
+    cmd = "cp $< $@",
+)

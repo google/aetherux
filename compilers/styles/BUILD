@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -61,9 +61,9 @@ rust_library(
     ],
     edition = "2021",
     deps = [
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
     ],
 )
@@ -98,10 +98,10 @@ rust_test(
         ":aether_styles",
         "//client/core/ios:aether_client_core_shared",
         "//client/web/ssr:aether_web_ssr",
+        "//deps/rust:brotli",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/wire:aether_wire",
-        "@crate_index//:brotli",
     ],
 )
 
@@ -114,6 +114,6 @@ rust_binary(
     deps = [
         ":aether_styles",
         "//client/web/ssr:aether_web_ssr",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )

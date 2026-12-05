@@ -3338,4 +3338,101 @@ class _DocsCheckScreenState extends State<DocsCheckScreen> {
         let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
         assert!(screen.has_root());
     }
+
+    #[test]
+    fn mobile_scanner_in_awaited_modal_lowers_to_one_shot_scan() {
+        let src = r#"
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:aether_flutter/aether_annotations.dart';
+
+@Screen(title: 'Scan')
+class ScanScreen extends StatefulWidget {
+  const ScanScreen({super.key});
+
+  @override
+  State<ScanScreen> createState() => _ScanScreenState();
+}
+
+class _ScanScreenState extends State<ScanScreen> {
+  String scanned = '';
+  bool showCameraFallback = false;
+
+  Future<void> _scanQrCode() async {
+    final code = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => MobileScanner(
+        controller: MobileScannerController(formats: const [BarcodeFormat.qrCode]),
+        onDetect: (capture) => Navigator.pop(context, capture.barcodes.first.rawValue),
+        errorBuilder: (context, error) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            Navigator.pop(context);
+            setState(() => showCameraFallback = true);
+          });
+          return const SizedBox.shrink();
+        },
+      ),
+    );
+    if (code == null) return;
+    HapticFeedback.mediumImpact();
+    setState(() => scanned = code);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ElevatedButton(onPressed: _scanQrCode, child: const Text('Scan QR code')),
+        Text(scanned),
+        if (showCameraFallback) const Text('Camera unavailable'),
+      ],
+    );
+  }
+}
+"#;
+        let mut sink = DartDiagnosticSink::new();
+        let tsx = transpile_dart_str_to_tsx(
+            src,
+            Path::new("scan.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("scan.dart should transpile")
+        .tsx_source;
+        assert!(tsx.contains("Aether.camera.scanQrCode().then("), "{tsx}");
+        assert!(tsx.contains("'Cancelled'"), "{tsx}");
+        assert!(!tsx.contains("MobileScanner"), "{tsx}");
+        assert!(!tsx.contains("BottomSheet"), "{tsx}");
+        let bytes = compile_dart_str(
+            src,
+            Path::new("scan.dart"),
+            &DartCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("scan.dart should compile");
+        assert!(sink.is_empty(), "unexpected diagnostics: {:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn camera_commands(
+            node: layout_rust_proto::UINodeView<'_>,
+            out: &mut Vec<layout_rust_proto::Command>,
+        ) {
+            for action in node.actions().iter() {
+                for cmd in action.commands().iter() {
+                    if cmd.r#type() == layout_rust_proto::CommandType::Camera {
+                        out.push(cmd.to_owned());
+                    }
+                }
+            }
+            for child in node.children().iter() {
+                camera_commands(child, out);
+            }
+        }
+        let mut cmds = Vec::new();
+        camera_commands(screen.root(), &mut cmds);
+        assert_eq!(cmds.len(), 1, "{tsx}\n{cmds:?}");
+        assert!(!cmds[0].camera_params().on_success().is_empty(), "{cmds:?}");
+        assert!(!cmds[0].camera_params().on_error().is_empty(), "{cmds:?}");
+    }
 }

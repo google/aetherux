@@ -16,12 +16,14 @@
 
 @layer aether.extensions {
   /* Shared Element Lightbox & Zoomable Image Overlays */
-  .ae-image-zoomable {
+  .ae-image-zoomable,
+  svg.ae-nv-svg {
     cursor: zoom-in;
     transition: transform var(--transition-fast), opacity var(--transition-fast);
   }
 
-  .ae-image-zoomable:hover {
+  .ae-image-zoomable:hover,
+  svg.ae-nv-svg:hover {
     opacity: 0.95;
   }
 
@@ -54,6 +56,26 @@
     transition: transform var(--transition-base), opacity var(--transition-base);
     transform-origin: center center;
     cursor: zoom-out;
+  }
+
+  .ae-lightbox-svg-stage {
+    max-width: 94vw;
+    max-height: 90vh;
+    overflow: auto;
+    padding: 20px;
+    background-color: var(--color-surface, #ffffff);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-4);
+    cursor: zoom-in;
+  }
+
+  .ae-lightbox-svg-stage[data-zoomed="true"] {
+    cursor: zoom-out;
+  }
+
+  .ae-lightbox-svg-stage svg {
+    display: block;
+    max-width: none;
   }
 
   .ae-lightbox-nav {

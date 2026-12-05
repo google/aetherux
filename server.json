@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.google/aetherux",
-  "title": "AetherUX AI-First Native UI Compiler & Toolchain",
-  "description": "Compile, inspect, render, and audit AI-first native UI for Android, iOS, Web, Windows, and Flutter.",
+  "title": "AetherUX: Native UI. Built for Agents.",
+  "description": "Headless visual preview, design-to-code fitting, layout audits, and auto-fix for SwiftUI, Jetpack Compose, Flutter, and React UI—in existing codebases or Aether apps.",
   "repository": {
     "url": "https://github.com/google/aetherux",
     "source": "github"
@@ -10,8 +10,9 @@
   "version": "1.0.0",
   "packages": [
     {
-      "registryType": "oci",
-      "identifier": "docker.io/google/aetherux:1.0.0",
+      "registryType": "npm",
+      "identifier": "@aetherux/mcp",
+      "version": "1.0.0",
       "transport": {
         "type": "stdio"
       },
@@ -19,6 +20,44 @@
         {
           "type": "positional",
           "value": "mcp"
+        }
+      ]
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/google/aetherux:1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "-v",
+          "value": "{project_dir}:{project_dir}",
+          "description": "Mount the project so the tools can read and write its files by path.",
+          "variables": {
+            "project_dir": {
+              "description": "Absolute path of the project the agent works in",
+              "isRequired": true
+            }
+          }
+        },
+        {
+          "type": "named",
+          "name": "-w",
+          "value": "{project_dir}",
+          "variables": {
+            "project_dir": {
+              "description": "Absolute path of the project the agent works in",
+              "isRequired": true
+            }
+          }
         }
       ]
     }

@@ -38,7 +38,13 @@ go through the resource path (§3).
 distinct. On the protobuf wire lists and objects are **always**
 `LiteralValue.list_value` / `struct_value`; a `string_value` is always a string,
 even when its text looks like JSON (`"[1]"`, `"007"`). The single encoder is
-`//protocol:aether_literal_json`.
+`//protocol:aether_literal_json`. Compiled `UIScreen.initial_state` is ingested
+typed on every client, so a string seed that looks like JSON
+(`useState('{"kind": "plan2d"}')`) is a string at first paint, after hydration,
+and for every binding and script that reads it until it is written again. (On
+Android, iOS and Flutter, writes through the untyped string API -- a native
+text field's edits, a `SET_STATE` string literal -- are still read by their
+spelling.)
 
 ## 2. Patch operations (`StatePatchOperation`, JSON `operations[]`)
 
@@ -838,8 +844,8 @@ animations.
 
 A `NODE_TYPE_SVG` root (`SvgElement.type == SVG_ELEMENT_TYPE_SVG`) may carry
 `SvgElement.hit_regions` (`SvgHitRegion {id, kind, label, x, y, width, height,
-callback, tooltip, polygon, stroke_slop}`) in the root SVG's `view_box`
-coordinate space (or 1:1 user units when `view_box` is absent or
+callback, tooltip, polygon, stroke_slop, from_id, to_id}`) in the root SVG's
+`view_box` coordinate space (or 1:1 user units when `view_box` is absent or
 non-positive), mapped to and from the rendered viewport using
 `preserve_aspect_ratio` (default `"xMidYMid meet"`). Each region has a bounding
 rectangle and, optionally, an exact outline inside it: `polygon` is a flat
@@ -859,7 +865,8 @@ rectangle and, optionally, an exact outline inside it: `polygon` is a flat
 - **Tap resolution.** When `hit_regions` is non-empty, a primary tap at local
   viewport point `(vx, vy)` maps to `(sx, sy)` in `view_box` coordinates and
   selects among the regions containing `(sx, sy)`:
-  1. Any region with `kind != "subgraph"` beats a region with
+  1. Rank: any region with `kind` other than `"edge"` and `"subgraph"` beats
+     a region with `kind == "edge"`, which beats a region with
      `kind == "subgraph"`.
   2. Smaller area beats larger area. A region's area is its polygon's shoelace
      area, or its polyline's length times `2 * stroke_slop`, or (with no
@@ -867,12 +874,14 @@ rectangle and, optionally, an exact outline inside it: `polygon` is a flat
   3. Ties break in favor of the later region index (topmost paint order).
 - **Dispatch & background suppression.** A matched region dispatches the node's
   primary tap action (`onTap` / `onPress` / `onClick`, or link navigation) with
-  `$event` bound to `{id, kind, label, callback, tooltip, x, y}`. Tapping
-  outside every hit region does **not** fire `onTap`. When `hit_regions` is
+  `$event` bound to `{id, kind, label, callback, tooltip, from, to, x, y}`
+  (`from` / `to` are `from_id` / `to_id`, empty unless `kind == "edge"`).
+  Tapping outside every hit region does **not** fire `onTap`. When `hit_regions` is
   empty, whole-node `onTap` behaves like any other node.
 - **Accessibility.** Each positive-area hit region is exposed as an accessible
-  interactive control (`button` role, accessible name `label` when non-empty
-  else `id`, hint/tooltip `tooltip` when non-empty) positioned at its mapped
+  interactive control (`button` role, accessible name `label` when non-empty,
+  else `"<from_id> → <to_id>"` for an edge with both ids, else `id`;
+  hint/tooltip `tooltip` when non-empty) positioned at its mapped
   viewport bounds (the rectangle, whatever the outline) and activatable by
   keyboard or screen reader.
 

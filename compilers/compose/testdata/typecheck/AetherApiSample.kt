@@ -48,6 +48,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.compose.PlayerSurface
 import com.google.aetherux.*
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 @Screen(title = "Counter", description = "Interactive counter screen", offline = "eager")
 @McpApp(
@@ -340,5 +343,33 @@ fun AetherApiSampleScreen() {
     TextButton(onClick = { exoPlayer.seekTo(15_000L) }) { Text("Seek") }
     Lottie(src = "/anim/confetti.json", loop = true, modifier = Modifier.size(96.dp))
     NativeView(type = "CustomCard", props = mapOf("title" to "Custom"))
+  }
+}
+
+// The system code scanner, as Google code scanner documents it.
+@Composable
+fun CodeScannerSample() {
+  val context = LocalContext.current
+  val scanner = remember {
+    GmsBarcodeScanning.getClient(
+      context,
+      GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(Barcode.FORMAT_QR_CODE, Barcode.FORMAT_AZTEC)
+        .enableAutoZoom()
+        .build(),
+    )
+  }
+  var scanned by remember { mutableStateOf("") }
+  var status by remember { mutableStateOf("") }
+  Button(
+    onClick = {
+      scanner
+        .startScan()
+        .addOnSuccessListener { barcode -> scanned = barcode.rawValue ?: "" }
+        .addOnCanceledListener { status = "Cancelled" }
+        .addOnFailureListener { e -> status = e.message ?: "Scan failed" }
+    }
+  ) {
+    Text(scanned.ifEmpty { status })
   }
 }

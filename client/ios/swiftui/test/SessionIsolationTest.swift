@@ -17,7 +17,7 @@ import Foundation
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// What a developer host's origin session shares with the host, and what it must not: the
 /// prefetched-route and resource caches answer only the server an entry came from and drop a
@@ -131,7 +131,7 @@ final class SessionIsolationTest: XCTestCase {
     func testFlatScreenViewUsesTheRouterAndScopeItIsGiven() {
       let store = StateStore()
       // Qualified: the core module has a `Router` too (the ROUTER component's).
-      let sessionRouter = aether_client_ios_sdk.Router()
+      let sessionRouter = AetherUXSdk.Router()
       let saved = Router.shared.history
       defer { Router.shared.history = saved }
       Router.shared.clear()

@@ -90,7 +90,7 @@ class ComponentGalleryScreen {
           Text(
             text =
               "Explore Aether's suite of multiplatform standard components. All primitives render with native fidelity across Android Jetpack Compose, iOS SwiftUI, and Web HTML.",
-            modifier = Modifier.tutorialBodyMedium().paragraph(),
+            modifier = Modifier.tutorialBodyMedium(),
           )
         }
 
@@ -456,6 +456,7 @@ class ComponentGalleryScreen {
                         text =
                           "Trailing-edge side sheet for contextual diagnostics and secondary controls without leaving the current screen.",
                         fontSize = 14.sp,
+                        modifier = Modifier.paragraph(),
                       )
                       FilledTonalButton(
                         onClick = { drawerOpen = false },

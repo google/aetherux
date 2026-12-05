@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 
-import {hitArea, hitContains, hitTest, render, renderScene, setWasmSource, validate,} from '../src/index.js';
+import {hitArea, hitContains, hitRank, hitTest, render, renderScene, setWasmSource, validate,} from '../src/index.js';
 
 const FLOWCHART =
     'flowchart LR\n  A[Client] -->|gRPC| B{Auth}\n  B --> C[(DB)]\n  click C openDb "Open"\n';
@@ -144,6 +144,41 @@ test('hitTest follows outlines: polygons, polylines and malformed ones', () => {
   };
   assert.ok(!hitContains(nan, 0.5, 0.5), 'a NaN slop is not positive');
 });
+
+test(
+    'edges are opt-in targets that lose to nodes and beat subgraphs',
+    async () => {
+      const code = 'flowchart LR\n  A e1@-->|go| B\n';
+      const {report: off} = await render(code);
+      assert.ok(
+          off.hits.every((h) => h.kind !== 'edge' && h.from === undefined));
+      const {report} = await render(code, {edgeHits: true});
+      const e = report.hits.find((h) => h.kind === 'edge');
+      assert.deepEqual(
+          [e.id, e.label, e.from, e.to, e.strokeSlop],
+          ['e1', 'go', 'A', 'B', 6]);
+      assert.equal(report.hits.at(-1), e, 'edges come after nodes');
+      const [x0, y0, x1, y1] = e.polygon;
+      assert.equal(hitTest(report.hits, (x0 + x1) / 2, (y0 + y1) / 2).id, 'e1');
+      assert.equal(hitRank(e), 1);
+      // Rank beats area: a node holding the point wins over a smaller edge.
+      const hits = [
+        {kind: 'subgraph', id: 'g', x: 0, y: 0, width: 4, height: 4},
+        {
+          kind: 'edge',
+          id: 'e',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 4,
+          polygon: [0, 2, 10, 2],
+          strokeSlop: 2
+        },
+        {kind: 'node', id: 'n', x: 0, y: 0, width: 100, height: 100},
+      ];
+      assert.equal(hitTest(hits, 1, 2).id, 'n');
+      assert.equal(hitTest(hits.slice(0, 2), 1, 2).id, 'e');
+    });
 
 test('pie slices hit by outline, not by box', async () => {
   const {report} = await render('pie\n  "A" : 1\n  "B" : 1\n  "C" : 1\n');

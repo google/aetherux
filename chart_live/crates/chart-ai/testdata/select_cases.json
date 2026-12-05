@@ -1,0 +1,283 @@
+{
+ "picks": {
+  "bars": [
+   {
+    "id": "bar-Q1",
+    "kind": "mark",
+    "label": "Q1: 40",
+    "x": 20.0,
+    "y": 60.0,
+    "width": 40,
+    "height": 40.0,
+    "datum": {
+     "quarter": "Q1",
+     "revenue": 40.0,
+     "region": "US"
+    }
+   },
+   {
+    "id": "bar-Q2",
+    "kind": "mark",
+    "label": "Q2: 90",
+    "x": 80.0,
+    "y": 10.0,
+    "width": 40,
+    "height": 90.0,
+    "datum": {
+     "quarter": "Q2",
+     "revenue": 90.0,
+     "region": "EU"
+    }
+   },
+   {
+    "id": "bar-Q3",
+    "kind": "mark",
+    "label": "Q3: 65",
+    "x": 140.0,
+    "y": 35.0,
+    "width": 40,
+    "height": 65.0,
+    "datum": {
+     "quarter": "Q3",
+     "revenue": 65.0,
+     "region": "US"
+    }
+   },
+   {
+    "id": "bar-Q4",
+    "kind": "mark",
+    "label": "Q4: -5",
+    "x": 200.0,
+    "y": 105.0,
+    "width": 40,
+    "height": -5.0,
+    "datum": {
+     "quarter": "Q4",
+     "revenue": -5.0,
+     "region": "EU"
+    }
+   }
+  ],
+  "graph": [
+   {
+    "id": "API",
+    "kind": "mark",
+    "x": 0,
+    "y": 0,
+    "width": 10,
+    "height": 10
+   },
+   {
+    "id": "DB",
+    "kind": "mark",
+    "x": 100,
+    "y": 0,
+    "width": 10,
+    "height": 10
+   },
+   {
+    "id": "Cache",
+    "kind": "mark",
+    "x": 100,
+    "y": 50,
+    "width": 10,
+    "height": 10
+   },
+   {
+    "id": "API->DB",
+    "kind": "edge",
+    "from": "API",
+    "to": "DB",
+    "x": 0,
+    "y": 0,
+    "width": 100,
+    "height": 10
+   },
+   {
+    "id": "API->Cache",
+    "kind": "edge",
+    "from": "API",
+    "to": "Cache",
+    "x": 0,
+    "y": 0,
+    "width": 100,
+    "height": 50
+   }
+  ]
+ },
+ "cases": [
+  {
+   "set": "bars",
+   "query": "select Q3",
+   "ids": [
+    "bar-Q3"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "highlight Q3 and Q4",
+   "ids": [
+    "bar-Q3",
+    "bar-Q4"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "select region EU",
+   "ids": [
+    "bar-Q2",
+    "bar-Q4"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "the highest bar",
+   "ids": [
+    "bar-Q2"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "top 2 bars",
+   "ids": [
+    "bar-Q2",
+    "bar-Q3"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "lowest revenue",
+   "ids": [
+    "bar-Q4"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "bars above 50",
+   "ids": [
+    "bar-Q2",
+    "bar-Q3"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "negative values",
+   "ids": [
+    "bar-Q4"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "between 30 and 70",
+   "ids": [
+    "bar-Q1",
+    "bar-Q3"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "the leftmost bar",
+   "ids": [
+    "bar-Q1"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "bars on the right",
+   "ids": [
+    "bar-Q3",
+    "bar-Q4"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "bars",
+   "query": "also Q1",
+   "ids": [
+    "bar-Q1"
+   ],
+   "mode": "add"
+  },
+  {
+   "set": "bars",
+   "query": "deselect Q2",
+   "ids": [
+    "bar-Q2"
+   ],
+   "mode": "remove"
+  },
+  {
+   "set": "bars",
+   "query": "clear",
+   "ids": [],
+   "mode": "clear"
+  },
+  {
+   "set": "bars",
+   "query": "select Q9",
+   "ids": [],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "all edges",
+   "ids": [
+    "API->DB",
+    "API->Cache"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "edges from API",
+   "ids": [
+    "API->DB",
+    "API->Cache"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "edges into Cache",
+   "ids": [
+    "API->Cache"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "the edge between DB and API",
+   "ids": [
+    "API->DB"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "nodes connected to API",
+   "ids": [
+    "DB",
+    "Cache"
+   ],
+   "mode": "replace"
+  },
+  {
+   "set": "graph",
+   "query": "select cahce",
+   "ids": [
+    "Cache"
+   ],
+   "mode": "replace"
+  }
+ ]
+}

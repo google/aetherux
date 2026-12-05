@@ -130,15 +130,15 @@ fun InternationalizationScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
             text = stringResource("i18n_demo.language.active", "language" to sys.locale),
-            modifier = Modifier.tutorialBodySmall().paragraph(),
+            modifier = Modifier.tutorialBodySmall(),
           )
           Text(
             text = stringResource("i18n_demo.language.deviceLocale", "tag" to sys.deviceLocale),
-            modifier = Modifier.tutorialBodySmall().paragraph(),
+            modifier = Modifier.tutorialBodySmall(),
           )
           Text(
             text = stringResource("i18n_demo.language.direction", "dir" to sys.dir),
-            modifier = Modifier.tutorialBodySmall().paragraph(),
+            modifier = Modifier.tutorialBodySmall(),
           )
         }
       }
@@ -173,8 +173,7 @@ fun InternationalizationScreen() {
           }
           Text(
             text = pluralStringResource("i18n_demo.plural.items", count),
-            modifier =
-              Modifier.id("i18n-plural-value").tutorialBodyMedium().paragraph().minWidth(220.dp),
+            modifier = Modifier.id("i18n-plural-value").tutorialBodyMedium().minWidth(220.dp),
           )
           FilledTonalButton(
             onClick = { count = if (count < 12) count + 1 else 12 },
@@ -220,7 +219,7 @@ fun InternationalizationScreen() {
           }
           Text(
             text = stringResource("i18n_demo.ordinal.place", "count" to place, "ordinal" to true),
-            modifier = Modifier.tutorialBodyMedium().paragraph(),
+            modifier = Modifier.tutorialBodyMedium(),
           )
         }
         Text(
@@ -258,7 +257,7 @@ fun InternationalizationScreen() {
         }
         Text(
           text = stringResource("i18n_demo.context.invite", "context" to gender),
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -282,68 +281,59 @@ fun InternationalizationScreen() {
           ) {
             Text(
               text = stringResource("i18n_demo.format.decimal"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
-            Text(
-              text = formatNumber(1234567.891),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
-            )
+            Text(text = formatNumber(1234567.891), modifier = Modifier.tutorialBodySmall())
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.currency"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
             Text(
               text = formatNumber(1234.5, "currency:EUR"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.merchant"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
             // `Modifier.locale` scopes formatting: always yen, in Japanese style.
             Text(
               text = formatNumber(1234.5, "currency:JPY"),
-              modifier = Modifier.locale("ja-JP").tutorialBodySmall().paragraph(),
+              modifier = Modifier.locale("ja-JP").tutorialBodySmall(),
             )
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.percent"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
-            Text(
-              text = formatNumber(0.256, "percent"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
-            )
+            Text(text = formatNumber(0.256, "percent"), modifier = Modifier.tutorialBodySmall())
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.compact"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
-            Text(
-              text = formatNumber(1234567, "compact"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
-            )
+            Text(text = formatNumber(1234567, "compact"), modifier = Modifier.tutorialBodySmall())
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.date"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
             Text(
               text = formatDateTime(1767225600000L, "long"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.relative"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
             // Lowers to formatRelativeTime(-1, "day", {numeric: "auto"}): "yesterday".
             Text(
@@ -353,17 +343,17 @@ fun InternationalizationScreen() {
                     RelativeDateTimeFormatter.Direction.LAST,
                     RelativeDateTimeFormatter.AbsoluteUnit.DAY,
                   ),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
           }
           Row(horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
               text = stringResource("i18n_demo.format.list"),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
             Text(
               text = ListFormatter.getInstance().format(listOf("Ada", "Grace", "Linus")),
-              modifier = Modifier.tutorialBodySmall().paragraph(),
+              modifier = Modifier.tutorialBodySmall(),
             )
           }
           Text(
@@ -416,7 +406,7 @@ fun InternationalizationScreen() {
           )
           Text(
             text = stringResource("i18n_demo.rtl.next"),
-            modifier = Modifier.tutorialBodyMedium().paragraph(),
+            modifier = Modifier.tutorialBodyMedium(),
           )
           Text(
             text = "→",
@@ -431,7 +421,7 @@ fun InternationalizationScreen() {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
             text = stringResource("i18n_demo.rtl.mixedLabel"),
-            modifier = Modifier.tutorialBodySmall().paragraph(),
+            modifier = Modifier.tutorialBodySmall(),
           )
           Text(
             text = stringResource("i18n_demo.rtl.mixedSample"),

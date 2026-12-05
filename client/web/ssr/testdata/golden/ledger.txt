@@ -4,7 +4,7 @@
 aetherux/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7012  route_js=3120  sandbox_js=2608  css=3411  fragments=0  page=17984  page_hash=707ef3510e81a754
 aetherux/dev_menu  trusted=true  trusted_elsewhere=false  plugins=-  shell=1548  route_js=1665  sandbox_js=0  css=1280  fragments=0  page=8382  page_hash=3b2da1642e4a8814
 aetherux/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=3759  route_js=3164  sandbox_js=0  css=2014  fragments=0  page=12960  page_hash=cb9504f819506089
-aetherux/index  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=5870  route_js=8687  sandbox_js=0  css=2337  fragments=0  page=21199  page_hash=ea48bd9c9053b1be
+aetherux/index  trusted=true  trusted_elsewhere=false  plugins=overlays  shell=5773  route_js=8312  sandbox_js=0  css=2303  fragments=0  page=20678  page_hash=030fb29b0fa41f87
 aetherux/jsx/00_overview_hub  trusted=true  trusted_elsewhere=false  plugins=-  shell=6972  route_js=257  sandbox_js=0  css=1324  fragments=0  page=12557  page_hash=e894da84998a71a9
 aetherux/jsx/01_layout_fundamentals  trusted=true  trusted_elsewhere=false  plugins=-  shell=3016  route_js=0  sandbox_js=0  css=1761  fragments=0  page=8574  page_hash=ec052d7d21800dc3
 aetherux/jsx/02_interactive_states  trusted=true  trusted_elsewhere=false  plugins=-  shell=3655  route_js=1125  sandbox_js=0  css=1521  fragments=0  page=10456  page_hash=768735a5421073c5
@@ -29,6 +29,6 @@ aetherux/jsx/rtl_layout_parity  trusted=true  trusted_elsewhere=false  plugins=-
 aetherux/jsx/style_effects_parity  trusted=true  trusted_elsewhere=false  plugins=-  shell=1761  route_js=0  sandbox_js=0  css=2525  fragments=0  page=8201  page_hash=53b0cb5f6ab600e5
 blank/debug  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=7002  route_js=3120  sandbox_js=2608  css=3450  fragments=0  page=18013  page_hash=77ac1a5eb9fea7c5
 blank/error  trusted=false  trusted_elsewhere=false  plugins=sandbox  shell=4201  route_js=4481  sandbox_js=0  css=1921  fragments=0  page=14405  page_hash=21ebb60083a22cf0
-blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=2912  route_js=386  sandbox_js=0  css=282  fragments=0  page=7254  page_hash=7534adcf6a1c8286
-blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1220  route_js=1461  sandbox_js=0  css=171  fragments=0  page=6501  page_hash=829a6a263da0cbad
-studio/index  trusted=true  trusted_elsewhere=false  plugins=iframe,overlays  shell=48896  route_js=67483  sandbox_js=0  css=8629  fragments=0  page=131532  page_hash=ec68d8532e8bc4d7
+blank/index  trusted=true  trusted_elsewhere=false  plugins=-  shell=2824  route_js=281  sandbox_js=0  css=282  fragments=0  page=7062  page_hash=ad73d1640adb37f1
+blank/login  trusted=true  trusted_elsewhere=false  plugins=-  shell=1134  route_js=1371  sandbox_js=0  css=171  fragments=0  page=6325  page_hash=ded1feb05a19573a
+studio/index  trusted=true  trusted_elsewhere=false  plugins=iframe,overlays  shell=48896  route_js=67505  sandbox_js=0  css=8629  fragments=0  page=131554  page_hash=3d0d1567c1a6fb89

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -49,10 +49,10 @@ rust_library(
     ],
     edition = "2021",
     deps = [
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//deps/rust:serde_json",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -83,10 +83,10 @@ rust_test(
     ],
     edition = "2021",
     deps = [
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//deps/rust:serde_json",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 

@@ -38,7 +38,7 @@ struct LayoutFundamentalsScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           Text("Layout structures")
@@ -85,7 +85,7 @@ struct LayoutFundamentalsScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           TutorialCard(cornerRadius: 8, backgroundColor: AetherTheme.colors.background) {

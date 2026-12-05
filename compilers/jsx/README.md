@@ -40,7 +40,7 @@ flowchart LR
 Each compile runs on a persistent 64 MiB worker thread from
 `COMPILE_WORKER_POOL` ([`src/driver.rs`](src/driver.rs), up to 4 warm workers,
 falling back to a fresh scoped 64 MiB thread if all workers are busy) so deeply
-nested inputs cannot overflow caller stacks (such as 2 MiB Tokio/Rayon workers).
+nested inputs can't overflow caller stacks (such as 2 MiB Tokio/Rayon workers).
 
 1. **Pre-scan and parse** ([`src/prescan.rs`](src/prescan.rs), `oxc_parser`).
    Because `oxc_parser` is recursive-descent without an internal recursion cap,
@@ -58,9 +58,9 @@ nested inputs cannot overflow caller stacks (such as 2 MiB Tokio/Rayon workers).
    [`src/lower/symbols.rs`](src/lower/symbols.rs)). Runs once per module in the
    import graph. Each declaration is classified by its `SymbolId` in its
    module's symbol table (`Binding::StateValue`, `StateSetter`, `Ref`,
-   `Component`, `Helper`, `ModuleValue`, `Prop`, `Local`, etc.), with per-instance
-   state bindings (`Scope::instance_state`, keyed by `(BodyId, SymbolId)`)
-   recorded as subcomponents are inlined:
+   `Component`, `Helper`, `ModuleValue`, `Prop`, `Local`, etc.), with
+   per-instance state bindings (`Scope::instance_state`, keyed by `(BodyId,
+   SymbolId)`) recorded as subcomponents are inlined:
    * Every downstream pass (CEL expression lowering, command/attribute lowering,
      render-snapshot analysis, script folding, and the `AE1051`
      unbound-identifier audit) queries the symbol table lexically through the
@@ -105,19 +105,20 @@ nested inputs cannot overflow caller stacks (such as 2 MiB Tokio/Rayon workers).
      repeater (`key={item.id}`) is scoped per row: its key holds a map read as
      `state.<key>[String(rowKey)] ?? <initial>` and written by typed commands
      only (a handler that reaches it from a script is refused, since a script
-     cannot address the row). Without `key={...}` all rows share the single
+     can't address the row). Without `key={...}` all rows share the single
      static call site, and warning `AE1090` says so.
    * **Recursion & size caps:** Direct or mutual component recursion is rejected
      with `AE1057`. Inlining depth is capped at 99 and total expanded `UINode`
      count (after JSX prop/constant substitution) at 65,536 (`AE1056`).
-6. **Lower expressions and actions** into one of three tiers (see
-   [Expression and Action Tiers](#expression-and-action-tiers)): declarative CEL
-   bindings (materializing chained local CEL `const`/`let` bindings onto
-   `UIScreen.derived_bindings` via [`src/lower/derived_cel.rs`](src/lower/derived_cel.rs)
-   to bound wire depth), typed native commands, or folded JavaScript
-   (`script_module` / script action payloads), with read-after-setter-write
-   render snapshots ([`src/lower/snapshot.rs`](src/lower/snapshot.rs)) and
-   demand-driven helper hoisting across modules.
+6. **Lower expressions and actions** into one of three tiers (see [Expression
+   and Action Tiers](#expression-and-action-tiers)): declarative CEL bindings
+   (materializing chained local CEL `const`/`let` bindings onto
+   `UIScreen.derived_bindings` via
+   [`src/lower/derived_cel.rs`](src/lower/derived_cel.rs) to bound wire depth),
+   typed native commands, or folded JavaScript (`script_module` / script action
+   payloads), with read-after-setter-write render snapshots
+   ([`src/lower/snapshot.rs`](src/lower/snapshot.rs)) and demand-driven helper
+   hoisting across modules.
 7. **Serialize canonically** (`protocol/wire`). Encodes
    the finished `UIScreen` with deterministic map-key sorting and field-number
    ordering, enforcing the 100-message protobuf nesting depth limit (`AE1056`).
@@ -208,27 +209,27 @@ scripting or trusted compilation opt in explicitly.
 * **Module declarations:** Top-level helper functions, module constants,
   `StyleSheet.create` blocks, and additional components (inlined at call sites)
   are supported in both the route module and imported modules.
-* **Allowed imports:** Relative paths (`./...`, `../...` for `.tsx`/`.ts`/`.jsx`/`.js`,
-  `.json`, and image assets), project aliases resolved inside the source root
-  (`@/...`, `~/...`, root-relative `/...`, and `tsconfig.json`
-  `compilerOptions.paths` / `baseUrl`), plus framework packages (`aether`,
-  `@aether/*`, `react`, `react-native`, `expo`, `expo-*`, `@expo/*`,
+* **Allowed imports:** Relative paths (`./...`, `../...` for
+  `.tsx`/`.ts`/`.jsx`/`.js`, `.json`, and image assets), project aliases
+  resolved inside the source root (`@/...`, `~/...`, root-relative `/...`, and
+  `tsconfig.json` `compilerOptions.paths` / `baseUrl`), plus framework packages
+  (`aether`, `@aether/*`, `react`, `react-native`, `expo`, `expo-*`, `@expo/*`,
   `react-router`, `react-router-dom`, `stylex`). Type-only imports and
   re-exports (`import type`, `{ type T }`, `export type`) are erased before
-  resolution. Barrel re-exports (`export { a } from`, `export * from`,
-  `export * as ns from`), default and namespace imports are followed across
-  modules. An image import (relative or aliased, in any module) binds its
-  path from the source root, `/<path from src>`: where the build copies the
-  file, and what the browser (from the site root), Android and iOS (against
-  their server base URL) and the native renderer (from its assets directory)
-  all resolve the same way. An image outside the source root is `AE1061`. An
-  image or JSON file re-exported through a barrel (`export { default as Logo }
-  from './logo.png'`, or an imported asset exported again) binds in the
-  importer exactly as a direct import would: the image's source-root path, a
-  JSON default seeding state under the importer's local name. Re-exports an asset cannot satisfy
-  (a named non-default export, `export *` from it, a non-script, non-asset
-  file) emit `AE1087`. Unrecognized package imports emit `AE1004`; an alias
-  or `paths` target outside the source root emits `AE1061`.
+  resolution. Barrel re-exports (`export { a } from`, `export * from`, `export *
+  as ns from`), default and namespace imports are followed across modules. An
+  image import (relative or aliased, in any module) binds its path from the
+  source root, `/<path from src>`: where the build copies the file, and what the
+  browser (from the site root), Android and iOS (against their server base URL)
+  and the native renderer (from its assets directory) all resolve the same way.
+  An image outside the source root is `AE1061`. An image or JSON file
+  re-exported through a barrel (`export { default as Logo } from './logo.png'`,
+  or an imported asset exported again) binds in the importer exactly as a direct
+  import would: the image's source-root path, a JSON default seeding state under
+  the importer's local name. Re-exports an asset can't satisfy (a named
+  non-default export, `export *` from it, a non-script, non-asset file) emit
+  `AE1087`. Unrecognized package imports emit `AE1004`; an alias or `paths`
+  target outside the source root emits `AE1061`.
 * **TypeScript:** Type annotations, `as`, non-null `!`, `satisfies`,
   `interface`, and `type` declarations are erased. Runtime TypeScript constructs
   (`enum`, `namespace`) inside code emitted to the script tier are rejected with
@@ -252,12 +253,33 @@ scripting or trusted compilation opt in explicitly.
   * `useSession` and `useStorage` remain screen-global (`session.<key>`,
     `storage.<key>`) even when called inside an inlined subcomponent.
 * **Initial `useState` values:**
-  * Static literals, constant references, and zero-argument lazy initializer functions returning literals (`useState(() => 0)`, `useState(function() { return []; })`) fold to static JSON at compile time.
-  * When scripting is enabled, dynamic initializers (`useState(Date.now())`, `useState(buildInitialRows())`, `useState(() => computeInitial())`) of an always-rendered component seed `null` in the static protobuf and run a boot initializer in `UIScreen.script_module` when the route loads, before state derivations (`__ae_derive`) execute; the initializer writes only a key the store holds as null, so a restored value is kept. A component rendered under a condition initializes its state each time it mounts instead (see [Mount Effects](#mount-effects)). When scripting is disabled (`--lean`), initializers that cannot be statically folded default to `null` and emit warning `AE1059`.
-  * String literals whose content parses as a JSON array or object (e.g.
-    `useState("[1, 2]")` or `useState('{"a": 1}')`) emit error `AE1069`, because
-    clients decode JSON-shaped state strings into structured lists/maps. Pass
-    the array/object literal directly instead.
+  * Static literals, constant references, and zero-argument lazy initializer
+    functions returning literals (`useState(() => 0)`, `useState(function() {
+    return []; })`) fold to static JSON at compile time.
+  * When scripting is enabled, dynamic initializers (`useState(Date.now())`,
+    `useState(buildInitialRows())`, `useState(() => computeInitial())`) of an
+    always-rendered component seed `null` in the static protobuf and run a boot
+    initializer in `UIScreen.script_module` when the route loads, before state
+    derivations (`__ae_derive`) execute; the initializer writes only a key the
+    store holds as null, so a restored value is kept. A component rendered under
+    a condition initializes its state each time it mounts instead (see [Mount
+    Effects](#mount-effects)). When scripting is disabled (`--lean`),
+    initializers that can't be statically folded default to `null` and emit
+    warning `AE1059`.
+  * A string literal whose content parses as a JSON array or object (e.g.
+    `useState('{"a": 1}')`, a code editor's initial document) is a string:
+    compiled initial state is typed (`LiteralValue.string_value`), so every
+    client keeps it a string. It's error `AE1069` only where a client also
+    reads the seed back from untyped text and would decode it into a list or
+    map: a `useStorage` seed (persisted as text on Android, iOS and Flutter),
+    an experiment default (`useExperiment`, whose device-synced value arrives
+    as untyped text), and the state of a component rendered under a condition
+    (reset on unmount by a `SET_STATE` literal, which Android, iOS and Flutter
+    write through their untyped string API). Pass the array/object literal
+    directly when you mean a collection. Later writes through those untyped
+    native paths (a native text field's edits, a setter called with a string
+    literal) are still decoded by their spelling on Android, iOS and Flutter,
+    as before.
 * **Effects:** Only mount effects with an empty dependency array (`[]`) at the
   top level of a component body are lowered (to the component's lifecycle
   scope; see [Mount Effects](#mount-effects)). Reactive effects
@@ -271,25 +293,25 @@ scripting or trusted compilation opt in explicitly.
   into static JSX maps/arrays (`{VIEWS[tab] ?? <Fallback />}`) lower into
   `UINode` trees. As in React, a fragment (`<>...</>`, `<Fragment>`,
   `<React.Fragment key>`) adds no node: its children render straight into the
-  parent, so inside a stack they are the stack's own items, inside a repeater
-  they are the row template, and `<option>`s in a fragment still fold into their
+  parent, so inside a stack they're the stack's own items, inside a repeater
+  they're the row template, and `<option>`s in a fragment still fold into their
   picker.
 * **Static attributes ([`src/lower/attr_table.rs`](src/lower/attr_table.rs)):**
   JSX string attributes remain strings; numeric or boolean values require
-  `{expr}`. Primitive attributes are validated against their declared kind (text,
-  boolean presence, numeric, or closed enum vocabulary). Invalid attribute
-  values (e.g. `variant="primry"`, `target="_parent"`, `rows="many"`) emit error
-  `AE1066` and leave the field unset rather than guessing a default. `<input
-  type>` values without a dedicated native form (`hidden`, `image`, `month`,
-  `week`) pass through to web SSR via `html_passthrough` and emit warning
-  `AE1049`.
+  `{expr}`. Primitive attributes are validated against their declared kind
+  (text, boolean presence, numeric, or closed enum vocabulary). Invalid
+  attribute values (e.g. `variant="primry"`, `target="_parent"`, `rows="many"`)
+  emit error `AE1066` and leave the field unset rather than guessing a default.
+  `<input type>` values without a dedicated native form (`hidden`, `image`,
+  `month`, `week`) pass through to web SSR via `html_passthrough` and emit
+  warning `AE1049`.
 * **Component inlining & spreads (`AE1070`):** Components are inlined at call
   sites with props bound by name. Spread attributes (`{...props}`) are expanded
   when the operand is an object literal, a constant/prop bound to an object
   literal, a rest-prop object (`function Surface({ title, ...rest })` then
   `<Box {...rest} />`), the whole `props` object, or `stylex.props(...)` on a
   host element; attributes apply left to right, so a later attribute overrides
-  an earlier spread key. Dynamic spreads that cannot be statically expanded
+  an earlier spread key. Dynamic spreads that can't be statically expanded
   (`{...computeProps()}`) emit error `AE1070`.
 * **Component body statements (`AE1071`):** Component bodies are lowered
   statically at compile time (constants bound, helpers processed). Early-return
@@ -298,19 +320,19 @@ scripting or trusted compilation opt in explicitly.
   branches gated by `conditional_render`; a test known at compile time (a
   literal prop, a module constant) keeps only the branch it selects. A branch
   may declare `const`s before its `return`. Any other imperative control flow
-  (an `if` that does not return, loops, `try`, `throw`, bare blocks) emits
+  (an `if` that doesn't return, loops, `try`, `throw`, bare blocks) emits
   error `AE1071` and is skipped.
 * **Rules of Hooks (`AE1071`):** A hook (`useState`, `useMemo`, `useX`, ...)
-  called after an early-return guard emits warning `AE1071` (it is lowered,
-  but React would not call it on every render); a hook declared inside a
+  called after an early-return guard emits warning `AE1071` (it's lowered,
+  but React wouldn't call it on every render); a hook declared inside a
   returning branch emits error `AE1071` and is skipped.
 * **Module and component-body helper functions (`AE1073`):**
   * **Demand-driven module helper hoisting:** Top-level helper functions (and
-    function-valued `const`s) in the route module or any imported module—including
-    pure utility modules that export no components—are hoisted into
-    `script_module` on demand by `(ModuleId, SymbolId)` reachability whenever
-    referenced from a handler, mount effect, or another hoisted helper, along
-    with any module-level constants they read transitively.
+    function-valued `const`s) in the route module or any imported
+    module—including pure utility modules that export no components—are hoisted
+    into `script_module` on demand by `(ModuleId, SymbolId)` reachability
+    whenever referenced from a handler, mount effect, or another hoisted helper,
+    along with any module-level constants they read transitively.
   * **Collision-free alpha-renaming:** Hoisted helpers are tracked by
     `(ModuleId, SymbolId)` (or `(BodyId, SymbolId)` for hoisted body helpers).
     The first helper to claim a name keeps its original identifier
@@ -332,10 +354,10 @@ scripting or trusted compilation opt in explicitly.
   the default. A choice between components (`icon={saved ? Check : Plus}`, or
   `const Icon = saved ? Check : Plus`) renders both, gated by
   `conditional_render`, or only the selected one when the test is known at
-  compile time. A tag whose prop or local does not hold a top-level component
+  compile time. A tag whose prop or local doesn't hold a top-level component
   (a string, a missing prop with no default, a value computed at runtime) emits
   error `AE1047`. Component recursion detection keys on `(ModuleId, Function)`
-  so identical component names in different files do not false-positive on
+  so identical component names in different files don't false-positive on
   `AE1057`.
 * **Pure helpers in bindings (`AE1058`):** A module-level helper -- a function
   declaration or a `const` arrow/function expression in the route module or an
@@ -345,8 +367,8 @@ scripting or trusted compilation opt in explicitly.
   helper's own module constants in scope. The body may be a single expression or
   `const` declarations, `if (cond) return a;` guards, and a final `return`.
   Nothing is left for a script to run, so the binding works with scripting
-  disabled and the helper is not reported as omitted (`AE2102`). When scripting
-  is enabled, helpers that cannot be inlined into CEL (e.g. using `let`/`var`,
+  disabled and the helper isn't reported as omitted (`AE2102`). When scripting
+  is enabled, helpers that can't be inlined into CEL (e.g. using `let`/`var`,
   loops, `new Set()`, `Object.keys()` on dynamic state, or custom classes) are
   automatically evaluated via a derived state slot (`__ae_derived_N`) updated by
   `__ae_derive()` in `script_module`.
@@ -357,12 +379,13 @@ scripting or trusted compilation opt in explicitly.
   guards on the emitted template nodes. Non-returning imperative statements in
   the callback body emit error `AE1076`. Callback parameters (`item`, `index`)
   push a lexical frame that shadows outer bindings of the same name.
-* **`children` precedence (`AE1072`) & JSX whitespace:** Nested JSX children take
-  precedence over an explicit `children={...}` attribute or spread key; supplying
-  both emits warning `AE1072`. JSX text whitespace follows standard React/Babel
-  rules (`tree::jsx_text`): single-line text preserves leading/trailing spaces
-  (`<Text> Save </Text>` -> `" Save "`), while multi-line text trims indentation
-  around line breaks and joins lines with a single space.
+* **`children` precedence (`AE1072`) & JSX whitespace:** Nested JSX children
+  take precedence over an explicit `children={...}` attribute or spread key;
+  supplying both emits warning `AE1072`. JSX text whitespace follows standard
+  React/Babel rules (`tree::jsx_text`): single-line text preserves
+  leading/trailing spaces (`<Text> Save </Text>` -> `" Save "`), while
+  multi-line text trims indentation around line breaks and joins lines with a
+  single space.
 
 ### Icons, Chips & Native Views
 * **Icon names (`<Icon name>`):** an icon is named by an Aether *semantic*
@@ -375,13 +398,13 @@ scripting or trusted compilation opt in explicitly.
   `arrow_back` and `chevron.backward` both mean `back`. A name the table
   doesn't know emits warning `AE1093` and passes through as written. Token
   references (`$sys.icon.share`, `var(--sys-icon-share)`) are resolved by the
-  app's `sys.icon.*` tokens and are not checked.
+  app's `sys.icon.*` tokens and aren't checked.
 * **Raw glyphs (`sf:` / `material:`):** `name="sf:heart.circle"` or
   `name="material:ios_share"` names a glyph directly, bypassing the table. It
   draws on the platforms that use that glyph set and nothing elsewhere.
 * **Fill (`fill="outline|filled"`, `filled`):** the typed `icon_fill`, which
   variant of the glyph every platform draws; without it the platform's default.
-  It cannot be bound: a dynamic value emits error `AE1092` (render two icons
+  It can't be bound: a dynamic value emits error `AE1092` (render two icons
   and choose with a condition). An *outline alias* (`favorite_border`,
   `star_border`, `help_outline`, `mail_outline`, `bookmark_border`) is
   normalized at compile time to its semantic name plus `fill="outline"`,
@@ -410,13 +433,14 @@ scripting or trusted compilation opt in explicitly.
   `fallback={…}`, lowered to the node's only child, a `FALLBACK` node.
 
 ### `className` and Dynamic `class_expr`
-`className` values are lowered by [`src/lower/class_names.rs`](src/lower/class_names.rs):
+`className` values are lowered by
+[`src/lower/class_names.rs`](src/lower/class_names.rs):
 * **Static folding (`class_selectors`):** String literals, template literals,
   `+` concatenations, and `clsx(...)` / `classnames(...)` calls whose operands
-  are compile-time constants fold into the node's `class_selectors` list (`null`,
-  `undefined`, and `false` contribute no class, matching React). Passing a
-  `StyleSheet.create` entry to `className` (`className={styles.card}`) emits
-  warning `AE1077` suggesting `style={styles.card}`.
+  are compile-time constants fold into the node's `class_selectors` list
+  (`null`, `undefined`, and `false` contribute no class, matching React).
+  Passing a `StyleSheet.create` entry to `className` (`className={styles.card}`)
+  emits warning `AE1077` suggesting `style={styles.card}`.
 * **State-dependent classes (`class_expr`):** When a `className` expression
   (including `clsx(...)` / `classnames(...)` with conditional strings, `&&`
   guards, arrays, or object literals `{ active: isActive }`) depends on runtime
@@ -473,7 +497,7 @@ Inline `style={{...}}` objects, `StyleSheet.create` entries (scoped per
 | Profile | Aborts on | Intended use |
 |---|---|---|
 | `permissive` | `Fatal` only | Local exploration; emits best-effort output whenever parsing and depth limits succeed |
-| `parity` (CLI/bundler default) | `Fatal`, `Error` | Cross-platform apps requiring consistent behavior across Web, Android, and iOS |
+| `parity` (CLI/bundler default) | `Fatal`, `Error` | Cross-platform apps requiring consistent behavior across Android, iOS, and Web |
 | `strict` | `Fatal`, `Error`, `Warning` | CI enforcement |
 
 `Fatal` diagnostics (`AE1001` syntax error, `AE1056` nesting/expansion limit,
@@ -494,9 +518,10 @@ Every dynamic expression or event handler is lowered into one of three tiers:
   enforces via `ActionPayload` (`Commands` vs `Script`) that an emitted `Action`
   proto carries **either** `commands` **or** `script_payload`, never both and
   never neither. Empty no-op handlers (`onTap={() => {}}`) emit no `Action`.
-* **Render-snapshot semantics on read-after-setter-write ([`src/lower/snapshot.rs`](src/lower/snapshot.rs)):**
-  When a synchronous handler body calls a React state setter (`setCount(count + 1)`)
-  and subsequently reads `count` (e.g. a second `setCount(count + 1)` or
+* **Render-snapshot semantics on read-after-setter-write
+  ([`src/lower/snapshot.rs`](src/lower/snapshot.rs)):** When a synchronous
+  handler body calls a React state setter (`setCount(count + 1)`) and
+  subsequently reads `count` (e.g. a second `setCount(count + 1)` or
   `setLog(count)`), the compiler captures a pre-mutation snapshot so value reads
   observe the entry value while functional updaters (`setCount(c => c + 1)`) and
   direct store mutations (`state.count += 1`) observe live store state:
@@ -510,7 +535,23 @@ Every dynamic expression or event handler is lowered into one of three tiers:
 * **Two-way input binding shortcut:** On text inputs, a change handler that
   directly passes a state setter (`onChangeText={setQuery}` or
   `onChange={e => setQuery(e.target.value)}`) lowers directly into a two-way
-  `value` state binding rather than an `Action`.
+  `value` state binding rather than an `Action` -- when the control has no
+  `value`, or its `value` reads that same state (`value={query}`,
+  `value={query ?? ''}`). A `value` computed from other data
+  (`value={draft === '' ? template : draft}`, `value={draft ?? saved}`, a
+  `useMemo` that falls back to a template) stays the control's one-way
+  `value` binding and the handler lowers as an ordinary `Action` on every
+  edit (an `onChange` handler lowers as `onInput`, as React's text
+  `onChange` runs per keystroke): every client shows the computed value and
+  follows it when what it reads changes (the web SSR renders it on first
+  paint and re-renders it through `ae-vd` comments), and typing runs the
+  handler. A `value` that plainly reads a different state than the handler
+  writes (`value={title}` with `setDraft(...)`) keeps the binding to the
+  handler's state, as before, and is warning `AE1105`. Radios, checkboxes and
+  controls with a computed `type` are unaffected. Limits: the web SSR
+  evaluates a computed `value` with the screen's compiled state (request-time
+  state reaches it once a key it reads changes on the client), and a native
+  field the user is editing is not overwritten until it loses focus.
 
 ## Mount Effects
 
@@ -536,16 +577,17 @@ body lower to the component instance's lifecycle scope
    ```
 2. **Lifecycle scope:** `UIScreen.lifecycle_scopes` gets one `LifecycleScope`
    per component instance with mount work (STATE_SEMANTICS.md §11.1): its `id`
-   (the instance path, or `screen`), its `depth`, its `guard` -- the
-   conjunction of every render condition the instance was inlined under
-   (`{c && ...}`, ternary branches, registry entries, guarded `return`s, a
-   closed `Dialog` / `Drawer`) -- and its actions. `on_mount` calls
+   (the instance path, or `screen`), its `depth`, its `guard` -- the conjunction
+   of every render condition the instance was inlined under (`{c && ...}`,
+   ternary branches, registry entries, guarded `return`s, a closed `Dialog` /
+   `Drawer`) -- and its actions. `on_mount` calls
    `Aether.helpers.__ae_mount_1();` and (only when a setup can statically return
-   a cleanup function) `on_unmount` calls `Aether.helpers.__ae_mount_1_teardown();`,
-   emitting suggestion `AE1027`. Clients mount and unmount scopes as their
-   guards change, inside the state transaction that changes them. What the
-   body renders does not matter: no node owns the effects, so nothing wraps
-   the body's nodes and a developer's own `onAppear` on a node runs beside them.
+   a cleanup function) `on_unmount` calls
+   `Aether.helpers.__ae_mount_1_teardown();`, emitting suggestion `AE1027`.
+   Clients mount and unmount scopes as their guards change, inside the state
+   transaction that changes them. What the body renders doesn't matter: no node
+   owns the effects, so nothing wraps the body's nodes and a developer's own
+   `onAppear` on a node runs beside them.
 3. **State of a conditionally rendered instance:** it starts fresh on every
    mount, as in React. A literal `useState` seed is written back on unmount; a
    dynamic one is seeded `null` and computed on mount -- a typed `SetState` of
@@ -555,19 +597,21 @@ body lower to the component instance's lifecycle scope
 4. **Repeater rows:** an instance inside a `.map(...)` row has no scope yet; its
    mount effects go on the row's node as `onAppear` / `onDisappear` actions
    (its node, its first node when several render together, else a wrapping
-   `Box`), and inside a picker they are refused with `AE2107`.
+   `Box`), and inside a picker they're refused with `AE2107`.
 5. **Constraints (`AE2107`):** non-mount framework hook statements
    (`useEffect(fn)` without `[]`, `useEffect(fn, [dep])`, or statement-level
    `useMemo`/`useRef`) emit `AE2107` and are never hoisted into
    `script_module`.
-6. **Late-bound module prelude ([`src/prelude_head.js`](src/prelude_head.js), [`src/prelude.js`](src/prelude.js)):**
-   The generated `script_module` reads zero runtime state at module definition
-   time (`__ae_sysv(k)` and `__ae_live_router()` resolve at call time, and
-   `Platform.OS` is a getter), ensuring deterministic behavior regardless of
-   whether the route script bundle loads before or after `Aether.boot()`.
+6. **Late-bound module prelude ([`src/prelude_head.js`](src/prelude_head.js),
+   [`src/prelude.js`](src/prelude.js)):** The generated `script_module` reads
+   zero runtime state at module definition time (`__ae_sysv(k)` and
+   `__ae_live_router()` resolve at call time, and `Platform.OS` is a getter),
+   ensuring deterministic behavior regardless of whether the route script bundle
+   loads before or after `Aether.boot()`.
 
 ## Binding Language Reference
 
+<!-- mdformat off(reason: generated from src/expr/vocab.rs by :aether_compiler_vocabulary_test) -->
 <!-- vocab:begin -->
 The binding language is defined in [`src/expr/vocab.rs`](src/expr/vocab.rs) and rendered directly into this section (verified by `:aether_compiler_vocabulary_test`). Every reactive binding is built exclusively from the forms and operations below; any unsupported construct emits `AE1058` with a suggested rewrite. Runtime values follow JavaScript semantics: numbers are IEEE 754 64-bit floats (exact `i64` integers use `int64_value` on the wire; non-integers, `-0`, and whole numbers outside `i64` use `double_value`), strings are UTF-16 code-unit sequences, and `null` is the single absent value (`undefined` lowers to `null`). Each row's behavior is verified by the single-operation conformance corpus (`testdata/conformance/expression_corpus.json`) and the depth-3 composed differential corpus (`testdata/conformance/differential_corpus.json`) across the native evaluator (`core`), the web JS emitter, and the SSR first-paint evaluator (`:aether_core_test`). Any remaining evaluator discrepancies are tracked in `testdata/conformance/known_gaps.json`.
 
@@ -700,6 +744,7 @@ The binding language is defined in [`src/expr/vocab.rs`](src/expr/vocab.rs) and 
 | `.getMilliseconds()` | `getMilliseconds` | on a timestamp; no arguments | number | Returns the millisecond (`0`–`999`) in local time. *Platform-defined: no conformance case.* |
 | `.getUTCMilliseconds()` | `getUTCMilliseconds` | on a timestamp; no arguments | number | Returns the millisecond (`0`–`999`) in UTC. |
 <!-- vocab:end -->
+<!-- mdformat on -->
 
 ## Trust Model & Security Boundaries
 
@@ -709,12 +754,13 @@ The binding language is defined in [`src/expr/vocab.rs`](src/expr/vocab.rs) and 
 * **Action batch cap (`AE1040`):** Untrusted screens may emit at most
   `SECURITY_MAX_ACTION_BATCH_UNTRUSTED` (8) commands per event trigger, counted
   recursively across `batch`, `parallel`, `delayed`, and server-action
-  callbacks. Exceeding 8 commands emits `AE1040`. Trusted screens are not
+  callbacks. Exceeding 8 commands emits `AE1040`. Trusted screens aren't
   capped.
-* **Script sandboxing:** `Trust` does not disable script lowering (only the
+* **Script sandboxing:** `Trust` doesn't disable script lowering (only the
   app-wide `scripting` option does, via `AE2101`/`AE2102`). Instead, untrusted
   route scripts execute inside a sandbox at runtime:
-  * **Android & iOS:** Executed in an isolated Boa JS context (`core/src/boa_runtime.rs`).
+  * **Android & iOS:** Executed in an isolated Boa JS context
+    (`core/src/boa_runtime.rs`).
   * **Web SSR & runtime:** `client/web/ssr` emits untrusted handlers and
     `script_module` into `<stem>.<hash>.sandbox.js` rather than the app-origin
     page script, and the web runtime executes them inside a null-origin
@@ -722,8 +768,8 @@ The binding language is defined in [`src/expr/vocab.rs`](src/expr/vocab.rs) and 
 * **Lexical import confinement (`AE1061`, `AE1062`, `AE1063`):**
   * Relative imports are confined lexically to `--resolve-dir` (or the entry
     file's parent directory): `..` segments are normalized without following
-    symlinks (`resolver.rs::confined_candidates`), so confinement holds identically
-    for disk and in-memory `FileResolver`s.
+    symlinks (`resolver.rs::confined_candidates`), so confinement holds
+    identically for disk and in-memory `FileResolver`s.
   * Every candidate expansion (`x.tsx`, `x/index.tsx`, etc.) is checked before
     any read. A path escaping the root emits `AE1061` without touching the
     resolver; an unreadable module emits error `AE1062`; an unreadable or

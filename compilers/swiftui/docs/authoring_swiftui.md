@@ -14,13 +14,13 @@
   limitations under the License.
 -->
 
-# Authoring Aether Screens in SwiftUI
+# Author Aether screens in SwiftUI
 
 Aether compiles standard SwiftUI `View` structs (`.swift`) directly into
-cross-platform `UIScreen` Protocol Buffer payloads rendered natively across iOS,
-Android, Web, Windows, and Flutter.
+cross-platform `UIScreen` Protocol Buffer payloads rendered natively across
+Android, iOS, Web, and Flutter.
 
-## Minimal Screen
+## Minimal screen
 
 ```swift
 import SwiftUI
@@ -47,7 +47,7 @@ struct CounterScreen: View {
 }
 ```
 
-## State, Persistence & Two-Way `$binding`s
+## State, persistence, and two-way `$binding`s
 
 -   `@State private var query = ""` — ephemeral screen state.
 -   `@AppStorage("theme") private var theme = "dark"` — persistent cross-page
@@ -59,16 +59,17 @@ struct CounterScreen: View {
 -   `@Environment(\.colorScheme) private var colorScheme` — reactive `"dark"` /
     `"light"` theme token.
 
-## Inside-Out Modifier Ordering
+## Inside-out modifier ordering
 
 SwiftUI modifiers wrap views from the inside out:
 
--   `.padding(12).background(Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)).cornerRadius(10)` applies
-    `12pt` inner padding inside the rounded surface.
+-   `.padding(12).background(Color(red: 30 / 255, green: 41 / 255, blue: 59 /
+    255)).cornerRadius(10)` applies `12pt` inner padding inside the rounded
+    surface.
 -   `.padding(.top, 16)` placed *after* `.background(...)` adds `16pt` outer
     spacing around the painted card.
 
-## Stock SwiftUI First, Aether Views by Name
+## Stock SwiftUI first, Aether views by name
 
 Every screen is Swift an iOS developer can compile: `lib/AetherSwiftDSL.swift`
 declares the Aether-only APIs, and

@@ -51,7 +51,7 @@ struct StreamingSsrScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           Suspense(
@@ -74,7 +74,7 @@ struct StreamingSsrScreen: View {
               )
               .font(.subheadline)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)

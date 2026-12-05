@@ -1630,3 +1630,201 @@ mod tests {
         assert_eq!(stock_video_players(other), None);
     }
 }
+
+// ---------------------------------------------------------------------------
+// One-shot code scans
+// ---------------------------------------------------------------------------
+
+/// The value `n` pops when it is `Navigator.pop(ctx, v)` or `Navigator.of(ctx).pop(v)`.
+fn popped_value<'a>(code: &'a DartCode, n: &Node) -> Option<&'a str> {
+    let (callee, args) = n.call()?;
+    let Kind::Member { target, name, .. } = &callee.kind else { return None };
+    if name != "pop" {
+        return None;
+    }
+    let value = if target.ident() == Some("Navigator") {
+        args.get(1)?
+    } else {
+        let (inner, _) = target.call()?;
+        if inner.qualified() != Some(("Navigator", "of")) {
+            return None;
+        }
+        args.first()?
+    };
+    Some(code.text(&value.range))
+}
+
+/// The end of the statement ending at `end`, past its `;`.
+fn past_semicolon(src: &str, end: usize) -> usize {
+    if src[end..].starts_with(';') {
+        end + 1
+    } else {
+        end
+    }
+}
+
+/// Whether `stmt` is a dismissal or lifecycle guard the scan continuation makes moot:
+/// `if (code == null) return;`, `if (!mounted) return;`, `if (!context.mounted) return;`.
+fn is_scan_guard(code: &DartCode, stmt: &Node, bound: &str) -> bool {
+    let compact: String = code.text(&stmt.range).chars().filter(|c| !c.is_whitespace()).collect();
+    let compact = compact.trim_end_matches(';');
+    [format!("{bound}==null"), "!mounted".to_string(), "!context.mounted".to_string()]
+        .iter()
+        .any(|cond| compact == format!("if({cond})return") || compact == format!("if({cond}){{return;}}"))
+}
+
+/// The second parameter name of a `(context, error)` closure.
+fn second_param<'a>(code: &'a DartCode, closure: &Node) -> Option<&'a str> {
+    let Kind::Closure { params, .. } = &closure.kind else { return None };
+    let inner = code.text(params).trim().strip_prefix('(')?.strip_suffix(')')?;
+    inner.split(',').nth(1)?.split_whitespace().last()
+}
+
+/// The statements a `MobileScanner` `errorBuilder` runs for their effect, rewritten for the
+/// runtime's error message: the body of its `addPostFrameCallback` (or its statements before
+/// `return`), without the `Navigator.pop` that closes the modal (the runtime closes it).
+fn scan_error_body(code: &DartCode, error_builder: &Node, err: &str) -> Option<String> {
+    let Kind::Closure { body, .. } = &error_builder.kind else { return None };
+    let Kind::Block(stmts) = &body.kind else { return None };
+    let post_frame = all(body).into_iter().find_map(|n| {
+        let (callee, args) = n.call()?;
+        match &callee.kind {
+            Kind::Member { name, .. } if name == "addPostFrameCallback" => args.first(),
+            _ => None,
+        }
+    });
+    let text = match post_frame.map(|cb| &cb.kind) {
+        Some(Kind::Closure { body: cb_body, .. }) if matches!(cb_body.kind, Kind::Block(_)) => {
+            code.text(&(cb_body.range.start + 1..cb_body.range.end - 1)).to_string()
+        }
+        Some(Kind::Closure { body: cb_body, .. }) => format!("{};", code.text(&cb_body.range)),
+        _ => {
+            let effects: Vec<&Node> = stmts
+                .iter()
+                .take_while(|s| !matches!(&s.kind, Kind::Group { tag: "return", .. }))
+                .collect();
+            match (effects.first(), effects.last()) {
+                (Some(a), Some(b)) => code
+                    .text(&(a.range.start..past_semicolon(code.as_str(), b.range.end)))
+                    .to_string(),
+                _ => String::new(),
+            }
+        }
+    };
+    let inner = DartCode::new(&text);
+    let mut edits = Edits::default();
+    for n in all(inner.tree()) {
+        let is_bare_pop = matches!(n.call(), Some((callee, args))
+            if matches!(&callee.kind, Kind::Member { name, .. } if name == "pop")
+                && popped_value(&inner, n).is_none()
+                && args.len() <= 1
+                && code_mentions_navigator(&inner, callee));
+        if is_bare_pop {
+            edits.replace(n.range.start..past_semicolon(&text, n.range.end), "");
+        }
+    }
+    let mut out = edits.apply(&text).unwrap_or(text);
+    for op in ["==", "!="] {
+        out = out.replace(
+            &format!("{err}.errorCode {op} MobileScannerErrorCode.permissionDenied"),
+            &format!("{err}.message {op} 'PermissionDenied'"),
+        );
+    }
+    out = out
+        .replace(&format!("${{{err}}}"), &format!("${{{err}.message}}"))
+        .replace(&format!("{err}.toString()"), &format!("{err}.message"));
+    Some(replace_bare_interpolation(out.trim(), err))
+}
+
+fn code_mentions_navigator(code: &DartCode, callee: &Node) -> bool {
+    code.text(&callee.range).starts_with("Navigator")
+}
+
+/// A one-shot scan in an awaited modal:
+///
+/// ```dart
+/// final code = await showModalBottomSheet<String>(
+///   context: context,
+///   builder: (context) => MobileScanner(
+///     onDetect: (capture) => Navigator.pop(context, capture.barcodes.first.rawValue),
+///     errorBuilder: (context, error) { ...; return const SizedBox.shrink(); },
+///   ),
+/// );
+/// if (code == null) return;
+/// REST
+/// ```
+///
+/// (or `showDialog<String>`) -> `Aether.camera.scanQrCode().then((code) { REST })
+/// .catchError((error) { if (error.message != 'Cancelled') { ERROR } })`: the runtime opens the
+/// system scanner, the statements after the `await` run with the scanned value, dismissing
+/// runs nothing, and the `errorBuilder`'s effects run on failure.
+pub(super) fn scanner_modals(src: &str) -> Option<String> {
+    if !src.contains("MobileScanner") {
+        return None;
+    }
+    let code = DartCode::new(src);
+    let paths = with_paths(code.tree());
+    for (n, path) in &paths {
+        let Some((callee, args)) = n.call() else { continue };
+        if !matches!(callee.ident(), Some("showModalBottomSheet" | "showDialog")) {
+            continue;
+        }
+        let Some(builder) = named(args, "builder") else { continue };
+        let Some(scanner_args) = all(builder).into_iter().find_map(|x| call_of(x, "MobileScanner"))
+        else {
+            continue;
+        };
+        let Some(on_detect) = named(scanner_args, "onDetect") else { continue };
+        if all(on_detect).iter().all(|x| popped_value(&code, x).is_none()) {
+            continue;
+        }
+        // `final code = await showModalBottomSheet<String>(...);` directly in a block.
+        let [.., block, decl, var, awaited] = path.as_slice() else { continue };
+        let (Kind::Block(stmts), Kind::VarDecl(_), Kind::Variable { name: bound, .. }) =
+            (&block.kind, &decl.kind, &var.kind)
+        else {
+            continue;
+        };
+        if !matches!(&awaited.kind, Kind::Prefix { op, .. } if op == "await") {
+            continue;
+        }
+        let mut rest_start = past_semicolon(src, decl.range.end);
+        let after_decl = rest_start;
+        for s in stmts.iter().filter(|s| s.range.start >= after_decl) {
+            if !is_scan_guard(&code, s, bound) {
+                break;
+            }
+            rest_start = past_semicolon(src, s.range.end);
+        }
+        let body_end = block.range.end - 1;
+        let rest = src[rest_start..body_end].trim();
+        let err = named(scanner_args, "errorBuilder")
+            .and_then(|eb| second_param(&code, eb).map(|p| (eb, p.to_string())));
+        let catch = match err {
+            Some((eb, err)) => {
+                let body = scan_error_body(&code, eb, &err).unwrap_or_default();
+                format!("({err}) {{ if ({err}.message != 'Cancelled') {{ {body} }} }}")
+            }
+            None => "(error) {}".to_string(),
+        };
+        let then_async = if rest.contains("await ") { " async" } else { "" };
+        let scan = format!(
+            "Aether.camera.scanQrCode().then(({bound}){then_async} {{ {rest} }}).catchError({catch});"
+        );
+        // Drop `async` before the body when nothing before the scan awaits.
+        let head = src[..block.range.start].trim_end();
+        let head = match head.strip_suffix("async") {
+            Some(h) if !src[block.range.start..decl.range.start].contains("await ") => h.trim_end(),
+            _ => head,
+        };
+        let mut out = String::new();
+        out.push_str(head);
+        out.push(' ');
+        out.push_str(&src[block.range.start..decl.range.start]);
+        out.push_str(&scan);
+        out.push('\n');
+        out.push_str(&src[body_end..]);
+        return Some(out);
+    }
+    None
+}

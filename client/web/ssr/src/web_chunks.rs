@@ -1264,6 +1264,10 @@ fn build_aether_html_chunks_from_artifacts_impl(
         system_tag.push_str(",\"base_path\":");
         system_tag.push_str(&crate::js::quote(&base_path));
     }
+    if let Some(decoder) = effective_head_cfg.qr_decoder.as_deref().filter(|d| !d.is_empty()) {
+        system_tag.push_str(",\"qr_decoder\":");
+        system_tag.push_str(&crate::js::quote(decoder));
+    }
     let url_style = aether_common::route_url::UrlStyle::parse(&effective_head_cfg.url_style);
     if url_style != aether_common::route_url::UrlStyle::Clean {
         system_tag.push_str(",\"url_style\":");

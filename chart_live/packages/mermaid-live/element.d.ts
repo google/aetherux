@@ -29,6 +29,9 @@ export interface MermaidLiveEventMap {
   error: CustomEvent<{diagnostics: Diagnostic[]; report: Report}>;
   'node-click': CustomEvent<HitTarget>;
   'node-hover': CustomEvent<HitTarget | null>;
+  /** With the `edge-hits` attribute: an edge, transition or relationship (`kind: 'edge'`). */
+  'edge-click': CustomEvent<HitTarget>;
+  'edge-hover': CustomEvent<HitTarget | null>;
 }
 
 /** The `<mermaid-live>` custom element. */

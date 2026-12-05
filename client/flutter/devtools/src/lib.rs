@@ -786,6 +786,12 @@ fn build_svg_element_from_json(spec: &Value) -> lp::SvgElement {
             if let Some(slop) = r.get("stroke_slop").and_then(Value::as_f64) {
                 hr.set_stroke_slop(slop as f32);
             }
+            if let Some(from) = r.get("from_id").and_then(Value::as_str) {
+                hr.set_from_id(from);
+            }
+            if let Some(to) = r.get("to_id").and_then(Value::as_str) {
+                hr.set_to_id(to);
+            }
             el.hit_regions_mut().push(hr);
         }
     }

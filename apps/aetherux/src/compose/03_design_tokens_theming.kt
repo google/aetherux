@@ -64,7 +64,7 @@ fun DesignTokensThemingScreen() {
         Text(
           text =
             "Aether provides a cross-platform design token engine conforming to W3C DTCG standards, paired with native accessibility tree compilation across Android, iOS, and Web.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -79,6 +79,7 @@ fun DesignTokensThemingScreen() {
             "Standard components automatically resolve semantic theme tokens and compile accessibility attributes across Android (TalkBack), iOS (VoiceOver), and Web (ARIA).",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Column(
@@ -100,6 +101,7 @@ fun DesignTokensThemingScreen() {
                 "Select a button to inspect the announcement produced by native screen readers.",
               color = AetherTheme.colors.textMuted,
               fontSize = 12.sp,
+              modifier = Modifier.paragraph(),
             )
 
             Row(
@@ -264,6 +266,7 @@ fun DesignTokensThemingScreen() {
             text = "Elevation tokens define layered depth via ambient and key shadows.",
             color = AetherTheme.colors.textMuted,
             fontSize = 14.sp,
+            modifier = Modifier.paragraph(),
           )
           Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

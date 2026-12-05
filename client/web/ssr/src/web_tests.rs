@@ -535,6 +535,46 @@ fn host_functions_script_loads_after_the_runtime_on_full_pages() {
     assert!(!chunks(true, &WebHeadConfig::default()).contains("host_functions"));
 }
 
+/// `web.head.qr_decoder` reaches the runtime as `sys.qr_decoder`, and only when configured.
+#[test]
+fn qr_decoder_is_published_in_the_system_tag_when_configured() {
+    let mut artifacts = CanonicalLayoutArtifacts::default();
+    artifacts.shell_root_html = r#"<div id="ae-root">Content</div>"#.to_string();
+    artifacts.route = "/".to_string();
+    let page = |head: &WebHeadConfig| {
+        let (c1, c2, _, tail) = build_aether_html_chunks_from_artifacts_with_bridge_and_config(
+            &artifacts,
+            "",
+            "h",
+            "{}",
+            None,
+            true,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+            Some(head),
+            false,
+        );
+        format!("{c1}{c2}{tail}")
+    };
+    let head = WebHeadConfig {
+        qr_decoder: Some("/vendor/jsQR.js".to_string()),
+        ..Default::default()
+    };
+    assert!(page(&head).contains(r#""qr_decoder":"/vendor/jsQR.js""#), "{}", page(&head));
+    // (The inlined runtime mentions the key; only the system tag carries it as JSON.)
+    assert!(!page(&WebHeadConfig::default()).contains(r#""qr_decoder":"#));
+    let parsed: WebHeadConfig =
+        serde_json::from_str(r#"{"qr_decoder": "/vendor/jsQR.js"}"#).expect("web.head parses");
+    assert_eq!(parsed.qr_decoder.as_deref(), Some("/vendor/jsQR.js"));
+}
+
 #[test]
 fn test_build_aether_html_chunks_inline_strategies() {
     let mut artifacts = CanonicalLayoutArtifacts::default();

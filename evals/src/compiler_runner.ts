@@ -588,9 +588,9 @@ export function fitArgs(
     '--density',
     String(task.density),
     '--max-renders',
-    '40',
+    '120',
     '--max-seconds',
-    '4',
+    '6',
     '--audit',
   ];
   if (task.platform) {

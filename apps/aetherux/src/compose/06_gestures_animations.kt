@@ -71,7 +71,7 @@ fun GesturesAnimationsScreen() {
         Text(
           text =
             "Learn how to handle double taps, long presses, drag offsets, and drag-and-drop card reordering.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -96,6 +96,7 @@ fun GesturesAnimationsScreen() {
             text = "Double-tap or long-press the card below.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
 
           // Telemetry Indicator
@@ -160,6 +161,7 @@ fun GesturesAnimationsScreen() {
             "Drag the card left and right to see reactive translation coordinates in real time.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         // Drag Container Track
@@ -214,6 +216,7 @@ fun GesturesAnimationsScreen() {
           text = "Drag and drop the cards to reorder them in the list.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

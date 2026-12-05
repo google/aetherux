@@ -1,0 +1,19 @@
+{
+  "name": "chart-live",
+  "version": "0.1.0",
+  "description": "Zero-install launcher for the chart-live CLI and MCP server (Mermaid-Live and D3-Live): npx chart-live mcp.",
+  "license": "Apache-2.0",
+  "bin": {
+    "chart-live": "bin/chart-live.js"
+  },
+  "files": [
+    "bin/*",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -17,6 +17,7 @@
   },
   "events": {
     "onNodeClick": {"id": "string", "kind": "string", "label": "string", "callback": "string", "tooltip": "string"},
+    "onEdgeClick": {"id": "string", "kind": "string", "label": "string", "from": "string", "to": "string"},
     "onRender": {"width": "number", "height": "number"},
     "onError": {"code": "string", "line": "integer", "message": "string", "suggestedFix": "string"}
   },
@@ -50,6 +51,34 @@
       ]
     },
     "preload": "auto"
+  },
+  "aot": {
+    "source": {"prop": "code", "file_prop": "src", "extensions": [".mmd"]},
+    "client_only_props": ["editable", "panZoom", "streaming"],
+    "hit_events": [{"event": "onNodeClick"}, {"event": "onEdgeClick", "kind": "edge"}],
+    "max_hit_regions": 200,
+    "source_toggle_prop": "showSource",
+    "client_runtime": "auto",
+    "markdown_fences": ["mermaid"]
+  },
+  "dialects": {
+    "compose": {
+      "standalone_hint": "Render the diagram as an image or in a `WebView`."
+    },
+    "swiftui": {
+      "standalone_hint": "Render the diagram as an image or in a `WKWebView`.",
+      "events": {
+        "onNodeTap": "onNodeClick",
+        "onEdgeTap": "onEdgeClick"
+      }
+    },
+    "flutter": {
+      "standalone_hint": "Render the diagram as an image or in a `WebViewWidget`.",
+      "events": {
+        "onNodeTap": "onNodeClick",
+        "onEdgeTap": "onEdgeClick"
+      }
+    }
   },
   "capabilities": {
     "diagrams": {"props": ["code"]}

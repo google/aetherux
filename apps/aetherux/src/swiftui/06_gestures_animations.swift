@@ -72,7 +72,7 @@ struct GesturesAnimationsScreen: View {
               Text("Double-tap or long-press the card below.")
                 .font(.caption)
                 .foregroundStyle(AetherTheme.colors.textMuted)
-                .lineSpacing(AetherTheme.leading.relaxed)
+                .lineSpacing(AetherTheme.leading.normal)
 
               Text("Last Gesture: " + lastGesture)
                 .font(.subheadline.bold())
@@ -114,7 +114,7 @@ struct GesturesAnimationsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             ZStack(alignment: .leading) {
               ZStack {
@@ -153,7 +153,7 @@ struct GesturesAnimationsScreen: View {
             Text("Drag and drop the cards to reorder them in the list.")
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
             VStack(alignment: .leading, spacing: 8) {
               ForEach(Array(cards.enumerated()), id: \.offset) { idx, card in

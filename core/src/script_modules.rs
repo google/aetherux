@@ -31,8 +31,13 @@
 //! Each realm gets the host API as `globalThis.__aether_host__`
 //! ([`HOST_API_VERSION`]): `version`, `now()`, `log(level, message)`,
 //! `charge(units)`, `measureText(text, font)`, and `evalBudgeted(source)`.
+//!
+//! A module may also declare named `chunks`: sources evaluated on demand,
+//! each as a top-level script of its own, when the host calls
+//! [`LOAD_CHUNKS_FUNCTION`] with the chunk ids. A chunk never runs inside
+//! another script's frame and is charged to the load ceiling, not a call's.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use crate::constants::*;
@@ -41,6 +46,12 @@ use crate::LockRecover;
 /// Version of `globalThis.__aether_host__`. Modules check it; a breaking
 /// change increments it.
 pub const HOST_API_VERSION: u32 = 1;
+
+/// Reserved function path: `call_module(name, LOAD_CHUNKS_FUNCTION, ids)` evaluates
+/// the module's named chunks (each a string argument, or one JSON array of ids)
+/// as top-level scripts in its realm, skipping ones already loaded, and returns
+/// the JSON array of every chunk id loaded in the realm.
+pub const LOAD_CHUNKS_FUNCTION: &str = "__aether_host__.loadChunks";
 
 /// Engine limits a module runs under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +135,8 @@ pub struct ModuleSpec {
     pub name: String,
     /// Sources evaluated in order into the module's realm on first use.
     pub sources: Vec<String>,
+    /// Named on-demand sources, loaded by calling [`LOAD_CHUNKS_FUNCTION`].
+    pub chunks: BTreeMap<String, Vec<String>>,
     pub limits: ModuleLimits,
     /// Kernel extensions bound into the realm before the sources run
     /// (`script_kernels::register_table`). An unregistered one binds nothing.
@@ -163,6 +176,13 @@ fn module_name_is_valid(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "@/._-:".contains(c))
 }
 
+fn chunk_id_is_valid(id: &str) -> bool {
+    let mut chars = id.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c.is_ascii_digit())
+        && id.len() <= 64
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
 /// A dotted path of identifiers (`ThreeEngine.compileToGLB`), so a call is
 /// always `path(...args)` and never arbitrary source.
 fn function_path_is_valid(path: &str) -> bool {
@@ -186,7 +206,12 @@ pub fn register_module(mut spec: ModuleSpec) -> Result<(), String> {
     if !module_name_is_valid(&spec.name) {
         return Err(format!("invalid module name {:?}", spec.name));
     }
-    let bytes: usize = spec.sources.iter().map(String::len).sum();
+    if let Some(bad) = spec.chunks.keys().find(|id| !chunk_id_is_valid(id)) {
+        return Err(format!("module {:?}: invalid chunk id {bad:?}", spec.name));
+    }
+    let source_bytes: usize = spec.sources.iter().map(String::len).sum();
+    let chunk_bytes: usize = spec.chunks.values().flat_map(|v| v.iter()).map(String::len).sum();
+    let bytes = source_bytes.saturating_add(chunk_bytes);
     if bytes > SECURITY_PACKAGE_MAX_SOURCE_BYTES {
         return Err(format!(
             "module {:?} has {bytes} source bytes; the limit is {SECURITY_PACKAGE_MAX_SOURCE_BYTES}",
@@ -333,7 +358,13 @@ pub fn register_module_from_wire(
     } else {
         ModuleLimits::from_json(limits_json)?
     };
-    register_module(ModuleSpec { name: name.to_string(), sources, limits, kernel_extensions })
+    register_module(ModuleSpec {
+        name: name.to_string(),
+        sources,
+        chunks: BTreeMap::new(),
+        limits,
+        kernel_extensions,
+    })
 }
 
 /// [`call_module`] from bridge inputs: `args` is a `script_module_wire`
@@ -354,8 +385,14 @@ const BUNDLED_DIR_PREFIX: &str = "aether_script_modules/";
 struct IndexModule {
     name: String,
     sources: Vec<String>,
+    chunks: BTreeMap<String, Vec<String>>,
     limits: ModuleLimits,
     kernel_extensions: Vec<String>,
+}
+
+fn is_valid_bundled_path(path: &str) -> bool {
+    path.starts_with(BUNDLED_DIR_PREFIX)
+        && !path.split('/').any(|part| part == ".." || part.is_empty())
 }
 
 fn parse_index(index_json: &str) -> Result<Vec<IndexModule>, String> {
@@ -389,11 +426,49 @@ fn parse_index(index_json: &str) -> Result<Vec<IndexModule>, String> {
                 .ok_or("script module index: module without a name")?
                 .to_string();
             let sources = strings(m, "sources")?;
-            if let Some(bad) = sources.iter().find(|s| {
-                !s.starts_with(BUNDLED_DIR_PREFIX)
-                    || s.split('/').any(|part| part == ".." || part.is_empty())
-            }) {
+            if let Some(bad) = sources.iter().find(|s| !is_valid_bundled_path(s)) {
                 return Err(format!("script module index: {name}: bad source path {bad:?}"));
+            }
+            let mut chunks = BTreeMap::new();
+            match m.get("chunks") {
+                None | Some(serde_json::Value::Null) => {}
+                Some(serde_json::Value::Object(map)) => {
+                    for (chunk_id, val) in map {
+                        if !chunk_id_is_valid(chunk_id) {
+                            return Err(format!(
+                                "script module index: {name}: bad chunk id {chunk_id:?}"
+                            ));
+                        }
+                        let Some(items) = val.as_array() else {
+                            return Err(format!(
+                                "script module index: {name}: chunk {chunk_id:?} must be an array"
+                            ));
+                        };
+                        if items.is_empty() {
+                            return Err(format!(
+                                "script module index: {name}: chunk {chunk_id:?} is empty"
+                            ));
+                        }
+                        let mut paths = Vec::with_capacity(items.len());
+                        for item in items {
+                            let Some(p) = item.as_str() else {
+                                return Err(format!(
+                                    "script module index: {name}: bad path in chunk {chunk_id:?}"
+                                ));
+                            };
+                            if !is_valid_bundled_path(p) {
+                                return Err(format!(
+                                    "script module index: {name}: bad chunk path {p:?}"
+                                ));
+                            }
+                            paths.push(p.to_owned());
+                        }
+                        chunks.insert(chunk_id.clone(), paths);
+                    }
+                }
+                Some(_) => {
+                    return Err(format!("script module index: {name}: bad chunks"));
+                }
             }
             let limits = match m.get("limits") {
                 None | Some(serde_json::Value::Null) => ModuleLimits::default(),
@@ -402,6 +477,7 @@ fn parse_index(index_json: &str) -> Result<Vec<IndexModule>, String> {
             Ok(IndexModule {
                 name,
                 sources,
+                chunks,
                 limits,
                 kernel_extensions: strings(m, "kernel_extensions")?,
             })
@@ -409,10 +485,19 @@ fn parse_index(index_json: &str) -> Result<Vec<IndexModule>, String> {
         .collect()
 }
 
-/// The source files a bundled index names, in order, so the platform can read
-/// them (from the APK's assets, say) and pass them to [`register_index`].
+/// The source files a bundled index names, in order (each module's eager
+/// `sources` followed by its `chunks` in sorted chunk-id order), so the
+/// platform can read them (from the APK's assets, say) and pass them to
+/// [`register_index`].
 pub fn index_source_paths(index_json: &str) -> Result<Vec<String>, String> {
-    Ok(parse_index(index_json)?.into_iter().flat_map(|m| m.sources).collect())
+    let mut paths = Vec::new();
+    for m in parse_index(index_json)? {
+        paths.extend(m.sources);
+        for chunk_paths in m.chunks.into_values() {
+            paths.extend(chunk_paths);
+        }
+    }
+    Ok(paths)
 }
 
 /// Registers every module in a bundled index. `contents` holds the files
@@ -420,7 +505,10 @@ pub fn index_source_paths(index_json: &str) -> Result<Vec<String>, String> {
 /// modules registered; stops at the first module that fails to register.
 pub fn register_index(index_json: &str, contents: Vec<String>) -> Result<usize, String> {
     let modules = parse_index(index_json)?;
-    let wanted: usize = modules.iter().map(|m| m.sources.len()).sum();
+    let wanted: usize = modules
+        .iter()
+        .map(|m| m.sources.len() + m.chunks.values().map(Vec::len).sum::<usize>())
+        .sum();
     if contents.len() != wanted {
         return Err(format!("script module index names {wanted} sources; got {}", contents.len()));
     }
@@ -428,9 +516,15 @@ pub fn register_index(index_json: &str, contents: Vec<String>) -> Result<usize, 
     let count = modules.len();
     for m in modules {
         let sources: Vec<String> = contents.by_ref().take(m.sources.len()).collect();
+        let mut chunks = BTreeMap::new();
+        for (chunk_id, chunk_paths) in m.chunks {
+            let chunk_sources: Vec<String> = contents.by_ref().take(chunk_paths.len()).collect();
+            chunks.insert(chunk_id, chunk_sources);
+        }
         register_module(ModuleSpec {
             name: m.name,
             sources,
+            chunks,
             limits: m.limits,
             kernel_extensions: m.kernel_extensions,
         })?;
@@ -440,7 +534,7 @@ pub fn register_index(index_json: &str, contents: Vec<String>) -> Result<usize, 
 
 #[cfg(feature = "boa_scripting")]
 mod worker {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
     use std::sync::mpsc;
     use std::sync::Mutex;
     use std::time::{Duration, Instant};
@@ -532,6 +626,8 @@ mod worker {
     struct Loaded {
         realm: Realm,
         spec: Arc<ModuleSpec>,
+        /// Chunks evaluated into this realm (`LOAD_CHUNKS_FUNCTION`).
+        chunks: BTreeSet<String>,
     }
 
     #[derive(Default)]
@@ -544,7 +640,7 @@ mod worker {
 
     /// The call in progress on this (worker) thread.
     struct ActiveCall {
-        module: String,
+        spec: Arc<ModuleSpec>,
         work_units: u64,
         started: Instant,
         ceiling: Duration,
@@ -559,7 +655,7 @@ mod worker {
     }
 
     pub(super) fn active_module() -> String {
-        ACTIVE.with(|a| a.borrow().as_ref().map(|c| c.module.clone())).unwrap_or_default()
+        ACTIVE.with(|a| a.borrow().as_ref().map(|c| c.spec.name.clone())).unwrap_or_default()
     }
 
     /// Charges `units` of native work to the call in progress.
@@ -572,7 +668,7 @@ mod worker {
                 Err(JsNativeError::range()
                     .with_message(format!(
                         "module {:?} exceeded {SECURITY_PACKAGE_MAX_NATIVE_WORK_UNITS} native work units",
-                        call.module
+                        call.spec.name
                     ))
                     .into())
             } else {
@@ -593,7 +689,7 @@ mod worker {
         let mut message = message.map(|s| s.to_std_string_escaped()).unwrap_or_default();
         message.truncate(SECURITY_SCRIPT_MAX_CONSOLE_BYTES);
         let module =
-            ACTIVE.with(|a| a.borrow().as_ref().map(|c| c.module.clone())).unwrap_or_default();
+            ACTIVE.with(|a| a.borrow().as_ref().map(|c| c.spec.name.clone())).unwrap_or_default();
         match level.as_str() {
             "error" | "warn" => aether_warn!("[module {module}] {message}"),
             _ => aether_debug!("[module {module}] {message}"),
@@ -659,7 +755,7 @@ mod worker {
                 return Err(JsNativeError::range()
                     .with_message(format!(
                         "module {:?} exceeded maximum evalBudgeted depth ({MAX_EVAL_BUDGETED_DEPTH})",
-                        call.module
+                        call.spec.name
                     ))
                     .into());
             }
@@ -706,21 +802,6 @@ mod worker {
                 NativeFunction::from_fn_ptr(script_host_2d::host_point_in_path),
                 js_string!("pointInPath"),
                 4,
-            )
-            .function(
-                NativeFunction::from_fn_ptr(script_host_2d::host_delaunay),
-                js_string!("delaunay"),
-                1,
-            )
-            .function(
-                NativeFunction::from_fn_ptr(script_host_2d::host_contours),
-                js_string!("contours"),
-                4,
-            )
-            .function(
-                NativeFunction::from_fn_ptr(script_host_2d::host_force_step),
-                js_string!("forceStep"),
-                3,
             )
             .function(
                 NativeFunction::from_fn_ptr(script_host_2d::host_apply_attrs),
@@ -925,7 +1006,7 @@ mod worker {
                 Ok(()) => {
                     self.modules.insert(
                         spec.name.clone(),
-                        Loaded { realm: realm.clone(), spec: Arc::clone(spec) },
+                        Loaded { realm: realm.clone(), spec: Arc::clone(spec), chunks: BTreeSet::new() },
                     );
                     Ok(realm)
                 }
@@ -939,7 +1020,7 @@ mod worker {
         }
 
         /// Loads `spec` into the current realm.
-        fn load(context: &mut Context, spec: &ModuleSpec) -> Result<(), (String, bool)> {
+        fn load(context: &mut Context, spec: &Arc<ModuleSpec>) -> Result<(), (String, bool)> {
             install_host_api(context).map_err(|e| (e, false))?;
             for extension in &spec.kernel_extensions {
                 crate::script_kernels::bind(extension, context, charge).map_err(|e| (e, false))?;
@@ -949,7 +1030,7 @@ mod worker {
             let ceiling = Duration::from_millis(spec.limits.load_ceiling_ms);
             ACTIVE.with(|a| {
                 *a.borrow_mut() = Some(ActiveCall {
-                    module: spec.name.clone(),
+                    spec: Arc::clone(spec),
                     work_units: 0,
                     started,
                     ceiling,
@@ -981,12 +1062,23 @@ mod worker {
             args: Vec<ModuleArg>,
         ) -> Result<ModuleValue, String> {
             let realm = self.realm_for(spec)?;
+            let loading_chunks = function_path == super::LOAD_CHUNKS_FUNCTION;
             // The ceiling covers the call itself, not any one-time module load before it.
+            // Chunk loads are module loading and get the load ceiling.
             let started = Instant::now();
-            let ceiling = Duration::from_millis(spec.limits.call_ceiling_ms);
+            let ceiling = Duration::from_millis(if loading_chunks {
+                spec.limits.load_ceiling_ms
+            } else {
+                spec.limits.call_ceiling_ms
+            });
+            let mut chunks_done = self
+                .modules
+                .get_mut(&spec.name)
+                .map(|l| std::mem::take(&mut l.chunks))
+                .unwrap_or_default();
             ACTIVE.with(|a| {
                 *a.borrow_mut() = Some(ActiveCall {
-                    module: spec.name.clone(),
+                    spec: Arc::clone(spec),
                     work_units: 0,
                     started,
                     ceiling,
@@ -997,8 +1089,15 @@ mod worker {
             let context = self.context()?;
             let previous = context.enter_realm(realm);
             apply_limits(context, spec);
-            let outcome = Self::invoke(context, started, ceiling, function_path, args);
+            let outcome = if loading_chunks {
+                Self::load_chunks(context, spec, started, ceiling, args, &mut chunks_done)
+            } else {
+                Self::invoke(context, started, ceiling, function_path, args)
+            };
             context.enter_realm(previous);
+            if let Some(loaded) = self.modules.get_mut(&spec.name) {
+                loaded.chunks = chunks_done;
+            }
             let active_poisoned = ACTIVE.with(|a| a.borrow().as_ref().is_some_and(|c| c.poisoned));
             match outcome {
                 Ok(value) => {
@@ -1014,6 +1113,57 @@ mod worker {
                     Err(message)
                 }
             }
+        }
+
+        /// Evaluates the requested chunks of `spec` (string ids, or one JSON array of ids) as
+        /// top-level scripts in the current realm, skipping ones already in `done`.
+        fn load_chunks(
+            context: &mut Context,
+            spec: &ModuleSpec,
+            started: Instant,
+            ceiling: Duration,
+            args: Vec<ModuleArg>,
+            done: &mut BTreeSet<String>,
+        ) -> Result<ModuleValue, (String, bool)> {
+            let bad = |m: &str| (format!("loadChunks: {m}"), false);
+            let mut ids: Vec<String> = Vec::new();
+            for arg in args {
+                match arg {
+                    ModuleArg::String(id) => ids.push(id),
+                    ModuleArg::Json(json) => {
+                        let v: serde_json::Value =
+                            serde_json::from_str(&json).map_err(|e| bad(&e.to_string()))?;
+                        for item in v.as_array().ok_or_else(|| bad("expected an array of ids"))? {
+                            ids.push(
+                                item.as_str().ok_or_else(|| bad("chunk ids must be strings"))?.to_string(),
+                            );
+                        }
+                    }
+                    _ => return Err(bad("chunk ids must be strings")),
+                }
+            }
+            for id in ids {
+                if done.contains(&id) {
+                    continue;
+                }
+                let parts = spec.chunks.get(&id).ok_or_else(|| {
+                    (format!("module {:?} has no chunk {id:?}", spec.name), false)
+                })?;
+                for source in parts {
+                    eval_budgeted(context, source, started, ceiling)
+                        .map_err(|(m, p)| (format!("chunk {id:?}: {m}"), p))?;
+                    let _ = context.run_jobs();
+                    if ACTIVE.with(|a| a.borrow().as_ref().is_some_and(|c| c.poisoned)) {
+                        return Err((
+                            format!("module {:?} chunk {id:?} exceeded its load ceiling", spec.name),
+                            true,
+                        ));
+                    }
+                }
+                done.insert(id);
+            }
+            let all: Vec<String> = done.iter().cloned().collect();
+            Ok(ModuleValue::Json(serde_json::Value::from(all).to_string()))
         }
 
         fn invoke(

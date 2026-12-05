@@ -12,802 +12,208 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "كتالوج المكونات"
+title: "المكونات والتخطيط"
+sidebar_title: "المكونات والتخطيط"
+description: "تعيين المكونات عبر الصيغ المختلفة، والعناصر الأساسية الخاصة بإطار Aether (مثل LazyView وSuspense وIcon وuseTool وMcpApp)، والإيماءات، والوسائط، وقواعد الرسومات ثنائية الأبعاد."
 layout: "default"
 ---
 
-يتضمن Aether مكتبة من مكونات واجهة المستخدم متعددة المنصات التي تُعرَض باستخدام عناصر تحكم أصلية على Android وiOS والويب. تستهلك المكونات القياسية رموز التصميم المهيأة في `tokens.json` و`tokens.map.json`. للاطّلاع على تفاصيل حول تخصيص رموز الألوان والخطوط والمسافات، راجِع [رموز التصميم والسمات](theming). وللاطّلاع على حاويات التخطيط، راجِع [عناصر التخطيط الأساسية](primitives). وللاطّلاع على الوسائط والرسومات وعروض الويب والمكونات الأصلية المخصّصة، راجِع [الصور والفيديو والصوت](media)، و[رسومات SVG وCanvas](graphics)، و[عناصر HTML المعزولة وعروض الويب](webviews)، و[العروض الأصلية](native_views).
+تتبع حاويات التخطيط القياسية والطباعة والأزرار ومدخلات النماذج ومربعات
+الحوار صياغة Jetpack Compose وSwiftUI وJSX وFlutter المعتادة (استكشف
+أمثلة قابلة للتشغيل في الدروس التفاعلية المباشرة لصيغ
+[Compose](/compose/00_overview_hub) و[SwiftUI](/swiftui/00_overview_hub)
+و[JSX](/jsx/00_overview_hub) و[Flutter](/flutter/00_overview_hub)). يغطي
+هذا المرجع فقط التعيينات المقابلة عبر الصيغ، والعناصر الأساسية الخاصة
+بإطار Aether، وفروق السلوك بين المنصات.
 
-## الطباعة والنصوص (`Text` و`Paragraph`)
+## خريطة العناصر الأساسية عبر الصيغ وقواعد التخطيط
 
-يعرض `<Text>` (و`<Paragraph>` / `<p>`) النصوص مع طباعة متجاوبة، وربط برموز التصميم، واقتطاع النصوص متعددة الأسطر.
+| الفئة | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **المكدسات والطبقات المتراكبة** | `Column`, `Row`, `Box`, `LazyColumn` | `VStack`, `HStack`, `ZStack`, `ScrollView` | `<VStack>`, `<HStack>`, `<Box>`, `<ScrollView>` | `Column`, `Row`, `Stack`, `ListView` |
+| **النصوص والمقاطع المنسّقة** | `Text`, `buildAnnotatedString` | `Text`، مقاطع `Text` متسلسلة | `<Text>`, `<h1>`-`<h6>`, `<p>`, `<strong>`, `<Link>` | `Text`, `Text.rich(TextSpan(...))` |
+| **عناصر التحكم والمدخلات** | `Button`, `OutlinedTextField`, `Switch`, `Checkbox`, `Slider`, `FilterChip`, `SegmentedButton` | `Button`, `TextField`, `Toggle`, `Slider`, `Picker` (`.segmented`), `DatePicker` | `<Button>`, `<Input>`, `<Switch>`, `<Checkbox>`, `<Slider>`, `<Chip>`, `<SegmentedControl>`, `<Picker>`, `<DatePicker>` | `ElevatedButton`, `TextField`, `Switch`, `Checkbox`, `Slider`, `FilterChip`, `SegmentedButton` |
+| **مؤشرات التقدم والأقسام القابلة للطي** | `LinearProgressIndicator`, `CircularProgressIndicator` | `ProgressView`, `Gauge`, `DisclosureGroup` | `<ProgressBar>`, `<ActivityIndicator>`, `<Gauge>`, `<details>` | `LinearProgressIndicator`, `CircularProgressIndicator`, `ExpansionTile` |
+| **مربعات الحوار واللوحات السفلية والتنبيهات** | `AlertDialog`, `ModalBottomSheet`, `ModalNavigationDrawer` | `.alert`, `.sheet`, `NavigationSplitView` | `<Dialog>`, `<Modal>`, `<Drawer>`, `Aether.alert(...)` | `AlertDialog`, `showModalBottomSheet`, `Drawer` |
+| **الجداول** | `Table`, `TableRow`, `TableCell` (`Modifier.colSpan`, `tableScope`) | `Grid`, `GridRow` | `<table>`, `<thead>`, `<tbody>`, `<tr>`, `<th>`, `<td>` | `DataTable`, `Table`, `TableRow` |
 
-يوضّح الجدول التالي الخصائص المدعومة في `<Text>`:
+فروق التخطيط الرئيسية عبر المنصات:
 
-```props
-- name: "fontSize / size"
-  type: "number | SpValue"
-  description: حجم الخط بالبكسل أو بالبكسل المستقل عن المقياس (`sp`).
+*   **محاذاة `Box` (`AE1080`)**: يُصرَّف العنصر `Box` إلى شبكة تراكب
+    أحادية الخلية. حاذِ العناصر الفرعية باستخدام `justifyItems`
+    و`alignItems` (أو `contentAlignment` في Compose)، وليس باستخدام
+    `justifyContent` أو `alignContent`.
+*   **صفوف التمرير ثابتة الارتفاع (`AE1081`)**: تضبط الخاصية `itemHeight`
+    في `ScrollView` حجماً ثابتاً للصف على طول محور التمرير، ما لم يتجاوز
+    عنصر فرعي مباشر ارتفاعه الخاص (أو عرضه في القوائم الأفقية).
+*   **النصوص الفرعية ومفاتيح القوائم (`AE1012`، `AE1037`)**: مرِّر النص
+    كعنصر فرعي (`<Text>Label</Text>`)، وليس كخاصية `text=` (`AE1012`).
+    وفِّر مفتاح `key` مستقراً على العناصر المتكررة عبر `.map(...)`
+    (`AE1037`).
+*   **خيارات الرؤية الثابتة (`AE1088`)**: تُصرَّف سمات تتبع منفذ العرض
+    (`visibleRatio`، `exitRatio`، `dwellMs`، `once`، `visibilityGroup`)
+    إلى حقول إجراءات ثابتة بدلاً من ارتباطات وقت التشغيل.
 
-- name: "fontWeight / weight"
-  type: '"normal" | "medium" | "semibold" | "bold"'
-  description: سُمك الخط.
+## البث والأشجار الفرعية المؤجلة (`Suspense` و`LazyView`)
 
-- name: color
-  type: "string | Color"
-  description: رمز اللون السداسي عشري للنص أو مرجع رمز التصميم.
+*   **`Suspense`**: يعرض شجرته الفرعية الاحتياطية `fallback`
+    (`Fallback {}` في Compose، و`fallback:` في SwiftUI وJSX) أثناء تحميل
+    الاستعلامات غير المتزامنة المتداخلة، أو مسارات `<LazyView>`، أو
+    إطارات `<McpApp>`.
+*   **`LazyView`**: يجلب مساراً آخر ويركّبه (`src` أو `lazyTargetUrl`)
+    بمجرد اقترابه بمقدار منفذ عرض واحد من الشاشة (`loading="lazy"`
+    افتراضياً) أو فوراً عند التركيب (`loading="eager"`). احجز مساحة عنصر
+    نائب باستخدام `minHeight` لتجنب إزاحات التخطيط.
+*   **أهداف `LazyView` التفاعلية**: تقبل السمة `src` تعبيراً تفاعلياً
+    (مثل ``src={`/flights/${tab}`}``). عند تغيّر عنوان URL، يلغي Aether
+    أي عملية تحميل جارية، ويُبقي الشجرة الفرعية السابقة مرئية حتى يجهز
+    المسار الجديد، ثم يفكك نطاقات دورة حياة الشجرة الفرعية القديمة،
+    ويفعّل أقرب حدود أخطاء `<ErrorBoundary>` عند الفشل. تقتصر الأهداف على
+    المسارات من نفس المصدر (same-origin) والعناوين المتوافقة مع
+    `SECURITY_SAFE_URL`.
+*   **`SubtreeTemplate`**: يصرّح عن شجرة فرعية قابلة لإعادة الاستخدام
+    بمعرّف `templateId` يتم إنشاء نسخ منها عبر الصفوف المتكررة دون تكرار
+    عقد النقل على الشبكة.
 
-- name: "textAlign / alignment"
-  type: '"left" | "center" | "right" | "start" | "end"'
-  description: المحاذاة الأفقية للنص.
+## الأيقونات ورموز Material Symbols وملفات SVG المخصصة {#icons-material-symbols-and-custom-svgs}
 
-- name: maxLines
-  type: "number"
-  description: الحد الأقصى لعدد الأسطر قبل الاقتطاع بعلامة الحذف.
-```
+يحسم Aether الأيقونات بشكل ثابت في وقت التصريف بحيث لا تشحن حزم الجوّال
+سوى الرموز الرسومية المُشار إليها:
 
-يعرض المثال التالي عنوانًا بخط عريض في JSX وCompose وDart:
+*   **أيقونات الكتالوج (`150` اسماً دلالياً)**: تُعرض الأسماء مثل `home`
+    و`search` و`favorite` و`settings` كرموز SF Symbols أصلية على iOS،
+    وكرموز Material Symbols على Android والويب وFlutter. تُصدر الأسماء
+    غير المعروفة الخالية من البادئة تحذيراً بالرمز `AE1093`.
+*   **رموز Material Symbols (`~2,500+` رمز رسومي)**: أشِر إلى أي رمز
+    باستخدام `material:<name>` في JSX
+    (`<Icon name="material:rocket_launch" size={20}/>`) وفي SwiftUI
+    (`Image(systemName: "material:rocket_launch")`)، أو
+    `Icons.Default.<Name>` في Compose، أو `Symbols.<name>` في Flutter.
+    تفشل الأخطاء الإملائية مع اقتراحات مبنية على مسافة التحرير (`AE1102`).
+*   **ملفات SVG المخصصة للعلامة التجارية**: سجِّل ملفات SVG ضمن
+    `icons.custom.entries` في `aether_app_config.json` وأشِر إليها
+    بالمفتاح (`<Icon name="brand"/>`).
+*   **قواعد الأيقونات الثابتة**: يُحدَّد نمط الزوايا على مستوى التطبيق
+    بالكامل عبر الرمز التصميمي `icon-style.family` بدلاً من استخدام
+    `Icons.Rounded.*` لكل أيقونة (`AE1094`). يجب أن تكون قيمة `fill`
+    (`"outline"` أو `"filled"`) قيمة حرفية ثابتة (`AE1092`)، وتنتمي أصول
+    الصور النقطية (bitmap) إلى `<Image>` (`AE1095`، `AE1096`)، كما تُصدر
+    سلاسل الأيقونات النصية غير المقيّدة في وقت التشغيل تحذيراً بالرمز
+    `AE1103` ما لم تُدرج في القائمة المسموح بها ضمن
+    `icons.material.include`.
 
-\=== "Compose"
+## الإيماءات وتقييد المعدل والإجراءات المؤجلة
 
-```kotlin
-Text(
-  text = "Order Confirmation #84920",
-  fontSize = 18.sp,
-  fontWeight = FontWeight.Bold,
-  color = Color(0xFF0F172A),
-)
-```
-
-\=== "SwiftUI"
-
-```swift
-Text("Order Confirmation #84920")
-  .font(.system(size: 18, weight: .bold))
-  .foregroundStyle(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
-```
-
-\=== "JSX"
-
-```jsx
-<Text style={{ fontSize: 18, fontWeight: "bold", color: "#0F172A" }}>
-  Order Confirmation #84920
-</Text>
-```
-
-\=== "Flutter"
-
-```dart
-const Text(
-  'Order Confirmation #84920',
-  style: TextStyle(
-    fontSize: 18,
-    fontWeight: FontWeight.bold,
-    color: Color(0xFF0F172A),
-  ),
-)
-```
-
-### النص المنسَّق
-
-تندمج العناصر السطرية المتداخلة داخل حاوية نصية في عقدة نصية واحدة ذات مقاطع منسَّقة عبر Android وiOS والويب:
-
-* **المقاطع القابلة للنقر**: يؤدي إرفاق `onClick` أو `onLongPress` بعنصر `<span>` سطري (أو `Text` متداخل في Compose) إلى جعل نطاق النص هذا تفاعليًا مع الحفاظ على الفقرة المحيطة كتخطيط نصي واحد.
-* **الصور السطرية**: يؤدي وضع عنصر `<img src width height alt>` ثابت (أو `Image` في Compose) داخل فقرة إلى تضمين الصورة على نفس السطر مع خط الأساس للنص. استخدِم `style={{ verticalAlign: "middle" }}` (أو `"baseline"` / `"bottom"`) للتحكم في المحاذاة العمودية.
-* **أنماط المقاطع**: يؤدي ضبط `borderRadius` و`backgroundColor` على عنصر `span` سطري إلى رسم تمييز دائري الحواف. كما يُدعم كلٌّ من `textDecorationStyle` (`dotted`، `dashed`، `double`، `wavy`) و`fontVariationSettings` (`'"wght" 650, "wdth" 75'`) على المقاطع الفردية.
-
-تدعم عناصر النص أيضًا مفتاحَي نمط تخطيط إضافيين يتجاوزان CSS القياسي:
-
-```props
-- name: autoSize
-  type: "string"
-  description: يقلّص حجم الخط من الحد الأقصى نزولاً حتى يتسع النص ضمن `maxLines` (مثل `"12px 20px"`، أو `"12px 20px 2px"`، أو `"18px, 16px, 14px"`).
-
-- name: textTruncation
-  type: '"end" | "start" | "middle" | "end-at-word"'
-  default: '"end"'
-  description: يتحكم في موضع اقتطاع النص الفائض. ينطبق `start` و`middle` على النص المكون من سطر واحد؛ بينما يُقتطع النص متعدد الأسطر في النهاية.
-```
-
-يجمع المثال التالي بين شارة إشارة قابلة للنقر وأيقونة شارة سطرية وتسطير منقط داخل فقرة نصية منسَّقة واحدة:
-
-\=== "Compose"
-
-```kotlin
-Text(
-  text = buildAnnotatedString {
-    withLink(LinkAnnotation.Url("/u/bob")) {
-      withStyle(SpanStyle(background = Color(0xFFE0E0FF))) { append("@bob") }
-    }
-    withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) {
-      append(" shared a clip")
-    }
-  },
-  maxLines = 2,
-  overflow = TextOverflow.Ellipsis,
-  autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 16.sp),
-)
-```
-
-\=== "SwiftUI"
-
-```swift
-HStack(spacing: 4) {
-  Text("@bob")
-    .padding(.horizontal, 6)
-    .background(Color(red: 224 / 255, green: 224 / 255, blue: 255 / 255))
-    .cornerRadius(8)
-    .onTapGesture {
-      Aether.router.push("/u/bob")
-    }
-  AsyncImage(url: URL(string: "/verified.png"))
-    .accessibilityLabel("verified")
-    .frame(width: 14, height: 14)
-  Text("shared a clip")
-    .underline()
-}
-.lineLimit(2)
-```
-
-=== "JSX"
-
-```jsx
-<Text style={{ maxLines: 2, textTruncation: "end-at-word", autoSize: "12px 16px" }}>
-  <span
-    onClick={() => Aether.navigate("/u/bob")}
-    style={{ backgroundColor: "#E0E0FF", borderRadius: 8 }}
-  >
-    @bob
-  </span>{" "}
-  <img
-    src="/verified.png"
-    alt="verified"
-    width={14}
-    height={14}
-    style={{ verticalAlign: "middle" }}
-  />{" "}
-  <span style={{ textDecoration: "underline dotted" }}>shared a clip</span>
-</Text>
-```
-
-\=== "Flutter"
-
-```dart
-Text.rich(
-  TextSpan(
-    children: [
-      TextSpan(
-        text: '@bob',
-        style: const TextStyle(backgroundColor: Color(0xFFE0E0FF)),
-      ),
-      const TextSpan(text: ' '),
-      WidgetSpan(
-        alignment: PlaceholderAlignment.middle,
-        child: Image.network('/verified.png', width: 14, height: 14),
-      ),
-      const TextSpan(
-        text: ' shared a clip',
-        style: TextStyle(
-          decoration: TextDecoration.underline,
-          decorationStyle: TextDecorationStyle.dotted,
-        ),
-      ),
-    ],
-  ),
-  maxLines: 2,
-  overflow: TextOverflow.ellipsis,
-)
-```
-
-## الأزرار
-
-يُطلِق `<Button>` تحديثات الحالة التصريحية وإجراءات الخادم والتنقل بين المسارات مع استجابة ضغط أصلية خاصة بالمنصة.
-
-يوضّح الجدول التالي الخصائص المدعومة في `<Button>`:
-
-```props
-- name: variant
-  type: '"primary" | "secondary" | "outline" | "ghost" | "destructive"'
-  default: '"primary"'
-  description: متغير النمط المرئي (`ComponentVariant` في Kotlin).
-
-- name: size
-  type: '"xs" | "sm" | "md" | "lg" | "xl"'
-  default: '"md"'
-  description: الإعداد المسبق لحجم الزر (`ComponentSize` في Kotlin).
-
-- name: disabled
-  type: "boolean"
-  default: "false"
-  description: يعطّل التفاعل عبر المؤشر ولوحة المفاتيح.
-
-- name: "onClick / onTap"
-  type: "Action"
-  description: الإجراء الذي يتم تشغيله عند تنشيط الزر.
-```
-
-يعرض المثال التالي زر إتمام الدفع الأساسي مع الجلب المسبق عند الظهور في منفذ العرض:
-
-\=== "Compose"
-
-```kotlin
-Button(
-  onClick = { navigate("/checkout", prefetch = "viewport") },
-  modifier = Modifier.height(ButtonDefaults.MediumContainerHeight),
-  contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.MediumContainerHeight),
-) {
-  Text("Proceed to Checkout")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-Button("Proceed to Checkout") {
-  Aether.router.push("/checkout", ["prefetch": "viewport"])
-}
-.buttonStyle(.borderedProminent)
-```
-
-=== "JSX"
-
-```jsx
-<Button
-  variant="primary"
-  size="lg"
-  onClick={() => Aether.navigate("/checkout", { prefetch: "viewport" })}
->
-  Proceed to Checkout
-</Button>
-```
-
-\=== "Flutter"
-
-```dart
-ElevatedButton(
-  onPressed: () => Navigator.of(context).pushNamed('/checkout'),
-  child: const Text('Proceed to Checkout'),
-)
-```
-
-## عناصر التحكم في النماذج
-
-يوفر Aether عناصر تحكم في النماذج مرتبطة بالحالة — بما في ذلك `<Input>` و`<Switch>` و`<Checkbox>` و`<Slider>` و`<SegmentedControl>` و`<Picker>` و`<DatePicker>` — مع قواعد تحقق من جانب العميل.
-
-يوضّح الجدول التالي الخصائص المدعومة في `<Input>`:
-
-```props
-- name: value
-  type: "string | number"
-  description: قيمة الإدخال الحالية المرتبطة بالحالة.
-
-- name: stateKey
-  type: "string"
-  description: مفتاح الحالة الذي يتم تحديثه عندما يعدّل المستخدم حقل الإدخال.
-
-- name: placeholder
-  type: "string"
-  description: نص عنصر نائب يظهر عندما تكون قيمة الإدخال فارغة.
-
-- name: multiline
-  type: "boolean"
-  default: "false"
-  description: يعرض منطقة نصية متعددة الأسطر عندما تكون القيمة `true`.
-
-- name: rules
-  type: "Array<ValidationRule>"
-  description: قواعد التحقق التي يقيّمها العميل (`required`، `pattern`، `minLength`، `maxLength`، `customCel`).
-
-- name: syncTrigger
-  type: '"onChange" | "onBlur"'
-  default: '"onChange"'
-  description: يتحكم في توقيت مزامنة العميل لربط الإدخال.
-```
-
-يربط المثال التالي حقل إدخال بريد إلكتروني خاضعًا للتحقق، ومفتاح تبديل، وشريط تمرير، وعنصر تحكم مقسَّمًا بالحالة المحلية:
-
-\=== "Compose"
+*   **المشغّلات المدعومة**: `onClick` (`onPress`، `onTap`)، `onLongPress`،
+    `onDoubleTap`، `onAppear`، `onDisappear`، `onDragStart`،
+    `onDragMove`، `onDragEnd`، والسحب والإفلات التصريحي (`draggable`،
+    `dragData`، `onDrop`). تفشل معالجات الأحداث النصية (`AE1011`)، وتُصدر
+    معالجات تحويم المؤشر الخاصة بسطح المكتب تحذيراً على الجوّال
+    (`AE1014`)، كما يُصدر وجود عدة معالجات `onDragEnd` غير مدمجة على عقدة
+    واحدة تحذيراً بالرمز `AE2114`.
+*   **تقييد المعدل والتأخيرات**: قيِّد معدل الأحداث عالية التردد أو اربط
+    الانتقالات المؤقتة بشكل أصلي دون حظر خيط واجهة المستخدم عبر
+    `Aether.debounce(ms, fn)` و`Aether.throttle(ms, fn)`
+    و`Aether.delayed(ms, fn)` (أو `debounce(fn, ms)` و`throttle(fn, ms)`
+    و`delayed(ms) { ... }` في Compose):
 
 <!-- snippet: expr
-var email by remember { mutableStateOf("") }
-var notificationsEnabled by remember { mutableStateOf(true) }
-var volume by remember { mutableFloatStateOf(50f) }
-var frequency by remember { mutableStateOf("Weekly") }
--->
-
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-  OutlinedTextField(
-    value = email,
-    onValueChange = { email = it },
-    placeholder = { Text("Enter email address") },
-    modifier = Modifier.formField("email", required = true, pattern = "^[^@]+@[^@]+\\.[^@]+$"),
-  )
-
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(16.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Switch(
-      checked = notificationsEnabled,
-      onCheckedChange = { notificationsEnabled = it },
-    )
-    Slider(
-      value = volume,
-      onValueChange = { volume = it },
-      valueRange = 0f..100f,
-      steps = 19,
-    )
-  }
-
-  val frequencies = listOf("Daily", "Weekly", "Monthly")
-  SingleChoiceSegmentedButtonRow {
-    frequencies.forEachIndexed { index, option ->
-      SegmentedButton(
-        selected = frequency == option,
-        onClick = { frequency = option },
-        shape = SegmentedButtonDefaults.itemShape(index = index, count = frequencies.size),
-      ) {
-        Text(option)
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var email = ""
-@State private var notificationsEnabled = true
-@State private var volume = 50.0
-@State private var frequency = "Weekly"
--->
-
-```swift
-VStack(alignment: .leading, spacing: 16) {
-  TextField("Enter email address", text: $email)
-    .required()
-    .pattern("^[^@]+@[^@]+\\.[^@]+$")
-
-  HStack(spacing: 16) {
-    Toggle("", isOn: $notificationsEnabled)
-    Slider(value: $volume, in: 0...100, step: 5)
-  }
-
-  Picker("Frequency", selection: $frequency) {
-    Text("Daily").tag("Daily")
-    Text("Weekly").tag("Weekly")
-    Text("Monthly").tag("Monthly")
-  }
-  .pickerStyle(.segmented)
-}
-```
-
-=== "JSX"
-
-<!-- snippet: expr
-const [email, setEmail] = useState("");
-const [notificationsEnabled, setNotificationsEnabled] = useState(true);
-const [volume, setVolume] = useState(50);
-const [frequency, setFrequency] = useState("Weekly");
+const [query, setQuery] = useState("");
 -->
 
 ```jsx
-<Stack direction="vertical" spacing={16}>
-  <Input
-    placeholder="Enter email address"
-    value={email}
-    onChange={(e) => setEmail(e.target.value)}
-    rules={[
-      { required: true, message: "Email is required" },
-      { pattern: "^[^@]+@[^@]+\\.[^@]+$", message: "Invalid email format" },
-    ]}
-  />
-
-  <Stack direction="horizontal" spacing={16} alignment="center">
-    <Switch
-      checked={notificationsEnabled}
-      onChange={(e) => setNotificationsEnabled(e.target.checked)}
-    />
-    <Slider
-      min={0}
-      max={100}
-      step={5}
-      value={volume}
-      onChange={(e) => setVolume(Number(e.target.value))}
-    />
-  </Stack>
-
-  <SegmentedControl
-    value={frequency}
-    options={["Daily", "Weekly", "Monthly"]}
-    onChange={(val) => setFrequency(val)}
-  />
-</Stack>
+<Input
+  placeholder="Search..."
+  onChange={Aether.debounce(300, (e) => setQuery(e.target.value))}
+/>
 ```
 
-\=== "Flutter"
+## الصور والفيديو والصوت
 
-<!-- snippet: expr
-String email = '';
-bool notificationsEnabled = true;
-double volume = 50;
-String frequency = 'Weekly';
--->
+*   **`<Image>` و`<picture>`**: يدعمان `src` و`srcSet` و`alt` و`loading`
+    (`"lazy"` أو `"eager"`) و`fetchPriority` و`autoMirror` (`mirrorInRtl`)
+    لعكس الأيقونات الاتجاهية تلقائياً في اللغات التي تُكتب من اليمين إلى
+    اليسار (RTL). على الجوّال، يتخطى `<picture>` تلقائياً تنسيقات
+    `<source>` غير المدعومة في مفكك ترميز نظام التشغيل (مثل AVIF أو
+    JPEG XL)؛ ويجب أن تكون سمات `<source>` سلاسل نصية ثابتة (`AE1085`).
+*   **`<Video>` و`<Audio>`**: يعرضان عناصر تحكم التشغيل الأصلية للنظام
+    (`VideoView` و`MediaPlayer` على Android، و`AVPlayer` على iOS،
+    و`<video>` و`<audio>` على الويب، و`VideoPlayer` في Flutter) مع دعم
+    `poster` و`playsInline` و`preload` و`recycler` (إعادة تدوير مفككات
+    الترميز العتادية في خلاصات التمرير).
+*   **البث التكيفي وسياسة الوسائط (`AE1097`، `AE2115`، `AE2116`)**: يدعم
+    المكون الأساسي `<Video>` تنسيقي MP4 وWebM التدريجيين؛ بينما يتطلب كل
+    من HLS (`.m3u8`) وDASH (`.mpd`) ومسارات الترجمة `<track>` حزمة العرض
+    الأصلي للوسائط (`AE2115`). يجب أن تكون القيم الحرفية للكائنات
+    `background` و`pip` و`remotePlayback` و`mediaSession` ثابتة
+    (`AE1097`) ومفعّلة ضمن قسم `media` في `aether_app_config.json`
+    (`AE2116`).
 
-```dart
-Column(
-  spacing: 16,
-  children: [
-    TextField(
-      decoration: const InputDecoration(hintText: 'Enter email address'),
-      onChanged: (val) => setState(() => email = val),
-    ),
-    Row(
-      spacing: 16,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Switch(
-          value: notificationsEnabled,
-          onChanged: (val) => setState(() => notificationsEnabled = val),
-        ),
-        Slider(
-          value: volume,
-          min: 0,
-          max: 100,
-          divisions: 20,
-          onChanged: (val) => setState(() => volume = val),
-        ),
-      ],
-    ),
-    SegmentedButton<String>(
-      segments: const [
-        ButtonSegment(value: 'Daily', label: Text('Daily')),
-        ButtonSegment(value: 'Weekly', label: Text('Weekly')),
-        ButtonSegment(value: 'Monthly', label: Text('Monthly')),
-      ],
-      selected: {frequency},
-      onSelectionChanged: (selection) => setState(() => frequency = selection.first),
-    ),
-  ],
-)
-```
+## رسومات SVG ولوحة الرسم ثنائية الأبعاد (2D Canvas) {#svg-and-2d-canvas}
 
-## أقسام الكشف وأشرطة التقدم والمقاييس
+*   **العنصر التصريحي `<svg>`**: يدعم الأشكال المتجهة بالإضافة إلى
+    `<animate>` و`<animateTransform>` (تُكتب كـ `<svg>` في JSX، أو
+    `Canvas` مع `rememberInfiniteTransition` في Compose، أو
+    `TimelineView(.animation)` مع `Canvas` في SwiftUI، أو `CustomPaint`
+    مع `AnimationController` في Flutter). يعمل دون برمجة نصية على العميل:
+    تشغّل المتصفحات تحريك SMIL الأصلي (مع إيقافه مؤقتاً خارج الشاشة وعند
+    تفعيل `prefers-reduced-motion`)، بينما تعيد بيئات تشغيل الجوّال عرض
+    قائمة عرض ثنائية مصرَّفة بصيغة `AE2D`. تُرفض المشغّلات المبنية على
+    الأحداث مثل `begin="click"` (`AE1066`)؛ ويبلغ الحد الأقصى لكل عنصر
+    SVG نحو 256 حركة و32 مستوى من عمق المجموعات.
+*   **العنصر الإجرائي `<canvas>`**: يرسم إطارات ثنائية الأبعاد بالوضع
+    الفوري عبر `onDraw` في JSX
+    (`<canvas width={300} height={120} onDraw={...} />`)، أو
+    `Canvas(animate = true)` في Compose، أو `ScriptCanvas(onDraw:)` في
+    SwiftUI، أو `CustomPaint` المتحرك في Flutter. اضبط `animate`
+    و`targetFps` (`30` أو `60` أو `120`) و`watch` للتحكم في عمليات إعادة
+    الرسم.
 
-يدعم Aether أقسام الكشف القابلة للطي (`<Details>` و`<Summary>`)، ومؤشرات التقدم المحددة وغير المحددة (`<ProgressBar>`)، ومقاييس العتبات (`<Gauge>`)، والطبقات العائمة المشروطة (`<Dialog>` و`<Drawer>`). للاطّلاع على الوثائق الكاملة حول مربعات الحوار والألواح والأدراج، راجِع [الطبقات العائمة ومربعات الحوار والأدراج](overlays).
+## أدوات الوكلاء (`useTool`) ومكون `<McpApp>`
 
-يلخّص الجدول التالي عناصر الواجهة التفاعلية هذه:
+*   **`useTool(name, options)`**: يتيح إجراءات الشاشة أو النماذج للوكلاء
+    عبر الويب (WebMCP `document.modelContext`)، وAndroid (`AgentTools`،
+    بالإضافة إلى ميزة AppFunctions في Android 16 عندما يضبط
+    `"agent_tools"` الخيار `"android_app_functions": true`)، وiOS
+    (`Intents.shared` وملفات App Intents المولّدة)، وFlutter
+    (`AgentToolBridge`):
 
-| المكوّن           | JSX                                       | Compose                                | Dart                            | الوصف       |
-| :---------------- | :---------------------------------------- | :------------------------------------- | :------------------------------ | :---------- |
-| **`Details` /     | `<details                                 | `Details(open = true) { Summary { ...  | `ExpansionTile(title:           | حاوية كشف   |
-: `Summary`**       : open><summary>...</summary>...</details>` : } ... }`                               : Text(...), initiallyExpanded\:  : قابلة للطي  :
-:                   :                                           :                                        : true, children\: [...])`        : ورأس        :
-:                   :                                           :                                        :                                 : للتبديل.    :
-| **`ProgressBar`** | `<ProgressBar value={65} max={100} />` أو | `LinearProgressIndicator(progress = {  | `LinearProgressIndicator(value: | شريط إكمال  |
-:                   : `<progress>`                              : 0.65f })`                              : 0.65)`                          : محدد أو غير :
-:                   :                                           :                                        :                                 : محدد (احذف  :
-:                   :                                           :                                        :                                 : `value`     :
-:                   :                                           :                                        :                                 : للوضع غير   :
-:                   :                                           :                                        :                                 : المحدد).    :
-| **`Gauge`**       | `<Gauge value={78} min={0} max={100}      | `Gauge(value = 78.0, min = 0.0, max =  | `Gauge(value: 78, min: 0, max:  | مقياس عتبات |
-:                   : low={50} high={80} optimum={20} />` أو    : 100.0, low = 50.0, high = 80.0,        : 100, low\: 50, high\: 80,       : قياسي يلوّن :
-:                   : `<meter>`                                 : optimum = 20.0)`                       : optimum\: 20)`                  : الشريط      :
-:                   :                                           :                                        :                                 : بناءً على   :
-:                   :                                           :                                        :                                 : مناطق `low` :
-:                   :                                           :                                        :                                 : و`high`     :
-:                   :                                           :                                        :                                 : و`optimum`. :
-| **`Dialog`**      | `<Dialog visibleKey="showModal" modal     | `if (showModal) { AlertDialog(...) }`  | `AlertDialog(title: ...,        | طبقة عائمة  |
-:                   : dismissible>`                             :                                        : content\: ..., actions\:        : لمربع حوار  :
-:                   :                                           :                                        : [...])`                         : مشروط أو    :
-:                   :                                           :                                        :                                 : غير مشروط.  :
-| **`Drawer`**      | `<Drawer visibleKey="drawerOpen"          | `ModalNavigationDrawer(drawerState =   | `Drawer(child: ...)`            | لوح جانبي   |
-:                   : anchor="right">`                          : drawerState, ...)`                     :                                 : أو سفلي     :
-:                   :                                           :                                        :                                 : مثبَّت      :
-:                   :                                           :                                        :                                 : بالحافة.    :
-
-يعرض المثال التالي بطاقة كشف قابلة للطي، وشريط تقدم، ومقياس عتبات:
-
-\=== "Compose"
-
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  var detailsExpanded by remember { mutableStateOf(true) }
-  Column(modifier = Modifier.className("tutorial-details-card")) {
-    Text(
-      "Cluster deployment configuration",
-      fontWeight = FontWeight.Bold,
-      modifier = Modifier.clickable { detailsExpanded = !detailsExpanded },
-    )
-    if (detailsExpanded) {
-      Text(
-        "3 replicas running across us-central1 with automated failover.",
-        color = AetherTheme.colors.textMuted,
-        modifier = Modifier.padding(top = 8.dp),
-      )
-    }
-  }
-
-  LinearProgressIndicator(progress = { 0.65f }, modifier = Modifier.fillMaxWidth())
-
-  // 68% is past the 50% warning threshold: color the bar for the zone.
-  LinearProgressIndicator(
-    progress = { 0.68f },
-    color = MaterialTheme.colorScheme.tertiary,
-    modifier = Modifier.fillMaxWidth(),
-  )
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var detailsExpanded = true
--->
-
-```swift
-VStack(alignment: .leading, spacing: 12) {
-  DisclosureGroup("Cluster deployment configuration", isExpanded: $detailsExpanded) {
-    Text("3 replicas running across us-central1 with automated failover.")
-      .foregroundStyle(AetherTheme.colors.textMuted)
-      .padding(.top, 8)
-  }
-
-  ProgressView(value: 65, total: 100)
-    .frame(maxWidth: .infinity)
-
-  Gauge(value: 68, in: 0...100, low: 50, high: 80, optimum: 20)
-    .frame(maxWidth: .infinity)
-}
-```
-
-\=== "JSX"
-
-```jsx
-<Stack direction="vertical" spacing={12}>
-  <details className="tutorial-details-card" open>
-    <summary style={{ fontWeight: "bold" }}>
-      Cluster deployment configuration
-    </summary>
-    <Box style={{ paddingTop: 8, color: "var(--color-text-muted)" }}>
-      <Text>3 replicas running across us-central1 with automated failover.</Text>
-    </Box>
-  </details>
-
-  <ProgressBar value={65} max={100} style={{ width: "100%" }} />
-
-  <Gauge
-    value={68}
-    min={0}
-    max={100}
-    low={50}
-    high={80}
-    optimum={20}
-    style={{ width: "100%" }}
-  />
-</Stack>
-```
-
-\=== "Flutter"
-
-```dart
-Column(
-  spacing: 12,
-  children: [
-    ExpansionTile(
-      initiallyExpanded: true,
-      title: const Text(
-        'Cluster deployment configuration',
-        style: TextStyle(fontWeight: FontWeight.bold),
-      ),
-      children: const [
-        Padding(
-          padding: EdgeInsets.only(top: 8),
-          child: Text('3 replicas running across us-central1 with automated failover.'),
-        ),
-      ],
-    ),
-    const LinearProgressIndicator(value: 0.65),
-    // A threshold gauge (<meter>): the ranges are its low / high zones and the
-    // green range is the optimum zone.
-    const SfLinearGauge(
-      minimum: 0,
-      maximum: 100,
-      showLabels: false,
-      showTicks: false,
-      ranges: [
-        LinearGaugeRange(startValue: 0, endValue: 50, color: Colors.green),
-        LinearGaugeRange(startValue: 50, endValue: 80, color: Colors.amber),
-        LinearGaugeRange(startValue: 80, endValue: 100, color: Colors.red),
-      ],
-      barPointers: [LinearBarPointer(value: 68)],
-    ),
-  ],
-)
-```
-
-## المكونات المخصصة
-
-يمكنك تجميع العناصر الأساسية والمكونات القياسية في مكونات مخصصة قابلة لإعادة
-الاستخدام باستخدام تصريحات الدوال القياسية أو دوال السهم `const` في JSX، ودوال
-`@Composable` في Compose، وفئات `StatelessWidget` / `StatefulWidget` في Dart.
-
-تُدمج المكونات المخصصة مباشرةً وقت الترجمة وتدعم القيم الافتراضية للمعاملات، وتركيب العناصر الفرعية (`children`)، وشروط الحراسة للإرجاع المبكر (`if` / `else` و`switch`)، وتفكيك باقي الخصائص (`...rest`)، وتمرير خصائص JSX (`<Button {...rest} />`):
-
-\=== "Compose"
-
-```kotlin
-@Composable
-fun ActionButton(
-  label: String,
-  modifier: Modifier = Modifier,
-  colors: ButtonColors = ButtonDefaults.buttonColors(),
-  onClick: () -> Unit,
-) {
-  Button(onClick = onClick, modifier = modifier, colors = colors) {
-    Text(label)
-  }
-}
-
-@Composable
-fun StatusPanel(status: String, error: String, content: @Composable () -> Unit) {
-  if (status == "loading") {
-    Text("Loading...")
-  } else if (status == "error") {
-    Text(error, color = Color(0xFFEF4444))
-  } else {
-    Box(modifier = Modifier.padding(16.dp)) {
-      content()
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct ActionButton: View {
-  let label: String
-  let onPress: () -> Void
-
-  var body: some View {
-    Button(label, action: onPress)
-      .buttonStyle(.borderedProminent)
-  }
-}
-
-struct StatusPanel: View {
-  let status: String
-  let error: String
-
-  var body: some View {
-    if status == "loading" {
-      Text("Loading...")
-    } else if status == "error" {
-      Text(error)
-        .foregroundStyle(Color(red: 239 / 255, green: 68 / 255, blue: 68 / 255))
-    } else {
-      VStack(alignment: .leading) {
-        Text("Ready")
-      }
-      .padding(16)
-    }
-  }
-}
-```
-
-\=== "JSX"
-
-```jsx
-export function ActionButton({ label, variant = "primary", ...rest }) {
-  return <Button variant={variant} {...rest} title={label} />;
-}
-
-export function StatusPanel({ status, error, children }) {
-  if (status === "loading") {
-    return <Text>Loading...</Text>;
-  }
-  if (status === "error") {
-    return <Text style={{ color: "#EF4444" }}>{error}</Text>;
-  }
-  return <Box style={{ padding: 16 }}>{children}</Box>;
-}
-```
-
-\=== "Flutter"
-
-```dart
-class ActionButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onPressed;
-
-  const ActionButton({
-    super.key,
-    required this.label,
-    required this.onPressed,
+```tsx
+export default function Cart() {
+  const [coupon, setCoupon] = useState("");
+  useTool("apply_coupon", {
+    description: "Apply a promo code to the active cart",
+    parameters: {
+      code: { type: "string", description: "Promo code", required: true },
+    },
+    execute: (args) => {
+      setCoupon(args.code);
+      return `Applied ${args.code}`;
+    },
   });
-
-  @override
-  Widget build(BuildContext context) {
-    return ElevatedButton(
-      onPressed: onPressed,
-      child: Text(label),
-    );
-  }
-}
-
-class StatusPanel extends StatelessWidget {
-  final String status;
-  final String error;
-  final Widget child;
-
-  const StatusPanel({
-    super.key,
-    required this.status,
-    required this.error,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (status == 'loading') {
-      return const Text('Loading...');
-    }
-    if (status == 'error') {
-      return Text(error, style: const TextStyle(color: Color(0xFFEF4444)));
-    }
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: child,
-    );
-  }
+  return <Text>{coupon}</Text>;
 }
 ```
 
-### المكونات الممرَّرة كخصائص
+    أبقِ أسماء الأدوات والمعاملات في حدود 30 حرفاً أو أقل، والأوصاف في
+    حدود 500 حرف أو أقل (`150` للمعاملات؛ يقوم `AE1098` بتجزئة أو اقتطاع
+    البيانات الوصفية المتجاوزة للميزانية، ويرصد `AE1100` التصريحات غير
+    الصالحة). تُرجع الأدوات ما يصل إلى `1,500` حرف (`256 KiB` كحد أقصى
+    لحجم JSON المدخل). في المسارات غير الموثوقة، يجب على الأدوات ذات
+    الخيار `consequential: true` الارتباط بنموذج `<form>` (`form: "<id>"`)
+    دون تفعيل `autoSubmit` (`AE1099`) حتى يؤكد المستخدم عملية الإرسال.
 
-في JSX، يمكن للخاصية أيضًا قبول مرجع إلى مكوّن وعرضه كوسم JSX (مثل موضع أيقونة):
+*   **`<McpApp>`**: يضمّن مورد تطبيق MCP بالبادئة `ui://` (SEP-1865) داخل
+    `<Suspense>` و`<ErrorBoundary>`، مع التفاوض على العرض الأصلي بصيغة
+    `format: "aether"` لشاشاتك الخاصة المصدّرة عبر `export const mcpApp`،
+    أو إطار ويب معزول بمصدر معتم (opaque-origin) لموارد HTML الخارجية.
+    راجع [بث أسطح A2UI المباشرة](a2ui)
+    و[التضمين في الويب](web#publish-a-screen-as-an-mcp-app).
 
-<!-- snippet: file
-function PlusIcon() { return <Icon name="add" size="sm" />; }
-function StarIcon() { return <Icon name="star" size="sm" />; }
-function CheckIcon() { return <Icon name="check" size="sm" />; }
--->
+## الخطوات التالية
 
-```jsx
-function IconButton({ icon: IconSlot = PlusIcon, label }) {
-  return (
-    <Button>
-      <IconSlot />
-      <Text>{label}</Text>
-    </Button>
-  );
-}
-
-export default function Toolbar({ saved }) {
-  return (
-    <HStack style={{ gap: 8 }}>
-      <IconButton icon={StarIcon} label="Favorite" />
-      <IconButton icon={saved ? CheckIcon : PlusIcon} label="Save" />
-    </HStack>
-  );
-}
-```
-
-للاطّلاع على تفاصيل التوافق مع أغلفة React (مثل `React.memo` و`forwardRef` وقواعد الخطافات مع شروط الحراسة)، راجِع [التوافق مع React وCompose](compatibility).
-
-## إمكانية الوصول
-
-يربط Aether خصائص إمكانية الوصول التصريحية بالتقنيات المساعدة الأصلية عبر Android وiOS والويب:
-
-| السمة أو المعدِّل | الهدف | Android (TalkBack) | iOS (VoiceOver) | Web | الوصف |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| `a11yLabel` | جميع المكونات | `contentDescription` | `accessibilityLabel` | `aria-label` | نص التسمية لقارئ الشاشة. |
-| `a11yRole` | جميع المكونات | دلالات `Role` | `accessibilityTraits` | `role` | الدور الدلالي (`"button"`، `"heading"`، `"switch"`، `"checkbox"`، `"slider"`). |
-| `a11yHint` | العناصر التفاعلية | تسمية / تلميح النقر | `accessibilityHint` | `aria-description` | تلميح الإجراء الذي تعلنه قارئات الشاشة. |
-| `a11yHeadingLevel` | `<Text>` | دلالات `heading()` | سمة العنوان | `aria-level` / `<h1>`–`<h6>` | الرتبة الدلالية للعنوان (`1` إلى `6`). |
-| `a11yHidden` | جميع المكونات | `invisibleToUser()` | `accessibilityHidden(true)` | `aria-hidden="true"` | يخفي العناصر الزخرفية عن التقنيات المساعدة. |
+*   ضمِّن ودجات المنصة المخصصة أو كود HTML المعزول في
+    [العروض الأصلية](native_views).
+*   اضبط نطاقات الحالة وذاكرات التخزين المؤقت للكيانات وتحديثات الخادم
+    التفاضلية في [الحالة والتخزين والنماذج](state).
+*   نسِّق المكونات باستخدام رموز تصميم W3C في [السمات والأنماط](theming).

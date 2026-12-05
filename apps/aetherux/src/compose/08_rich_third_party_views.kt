@@ -62,7 +62,7 @@ fun RichThirdPartyViewsScreen() {
         Text(
           text =
             "Learn how to embed rich media primitives (images, video, audio), sandboxed HTML/iframes, and platform-native viewports (maps and canvas) across Android, iOS, and Web.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -85,6 +85,7 @@ fun RichThirdPartyViewsScreen() {
             "Images support srcset density variants, aspect-ratio constraints, lazy loading, and accessible alt text.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Box(
@@ -120,6 +121,7 @@ fun RichThirdPartyViewsScreen() {
             "Standard video playback rendered natively via HTML5 <video> on Web, VideoView on Android, and AVPlayer on iOS.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Box(
@@ -153,6 +155,7 @@ fun RichThirdPartyViewsScreen() {
             "Lightweight audio streaming with native playback controls, progress slider, and duration formatting.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Audio(
@@ -180,6 +183,7 @@ fun RichThirdPartyViewsScreen() {
             "Embed sandboxed HTML or iframe containers to render rich web pages and interactive third-party embeds safely.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         Box(
@@ -222,6 +226,7 @@ fun RichThirdPartyViewsScreen() {
             "Native clients register custom viewports to embed native widgets with robust fallback handling.",
           color = AetherTheme.colors.textMuted,
           fontSize = 12.sp,
+          modifier = Modifier.paragraph(),
         )
 
         // Native map viewport

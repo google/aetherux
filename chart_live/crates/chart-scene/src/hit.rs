@@ -24,8 +24,19 @@
 //!    first): the even-odd rule decides.
 //! 4. Otherwise the bounds are the shape.
 //!
-//! Among the targets a point hits, the smallest [`area`] wins (after preferring anything
-//! over a group).
+//! Among the targets a point hits, the lowest [`kind_rank`] wins (nodes and the like, then
+//! edges, then groups), then the smallest [`area`], then the later target (topmost in paint
+//! order).
+
+/// The tap priority of a target `kind`: 0 for nodes, states, slices and everything else, 1
+/// for `"edge"`, 2 for `"subgraph"` (a group). Lower wins.
+pub fn kind_rank(kind: &str) -> u8 {
+    match kind {
+        "edge" => 1,
+        "subgraph" => 2,
+        _ => 0,
+    }
+}
 
 /// Whether `outline` is an open polyline that hits within `stroke_slop`.
 fn is_polyline(outline: &[f64], stroke_slop: f64) -> bool {

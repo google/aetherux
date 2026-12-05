@@ -1,43 +1,20 @@
 {
   "00_overview_hub": {
-    "render.box.border.geometry": 18,
-    "render.box.fill.geometry": 17,
-    "render.box.shadow.geometry": 34,
-    "render.hit.size": 17,
-    "render.text.y": 17
+    "behavior.action.mismatch": 1
   },
-  "01_layout_fundamentals": {
-    "render.box.border.geometry": 2,
-    "render.text.y": 4
-  },
+  "01_layout_fundamentals": {},
   "02_interactive_states": {},
-  "03_design_tokens_theming": {
-    "render.box.border.geometry": 2,
-    "render.text.y": 5
-  },
-  "04_navigation_routing": {
-    "render.box.border.geometry": 1,
-    "render.box.fill.geometry": 1,
-    "render.text.y": 2
-  },
+  "03_design_tokens_theming": {},
+  "04_navigation_routing": {},
   "05_scroll_repeating_feeds": {
     "behavior.binding.extra_in_other": 1
   },
   "06_gestures_animations": {
     "behavior.action.mismatch": 1,
-    "behavior.binding.mismatch": 2,
-    "render.box.border.geometry": 3,
-    "render.text.y": 1
+    "behavior.binding.mismatch": 2
   },
-  "07_vector_canvas": {
-    "render.box.border.geometry": 3,
-    "render.text.y": 2
-  },
-  "08_rich_third_party_views": {
-    "render.box.border.geometry": 7,
-    "render.box.fill.geometry": 1,
-    "render.text.y": 4
-  },
+  "07_vector_canvas": {},
+  "08_rich_third_party_views": {},
   "09_todomvc": {
     "behavior.action.mismatch": 1,
     "behavior.binding.mismatch": 1,
@@ -54,11 +31,7 @@
     "behavior.action.mismatch": 1
   },
   "11_inpage_navigation": {},
-  "12_streaming_ssr": {
-    "render.box.border.geometry": 2,
-    "render.box.fill.geometry": 1,
-    "render.text.y": 3
-  },
+  "12_streaming_ssr": {},
   "13_component_gallery": {
     "behavior.action.extra_in_other": 1,
     "behavior.binding.extra_in_other": 1,
@@ -78,24 +51,28 @@
     "render.text.y": 8,
     "screen.initial_state.extra_in_other": 2
   },
-  "14_offline": {
-    "render.box.border.geometry": 2,
-    "render.box.fill.geometry": 1,
-    "render.text.y": 3
-  },
-  "15_async_resources": {
-    "render.box.border.geometry": 1,
-    "render.text.y": 2
-  },
+  "14_offline": {},
+  "15_async_resources": {},
   "16_entities": {
     "behavior.action.mismatch": 3,
-    "behavior.binding.mismatch": 1,
-    "render.box.border.geometry": 1,
-    "render.box.fill.geometry": 1,
-    "render.text.y": 2
+    "behavior.binding.mismatch": 1
   },
   "17_i18n": {
     "render.a11y.flags": 1,
     "render.hit.missing_in_other": 1
+  },
+  "index": {
+    "behavior.action.extra_in_other": 1,
+    "behavior.action.mismatch": 2,
+    "behavior.action.missing_in_other": 1,
+    "behavior.binding.mismatch": 2,
+    "render.box.border.extra_in_other": 1,
+    "render.box.border.geometry": 1,
+    "render.box.border.missing_in_other": 1,
+    "render.box.fill.extra_in_other": 1,
+    "render.box.fill.missing_in_other": 1,
+    "render.text.x": 1,
+    "screen.initial_state.extra_in_other": 1,
+    "screen.screen_id": 1
   }
 }

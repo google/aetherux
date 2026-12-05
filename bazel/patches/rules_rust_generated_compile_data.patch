@@ -1,0 +1,19 @@
+# Generated `compile_data` (files read with `include_str!` through
+# `$(execpath)` environment variables) leaves a crate's sources in place, so
+# `include_str!("../...")` paths to other packages' files resolve as they do in
+# the source tree.
+--- a/rust/private/utils.bzl
++++ b/rust/private/utils.bzl
+@@ -901,11 +901,7 @@
+         Tuple(List[File], List[File], File): The transformed srcs, compile_data
+                                              and crate_root
+     """
+-    has_generated_sources = (
+-        len([src for src in srcs if not src.is_source]) +
+-        len([src for src in compile_data if not src.is_source]) >
+-        0
+-    )
++    has_generated_sources = len([src for src in srcs if not src.is_source]) > 0
+ 
+     if not has_generated_sources:
+         return srcs, compile_data, crate_root

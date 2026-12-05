@@ -1,6 +1,6 @@
 {
   "00_overview_hub": {
-    "behavior.action.mismatch": 1
+    "behavior.action.mismatch": 2
   },
   "01_layout_fundamentals": {},
   "02_interactive_states": {
@@ -35,9 +35,9 @@
   },
   "10_device_integrations": {
     "behavior.action.mismatch": 1,
-    "render.box.border.geometry": 4,
+    "render.box.border.geometry": 1,
     "render.text.lines": 1,
-    "render.text.y": 4
+    "render.text.y": 1
   },
   "11_inpage_navigation": {},
   "12_streaming_ssr": {},
@@ -62,6 +62,23 @@
     "render.hit.missing_in_other": 1,
     "render.text.font": 1,
     "render.text.x": 2
+  },
+  "index": {
+    "behavior.action.extra_in_other": 3,
+    "behavior.action.mismatch": 2,
+    "behavior.action.missing_in_other": 2,
+    "behavior.binding.extra_in_other": 1,
+    "behavior.binding.mismatch": 2,
+    "behavior.binding.missing_in_other": 1,
+    "render.a11y.flags": 1,
+    "render.a11y.missing_in_other": 1,
+    "render.box.border.extra_in_other": 1,
+    "render.box.border.missing_in_other": 1,
+    "render.box.fill.extra_in_other": 1,
+    "render.box.fill.missing_in_other": 1,
+    "render.hit.size": 1,
+    "render.text.x": 1,
+    "screen.screen_id": 1
   },
   "lazy_feed_item": {}
 }

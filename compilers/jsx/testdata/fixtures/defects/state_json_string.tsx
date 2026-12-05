@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // @outcome: ok
-// @expect: AE1069
+// @forbid: AE1069
 // @forbid: AE1059
 export default function App() {
   const [label, setLabel] = useState('[1,2]');
@@ -21,6 +21,8 @@ export default function App() {
   const [nested, setNested] = useState('{"a":[1]}');
   const [bracket, setBracket] = useState('[not json');
   const [prose, setProse] = useState('a [b] c');
+  const [plan, setPlan] = useState('{\n  "kind": "plan2d",\n  "walls": []\n}');
+  const [recent] = useSession('["a","b"]');
   return (
     <Box id="root">
       <Text id="t1">{label}</Text>
@@ -28,6 +30,12 @@ export default function App() {
       <Text id="t3">{nested}</Text>
       <Text id="t4">{bracket}</Text>
       <Text id="t5">{prose}</Text>
+      <textarea
+        id="editor"
+        value={plan}
+        onChange={(e) => setPlan(e.target.value)}
+      />
+      <Text id="t6">{recent}</Text>
     </Box>
   );
 }

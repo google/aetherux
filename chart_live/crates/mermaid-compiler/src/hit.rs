@@ -38,6 +38,9 @@ pub enum HitKind {
     Bar,
     /// An XY-chart line point.
     Point,
+    /// A flowchart edge, state transition, or class / ER relationship (only with
+    /// [`crate::CompileOptions::edge_hits`]).
+    Edge,
 }
 
 impl HitKind {
@@ -54,16 +57,18 @@ impl HitKind {
             HitKind::Slice => "slice",
             HitKind::Bar => "bar",
             HitKind::Point => "point",
+            HitKind::Edge => "edge",
         }
     }
 }
 
 /// The bounds of something a user can point at, in diagram (viewBox) units.
 ///
-/// `id` is the Mermaid id the author wrote (`Client` in `Client --> API`), not a generated
-/// SVG id. Things Mermaid gives no id get a stable one: messages are `message-1`,
-/// `message-2`, ... in source order; slices use their label; bars and points are
-/// `{series}:{category}` with a zero-based series index.
+/// `id` is the Mermaid id the author wrote (`Client` in `Client --> API`, `e1` in
+/// `A e1@--> B`), not a generated SVG id. Things Mermaid gives no id get a stable one:
+/// messages are `message-1`, `message-2`, ... in source order; slices use their label; bars
+/// and points are `{series}:{category}` with a zero-based series index; edges without an id
+/// are `edge-N`, their zero-based `linkStyle` index.
 ///
 /// The bounds are always set: hosts reject most taps with them before looking at the
 /// outline, and use them as the accessibility frame. A non-rectangular target (a pie
@@ -94,6 +99,9 @@ pub struct HitTarget<'a> {
     pub polygon: &'a [f64],
     /// When positive, `polygon` is an open polyline that hits within this distance.
     pub stroke_slop: f64,
+    /// An edge's source and target node ids (`[*]` for a state diagram's start or end).
+    pub from: Option<&'a str>,
+    pub to: Option<&'a str>,
 }
 
 impl<'a> HitTarget<'a> {
@@ -119,6 +127,8 @@ impl<'a> HitTarget<'a> {
             tooltip: None,
             polygon: &[],
             stroke_slop: 0.0,
+            from: None,
+            to: None,
         }
     }
 
@@ -130,6 +140,11 @@ impl<'a> HitTarget<'a> {
     /// The same target as an open polyline that hits within `slop` (see [`HitTarget`]).
     pub fn with_polyline(self, points: &'a [f64], slop: f64) -> Self {
         Self { polygon: points, stroke_slop: slop, ..self }
+    }
+
+    /// The same target with an edge's source and target node ids.
+    pub fn with_endpoints(self, from: &'a str, to: &'a str) -> Self {
+        Self { from: Some(from), to: Some(to), ..self }
     }
 }
 

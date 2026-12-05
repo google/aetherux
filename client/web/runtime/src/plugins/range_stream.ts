@@ -31,7 +31,13 @@ function withViewTransition(fn: () => void): void {
     return;
   }
 
-  if ((document as any).startViewTransition) {
+  // Skip View Transitions inside embedded iframes (e.g. Aether Studio preview):
+  // Chromium 159+ hits a Blink CHECK/SIGTRAP crash ("Aw, Snap! Error code 5")
+  // when startViewTransition runs in a subframe during an active CSS transition.
+  if (
+    window.parent === window &&
+    (document as Document & {startViewTransition?: unknown}).startViewTransition
+  ) {
     try {
       const vt = (document as any).startViewTransition(fn);
       if (vt) {

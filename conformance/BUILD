@@ -16,9 +16,10 @@
 # they cannot live inside any single compiler's test crate without dragging a
 # sibling compiler into its dependency set.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//tools/build_defs/android:rules.bzl", "android_library", "android_local_test")
+load("//build_defs:android.bzl", "android_library", "android_local_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_binary", "py_test")
+load("//build_defs:rust.bzl", "rust_test")
 
 licenses(["notice"])
 
@@ -98,6 +99,7 @@ filegroup(
 py_binary(
     name = "patch_test_sans_fonts",
     srcs = ["patch_test_sans_fonts.py"],
+    type_checking = True,
 )
 
 # Copies of the four unhinted Roboto faces (`test_fonts.css`) with the geometric triangle glyphs
@@ -107,10 +109,10 @@ py_binary(
 genrule(
     name = "test_sans_fonts",
     srcs = [
-        "//third_party/roboto:unhinted/Roboto-Bold.ttf",
-        "//third_party/roboto:unhinted/Roboto-Italic.ttf",
-        "//third_party/roboto:unhinted/Roboto-Medium.ttf",
-        "//third_party/roboto:unhinted/Roboto-Regular.ttf",
+        "//fonts:Roboto-Bold.ttf",
+        "//fonts:Roboto-Italic.ttf",
+        "//fonts:Roboto-Medium.ttf",
+        "//fonts:Roboto-Regular.ttf",
     ],
     outs = [
         "testdata/fonts/Roboto-Bold.ttf",
@@ -143,12 +145,11 @@ rust_test(
     ],
     edition = "2021",
     local = 1,
-    tags = ["local"],
     deps = [
         "//client/web/ssr:aether_web_ssr",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -169,9 +170,9 @@ rust_test(
     edition = "2021",
     deps = [
         "//client/web/ssr:aether_web_ssr",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -193,10 +194,9 @@ rust_test(
     ],
     edition = "2021",
     local = 1,
-    tags = ["local"],
     deps = [
         "//client/web/ssr:aether_web_ssr",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -207,16 +207,16 @@ android_library(
     deps = [
         "//client/android/compose:aether_client_android_sdk",
         "//client/android/compose:aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -238,7 +238,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -264,9 +264,9 @@ rust_test(
     edition = "2021",
     deps = [
         "//compilers/jsx:aether_compiler",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -280,10 +280,10 @@ rust_test(
     deps = [
         "//client/web/ssr:aether_web_ssr",
         "//compilers/jsx:aether_compiler",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -324,7 +324,7 @@ rust_test(
     data = ["//apps/aetherux:corpus_sources"],
     edition = "2021",
     env = {
-        "AETHER_APP_ROOT": "apps/aetherux",
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
     },
     rustc_env = {
         "C_NODE_ACCESSORS_RS": "$(execpath //core:src/c_node_accessors.rs)",
@@ -336,9 +336,9 @@ rust_test(
         "//compilers/jsx:aether_compiler",
         "//compilers/md:aether_md_compiler",
         "//compilers/swiftui:aether_swift_compiler",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -391,12 +391,12 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_UX_ROOT": "aether_ux",
+        "AETHER_UX_ROOT": project_path(),
     },
     rustc_env = {
         "C_NODE_ACCESSORS_RS": "$(execpath //core:src/c_node_accessors.rs)",
     },
-    deps = ["@crate_index//:serde_json"],
+    deps = ["//deps/rust:serde_json"],
 )
 
 # Fails when a production source of the core, server, style compiler, style_kv or web runtime
@@ -416,4 +416,39 @@ rust_test(
         "//server:lint_sources",
     ],
     edition = "2021",
+)
+
+# Fails when a compiler, runtime, server or tool names a native view package
+# (its component, package name or directory): those come from the package's
+# manifest through native_views/registry.
+py_test(
+    name = "native_view_names_lint_test",
+    size = "small",
+    srcs = ["native_view_names_lint_test.py"],
+    data = [
+        # defs.bzl and settings.gradle.kts.
+        "//:oss_root_files",
+        "//client/android/compose:sdk_sources",
+        "//client/flutter/sdk:oss_sources",
+        "//client/ios/swiftui:oss_sources",
+        "//client/web/runtime:runtime_sources",
+        "//client/web/ssr:ssr_sources",
+        "//common:common_sources",
+        "//compilers/a2ui:lint_sources",
+        "//compilers/compose:lint_sources",
+        "//compilers/flutter:lint_sources",
+        "//compilers/i18n_catalog:lint_sources",
+        "//compilers/jsx:lint_sources",
+        "//compilers/md:lint_sources",
+        "//compilers/styles:oss_sources",
+        "//compilers/swiftui:lint_sources",
+        "//core:lint_sources",
+        "//core/layout_solver:lint_sources",
+        "//core/lazy_scroll:lint_sources",
+        "//core/render_flags:lint_sources",
+        "//native_views:manifests",
+        "//protocol/style_kv:lint_sources",
+        "//server:lint_sources",
+        "//tools:lint_sources",
+    ],
 )

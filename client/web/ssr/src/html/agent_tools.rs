@@ -25,7 +25,7 @@
 //!   the MCP App embeds, so an SPA navigation carries it with the markup it belongs to:
 //!
 //! ```text
-//! <script type="application/json" data-ae-tools>[{
+//! <script type="application/json" ae-tools>[{
 //!   "name": author name, "wireName"?: agent-facing alias (AE1098),
 //!   "title"?, "description",
 //!   "params": [{"name", "wireName"?, "description"?, "type", "required"?,
@@ -53,7 +53,7 @@ use super::actions::manifest_action;
 use std::collections::HashMap;
 
 /// The attribute on the JSON table of a screen's agent tools.
-pub(crate) const ATTR_TOOLS_TABLE: &str = "data-ae-tools";
+pub(crate) const ATTR_TOOLS_TABLE: &str = "ae-tools";
 
 /// WebMCP's declarative form attributes.
 pub(crate) const ATTR_TOOL_NAME: &str = "toolname";

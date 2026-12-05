@@ -16,8 +16,8 @@ limitations under the License.
 
 # Aether Rust Core (`core`)
 
-`core` is the shared native runtime for AetherUX on Android, iOS, Flutter, and
-server-side C++ hosts. It ingests binary `LayoutResponse` and `UIScreen`
+`core` is the shared native runtime for Aether on Android, iOS, and Flutter, and
+on server-side C++ hosts. It ingests binary `LayoutResponse` and `UIScreen`
 protobuf payloads, manages an immutable UPB arena-backed render tree with
 copy-on-write revisions, tracks fine-grained reactive dependencies across a
 route-trusted `StateStore` and normalized `EntityArena`, evaluates Common
@@ -276,7 +276,7 @@ suites, while platform-specific shared libraries live under
     survive linker dead-code stripping (`--gc-sections` and `-Cstrip=symbols`).
     `core` gates `c_node_accessors` / `c_node_tree` behind `#[cfg(not(jni))]`
     and `jni_node_accessors` / `jni_node_tree` / `jni_bridge` behind
-    `#[cfg(jni)]` so the size-tuned Android `.so` does not ship ~400 unreachable
+    `#[cfg(jni)]` so the size-tuned Android `.so` doesn't ship ~400 unreachable
     C-ABI exports.
 *   **Primary Bazel Targets:**
     *   `//client/core/ios:aether_client_core_shared` — Full library for
@@ -331,7 +331,7 @@ Because the tree is indexed breadth-first:
     reads it, and every generated `layout_style.*` accessor goes through it,
     so linked nodes carry no style copy.
 *   **Pseudo-Style Variants as Slots:** a node's hover and pressed styles are
-    non-child slots (`hover`, `active`). For a linked node they are synthetic:
+    non-child slots (`hover`, `active`). For a linked node they're synthetic:
     the slot points at an empty `UINode` and its slot style is the set's
     hover-only / pressed-only combo. An authored `hover_style` /
     `active_style` sub-message (unlinked screens) is indexed as-is. Either way
@@ -394,7 +394,7 @@ When reactive state changes update attributes, classes, or repeater children,
     parent's old child subtree and appends the new children as a fresh
     breadth-first contiguous block at the end of `slots`.
 *   **Handle Stability Across Revisions:** Because `generation` is preserved and
-    existing live slot indices do not move, every unmodified `NodeHandle` cached
+    existing live slot indices don't move, every unmodified `NodeHandle` cached
     by Compose or SwiftUI remains valid across `with_edits`, allowing
     Compose/SwiftUI to skip unchanged subtrees and recompose only the handles
     returned in `TreeDelta::patched_handles`.
@@ -598,7 +598,8 @@ without allocating an intermediate AST copy:
     expressions into CEL `Expr` nodes, and `EvaluatedValue` implements ECMA-262
     coercion rules (`is_truthy`, `to_number`, `js_number_to_string`,
     `coerce_to_string`) so expressions like `count + 1`, `items.length`, or
-    `flag ? "a" : "b"` produce byte-identical strings on Web, Android, and iOS.
+    `flag ? "a" : "b"` produce byte-identical strings on Android, iOS, and the
+    web.
 *   **Supported Forms & Intrinsics:** Constants, identifiers (`state.*`,
     `env.*`, `entity.*`, loop variables), field/index selection (`SelectExpr`,
     `_[_]`), ternary (`_?_:_`), short-circuit logical operators (`_&&_`, `_||_`,

@@ -15,9 +15,9 @@
 """Providers shared by native view packages and the app rules."""
 
 AetherNativeViewVendorInfo = provider(
-    doc = "A native view package's `web.vendor` files, built by Bazel.",
+    doc = "Native view packages' `web.vendor` files, built by Bazel.",
     fields = {
-        "package": "The package name (`@aether/three-live`).",
-        "files": "dict: staged path (the manifest's `web.vendor` key) -> File.",
+        "packages": "dict: package name (`@scope/name`) -> dict: staged path (the " +
+                    "manifest's `web.vendor` key) -> File.",
     },
 )

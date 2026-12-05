@@ -20,6 +20,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import 'camera/system_camera.dart';
 import 'host/app_host_functions.dart';
 import 'native/native_views_registry.dart';
 
@@ -498,6 +499,8 @@ final class _AppScreenState extends State<AppScreen> {
       }
       return const SizedBox.shrink();
     }
-    return AetherHost(controller: activeController);
+    // Idempotent; keeps a host-installed camera handler or viewfinder.
+    installSystemCamera(activeController);
+    return wrapWithSystemCamera(AetherHost(controller: activeController));
   }
 }

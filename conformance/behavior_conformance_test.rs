@@ -72,6 +72,7 @@ use aether_web_ssr::layout_rust_proto::{
 use protobuf::{Parse, Serialize};
 use serde::{Deserialize, Serialize as SerdeSerialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 const CORPUS_JSON: &str = include_str!("testdata/client_behavior_corpus.json");
 const LAYOUT_PROTO: &str = include_str!("../protocol/layout.proto");
@@ -2238,9 +2239,9 @@ fn lowered_action_js(screen: &UIScreen, trigger: &TriggerSpec, case_id: &str) ->
 fn update_corpus_in_workspace(canonical: &CorpusFile) {
     let workspace = std::env::var("BUILD_WORKSPACE_DIRECTORY")
         .expect("AETHER_UPDATE_BEHAVIOR_CORPUS needs `bazel run` (BUILD_WORKSPACE_DIRECTORY)");
-    let path = format!(
-        "{workspace}/conformance/testdata/client_behavior_corpus.json"
-    );
+    // `file!()` is this source's path from the workspace root, wherever the project sits.
+    let corpus = Path::new(file!()).with_file_name("testdata/client_behavior_corpus.json");
+    let path = format!("{workspace}/{}", corpus.display());
     let mut json = serde_json::to_string_pretty(canonical).unwrap();
     json.push('\n');
     std::fs::write(&path, json).unwrap_or_else(|e| panic!("writing {path}: {e}"));
@@ -2388,6 +2389,7 @@ fn test_client_behavior_corpus_and_web_ssr_conformance() {
         panic!(
             "conformance/testdata/client_behavior_corpus.json is out of sync with the canonical \
              definition. Regenerate it with `AETHER_UPDATE_BEHAVIOR_CORPUS=1 bazel run \
+             //conformance:behavior_conformance_test`.\n\
              Expected JSON:\n{}",
             serde_json::to_string_pretty(&canonical).unwrap()
         );

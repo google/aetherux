@@ -12,6 +12,29 @@
     "markerTitle": {"type": "string", "reactive": true},
     "title": {"type": "string"}
   },
+  "dialects": {
+    "compose": {
+      "standalone_hint": "Use `GoogleMap { ... }` from maps-compose."
+    },
+    "swiftui": {
+      "standalone_hint": "Use MapKit `Map { ... }`.",
+      "aliases": [
+        "Map"
+      ]
+    },
+    "flutter": {
+      "standalone_hint": "Use `GoogleMap` from `google_maps_flutter`.",
+      "literal_strings": [
+        "latitude",
+        "longitude",
+        "zoom"
+      ],
+      "default_args": {
+        "width": "'100%'",
+        "height": "'100%'"
+      }
+    }
+  },
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.maps.registerNativeMapView",
@@ -19,7 +42,12 @@
   },
   "ios": {
     "sources": ["ios/*.swift"],
-    "register": "registerNativeMapView"
+    "register": "registerNativeMapView",
+    "bazel_deps": [
+      "//deps/apple:MapKit",
+      "//deps/apple:SwiftUI",
+      "//deps/apple:UIKit"
+    ]
   },
   "web": {
     "entry": "web/web.html",

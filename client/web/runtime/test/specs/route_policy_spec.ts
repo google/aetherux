@@ -300,6 +300,8 @@ describe('opaque-origin fallbacks', () => {
       origin?: string;
       name?: string;
       location?: {origin: string; href: string};
+      parent?: unknown;
+      addEventListener?: (type: string, fn: (e: unknown) => void) => void;
     };
     location?: {origin: string; href: string};
   };
@@ -399,7 +401,7 @@ describe('opaque-origin fallbacks', () => {
     });
     expect(reloadCount).toBe(1);
     expect(st.getItem('storage.tutorialLanguage')).toBeNull();
-    expect(g.window.name).not.toContain('tutorialLanguage');
+    expect(g.window?.name).not.toContain('tutorialLanguage');
   });
 
   it('does not bind opaque-origin storageResetEpoch listener on normal origins', () => {

@@ -37,6 +37,11 @@ import kotlinx.coroutines.withContext
 
 internal const val THREE_LIVE_MODULE_NAME = "@aether/three-live"
 internal const val THREE_LIVE_KERNEL_EXTENSION = "three-live"
+
+// The kernel library's C ABI v1 exports (`three_live_kernels.h`).
+private const val THREE_LIVE_KERNELS_TABLE = "three_live_kernels_table"
+private const val THREE_LIVE_KERNELS_ABI = "three_live_kernels_abi_version"
+private const val THREE_LIVE_KERNEL_FREE = "three_live_kernel_free"
 internal const val THREE_LIVE_LIMITS_JSON =
   """{"loopIterations":250000,"recursion":256,"stackSlots":262144,"callCeilingMs":5000,"loadCeilingMs":10000}"""
 
@@ -141,6 +146,9 @@ object AetherThreeCompilerBackend : ThreeCompilerBackend {
         ScriptModules.registerKernelLibrary(
           extension = THREE_LIVE_KERNEL_EXTENSION,
           library = "libthree_live_kernels.so",
+          tableSymbol = THREE_LIVE_KERNELS_TABLE,
+          abiSymbol = THREE_LIVE_KERNELS_ABI,
+          freeSymbol = THREE_LIVE_KERNEL_FREE,
         )
         kernelsRegistered = true
         return
@@ -153,6 +161,9 @@ object AetherThreeCompilerBackend : ThreeCompilerBackend {
       ScriptModules.registerKernelLibrary(
         extension = THREE_LIVE_KERNEL_EXTENSION,
         library = "libthree_live_kernels_shared.so",
+        tableSymbol = THREE_LIVE_KERNELS_TABLE,
+        abiSymbol = THREE_LIVE_KERNELS_ABI,
+        freeSymbol = THREE_LIVE_KERNEL_FREE,
       )
       kernelsRegistered = true
     } catch (_: UnsatisfiedLinkError) {

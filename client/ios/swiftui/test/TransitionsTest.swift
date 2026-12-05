@@ -15,7 +15,7 @@
 import Foundation
 import XCTest
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// `TransitionMath` against `conformance/testdata/transition_vectors.json` (STATE_SEMANTICS.md
 /// §17), the vectors the core and Android replay too.

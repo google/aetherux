@@ -93,7 +93,7 @@ struct ScrollRepeatingFeedsScreen: View {
                   Text(item.title)
                     .font(.subheadline.bold())
                     .foregroundStyle(AetherTheme.colors.text)
-                    .lineSpacing(AetherTheme.leading.relaxed)
+                    .lineSpacing(AetherTheme.leading.normal)
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,7 +143,7 @@ struct ScrollRepeatingFeedsScreen: View {
                   Text(item.title)
                     .font(.subheadline.bold())
                     .foregroundStyle(AetherTheme.colors.text)
-                    .lineSpacing(AetherTheme.leading.relaxed)
+                    .lineSpacing(AetherTheme.leading.normal)
                   AsyncImage(url: URL(string: item.imageUrl)) { image in
                     image
                       .resizable()

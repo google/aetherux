@@ -23,12 +23,14 @@
 //! span ([`Lowered::Unsupported`]): an error, not a fatal one, so the permissive profile still
 //! emits the generic lowering.
 //!
-//! The groups live in [`controls`], [`media`], and [`tables`]; [`captions`] is the one rule
+//! The groups live in [`controls`], [`media`], and [`tables`]; native view package calls
+//! lower as their manifests say ([`native_views`]); [`captions`] is the one rule
 //! that reads siblings (a header right before a table is its caption).
 
 mod captions;
 mod controls;
 mod media;
+mod native_views;
 mod tables;
 
 use crate::ast::WidgetNode;
@@ -77,10 +79,7 @@ const IDIOMS: &[Idiom] = &[
     Idiom { owns: &["Link"], lower: media::url_launcher_link },
     Idiom { owns: &["ExpansionTile"], lower: controls::expansion_tile },
     Idiom { owns: &["AnimatedCrossFade"], lower: controls::animated_cross_fade },
-    Idiom { owns: &["NativeMapView"], lower: media::native_map_view },
-    Idiom { owns: &["ThreeLive"], lower: media::three_live },
     Idiom { owns: &["VideoView", "AudioView"], lower: media::media_view },
-    Idiom { owns: &["Lottie"], lower: media::lottie },
     Idiom { owns: &["WebViewWidget"], lower: media::web_view },
     Idiom { owns: &["StyledText"], lower: controls::styled_text },
     Idiom { owns: BUTTONS, lower: controls::button_style },
@@ -103,7 +102,12 @@ const IDIOMS: &[Idiom] = &[
 
 fn owned(widget_type: &str) -> bool {
     let base = widget_type.split('.').next().unwrap_or(widget_type);
-    IDIOMS.iter().any(|i| i.owns.contains(&base))
+    IDIOMS.iter().any(|i| i.owns.contains(&base)) || native_view_package(base).is_some()
+}
+
+/// The native view package whose component Flutter authors write as `name`.
+fn native_view_package(name: &str) -> Option<&'static aether_native_view_registry::BuiltinPackage> {
+    aether_native_view_registry::by_dialect_name(native_views::DIALECT, name)
 }
 
 /// Lowers the call `code` through the registry: `Ok(None)` when no idiom changes it.
@@ -112,8 +116,13 @@ pub(super) fn lower_call_code(code: &DartCode) -> Result<Option<String>, (&'stat
     let mut cur_text: Option<String> = None;
     'rounds: for _ in 0..8 {
         let Some(call) = cur_ex.call() else { break };
-        for idiom in IDIOMS.iter().filter(|i| i.owns.contains(&call.name.as_str())) {
-            match (idiom.lower)(&call) {
+        let statics = IDIOMS.iter().filter(|i| i.owns.contains(&call.name.as_str()));
+        let package = native_view_package(&call.name);
+        let results = statics
+            .map(|idiom| (idiom.lower)(&call))
+            .chain(package.map(|pkg| native_views::native_view(&call, pkg)));
+        for result in results {
+            match result {
                 Lowered::Keep => {}
                 Lowered::Replace(next) => {
                     if cur_ex.text() == next {

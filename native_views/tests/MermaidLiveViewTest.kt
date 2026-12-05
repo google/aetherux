@@ -118,4 +118,22 @@ class MermaidLiveViewTest {
     assertThat(hitTestMermaid(flow.hits, d.x + 1f, d.y + 1f)).isNull()
     assertThat(hitTestMermaid(flow.hits, d.x + d.width / 2, d.y + d.height / 2)?.id).isEqualTo("A")
   }
+
+  @Test
+  fun edgesAreHitTargetsOnlyWithTheEdgeFlag() {
+    val code = "flowchart LR\n  A e1@-->|go| B\n"
+    val plain = checkNotNull(compileNative(code, MermaidLiveFfi.THEME_LIGHT).frame)
+    assertThat(plain.hits.none { it.kind == "edge" }).isTrue()
+    val frame =
+      checkNotNull(
+        compileNative(code, MermaidLiveFfi.THEME_LIGHT or MermaidLiveFfi.FLAG_EDGE_HITS).frame
+      )
+    val e = frame.hits.first { it.kind == "edge" }
+    assertThat(listOf(e.id, e.label, e.from, e.to)).containsExactly("e1", "go", "A", "B").inOrder()
+    val mid = (e.polygon[0] + e.polygon[2]) / 2
+    assertThat(hitTestMermaid(frame.hits, mid, e.polygon[1])?.id).isEqualTo("e1")
+    // Where the edge meets B, B wins.
+    val b = frame.hits.first { it.id == "B" }
+    assertThat(hitTestMermaid(frame.hits, b.x + 1f, e.polygon[1])?.id).isEqualTo("B")
+  }
 }

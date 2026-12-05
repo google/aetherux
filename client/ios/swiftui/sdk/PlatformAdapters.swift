@@ -696,9 +696,19 @@ public final class DeviceHardware: @unchecked Sendable {
   private var _cameraAdapter: CameraAdapter?
   private var _filePickerAdapter: FilePickerAdapter?
 
+  /// The host's camera adapter. Without one, iOS falls back to `SystemCameraAdapter` (the system
+  /// QR scanner); other platforms report `CameraResult.unavailable`.
   public var cameraAdapter: CameraAdapter? {
-    get { withLock(lock) { _cameraAdapter } }
+    get { withLock(lock) { _cameraAdapter } ?? Self.systemCameraAdapter }
     set { withLock(lock) { _cameraAdapter = newValue } }
+  }
+
+  private static var systemCameraAdapter: CameraAdapter? {
+    #if os(iOS)
+      return SystemCameraAdapter.shared
+    #else
+      return nil
+    #endif
   }
 
   /// Host-supplied file picker. `nil` means the host never installed one, which is reported to the

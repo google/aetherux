@@ -24,13 +24,14 @@
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Expression, JSXAttribute, JSXAttributeName, JSXAttributeValue, JSXExpression, ObjectProperty,
-    PropertyKey,
+    Expression, Function, JSXAttribute, JSXAttributeName, JSXAttributeValue, JSXExpression,
+    ObjectProperty, PropertyKey,
 };
 use oxc_ast_visit::{walk, Visit};
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 use oxc_syntax::operator::UnaryOperator;
+use oxc_syntax::scope::ScopeFlags;
 
 /// What kind of measurement a property is, which decides how it may move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -82,35 +83,72 @@ impl Kind {
         })
     }
 
-    /// The steps tried for one move, smallest first.
+    /// The steps tried for one single-literal polish move, smallest first.
     pub fn deltas(self) -> &'static [f64] {
         match self {
-            Kind::FontSize => &[-0.5, 0.5, -1.0, 1.0, -2.0, 2.0],
-            Kind::LineHeight | Kind::Radius => &[-1.0, 1.0, -2.0, 2.0],
-            Kind::Spacing | Kind::TailwindSpacing => &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0],
-            Kind::Size | Kind::TailwindSize => &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0, -8.0, 8.0],
+            Kind::FontSize => &[-0.5, 0.5, -1.0, 1.0, -2.0, 2.0, -3.0, 3.0, -4.0, 4.0],
+            Kind::LineHeight => &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0],
+            Kind::Radius => &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0, -6.0, 6.0],
+            Kind::Spacing | Kind::TailwindSpacing => {
+                &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0, -6.0, 6.0, -8.0, 8.0]
+            }
+            Kind::Size | Kind::TailwindSize => {
+                &[-1.0, 1.0, -2.0, 2.0, -4.0, 4.0, -6.0, 6.0, -8.0, 8.0, -12.0, 12.0]
+            }
             Kind::TailwindRadius => &[-2.0, 2.0, -4.0, 4.0, -6.0, 6.0, -8.0, 8.0],
+        }
+    }
+
+    /// Coarse steps tried on the first pass so large padding, hero-font and bar-height
+    /// offsets bridge in one step without burning the render budget on half-point probes.
+    pub fn coarse_deltas(self, value: f64) -> &'static [f64] {
+        match self {
+            Kind::FontSize if value >= 22.0 => &[4.0, -4.0, 8.0, -6.0, 10.0, 2.0, -2.0],
+            Kind::FontSize => &[2.0, -2.0, 3.0, 1.0, -1.0, 4.0],
+            Kind::LineHeight => &[2.0, -2.0, 4.0, -4.0],
+            Kind::Spacing | Kind::TailwindSpacing => &[4.0, -4.0, 2.0, -2.0, 6.0, -6.0, 8.0],
+            Kind::Size | Kind::TailwindSize if value.abs() <= 40.0 => {
+                &[4.0, -4.0, 6.0, 2.0, -2.0, 8.0]
+            }
+            Kind::Size | Kind::TailwindSize => &[4.0, -4.0, 8.0, -8.0, 12.0, -12.0],
+            Kind::Radius => &[2.0, -2.0, 4.0, -4.0, 6.0],
+            Kind::TailwindRadius => &[4.0, -4.0, 8.0, -8.0],
         }
     }
 
     /// The largest total move from the authored `value`.
     pub fn cap(self, value: f64) -> f64 {
+        let v = value.abs();
         match self {
-            Kind::FontSize => 2.0,
-            Kind::LineHeight | Kind::Radius => 3.0,
-            Kind::Spacing | Kind::TailwindSpacing => 6.0,
-            Kind::Size | Kind::TailwindSize => (0.15 * value.abs()).max(4.0),
-            Kind::TailwindRadius => 8.0,
+            Kind::FontSize => (0.35 * v).round().clamp(3.0, 12.0),
+            Kind::LineHeight => (0.30 * v).round().clamp(4.0, 12.0),
+            Kind::Spacing | Kind::TailwindSpacing => {
+                if v <= 4.0 {
+                    3.0
+                } else if v <= 8.0 {
+                    6.0
+                } else {
+                    (0.65 * v).round().clamp(8.0, 16.0)
+                }
+            }
+            Kind::Size | Kind::TailwindSize => {
+                if v <= 40.0 {
+                    (0.45 * v).round().max(8.0)
+                } else {
+                    (0.20 * v).round().max(10.0)
+                }
+            }
+            Kind::Radius | Kind::TailwindRadius => 8.0,
         }
     }
 
-    /// Search order: typography moves whole lines and blocks, so it goes
-    /// first; then spacing, sizes and corner radii.
+    /// Search order: spacing places containers and rows onto golden baselines first;
+    /// then typography, line heights, sizes and corner radii refine within aligned bands.
     pub fn priority(self) -> u8 {
         match self {
-            Kind::FontSize => 0,
-            Kind::LineHeight => 1,
-            Kind::Spacing | Kind::TailwindSpacing => 2,
+            Kind::Spacing | Kind::TailwindSpacing => 0,
+            Kind::FontSize => 1,
+            Kind::LineHeight => 2,
             Kind::Size | Kind::TailwindSize => 3,
             Kind::Radius | Kind::TailwindRadius => 4,
         }
@@ -166,6 +204,8 @@ pub struct Param {
     pub end: usize,
     /// 1-based line of the number.
     pub line: usize,
+    /// Enclosing component/function scope id so helper components do not lock to root literals.
+    pub scope: u32,
 }
 
 /// Whether `src` is an Aether Kotlin (`.kt`) component rather than TSX.
@@ -223,7 +263,7 @@ pub fn find_params(src: &str) -> Result<Vec<Param>, String> {
             parsed.diagnostics.len().max(1)
         ));
     }
-    let mut finder = Finder { src, params: Vec::new() };
+    let mut finder = Finder { src, params: Vec::new(), current_scope: 0, next_scope: 1 };
     finder.visit_program(&parsed.program);
     let mut params = finder.params;
     params.sort_by_key(|p| p.start);
@@ -278,6 +318,8 @@ pub fn format_number(v: f64) -> String {
 struct Finder<'s> {
     src: &'s str,
     params: Vec<Param>,
+    current_scope: u32,
+    next_scope: u32,
 }
 
 impl Finder<'_> {
@@ -292,6 +334,7 @@ impl Finder<'_> {
             start: start as usize,
             end: end as usize,
             line: 0,
+            scope: self.current_scope,
         });
     }
 
@@ -347,6 +390,7 @@ impl Finder<'_> {
                         start: tok_start,
                         end: tok_end,
                         line: 0,
+                        scope: self.current_scope,
                     });
                 }
                 continue;
@@ -393,6 +437,7 @@ impl Finder<'_> {
                                         start: num_start,
                                         end: num_end,
                                         line: 0,
+                                        scope: self.current_scope,
                                     });
                                 }
                             }
@@ -435,6 +480,14 @@ impl Finder<'_> {
 }
 
 impl<'a> Visit<'a> for Finder<'_> {
+    fn visit_function(&mut self, it: &Function<'a>, flags: ScopeFlags) {
+        let prev = self.current_scope;
+        self.current_scope = self.next_scope;
+        self.next_scope += 1;
+        walk::walk_function(self, it, flags);
+        self.current_scope = prev;
+    }
+
     fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
         if !it.computed && !it.method && !it.shorthand {
             let key = match &it.key {
@@ -490,7 +543,8 @@ impl<'a> Visit<'a> for Finder<'_> {
 pub fn find_params_kt(src: &str) -> Result<Vec<Param>, String> {
     let tokens = lex_kt(src)?;
     let mut params = Vec::new();
-    collect_kt_params(&tokens, &mut params);
+    let mut next_scope = 1u32;
+    collect_kt_params(&tokens, 0, &mut next_scope, false, &mut params);
     params.sort_by_key(|p| p.start);
     params.dedup_by_key(|p| p.start);
     for p in &mut params {
@@ -744,8 +798,20 @@ fn skip_kt_string(bytes: &[u8], start: usize) -> Result<usize, String> {
     Err("the component does not parse (unterminated string literal)".to_string())
 }
 
-fn collect_kt_params(tokens: &[KtTok<'_>], out: &mut Vec<Param>) {
+fn collect_kt_params(
+    tokens: &[KtTok<'_>],
+    scope: u32,
+    next_scope: &mut u32,
+    in_spacer: bool,
+    out: &mut Vec<Param>,
+) {
+    let mut pending_fn_scope: Option<u32> = None;
     for (i, tok) in tokens.iter().enumerate() {
+        if matches!(tok, KtTok::Ident("fun")) {
+            let assigned = *next_scope;
+            *next_scope += 1;
+            pending_fn_scope = Some(assigned);
+        }
         if let (KtTok::Ident(callee), Some(KtTok::LParen(inner))) = (tok, tokens.get(i + 1)) {
             let mut args: Vec<&[KtTok<'_>]> = inner.split(|t| matches!(t, KtTok::Comma)).collect();
             if args.last().is_some_and(|a| a.is_empty()) {
@@ -767,7 +833,17 @@ fn collect_kt_params(tokens: &[KtTok<'_>], out: &mut Vec<Param>) {
                     _ => None,
                 };
                 if let Some((value, start, end, _unit)) = literal {
-                    if let Some(key) = kt_param_key(callee, arg_name, arg_idx, num_args) {
+                    if let Some(raw_key) = kt_param_key(callee, arg_name, arg_idx, num_args) {
+                        let key = if in_spacer {
+                            match raw_key {
+                                "height" => "rowGap",
+                                "width" => "columnGap",
+                                "size" => "gap",
+                                other => other,
+                            }
+                        } else {
+                            raw_key
+                        };
                         if let Some(kind) = Kind::of(key) {
                             out.push(Param {
                                 key: key.to_string(),
@@ -776,6 +852,7 @@ fn collect_kt_params(tokens: &[KtTok<'_>], out: &mut Vec<Param>) {
                                 start,
                                 end,
                                 line: 0,
+                                scope,
                             });
                         }
                     }
@@ -783,8 +860,17 @@ fn collect_kt_params(tokens: &[KtTok<'_>], out: &mut Vec<Param>) {
             }
         }
         match tok {
-            KtTok::LParen(inner) | KtTok::LBrace(inner) | KtTok::LBracket(inner) => {
-                collect_kt_params(inner, out);
+            KtTok::LParen(inner) => {
+                let child_spacer = in_spacer
+                    || (i > 0 && matches!(tokens.get(i - 1), Some(KtTok::Ident("Spacer"))));
+                collect_kt_params(inner, scope, next_scope, child_spacer, out);
+            }
+            KtTok::LBrace(inner) => {
+                let body_scope = pending_fn_scope.take().unwrap_or(scope);
+                collect_kt_params(inner, body_scope, next_scope, false, out);
+            }
+            KtTok::LBracket(inner) => {
+                collect_kt_params(inner, scope, next_scope, in_spacer, out);
             }
             _ => {}
         }
@@ -799,15 +885,25 @@ fn kt_param_key(
 ) -> Option<&'static str> {
     if let Some(name) = arg_name {
         return match (callee, name) {
-            ("padding" | "pd" | "absolutePadding", "all") => Some("padding"),
-            ("padding" | "pd" | "absolutePadding", "horizontal") => Some("paddingHorizontal"),
-            ("padding" | "pd" | "absolutePadding", "vertical") => Some("paddingVertical"),
-            ("padding" | "pd" | "absolutePadding", "top") => Some("paddingTop"),
-            ("padding" | "pd" | "absolutePadding", "bottom") => Some("paddingBottom"),
-            ("padding" | "pd" | "absolutePadding", "left") => Some("paddingLeft"),
-            ("padding" | "pd" | "absolutePadding", "right") => Some("paddingRight"),
-            ("padding" | "pd" | "absolutePadding", "start") => Some("paddingStart"),
-            ("padding" | "pd" | "absolutePadding", "end") => Some("paddingEnd"),
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "all") => Some("padding"),
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "horizontal") => {
+                Some("paddingHorizontal")
+            }
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "vertical") => {
+                Some("paddingVertical")
+            }
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "top") => Some("paddingTop"),
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "bottom") => {
+                Some("paddingBottom")
+            }
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "left") => Some("paddingLeft"),
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "right") => {
+                Some("paddingRight")
+            }
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "start") => {
+                Some("paddingStart")
+            }
+            ("padding" | "pd" | "absolutePadding" | "PaddingValues", "end") => Some("paddingEnd"),
             ("margin" | "mg", "all") => Some("margin"),
             ("margin" | "mg", "horizontal") => Some("marginHorizontal"),
             ("margin" | "mg", "vertical") => Some("marginVertical"),
@@ -857,14 +953,21 @@ fn kt_param_key(
     }
 
     match callee {
-        "padding" | "pd" if num_args == 1 && arg_idx == 0 => Some("padding"),
-        "padding" | "pd" if num_args == 2 => {
+        "padding" | "pd" | "PaddingValues" if num_args == 1 && arg_idx == 0 => Some("padding"),
+        "padding" | "pd" | "PaddingValues" if num_args == 2 => {
             if arg_idx == 0 {
                 Some("paddingHorizontal")
             } else {
                 Some("paddingVertical")
             }
         }
+        "padding" | "pd" | "PaddingValues" if num_args == 4 => match arg_idx {
+            0 => Some("paddingStart"),
+            1 => Some("paddingTop"),
+            2 => Some("paddingEnd"),
+            3 => Some("paddingBottom"),
+            _ => None,
+        },
         "offset" | "translate" => match arg_idx {
             0 => Some("left"),
             1 => Some("top"),
@@ -929,7 +1032,8 @@ fn kt_param_key(
 pub fn find_params_dart(src: &str) -> Result<Vec<Param>, String> {
     let tokens = lex_dart(src)?;
     let mut params = Vec::new();
-    collect_dart_params(&tokens, &mut params);
+    let mut next_scope = 1u32;
+    collect_dart_params(&tokens, 0, &mut next_scope, &mut params);
     params.sort_by_key(|p| p.start);
     params.dedup_by_key(|p| p.start);
     for p in &mut params {
@@ -1159,9 +1263,20 @@ fn skip_dart_string(bytes: &[u8], start: usize, raw: bool) -> Result<usize, Stri
     Err("the component does not parse (unterminated string literal)".to_string())
 }
 
-fn collect_dart_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
+fn collect_dart_params(
+    tokens: &[DartTok<'_>],
+    scope: u32,
+    next_scope: &mut u32,
+    out: &mut Vec<Param>,
+) {
+    let mut pending_decl_scope: Option<u32> = None;
     let mut i = 0usize;
     while i < tokens.len() {
+        if matches!(tokens[i], DartTok::Ident("class" | "Widget")) {
+            let assigned = *next_scope;
+            *next_scope += 1;
+            pending_decl_scope = Some(assigned);
+        }
         if let DartTok::Ident(first_id) = tokens[i] {
             let already_qualified = i >= 2
                 && matches!(tokens[i - 1], DartTok::Dot)
@@ -1184,6 +1299,10 @@ fn collect_dart_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
                     if args.last().is_some_and(|a| a.is_empty()) {
                         args.pop();
                     }
+                    let has_child = args
+                        .iter()
+                        .any(|a| matches!(a, [DartTok::Ident("child"), DartTok::Colon, ..]));
+                    let is_spacer_box = callee == "SizedBox" && !has_child;
                     let num_args = args.len();
                     for (arg_idx, arg) in args.into_iter().enumerate() {
                         let (arg_name, val_toks) = match arg {
@@ -1204,8 +1323,18 @@ fn collect_dart_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
                             _ => None,
                         };
                         if let Some((value, start, end)) = literal {
-                            if let Some(key) = dart_param_key(&callee, arg_name, arg_idx, num_args)
+                            if let Some(raw_key) =
+                                dart_param_key(&callee, arg_name, arg_idx, num_args)
                             {
+                                let key = if is_spacer_box {
+                                    match raw_key {
+                                        "height" => "rowGap",
+                                        "width" => "columnGap",
+                                        other => other,
+                                    }
+                                } else {
+                                    raw_key
+                                };
                                 if let Some(kind) = Kind::of(key) {
                                     out.push(Param {
                                         key: key.to_string(),
@@ -1214,6 +1343,7 @@ fn collect_dart_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
                                         start,
                                         end,
                                         line: 0,
+                                        scope,
                                     });
                                 }
                             }
@@ -1223,8 +1353,12 @@ fn collect_dart_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
             }
         }
         match &tokens[i] {
-            DartTok::LParen(inner) | DartTok::LBrace(inner) | DartTok::LBracket(inner) => {
-                collect_dart_params(inner, out);
+            DartTok::LBrace(inner) => {
+                let body_scope = pending_decl_scope.take().unwrap_or(scope);
+                collect_dart_params(inner, body_scope, next_scope, out);
+            }
+            DartTok::LParen(inner) | DartTok::LBracket(inner) => {
+                collect_dart_params(inner, scope, next_scope, out);
             }
             _ => {}
         }
@@ -1305,7 +1439,8 @@ fn dart_param_key(
 pub fn find_params_swift(src: &str) -> Result<Vec<Param>, String> {
     let tokens = lex_swift(src)?;
     let mut params = Vec::new();
-    collect_swift_params(&tokens, &mut params);
+    let mut next_scope = 1u32;
+    collect_swift_params(&tokens, 0, &mut next_scope, &mut params);
     params.sort_by_key(|p| p.start);
     params.dedup_by_key(|p| p.start);
     for p in &mut params {
@@ -1502,8 +1637,19 @@ fn skip_swift_string(bytes: &[u8], start: usize) -> Result<usize, String> {
     Err("the component does not parse (unterminated string literal)".to_string())
 }
 
-fn collect_swift_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
+fn collect_swift_params(
+    tokens: &[DartTok<'_>],
+    scope: u32,
+    next_scope: &mut u32,
+    out: &mut Vec<Param>,
+) {
+    let mut pending_decl_scope: Option<u32> = None;
     for (i, tok) in tokens.iter().enumerate() {
+        if matches!(tok, DartTok::Ident("struct" | "func")) {
+            let assigned = *next_scope;
+            *next_scope += 1;
+            pending_decl_scope = Some(assigned);
+        }
         if let DartTok::Ident(callee) = tok {
             if let Some(DartTok::LParen(inner)) = tokens.get(i + 1) {
                 let mut args: Vec<&[DartTok<'_>]> =
@@ -1540,6 +1686,7 @@ fn collect_swift_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
                                     start,
                                     end,
                                     line: 0,
+                                    scope,
                                 });
                             }
                         }
@@ -1548,8 +1695,12 @@ fn collect_swift_params(tokens: &[DartTok<'_>], out: &mut Vec<Param>) {
             }
         }
         match tok {
-            DartTok::LParen(inner) | DartTok::LBrace(inner) | DartTok::LBracket(inner) => {
-                collect_swift_params(inner, out);
+            DartTok::LBrace(inner) => {
+                let body_scope = pending_decl_scope.take().unwrap_or(scope);
+                collect_swift_params(inner, body_scope, next_scope, out);
+            }
+            DartTok::LParen(inner) | DartTok::LBracket(inner) => {
+                collect_swift_params(inner, scope, next_scope, out);
             }
             _ => {}
         }
@@ -1587,6 +1738,7 @@ fn swift_param_key(
             ("offset", "x") => Some("left"),
             ("offset", "y") => Some("top"),
             ("Image" | "Icon", "size") => Some("size"),
+            ("Spacer", "minLength") => Some("gap"),
             (_, "spacing") => Some("gap"),
             (_, "cornerRadius") => Some("cornerRadius"),
             (_, "fontSize") => Some("fontSize"),
@@ -1897,5 +2049,41 @@ struct EvalComponent: View {
         assert!(out.contains("lineWidth: 1"));
         assert!(out.contains("\"Score: \\(count * 10)\""));
         assert_eq!(find_params(&out).expect("still parses").len(), params.len());
+    }
+
+    #[test]
+    fn isolates_component_scopes_and_classifies_spacers_as_spacing() {
+        let kt = r#"package com.example
+import androidx.compose.runtime.Composable
+@Composable
+fun CardRoot() {
+  Spacer(Modifier.height(12.dp))
+  Box(Modifier.padding(PaddingValues(horizontal = 10.dp, vertical = 6.dp)).cornerRadius(6.dp))
+}
+@Composable
+private fun Tile() {
+  Box(Modifier.cornerRadius(6.dp))
+}
+"#;
+        let kt_params = find_params(kt).expect("parses kt");
+        assert_eq!(kt_params[0].kind, Kind::Spacing);
+        assert_eq!(kt_params[0].key, "rowGap");
+        assert_eq!(kt_params[1].key, "paddingHorizontal");
+        assert_eq!(kt_params[2].key, "paddingVertical");
+        assert_ne!(
+            kt_params[3].scope, kt_params[4].scope,
+            "separate composables have distinct scopes"
+        );
+
+        let dart = r#"import 'package:flutter/material.dart';
+class A extends StatelessWidget {
+  Widget build(BuildContext context) {
+    return Column(children: [SizedBox(height: 12), SizedBox(height: 64, child: Text('x'))]);
+  }
+}
+"#;
+        let dart_params = find_params(dart).expect("parses dart");
+        assert_eq!((dart_params[0].kind, dart_params[0].key.as_str()), (Kind::Spacing, "rowGap"));
+        assert_eq!((dart_params[1].kind, dart_params[1].key.as_str()), (Kind::Size, "height"));
     }
 }

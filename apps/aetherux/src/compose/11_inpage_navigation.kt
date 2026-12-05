@@ -109,7 +109,7 @@ fun InpageNavigationScreen() {
         Text(
           text =
             "Implement smooth scrolling anchors and compile responsive navigation links into native web anchors and mobile viewports.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 

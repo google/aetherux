@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import ChartScene
+@_exported import ChartScene
 import SwiftUI
 
 /// A Mermaid diagram drawn natively: no WebView, no network. Compiles off the main thread; the last
@@ -23,14 +23,21 @@ import SwiftUI
 /// MermaidLive(code: code, theme: .auto, panZoom: true) { hit in
 ///   showDetails(hit.id)
 /// }
+/// .onEdgeTap { edge in showFlow(from: edge.from, to: edge.to) }
 /// .onMermaidError { diagnostics in /* show, or send back to the model */ }
 /// ```
+///
+/// `onNodeTap` gets nodes, subgraphs, participants, messages, states, classes, entities, slices,
+/// bars and points. Edges, transitions and relationships are tappable only with `onEdgeTap`
+/// (`kind == "edge"`, with `from` and `to`); nodes win where they overlap.
 public struct MermaidLive: View {
   let code: String
   let theme: MermaidTheme
   let streaming: Bool
   let panZoom: Bool
-  let onNodeClick: ((HitTarget) -> Void)?
+  let onNodeTap: ((HitTarget) -> Void)?
+  var onEdgeTapAction: ((HitTarget) -> Void)?
+  var selectionBinding: Binding<Set<String>>?
   var onError: (([MermaidDiagnostic]) -> Void)?
   var onRender: ((MermaidReport) -> Void)?
 
@@ -39,13 +46,28 @@ public struct MermaidLive: View {
 
   public init(
     code: String, theme: MermaidTheme = .auto, streaming: Bool = false, panZoom: Bool = false,
-    onNodeClick: ((HitTarget) -> Void)? = nil
+    onNodeTap: ((HitTarget) -> Void)? = nil
   ) {
     self.code = code
     self.theme = theme
     self.streaming = streaming
     self.panZoom = panZoom
-    self.onNodeClick = onNodeClick
+    self.onNodeTap = onNodeTap
+  }
+
+  /// Makes edges, transitions and relationships tappable, calling `action` with the edge.
+  public func onEdgeTap(_ action: @escaping (HitTarget) -> Void) -> MermaidLive {
+    var copy = self
+    copy.onEdgeTapAction = action
+    return copy
+  }
+
+  /// Draws outline-following rings around the selected hits and enables tap-to-select (a tap
+  /// selects the target, a tap on empty space clears).
+  public func selection(_ binding: Binding<Set<String>>) -> MermaidLive {
+    var copy = self
+    copy.selectionBinding = binding
+    return copy
   }
 
   /// Called with the diagnostics when new code draws nothing or has errors.
@@ -66,14 +88,19 @@ public struct MermaidLive: View {
     let code: String
     let theme: MermaidTheme
     let streaming: Bool
+    let edgeHits: Bool
   }
 
   public var body: some View {
     content
-      .task(id: Key(code: code, theme: theme, streaming: streaming)) {
+      .task(
+        id: Key(code: code, theme: theme, streaming: streaming, edgeHits: onEdgeTapAction != nil)
+      ) {
         let (code, theme, streaming) = (self.code, self.theme, self.streaming)
+        let edgeHits = onEdgeTapAction != nil
         let result = await Task.detached(priority: .userInitiated) {
-          try? MermaidRenderer.render(code, theme: theme, streaming: streaming)
+          try? MermaidRenderer.render(
+            code, theme: theme, streaming: streaming, edgeHits: edgeHits)
         }.value
         guard !Task.isCancelled else { return }
         guard let result else {
@@ -94,12 +121,18 @@ public struct MermaidLive: View {
       }
   }
 
+  /// Routes a tap to `onEdgeTap` or `onNodeTap` by kind, and to the selection.
+  private var onHit: ((HitTarget) -> Void)? {
+    chartHitHandler(onMark: onNodeTap, onEdge: onEdgeTapAction, selection: selectionBinding)
+  }
+
   @ViewBuilder private var content: some View {
     if let render = shown, let scene = render.scene {
       let ratio = scene.width > 0 && scene.height > 0 ? CGFloat(scene.width / scene.height) : 1
       ChartSceneCanvas(
         scene: scene, dark: theme == .auto && colorScheme == .dark, panZoom: panZoom,
-        onHit: onNodeClick
+        selectedIds: selectionBinding?.wrappedValue ?? [], onHit: onHit,
+        onMiss: selectionBinding.map { binding in { binding.wrappedValue = [] } }
       )
       .aspectRatio(ratio, contentMode: .fit)
       .accessibilityElement()

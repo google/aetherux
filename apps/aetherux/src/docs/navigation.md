@@ -12,232 +12,113 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Navigation and routing"
+title: "Routes, cache, and prefetch"
+sidebar_title: "Routes, cache, and prefetch"
+description: "File-based routing, cross-platform navigation, view transitions, stale-while-revalidate (SWR) layout caching, offline queues, and route prefetching."
 layout: "default"
 ---
 
-Aether provides file-based routing and declarative navigation with native view transitions across Android, iOS, Web, Windows, and Flutter.
+Aether maps files in `src/` directly to routes, caches compiled screens across
+memory and disk with stale-while-revalidate (SWR) semantics, and prefetches
+upcoming routes before the user finishes tapping.
 
-## Route hierarchy
+## File-based route hierarchy
 
-Routes map directly to files in your `src/` directory:
+Routes follow your `src/` directory layout and can mix `.kt`, `.swift`, `.tsx`,
+`.dart`, `.md`, and `.a2ui` files in the same project:
 
 ```text
 src/
 ├── index.kt            -> /
-├── checkout.kt         -> /checkout
+├── checkout.tsx        -> /checkout
 └── products/
     ├── index.kt        -> /products
-    └── [id].kt         -> /products/:id (dynamic route parameter)
+    └── [id].swift      -> /products/:id (dynamic route parameter)
 ```
 
-You can author routes in Compose (`.kt`), SwiftUI (`.swift`), JSX (`.jsx`,
-`.tsx`), Flutter (`.dart`), or Markdown (`.md`) within the same project.
+## Links, programmatic navigation, and transitions
 
-## Declarative links
+Navigate declaratively with `<Link href="/products/42">` (`LinkAnnotation.Url`
+in Compose, `Link` in SwiftUI) or programmatically across dialects:
 
-Use `<Link>` (or standard `<a>` elements in JSX) to render accessible navigation links with optional route prefetching:
+*   **Compose**:
+    `navigate("/products/42", replace = false, transition = "slide-left")` and
+    `back()`.
+*   **SwiftUI**: `@Environment(\.aetherRouter) private var router`
+    (`router.push`, `router.replace`, `router.back`), or
+    `Aether.router.push(...)`.
+*   **JSX**: `const router = useRouter()` (`router.push`, `router.replace`,
+    `router.back`, `router.prefetch`), or `Aether.router.push(...)`. Prefer
+    `useRouter` over `useNavigate` (`AE1039`), never reference bare `router` or
+    `navigate` (`AE1050`), and don't attach a `Navigate` handler to a
+    `target="_blank"` link (`AE1075`).
+*   **Flutter**: `Navigator.of(context).pushNamed('/products/42')`,
+    `pushReplacementNamed`, and `pop`.
 
-\=== "Compose"
+Supported `transition` values are `"slide-left"`, `"slide-right"`, `"fade"`,
+`"zoom"`, and `"none"` (when omitted, clients infer direction from the route
+hierarchy).
 
-```kotlin
-Text(
-  buildAnnotatedString {
-    withLink(LinkAnnotation.Url("/products/42")) { append("View product") }
-  }
-)
-```
+## Three-tier layout cache and SWR (`revalidate`)
 
-\=== "SwiftUI"
+Clients resolve layouts across three tiers: **Tier 1** (in-memory session
+cache), **Tier 2** (SQLite on Android, iOS, and Flutter; IndexedDB and Cache
+Storage on Web), and **Tier 3** (origin HTTP/2 ETag validation returning
+`304 Not Modified` or incremental subtree and state deltas).
 
-```swift
-Link("View product", destination: URL(string: "/products/42")!)
-```
+Configure background SWR per screen via `@Screen(revalidateSeconds = ...)` in
+Compose, SwiftUI, and Flutter, or `export const metadata = { revalidate: ... }`
+in JSX:
 
-=== "JSX"
+| Policy | Value | Behavior |
+| :--- | :--- | :--- |
+| **Never** *(default)* | `0` | Serves from session cache with no background network request. |
+| **Timed SWR** | `> 0` *(for example, `60`)* | Serves cached UI immediately and revalidates in the background when older than `N` seconds. |
+| **Always SWR** | `-1` | Serves cached UI immediately and revalidates in the background on every visit. |
 
-```jsx
-<Link href="/products/42" prefetch="hover">
-  View product
-</Link>
-```
+Trigger manual revalidation (such as pull-to-refresh) with `Aether.revalidate()`
+or `Aether.revalidate("/dashboard")`. Background SWR pauses automatically when
+the device is offline, on 2G or slow-2G cellular, in Data Saver mode, or in Low
+Power or Battery Saver mode (`< 20%`).
 
-\=== "Flutter"
+## Offline bundling and mutation queue
 
-```dart
-TextButton(
-  onPressed: () => Navigator.of(context).pushNamed(
-    '/products/42',
-    arguments: const NavigationOptions(prefetch: PrefetchMode.hover),
-  ),
-  child: const Text('View product'),
-)
-```
+Set `"offline"` in `aether_app_config.json` (and override sensitive routes with
+`@Screen(offline = "none")` or `<Screen offline="none">`):
 
-## Programmatic navigation
+| Mode | Mobile (Android, iOS, Flutter) | Web |
+| :--- | :--- | :--- |
+| **`"lazy"`** *(default)* | Packaged in the native offline asset bundle for instant cold start. | Fetched on navigation and cached after first visit. |
+| **`"eager"`** | Packaged in the native offline asset bundle. | Pre-warmed in the background after initial page load. |
+| **`"none"`** | Excluded from the local bundle; fetched live on every visit. | Never cached on disk. |
 
-Use `navigate()` / `back()` (or `rememberRouter()`) in Compose, `Aether.router`
-in SwiftUI, `useRouter()` (or `navigate()` and `back()`) in JSX, and
-`Navigator.of(context)` in Flutter for programmatic route transitions, history
-stack operations, and replacements:
+*   **Web offline cold start**: Set
+    `"offline": { "mode": "eager", "service_worker": true, "pwa": true }` to
+    register `/_aether/sw.js?offline=1` and `/site.webmanifest` so tabs reload
+    and launch offline.
+*   **Offline edit queue**: Allowlist idempotent endpoints under
+    `"offline": { "queue": ["/api/todos/*"] }`. Offline calls keep optimistic
+    UI updates on screen and replay FIFO with an `Idempotency-Key` header when
+    connectivity returns (`sys.offline.pending` counts waiting edits; server
+    rejections roll back and populate `sys.offline.rejected`). Enable mobile
+    persistence via `OfflineQueue.configure(...)` on Android and
+    `OfflineQueue.shared.configure(...)` on iOS, and wipe cached user data on
+    sign-out with `OfflineQueue.clear()` or
+    `window.AetherPlugins.offline.clearOfflineData()`.
 
-\=== "Compose"
+## Prefetch strategies
 
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  Button(onClick = { navigate("/products/42", prefetch = "hover") }) {
-    Text("View product")
-  }
+Set a default `"prefetch"` policy in `aether_app_config.json` or per link and
+`navigate()` call:
 
-  Button(onClick = { back() }) {
-    Text("Go back")
-  }
+| Strategy | Accepted aliases | Behavior |
+| :--- | :--- | :--- |
+| **`"hover"`** *(default)* | `"intent"` | Prefetches on pointer hover, keyboard focus, or initial touch-down. |
+| **`"viewport"`** | `"eager"`, `"render"`, `true`, bare `prefetch` | Prefetches as soon as the link enters the viewport (immediately if visible on first paint). |
+| **`"none"`** | `false` | Disables prefetching; always use `"none"` on state-mutating or sign-out routes (`/logout`, `/account/delete`). |
 
-  Button(onClick = { navigate("/dashboard", replace = true) }) {
-    Text("Complete sign-in")
-  }
-}
-```
+## What's next
 
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct NavigationControls: View {
-  @Environment(\.aetherRouter) private var router
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Button("View product") {
-        router.push("/products/42", ["prefetch": "hover"])
-      }
-
-      Button("Go back") {
-        router.back()
-      }
-
-      Button("Complete sign-in") {
-        router.replace("/dashboard")
-      }
-    }
-  }
-}
-```
-
-=== "JSX"
-
-```tsx
-export default function NavigationControls() {
-  const router = useRouter();
-
-  return (
-    <VStack style={{ gap: 12 }}>
-      <Button onClick={() => router.push("/products/42", { prefetch: "hover" })}>
-        View product
-      </Button>
-
-      <Button onClick={() => router.back()}>
-        Go back
-      </Button>
-
-      <Button onClick={() => router.replace("/dashboard")}>
-        Complete sign-in
-      </Button>
-    </VStack>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-Column(
-  spacing: 12,
-  children: [
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushNamed('/products/42'),
-      child: const Text('View product'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pop(),
-      child: const Text('Go back'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushReplacementNamed('/dashboard'),
-      child: const Text('Complete sign-in'),
-    ),
-  ],
-)
-```
-
-## View transitions
-
-You can customize screen transition animations with the `transition` option. The following table lists the supported transition styles:
-
-| Transition | Description |
-| :--- | :--- |
-| **`"slide-left"`** | Forward push animation from right to left. |
-| **`"slide-right"`** | Backward pop animation from left to right. |
-| **`"fade"`** | Cross-fade opacity transition. |
-| **`"zoom"`** | Scale-and-fade modal presentation. |
-| **`"none"`** | Immediate switch without animation. |
-
-If you omit `transition`, each platform infers the appropriate transition direction automatically based on route hierarchy and navigation direction:
-
-\=== "Compose"
-
-```kotlin
-Box(
-  modifier = Modifier
-    .padding(16.dp)
-    .clip(RoundedCornerShape(12.dp))
-    .clickable { navigate("/checkout", transition = "slide-left") }
-) {
-  Text("Proceed to checkout")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-VStack(alignment: .leading) {
-  Text("Proceed to checkout")
-}
-.padding(16)
-.cornerRadius(12)
-.onTapGesture {
-  Aether.router.push("/checkout", ["transition": "slide-left"])
-}
-```
-
-\=== "JSX"
-
-```jsx
-<Box
-  style={{ padding: 16, borderRadius: 12 }}
-  onClick={() => Aether.navigate("/checkout", { transition: "slide-left" })}
->
-  <Text>Proceed to checkout</Text>
-</Box>
-```
-
-\=== "Flutter"
-
-```dart
-GestureDetector(
-  onTap: () => Navigator.of(context).pushNamed(
-    '/checkout',
-    arguments: const NavigationOptions(transition: PageTransition.slideLeft),
-  ),
-  child: Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
-    child: const Text('Proceed to checkout'),
-  ),
-)
-```
-
-## Screen caching and revalidation
-
-Visited and prefetched screens are cached in memory so subsequent visits render immediately from the local cache. By default, static screens use `revalidate="never"`. To configure timed or on-visit background revalidation, see [Layout caching and SWR](caching).
+*   Manage screen and entity caches in [State and data scopes](state).
+*   Configure HTTP/2 ETag caching and CDN headers in
+    [Configure the server](server) and [Deploy to production](production).

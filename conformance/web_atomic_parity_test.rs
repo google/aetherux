@@ -146,21 +146,16 @@ const PROPERTIES: &[&str] = &[
 ];
 
 fn find_runfile(suffix: &str) -> PathBuf {
-    let mut candidates = vec![
-        PathBuf::from(suffix),
-        PathBuf::from(format!("{suffix}")),
-    ];
+    let mut candidates = vec![PathBuf::from(suffix)];
     if let Ok(srcdir) = std::env::var("TEST_SRCDIR") {
         let base = Path::new(&srcdir);
         if let Ok(ws) = std::env::var("TEST_WORKSPACE") {
-            candidates
-                .push(base.join(&ws).join("aether_ux").join(suffix));
+            candidates.push(base.join(&ws).join(suffix));
         }
-        candidates.push(base.join("aether_ux").join(suffix));
+        candidates.push(base.join(suffix));
         if let Ok(entries) = std::fs::read_dir(base) {
             for entry in entries.flatten() {
-                candidates
-                    .push(entry.path().join("aether_ux").join(suffix));
+                candidates.push(entry.path().join(suffix));
             }
         }
     }
@@ -168,7 +163,50 @@ fn find_runfile(suffix: &str) -> PathBuf {
         .iter()
         .find(|c| c.is_file())
         .cloned()
-        .unwrap_or_else(|| panic!("no runfile for `{suffix}`; tried {candidates:?}"))
+        .or_else(|| runfile_by_suffix(suffix).filter(|p| p.is_file()))
+        .unwrap_or_else(|| {
+            panic!("no runfile for `{suffix}`; tried {candidates:?} and the manifest")
+        })
+}
+
+/// The runfile for the project-relative `suffix`, wherever the project sits in the workspace:
+/// under the project's runfiles directory, else the runfiles manifest entry whose path is `suffix`
+/// or ends in `/{suffix}` (in the runfiles tree when that exists, else the entry's target). A
+/// directory `suffix` resolves through any manifest entry under it.
+fn runfile_by_suffix(suffix: &str) -> Option<PathBuf> {
+    let srcdir = std::env::var_os("TEST_SRCDIR").map(PathBuf::from);
+    // `file!()` is this source's path from the workspace root; less its project-relative path, it
+    // locates the project in the runfiles tree.
+    let project = file!().strip_suffix("conformance/web_atomic_parity_test.rs").unwrap_or_default();
+    if let (Some(dir), Ok(ws)) = (&srcdir, std::env::var("TEST_WORKSPACE")) {
+        let path = dir.join(ws).join(project).join(suffix);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let manifest = [
+        std::env::var_os("RUNFILES_DIR").map(|d| PathBuf::from(d).join("MANIFEST")),
+        srcdir.as_ref().map(|d| d.join("MANIFEST")),
+        std::env::current_exe()
+            .ok()
+            .map(|exe| PathBuf::from(format!("{}.runfiles/MANIFEST", exe.display()))),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|p| std::fs::read_to_string(p).ok())?;
+    let resolve = |key: &str| srcdir.as_ref().map(|d| d.join(key));
+    let (file_suffix, dir_infix) = (format!("/{suffix}"), format!("/{suffix}/"));
+    manifest.lines().find_map(|line| {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key == suffix || key.ends_with(&file_suffix) {
+            let target = (!value.is_empty()).then(|| PathBuf::from(value));
+            return resolve(key).filter(|p| p.exists()).or(target);
+        }
+        let (dir_key, rest) = key.split_at(format!("/{key}").find(&dir_infix)? + suffix.len());
+        resolve(dir_key)
+            .filter(|d| d.is_dir())
+            .or_else(|| value.strip_suffix(rest).filter(|v| !v.is_empty()).map(PathBuf::from))
+    })
 }
 
 fn deep_merge_json(base: &mut serde_json::Value, over: &serde_json::Value) {

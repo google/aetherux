@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//javascript/typescript:build_defs.bzl", "ts_library")
+load("//build_defs:typescript.bzl", "ts_library")
 
 exports_files(
     ["index.ts"],

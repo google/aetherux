@@ -1255,6 +1255,29 @@ mod tests {
         assert_eq!(hit_id(70.0, 51.5).as_deref(), Some("edge"));
         assert_eq!(hit_id(60.0, 80.0), None, "inside the bend, far from the polyline");
         assert_eq!(hit_id(50.0, 90.0), None, "open polyline: no closing segment");
+        // Nodes beat edges beat subgraphs, whatever their areas.
+        let ranked_id = |n: usize| {
+            let mut svg = el(SvgElementType::Svg);
+            svg.set_view_box("0 0 100 100");
+            for (id, kind, w) in
+                [("group", "subgraph", 4.0), ("line", "edge", 10.0), ("big", "node", 90.0)]
+                    .into_iter()
+                    .take(n)
+            {
+                let mut r = SvgHitRegion::new();
+                r.set_id(id);
+                r.set_kind(kind);
+                r.set_width(w);
+                r.set_height(w);
+                svg.hit_regions_mut().push(r);
+            }
+            hit_test_svg_element(svg.as_view(), 100.0, 100.0, 1.0, 1.0)
+                .and_then(|i| svg.hit_regions().get(i))
+                .map(|r| r.id().to_str().unwrap().to_string())
+        };
+        assert_eq!(ranked_id(3).as_deref(), Some("big"));
+        assert_eq!(ranked_id(2).as_deref(), Some("line"));
+        assert_eq!(ranked_id(1).as_deref(), Some("group"));
         // Malformed outlines fall back to the rectangle.
         assert_eq!(
             svg_hit_region_area_at(0.0, 0.0, 4.0, 4.0, &[1.0, 1.0, 2.0], 0.0, 0.5, 0.5),

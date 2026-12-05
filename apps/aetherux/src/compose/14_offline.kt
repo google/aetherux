@@ -88,7 +88,7 @@ class OfflineScreen {
           Text(
             text =
               "Learn how eager layout manifests and multi-tier IndexedDB storage enable fast startup rendering and offline network resilience.",
-            modifier = Modifier.tutorialBodyMedium().paragraph(),
+            modifier = Modifier.tutorialBodyMedium(),
           )
         }
 
@@ -112,6 +112,7 @@ class OfflineScreen {
               "This screen uses offline=\"eager\" to pre-cache the page layout manifest during idle time. Dynamic state data is injected by the backend and cached in local client storage (IndexedDB on Web, SQLite on Mobile) for fast offline cold paints.",
             color = AetherTheme.colors.textMuted,
             fontSize = 14.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -134,6 +135,7 @@ class OfflineScreen {
               "The news feed below is bound directly to the layout and cached locally. If you disable your network connection, Aether loads the layout and renders cached data immediately from client storage without network waterfalls.",
             color = AetherTheme.colors.textMuted,
             fontSize = 14.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -182,6 +184,7 @@ class OfflineScreen {
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
                   color = AetherTheme.colors.text,
+                  modifier = Modifier.paragraph(),
                 )
               }
             }

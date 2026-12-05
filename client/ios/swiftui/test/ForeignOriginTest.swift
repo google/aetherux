@@ -17,7 +17,7 @@ import Foundation
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// A navigation listener that records what the SDK hands it, and answers `onOpenOrigin` as told.
 private final class OriginRecordingListener: NavigationListener, @unchecked Sendable {
@@ -262,7 +262,7 @@ final class ForeignOriginTest: XCTestCase {
     defer { finish() }
     let store = StateStore()
     // Qualified: the core module has a `Router` too (the ROUTER component's).
-    let sessionRouter = aether_client_ios_sdk.Router()
+    let sessionRouter = AetherUXSdk.Router()
     Router.shared.clear()
     Router.shared.push("/host")
     _ = AetherHost(

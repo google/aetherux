@@ -33,21 +33,65 @@ def verify_error_catalog():
 
   catalog = {
       "JSX / TSX": [
-          ("AE1001", "Syntax / Parser Error", "Unclosed JSX tags or invalid TSX syntax"),
-          ("AE1002", "Unsupported JSX API", "useLayoutEffect, useInsertionEffect, createPortal"),
-          ("AE1003", "Forbidden Global Access", "Direct window, document, localStorage, process access"),
-          ("AE1004", "Invalid / Forbidden Module Import", "Unbundled external modules like axios, lodash"),
+          (
+              "AE1001",
+              "Syntax / Parser Error",
+              "Unclosed JSX tags or invalid TSX syntax",
+          ),
+          (
+              "AE1002",
+              "Unsupported JSX API",
+              "useLayoutEffect, useInsertionEffect, createPortal",
+          ),
+          (
+              "AE1003",
+              "Forbidden Global Access",
+              "Direct window, document, localStorage, process access",
+          ),
+          (
+              "AE1004",
+              "Invalid / Forbidden Module Import",
+              "Unbundled external modules like axios, lodash",
+          ),
       ],
       "Kotlin Compose": [
-          ("AE2001", "Kotlin Syntax Error", "Malformed Kotlin syntax or unparseable PsiErrorElement"),
-          ("AE2002", "Forbidden Platform Composable / Import", "AndroidView, ComposeView, android.widget.*"),
-          ("AE2003", "Forbidden Blocking / Thread Operation", "Thread.sleep, runBlocking, Executors"),
-          ("AE2004", "Deprecated / Non-Standard Composable Modifier", "Platform-specific view modifiers"),
+          (
+              "AE2001",
+              "Kotlin Syntax Error",
+              "Malformed Kotlin syntax or unparseable PsiErrorElement",
+          ),
+          (
+              "AE2002",
+              "Forbidden Platform Composable / Import",
+              "AndroidView, ComposeView, android.widget.*",
+          ),
+          (
+              "AE2003",
+              "Forbidden Blocking / Thread Operation",
+              "Thread.sleep, runBlocking, Executors",
+          ),
+          (
+              "AE2004",
+              "Deprecated / Non-Standard Composable Modifier",
+              "Platform-specific view modifiers",
+          ),
       ],
       "Markdown / Docs": [
-          ("AE3001", "Frontmatter Syntax Error", "Missing closing --- or invalid YAML key: value line"),
-          ("AE3002", "Mermaid Diagram Syntax Error", "Empty diagram or unrecognized diagram keyword header"),
-          ("AE3003", "Unresolved Markdown Link Reference", "Broken relative doc route or target"),
+          (
+              "AE3001",
+              "Frontmatter Syntax Error",
+              "Missing closing --- or invalid YAML key: value line",
+          ),
+          (
+              "AE3002",
+              "Native View Source Error",
+              "Empty diagram or unrecognized diagram keyword header",
+          ),
+          (
+              "AE3003",
+              "Unresolved Markdown Link Reference",
+              "Broken relative doc route or target",
+          ),
       ],
   }
 

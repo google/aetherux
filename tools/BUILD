@@ -12,10 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_library")
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_binary", "py_library", "py_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -25,23 +24,98 @@ package(
 )
 
 py_library(
-    name = "release_to_oss",
-    srcs = ["release_to_oss.py"],
+    name = "package_distribution",
+    srcs = ["package_distribution.py"],
+    type_checking = True,
 )
 
 py_library(
-    name = "package_distribution",
-    srcs = ["package_distribution.py"],
+    name = "package_npm",
+    srcs = ["package_npm.py"],
+    type_checking = True,
 )
 
 py_library(
     name = "developer_sync",
     srcs = ["developer_sync.py"],
+    type_checking = True,
 )
 
 py_library(
     name = "benchmark",
     srcs = ["benchmark.py"],
+    type_checking = True,
+)
+
+py_binary(
+    name = "check_runtime_sizes",
+    srcs = ["check_runtime_sizes.py"],
+    main = "check_runtime_sizes.py",
+    type_checking = True,
+)
+
+# `rust_shared_library` targets do not populate `DefaultInfo` runfiles when
+# listed directly in `py_test.data`; staging them through a `genrule` materializes
+# real files in the test's runfiles tree.
+genrule(
+    name = "stage_runtime_shared_libs",
+    testonly = True,
+    srcs = [
+        "//client/core/android:aether_client_core_shared",
+        "//client/core/android:aether_client_core_shared_lean",
+        "//client/core/flutter:aether_client_core_flutter",
+        "//client/core/flutter:aether_client_core_flutter_lean",
+    ],
+    outs = [
+        "staged_libs/libaether_client_core_shared.so",
+        "staged_libs/libaether_client_core_shared_lean.so",
+        "staged_libs/libaether_client_core_flutter.so",
+        "staged_libs/libaether_client_core_flutter_lean.so",
+    ],
+    cmd = """
+mkdir -p $(RULEDIR)/staged_libs
+cp $(execpath //client/core/android:aether_client_core_shared) $(RULEDIR)/staged_libs/libaether_client_core_shared.so
+cp $(execpath //client/core/android:aether_client_core_shared_lean) $(RULEDIR)/staged_libs/libaether_client_core_shared_lean.so
+cp $(execpath //client/core/flutter:aether_client_core_flutter) $(RULEDIR)/staged_libs/libaether_client_core_flutter.so
+cp $(execpath //client/core/flutter:aether_client_core_flutter_lean) $(RULEDIR)/staged_libs/libaether_client_core_flutter_lean.so
+""",
+)
+
+# Enforces two-way size ratchets over core and platform SDK sources, core crate
+# dependency allowlists, binary-shrinking flags, built shared libraries, and
+# localized benchmark documentation (`why.md` and `react_native.md`).
+py_test(
+    name = "runtime_size_ratchet_test",
+    size = "medium",
+    srcs = ["testing/runtime_size_ratchet_test.py"],
+    data = [
+        "check_runtime_sizes.py",
+        "testdata/runtime_size_ledger.json",
+        ":stage_runtime_shared_libs",
+        "//:README.md",
+        "//:defs.bzl",
+        "//:llms.txt",
+        "//:packaging/npm/README.md",
+        "//apps/aetherux:docs_markdown",
+        "//bindings/react_native:oss_sources",
+        "//client/android/compose:generate_kotlin_node_accessors",
+        "//client/android/compose:proguard-rules.pro",
+        "//client/android/compose:sdk_sources",
+        "//client/core/android:BUILD",
+        "//client/core/flutter:BUILD",
+        "//client/core/ios:BUILD",
+        "//client/flutter/sdk:oss_sources",
+        "//client/ios/swiftui:BUILD",
+        "//client/ios/swiftui:sdk_swift_sources",
+        "//client/web/runtime/plan:testdata/size_ledger.json",
+        "//core:BUILD",
+        "//core:core_c_abi_srcs",
+        "//core:core_common_srcs",
+        "//core:core_jni_srcs",
+        "//core:generate_node_accessors",
+    ],
+    main = "testing/runtime_size_ratchet_test.py",
+    type_checking = True,
 )
 
 py_library(
@@ -53,6 +127,7 @@ py_library(
         "//skills:skills_files",
     ],
     imports = ["."],
+    type_checking = True,
     deps = [
         ":agent_tools_codegen",
         ":icon_generator",
@@ -66,6 +141,7 @@ py_library(
     name = "native_view_packages",
     srcs = ["native_view_packages.py"],
     imports = ["."],
+    type_checking = True,
 )
 
 # `stage-web`: the hermetic web staging step of `aether_app_dist` (defs.bzl).
@@ -76,6 +152,7 @@ py_binary(
         "//native_views:packages",
     ],
     main = "native_view_packages.py",
+    type_checking = True,
 )
 
 # The first-party manifests are data so every in-tree package is loaded and
@@ -88,6 +165,34 @@ py_test(
         "//native_views:packages",
     ],
     main = "testing/native_view_packages_test.py",
+    type_checking = True,
+)
+
+# Release packaging: bundled fonts, font packs, flavors, checksums.
+py_test(
+    name = "package_distribution_test",
+    srcs = ["testing/package_distribution_test.py"],
+    data = [
+        "package_distribution.py",
+        "//:packaging/mcp/aether",
+        "//core:src/fast_text.rs",
+    ] + glob(["fit/harnesses/*"]),
+    main = "testing/package_distribution_test.py",
+    type_checking = True,
+)
+
+# The @aetherux/mcp npm packages built from Aether MCP tarballs.
+py_test(
+    name = "package_npm_test",
+    srcs = ["testing/package_npm_test.py"],
+    data = [
+        "package_npm.py",
+        "//:LICENSE",
+        "//:packaging/npm/README.md",
+        "//:packaging/npm/aether-mcp.js",
+    ],
+    main = "testing/package_npm_test.py",
+    type_checking = True,
 )
 
 # What the dev server's terminal QR code encodes (`AETHER_QR_FORMAT`).
@@ -99,6 +204,7 @@ py_test(
         "dev_runner.py",
     ],
     main = "testing/dev_runner_qr_test.py",
+    type_checking = True,
 )
 
 # Scaffolder (Android / iOS) and build_app (web) staging driven by the resolver.
@@ -116,6 +222,7 @@ py_test(
         "//apps/templates/blank:template_sources",
         "//client/android/compose:cast/src/com/google/aetherux/cast/MediaCast.kt",
         "//client/android/compose:push_fcm/src/com/google/aetherux/push/fcm/PushFcm.kt",
+        "//client/android/compose:viewfinder/src/com/google/aetherux/viewfinder/AetherViewfinderModule.kt",
         "//client/android/harness:app/src/main/AndroidManifest.xml",
         "//client/flutter/harness:oss_sources",
         "//client/flutter/tools:stage_flutter.py",
@@ -124,6 +231,7 @@ py_test(
         "//client/web/runtime:canonical_types",
     ],
     main = "testing/native_view_staging_test.py",
+    type_checking = True,
 )
 
 # build_app's MCP App producer bundles (dist/_aether/mcp_apps/): mcp_app_meta decoding,
@@ -139,12 +247,14 @@ py_test(
         "native_view_packages.py",
     ],
     main = "testing/mcp_app_bundle_test.py",
+    type_checking = True,
 )
 
 py_library(
     name = "icon_generator",
     srcs = ["icon_generator.py"],
     imports = ["."],
+    type_checking = True,
 )
 
 # Fails the build if a scaffolded app's TypeScript surface can drift from
@@ -166,6 +276,7 @@ py_test(
         "//skills:skills_files",
     ],
     main = "testing/template_hygiene_test.py",
+    type_checking = True,
 )
 
 # Fails the build if `interface AetherGlobal` falls behind the mobile runtime,
@@ -181,6 +292,7 @@ py_test(
         "//core:src/boa_runtime.rs",
     ],
     main = "testing/aether_surface_test.py",
+    type_checking = True,
 )
 
 # Fails the build if a retired script engine is referenced anywhere it can see,
@@ -390,18 +502,21 @@ py_test(
         "//tools/eslint-plugin-aether-ux/src/rules:prefer-format-number.ts",
     ],
     main = "testing/run_web_runtime_test.py",
+    type_checking = True,
 )
 
 py_library(
     name = "build_common",
     srcs = ["build_common.py"],
     imports = ["."],
+    type_checking = True,
 )
 
 py_library(
     name = "image_optimizer",
     srcs = ["image_optimizer.py"],
     imports = ["."],
+    type_checking = True,
 )
 
 # Agent tools (`useTool`): the dist/_aether/agent_tools.json manifest build_app writes and the
@@ -410,12 +525,14 @@ py_library(
     name = "agent_tools_codegen",
     srcs = ["agent_tools_codegen.py"],
     imports = ["."],
+    type_checking = True,
 )
 
 py_binary(
     name = "agent_tools_codegen_bin",
     srcs = ["agent_tools_codegen.py"],
     main = "agent_tools_codegen.py",
+    type_checking = True,
 )
 
 py_test(
@@ -423,6 +540,7 @@ py_test(
     srcs = ["testing/agent_tools_codegen_test.py"],
     data = ["agent_tools_codegen.py"],
     main = "testing/agent_tools_codegen_test.py",
+    type_checking = True,
 )
 
 py_library(
@@ -432,6 +550,7 @@ py_library(
         "//client/flutter/tools:stage_flutter.py",
     ],
     imports = ["."],
+    type_checking = True,
     deps = [
         ":agent_tools_codegen",
         ":build_common",
@@ -445,6 +564,7 @@ py_binary(
     name = "build_app_bin",
     srcs = ["build_app.py"],
     main = "build_app.py",
+    type_checking = True,
     deps = [
         ":agent_tools_codegen",
         ":build_app",
@@ -459,12 +579,14 @@ py_library(
     name = "build_platform",
     srcs = ["build_platform.py"],
     imports = ["."],
+    type_checking = True,
     deps = [":build_common"],
 )
 
 py_library(
     name = "doctor",
     srcs = ["doctor.py"],
+    type_checking = True,
 )
 
 rust_binary(
@@ -508,16 +630,16 @@ rust_binary(
         "//compilers/md:aether_md_compiler",
         "//compilers/styles:aether_styles",
         "//compilers/swiftui:aether_swift_compiler",
+        "//deps/rust:pulldown-cmark",
+        "//deps/rust:rayon",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//protocol:aether_literal_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
         "//protocol/wire:aether_wire",
         "//server/studio:aether_studio_assets",
-        "@crate_index//:pulldown_cmark",
-        "@crate_index//:rayon",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -533,15 +655,15 @@ rust_binary(
     srcs = ["src/bench.rs"],
     edition = "2021",
     env = {
-        "AETHER_DOCS_DIR": "apps/aetherux/src/docs",
+        "AETHER_DOCS_DIR": project_path("apps/aetherux/src/docs"),
     },
     deps = [
         "//client/web/ssr:aether_web_ssr",
         "//compilers/md:aether_md_compiler",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -569,11 +691,13 @@ exports_files(
 py_binary(
     name = "gen_node_accessors",
     srcs = ["gen_node_accessors.py"],
+    type_checking = True,
 )
 
 py_binary(
     name = "gen_upb_kotlin_proto",
     srcs = ["gen_upb_kotlin_proto.py"],
+    type_checking = True,
 )
 
 rust_binary(
@@ -584,7 +708,7 @@ rust_binary(
         "//compilers/i18n_catalog:aether_i18n_catalog",
         "//compilers/jsx:aether_compiler",
         "//compilers/md:aether_md_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -602,6 +726,7 @@ py_test(
         "//apps/aetherux:corpus_sources",
         "//apps/aetherux:locales",
     ],
+    type_checking = True,
 )
 
 rust_library(
@@ -613,9 +738,9 @@ rust_library(
     crate_root = "mock_inspect/src/lib.rs",
     edition = "2021",
     deps = [
-        "@crate_index//:image",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:image",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -635,8 +760,8 @@ rust_test(
     edition = "2021",
     deps = [
         ":aether_mock_inspect",
-        "@crate_index//:image",
-        "@crate_index//:serde_json",
+        "//deps/rust:image",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -649,18 +774,19 @@ rust_library(
         "fit/src/native.rs",
         "fit/src/params.rs",
         "fit/src/pixel.rs",
+        "fit/src/presets.rs",
     ],
     crate_root = "fit/src/lib.rs",
     edition = "2021",
     deps = [
         "//compilers/compose:aether_compose_compiler",
-        "@crate_index//:image",
-        "@crate_index//:oxc_allocator",
-        "@crate_index//:oxc_ast",
-        "@crate_index//:oxc_ast_visit",
-        "@crate_index//:oxc_parser",
-        "@crate_index//:oxc_span",
-        "@crate_index//:oxc_syntax",
+        "//deps/rust:image",
+        "//deps/rust:oxc_allocator",
+        "//deps/rust:oxc_ast",
+        "//deps/rust:oxc_ast_visit",
+        "//deps/rust:oxc_parser",
+        "//deps/rust:oxc_span",
+        "//deps/rust:oxc_syntax",
     ],
 )
 
@@ -683,8 +809,8 @@ rust_binary(
         "//compilers/flutter:aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
         "//compilers/swiftui:aether_swift_compiler",
-        "@crate_index//:image",
-        "@crate_index//:serde_json",
+        "//deps/rust:image",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -708,7 +834,8 @@ rust_library(
         "//compilers/compose:aether_compose_compiler",
         "//compilers/flutter:aether_flutter_compiler",
         "//compilers/swiftui:aether_swift_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
     ],
 )
 
@@ -733,7 +860,7 @@ rust_binary(
         "//compilers/flutter:aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
         "//compilers/swiftui:aether_swift_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -749,7 +876,7 @@ rust_binary(
     deps = [
         ":aether_mock_inspect",
         ":aether_render_lib",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -763,8 +890,8 @@ rust_binary(
     deps = [
         ":aether_render_lib",
         "//client/web/ssr:aether_web_ssr",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -793,23 +920,27 @@ rust_library(
         "//common/material_icons:aether_material_icons",
         "//compilers/styles:aether_styles",
         "//core/layout_solver:aether_layout_solver",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//deps/rust:base64_v0_22",
+        "//deps/rust:image",
+        "//deps/rust:rustybuzz",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:tiny-skia",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
-        "@crate_index//:base64",
-        "@crate_index//:image",
-        "@crate_index//:rustybuzz",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:tiny_skia",
     ],
 )
 
 rust_binary(
     name = "aether_render",
     srcs = [
+        "fit/src/main.rs",
+        "fix/src/main.rs",
+        "mock_inspect/src/main.rs",
         "src/i18n_cli.rs",
+        "src/install_cli.rs",
         "src/mcp.rs",
         "src/render_cli.rs",
     ],
@@ -836,13 +967,14 @@ rust_binary(
         "//compilers/jsx:aether_compiler",
         "//compilers/md:aether_md_compiler",
         "//compilers/swiftui:aether_swift_compiler",
+        "//deps/rust:base64_v0_22",
+        "//deps/rust:image",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:sha2",
+        "//deps/rust:tiny-skia",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:base64",
-        "@crate_index//:image",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:tiny_skia",
+        "//protocol:protobuf",
     ],
 )
 
@@ -857,4 +989,50 @@ rust_test(
     crate = ":aether_render",
     crate_features = ["mcp_embedded"],
     data = ["//core:hermetic_test_fonts"],
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob(
+        [
+            "**/*.bzl",
+            "**/*.py",
+            "**/*.rs",
+            "**/*.sh",
+            "**/*.ts",
+        ],
+        exclude = [
+            "**/node_modules/**",
+            "**/target/**",
+        ],
+    ),
+)
+
+# The tools' sources, for the open-source compliance test (//oss).
+filegroup(
+    name = "oss_test_sources",
+    srcs = ["BUILD"] + glob(
+        [
+            "**/*.js",
+            "**/*.json",
+            "**/*.kt",
+            "**/*.md",
+            "**/*.py",
+            "**/*.rs",
+            "**/*.swift",
+            "**/*.toml",
+            "**/*.ts",
+            "**/*.tsx",
+        ],
+        exclude = [
+            "**/.cache/**",
+            "**/__pycache__/**",
+            "**/build/**",
+            "**/dist/**",
+            "**/node_modules/**",
+            "**/target/**",
+        ],
+    ),
+    visibility = ["//oss:__pkg__"],
 )

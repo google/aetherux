@@ -199,6 +199,8 @@ fn write_static_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
         for v in polygon.iter() {
             cc::write_f32(buf, v);
         }
+        cc::write_str(buf, region.from_id().as_bytes());
+        cc::write_str(buf, region.to_id().as_bytes());
     }
     let children = svg.children();
     cc::write_i32(buf, children.len() as i32);
@@ -611,6 +613,8 @@ mod tests {
         reg.set_height(40.0);
         reg.set_callback("openStart");
         reg.set_tooltip("Begin flow");
+        reg.set_from_id("FromNode");
+        reg.set_to_id("ToNode");
 
         let mut svg = lp::SvgElement::new();
         svg.set_type(lp::SvgElementType::Svg);
@@ -629,6 +633,7 @@ mod tests {
         assert!(cursor_str.contains("node_a"));
         assert!(cursor_str.contains("openStart"));
         assert!(cursor_str.contains("Begin flow"));
+        assert!(cursor_str.contains("FromNode") && cursor_str.contains("ToNode"));
 
         let mut android_cursor = Vec::new();
         cc::write_svg_element(&mut android_cursor, svg.as_view());
@@ -638,6 +643,7 @@ mod tests {
         assert!(android_str.contains("node_a"));
         assert!(android_str.contains("openStart"));
         assert!(android_str.contains("Begin flow"));
+        assert!(android_str.contains("FromNode") && android_str.contains("ToNode"));
     }
 
     #[test]

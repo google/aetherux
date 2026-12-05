@@ -14,7 +14,8 @@
 
 # Flutter-specific compile targets for the shared Rust core C-ABI + Dart DL wrapper.
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_test")
+load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:rust.bzl", "rust_library", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
 
@@ -51,39 +52,74 @@ _FLUTTER_CORE_RUSTC_ENV = {
     "NODE_SHALLOW_COPY_RS": "$(execpath //core:src/node_shallow_copy.rs)",
 }
 
+genrule(
+    name = "flutter_c_abi_lds",
+    outs = ["flutter_c_abi.lds"],
+    cmd = "printf '{ global: c_*; local: *; };\\n' > $@",
+)
+
+cc_library(
+    name = "flutter_android_link_lib",
+    additional_linker_inputs = select({
+        "//build_defs:android": [":flutter_c_abi_lds"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "//build_defs:android": [
+            "-llog",
+            "-Wl,--undefined-glob=c_*",
+            "-Wl,--version-script=$(execpath :flutter_c_abi_lds)",
+            "-Wl,--gc-sections",
+            "-Wl,--icf=all",
+            "-Wl,--no-eh-frame-hdr",
+            "-Wl,--strip-all",
+        ],
+        "//conditions:default": [],
+    }),
+)
+
 _FLUTTER_CORE_DEPS = [
+    ":flutter_android_link_lib",
     "//common:aether_common",
     "//core:aether_build_version",
     "//core/layout_solver:aether_layout_solver",
     "//core/lazy_scroll:aether_lazy_scroll",
     "//core/render_flags:aether_render_flags",
     "//protocol:aether_literal_json",
-    "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+    "//protocol:expr_rust_proto",
     "//protocol:layout_rust_proto",
-    "@protobuf//rust:protobuf",
+    "//protocol:protobuf",
     "//protocol:repository_bundle_rust_proto",
     "//protocol/style_kv:aether_style_kv",
-    "@crate_index//:arc_swap",
-    "@crate_index//:crossbeam_queue",
-    "@crate_index//:lazy_static",
-    "@crate_index//:libc",
-    "@crate_index//:log",
-    "@crate_index//:regex_lite",
-    "@crate_index//:rustybuzz",
-    "@crate_index//:serde",
-    "@crate_index//:serde_json",
-    "@crate_index//:unicode_bidi",
-    "@crate_index//:unicode_properties",
-    "@crate_index//:unicode_segmentation",
+    "//deps/rust:arc-swap",
+    "//deps/rust:crossbeam-queue",
+    "//deps/rust:lazy_static",
+    "//deps/rust:libc",
+    "//deps/rust:log",
+    "//deps/rust:regex-lite",
+    "//deps/rust:rustybuzz",
+    "//deps/rust:serde",
+    "//deps/rust:serde_json",
+    "//deps/rust:unicode-bidi",
+    "//deps/rust:unicode-properties",
+    "//deps/rust:unicode-segmentation",
 ]
 
 _FLUTTER_SHARED_RUSTC_FLAGS = [
     "-Copt-level=3",
     "-Ccodegen-units=1",
+    "-Cstrip=symbols",
 ] + select({
-    "@platforms//os:android": [
+    "//build_defs:android": [
+        "-Clink-arg=-llog",
         "-Clink-arg=-Wl,-z,max-page-size=16384",
+        "-Clink-arg=-Wl,--gc-sections",
+        "-Clink-arg=-Wl,--icf=all",
+        "-Clink-arg=-Wl,--exclude-libs,ALL",
+        "-Clink-arg=-Wl,--no-eh-frame-hdr",
+        "-Clink-arg=-Wl,--strip-all",
         "-Cpanic=abort",
+        "-Cforce-unwind-tables=no",
     ],
     "//conditions:default": [
         "-Cpanic=unwind",
@@ -102,8 +138,9 @@ rust_library(
     crate_root = "//core:src/lib.rs",
     edition = "2021",
     rustc_env = _FLUTTER_CORE_RUSTC_ENV,
+    rustc_flags = _FLUTTER_SHARED_RUSTC_FLAGS,
     deps = _FLUTTER_CORE_DEPS + [
-        "@crate_index//:boa_engine",
+        "//deps/rust:boa_engine",
     ],
 )
 
@@ -118,6 +155,7 @@ rust_library(
     crate_root = "//core:src/lib.rs",
     edition = "2021",
     rustc_env = _FLUTTER_CORE_RUSTC_ENV,
+    rustc_flags = _FLUTTER_SHARED_RUSTC_FLAGS,
     deps = _FLUTTER_CORE_DEPS,
 )
 

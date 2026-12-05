@@ -12,12 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_cc//cc:objc_library.bzl", "objc_library")
-load("@rules_rust//rust:defs.bzl", "rust_shared_library")
-load("//tools/build_defs/android:rules.bzl", "android_library", "android_local_test")
-load("//tools/build_defs/apple:ios.bzl", "ios_build_test", "ios_unit_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:android.bzl", "android_library", "android_local_test")
+load("//build_defs:apple.bzl", "ios_build_test", "ios_unit_test", "swift_library")
+load("//build_defs:cc.bzl", "cc_library", "objc_library")
+load("//build_defs:rust.bzl", "rust_shared_library")
 
 licenses(["notice"])
 
@@ -42,7 +40,7 @@ rust_shared_library(
     rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
-        "@crate_index//:jni",
+        "//deps/rust:jni",
     ],
 )
 
@@ -50,6 +48,29 @@ rust_shared_library(
 cc_library(
     name = "mermaid_live_ffi_cc",
     srcs = [":mermaid_live_ffi"],
+    alwayslink = 1,
+)
+
+# `libd3_live_ffi.so`: standalone C ABI + JNI entry points (`D3LiveNative`).
+rust_shared_library(
+    name = "d3_live_ffi",
+    srcs = ["//chart_live/crates/d3-ffi:srcs"],
+    crate_features = ["jni"],
+    crate_root = "//chart_live/crates/d3-ffi:src/lib.rs",
+    edition = "2021",
+    malloc = "//deps/platform:system_malloc",
+    rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
+    deps = [
+        "//chart_live/crates/chart-ai:chart_live_ai",
+        "//chart_live/crates/d3-live:d3_live",
+        "//deps/rust:jni",
+        "//deps/rust:serde_json",
+    ],
+)
+
+cc_library(
+    name = "d3_live_ffi_cc",
+    srcs = [":d3_live_ffi"],
     alwayslink = 1,
 )
 
@@ -68,15 +89,15 @@ android_library(
     exports = [":chartlive_core_android"],
     deps = [
         ":chartlive_core_android",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/geometry",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_geometry",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:kotlinx_coroutines_jvm",
     ],
 )
 
@@ -87,14 +108,14 @@ android_library(
     deps = [
         ":chartlive_compose",
         ":chartlive_core_android",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:kotlinx_coroutines_jvm",
     ],
 )
 
@@ -104,8 +125,8 @@ android_library(
     srcs = glob(["android/core/src/test/kotlin/**/*.kt"]),
     deps = [
         ":chartlive_core_android",
-        "//third_party/java/junit:junit-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
     ],
 )
 
@@ -114,12 +135,25 @@ android_local_test(
     name = "mermaid_live_jvm_test",
     size = "small",
     data = [":mermaid_live_ffi"],
-    jvm_flags = ["-Djava.library.path=chart_live/mobile"],
+    jvm_flags = ["-Djava.library.path=" + package_name()],
     manifest = "android/compose/src/test/AndroidManifest.xml",
     test_class = "com.google.chartlive.MermaidLiveTest",
     deps = [
         ":chartlive_core_test_lib",
         ":mermaid_live_ffi_cc",
+    ],
+)
+
+android_local_test(
+    name = "d3_live_jvm_test",
+    size = "small",
+    data = [":d3_live_ffi"],
+    jvm_flags = ["-Djava.library.path=" + package_name()],
+    manifest = "android/compose/src/test/AndroidManifest.xml",
+    test_class = "com.google.chartlive.D3LiveTest",
+    deps = [
+        ":chartlive_core_test_lib",
+        ":d3_live_ffi_cc",
     ],
 )
 
@@ -130,18 +164,18 @@ android_library(
     deps = [
         ":chartlive_compose",
         ":chartlive_core_android",
-        "//third_party/android/androidx_test/core",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/geometry",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_geometry",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_test_core",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
     ],
 )
 
@@ -150,7 +184,7 @@ android_local_test(
     size = "medium",
     data = [":mermaid_live_ffi"],
     jvm_flags = [
-        "-Djava.library.path=chart_live/mobile",
+        "-Djava.library.path=" + package_name(),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     manifest = "android/compose/src/test/AndroidManifest.xml",
@@ -161,43 +195,61 @@ android_local_test(
     ],
 )
 
-# iOS. Swift module names follow the declaring package, so modules are imported by short names
-# through `-module-alias` (as SwiftPM names them).
-_P = "aether_ux_chart_live_mobile_"
+android_local_test(
+    name = "d3_live_compose_test",
+    size = "medium",
+    data = [":d3_live_ffi"],
+    jvm_flags = [
+        "-Djava.library.path=" + package_name(),
+        "-Drobolectric.graphicsMode=NATIVE",
+    ],
+    manifest = "android/compose/src/test/AndroidManifest.xml",
+    test_class = "com.google.chartlive.compose.D3LiveComposeTest",
+    deps = [
+        ":chartlive_compose_test_lib",
+        ":d3_live_ffi_cc",
+    ],
+)
 
-_ALIASES = [
-    "-module-alias",
-    "ChartScene=" + _P + "ChartScene",
-    "-module-alias",
-    "MermaidLiveC=" + _P + "MermaidLiveC",
-    "-module-alias",
-    "MermaidLive=" + _P + "MermaidLive",
-]
+# iOS. Modules are named as SwiftPM names them (`module_name`).
 
 objc_library(
     name = "MermaidLiveC",
     hdrs = ["//chart_live/crates/mermaid-ffi:include/mermaid_live.h"],
+    module_name = "MermaidLiveC",
     tags = ["manual"],
     deps = ["//chart_live/crates/mermaid-ffi:mermaid_live_ffi"],
+)
+
+objc_library(
+    name = "D3LiveC",
+    hdrs = ["//chart_live/crates/d3-ffi:include/d3_live.h"],
+    module_name = "D3LiveC",
+    tags = ["manual"],
+    deps = ["//chart_live/crates/d3-ffi:d3_live_ffi"],
 )
 
 swift_library(
     name = "ChartScene",
     srcs = glob(["ios/Sources/ChartScene/*.swift"]),
+    module_name = "ChartScene",
     tags = ["manual"],
-    deps = ["//third_party/apple_frameworks:Foundation"],
+    deps = [
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+    ],
 )
 
 swift_library(
     name = "MermaidLive",
     srcs = glob(["ios/Sources/MermaidLive/*.swift"]),
-    copts = _ALIASES,
+    module_name = "MermaidLive",
     tags = ["manual"],
     deps = [
         ":ChartScene",
         ":MermaidLiveC",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
     ],
 )
 
@@ -205,24 +257,22 @@ swift_library(
     name = "mermaid_live_ios_test_lib",
     testonly = True,
     srcs = glob(["ios/Tests/MermaidLiveTests/*.swift"]),
-    copts = _ALIASES,
     tags = ["manual"],
     deps = [
         ":ChartScene",
         ":MermaidLive",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:XCTest",
+        "//deps/apple:Foundation",
+        "//deps/apple:XCTest",
     ],
 )
 
 swift_library(
     name = "mermaid_live_ios_sample",
     srcs = ["examples/ios_swiftui/MermaidLiveSample.swift"],
-    copts = _ALIASES,
     tags = ["manual"],
     deps = [
         ":MermaidLive",
-        "//third_party/apple_frameworks:SwiftUI",
+        "//deps/apple:SwiftUI",
     ],
 )
 
@@ -239,7 +289,51 @@ ios_build_test(
 ios_unit_test(
     name = "mermaid_live_ios_test",
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [":mermaid_live_ios_test_lib"],
+)
+
+swift_library(
+    name = "D3Live",
+    srcs = glob(["ios/Sources/D3Live/*.swift"]),
+    module_name = "D3Live",
+    tags = ["manual"],
+    deps = [
+        ":ChartScene",
+        ":D3LiveC",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+    ],
+)
+
+swift_library(
+    name = "d3_live_ios_test_lib",
+    testonly = True,
+    srcs = glob(["ios/Tests/D3LiveTests/*.swift"]),
+    tags = ["manual"],
+    deps = [
+        ":ChartScene",
+        ":D3Live",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:XCTest",
+    ],
+)
+
+ios_build_test(
+    name = "d3_live_ios_build_test",
+    minimum_os_version = "16.0",
+    targets = [
+        ":D3Live",
+        ":d3_live_ios_test_lib",
+    ],
+)
+
+ios_unit_test(
+    name = "d3_live_ios_test",
+    minimum_os_version = "16.0",
+    runner = "//deps/platform:ios_test_runner",
+    tags = ["ios"],
+    deps = [":d3_live_ios_test_lib"],
 )

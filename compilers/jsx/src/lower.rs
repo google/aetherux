@@ -466,6 +466,8 @@ struct Walk<'a> {
     /// `onChange` / `onBlur` lowers directly to that CEL expression; `None`
     /// for an input whose constraints are not modeled.
     input_validity: Option<ProtoExpr>,
+    /// A text control's `value={...}`, while its attributes lower (`text_control_value`).
+    control_value: Option<&'a Expression<'a>>,
     /// While lowering a `<form>` element's attributes, whether submitting
     /// it would navigate natively (an `action` attribute, or a spread that
     /// may carry one): its `preventDefault`-only `onSubmit` is then not a
@@ -706,6 +708,7 @@ impl<'a> Lowerer<'a> {
                 lowered_route_bodies: Vec::new(),
                 handler_event: None,
                 input_validity: None,
+                control_value: None,
                 form_has_native_action: false,
                 enter_key_trigger: false,
                 event_root: "$event",
@@ -2679,8 +2682,8 @@ mod derived_cel;
 mod entities;
 /// Media controls lowered to `MEDIA_CONTROL` (`lower/media.rs`).
 mod media;
-/// `<MermaidLive>` Tier-1 SVG lowering (`lower/mermaid_live.rs`).
-mod mermaid_live;
+/// Native views drawn at build time by their package's compiler (`lower/native_view_aot.rs`).
+mod native_view_aot;
 
 /// Compile-time i18n message catalog and `useTranslation` scope (`lower/i18n.rs`, M5.5).
 pub mod i18n;

@@ -37,9 +37,16 @@ native_views/lottie/
 ├── web/lottie_view.mjs       # web element
 ├── fallback.tsx              # component-level fallback (optional)
 ├── index.d.ts                # generated from the props schema
+├── aot/                      # ahead-of-time compiler crate (optional, §8.3)
+├── dialects/                 # Compose / SwiftUI / Flutter authoring stubs (§8.4)
 ├── BUILD                     # aether_native_view() targets (Bazel)
 └── test/
 ```
+
+Aether's compilers, runtimes, server and tools never name a package: they learn
+everything from the package's folder through [`registry/`](registry/lib.rs),
+which embeds every first-party manifest.
+`conformance:native_view_names_lint_test` keeps it that way.
 
 First-party packages live in this directory (`native_views/<name>/`) and are
 published as `@aether/<name>`. Third-party packages use the same layout
@@ -68,6 +75,12 @@ anywhere.
 :                :          : of each trigger.                                 :
 | `playback`     | no       | `true` if the view is driven by `Playback`       |
 :                :          : (§6.4).                                          :
+| `media`        | no       | `true` if the view is a media element: it takes  |
+:                :          : media commands and joins media sessions like     :
+:                :          : `<Video>` and `<Audio>`.                         :
+| `aot`          | no       | The package's ahead-of-time compiler (§8.3).     |
+| `dialects`     | no       | How Compose, SwiftUI and Flutter authors write   |
+:                :          : the view beyond `props` and `events` (§8.4).     :
 | `android`      | no       | `{sources, register, bazel_deps?, maven?,        |
 :                :          : jni_libs?, permissions?}`. `register` is the     :
 :                :          : fully qualified Kotlin function. `jni_libs` is a :
@@ -80,9 +93,9 @@ anywhere.
 :                :          : (rendered by SSR with the props substituted) or  :
 :                :          : an ES module. `vendor` maps a staged path to     :
 :                :          : candidate sources for third-party files the      :
-:                :          : package uses but doesn't ship                    :
-:                :          : (`third_party/...`, `node_modules/...`, or       :
-:                :          : `${ENV_VAR}` for a build output).                :
+:                :          : package uses but doesn't ship (`vendor/...`,     :
+:                :          : `node_modules/...`, or `${ENV_VAR}` for a build  :
+:                :          : output).                                         :
 | `binaries`     | no       | `[{path, sha256}]`: prebuilt files shipped in    |
 :                :          : the package, verified on resolve.                :
 | `capabilities` | no       | `{cap_name: {props?, events?, schemes?}}`:       |
@@ -386,6 +399,73 @@ packages build; a git or npm package builds only when the app sets
 never runs it: use Bazel targets there (§8.1).
 
 See `docs/package_script_benchmarks.md` for what this costs on device.
+
+### 8.3 Ahead-of-time compilers
+
+A package whose view can be drawn at build time (a diagram, a chart) ships a
+Rust crate in `aot/` implementing `NativeViewAot` ([`aot_api`](aot_api/lib.rs)):
+source text, static props and the handlers present in; an SVG, hit regions,
+diagnostics, and whether the view needs the client runtime out. The manifest's
+`aot` block tells the compilers how to call it:
+
+```json
+"aot": {
+  "source": {"prop": "code", "file_prop": "src", "extensions": [".mmd"]},
+  "client_only_props": ["editable", "panZoom"],
+  "hit_events": [{"event": "onNodeClick"}, {"event": "onEdgeClick", "kind": "edge"}],
+  "max_hit_regions": 200,
+  "source_toggle_prop": "showSource",
+  "client_runtime": "auto"
+}
+```
+
+-   A view with static source and props lowers to a zero-JS `NodeType::Svg` with
+    `SvgHitRegion` overlays (Tier 1). Dynamic source, a client-only prop or
+    event, or too many hit regions keep the native view, with the drawing as its
+    first paint (Tier 3).
+-   `client_runtime`: `auto` stages the client runtime only when some view needs
+    it, `enabled` always, `disabled` never (a view that needs it is an error).
+-   The crate is linked by adding it to `NATIVE_VIEW_AOT_CRATES` in
+    [`BUILD`](BUILD). A package whose crate is not linked (a third-party
+    package) is drawn by its client runtime.
+-   `markdown_fences` (`["mermaid"]`): Markdown fences of these languages are
+    drawn by the compiler too, as a [ Diagram | Source ] card.
+-   `route_extensions` (`[".d3.js"]`): the server draws checked-in route files
+    with these extensions (`src/charts/revenue.d3.js` -> `/charts/revenue`),
+    taking the compiler's `inputs` from the route's `<route>.mock.json` and the
+    request's data. A JSON array is the first input; an object's other keys are
+    the route's state, passed as `route_state_input`.
+
+### 8.4 Dialects
+
+Compose, SwiftUI and Flutter screens call a package's component directly. What
+the compilers need beyond `props` and `events` comes from the manifest's
+`dialects` block, and the editor stubs from the package's `dialects/` folder:
+
+| File / key                   | Use                                           |
+| :--------------------------- | :-------------------------------------------- |
+| `dialects/<Component>.kt`    | Compose stub, compiled into                   |
+:                              : `compilers/compose\:aether_stubs`.            :
+| `dialects/<Component>.swift` | SwiftUI stub, compiled with                   |
+:                              : `compilers/swiftui/lib/AetherSwiftDSL.swift`. :
+| `dialects/<library>.dart`    | Flutter stub: the library screens import      |
+:                              : (`package\:aether_flutter/<library>.dart`)    :
+:                              : and the compiler's signature table. List it   :
+:                              : in [`dialects.bzl`](dialects.bzl).            :
+| `standalone_hint`            | `aether fix --standalone`: the stock idiom to |
+:                              : use instead.                                  :
+| `aliases`                    | Other names authors write (SwiftUI `Map`).    |
+| `events`                     | Dialect handler names for manifest events     |
+:                              : (`onMarkTap` -> `onMarkClick`).               :
+| `pub_package` (Flutter)      | A pub.dev package whose API the stub mirrors  |
+:                              : (`lottie`).                                   :
+| `literal_strings` (Flutter)  | Props whose literal number / boolean          |
+:                              : arguments lower as strings.                   :
+| `default_args` (Flutter)     | Arguments added when the call omits them.     |
+| `constructors` (Flutter)     | Named constructors (`Lottie.network`) and     |
+
+\: : how their arguments become props: `from` (a : : : name or positional
+index), `to`, optional : : : `values` / `otherwise` and `arrow_body`. :
 
 ## 9. Writing a package
 

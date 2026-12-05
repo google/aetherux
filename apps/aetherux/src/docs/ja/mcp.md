@@ -12,244 +12,185 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "MCP サーバーと CLI 検証"
-sidebar_title: "MCP と CLI 検証"
-description: "Aether の Model Context Protocol（MCP）サーバーと CLI を接続し、UI サーフェスの検証、自動修正、レイアウト監査、ピクセルフィット、シミュレーションを実行します。"
-tags: [mcp, cli, ai, codegen, inspect, fix, fit]
+title: "AI 生成 UI を検証する"
+sidebar_title: "AI 生成 UI を検証する"
+description: "AI が生成した Compose、SwiftUI、React、Flutter の UI を、オフラインまたはリクエスト時に 100 ms 未満で検証、レンダリング、ユーザー補助監査、自動修正、ピクセル調整します。"
+tags: [mcp, ai, codegen, accessibility, inspect, fix, fit, standalone]
 layout: "default"
 ---
 
-Aether には組み込みの Model Context Protocol（MCP）サーバー（`bin/aether mcp`）と対応する CLI
-コマンドが含まれており、コーディング エージェントに対して **Android、iOS、Web、Flutter** 向けの決定論的なビジュアル
-コンパイラ、レイアウト監査ツール、およびピクセルフィット エンジンを提供します。
+AI モデルは Jetpack Compose、SwiftUI、React、Flutter の UI を
+数秒で生成できますが、実際の描画を確認せずに出力するため、
+テキストの見切れ、ダークモードの崩れ、低コントラスト、小さすぎる
+タップ ターゲット、余白のずれなどを見逃してしまいます。Aether は
+コーディング エージェントやバックエンド サービス向けに、機械的修正
+および数値調整を**モデルトークン消費ゼロ**で実行し、コンパイル、
+レンダリング、レイアウト・ユーザー補助監査、UI 修復を行う 100 ms
+未満のヘッドレス ループを提供します。Aether ランタイムや Xcode、
+Gradle、エミュレータ、ブラウザを使わずに `@aetherux/mcp` を
+コーディング エージェントに接続して事前コード生成を行うことも、
+生成した UI をユーザーに配信する直前の**リクエスト時**に同じ検証を
+インラインで実行することもできます。
 
-編集のたびに Gradle、Xcode Previews、またはヘッドレス ブラウザを待つ代わりに、コーディング エージェントは Aether ルートおよび
-[A2UI](a2ui) サーフェスの検証、自動修復、ピクセルフィット、シミュレーションを直接実行できます。
+## 始める前に
 
-*   **埋め込みサーフェスまたはグリーンフィールド アプリのオーサリング**:
-    `.kt`、`.swift`、`.tsx`、`.dart`、`.md`、および `.a2ui` ルートを `AE4001`〜`AE4008` レイアウト
-    ルールに対して検証し、LLM トークン消費ゼロで Aether の診断指摘を修復し（`aether_fix`）、数値スタイル リテラルをモック PNG
-    に適合させ（`aether_fit`）、複数ステップのユーザー操作をシミュレートします（`aether_sim`）。
-*   **ピクセルのみからのモック キャリブレーション（`aether_inspect` / `bin/aether inspect`）**: Aether
-    ワークスペース外のモックであっても、エクスポートされた任意の Figma、Sketch、または Penpot の PNG
-    をピクセルのみから測定し、トークン予算付きの Markdown キャリブレーション表、構造化レイアウト JSON、および ID
-    ラベル付きオーバーレイを生成します。
+*   macOS（Apple Silicon）または Linux（x64）に Node.js 18 以降
+    （`npx` 用）をインストールします。
+*   Gemini CLI、Claude Code、Cursor、VS Code など、stdio サーバーを
+    サポートする MCP クライアントを使用するか、バックエンド サービスや
+    CI ジョブから CLI および Rust ライブラリを直接呼び出します。
 
-## コーディング エージェントで `aether mcp` を設定する
+## MCP サーバーを接続する
 
-コーディング エージェントの設定（たとえば `.mcp.json` や `~/.gemini/settings.json`）に `stdio` MCP
-サーバーとして `aether mcp` を登録します。リポジトリのクローン内で作業している場合は、`command` に `aether` ではなく
-`./bin/aether` を指定してください。
+エージェントの MCP 設定ファイル（`.mcp.json` や
+`~/.gemini/settings.json` など）に `@aetherux/mcp` を追加します。
 
 ```json
 {
   "mcpServers": {
     "aether": {
-      "command": "aether",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "@aetherux/mcp"]
     }
   }
 }
 ```
 
-接続すると、MCP サーバーは Aether のオーサリング
-リファレンス（`llms.txt`）と言語別スキル（`aether_compose_genui`、`aether_swiftui_genui`、`aether_jsx_genui`、`aether_flutter_genui`、`aether_a2ui`、および
-Design-to-Code スキル）も MCP リソースとして公開します。
-
-## クローズドループのエージェント検証ワークフロー
-
-既存のホストアプリ内に埋め込むサーフェスであっても、グリーンフィールドのマルチプラットフォーム アプリの一部であっても、Aether
-サーフェスを生成または編集する際、エージェントは結果を提示する前に高速なヘッドレス検証ループを実行します。
-
-```mermaid
-%%{aether: {mirrorInRtl: true}}%%
-flowchart LR
-    A["デザインモック PNG<br/>またはプロンプト"] --> B["aether_inspect<br/>(キャリブレーション表)"]
-    B --> C["エージェントが Aether の<br/>.kt、.swift、.tsx、.dart を記述"]
-    C --> D["aether_fix + aether_fit<br/>(0 LLM トークン)"]
-    D --> E["aether_render + aether_sim<br/>(外観と状態の検証)"]
-    E --> F["埋め込みホストまたは<br/>グリーンフィールド アプリ向けにバンドル"]
-```
-
-Compose、SwiftUI、Flutter の画面では標準のプラットフォーム インポートを使用し、JSX の画面ではインポート不要のアンビエント
-フックとプリミティブを使用します。
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-
-@Composable
-fun PlanSummaryCard() {
-  var annual by remember { mutableStateOf(true) }
-  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-    Row(
-      modifier = Modifier.padding(16.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("Pro Workspace", style = MaterialTheme.typography.titleMedium)
-        Text(if (annual) "$12 / month (billed annually)" else "$15 / month")
-      }
-      Switch(checked = annual, onCheckedChange = { annual = it })
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct PlanSummaryCard: View {
-  @State private var annual = true
-
-  var body: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Pro Workspace")
-          .font(.headline)
-        Text(annual ? "$12 / month (billed annually)" : "$15 / month")
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
-      Toggle("", isOn: $annual)
-        .labelsHidden()
-    }
-    .padding(16)
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function PlanSummaryCard() {
-  const [annual, setAnnual] = useState(true);
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16 }}>
-      <div style={{ flex: 1 }}>
-        <h3 style={{ margin: 0 }}>Pro Workspace</h3>
-        <p style={{ margin: '4px 0 0' }}>
-          {annual ? '$12 / month (billed annually)' : '$15 / month'}
-        </p>
-      </div>
-      <input
-        type="checkbox"
-        checked={annual}
-        onChange={(e) => setAnnual(e.target.checked)}
-        aria-label="Annual billing"
-      />
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class PlanSummaryCard extends StatefulWidget {
-  const PlanSummaryCard({super.key});
-
-  @override
-  State<PlanSummaryCard> createState() => _PlanSummaryCardState();
-}
-
-class _PlanSummaryCardState extends State<PlanSummaryCard> {
-  bool annual = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.all(16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Pro Workspace', style: theme.textTheme.titleMedium),
-                  Text(annual ? '\$12 / month (billed annually)' : '\$15 / month'),
-                ],
-              ),
-            ),
-            Switch(
-              value: annual,
-              onChanged: (value) => setState(() => annual = value),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-```
-
-## MCP ツール リファレンス
-
-プロジェクト全体のビルドツールやサーバーツールを呼び出す前に、次の表に示す順序でインナーループ検証ツールを呼び出してください。
-
-| ツール                   | 用途                                                                                |
-| :-------------------- | :-------------------------------------------------------------------------------- |
-| **`aether_validate`** | `.kt`、`.swift`、`.tsx`、`.dart`、`.md`、または `.a2ui`                                   |
-:                       : ソースに対して静的な構文・セマンティック・サンドボックス診断（`AE1xxx`〜`AE2xxx`）を実行し、機械適用可能な修正をプレビューします。         :
-| **`aether_fix`**      | LLM トークンを一切消費せずに、決定論的な Aether コンパイラ修正（アイコン カタログのバリアント `AE1093`、未使用のプラットフォーム インポート |
-:                       : `AE2002`、JSX テキスト エスケープ `AE1001`、TeX 数式 `AE1101`、不足しているインポート                      :
-:                       : `AE1047`、`attr="default"` `AE1066`）を適用します。                                        :
-| **`aether_inspect`**  | 任意のターゲット モック PNG から Markdown 形式のレイアウト・カラー キャリブレーション表を抽出するか、Aether                 |
-:                       : ソースをヘッドレスでレンダリングして `AE4001`〜`AE4008` のレイアウト監査を確認し、モックとの SSIM を計算します。              :
-| **`aether_fit`**      | LLM トークンを一切消費せずに、座標降下法によって数値スタイル                                                  |
-:                       : リテラル（`fontSize`、`padding`、`gap`、`borderRadius`、`width`、`height`）を調整し、モック PNG      :
-:                       : との視覚的 SSIM を最大化します。                                                               :
-| **`aether_render`**   | 単一のビューポートまたは 2×2 のレスポンシブ コンタクト                                                    |
-:                       : シート（`320x568`、`390x844`、`768x1024`、`1280x800`）をレンダリングし、任意で並列ゴールデン差分オーバーレイを生成します。  :
-| **`aether_sim`**      | 一連のユーザー操作スクリプト（`click`、`input`、`submit`、`navigate`）を実行し、各ステップの状態差分とともに水平フィルムストリップ |
-:                       : PNG を返します。                                                                        :
-| **`aether_compile`**  | 検査用に、コンパイル済みの UI レイアウト ツリー JSON、初期状態マップ、および変換された式テーブルを返します。                       |
-| **`aether_i18n`**     | 翻訳キーを抽出し、ICU 複数形カテゴリを検査して、`locales/*.json` 全体のロケール カタログの完全性を検証します。                |
-| **`aether_logs`**     | アクティブな開発サーバーから、AI 向けに整形・重複排除された最新のコンパイル エラーおよびランタイム エラーを返します。                     |
-| **`aether_build`**    | Aether アプリケーション ディレクトリ全体を **Android、iOS、Web、Flutter** 向けの本番用または開発用バンドルにコンパイルします。  |
-| **`aether_server`**   | バックグラウンドの Aether 開発サーバーと Studio ワークベンチの起動、停止、またはステータス確認を行います。                     |
-
-## CLI から同じループを実行する
-
-すべてのインナーループ MCP 操作には、ローカル スクリプトや継続的インテグレーション（CI）パイプライン向けの直接的な `bin/aether` CLI
-コマンドが用意されています。
+単一のネイティブ バイナリには Roboto、Noto、アラビア語、
+ヘブライ語のフォントが同梱されています。UI で中国語、日本語、
+韓国語、または絵文字のグリフを描画する場合は、オプションの
+フォントパックを一度インストールしてください。
 
 ```bash
-# 1. Calibrate layout bounds, typography, and hex colors from any Figma export
-bin/aether inspect designs/checkout_mock.png
-
-# 2. Apply deterministic zero-token AST fixes to a generated Aether screen
-bin/aether fix --input src/CheckoutScreen.kt
-
-# 3. Pixel-fit numeric spacing, font sizes, and corner radii to the mock
-bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
-
-# 4. Run headless layout audits (AE4001-AE4008) and verify SSIM in CI
-bin/aether render --source src/CheckoutScreen.kt --golden designs/checkout_mock.png --audit
+npx @aetherux/mcp fonts install cjk emoji
 ```
+
+## 既存のコンポーネントを検証する
+
+エージェントに指示して、既存の Compose（`.kt`）、SwiftUI
+（`.swift`）、React（`.tsx`）、または Flutter（`.dart`）ファイルを
+`standalone: true` で検証・レンダリングします。たとえば次のように
+指示します。
+
+> 「`src/Card.swift` に対して `standalone: true` で
+> `aether_render` を実行し、スマートフォンのライト、ダーク、
+> 拡大テキスト、RTL の各ビューポートでレイアウト、コントラスト、
+> タップ ターゲット、オーバーフローの問題がないか確認して
+> ください。」
+
+成功すると、ツールはレンダリングされた PNG と JSON サマリーを
+返します。
+
+```json
+{
+  "status": "ok",
+  "standalone": true,
+  "standalone_violations": 0,
+  "dialect": "swift",
+  "compile_us": 21400,
+  "render_us": 48200,
+  "compiler_diagnostics": [],
+  "audit": { "violations": 0 }
+}
+```
+
+![シミュレータやブラウザを使用せずに aether_render がヘッドレスでレンダリングした 2×2 のレスポンシブ監査グリッド（ライトモードのスマートフォン、ダークモードのスマートフォン、1.4x 拡大テキスト、右から左への RTL レイアウトを表示）](/images/docs/mcp_contact_sheet.png)
+
+`standalone: true` を渡すと、Aether ランタイムを使用しないアプリ
+向けに次の 2 つの保護ルールが適用されます。
+
+*   **標準イディオムのみを許可**: `@Screen`、`Color(hex:)`、または
+    未インポートの `<VStack>` や `useState` などの Aether 専用構文は
+    `AE2119` でエラーとなり、フレームワークの標準イディオムが提案
+    されます。
+*   **ランタイム固有のノイズを抑制**: Aether ランタイム向けのルール
+    （`AE1093`、`AE6001` 〜 `AE6003`）は抑制され、`aether_fit` は
+    フォントサイズを整数ポイントに維持します。
+
+## ユーザー補助とレイアウトの監査・自動修正
+
+`aether_render` と `aether_inspect` の各パスでは、静的リンターでは
+検出できないインクルーシブ デザインやレイアウトの欠陥について、
+レンダリング済みツリーを監査します。
+
+| チェック項目 | 診断コード | Aether が検証・修復する内容 |
+| :--- | :--- | :--- |
+| **色のコントラスト** | `AE6203` | ライトモードとダークモードの両方で、合成後の実際の前景色とサーフェス色のコントラストを **WCAG 2.1 AA** のしきい値に照らして計算します。 |
+| **タッチ ターゲット** | `AE6201`、`AE6202` | `48x48 dp` 未満の操作可能なコントロールやヒット領域が重なっているコントロールを検出し、`aether_fit` で不足しているパディングや間隔を自動拡張します。 |
+| **スクリーン リーダー用ラベル** | `AE6204` | ユーザー補助ラベル（`contentDescription`、`accessibilityLabel`、または `aria-label`）が欠落しているアイコンボタン、スイッチ、スライダー、入力欄を検出します。 |
+| **拡大テキストと RTL** | `AE6101` 〜 `AE6105` | `1.4x` および `2.0x` の Dynamic Type（`fontScale`）と RTL 方向でレンダリングしてテキストの見切れ、単語途中の折り返し、隣接要素の重なり、コンテナのオーバーフローを検出し、モデルトークン消費ゼロで `aether_fit` により余白を調整します。 |
+
+## 事前コード生成とリクエスト時 UI の使い分け
+
+Aether は純粋な Rust でコンパイルし（ウォーム時 `5 - 38 ms`）、
+組み込みの CPU ラスタライザで描画する（`43 - 73 ms`）ため、同じ検証
+パイプラインをオフラインのリポジトリとライブのユーザー リクエストの
+両方に適用できます。
+
+| ワークフロー | 実行方法 |
+| :--- | :--- |
+| **事前生成（IDE および CI）** | コーディング エージェントがリポジトリ内の `.kt`、`.swift`、`.tsx`、`.dart` ファイルを作成しながら `@aetherux/mcp`（`standalone: true`）を呼び出し、CI が `npx @aetherux/mcp render --audit` でプルリクエストをゲート検査します。 |
+| **リクエスト時（ライブ サーバー UI）** | バックエンドが LLM 生成 UI をインラインでコンパイル、監査、自動調整してから、検証済みの `.pb` ペイロード（`trust = untrusted`）を[AI 生成 UI を埋め込む](quickstart)のネイティブ クライアントへストリーミングし、崩れた UI やユーザー補助に配慮されていない UI がユーザーに表示される前にブロックします。 |
+
+## ネイティブ レンダラで最終ピクセルを検証する
+
+デフォルトでは、エージェントが数十個のレイアウト候補を数秒でテスト
+できるよう、`aether_render` と `aether_fit` は Aether 組み込みの
+CPU レンダラを使用します。事前コード生成時にプラットフォーム固有の
+タイポグラフィやコントロールに対する最終的なピクセル精度が必要な
+場合は、`aether_fit` に `renderer`（CLI では `--renderer`）を渡す
+ことで、Aether での高速な粗調整パスの後にネイティブ エンジンでの
+仕上げパスを実行できます。
+
+| `renderer` の値 | プラットフォーム | ローカルの前提条件 |
+| :--- | :--- | :--- |
+| `playwright` | React（`.tsx`） | `playwright`、`esbuild`、`react`、`react-dom` を備えた Node.js |
+| `swiftui` | SwiftUI（`.swift`） | Xcode を備えた macOS 14 以降 |
+| `paparazzi` | Jetpack Compose（`.kt`） | Paparazzi を適用した Gradle モジュール（`nativeProject`） |
+| `flutter` | Flutter（`.dart`） | `flutter_test` を備えた Flutter パッケージ（`nativeProject`） |
+
+マシン上で利用可能なネイティブ レンダラとフォントパックを確認する
+には、`aether_doctor`（または `npx @aetherux/mcp doctor`）を
+呼び出します。
+
+## ツール リファレンス
+
+MCP サーバーは、MCP リソースとしての `llms.txt` やダイアレクト
+スキルとともに、以下の検証ツールとプロジェクト ツールを公開します。
+
+| ツール | 用途 |
+| :--- | :--- |
+| **`aether_inspect`** | 任意のデザインモック PNG を計測してラベル付きオーバーレイを備えたレイアウト・色キャリブレーション表を生成するか、モックに照らして画面のレイアウトとユーザー補助（`AE6101` 〜 `AE6204`）を監査します。 |
+| **`aether_validate`** | `.kt`、`.swift`、`.tsx`、`.dart`、`.md`、`.a2ui` ファイルに対して構文、セマンティクス、スタンドアロン（`AE2119`）、およびサンドボックスのチェックを実行します。 |
+| **`aether_fix`** | モデルトークン消費ゼロで決定論的な AST 修正（`AE1001`、`AE1047`、`AE1066`、`AE1093`、`AE1101`、`AE2002`）を適用します。 |
+| **`aether_fit`** | モデルトークン消費ゼロで座標降下法により数値スタイル リテラル（`fontSize`、`padding`、`gap`、`borderRadius`、`width`、`height`）を調整します。`audit: true`（デフォルト）でモックがない場合、オーバーフロー、見切れ、タップ ターゲットのサイズを単独で修正します。 |
+| **`aether_render`** | 単一のビューポートまたは 4 パネルのレスポンシブ コンタクト シートを、オプションのゴールデン差分オーバーレイ付きでレンダリングします。 |
+| **`aether_sim`** | スクリプト化された `click`、`input`、`submit`、`navigate` アクションを実行し、ステップ フィルムストリップ PNG と状態差分を返します。 |
+| **`aether_doctor`** | インストール済みのフォントパックと利用可能なネイティブ `--renderer` ハーネスをレポートします。 |
+| **`aether_compile`**、**`aether_i18n`**、**`aether_logs`**、**`aether_build`**、**`aether_server`** | Aether アプリ向けのプロジェクトレベル ツール。コンパイル済みレイアウト ツリーの検査、翻訳の構文チェック、開発ログの読み取り、バンドルのビルド、および `aether dev` の制御を行います。 |
+
+ビジュアル ツールは、デフォルトでファイル拡張子からプラットフォーム
+スキンを推論します（`platform: "auto"`: Compose と Flutter は
+Android、SwiftUI は SF Symbols を備えた iOS、JSX はウェブ）。
+上書きするには、`platform`（`android`、`ios`、または `web`）や
+`iconSet` を渡します。
+
+## トラブルシューティング
+
+*   **フォント欠落の警告**: `npx @aetherux/mcp fonts install cjk emoji`
+    を実行してください。ツールはフォールバック メトリクスを暗黙的に
+    計測するのではなく、欠落しているグリフを明示的にレポートします。
+*   **Aether でモデル化されていないサードパーティ UI API**:
+    Aether のプレビュー サブセット外のサードパーティ UI ライブラリを
+    ファイルがインポートしている場合は、`nativeOnly: true` と
+    `renderer` を指定して `aether_fit` を呼び出し、ネイティブ
+    レンダラに対して直接座標降下法を実行してください。
 
 ## 次のステップ
 
-*   **[AI UI 生成](ai_codegen)**: Prompt-to-UI ルール、`AE4001`〜`AE4008`
-    ビジュアル監査コード、および 50 タスクの `evals/` ベンチマーク スイートの詳細を確認します。
-*   **[A2UI とライブ エージェント ストリーミング](a2ui)**: バックエンド エージェントからネイティブ アプリへ **A2UI**
-    レスポンスをストリーミングしたり、`useTool` や `<McpApp>` でインタラクティブな画面アクションを公開したりします。
-*   **[クライアント SDK](android)**: 既存の **Android、iOS、Web、Flutter** アプリに `AetherHost`
-    を埋め込みます。
+*   [デザインモックに UI を合わせる](ai_codegen)で、4 段階のモック
+    調整パイプラインの手順を確認する。
+*   [CLI リファレンス](cli)を使用して、CI スクリプト内で同じ検証
+    チェックを実行する。
+*   [AI 生成 UI を埋め込む](quickstart)で、リクエスト時に生成された
+    UI を信頼できないコード向けのサンドボックス内で配信する。

@@ -12,10 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//tools/build_defs/android:rules.bzl", "android_library")
-load("//tools/build_defs/build_test:build_test.bzl", "build_test")
+load("//build_defs:android.bzl", "android_library")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:testing.bzl", "build_test")
 
 licenses(["notice"])
 
@@ -35,9 +36,31 @@ filegroup(
 # The Aether-only Compose APIs (package `com.google.aetherux`), compiled against real
 # AndroidX Compose so a screen type-checks in an editor exactly as it would in an Android
 # app. Nothing depends on them: `aether_compose_compiler` reads screen source directly.
+# Each native view package's stub comes from its folder (`native_views/<pkg>/dialects/`),
+# gathered into one file here (Kotlin sources must live in the library's package).
+genrule(
+    name = "native_view_stubs",
+    srcs = ["//native_views:compose_dialect_stubs"],
+    outs = ["NativeViewStubs.kt"],
+    cmd = """
+    out=$@
+    {
+      echo '// Generated from native_views/*/dialects/*.kt. Do not edit.'
+      echo '@file:Suppress("UNUSED_PARAMETER")'
+      echo 'package com.google.aetherux'
+      echo 'import androidx.compose.runtime.Composable'
+      echo 'import androidx.compose.ui.Modifier'
+      for f in $$(echo $(SRCS) | tr ' ' '\\n' | sort); do
+        echo
+        awk 'body || !/^(\\/\\/|@file:|package |import |[[:space:]]*$$)/ { body = 1; print }' $$f
+      done
+    } > $$out
+    """,
+)
+
 android_library(
     name = "aether_stubs",
-    srcs = glob(["lib/*.kt"]),
+    srcs = glob(["lib/*.kt"]) + [":native_view_stubs"],
     disable_lint_checks = [
         "PackageName",
         "TopLevelName",
@@ -47,16 +70,16 @@ android_library(
         "no_android_lint",
     ],
     deps = [
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/androidx/navigation/common",
-        "//third_party/java/androidx/navigation/compose",
-        "//third_party/java/androidx/navigation/runtime",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_navigation_common",
+        "//deps/java:androidx_navigation_compose",
+        "//deps/java:androidx_navigation_runtime",
     ],
 )
 
@@ -91,15 +114,15 @@ android_library(
     ],
     deps = [
         ":aether_stubs",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material/icons_core",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_material_icons_core",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
     ],
 )
 
@@ -119,8 +142,24 @@ android_library(
         "no_android_lint",
     ],
     deps = [
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+    ],
+)
+
+# Test-only Google code scanner signatures (`GmsBarcodeScanning`, `Barcode`, `Task`) so
+# `:aether_api_typecheck` verifies the documented scanner call shape.
+android_library(
+    name = "codescanner_typecheck_stubs",
+    testonly = True,
+    srcs = glob(["testdata/typecheck/codescanner/*.kt"]),
+    disable_lint_checks = [
+        "PackageName",
+        "TopLevelName",
+    ],
+    tags = [
+        "no-android-lint",
+        "no_android_lint",
     ],
 )
 
@@ -142,16 +181,17 @@ android_library(
     ],
     deps = [
         ":aether_stubs",
+        ":codescanner_typecheck_stubs",
         ":media3_typecheck_stubs",
-        "//third_party/java/androidx/compose/animation/animation_core",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
+        "//deps/java:androidx_compose_animation_animation_core",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
     ],
 )
 
@@ -180,13 +220,14 @@ rust_library(
         "//compilers/i18n_catalog:aether_i18n_catalog",
         "//compilers/jsx:aether_compiler",
         "//compilers/styles:aether_styles",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/wire:aether_wire",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -205,7 +246,7 @@ rust_binary(
     deps = [
         ":aether_compose_compiler",
         "//compilers/jsx:aether_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -229,9 +270,9 @@ rust_test(
     deps = [
         ":aether_compose_compiler",
         "//common:aether_common",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -248,16 +289,16 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_ROOT": "aether_ux",
-        "AETHER_APP_ROOT": "apps/aetherux",
-        "AETHER_JSX_GOLDEN_DIR": "compilers/jsx/testdata/golden",
-        "AETHER_TEMPLATE_ROOT": "apps/templates/blank",
+        "AETHER_ROOT": project_path(),
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
+        "AETHER_JSX_GOLDEN_DIR": project_path("compilers/jsx/testdata/golden"),
+        "AETHER_TEMPLATE_ROOT": project_path("apps/templates/blank"),
     },
     deps = [
         ":aether_compose_compiler",
         "//compilers/jsx:aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -283,8 +324,8 @@ py_test(
     main = "tests/verify_compose_parity.py",
     deps = [
         "//compilers/tests:ui_parity",
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -309,3 +350,12 @@ exports_files([
     "BUILD",
     "README.md",
 ])
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob([
+        "lib/**/*.kt",
+        "src/**/*.rs",
+    ]),
+)

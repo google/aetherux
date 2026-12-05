@@ -87,6 +87,29 @@ final class MermaidLiveTests: XCTestCase {
     XCTAssertNil(flow.hitTest(b.x + 1, b.y + 1))
   }
 
+  func testEdgesAreOptInAndLoseToNodes() throws {
+    let code = "flowchart LR\n  A e1@-->|go| B\n"
+    XCTAssertFalse(
+      try XCTUnwrap(MermaidRenderer.render(code).scene).hits.contains { $0.kind == "edge" })
+    let r = try MermaidRenderer.render(code, edgeHits: true)
+    let scene = try XCTUnwrap(r.scene)
+    let e = try XCTUnwrap(scene.hits.first { $0.kind == "edge" })
+    XCTAssertEqual([e.id, e.label, e.from, e.to], ["e1", "go", "A", "B"])
+    XCTAssertEqual(r.report.hits.map(\.to), scene.hits.map(\.to))
+    XCTAssertEqual(scene.hitTest((e.polygon[0] + e.polygon[2]) / 2, e.polygon[1])?.id, "e1")
+    let ranked = ChartScene(
+      width: 10, height: 10, viewBox: [0, 0, 10, 10], items: [],
+      hits: [
+        HitTarget(kind: "subgraph", id: "g", label: "", x: 0, y: 0, width: 4, height: 4),
+        HitTarget(
+          kind: "edge", id: "e", label: "", x: 0, y: 0, width: 10, height: 4,
+          polygon: [0, 2, 10, 2], strokeSlop: 2),
+        HitTarget(kind: "node", id: "n", label: "", x: 0, y: 0, width: 100, height: 100),
+      ])
+    XCTAssertEqual(ranked.hitTest(1, 2)?.id, "n", "nodes beat edges")
+    XCTAssertEqual(ranked.hits.map(\.rank), [2, 1, 0])
+  }
+
   func testPolylinesHitWithinTheirSlop() {
     let edge = HitTarget(
       kind: "message", id: "m", label: "", x: -2, y: -2, width: 14, height: 14,

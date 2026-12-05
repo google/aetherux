@@ -12,92 +12,100 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "クイックスタート"
+title: "AI 生成 UI を埋め込む"
+sidebar_title: "AI 生成 UI を埋め込む"
+description: "LLM が生成した Compose、SwiftUI、JSX、Flutter の UI をリクエスト時にコンパイルし、Android、iOS、ウェブ、Flutter、React Native の非信頼ケイパビリティサンドボックス内でレンダリングします。"
 layout: "default"
 ---
 
-Aether を導入すると、既存のアプリに生成 UI やサーバー駆動型の更新を追加したり、新しいマルチプラットフォーム アプリを開発したりできます。
+LLM やバックエンドサービスがリクエスト時に生成した UI を、`eval` や
+任意の JavaScript 実行、`WebView` を使わずに、既存の Android、iOS、
+ウェブ、Flutter、React Native アプリ内にレンダリングできます。
 
-*   **[既存アプリ内へのライブ サーフェスの埋め込み](#embed-live-surfaces-in-an-existing-app)**:
-    **Android、iOS、Web、Flutter** の既存アプリ内に `AetherHost`
-    をマウントし、[A2UI](a2ui) エージェント UI のストリーミングやサーバー駆動型サーフェスの無線（OTA）配信を行います。
-*   **[グリーンフィールドのマルチプラットフォーム アプリのスキャフォールディング](#scaffold-a-greenfield-multiplatform-app)**:
-    共有画面を一度記述し、ライブ ホットリロードとスマートフォン プレビューを使用して各プラットフォームでプレビューします。
+サーバーはモデルが生成した Compose（`.kt`）、SwiftUI（`.swift`）、
+JSX（`.tsx`）、または Flutter（`.dart`）を `5 to 38 ms` で
+データのみの Protocol Buffer ペイロード（`.pb`）にコンパイルします。
+`AetherHost` は実際のプラットフォームコントロール（`60/120 fps`、
+システムのダークモード、Dynamic Type）を使用して、
+**非信頼ケイパビリティサンドボックス**内にマウントします。A2UI
+プロトコルでのトークン単位のストリーミングについては、
+[ライブ A2UI サーフェスをストリーミングする](a2ui)
+をご覧ください。
 
-どちらのワークフローでも、コーディング エージェントに [`aether mcp`](mcp) を接続することで、高速なヘッドレス検証を実行できます。
+![バックエンドエージェントが .kt または .tsx の UI を生成し、Rust コンパイラが 5〜38 ms でデータのみの Protocol Buffer と CEL AST を出力し、AetherHost がホスト認証やストレージ、未許可エンドポイントへのアクセスを遮断しつつ非信頼ネイティブサーフェスをマウントするリクエスト時 AI UI パイプライン](/images/docs/embed_sandbox_flow.png)
 
-## Aether CLI のインストール
+## 非信頼サンドボックスによるホストアプリの保護
 
-ビルド済みの AetherUX CLI とランタイム バイナリを GitHub から直接インストールします。
+エージェントが生成したルートを**非信頼**としてマウントすると、
+すべてのプラットフォームで 5 つの厳格なランタイム境界が強制されます。
+
+*   **データのみのワイヤペイロード**: 宣言型レイアウト、
+    バインディング、状態更新は Protocol Buffer ノードと有界な
+    CEL AST にコンパイルされます。`"scripting": "disabled"` を
+    指定すると、モバイルビルドに JavaScript エンジンは一切含まれません。
+*   **`sandbox.*` への状態隔離**: 非信頼サーフェスが読み書きできるのは
+    一時的な `sandbox.*` キー（画面遷移時に自動消去）のみであり、
+    ホストの `session.*`、永続的な `storage.*`、`sys.auth.*`
+    認証情報には一切アクセスできません。
+*   **許可リスト化された RPC（`sandbox.allowed_rpc`）**: フォームや
+    サーバーアクションの送信先は、明示的に許可リストへ登録した
+    相対パスのみに制限され、未登録の URL は失敗します。
+*   **オプトイン方式のホストブリッジ（`allowUntrusted`）**: ホスト関数、
+    カスタムネイティブビュー、クリップボードの読み取りは、
+    `allowUntrusted = true` で明示的に登録しない限りブロックされます。
+    `consequential: true` が指定されたツールは、フォームによる人間の
+    確認が必須となります（`AE1099`）。
+*   **有界な実行**: イベントハンドラは最大 8 個の宣言型コマンドに
+    制限され（`AE1040`）、モーダルな `alert`/`confirm` 呼び出しは
+    非ブロッキングなサーフェス内通知にダウングレードされます。また、
+    ウェブスクリプト（有効時）は隔離された `null` オリジンの
+    `<iframe>` 内で実行されます。
+
+## バックエンドでリクエスト時 UI をコンパイルする
+
+バックエンドやエージェントがリクエスト時にコンポーネント（たとえば
+Compose や JSX のインタラクティブな出張承認カード）を生成したら、
+Rust コンパイラ CLI または
+[C-ABI FFI](server#in-process-native-ffi-and-host-adapters)
+を使用してインプロセスで `5 to 38 ms` でコンパイルし、`.pb`
+バイト列を返します。
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh
-sh install.sh
+aether compile response_card.kt --scripting=disabled -o response_card.pb
 ```
 
-ソースからビルドする場合は、リポジトリをクローンして `make doctor` と `make setup` を実行します。
+## ホストアプリに非信頼サーフェスをマウントする
 
-```bash
-git clone https://github.com/google/aetherux.git
-cd aetherux
-make doctor
-make setup
-```
+最小プラットフォーム SDK 要件は、Android 8.0（API 26、Compose 1.5）、
+iOS 16.0（Swift 5.9）、Chrome 90 / Safari 14 / Firefox 88、
+Flutter 3.24、または React Native 0.76（New Architecture）です。
 
-`make doctor` コマンドは次のローカルツールを確認します。
+=== "Android"
 
-*   **Python 3.9+**: アセットのバンドルと CLI オーケストレーション。
-*   **Rust および Cargo 1.75+**: 純粋な Rust コンパイラ、ヘッドレス レンダラ、および HTTP/2 サーバー。
-*   **Node.js 18+ または `esbuild`**: TypeScript および Web ランタイムのバンドル。
-*   **Java 17+ JDK、Android SDK、Swift 5.9+、および Flutter SDK** *（任意）*: ネイティブのホスト
-    バイナリをビルドする場合にのみ必要です。Compose、SwiftUI、JSX、および Flutter の画面は純粋な Rust でコンパイルされます。
-
-### コーディング エージェントに `aether mcp` を接続する（任意）
-
-コーディング エージェントの MCP 設定（たとえば `.mcp.json` や `~/.gemini/settings.json`）に
-`aether mcp` を追加すると、エージェントが Aether
-画面の検証、自動修正（`aether fix`）、ピクセルフィット（`aether fit`）、シミュレーションを実行できるようになります。
-
-```json
-{
-  "mcpServers": {
-    "aether": {
-      "command": "aether",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-ツールの完全なリファレンスについては、[MCP サーバーと CLI 検証](mcp)をご覧ください。
-
-## 既存アプリにライブ サーフェスを埋め込む {#embed-live-surfaces-in-an-existing-app}
-
-既存の任意の画面、カード、またはボトムシート内に Aether ホスト サーフェスをマウントすることで、無線（OTA）によるサーバー駆動型 UI
-のレンダリングや、ライブの [A2UI](a2ui) エージェント レスポンスのストリーミングを行えます。
-
-\=== "Android"
+`com.google.aetherux:aether-compose` を追加し、
+`viewport.isTrusted = false`（デフォルト）のまま明示的な `allowedRpc`
+リストを設定して、`.pb` バイト列を適用します。
 
 <!-- snippet: host -->
 
 ```kotlin
-import androidx.compose.runtime.*
-import com.google.aetherux.render.LayoutCache
-import com.google.aetherux.render.RouteResolver
-import com.google.aetherux.render.StateStore
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import com.google.aetherux.render.AetherHost
 import com.google.aetherux.render.AetherHostState
-import com.google.aetherux.render.applyResolvedRoute
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.applySerializedLayout
 
 @Composable
-fun PromoCardSlot(layoutCache: LayoutCache) {
+fun AgentResponseSlot(layoutBytes: ByteArray) {
   val viewport = remember { AetherHostState() }
   val stateStore = remember { StateStore() }
 
-  DisposableEffect(Unit) {
-    RouteResolver.resolveLocal("/promo_card", layoutCache)?.let { route ->
-      applyResolvedRoute(route, viewport, stateStore, layoutCache)
-    }
+  DisposableEffect(layoutBytes) {
+    viewport.isTrusted = false
+    viewport.allowedRpc = listOf("/api/agent/action")
+    applySerializedLayout(layoutBytes, viewport, stateStore)
     onDispose {
       viewport.close()
       stateStore.close()
@@ -107,21 +115,28 @@ fun PromoCardSlot(layoutCache: LayoutCache) {
   AetherHost(
     viewportState = viewport,
     stateStore = stateStore,
-    layoutCache = layoutCache,
   )
 }
 ```
 
-\=== "iOS"
+=== "iOS"
+
+Swift パッケージ `AetherSwiftUI`（`AetherUXSdk`）を追加し、
+`AetherHost` に
+`trust: .untrusted(route:allowedRpc:)`
+を渡します。
 
 <!-- snippet: host -->
 
 ```swift
 import AetherUXSdk
+import Foundation
 import SwiftUI
 import aether_client_core_shared
 
-struct PromoCardSlot: View {
+struct AgentResponseSlot: View {
+  let layoutBytes: Data
+
   @State private var viewport = AetherHostState()
   @State private var stateStore = StateStore()
 
@@ -129,265 +144,116 @@ struct PromoCardSlot: View {
     AetherHost(
       viewportState: viewport,
       stateStore: stateStore,
-      trust: .hostOwned
+      trust: .untrusted(
+        route: "/agent/card",
+        allowedRpc: ["/api/agent/action"]
+      )
     )
+    .onAppear {
+      try? applySerializedLayout(
+        bytes: layoutBytes,
+        viewportState: viewport,
+        stateStore: stateStore
+      )
+    }
   }
 }
 ```
 
-\=== "Web"
+=== "ウェブ"
+
+`@aetherux/react`（プレーン HTML の場合は `<aether-host>`）を
+インストールします。`aether_app_config.json` の
+`sandbox.trusted_routes` に含まれないルートはすべて非信頼として
+実行されます。
 
 <!-- snippet: host -->
 
 ```tsx
 import { AetherHost } from '@aetherux/react';
 
-export function PromoCardSlot() {
-  return <AetherHost serverUrl="https://ui.example.com" route="/promo_card" />;
+export function AgentResponseSlot() {
+  return <AetherHost serverUrl="https://ui.example.com" route="/agent/card" />;
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
+
+`pubspec.yaml` に `aether_flutter` を追加し、コンパイル済みの `.pb`
+バイト列を `RuntimeController` に読み込んで `AetherHost` を
+マウントします。
 
 <!-- snippet: host -->
 
 ```dart
+import 'dart:typed_data';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:flutter/material.dart';
 
-class PromoCardSlot extends StatelessWidget {
-  const PromoCardSlot({super.key, required this.controller});
-  final RuntimeController controller;
+class AgentResponseSlot extends StatefulWidget {
+  const AgentResponseSlot({super.key, required this.layoutBytes});
+  final Uint8List layoutBytes;
+
+  @override
+  State<AgentResponseSlot> createState() => _AgentResponseSlotState();
+}
+
+class _AgentResponseSlotState extends State<AgentResponseSlot> {
+  late final RuntimeController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RuntimeController()..loadLayoutBytes(widget.layoutBytes);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return AetherHost(controller: controller);
+    return AetherHost(controller: _controller);
   }
 }
 ```
 
-双方向のホスト状態（`StateStore` や `StateBridge`）、`HostFunctionRegistry` コールバック、およびネイティブ
-ビューの接続方法については、[Android](android)、[iOS](ios)、[Web](web)、および [Flutter](flutter)
-の各統合ガイドをご覧ください。
+=== "React Native"
 
-## グリーンフィールドのマルチプラットフォーム アプリをスキャフォールディングする {#scaffold-a-greenfield-multiplatform-app}
+`@aetherux/react-native` をインストールし、`trust="untrusted"` を
+渡します。
 
-グリーンフィールドのマルチプラットフォーム アプリ（または既存のホストアプリへ配信するルート用のローカル オーサリング
-ワークベンチ）をスキャフォールディングするには、`--dialect=compose`、`--dialect=swiftui`、`--dialect=jsx`、または
-`--dialect=flutter` を指定して `bin/aether init` を実行します。
-
-```bash
-bin/aether init my-app --dialect=compose
-cd my-app
-bin/aether dev
-```
-
-このコマンドは次のプロジェクト構成を作成します。
-
-```text
-my-app/
-├── aether_app_config.json   # Application configuration and route mappings
-├── AGENTS.md                # Preconfigured AI agent rules and .agents/skills/
-├── src/
-│   ├── index.kt             # Landing screen (.kt, .swift, .tsx, or .dart)
-│   ├── components/          # Reusable UI components
-│   └── styles/              # Design tokens (tokens.json, tokens.map.json)
-└── dist/                    # Compiled routes, CSS, and client bundles
-```
-
-ブラウザで `http://localhost:8080/_aether` を開くと **Aether Studio**
-が起動し、**Android、iOS、Web、Flutter** の並列プレビュー、ライブ Monaco エディタ、デザイントークン
-インスペクタ、およびネットワーク タイムラインを利用できます。Android Studio や Xcode
-を使わずにスマートフォンの実機でプレビューするには、Android または iOS の **AetherUX** コンパニオン アプリでターミナルの QR
-コードをスキャンします。
-
-## 最初の画面を編集する
-
-`src/index.kt`（または
-`src/index.swift`、`src/index.tsx`、`src/index.dart`）を開き、インタラクティブなカウンター画面を構築します。Compose、SwiftUI、Flutter
-では標準のプラットフォーム インポートを使用し、JSX ではインポート不要のアンビエント `useState` を使用します。
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-@Composable
-fun HomeScreen() {
-  var likes by remember { mutableStateOf(0) }
-
-  Box(
-    modifier = Modifier
-      .background(Color(0xFFF8FAFC))
-      .padding(24.dp)
-      .fillMaxHeight()
-  ) {
-    Column(
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Text(
-        "Hello Aether!",
-        fontSize = 24.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color(0xFF0F172A),
-      )
-      Text(
-        "Likes: $likes",
-        fontSize = 16.sp,
-        color = Color(0xFF64748B),
-      )
-      Button(onClick = { likes += 1 }) {
-        Text("Like Screen")
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct HomeScreen: View {
-  @State private var likes = 0
-
-  var body: some View {
-    VStack(spacing: 16) {
-      Text("Hello Aether!")
-        .font(.system(size: 24, weight: .bold))
-        .foregroundStyle(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
-      Text("Likes: \(likes)")
-        .font(.system(size: 16))
-        .foregroundStyle(Color(red: 100 / 255, green: 116 / 255, blue: 139 / 255))
-      Button("Like Screen") {
-        likes += 1
-      }
-      .buttonStyle(.borderedProminent)
-    }
-    .padding(24)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
-  }
-}
-```
-
-\=== "JSX"
+<!-- snippet: skip -->
 
 ```tsx
-export default function HomeScreen() {
-  const [likes, setLikes] = useState(0);
+import { AetherHost } from '@aetherux/react-native';
 
+export function AgentResponseSlot({ tripId }: { tripId: string }) {
   return (
-    <div style={{ backgroundColor: '#F8FAFC', padding: 24, minHeight: '100%' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 16,
-        }}
-      >
-        <h1 style={{ fontSize: 24, fontWeight: 'bold', color: '#0F172A', margin: 0 }}>
-          Hello Aether!
-        </h1>
-        <p style={{ fontSize: 16, color: '#64748B', margin: 0 }}>
-          Likes: {likes}
-        </p>
-        <button onClick={() => setLikes((n) => n + 1)}>Like Screen</button>
-      </div>
-    </div>
+    <AetherHost
+      source="https://ui.example.com/agent/card"
+      trust="untrusted"
+      state={{ 'sandbox.trip_id': tripId }}
+      style={{ height: 260 }}
+    />
   );
 }
 ```
 
-\=== "Flutter"
+## 次のステップ
 
-```dart
-import 'package:flutter/material.dart';
-
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  int likes = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      color: const Color(0xFFF8FAFC),
-      child: Column(
-        spacing: 16,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const Text(
-            'Hello Aether!',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
-            ),
-          ),
-          Text(
-            'Likes: $likes',
-            style: const TextStyle(fontSize: 16, color: Color(0xFF64748B)),
-          ),
-          ElevatedButton(
-            onPressed: () => setState(() => likes += 1),
-            child: const Text('Like Screen'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-```
-
-ファイルを保存すると、Aether Studio、モバイル コンパニオン アプリ、および接続されているシミュレータ全体で変更内容がホットリロードされます。
-
-## スタンドアロンのグリーンフィールド パッケージをビルドする
-
-次のコマンドを実行して、スタンドアロンのグリーンフィールド パッケージをビルドして起動します。
-
-=== "Android"
-
-```bash
-make build-android
-make run-android
-```
-
-=== "iOS"
-
-```bash
-make build-ios
-make run-ios
-```
-
-\=== "Web"
-
-```bash
-bin/aether build --platform=web
-make server
-```
-
-\=== "Flutter"
-
-```bash
-bin/aether build --platform=flutter
-cd flutter && flutter run
-```
+*   トークンの到着に合わせて SSE 経由で増分 A2UI チャンクを配信する
+    方法は、
+    [ライブ A2UI サーフェスをストリーミングする](a2ui)
+    をご覧ください。
+*   [Android](android)、[iOS](ios)、
+    [ウェブ](web)、[Flutter](flutter)、または
+    [React Native](react_native)
+    での状態同期、ライフサイクル破棄、Lean ビルドを設定します。
+*   [ホスト関数](host_functions)と
+    [ネイティブビュー](native_views)を使用して、明示的に承認された
+    コールバックとカスタムウィジェットを公開します。
+*   [サーバーを設定する](server)と[認証](auth)を参照し、リクエスト時
+    レイアウトをインプロセスまたは HTTP/2 経由で配信します。

@@ -14,6 +14,5 @@
 
 window.__ae_expr_manifest=Object.assign(window.__ae_expr_manifest||{},{
 "a_JoBWcL":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["count"] = (((s?.count ?? p?.count ?? null)) + (1)); }},
-"a_tyYEdr":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["count"] = 0; }},
-"e_gO1p3W":(s,p)=>((("Welcome to ") + ({APP_NAME: (s?.APP_NAME ?? p?.APP_NAME ?? null)})) + ("! 🚀"))
+"a_tyYEdr":(s,p,Aether)=>{if(window.Aether?.state) { Aether.state["count"] = 0; }}
 });

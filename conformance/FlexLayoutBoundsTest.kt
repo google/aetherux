@@ -1068,11 +1068,32 @@ class FlexLayoutBoundsTest {
     private fun maxArrayDelta(a: JSONArray, b: JSONArray): Double =
       (0 until 4).maxOf { abs(a.getDouble(it) - b.getDouble(it)) }
 
+    /**
+     * The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in the runfiles
+     * manifest.
+     */
+    private fun manifestRunfile(rel: String): File? {
+      val srcDir = System.getenv("TEST_SRCDIR")
+      val manifest =
+        listOfNotNull(System.getenv("RUNFILES_DIR"), srcDir)
+          .map { File(it, "MANIFEST") }
+          .firstOrNull { it.isFile } ?: return null
+      manifest.useLines { lines ->
+        for (line in lines) {
+          val fields = line.split(' ', limit = 2)
+          if (fields[0] == rel || fields[0].endsWith("/$rel")) {
+            val linked = srcDir?.let { File(it, fields[0]) }
+            return linked?.takeIf { it.exists() } ?: fields.getOrNull(1)?.let(::File) ?: linked
+          }
+        }
+      }
+      return null
+    }
+
     private fun findFixture(relativeSuffix: String): File? {
       val directCandidates =
         listOf(
           File(relativeSuffix),
-          File("$relativeSuffix"),
           File("../$relativeSuffix"),
           File("../../$relativeSuffix"),
           File("../../../$relativeSuffix"),
@@ -1080,6 +1101,11 @@ class FlexLayoutBoundsTest {
       for (candidate in directCandidates) {
         if (candidate.exists()) return candidate
       }
+      manifestRunfile(relativeSuffix)
+        ?.takeIf { it.exists() }
+        ?.let {
+          return it
+        }
       val srcDir = System.getenv("TEST_SRCDIR") ?: return null
       val normalizedSuffix = relativeSuffix.replace('\\', '/')
       return File(srcDir).walkTopDown().firstOrNull { file ->

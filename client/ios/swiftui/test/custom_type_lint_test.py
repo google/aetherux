@@ -157,10 +157,43 @@ def scan_tree(root):
   return results
 
 
+def _test_package_runfile(rel):
+  """`rel` under the nearest ancestor of the test's package that has it.
+
+  For runfiles trees without a manifest (e.g. remote execution): the project
+  root is the test package itself or one of its ancestors.
+  """
+  workspace = os.path.join(
+      os.environ.get("TEST_SRCDIR", ""), os.environ.get("TEST_WORKSPACE", "")
+  )
+  package = os.environ.get("TEST_TARGET", "").lstrip("/").split(":")[0]
+  parts = package.split("/") if package else []
+  for i in range(len(parts), 0, -1):
+    candidate = os.path.join(workspace, *parts[:i], rel)
+    if os.path.exists(candidate):
+      return candidate
+  return None
+
+
 def _sdk_dir():
+  """The SDK sources in the runfiles, falling back to the runfiles manifest."""
   srcdir = os.environ["TEST_SRCDIR"]
   workspace = os.environ.get("TEST_WORKSPACE", "_main")
-  return os.path.join(srcdir, workspace, _SDK_RELPATH)
+  path = os.path.join(srcdir, workspace, _SDK_RELPATH)
+  if os.path.isdir(path):
+    return path
+  manifest = os.path.join(os.environ.get("RUNFILES_DIR", ""), "MANIFEST")
+  if not os.path.isfile(manifest):
+    manifest = os.path.join(srcdir, "MANIFEST")
+  if not os.path.isfile(manifest):
+    return _test_package_runfile(_SDK_RELPATH) or path
+  with open(manifest, encoding="utf-8") as f:
+    for line in f:
+      key = line.split(" ", 1)[0]
+      i = key.find("/" + _SDK_RELPATH + "/")
+      if i >= 0:
+        return os.path.join(srcdir, key[: i + 1 + len(_SDK_RELPATH)])
+  return _test_package_runfile(_SDK_RELPATH) or path
 
 
 class CustomTypeLintTest(absltest.TestCase):

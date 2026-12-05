@@ -355,6 +355,13 @@ class MediaRecyclerArbiter {
 const CAST_SENDER_URL =
   'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
 
+/**
+ * The host element of a media native view (a package whose manifest declares
+ * `"media": true` marks its root `data-aether-media`): its inner `<video>` /
+ * `<audio>` takes the host's id for commands and sessions.
+ */
+const MEDIA_HOST_SELECTOR = '[data-aether-media][id]';
+
 class MediaSessions {
   private arbiter = new MediaSessionArbiter();
   private readonly elements = new Map<string, HTMLMediaElement>();
@@ -422,7 +429,7 @@ class MediaSessions {
   }
 
   private idOf(el: Element): string {
-    return el.id || el.closest?.('aether-media-player[id]')?.id || '';
+    return el.id || el.closest?.(MEDIA_HOST_SELECTOR)?.id || '';
   }
 
   private resolveTarget(id: string): Element | null {
@@ -578,9 +585,7 @@ class MediaSessions {
   /** A mounted element sharing `el`'s `view-transition-name` (the miniplayer). */
   private movedTo(el: HTMLElement): string | null {
     const sharedTag = (node: HTMLElement): string => {
-      const host = node.closest?.(
-        'aether-media-player[id]',
-      ) as HTMLElement | null;
+      const host = node.closest?.(MEDIA_HOST_SELECTOR) as HTMLElement | null;
       return (
         node.style?.viewTransitionName ||
         node.getAttribute('data-shared-element') ||

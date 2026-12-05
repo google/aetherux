@@ -14,13 +14,26 @@
 
 import * as React from 'react';
 
-/** Event payload emitted when an interactive diagram node or edge is activated. */
+/** Event payload emitted when an interactive diagram node is activated. */
 export interface MermaidNodeClickEvent {
   id: string;
+  /** `node`, `subgraph`, `participant`, `message`, `state`, `class`, `entity`, `slice`, `bar` or `point`. */
   kind: string;
   label: string;
   callback: string;
   tooltip: string;
+}
+
+/** Event payload emitted when a diagram edge, transition or relationship is activated. */
+export interface MermaidEdgeClickEvent {
+  /** The id the author gave the edge (`e1` in `A e1@--> B`), else `edge-N` (its `linkStyle` index). */
+  id: string;
+  kind: 'edge';
+  label: string;
+  /** The source node's id (`[*]` for a state diagram's start or end). */
+  from: string;
+  /** The target node's id. */
+  to: string;
 }
 
 /** Event payload emitted when a diagram finishes rendering on the client. */
@@ -56,7 +69,13 @@ export interface MermaidLiveProps {
   showSource?: boolean;
   /** Mirror horizontal diagram flow direction for right-to-left layouts. */
   rtl?: boolean;
+  /** A node (or subgraph, participant, state, class, entity, slice, bar, point) was clicked. */
   onNodeClick?: (event: MermaidNodeClickEvent) => void;
+  /**
+   * An edge, transition or relationship was clicked. Edges are clickable only when this is set;
+   * nodes win where they overlap.
+   */
+  onEdgeClick?: (event: MermaidEdgeClickEvent) => void;
   onRender?: (event: MermaidRenderEvent) => void;
   onError?: (event: MermaidErrorEvent) => void;
   width?: string | number;

@@ -210,6 +210,93 @@ mod tests {
         assert_eq!(calls[0].focus().target_node_id().to_str().unwrap_or(""), "email");
     }
 
+    /// A typed string (a compiled seed, ingested with its type) reads back
+    /// in a script as that string, as on the web, even when its text spells
+    /// JSON or a number; the same text written through the untyped string
+    /// API is still decoded by its spelling.
+    #[test]
+    fn typed_string_state_reads_as_a_string_in_scripts() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let store = Arc::new(StateStore::new());
+        let document = "{\n  \"kind\": \"plan2d\"\n}";
+        store.seed_initial_state_batch(&[
+            (
+                "code".to_string(),
+                document.to_string(),
+                Arc::new(crate::ast_evaluator::EvaluatedValue::String(document.to_string())),
+                false,
+            ),
+            (
+                "zip".to_string(),
+                "42".to_string(),
+                Arc::new(crate::ast_evaluator::EvaluatedValue::String("42".to_string())),
+                false,
+            ),
+        ]);
+        store.set_evaluated_state(
+            "list".to_string(),
+            crate::ast_evaluator::EvaluatedValue::String("[1,2]".to_string()),
+        );
+        store.set_state("host".to_string(), "[1,2]".to_string());
+        let probe = r#"(function() {
+            const code = Aether.read('code');
+            return JSON.stringify([
+                typeof code, JSON.parse(code).kind, code.length,
+                typeof Aether.read('zip'), Aether.read('list'), Array.isArray(Aether.read('host')),
+            ]);
+        })()"#;
+        let res = BoaRuntime::execute_raw(probe, store.clone(), None, "test".to_string());
+        assert_eq!(
+            res.as_deref(),
+            Ok(r#"["string","plan2d",22,"string","[1,2]",true]"#),
+            "got {res:?}"
+        );
+    }
+
+    /// A `useMemo` over a helper CEL cannot express derives through the
+    /// script module, and the compiler pre-evaluates it for first paint
+    /// (`aether_compiler`'s `prerender`): the seeded value is exactly what
+    /// the module computes when a native client runs it on load.
+    #[test]
+    fn prerendered_derived_state_matches_the_load_time_derivation() {
+        let _worker = script_worker_guard();
+        BoaRuntime::reset_context();
+        let tsx = r#"
+export function formatSolarClock(hourOfDay, season) {
+  let hours = Math.floor(hourOfDay);
+  let minutes = Math.round((hourOfDay - hours) * 60);
+  while (minutes >= 60) { minutes -= 60; hours += 1; }
+  let label = String(hours).padStart(2, "0") + ":" + String(minutes).padStart(2, "0");
+  if (season) { label += " - " + season; }
+  return label;
+}
+export default function House() {
+  const [house] = useState({ sun: { hourOfDay: 14.5 }, season: "summer" });
+  const clock = useMemo(() => formatSolarClock(house.sun.hourOfDay, house.season), [house]);
+  return <Box id="root"><Text id="clock">{clock}</Text></Box>;
+}
+"#;
+        let bytes = aether_compiler::compile_str(tsx).expect("the screen compiles");
+        let store = Arc::new(StateStore::new());
+        let viewport = Arc::new(crate::AetherHostState::new());
+        crate::upb_parser::apply_serialized_layout(&bytes, &viewport, store.clone(), None)
+            .expect("the layout applies");
+        let derived: Vec<(String, String)> = store
+            .values
+            .read_recover()
+            .iter()
+            .filter(|(k, _)| k.starts_with("__ae_derived_") && !k.starts_with("__ae_derived_cel_"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        assert_eq!(derived.len(), 1, "{derived:?}");
+        let (key, seeded) = derived[0].clone();
+        assert_eq!(seeded, "14:30 - summer", "seeded before any script runs");
+        let engine = crate::AotEngine::new(store.clone(), None);
+        engine.run_state_derivation(viewport.clone());
+        assert_eq!(store.get_state(key.clone()).as_deref(), Some("14:30 - summer"), "{key}");
+    }
+
     /// Plan item 4.4's exit criterion: what the compiler emits runs on the
     /// names this bootstrap defines. A screen with `useState` values, a
     /// `useRef`, a helper and handlers that read, write and focus is

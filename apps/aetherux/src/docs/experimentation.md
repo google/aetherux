@@ -12,29 +12,20 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Experimentation"
+title: "Run experiments"
+sidebar_title: "Run experiments"
+description: "Ship multiplatform A/B layout variants and evaluate feature flags across Android, iOS, Web, and Flutter without new app store releases."
 layout: "default"
 ---
 
-Aether supports multiplatform A/B testing and feature flags at the layout tier so you can roll out UI experiments across Android, iOS, Web, Windows, and Flutter without shipping new client binaries.
-
-## Architecture
-
-Because your backend or CDN serves compiled layouts dynamically, you can route users into experiment variants before the screen renders:
-
-```text
-Client Request (User ID: 84920)
-       │
-       ▼
-Edge Router / Proxy (Bucketing Rule: 50/50 Variant A / Variant B)
-       │
-       ├─► Variant A (Standard Checkout Flow)
-       └─► Variant B (Simplified 1-Click Checkout Flow)
-```
+Aether evaluates A/B route variants and feature flags at the layout tier so you
+can ship UI experiments across Android, iOS, Web, and Flutter without publishing
+new client binaries.
 
 ## Header-based variant routing
 
-Reverse proxies and CDN edges can select a layout variant by setting the `X-Aether-Variant` request header:
+Reverse proxies, CDN edges, and backend routers can swap an entire route layout
+before rendering by setting the `X-Aether-Variant` request header:
 
 ```http
 GET /checkout HTTP/1.1
@@ -42,15 +33,26 @@ Host: sdui.example.com
 X-Aether-Variant: checkout_v2_express
 ```
 
-The Aether server resolves and serves the layout matching the requested variant identifier.
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    Req["Client request (/checkout)"] --> Edge["Edge router (X-Aether-Variant)"]
+    Edge -->|control| Base["checkout.pb (standard)"]
+    Edge -->|checkout_v2_express| Exp["checkout_v2_express.pb (1-click)"]
+```
 
-## Feature flags in routes
+`aether server` resolves and serves the compiled `.pb` or SSR HTML matching the
+requested variant identifier, falling back to the base route when the variant is
+absent.
 
-You can evaluate feature flags inside layout expressions using
-`rememberExperiment` in Compose, `Aether.experiment` in SwiftUI, `useExperiment`
-(or `sys.experiments.<flag>`) in JSX, or `@Experiment` in Flutter:
+## Feature flags inside routes
 
-\=== "Compose"
+For finer-grained experiments inside a single screen, read boolean or string
+flags with `rememberExperiment` in Compose, `@AetherExperiment` in SwiftUI,
+`useExperiment` (or `sys.experiments.<flag>`) in JSX, or `@Experiment` in
+Flutter:
+
+=== "Compose"
 
 <!-- snippet: file
 data class Review(val id: String, val text: String)
@@ -70,7 +72,7 @@ fun ProductReviewSection(reviews: List<Review>) {
 }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 import SwiftUI
@@ -109,7 +111,7 @@ export default function ProductReviewSection({ reviews }) {
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 <!-- snippet: file
 class Review { const Review(); }
@@ -149,12 +151,14 @@ class _ProductReviewSectionState extends State<ProductReviewSection> {
 
 ## Server-side experiment adapters
 
-When serving layouts in-process from backend services (such as C++, Java, Go, or Rust), the Aether engine resolves feature flags through the host's registered `AetherConfigHooks` callbacks (see [In-process native FFI and host adapters](server#in-process-native-ffi-and-host-adapters)).
-
-Host services evaluate request-scoped experiment systems (such as OpenFeature, LaunchDarkly, Statsig, or internal bucketing services) by passing the request context handle to `aether_transcode_screen`:
+When embedding Aether in-process inside C++, Go, Java, or Rust backends, the
+engine resolves flag values per request through your `AetherConfigHooks`
+callbacks (see [In-process native FFI and host
+adapters](server#in-process-native-ffi-and-host-adapters)). Pass the
+request-scoped context handle—backed by OpenFeature, LaunchDarkly, Statsig, or
+an internal bucketing service—to `aether_transcode_screen`:
 
 ```cpp
-// Pass the request-scoped experiment context to Aether
 AetherBuffer response = aether_transcode_screen(
     engine,
     "/checkout",
@@ -166,10 +170,10 @@ AetherBuffer response = aether_transcode_screen(
 
 ## Exposure telemetry
 
-Aether doesn't send exposure events on its own. To log impressions in your
-analytics pipeline, have the experimental variant report its exposure through a
-[host function](host_functions) when it renders, and record the call in the host
-app:
+Aether never emits third-party analytics calls on its own. Log experiment
+exposures when a variant actually renders by invoking a [host
+function](host_functions) and forwarding the call to your host app's telemetry
+pipeline:
 
 <!-- snippet: host
 class AnalyticsTracker { fun logEvent(name: String, params: Map<String, String?>) {} }
@@ -177,9 +181,8 @@ val analyticsTracker = AnalyticsTracker()
 -->
 
 ```kotlin
-// The variant reports its exposure when it renders:
+// Triggered from the route when the variant renders:
 //   Aether.host("analytics.exposure", "experiment" to "enableNewReviewCard", "variant" to "on")
-// The host app records it in its analytics pipeline.
 HostFunctionRegistry.register("analytics.exposure") { call ->
   analyticsTracker.logEvent(
     "aether_experiment_exposure",
@@ -191,3 +194,12 @@ HostFunctionRegistry.register("analytics.exposure") { call ->
   null
 }
 ```
+
+## What's next
+
+*   [Configure the server](server): Wire `AetherConfigHooks` for in-process FFI
+    serving.
+*   [Call host functions](host_functions): Bridge exposures and custom events to
+    Android, iOS, Web, and Flutter.
+*   [Privacy and data handling](privacy): Confirm Aether's zero-telemetry
+    runtime guarantees.

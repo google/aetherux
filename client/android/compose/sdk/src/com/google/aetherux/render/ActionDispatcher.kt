@@ -4180,7 +4180,15 @@ private fun dispatchProtoCommand(
       val payload = DirectJniBridge.patchHostPayload(p.payloadType, p.payload, args) ?: p.payload
       val delta =
         HostFunctionRegistry.invoke(
-          HostFunctionCall(p.functionId, p.instanceId, args, payload, p.payloadType, event),
+          HostFunctionCall(
+            p.functionId,
+            p.instanceId,
+            args,
+            payload,
+            p.payloadType,
+            event,
+            stateStore,
+          ),
           isTrusted,
         )
       if (delta != null && delta.isNotEmpty()) {

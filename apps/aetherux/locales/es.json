@@ -97,11 +97,12 @@
     "label": "Documentación",
     "exit_label": "Volver a Aether",
     "nav": {
-      "getting_started": "Primeros pasos",
-      "components": "Componentes",
-      "state_and_navigation": "Estado y navegación",
-      "client_sdks": "SDK de cliente",
-      "backend_and_operations": "Backend y operaciones",
+      "start": "Inicio",
+      "verify_with_mcp": "Verificar IU generada por IA",
+      "embed_in_app": "Integrar IU generada por IA",
+      "deploy_to_production": "Desplegar en producción",
+      "build_an_app": "Crear una app nueva",
+      "reference": "Referencia",
       "additional_resources": "Recursos adicionales"
     }
   }

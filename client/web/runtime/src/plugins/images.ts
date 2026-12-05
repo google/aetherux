@@ -24,6 +24,44 @@ let currentDisplayedImg: HTMLImageElement | null = null;
 let touchStartX = 0;
 let touchStartY = 0;
 
+function createLightboxDialog(label: string): HTMLDivElement {
+  const overlay = document.createElement('div');
+  overlay.className = AE.CLASS_IMAGE_LIGHTBOX;
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', label);
+  return overlay;
+}
+
+function activateLightbox(
+  overlay: HTMLDivElement,
+  extraCloseTarget?: Element,
+): void {
+  document.body.appendChild(overlay);
+  activeLightbox = overlay;
+  overlay.getBoundingClientRect();
+  overlay.classList.add(AE.CLASS_IMAGE_LIGHTBOX_ACTIVE);
+
+  overlay.addEventListener('click', (e: MouseEvent) => {
+    if (e.target === overlay || e.target === extraCloseTarget) {
+      closeLightbox();
+    }
+  });
+
+  const keyHandler = (e: KeyboardEvent) => {
+    if (!activeLightbox) return;
+    if (e.key === 'Escape') {
+      closeLightbox();
+    } else if (e.key === 'ArrowLeft') {
+      goToPrev();
+    } else if (e.key === 'ArrowRight') {
+      goToNext();
+    }
+  };
+  activeKeyHandler = keyHandler;
+  window.addEventListener('keydown', keyHandler);
+}
+
 export function openLightbox(img: HTMLImageElement): void {
   if (activeLightbox) return;
 
@@ -32,7 +70,6 @@ export function openLightbox(img: HTMLImageElement): void {
     const allMatching = Array.from(
       document.querySelectorAll(`img[${AE.ATTR_GALLERY}="${galleryGroup}"]`)
     ) as HTMLImageElement[];
-    // Keep only currently rendered / visible elements
     currentGalleryElements = allMatching.filter((el) => el.offsetParent !== null || el.offsetWidth > 0);
     currentGalleryIndex = currentGalleryElements.indexOf(img);
     if (currentGalleryIndex < 0) {
@@ -47,18 +84,11 @@ export function openLightbox(img: HTMLImageElement): void {
   const originEl = currentGalleryElements[currentGalleryIndex];
   const firstRect = originEl.getBoundingClientRect();
   const fullResUrl = originEl.getAttribute(AE.ATTR_FULL_RES) || originEl.src;
-
-  const overlay = document.createElement('div');
-  overlay.className = AE.CLASS_IMAGE_LIGHTBOX;
-  overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', originEl.alt || 'Full resolution image preview');
+  const overlay = createLightboxDialog(originEl.alt || 'Full resolution image preview');
 
   const fullImg = document.createElement('img');
   fullImg.src = originEl.src;
   fullImg.alt = originEl.alt || '';
-
-  // Invert: initial position matching origin thumbnail
   fullImg.style.top = `${firstRect.top}px`;
   fullImg.style.left = `${firstRect.left}px`;
   fullImg.style.width = `${firstRect.width}px`;
@@ -68,15 +98,12 @@ export function openLightbox(img: HTMLImageElement): void {
   overlay.appendChild(fullImg);
   currentDisplayedImg = fullImg;
 
-  // Counter
-  let counterEl: HTMLElement | null = null;
   if (currentGalleryElements.length > 1) {
-    counterEl = document.createElement('div');
+    const counterEl = document.createElement('div');
     counterEl.className = AE.CLASS_LIGHTBOX_COUNTER;
     counterEl.textContent = `${currentGalleryIndex + 1} / ${currentGalleryElements.length}`;
     overlay.appendChild(counterEl);
 
-    // Prev button
     const prevBtn = document.createElement('button');
     prevBtn.className = `${AE.CLASS_LIGHTBOX_NAV} ${AE.CLASS_LIGHTBOX_NAV_PREV}`;
     prevBtn.setAttribute('aria-label', 'Previous image');
@@ -87,7 +114,6 @@ export function openLightbox(img: HTMLImageElement): void {
     });
     overlay.appendChild(prevBtn);
 
-    // Next button
     const nextBtn = document.createElement('button');
     nextBtn.className = `${AE.CLASS_LIGHTBOX_NAV} ${AE.CLASS_LIGHTBOX_NAV_NEXT}`;
     nextBtn.setAttribute('aria-label', 'Next image');
@@ -99,13 +125,7 @@ export function openLightbox(img: HTMLImageElement): void {
     overlay.appendChild(nextBtn);
   }
 
-  document.body.appendChild(overlay);
-  activeLightbox = overlay;
-
-  void overlay.offsetHeight; // Reflow
-
-  // Play: animate to centered full-screen bounds
-  overlay.classList.add(AE.CLASS_IMAGE_LIGHTBOX_ACTIVE);
+  activateLightbox(overlay, fullImg);
   positionImage(fullImg, originEl);
 
   if (fullResUrl && fullResUrl !== originEl.src) {
@@ -118,28 +138,6 @@ export function openLightbox(img: HTMLImageElement): void {
     };
   }
 
-  // Event handlers
-  const closeHandler = () => closeLightbox();
-  overlay.addEventListener('click', (e) => {
-    if (e.target === overlay || e.target === fullImg) {
-      closeHandler();
-    }
-  });
-
-  const keyHandler = (e: KeyboardEvent) => {
-    if (!activeLightbox) return;
-    if (e.key === 'Escape') {
-      closeHandler();
-    } else if (e.key === 'ArrowLeft') {
-      goToPrev();
-    } else if (e.key === 'ArrowRight') {
-      goToNext();
-    }
-  };
-  activeKeyHandler = keyHandler;
-  window.addEventListener('keydown', keyHandler);
-
-  // Touch Swipe Gestures
   overlay.addEventListener('touchstart', (e: TouchEvent) => {
     if (e.touches.length === 1) {
       touchStartX = e.touches[0].clientX;
@@ -158,7 +156,7 @@ export function openLightbox(img: HTMLImageElement): void {
           goToNext();
         }
       } else if (deltaY > 80 && Math.abs(deltaY) > Math.abs(deltaX)) {
-        closeHandler(); // Swipe down to dismiss
+        closeLightbox();
       }
     }
   }, { passive: true });
@@ -262,25 +260,84 @@ export function closeLightbox(): void {
   }, 250);
 }
 
+function openSvgLightbox(originSvg: SVGSVGElement): void {
+  if (activeLightbox) return;
+  const clone = originSvg.cloneNode(true);
+  if (!(clone instanceof SVGSVGElement)) return;
+
+  const overlay = createLightboxDialog(
+    originSvg.getAttribute('aria-label') ?? 'Diagram preview',
+  );
+  const stage = document.createElement('div');
+  stage.className = 'ae-lightbox-svg-stage';
+
+  const vb = originSvg.viewBox.baseVal;
+  const rect = originSvg.getBoundingClientRect();
+  const baseW = vb && vb.width > 0 ? vb.width : rect.width || 640;
+  const baseH = vb && vb.height > 0 ? vb.height : rect.height || 480;
+  const initialScale = Math.max(
+    Math.min(
+      (window.innerWidth * 0.88) / baseW,
+      (window.innerHeight * 0.82) / baseH,
+    ),
+    1,
+  );
+
+  clone.style.maxWidth = 'none';
+  clone.style.maxHeight = 'none';
+  const applyScale = (scale: number) => {
+    clone.style.width = `${Math.round(baseW * scale)}px`;
+    clone.style.height = `${Math.round(baseH * scale)}px`;
+  };
+  applyScale(initialScale);
+
+  let zoomed = false;
+  stage.addEventListener('click', (e: MouseEvent) => {
+    e.stopPropagation();
+    zoomed = !zoomed;
+    stage.setAttribute('data-zoomed', String(zoomed));
+    applyScale(zoomed ? initialScale * 1.85 : initialScale);
+  });
+
+  stage.appendChild(clone);
+  overlay.appendChild(stage);
+  activateLightbox(overlay);
+}
+
 export function initImages(ctx?: any): void {
   if ((window as any).__ae_images_initialized) return;
   (window as any).__ae_images_initialized = true;
 
   document.addEventListener('click', (e: MouseEvent) => {
-    const target = e.target as HTMLElement | null;
-    const zoomableImg = target?.closest?.(`[${AE.ATTR_ZOOMABLE}="true"]`) as HTMLImageElement | null;
-    if (zoomableImg && zoomableImg.tagName === 'IMG') {
+    if (!(e.target instanceof Element)) return;
+    const zoomableImg = e.target.closest(`[${AE.ATTR_ZOOMABLE}="true"]`);
+    if (zoomableImg instanceof HTMLImageElement) {
       e.preventDefault();
       openLightbox(zoomableImg);
+      return;
+    }
+    const nvSvg = e.target.closest('svg.ae-nv-svg');
+    if (nvSvg instanceof SVGSVGElement) {
+      e.preventDefault();
+      openSvgLightbox(nvSvg);
     }
   });
 
   document.addEventListener('keydown', (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
-      const target = document.activeElement as HTMLElement | null;
-      if (target && target.getAttribute(AE.ATTR_ZOOMABLE) === 'true' && target.tagName === 'IMG') {
+      const target = document.activeElement;
+      if (
+        target instanceof HTMLImageElement &&
+        target.getAttribute(AE.ATTR_ZOOMABLE) === 'true'
+      ) {
         e.preventDefault();
-        openLightbox(target as HTMLImageElement);
+        openLightbox(target);
+      } else if (
+        target instanceof SVGSVGElement &&
+        target.classList.contains('ae-nv-svg')
+      ) {
+        e.preventDefault();
+        openSvgLightbox(target);
       }
     }
   });

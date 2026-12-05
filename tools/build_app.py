@@ -366,7 +366,7 @@ def sync_native_views(
         [find_workspace_root(project_root), app_root, project_root],
         native_view_packages.client_version_for(config or {}, "web"),
     )
-    staged_packages = native_view_packages.filter_client_compiler_packages(
+    staged_packages = native_view_packages.filter_client_runtime_packages(
         packages, [os.path.join(app_root, dist_dir_rel)]
     )
   except native_view_packages.PackageError as e:
@@ -1426,7 +1426,7 @@ if __name__ == "__main__":
       default=None,
       help=(
           "JSON file mapping native view package names to their web.vendor"
-          ' files ({"@aether/three-live": {"three-live-full.js": "<path>"}})'
+          ' files ({"@scope/name": {"engine.js": "<path>"}})'
       ),
   )
   parser.add_argument(

@@ -12,10 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//tools/build_defs/apple:ios.bzl", "ios_build_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:apple.bzl", "ios_build_test", "swift_library")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -36,15 +36,26 @@ filegroup(
 # Xcode exactly as it would in an iOS app. Nothing depends on them at runtime:
 # `aether_swift_compiler` reads screen source directly. `tags = ["manual"]`: Swift libraries only
 # build under the iOS configuration `aether_swift_dsl_build_test` applies.
+# Each native view package's views come from its folder (`native_views/<pkg>/dialects/`).
+filegroup(
+    name = "aether_swift_dsl_srcs",
+    srcs = [
+        "lib/AetherSwiftDSL.swift",
+        "//native_views:swiftui_dialect_stubs",
+    ],
+)
+
 swift_library(
     name = "aether_swift_dsl",
-    srcs = ["lib/AetherSwiftDSL.swift"],
+    srcs = [":aether_swift_dsl_srcs"],
     tags = ["manual"],
     deps = [
-        "//third_party/apple_frameworks:AVKit",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:WebKit",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:AVKit",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:WebKit",
     ],
 )
 
@@ -54,16 +65,19 @@ swift_library(
     name = "aether_api_typecheck",
     testonly = True,
     srcs = [
-        "lib/AetherSwiftDSL.swift",
         "testdata/typecheck/AetherApiSample.swift",
         "testdata/typecheck/ScreenMetadata.swift",
+        ":aether_swift_dsl_srcs",
     ],
     tags = ["manual"],
     deps = [
-        "//third_party/apple_frameworks:AVKit",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:WebKit",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:AVKit",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:VisionKit",
+        "//deps/apple:WebKit",
     ],
 )
 
@@ -91,10 +105,11 @@ rust_library(
         "//common:aether_common",
         "//common/material_icons:aether_material_icons",
         "//compilers/jsx:aether_compiler",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -135,9 +150,9 @@ rust_test(
     deps = [
         ":aether_swift_compiler",
         "//common:aether_common",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -154,16 +169,16 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_ROOT": "aether_ux",
-        "AETHER_APP_ROOT": "apps/aetherux",
-        "AETHER_JSX_GOLDEN_DIR": "compilers/jsx/testdata/golden",
-        "AETHER_TEMPLATE_ROOT": "apps/templates/blank",
+        "AETHER_ROOT": project_path(),
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
+        "AETHER_JSX_GOLDEN_DIR": project_path("compilers/jsx/testdata/golden"),
+        "AETHER_TEMPLATE_ROOT": project_path("apps/templates/blank"),
     },
     deps = [
         ":aether_swift_compiler",
         "//compilers/jsx:aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -187,10 +202,11 @@ py_test(
         "//native_views:manifests",
     ],
     main = "tests/verify_swift_parity.py",
+    type_checking = True,
     deps = [
         "//compilers/tests:ui_parity",
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -221,3 +237,12 @@ exports_files([
     "lib/AetherSwiftDSL.swift",
     "testdata/typecheck/ScreenMetadata.swift",
 ])
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob([
+        "lib/**/*.swift",
+        "src/**/*.rs",
+    ]),
+)

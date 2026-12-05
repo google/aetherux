@@ -124,7 +124,7 @@ fn start_tag<'h>(html: &'h str, id: &str) -> &'h str {
 
 /// The JSON of the tool table, parsed.
 fn tool_table(html: &str) -> serde_json::Value {
-    let open = "<script type=\"application/json\" data-ae-tools>";
+    let open = "<script type=\"application/json\" ae-tools>";
     let start = html.find(open).expect("tool table") + open.len();
     let end = html[start..].find("</script>").unwrap() + start;
     serde_json::from_str(&html[start..end].replace("\\u003c", "<")).unwrap()
@@ -294,7 +294,7 @@ fn invalid_tools_are_left_out() {
     bad.set_name("bad name\"><script>");
     let screen = screen_with(vec![], vec![bad]);
     let art = render(&screen, false);
-    assert!(!art.shell_root_html.contains("data-ae-tools"), "{}", art.shell_root_html);
+    assert!(!art.shell_root_html.contains("ae-tools"), "{}", art.shell_root_html);
     assert!(!art.required_plugins.contains("webmcp"));
 
     let mut first = layout_rust_proto::AgentToolDeclaration::new();
@@ -314,7 +314,7 @@ fn no_tools_no_stamps() {
     let screen = screen_with(vec![flight_form()], vec![]);
     let art = render(&screen, true);
     let html = &art.shell_root_html;
-    for attr in ["toolname", "tooldescription", "toolparamdescription", "data-ae-tools"] {
+    for attr in ["toolname", "tooldescription", "toolparamdescription", "ae-tools"] {
         assert!(!html.contains(attr), "{attr} in {html}");
     }
     assert!(!art.required_plugins.contains("webmcp"));

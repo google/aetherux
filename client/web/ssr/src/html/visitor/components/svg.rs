@@ -27,6 +27,9 @@ impl<'a> SinglePassVisitor<'a> {
         frame: NodeFrame<'a>,
     ) {
         let NodeFrame { mut classes, action_attr, id_attr, style_attr, .. } = frame;
+        if classes.iter().any(|c| c == "ae-nv-svg") {
+            *self.has_lightbox = true;
+        }
         if !classes.iter().any(|c| c == CLASS_SVG) {
             classes.push(Cow::Borrowed(CLASS_SVG));
         }
@@ -708,7 +711,17 @@ impl<'a> SinglePassVisitor<'a> {
             let label = r.label().to_str().unwrap_or("");
             let callback = r.callback().to_str().unwrap_or("");
             let tooltip = r.tooltip().to_str().unwrap_or("");
-            let a11y_name = if !label.is_empty() { label } else { id };
+            let from = r.from_id().to_str().unwrap_or("");
+            let to = r.to_id().to_str().unwrap_or("");
+            let edge_name;
+            let a11y_name = if !label.is_empty() {
+                label
+            } else if kind == "edge" && !from.is_empty() && !to.is_empty() {
+                edge_name = format!("{from} → {to}");
+                edge_name.as_str()
+            } else {
+                id
+            };
             let outline: Vec<f32> = r.polygon().iter().collect();
             let n = outline.len();
             let slop = r.stroke_slop();
@@ -768,6 +781,11 @@ impl<'a> SinglePassVisitor<'a> {
                     ATTR_HIT_CALLBACK,
                     crate::escape_html(callback)
                 ));
+            }
+            for (attr, value) in [(ATTR_HIT_FROM, from), (ATTR_HIT_TO, to)] {
+                if !value.is_empty() {
+                    self.html_buf.push_str(&format!(" {attr}=\"{}\"", crate::escape_html(value)));
+                }
             }
             if !tooltip.is_empty() {
                 self.html_buf.push_str(&format!(

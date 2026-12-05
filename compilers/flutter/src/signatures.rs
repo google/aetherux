@@ -39,21 +39,81 @@ const STUB_SOURCES: &[(&str, &str)] = &[
     ("styled_text.dart", include_str!("../lib/styled_text.dart")),
     ("share_plus.dart", include_str!("../lib/share_plus.dart")),
     ("localization.dart", include_str!("../lib/localization.dart")),
-    ("native_map_view.dart", include_str!("../lib/native_map_view.dart")),
-    ("mermaid_live.dart", include_str!("../lib/mermaid_live.dart")),
-    ("three_live.dart", include_str!("../lib/three_live.dart")),
     ("media.dart", include_str!("../lib/media.dart")),
     ("borders.dart", include_str!("../lib/borders.dart")),
     ("video_player.dart", include_str!("../lib/video_player.dart")),
     ("webview_flutter.dart", include_str!("../lib/webview_flutter.dart")),
     ("aether_annotations.dart", include_str!("../lib/aether_annotations.dart")),
-    ("lottie.dart", include_str!("../lib/lottie.dart")),
     ("easy_debounce.dart", include_str!("../lib/easy_debounce.dart")),
     ("url_launcher.dart", include_str!("../lib/url_launcher.dart")),
     ("flutter_svg.dart", include_str!("../lib/flutter_svg.dart")),
     ("syncfusion_flutter_gauges.dart", include_str!("../lib/syncfusion_flutter_gauges.dart")),
     ("two_dimensional_scrollables.dart", include_str!("../lib/two_dimensional_scrollables.dart")),
 ];
+
+/// Every native view package's Flutter stub (`native_views/<pkg>/dialects/<library>.dart`),
+/// bundled by `native_views:flutter_dialect_stubs_bundle` with a `// file: <library>.dart`
+/// line before each.
+const DIALECT_STUBS: &str = include_str!(env!("AETHER_FLUTTER_DIALECT_STUBS"));
+
+/// `(library file name, source)` for each package's Flutter stub.
+fn dialect_stubs() -> &'static [(&'static str, &'static str)] {
+    static STUBS: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    STUBS.get_or_init(|| {
+        let mut out = Vec::new();
+        let mut rest = DIALECT_STUBS;
+        while let Some(start) = rest.find("// file: ") {
+            let after = &rest[start + "// file: ".len()..];
+            let name_end = after.find('\n').unwrap_or(after.len());
+            let name = after[..name_end].trim();
+            let body = &after[name_end..];
+            let body_end = body.find("\n// file: ").map_or(body.len(), |i| i + 1);
+            out.push((name, &body[..body_end]));
+            rest = &body[body_end..];
+        }
+        out
+    })
+}
+
+/// The native view package a screen means by `import '<uri>'`: the package whose component
+/// the imported stub library (`package:aether_flutter/<library>.dart`, or its
+/// `dialects.flutter.pub_package`'s) declares.
+pub(crate) fn native_view_for_import(
+    uri: &str,
+) -> Option<&'static aether_native_view_registry::BuiltinPackage> {
+    let file = uri.rsplit('/').next().unwrap_or(uri);
+    let package = uri.strip_prefix("package:").and_then(|r| r.split('/').next());
+    if !matches!(package, Some("aether_flutter")) && !package.is_some_and(is_pub_package_of_view) {
+        return None;
+    }
+    let (_, src) = dialect_stubs().iter().find(|(name, _)| *name == file)?;
+    aether_native_view_registry::builtin_packages().iter().find(|p| {
+        let decl = format!("class {}", p.component());
+        src.match_indices(&decl).any(|(i, _)| {
+            !src[i + decl.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+    })
+}
+
+/// [`SUPPORTED_PACKAGES`] and the pub.dev packages native views' stubs mirror, sorted.
+fn supported_packages() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = SUPPORTED_PACKAGES.to_vec();
+    out.extend(aether_native_view_registry::builtin_packages().iter().filter_map(|p| {
+        p.dialect("flutter").and_then(|d| d.get("pub_package")).and_then(|v| v.as_str())
+    }));
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether `package` is a pub.dev package a native view's Flutter stub mirrors
+/// (`dialects.flutter.pub_package`).
+fn is_pub_package_of_view(package: &str) -> bool {
+    aether_native_view_registry::builtin_packages().iter().any(|p| {
+        p.dialect("flutter").and_then(|d| d.get("pub_package")).and_then(|v| v.as_str())
+            == Some(package)
+    })
+}
 
 /// Classes whose static members are open-ended (icon / color catalogs) and
 /// are validated elsewhere (`AE1093`) or not at all.
@@ -133,6 +193,9 @@ pub fn stub_signatures() -> &'static BTreeMap<String, ClassSig> {
     SIGS.get_or_init(|| {
         let mut out = BTreeMap::new();
         for (name, src) in STUB_SOURCES {
+            parse_stub_source(src, name, &mut out);
+        }
+        for (name, src) in dialect_stubs() {
             parse_stub_source(src, name, &mut out);
         }
         out
@@ -734,7 +797,6 @@ const SUPPORTED_PACKAGES: &[&str] = &[
     "haptic_feedback",
     "http",
     "intl",
-    "lottie",
     "mobile_scanner",
     "share_plus",
     "styled_text",
@@ -755,7 +817,7 @@ fn check_package_imports(tokens: &[Token], file_name: &str, sink: &mut DartDiagn
         let TokenKind::StringLit(uri) = &tokens[k + 1].kind else { continue };
         let Some(rest) = uri.strip_prefix("package:") else { continue };
         let pkg = rest.split('/').next().unwrap_or(rest);
-        if !SUPPORTED_PACKAGES.contains(&pkg) {
+        if !SUPPORTED_PACKAGES.contains(&pkg) && !is_pub_package_of_view(pkg) {
             sink.report(
                 "AE2002",
                 Severity::Warning,
@@ -764,7 +826,7 @@ fn check_package_imports(tokens: &[Token], file_name: &str, sink: &mut DartDiagn
                 format!("`package:{pkg}` is not a package Aether supports, so none of its APIs will compile"),
                 Some(format!(
                     "Use Flutter SDK widgets or one of the supported packages: {}.",
-                    SUPPORTED_PACKAGES.join(", ")
+                    supported_packages().join(", ")
                 )),
             );
         }

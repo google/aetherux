@@ -408,3 +408,79 @@ fn layout_builder_and_fractional_children_stretch_un_sized_ancestors_in_non_stre
     assert!(out.contains("left: '65%'"), "Positioned left fraction lowers to percentage:\n{out}");
     compiles_cleanly(&src);
 }
+
+#[test]
+fn scaffold_body_fills_viewport_height_when_it_stretches_vertically() {
+    // Sole `body:` with a Column containing an Expanded scroll view must fill `<main>` so CSS
+    // Flexbox does not collapse the `flex: 1 1 0%; min-height: 0` scroll area to 0px.
+    let sole_body = screen(
+        "",
+        "",
+        r#"    return Scaffold(
+      body: Column(
+        children: [
+          const Text('Header'),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(children: const [Text('Row 1'), Text('Row 2')]),
+            ),
+          ),
+        ],
+      ),
+    );"#,
+    );
+    let out = tsx(&sole_body);
+    let root_col = out.lines().find(|l| l.contains("<VStack")).unwrap_or_default();
+    assert!(
+        root_col.contains("height: '100%'"),
+        "Scaffold sole body Column with Expanded child must fill viewport height:\n{out}"
+    );
+    compiles_cleanly(&sole_body);
+
+    // Multi-slot Scaffold (`appBar:` + `body:`) must flex-grow `body:` to share `<main>` cleanly
+    // instead of overflowing with `height: '100%'`.
+    let with_app_bar = screen(
+        "",
+        "",
+        r#"    return Scaffold(
+      appBar: AppBar(title: const Text('Title')),
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
+              child: Column(children: const [Text('Row 1')]),
+            ),
+          ),
+        ],
+      ),
+    );"#,
+    );
+    let out = tsx(&with_app_bar);
+    let root_col = out.lines().find(|l| l.contains("<VStack")).unwrap_or_default();
+    assert!(
+        root_col.contains("flexGrow: 1") && root_col.contains("minHeight: 0"),
+        "Scaffold body alongside AppBar must flex into remaining height:\n{out}"
+    );
+    assert!(
+        !root_col.contains("height: '100%'"),
+        "Scaffold body alongside AppBar must not set height: 100%:\n{out}"
+    );
+    compiles_cleanly(&with_app_bar);
+
+    // Content-sized Scaffold body without Expanded/flex children stays auto-height so `<main>`
+    // scrolls naturally.
+    let content_body = screen(
+        "",
+        "",
+        r#"    return Scaffold(
+      body: Column(children: const [Text('Static A'), Text('Static B')]),
+    );"#,
+    );
+    let out = tsx(&content_body);
+    let root_col = out.lines().find(|l| l.contains("<VStack")).unwrap_or_default();
+    assert!(
+        !root_col.contains("height: '100%'") && !root_col.contains("flexGrow: 1"),
+        "Content-sized Scaffold body without flex children must remain auto-height:\n{out}"
+    );
+    compiles_cleanly(&content_body);
+}

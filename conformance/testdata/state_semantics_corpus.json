@@ -644,6 +644,31 @@
       }
     },
     {
+      "id": "json_looking_string_seed_stays_a_string",
+      "is_trusted": true,
+      "initial_state": {
+        "code": "{\n  \"kind\": \"plan2d\",\n  \"walls\": [1, 2]\n}",
+        "rows": "[1,2]"
+      },
+      "steps": [
+        {
+          "kind": "delta",
+          "operations": [
+            {
+              "op": "replace",
+              "path": "title",
+              "value": "Plan"
+            }
+          ]
+        }
+      ],
+      "expected_state": {
+        "code": "{\n  \"kind\": \"plan2d\",\n  \"walls\": [1, 2]\n}",
+        "rows": "[1,2]",
+        "title": "Plan"
+      }
+    },
+    {
       "id": "leading_zero_string_stays_a_string",
       "is_trusted": true,
       "initial_state": {},

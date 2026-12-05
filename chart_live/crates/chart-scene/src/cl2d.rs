@@ -25,6 +25,7 @@
 //! hits     count u32 | hit*
 //! hit      kind str | id str | label str | x y w h f32 | callback str | tooltip str
 //!          | slop f32 | count u16 | f32*                  (outline: version 2 on)
+//!          | from str | to str                            (edge endpoints: version 3 on)
 //!
 //! item     tag u8 | id str | body
 //!   1 rect    x y w h rx f32 | fill paint | stroke paint | stroke_width f32
@@ -43,7 +44,7 @@
 //!          positive slop makes it an open polyline (see `crate::hit`)
 //! ```
 //!
-//! Decoders read version 1 (no outlines) and version 2.
+//! Decoders read versions 1 (no outlines) and 2 (no edge endpoints) too.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -53,8 +54,8 @@ use crate::{ChartScene, Hit, Item, Paint, Stroke};
 
 /// The four bytes every `CL2D` buffer starts with.
 pub const CL2D_MAGIC: [u8; 4] = *b"CL2D";
-/// The format version this crate writes; it also reads version 1 (no hit outlines).
-pub const CL2D_VERSION: u16 = 2;
+/// The format version this crate writes; it also reads versions 1 and 2.
+pub const CL2D_VERSION: u16 = 3;
 /// Most floats a hit outline can hold (an even `u16`).
 const MAX_OUTLINE_FLOATS: usize = 65_534;
 const NONE: u32 = u32::MAX;
@@ -304,6 +305,8 @@ impl ChartScene {
             for &v in &h.polygon[..n] {
                 w.f32(v);
             }
+            w.opt_str(h.from.as_deref());
+            w.opt_str(h.to.as_deref());
         }
 
         let mut out = Vec::with_capacity(w.buf.len() + 64);
@@ -332,7 +335,7 @@ impl ChartScene {
             return Err(DecodeError::BadMagic);
         }
         let version = r.u16()?;
-        if version != 1 && version != CL2D_VERSION {
+        if !(1..=CL2D_VERSION).contains(&version) {
             return Err(DecodeError::UnsupportedVersion(version));
         }
         let _flags = r.u16()?;
@@ -468,6 +471,10 @@ impl ChartScene {
                 for _ in 0..n {
                     hit.polygon.push(r.f64()?);
                 }
+            }
+            if version >= 3 {
+                hit.from = r.opt_str()?;
+                hit.to = r.opt_str()?;
             }
             hits.push(hit);
         }
@@ -642,10 +649,11 @@ mod tests {
                     tooltip: Some("Woof".into()),
                     polygon: vec![5.0, 0.0, 10.0, 5.0, 5.0, 10.0, 0.0, 5.0],
                     stroke_slop: 0.0,
+                    ..Hit::default()
                 },
                 Hit {
-                    kind: "message".into(),
-                    id: "message-1".into(),
+                    kind: "edge".into(),
+                    id: "e1".into(),
                     label: "hello".into(),
                     x: 0.0,
                     y: 18.0,
@@ -655,20 +663,25 @@ mod tests {
                     tooltip: None,
                     polygon: vec![0.0, 20.0, 50.0, 20.0, 100.0, 20.0],
                     stroke_slop: 2.0,
+                    from: Some("A".into()),
+                    to: Some("[*]".into()),
                 },
             ],
         }
     }
 
-    /// `sample()` written in the version 1 layout (no outlines).
-    fn sample_v1() -> Vec<u8> {
+    /// `sample()`'s first hit in an older layout: version 1 (no outlines) or 2 (no edge
+    /// endpoints).
+    fn sample_in(version: u16) -> Vec<u8> {
         let mut scene = sample();
         scene.hits.truncate(1);
-        let v2 = scene.to_cl2d();
-        // The only hit is last: drop its slop (4 bytes) and outline count (2 bytes).
-        let mut v1 = v2[..v2.len() - 6].to_vec();
-        v1[4..6].copy_from_slice(&1u16.to_le_bytes());
-        v1
+        let v3 = scene.to_cl2d();
+        // The only hit is last: drop its endpoints (2 x 4 bytes), and for version 1 its
+        // slop (4 bytes) and outline count (2 bytes).
+        let cut = if version == 1 { 14 } else { 8 };
+        let mut old = v3[..v3.len() - cut].to_vec();
+        old[4..6].copy_from_slice(&version.to_le_bytes());
+        old
     }
 
     #[test]
@@ -703,12 +716,20 @@ mod tests {
         assert_eq!(decoded.hits[2].stroke_slop, 2.0);
         assert_eq!(decoded.hit_test(20.0, 30.0).map(|h| h.id.as_str()), Some("A"));
         assert_eq!(decoded.hit_test(5.0, 5.0).map(|h| h.id.as_str()), Some("Dogs"));
-        assert_eq!(decoded.hit_test(50.0, 21.5).map(|h| h.id.as_str()), Some("message-1"));
+        assert_eq!(decoded.hit_test(50.0, 21.5).map(|h| h.id.as_str()), Some("e1"));
+        assert_eq!(
+            (decoded.hits[2].from.as_deref(), decoded.hits[2].to.as_deref()),
+            (Some("A"), Some("[*]"))
+        );
+        assert_eq!((decoded.hits[0].from.as_deref(), decoded.hits[0].to.as_deref()), (None, None));
 
-        let v1 = ChartScene::from_cl2d(&sample_v1()).unwrap();
+        let v1 = ChartScene::from_cl2d(&sample_in(1)).unwrap();
         assert_eq!(v1.hits.len(), 1);
         assert!(v1.hits[0].polygon.is_empty());
         assert_eq!(v1.hits[0].callback.as_deref(), Some("open"));
+        let v2 = ChartScene::from_cl2d(&sample_in(2)).unwrap();
+        assert_eq!(v2.hits[0].callback.as_deref(), Some("open"));
+        assert_eq!(v2.hits[0].from, None);
 
         // Odd counts are written even; negative and non-finite slops as 0.
         let mut scene = sample();

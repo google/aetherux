@@ -3811,4 +3811,81 @@ fun DualCanvasScreen() {
         assert_eq!(col.children().get(1).unwrap().r#type(), NodeType::Svg);
         assert_eq!(col.children().get(2).unwrap().r#type(), NodeType::Canvas);
     }
+
+    /// Google Code Scanner (`GmsBarcodeScanning`) lowers to one typed `SCAN_QR` camera command:
+    /// the success listener is `on_success` (reading `barcode.rawValue`), and the cancel and
+    /// failure listeners split `on_error` on the `"Cancelled"` message.
+    #[test]
+    fn google_code_scanner_lowers_to_scan_qr_continuations() {
+        let kt_src = r#"
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+
+@Composable
+fun ScanScreen() {
+  val context = LocalContext.current
+  val scanner = remember {
+    GmsBarcodeScanning.getClient(
+      context,
+      GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build(),
+    )
+  }
+  var scanned by remember { mutableStateOf("") }
+  var showCameraFallback by remember { mutableStateOf(false) }
+  var cancelled by remember { mutableStateOf(false) }
+
+  Column {
+    Button(onClick = {
+      scanner.startScan()
+        .addOnSuccessListener { barcode -> scanned = barcode.rawValue ?: "" }
+        .addOnCanceledListener { cancelled = true }
+        .addOnFailureListener { e -> showCameraFallback = true }
+    }) {
+      Text("Scan QR code")
+    }
+    Text(scanned)
+  }
+}
+"#;
+        let options = ComposeCompileOptions::default();
+        let mut sink = ComposeDiagnosticSink::new();
+        let lowered =
+            transpile_compose_str_to_tsx(kt_src, Path::new("ScanScreen.kt"), &options, &mut sink)
+                .expect("should transpile");
+        let tsx = &lowered.tsx_source;
+        assert!(tsx.contains("Aether.camera.scanQrCode().then((barcode: string) =>"), "{tsx}");
+        assert!(!tsx.contains("rawValue"), "{tsx}");
+        assert!(!tsx.contains("GmsBarcodeScanning"), "{tsx}");
+        assert!(tsx.contains("if (e?.message === 'Cancelled')"), "{tsx}");
+
+        let bytes = compile_compose_str(kt_src, Path::new("ScanScreen.kt"), &options, &mut sink)
+            .expect("should compile");
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn camera_commands(
+            node: layout_rust_proto::UINodeView<'_>,
+            out: &mut Vec<layout_rust_proto::Command>,
+        ) {
+            for action in node.actions().iter() {
+                for cmd in action.commands().iter() {
+                    if cmd.r#type() == layout_rust_proto::CommandType::Camera {
+                        out.push(cmd.to_owned());
+                    }
+                }
+            }
+            for child in node.children().iter() {
+                camera_commands(child, out);
+            }
+        }
+        let mut cmds = Vec::new();
+        camera_commands(screen.root(), &mut cmds);
+        assert_eq!(cmds.len(), 1, "one typed SCAN_QR command: {cmds:?}");
+        let cp = cmds[0].camera_params();
+        assert_eq!(cp.action(), layout_rust_proto::camera_params::Action::ScanQr);
+        assert!(!cp.on_success().is_empty(), "{cmds:?}");
+        assert!(!cp.on_error().is_empty(), "{cmds:?}");
+    }
 }

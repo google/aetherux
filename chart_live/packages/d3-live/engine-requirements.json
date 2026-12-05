@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "bundle": "d3-live-engine.min.js",
+  "globalName": "D3LiveEngine",
+  "hostContractGlobal": "__aether_host__",
+  "hostContractVersion": 1,
+  "runtimeLimits": {
+    "loopIterationLimit": 250000,
+    "recursionLimit": 256,
+    "stackSizeLimit": 262144
+  },
+  "quotas": {
+    "maxArrayBufferBytes": 16777216,
+    "maxStringRepeatChars": 1048576,
+    "maxScriptBytes": 524288,
+    "maxSceneNodes": 10000,
+    "maxPickRegions": 5000,
+    "maxTweens": 4000
+  },
+  "executionModel": {
+    "executionCeilingMs": 200,
+    "interruptCheckOpcodes": 10000,
+    "forbidDynamicCodeEvaluation": true,
+    "lockdownEntrypoint": "D3LiveEngine.installSandboxHardening()",
+    "lockdownTargets": [
+      "globalThis.eval",
+      "globalThis.Function",
+      "Function.prototype.constructor",
+      "GeneratorFunction.prototype.constructor",
+      "AsyncFunction.prototype.constructor",
+      "AsyncGeneratorFunction.prototype.constructor"
+    ]
+  },
+  "threading": {
+    "minNativeStackBytes": 4194304,
+    "concurrentCallsPerRealm": false
+  }
+}

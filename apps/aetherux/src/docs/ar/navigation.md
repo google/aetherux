@@ -12,231 +12,125 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "التوجيه والتنقل"
+title: "المسارات والتخزين المؤقت والجلب المسبق"
+sidebar_title: "المسارات والتخزين المؤقت والجلب المسبق"
+description: "التوجيه القائم على الملفات، والتنقل متعدد المنصات، وانتقالات العروض، والتخزين المؤقت للتخطيطات بأسلوب تقديم القديم أثناء إعادة التحقق (SWR)، وطوابير العمل دون اتصال، والجلب المسبق للمسارات."
 layout: "default"
 ---
 
-يوفر Aether توجيهًا قائمًا على الملفات وتنقلاً تصريحيًا مع انتقالات عرض أصلية عبر Android وiOS والويب.
+يربط Aether الملفات الموجودة في `src/` بالمسارات مباشرةً، ويخزّن الشاشات
+المترجمة مؤقتاً عبر الذاكرة والقرص وفق دلالات تقديم القديم أثناء إعادة
+التحقق (SWR)، ويجلب المسارات القادمة مسبقاً قبل أن يكمل المستخدم النقر.
 
-## التسلسل الهرمي للمسارات
+## التسلسل الهرمي للمسارات القائمة على الملفات
 
-تُربط المسارات مباشرةً بالملفات الموجودة في دليل `src/`:
+تتبع المسارات تخطيط مجلد `src/` لديك، ويمكنها المزج بين ملفات `.kt`
+و`.swift` و`.tsx` و`.dart` و`.md` و`.a2ui` في المشروع نفسه:
 
 ```text
 src/
 ├── index.kt            -> /
-├── checkout.kt         -> /checkout
+├── checkout.tsx        -> /checkout
 └── products/
     ├── index.kt        -> /products
-    └── [id].kt         -> /products/:id (dynamic route parameter)
+    └── [id].swift      -> /products/:id (dynamic route parameter)
 ```
 
-يمكنك تأليف المسارات بصيغ Compose (`.kt`) أو SwiftUI (`.swift`) أو JSX (`.jsx`،
-`.tsx`) أو Flutter (`.dart`) أو Markdown (`.md`) داخل المشروع نفسه.
+## الروابط والتنقل البرمجي والانتقالات
 
-## الروابط التصريحية
+انتقل تصريحياً باستخدام `<Link href="/products/42">` (أو
+`LinkAnnotation.Url` في Compose، أو `Link` في SwiftUI) أو برمجياً عبر
+مختلف الصيغ:
 
-استخدِم `<Link>` (أو عناصر `<a>` القياسية في JSX) لعرض روابط تنقل متاحة مع إمكانية الجلب المسبق الاختياري للمسارات:
+*   **Compose**:
+    `navigate("/products/42", replace = false, transition = "slide-left")`
+    و`back()`.
+*   **SwiftUI**:
+    `@Environment(\.aetherRouter) private var router`
+    (`router.push` و`router.replace` و`router.back`)، أو
+    `Aether.router.push(...)`.
+*   **JSX**: `const router = useRouter()` (`router.push`
+    و`router.replace` و`router.back` و`router.prefetch`)، أو
+    `Aether.router.push(...)`. فضّل استخدام `useRouter` على
+    `useNavigate` (`AE1039`)، ولا تُشر أبداً إلى `router` أو
+    `navigate` المجرّدين (`AE1050`)، ولا تربط معالج `Navigate`
+    برابط يحمل `target="_blank"` (`AE1075`).
+*   **Flutter**: `Navigator.of(context).pushNamed('/products/42')`
+    و`pushReplacementNamed` و`pop`.
 
-\=== "Compose"
+قيم `transition` المدعومة هي `"slide-left"` و`"slide-right"` و`"fade"`
+و`"zoom"` و`"none"` (وعند إغفالها، يستنتج العملاء الاتجاه من التسلسل
+الهرمي للمسارات).
 
-```kotlin
-Text(
-  buildAnnotatedString {
-    withLink(LinkAnnotation.Url("/products/42")) { append("View product") }
-  }
-)
-```
+## التخزين المؤقت للتخطيطات ثلاثي المستويات وSWR (`revalidate`)
 
-\=== "SwiftUI"
+يحلّ العملاء التخطيطات عبر ثلاثة مستويات: **المستوى 1** (ذاكرة تخزين
+مؤقت للجلسة داخل الذاكرة)، و**المستوى 2** (SQLite على Android وiOS
+وFlutter؛ وIndexedDB وCache Storage على الويب)، و**المستوى 3** (التحقق
+من ETag عبر HTTP/2 مع الخادم الأصلي الذي يعيد `304 Not Modified` أو
+فروقات تدريجية للشجرة الفرعية والحالة).
 
-```swift
-Link("View product", destination: URL(string: "/products/42")!)
-```
+اضبط آلية SWR في الخلفية لكل شاشة عبر `@Screen(revalidateSeconds = ...)`
+في Compose وSwiftUI وFlutter، أو عبر
+`export const metadata = { revalidate: ... }` في JSX:
 
-=== "JSX"
+| السياسة | القيمة | السلوك |
+| :--- | :--- | :--- |
+| **أبداً** *(افتراضي)* | `0` | يقدّم من ذاكرة الجلسة المؤقتة دون أي طلب شبكة في الخلفية. |
+| **SWR محدد بوقت** | `> 0` *(على سبيل المثال، `60`)* | يقدّم واجهة المستخدم المخزّنة مؤقتاً فوراً ويعيد التحقق في الخلفية عندما يتجاوز عمرها `N` ثانية. |
+| **SWR دائماً** | `-1` | يقدّم واجهة المستخدم المخزّنة مؤقتاً فوراً ويعيد التحقق في الخلفية في كل زيارة. |
 
-```jsx
-<Link href="/products/42" prefetch="hover">
-  View product
-</Link>
-```
+شغّل إعادة التحقق اليدوية (مثل السحب للتحديث) باستخدام
+`Aether.revalidate()` أو `Aether.revalidate("/dashboard")`. تتوقف آلية
+SWR في الخلفية مؤقتاً بشكل تلقائي عندما يكون الجهاز غير متصل بالإنترنت،
+أو على شبكة خلوية من الجيل الثاني (2G) أو 2G البطيئة، أو في وضع توفير
+البيانات، أو في وضع الطاقة المنخفضة أو موفّر البطارية (`< 20%`).
 
-\=== "Flutter"
+## التحزيم دون اتصال وطابور التعديلات
 
-```dart
-TextButton(
-  onPressed: () => Navigator.of(context).pushNamed(
-    '/products/42',
-    arguments: const NavigationOptions(prefetch: PrefetchMode.hover),
-  ),
-  child: const Text('View product'),
-)
-```
+اضبط الحقل `"offline"` في الملف `aether_app_config.json` (وتجاوز
+المسارات الحساسة باستخدام `@Screen(offline = "none")` أو
+`<Screen offline="none">`):
 
-## التنقل البرمجي
+| الوضع | الجوال (Android وiOS وFlutter) | الويب |
+| :--- | :--- | :--- |
+| **`"lazy"`** *(افتراضي)* | يُحزّم ضمن حزمة الأصول الأصلية للعمل دون اتصال من أجل بدء تشغيل بارد فوري. | يُجلب عند التنقل ويُخزّن مؤقتاً بعد الزيارة الأولى. |
+| **`"eager"`** | يُحزّم ضمن حزمة الأصول الأصلية للعمل دون اتصال. | يُسخّن مسبقاً في الخلفية بعد التحميل الأولي للصفحة. |
+| **`"none"`** | يُستبعد من الحزمة المحلية؛ ويُجلب مباشرةً في كل زيارة. | لا يُخزّن مؤقتاً على القرص أبداً. |
 
-استخدِم `useRouter()` (أو `navigate()` و`back()`) في JSX و`navigate()` /
-`back()` (أو `rememberRouter()`) في Compose و`Navigator.of(context)` في Dart
-لإجراء انتقالات المسارات البرمجية، وعمليات مكدس السجل، والاستبدالات:
+*   **بدء التشغيل البارد دون اتصال على الويب**: اضبط
+    `"offline": { "mode": "eager", "service_worker": true, "pwa": true }`
+    لتسجيل `/_aether/sw.js?offline=1` و`/site.webmanifest` حتى
+    يُعاد تحميل علامات التبويب وتُشغّل دون اتصال.
+*   **طابور التعديلات دون اتصال**: أضف نقاط النهاية المتكررة الآمنة
+    (idempotent) إلى قائمة السماح ضمن
+    `"offline": { "queue": ["/api/todos/*"] }`. تحتفظ الاستدعاءات
+    دون اتصال بتحديثات واجهة المستخدم المتفائلة على الشاشة وتعيد
+    تشغيلها بترتيب الوارد أولاً يُنفّذ أولاً (FIFO) مع ترويسة
+    `Idempotency-Key` عند عودة الاتصال (يحصي `sys.offline.pending`
+    التعديلات المنتظرة؛ بينما تتراجع عمليات رفض الخادم وتملأ
+    `sys.offline.rejected`). فعّل الحفظ الدائم على الجوال عبر
+    `OfflineQueue.configure(...)` على Android
+    و`OfflineQueue.shared.configure(...)` على iOS، وامسح بيانات
+    المستخدم المخزّنة مؤقتاً عند تسجيل الخروج باستخدام
+    `OfflineQueue.clear()` أو
+    `window.AetherPlugins.offline.clearOfflineData()`.
 
-\=== "Compose"
+## استراتيجيات الجلب المسبق
 
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  Button(onClick = { navigate("/products/42", prefetch = "hover") }) {
-    Text("View product")
-  }
+اضبط سياسة `"prefetch"` افتراضية في الملف `aether_app_config.json` أو
+لكل رابط واستدعاء `navigate()`:
 
-  Button(onClick = { back() }) {
-    Text("Go back")
-  }
+| الاستراتيجية | الأسماء البديلة المقبولة | السلوك |
+| :--- | :--- | :--- |
+| **`"hover"`** *(افتراضي)* | `"intent"` | يجلب مسبقاً عند تحويم المؤشر أو تركيز لوحة المفاتيح أو بداية اللمس. |
+| **`"viewport"`** | `"eager"`، و`"render"`، و`true`، و`prefetch` المجرّدة | يجلب مسبقاً فور دخول الرابط في منفذ العرض (وفوراً إذا كان مرئياً عند الرسم الأول). |
+| **`"none"`** | `false` | يعطّل الجلب المسبق؛ استخدم دائماً `"none"` في مسارات تعديل الحالة أو تسجيل الخروج (`/logout` و`/account/delete`). |
 
-  Button(onClick = { navigate("/dashboard", replace = true) }) {
-    Text("Complete sign-in")
-  }
-}
-```
+## الخطوات التالية
 
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct NavigationControls: View {
-  @Environment(\.aetherRouter) private var router
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Button("View product") {
-        router.push("/products/42", ["prefetch": "hover"])
-      }
-
-      Button("Go back") {
-        router.back()
-      }
-
-      Button("Complete sign-in") {
-        router.replace("/dashboard")
-      }
-    }
-  }
-}
-```
-
-=== "JSX"
-
-```tsx
-export default function NavigationControls() {
-  const router = useRouter();
-
-  return (
-    <VStack style={{ gap: 12 }}>
-      <Button onClick={() => router.push("/products/42", { prefetch: "hover" })}>
-        View product
-      </Button>
-
-      <Button onClick={() => router.back()}>
-        Go back
-      </Button>
-
-      <Button onClick={() => router.replace("/dashboard")}>
-        Complete sign-in
-      </Button>
-    </VStack>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-Column(
-  spacing: 12,
-  children: [
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushNamed('/products/42'),
-      child: const Text('View product'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pop(),
-      child: const Text('Go back'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushReplacementNamed('/dashboard'),
-      child: const Text('Complete sign-in'),
-    ),
-  ],
-)
-```
-
-## انتقالات العروض
-
-يمكنك تخصيص الرسوم المتحركة للانتقال بين الشاشات باستخدام خيار `transition`. يوضّح الجدول التالي أنماط الانتقال المدعومة:
-
-| الانتقال | الوصف |
-| :--- | :--- |
-| **`"slide-left"`** | رسم متحرك للدفع للأمام من اليمين إلى اليسار. |
-| **`"slide-right"`** | رسم متحرك للرجوع للخلف من اليسار إلى اليمين. |
-| **`"fade"`** | انتقال شفافية بتلاشي متقاطع. |
-| **`"zoom"`** | عرض مشروط مع تغيير الحجم والتلاشي. |
-| **`"none"`** | تبديل فوري بدون رسوم متحركة. |
-
-إذا حذفت `transition`، تستنتج كل منصة اتجاه الانتقال المناسب تلقائيًا بناءً على التسلسل الهرمي للمسارات واتجاه التنقل:
-
-\=== "Compose"
-
-```kotlin
-Box(
-  modifier = Modifier
-    .padding(16.dp)
-    .clip(RoundedCornerShape(12.dp))
-    .clickable { navigate("/checkout", transition = "slide-left") }
-) {
-  Text("Proceed to checkout")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-VStack(alignment: .leading) {
-  Text("Proceed to checkout")
-}
-.padding(16)
-.cornerRadius(12)
-.onTapGesture {
-  Aether.router.push("/checkout", ["transition": "slide-left"])
-}
-```
-
-\=== "JSX"
-
-```jsx
-<Box
-  style={{ padding: 16, borderRadius: 12 }}
-  onClick={() => Aether.navigate("/checkout", { transition: "slide-left" })}
->
-  <Text>Proceed to checkout</Text>
-</Box>
-```
-
-\=== "Flutter"
-
-```dart
-GestureDetector(
-  onTap: () => Navigator.of(context).pushNamed(
-    '/checkout',
-    arguments: const NavigationOptions(transition: PageTransition.slideLeft),
-  ),
-  child: Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
-    child: const Text('Proceed to checkout'),
-  ),
-)
-```
-
-## التخزين المؤقت للشاشات وإعادة التحقق
-
-تُخزَّن الشاشات التي تمت زيارتها أو جلبها مسبقًا مؤقتًا في الذاكرة بحيث تُعرَض الزيارات اللاحقة فورًا من الذاكرة المؤقتة المحلية. افتراضيًا، تستخدم الشاشات الثابتة `revalidate="never"`. لتهيئة إعادة التحقق في الخلفية وفق جدول زمني أو عند الزيارة، راجِع [التخزين المؤقت للتخطيطات وSWR](caching).
+*   أدِر ذاكرات التخزين المؤقت للشاشات والكيانات في
+    [الحالة والتخزين والنماذج](state).
+*   اضبط التخزين المؤقت لـ HTTP/2 ETag وترويسات CDN في
+    [إعداد الخادم](server)
+    و[النشر على شبكات CDN والاستضافة الثابتة](production).

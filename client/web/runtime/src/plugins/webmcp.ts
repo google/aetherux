@@ -19,7 +19,7 @@
  *
  * The SSR (`client/web/ssr/src/html/agent_tools.rs`) hands the runtime a
  * screen's tools as one JSON table inside the root
- * (`<script type="application/json" data-ae-tools>`) and stamps each unguarded
+ * (`<script type="application/json" ae-tools>`) and stamps each unguarded
  * form-linked tool onto its `<form>` (`toolname`, ...), so a WebMCP browser
  * finds it before any script runs. This lazy plugin, loaded whenever a page
  * has tools, takes over once the page has a model context
@@ -50,7 +50,7 @@
 import {AE, isForbiddenStateKey} from '../constants';
 
 /** The attribute on the JSON table of a screen's agent tools. */
-export const ATTR_TOOLS_TABLE = 'data-ae-tools';
+export const ATTR_TOOLS_TABLE = 'ae-tools';
 
 /** WebMCP's declarative form attributes, removed once tools are imperative. */
 export const DECLARATIVE_FORM_ATTRS = [

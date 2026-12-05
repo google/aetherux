@@ -27,12 +27,11 @@ pub mod material_symbols;
 pub use custom_svg::{normalize_custom_svg, NormalizedSvgGlyph, NormalizedSvgPath};
 pub use material_symbols::{
     draw_material_symbol_path, is_material_symbol, material_symbol_count, suggest_material_symbol,
-    MaterialSymbolsFamily
+    MaterialSymbolsFamily,
 };
 
-/// The font's path relative to a runfiles / workspace root (the `data` dependency).
-const MATERIAL_ICONS_REL: &str =
-    "third_party/dart_lang/flutter/material_fonts/MaterialIcons-Extended.ttf";
+/// The font's path relative to the repository root (the `data` dependency, //fonts).
+const MATERIAL_ICONS_REL: &str = "fonts/MaterialIcons-Extended.ttf";
 
 /// The Material Icons font, read once at runtime: `AETHER_MATERIAL_ICONS_TTF` if set, else the
 /// `data` dependency in runfiles, else an ancestor of the executable or working directory (a
@@ -44,26 +43,48 @@ fn material_icons_ttf() -> Option<&'static [u8]> {
 }
 
 fn locate_font() -> Option<std::path::PathBuf> {
-    use std::path::{Path, PathBuf};
-    if let Some(p) = std::env::var_os("AETHER_MATERIAL_ICONS_TTF").map(PathBuf::from) {
+    if let Some(p) = std::env::var_os("AETHER_MATERIAL_ICONS_TTF").map(std::path::PathBuf::from) {
         if p.is_file() {
             return Some(p);
         }
     }
+    find_font_file(MATERIAL_ICONS_REL)
+}
+
+/// The file at `rel` (relative to the repository root) in the Bazel runfiles, or under an
+/// ancestor of the executable or working directory (a checkout).
+pub(crate) fn find_font_file(rel: &str) -> Option<std::path::PathBuf> {
+    use std::path::{Path, PathBuf};
     let in_dir = |dir: &Path| -> Option<PathBuf> {
-        let direct = dir.join(MATERIAL_ICONS_REL);
+        let direct = dir.join(rel);
         if direct.is_file() {
             return Some(direct);
         }
-        // A runfiles tree holds one directory per workspace.
+        // A runfiles tree holds one directory per workspace, with the repository's files
+        // where the runfiles manifest says.
         std::fs::read_dir(dir)
             .ok()?
             .flatten()
-            .map(|e| e.path().join(MATERIAL_ICONS_REL))
+            .map(|e| e.path().join(rel))
             .find(|p| p.is_file())
+            .or_else(|| runfiles_manifest_file(dir, rel))
     };
-    if let (Ok(srcdir), Ok(ws)) = (std::env::var("TEST_SRCDIR"), std::env::var("TEST_WORKSPACE")) {
-        if let Some(p) = in_dir(&Path::new(&srcdir).join(ws)) {
+    if let Ok(srcdir) = std::env::var("TEST_SRCDIR") {
+        let srcdir = Path::new(&srcdir);
+        if let Ok(ws) = std::env::var("TEST_WORKSPACE") {
+            if let Some(p) = in_dir(&srcdir.join(&ws)) {
+                return Some(p);
+            }
+            // The project's directory in the workspace (this file's path from the workspace
+            // root, less its path in the project), for a runfiles tree without a manifest.
+            if let Some(project) = file!().strip_suffix("common/material_icons/src/lib.rs") {
+                let p = srcdir.join(&ws).join(project).join(rel);
+                if !project.is_empty() && p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        if let Some(p) = in_dir(srcdir) {
             return Some(p);
         }
     }
@@ -78,12 +99,26 @@ fn locate_font() -> Option<std::path::PathBuf> {
         if let Some(p) = in_dir(Path::new(&runfiles)) {
             return Some(p);
         }
-        if let Some(p) = exe.ancestors().map(|a| a.join(MATERIAL_ICONS_REL)).find(|p| p.is_file()) {
+        if let Some(p) = exe.ancestors().map(|a| a.join(rel)).find(|p| p.is_file()) {
             return Some(p);
         }
     }
     let cwd = std::env::current_dir().ok()?;
-    cwd.ancestors().map(|a| a.join(MATERIAL_ICONS_REL)).find(|p| p.is_file())
+    cwd.ancestors().map(|a| a.join(rel)).find(|p| p.is_file())
+}
+
+/// The runfile ending in `rel`, from the runfiles manifest in `runfiles`.
+fn runfiles_manifest_file(runfiles: &std::path::Path, rel: &str) -> Option<std::path::PathBuf> {
+    let manifest = std::fs::read_to_string(runfiles.join("MANIFEST")).ok()?;
+    let slashed = format!("/{rel}");
+    manifest.lines().find_map(|line| {
+        let (key, target) = line.split_once(' ').unwrap_or((line, ""));
+        if key != rel && !key.ends_with(&slashed) {
+            return None;
+        }
+        let in_tree = runfiles.join(key);
+        Some(if in_tree.is_file() { in_tree } else { std::path::PathBuf::from(target) })
+    })
 }
 
 /// Characters icon names are spelled with.
@@ -119,7 +154,7 @@ pub fn read_ligature_names(ttf: &[u8]) -> Option<HashMap<String, u16>> {
                             name.push(c);
                             true
                         }
-                        None => false
+                        None => false,
                     });
                     if spelled {
                         names.entry(name).or_insert(lig.glyph.0);
@@ -149,7 +184,7 @@ pub(crate) fn classic_material_icon_names() -> impl Iterator<Item = &'static Str
 struct SvgPathBuilder {
     d: String,
     scale: f32,
-    baseline: f32
+    baseline: f32,
 }
 
 impl SvgPathBuilder {

@@ -1644,6 +1644,10 @@ public struct HostFunctionCall: Sendable {
   /// With `InvokeHostFunctionParams.pass_event`: the dispatch-time `$event` payload as a
   /// serialized `LiteralStruct` (STATE_SEMANTICS.md §10); empty otherwise.
   public var event: Data = Data()
+  /// `ObjectIdentifier` of the store of the surface that dispatched the call, or nil when the call
+  /// didn't come from a surface. The registry is process-wide, so a host with several surfaces uses
+  /// it to tell which one called.
+  public var storeID: ObjectIdentifier? = nil
 }
 
 /// A function the host app exposes to layouts. Called on the dispatching thread; a handler that

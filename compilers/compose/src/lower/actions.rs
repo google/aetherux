@@ -826,6 +826,11 @@ fn lower_action_expr_into_stmts(
             return;
         }
         Expr::Call { callee, args, trailing_lambda, .. } => {
+            // Google Code Scanner: `scanner.startScan().addOnSuccessListener { ... }...`
+            if let Some(lowered) = crate::lower::code_scanner::lower_scan_chain(expr, ctx, hooks) {
+                out.push(lowered);
+                return;
+            }
             // Receiver calls: `router.push(...)`, `router.back()`, `Aether.setLocale(...)`,
             // `Aether.mcpApp.*`, `Clipboard.writeText(...)`, `camera.*`, `dialogHandle.*`,
             // `auth.*`, `notif.*`

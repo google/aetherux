@@ -22,6 +22,10 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     
     <application>
-        <activity android:name="androidx.activity.ComponentActivity" android:exported="true" />
+        <!-- No action bar over the content, whichever default theme Robolectric picks. -->
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
     </application>
 </manifest>

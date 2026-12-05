@@ -12,31 +12,7 @@ root {
     children {
       id: "n_Vgnwnj"
       type: NODE_TYPE_TEXT
-      state_bindings {
-        ast {
-          call_expr {
-            function: "_+_"
-            args {
-              const_expr {
-                string_value: "Sign in to "
-              }
-            }
-            args {
-              struct_expr {
-                entries {
-                  field_key: "APP_NAME"
-                  value {
-                    ident_expr {
-                      name: "APP_NAME"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        field: BINDING_FIELD_VALUE
-      }
+      text_value: "Sign in to {{APP_NAME}}"
       component_props {
         key: "color"
         value {

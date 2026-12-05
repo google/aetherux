@@ -1,8 +1,8 @@
-# AetherUX iOS client (SwiftUI)
+# Aether iOS client (SwiftUI)
 
-This directory holds the iOS renderer for AetherUX. It takes a layout compiled
-to the AetherUX protobuf IR (`UIScreen` / `LayoutResponse`, see `layout.proto`)
-and draws it as native SwiftUI. The Swift code does not parse or own the layout.
+This directory holds the iOS renderer for Aether. It takes a layout compiled
+to the Aether protobuf IR (`UIScreen` / `LayoutResponse`, see `layout.proto`)
+and draws it as native SwiftUI. The Swift code doesn't parse or own the layout.
 A shared Rust core does that. Swift reads nodes out of the core's arena through
 a thin C ABI and turns them into SwiftUI views.
 
@@ -52,7 +52,7 @@ map before they edit it. For the product as a whole, see the project README
 
 ### SDK files
 
-Roughly in order of how central they are:
+Roughly in order of how central they're:
 
 | File                                                           | Responsibility                    |
 | :------------------------------------------------------------- | :-------------------------------- |
@@ -249,7 +249,7 @@ flowchart TD
 *   **Direct `@_silgen_name` C ABI.** Each property read is a direct C call into
     `core/src/c_node_tree.rs`, declared with `@_silgen_name` in the generated
     `UpbNodeBridge.swift`. These calls bypass UniFFI's `RustBuffer` marshalling
-    and allocation overhead; they are the iOS analogue of Android's
+    and allocation overhead; they're the iOS analogue of Android's
     `@CriticalNative` JNI.
 *   **Single viewport pointer (`vp`) and hoisted `RenderEnv`.** Every C-ABI read
     takes `vp` (`viewportState.getRawPointerOrZero()`, a single
@@ -300,9 +300,10 @@ flowchart TD
         `@Environment` dependencies, 0 `.onReceive` Combine subscriptions, and 0
         intermediate `View` structs** in SwiftUI's `AttributeGraph`.
     *   **Reactive / ID-addressable nodes** (`RENDER_FLAG_MAY_BE_INVALIDATED`)
-        delegate to `InvalidatableSwiftUINode`, which owns
-        `@State localGeneration`, `@State wasReleased`, `@State mountedNodeId`,
-        `NodeDependencyScope` and `.onReceive(nodeInvalidation.publisher(for:))`.
+        delegate to `InvalidatableSwiftUINode`, which owns `@State
+        localGeneration`, `@State wasReleased`, `@State mountedNodeId`,
+        `NodeDependencyScope` and
+        `.onReceive(nodeInvalidation.publisher(for:))`.
     *   **Interactive / animated nodes** (hover, press, or continuous loop
         animations) delegate to `InteractiveSwiftUINode`, which owns `@State
         isHovered`, `@State isPressed` and `@State continuousAnimPhase`.
@@ -353,7 +354,7 @@ Layout primitives map onto SwiftUI as follows:
 
 *   Stacks become `VStack`/`HStack`/`ZStack`.
 *   Wrapped rows use `FlowLayout: Layout`.
-*   Scroll views use `LazyVStack`/`LazyHStack`, so off-screen children are not
+*   Scroll views use `LazyVStack`/`LazyHStack`, so off-screen children aren't
     built.
 *   **Lazy by default** (`PerfFlags.lazyScrollByDefault`, on by default). Pages
     are usually `ScrollView > Stack(padding, gap) > sections`, and that single
@@ -362,7 +363,7 @@ Layout primitives map onto SwiftUI as follows:
     full width; nothing that paints, reacts or is addressed), `planLazyScroll`
     (`LazyScroll.swift`) renders the stack's children as the lazy items, with
     any spliceable `each` among them expanded into one item per instance. Pages
-    with fewer than 8 items (`PerfFlags.lazyScrollMinItems`) stay as they are
+    with fewer than 8 items (`PerfFlags.lazyScrollMinItems`) stay as they're
     unless the author set `scroll_virtualized` (once unwrapped, a scroll view
     stays unwrapped even if filtering shrinks it below 8), and any of
     `virtualized="false"`, `virtual="false"` or `isVirtualized="false"` opts
@@ -498,7 +499,7 @@ evaluating a render-path change (see [Build and test](#build-and-test)).
     `GrpcTransport` given the unframed `FormData` and lowercase metadata) when
     the host registers one, else as a gRPC-Web POST
     (`application/grpc-web+proto`, `x-grpc-web: 1`) to `endpoint_origin` or
-    `baseURL`. `URLSession` cannot read HTTP/2 trailers, so the built-in
+    `baseURL`. `URLSession` can't read HTTP/2 trailers, so the built-in
     transport needs a gRPC-Web front (Envoy, ConnectRPC, GFE); native gRPC goes
     through a registered transport. `timeout_ms` becomes `grpc-timeout` and the
     request deadline. The response is applied by
@@ -512,7 +513,7 @@ evaluating a render-path change (see [Build and test](#build-and-test)).
         through the route-trust gate in one batch. A protobuf or gRPC
         `Content-Type` is refused: typed responses come only from endpoints
         configured as `"grpc"` in `aether_app_config.json`.
-    *   A body that is not valid JSON fails closed and takes the error path
+    *   A body that isn't valid JSON fails closed and takes the error path
         (rolling back any optimistic state and entity frame via
         `rollbackEntityMutation`).
 *   **Resource fetches (`FETCH_RESOURCE`).** Sends a GET with `Accept:
@@ -581,7 +582,7 @@ web's `McpAppHost` and Android's `McpAppHost.kt`:
 
 ## Trust and security model
 
-Every canvas is created with a `RouteTrust`. There is no default: the host must
+Every canvas is created with a `RouteTrust`. There's no default: the host must
 say whether the route is host-owned (`.hostOwned`) or untrusted
 (`.untrusted(route:allowedRpc:)`). Trust flows through the SwiftUI environment
 to every action, plugin and control. On an untrusted route:
@@ -619,7 +620,7 @@ one, change both, and add a test on each side.
 *   Background work includes layout parsing, network I/O,
     image decode (`preparingForDisplay`), disk cache writes, the LRU sweep and
     media prewarm. Results are published back on the main actor.
-*   Node reads through the C ABI are synchronous and cheap. They are lifetime-
+*   Node reads through the C ABI are synchronous and cheap. They're lifetime-
     safe because `RenderSwiftUINode` retains a strong reference to the owning
     `AetherHostState` across `body` evaluation, and layout swaps publish a new
     `Arc<UpbNodeTree>` generation atomically (or snapshot it via

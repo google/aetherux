@@ -306,6 +306,7 @@ struct ComponentGalleryScreen: View {
                     "Trailing-edge side sheet for contextual diagnostics and secondary controls without leaving the current screen."
                   )
                   .font(.subheadline)
+                  .lineSpacing(AetherTheme.leading.normal)
 
                   Button("Close inspector") {
                     drawerOpen = false

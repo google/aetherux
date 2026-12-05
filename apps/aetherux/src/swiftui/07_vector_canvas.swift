@@ -156,8 +156,8 @@ struct VectorCanvasScreen: View {
               )
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
               .frame(maxWidth: .infinity, alignment: .leading)
+              .lineSpacing(AetherTheme.leading.normal)
             }
             .frame(maxWidth: .infinity)
           }
@@ -302,8 +302,8 @@ struct VectorCanvasScreen: View {
               )
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
               .frame(maxWidth: .infinity, alignment: .leading)
+              .lineSpacing(AetherTheme.leading.normal)
             }
             .frame(maxWidth: .infinity)
           }
@@ -354,8 +354,8 @@ struct VectorCanvasScreen: View {
               )
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
               .frame(maxWidth: .infinity, alignment: .leading)
+              .lineSpacing(AetherTheme.leading.normal)
             }
             .frame(maxWidth: .infinity)
           }

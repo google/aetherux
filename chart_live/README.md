@@ -30,6 +30,22 @@ Mermaid source ──▶ mermaid-live-compiler ──▶ ChartScene ──┬─
                                              + diagnostics└─▶ AE2D (Aether native views)
 ```
 
+## D3-Live and the `chart-live` CLI
+
+This repository also ships **D3-Live**: a cross-platform D3 v7.9.0 engine
+(100% API parity with lazy on-demand chunks and native Rust fast-paths in Boa)
+that runs standard D3 chart scripts identically on the web (`<d3-live>`),
+Android and iOS (`D3Live` for Compose and SwiftUI), the command line and MCP,
+with exact hit testing, edges with `from` / `to`, selection rings, keyboard
+navigation, layout and accessibility lint (`DL4xx` / `DL6xx`), interaction
+simulation, and bring-your-own-model editing, talk-to-select, chart-from-image
+and voice. See [`docs/d3-live.md`](docs/d3-live.md) and the
+[authoring skill](skills/d3-live-authoring/SKILL.md).
+
+`chart-live` is one command line and one MCP server for both engines
+(`chart-live mermaid ...`, `chart-live d3 ...`, `chart-live mcp`, or
+`npx chart-live mcp`); `mermaid-live` and `d3-live` remain available alone.
+
 ## What it draws
 
 <!-- mdformat off(reason: keep GFM single-line pipe tables) -->
@@ -124,6 +140,7 @@ MermaidLive(
   theme = MermaidTheme.AUTO,
   panZoom = true,
   onNodeClick = { hit -> showDetails(hit.id) },
+  onEdgeClick = { edge -> showFlow(edge.from, edge.to) }, // optional: makes edges tappable
   onError = { diagnostics -> /* show, or send back to the model */ },
 )
 ```
@@ -136,9 +153,10 @@ the AAR with [`scripts/build_android_aar.sh`](scripts/build_android_aar.sh).
 ## Quickstart (iOS, SwiftUI)
 
 ```swift
-MermaidLive(code: code, theme: .auto, panZoom: true) { hit in
+MermaidLive(code: code, theme: .auto, panZoom: true) { hit in  // onNodeTap
   showDetails(hit.id)
 }
+.onEdgeTap { edge in showFlow(from: edge.from, to: edge.to) }  // optional: makes edges tappable
 .onMermaidError { diagnostics in /* show, or send back to the model */ }
 ```
 
@@ -173,6 +191,16 @@ diamonds, hexagons, trapezoids, circles) also have an exact outline (`polygon`,
 or an open polyline with `stroke_slop`), so a tap in a box corner outside the
 shape, or in a neighboring slice's box, picks the right target (or none); every
 host applies the same rules (`chart-scene/src/hit.rs`).
+
+**Edges.** Opt in (`Options::edge_hits`, `MERMAID_LIVE_EDGE_HITS`, `edgeHits`,
+the `edge-hits` attribute, or simply passing `onEdgeClick` / `onEdgeTap`) and
+flowchart edges, state transitions and class / ER relationships become targets
+too: `kind` `edge`, the id the author gave the edge (`e1` in `A e1@--> B`, else
+`edge-N`, its `linkStyle` index), its label, `from` and `to` (`[*]` for a
+state's start or end), and its route (arrowheads and label pill included) as a
+polyline that hits within 6 units. Nodes beat edges, and edges beat subgraphs,
+wherever they overlap. Edges come after nodes in the hit index, so keyboard
+navigation reaches every node first.
 
 **Diagnostics.** Each finding has a stable code, a severity, a 1-based line and
 column, a message and, where obvious, a suggested fix:

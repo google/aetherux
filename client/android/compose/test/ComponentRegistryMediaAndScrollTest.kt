@@ -1053,6 +1053,42 @@ class ComponentRegistryMediaAndScrollTest : ComponentRegistryTestBase() {
   }
 
   @Test
+  fun svgHitRegionsRankNodesOverEdgesOverSubgraphsAndNameEdges() {
+    val regions =
+      listOf(
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "group",
+          kind = "subgraph",
+          width = 4f,
+          height = 4f,
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "e1",
+          kind = "edge",
+          width = 10f,
+          height = 10f,
+          fromId = "A",
+          toId = "B",
+        ),
+        com.google.aetherux.render.ClientSvgHitRegion(
+          id = "big",
+          kind = "node",
+          width = 90f,
+          height = 90f,
+        ),
+      )
+    fun hitAt(n: Int) =
+      com.google.aetherux.render
+        .hitTestSvgRegions(regions.take(n), "0 0 100 100", "", 100f, 100f, 1f, 1f)
+        ?.id
+    assertThat(hitAt(3)).isEqualTo("big")
+    assertThat(hitAt(2)).isEqualTo("e1")
+    assertThat(hitAt(1)).isEqualTo("group")
+    assertThat(regions[1].a11yName).isEqualTo("A → B")
+    assertThat(regions[0].a11yName).isEqualTo("group")
+  }
+
+  @Test
   fun svgHitRegionsDispatchTapEventSuppressBlankAreaAndExposeButtonSemantics() {
     fun eventFieldExpr(field: String): com.google.api.expr.v1alpha1.Expr =
       com.google.api.expr.v1alpha1.Expr.newBuilder()

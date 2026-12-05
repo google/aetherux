@@ -116,6 +116,13 @@ pub struct WebHeadConfig {
     /// image URL nobody serves is worse than none.
     #[serde(default)]
     pub og_image: Option<String>,
+    /// `web.head.qr_decoder`: the URL of a QR decoder script exposing jsQR's
+    /// `jsQR(data, width, height)` global, for browsers without `BarcodeDetector`
+    /// (Safari, Firefox). Full pages carry it in `__AE_SYSTEM__`; the runtime loads it only
+    /// on such a browser, on the first scan. `None` leaves those browsers with
+    /// `CameraUnavailable`.
+    #[serde(default)]
+    pub qr_decoder: Option<String>,
     #[serde(skip)]
     pub supported_locales: Vec<String>,
     /// The app's default locale (`i18n.default_locale`).
@@ -208,6 +215,7 @@ impl Default for WebHeadConfig {
             favicons: true,
             icon_assets: None,
             og_image: None,
+            qr_decoder: None,
             supported_locales: Vec::new(),
             default_locale: String::new(),
             locale_url_prefix: false,

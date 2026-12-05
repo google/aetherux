@@ -12,31 +12,49 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "التكامل مع Flutter"
-sidebar_title: "التكامل مع Flutter"
+title: "التضمين في Flutter"
+sidebar_title: "Flutter"
+description: "ثبّت الحزمة package:aether_flutter وضمّن أسطح A2UI الأصلية أو الأسطح الموجّهة بالخادم داخل شجرة عناصر Flutter حالية."
 layout: "default"
 ---
 
-يوفّر Aether حزمة SDK اختيارية لعميل Flutter (`package:aether_flutter`) مدعومة
-بنواة Rust المشتركة عبر `dart:ffi`، مع تجميع الأصول للعمل دون اتصال وإعادة
-التحميل الفوري المباشر عبر الأحداث المرسلة من الخادم (SSE). يمكنك تضمين
-`AetherHost` بوصفه سطحًا يقوده الخادم عبر الهواء أو سطح [A2UI](a2ui) داخل تطبيق
-Flutter قائم، أو إنشاء هيكل هدف Flutter مستقل وإطلاقه إلى جانب Android وiOS
-والويب.
+ثبّت الحزمة `package:aether_flutter` لتضمين أسطح A2UI المباشرة والأسطح
+الموجّهة بالخادم داخل أي شجرة عناصر (widget tree) في Flutter. تصيّر حزمة
+SDK عناصر Flutter أصلية مدعومة بالنواة المشتركة المكتوبة بلغة Rust عبر
+`dart:ffi`.
 
-> [!TIP] بالإضافة إلى استهداف Flutter كبيئة تشغيل للعميل، يمكن للفرق التي تمتلك
-> قواعد كود Flutter قائمة تأليف شاشات Aether متعددة المنصات مباشرةً بلغة Dart
-> (`StatelessWidget` و`StatefulWidget` باستخدام `package:flutter/material.dart`)
-> عن طريق تشغيل `bin/aether init my-app --dialect=flutter` أو
-> `bin/aether migrate <src> --from=flutter`. ويُترجَم كل مسار بامتداد `.dart`
-> إلى حمولات واجهة المستخدم الأصلية وHTML المُعرَض من جانب الخادم (SSR) نفسها
-> عبر **Android وiOS والويب وFlutter**.
+## قبل البدء
 
-## تضمين `AetherHost` في تطبيق Flutter قائم
+*   **حزمة تطوير البرامج Flutter SDK**: الإصدار 3.24 أو أحدث.
+*   **حزمة تطوير البرامج Dart SDK**: الإصدار 3.6 أو أحدث.
 
-ضمِّن `AetherHost` داخل أي شجرة عناصر (Widget tree) قائمة في Flutter لعرض
-التخطيطات المترجمة أو بطاقات وكلاء A2UI المتدفقة، وشارك الحالة ودوال رد النداء
-مع تطبيقك المضيف عبر `StateBridge`:
+## تثبيت الحزمة
+
+أضف `aether_flutter` كتبعية Git في الملف `pubspec.yaml`:
+
+```yaml
+dependencies:
+  aether_flutter:
+    git:
+      url: https://github.com/google/aetherux.git
+      path: client/flutter/sdk
+      ref: main
+```
+
+شغّل الأمر `flutter pub get` لجلب الحزمة. وللربط بنسخة مستودع محلية
+بدلاً من ذلك، استبدل `git:` بالمسار
+`path: ../aetherux/client/flutter/sdk`.
+
+تضيف حزمة Flutter SDK التصريحية نحو `2.4 MB` (مضغوطة) إلى تطبيق Flutter
+حالي، أو `4.0 MB` عند تضمين محرك JavaScript المدمج للمسارات المزوّدة
+بنصوص برمجية. راجع [لماذا Aether](why#runtime-cost) للاطلاع على التفصيل
+الكامل.
+
+## تضمين `AetherHost`
+
+أنشئ كائن `RuntimeController`، وحمّل بايتات التخطيط المترجَمة، واربط
+`StateBridge` لمشاركة الحالة واستدعاءات المضيف الراجعة، ثم ركّب
+`AetherHost` في شجرة العناصر لديك:
 
 <!-- snippet: host -->
 
@@ -68,7 +86,7 @@ class _CartHostPageState extends State<CartHostPage> {
       ..registerHostFunction(
         'checkout',
         (instanceId, args, payload, payloadType) async {
-          // Trigger native Flutter checkout flow
+          // Trigger native Flutter checkout flow.
           return null;
         },
       );
@@ -90,110 +108,36 @@ class _CartHostPageState extends State<CartHostPage> {
 }
 ```
 
-## إنشاء هيكل هدف Flutter جديد بالكامل (greenfield) وبناؤه
+## ربط الحالة ودوال المضيف وأدوات الوكيل
 
-بالنسبة إلى التطبيقات متعددة المنصات الجديدة بالكامل (greenfield)، يُعدّ Flutter
-منصة مستهدفة اختيارية. أضف `"flutter"` إلى مصفوفة `"platforms"` في
-`aether_app_config.json`، أو مرِّر `--platform=flutter` إلى أداة CLI:
+*   **الحالة ثنائية الاتجاه (`StateBridge`)**: ادفع قيم Dart إلى السطح
+    المضمّن باستخدام `setInt` أو `setString` أو `setBool`، واشترك في
+    تغييرات السطح دون إعادة بناء الصفحة بأكملها.
+*   **استدعاءات المضيف الراجعة**: سجّل معالجات Dart غير متزامنة باستخدام
+    `registerHostFunction` حتى تتمكن التخطيطات من تشغيل تنقل المضيف أو
+    إضافات المنصة عبر `Aether.host("...")`. راجع
+    [دوال المضيف](host_functions).
+*   **أدوات الوكيل**: أتِح إجراءات الشاشة المسجّلة عبر `useTool` لوكلاء
+    المضيف من خلال `AgentToolBridge`.
+*   **التخلص الحتمي من الموارد**: استدعِ `_bridge.dispose()`
+    و`_controller.dispose()` داخل `State.dispose()` لتحرير مقابض Rust FFI
+    فوراً.
 
-```bash
-# 1. Scaffold a project with Flutter enabled
-bin/aether init my-app --platform=flutter
+## استكشاف الأخطاء وإصلاحها
 
-# 2. Compile layouts and stage the Flutter package in apps/my-app/flutter/
-bin/aether build my-app --platform=flutter
+*   **سجلات وقت التشغيل الموحّدة**: أثناء التطوير، تعيد حزمة Flutter SDK
+    توجيه أخطاء Dart غير الملتقطة وأخطاء تخطيط FFI إلى `aether dev`.
+    افحصها في علامة التبويب **Console** داخل Studio أو شغّل الأمر
+    `aether logs --source flutter`.
+*   **تحميل مكتبة FFI**: شغّل الأمر `aether doctor --platform=flutter`
+    للتحقق من تجهيز أصول Dart الأصلية ومكتبة النواة المشتركة المكتوبة
+    بلغة Rust.
 
-# 3. Verify Flutter toolchain prerequisites (Flutter SDK, Dart FFI)
-bin/aether doctor --platform=flutter
-```
+## الخطوات التالية
 
-أثناء عملية البناء، تنفّذ سلسلة الأدوات أربع خطوات تلقائيًا:
-
-1.  تترجم شاشات Compose وSwiftUI وJSX وFlutter (`.dart`) إلى تخطيطات واجهة
-    مستخدم ثنائية مسبقة الترجمة.
-2.  تجهّز الحِزم المترجمة مسبقًا ورموز التصميم والحالة الأولية داخل
-    `flutter/assets/aether/`.
-3.  تولّد الملف `flutter/lib/aether_bundle.dart` مع البيانات الوصفية للمسارات
-    وإعدادات الشبكة من `aether_app_config.json`.
-4.  تحلّل حِزم العروض الأصلية الخاصة بالتطبيق، وتدمج `pubspec_deps` في
-    `pubspec.yaml`، وتولّد الملف `flutter/lib/native/native_views_registry.dart`
-    من بيانات الحِزم.
-
-### دورة حياة الإقلاع
-
-يوضّح الرسم التخطيطي التالي كيفية تهيئة عميل Flutter عند بدء التشغيل:
-
-```text
-┌────────────────────────────────────────────────────────┐
-│ 1. Launch app                                          │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 2. Load local bundled assets (AppBundle.load())        │
-│    Render initial frame locally                        │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 3. Connect dev SSE stream (/_aether/api/v1/subscribe)  │
-│    Live subtree rebuilds on code edits (hot reload)    │
-└────────────────────────────────────────────────────────┘
-```
-
-1.  **البدء البارد دون اتصال**: عند تشغيل التطبيق، يقرأ `AppScreen` التخطيطات
-    المدمجة مباشرةً من أصول Flutter (`assets/aether/`) ويعرض الإطار الأول محليًا
-    دون انتظار استجابة من الشبكة.
-2.  **بث التحديثات المباشرة (SSE)**: في وضع التطوير، يتصل `SseClient` بالمسار
-    `/_aether/api/v1/subscribe?platform=flutter` لتلقي تحديثات واجهة المستخدم
-    الفورية وفروق الحالة أثناء تعديلك للملفات.
-
-### ضبط الشبكة والهوية البصرية
-
-يقرأ مسار بناء Flutter إعدادات الشبكة والهوية البصرية لمشروعك مباشرةً من
-`aether_app_config.json`:
-
-*   **إعداد الشبكة**: اضبط المضيف والمنفذ في كتلة `server` داخل
-    `aether_app_config.json`. يكتب نص التجهيز إعدادات نقطة النهاية في
-    `lib/aether_bundle.dart`:
-
-    ```json
-    {
-      "host": "127.0.0.1",
-      "port": 8080,
-      "subscribe_path": "/_aether/api/v1/subscribe",
-      "default_route": "/index",
-      "client_version": "v1"
-    }
-    ```
-
-*   **الهوية البصرية للتطبيق**: يملأ نص البناء عنوان التطبيق في `AppBundle`
-    و`pubspec.yaml` من الخاصية `"name"` في `aether_app_config.json`.
-
-## التشغيل أثناء التطوير
-
-### بدء تشغيل خادم التطوير
-
-لتفعيل إعادة التحميل الفوري عبر SSE أثناء التطوير، ابدأ تشغيل خادم تطوير Aether:
-
-```bash
-bin/aether dev --app=my-app
-```
-
-### التشغيل باستخدام أداة Flutter CLI
-
-انتقل إلى دليل Flutter المجهَّز وشغِّل التطبيق على جهازك المستهدف:
-
-```bash
-cd apps/my-app/flutter
-flutter run
-```
-
-## فحص أخطاء وقت التشغيل والسجلات
-
-أثناء التطوير، تلتقط حزمة Flutter SDK أخطاء التخطيط غير المعالجة في Dart وFFI
-وتعيد توجيهها إلى خادم التطوير:
-
-*   **الإبلاغ عن الأعطال**: يلتقط أخطاء وقت التشغيل غير المعالجة، وأخطاء إرفاق
-    التخطيطات، وإخفاقات الشبكة.
-*   **السجلات الموحّدة**: تظهر أخطاء Flutter الملتقطة في علامة التبويب
-    **Console** داخل Studio، ويمكن الاستعلام عنها من الطرفية باستخدام الأمر
-    `bin/aether logs --source flutter`.
+*   بثّ استجابات الوكيل المباشرة داخل `AetherHost` في
+    [بث أسطح A2UI المباشرة](a2ui).
+*   ابنِ هدف Flutter مستقلاً واشحنه في
+    [إنشاء تطبيق ومعاينته](multiplatform_apps).
+*   راجع التفاصيل الداخلية لوقت تشغيل Flutter في الملف
+    [`client/flutter/README.md`](https://github.com/google/aetherux/blob/main/client/flutter/README.md).

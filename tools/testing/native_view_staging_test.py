@@ -47,6 +47,7 @@ def _load(name):
 
 scaffolder = _load("scaffolder")
 build_app = _load("build_app")
+build_common = _load("build_common")
 native_view_packages = _load("native_view_packages")
 
 
@@ -264,6 +265,72 @@ class NativeViewStagingTest(unittest.TestCase):
     self.assertEqual(self._read(manifest), template_manifest)
     self.assertEqual(self._read(plist), template_plist)
     self.assertFalse(os.path.exists(entitlements))
+
+  def test_viewfinder_module_is_staged_only_where_a_viewfinder_reads_barcodes(
+      self,
+  ):
+    android, _, manifest = self._stage_templates()
+    gradle = os.path.join(android, "app", "native_views.gradle.kts")
+    _write(gradle, "// base\n")
+    template_manifest = self._read(manifest)
+    module = os.path.join(
+        android,
+        "app",
+        "src",
+        "main",
+        "java",
+        "com",
+        "google",
+        "aetherux",
+        "viewfinder",
+        "AetherViewfinderModule.kt",
+    )
+    dist = os.path.join(self.tmp, "viewfinder_dist")
+    _write(os.path.join(dist, "routes", "index.pb"), "root")
+
+    with contextlib.redirect_stdout(io.StringIO()):
+      # 1. No screen reads barcodes: nothing staged.
+      self.assertFalse(scaffolder.stage_android_viewfinder(android, {}, dist))
+      self.assertEqual(self._read(manifest), template_manifest)
+      self.assertEqual(self._read(gradle), "// base\n")
+      self.assertFalse(os.path.exists(module))
+
+      # 2. A screen with `onBarcodeScanned`: the module, CameraX, the
+      #    unbundled decoder, and the camera permission, idempotently.
+      _write(os.path.join(dist, "routes", "scan.pb"), "..onBarcodeScanned..")
+      for _ in range(2):
+        self.assertTrue(scaffolder.stage_android_viewfinder(android, {}, dist))
+      self.assertTrue(os.path.isfile(module))
+      gradle_text = self._read(gradle)
+      self.assertEqual(
+          gradle_text.count("play-services-mlkit-barcode-scanning"), 1
+      )
+      self.assertIn("androidx.camera:camera-view", gradle_text)
+      self.assertNotIn("com.google.mlkit:barcode-scanning", gradle_text)
+      staged = self._read(manifest)
+      self.assertEqual(staged.count("android.permission.CAMERA"), 1)
+      self.assertIn("com.google.mlkit.vision.DEPENDENCIES", staged)
+
+      # 3. `bundled_decoder` swaps in the bundled decoder.
+      bundled = {"android": {"scanner": {"bundled_decoder": True}}}
+      scaffolder.stage_android_viewfinder(android, bundled, dist)
+      gradle_text = self._read(gradle)
+      self.assertIn("com.google.mlkit:barcode-scanning:17.3.0", gradle_text)
+      self.assertNotIn("play-services-mlkit-barcode-scanning", gradle_text)
+      self.assertNotIn(
+          "com.google.mlkit.vision.DEPENDENCIES", self._read(manifest)
+      )
+
+      # 4. `viewfinder: false` wins over detection and gives everything back.
+      off = {"android": {"scanner": {"viewfinder": False}}}
+      self.assertFalse(scaffolder.stage_android_viewfinder(android, off, dist))
+      self.assertEqual(self._read(manifest), template_manifest)
+      self.assertEqual(self._read(gradle), "// base\n")
+      self.assertFalse(os.path.exists(module))
+
+      # 5. `viewfinder: true` stages it without any barcode screen.
+      on = {"android": {"scanner": {"viewfinder": True}}}
+      self.assertTrue(scaffolder.stage_android_viewfinder(android, on, ""))
 
   def test_media_staging_and_remote_playback_usage(self):
     android, ios, manifest = self._stage_templates()
@@ -1433,6 +1500,261 @@ class NativeViewStagingTest(unittest.TestCase):
     )
     self.assertIn("Assets.xcassets", pbxproj)
     self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;", pbxproj)
+
+  def test_precompress_dist_skips_native_mobile_icon_trees(self):
+    dist_dir = os.path.join(self.tmp, "dist_precompress")
+    bg_xml = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="108dp" android:height="108dp"\n'
+        '    android:viewportWidth="108" android:viewportHeight="108">\n'
+        '    <path android:fillColor="#FFFFFF"'
+        ' android:pathData="M0,0h108v108h-108z" />\n'
+        "</vector>\n"
+    )
+    round_xml = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<adaptive-icon'
+        ' xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background'
+        ' android:drawable="@drawable/ic_launcher_background" />\n'
+        '    <foreground'
+        ' android:drawable="@mipmap/ic_launcher_foreground" />\n'
+        "</adaptive-icon>\n"
+    )
+    ios_contents = json.dumps(
+        {
+            "images": [
+                {
+                    "size": "1024x1024",
+                    "idiom": "ios-marketing",
+                    "filename": "icon-1024.png",
+                    "scale": "1x",
+                }
+            ],
+            "info": {"version": 1, "author": "aether"},
+        },
+        indent=2,
+    )
+    _write(
+        os.path.join(
+            dist_dir, "android", "res", "drawable", "ic_launcher_background.xml"
+        ),
+        bg_xml,
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "android",
+            "res",
+            "mipmap-anydpi-v26",
+            "ic_launcher_round.xml",
+        ),
+        round_xml,
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "ios",
+            "Assets.xcassets",
+            "AppIcon.appiconset",
+            "Contents.json",
+        ),
+        ios_contents,
+    )
+    _write(
+        os.path.join(dist_dir, "index.html"),
+        "<!doctype html><html><body>" + ("hello " * 40) + "</body></html>",
+    )
+
+    with contextlib.redirect_stdout(io.StringIO()):
+      build_common.precompress_dist(dist_dir)
+
+    self.assertTrue(os.path.isfile(os.path.join(dist_dir, "index.html.gz")))
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(
+                dist_dir,
+                "android",
+                "res",
+                "drawable",
+                "ic_launcher_background.xml.gz",
+            )
+        )
+    )
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(
+                dist_dir,
+                "android",
+                "res",
+                "mipmap-anydpi-v26",
+                "ic_launcher_round.xml.gz",
+            )
+        )
+    )
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(
+                dist_dir,
+                "ios",
+                "Assets.xcassets",
+                "AppIcon.appiconset",
+                "Contents.json.gz",
+            )
+        )
+    )
+    manifest = json.loads(
+        self._read(os.path.join(dist_dir, "static_manifest.json"))
+    )
+    self.assertIn("index.html", manifest["files"])
+    self.assertNotIn(
+        "android/res/drawable/ic_launcher_background.xml", manifest["files"]
+    )
+    self.assertNotIn(
+        "ios/Assets.xcassets/AppIcon.appiconset/Contents.json",
+        manifest["files"],
+    )
+
+  def test_stage_mobile_assets_skips_and_purges_precompressed_sidecars(self):
+    dist_dir = os.path.join(self.tmp, "dist_sidecars")
+    dest_android = os.path.join(self.tmp, "android_harness")
+    dest_ios = os.path.join(self.tmp, "ios_harness")
+
+    _write(
+        os.path.join(
+            dist_dir, "android", "res", "drawable", "ic_launcher_background.xml"
+        ),
+        "<vector/>",
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "android",
+            "res",
+            "drawable",
+            "ic_launcher_background.xml.gz",
+        ),
+        "stale-gz",
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "android",
+            "res",
+            "mipmap-anydpi-v26",
+            "ic_launcher_round.xml",
+        ),
+        "<adaptive-icon/>",
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "android",
+            "res",
+            "mipmap-anydpi-v26",
+            "ic_launcher_round.xml.br",
+        ),
+        "stale-br",
+    )
+    _write(os.path.join(dist_dir, "images", "logo.svg"), "<svg/>")
+    _write(os.path.join(dist_dir, "images", "logo.svg.br"), "stale-br")
+    _write(
+        os.path.join(
+            dist_dir,
+            "ios",
+            "Assets.xcassets",
+            "AppIcon.appiconset",
+            "Contents.json",
+        ),
+        "{}",
+    )
+    _write(
+        os.path.join(
+            dist_dir,
+            "ios",
+            "Assets.xcassets",
+            "AppIcon.appiconset",
+            "Contents.json.gz",
+        ),
+        "stale-gz",
+    )
+
+    # Pre-existing stale sidecars in the destination harness must be purged.
+    stale_dest_res_gz = os.path.join(
+        dest_android,
+        "app",
+        "src",
+        "main",
+        "res",
+        "drawable",
+        "ic_launcher_background.xml.gz",
+    )
+    stale_dest_img_br = os.path.join(
+        dest_android, "app", "src", "main", "assets", "images", "logo.svg.br"
+    )
+    stale_dest_ios_gz = os.path.join(
+        dest_ios, "Assets.xcassets", "AppIcon.appiconset", "Contents.json.gz"
+    )
+    _write(stale_dest_res_gz, "old-gz")
+    _write(stale_dest_img_br, "old-br")
+    _write(stale_dest_ios_gz, "old-gz")
+
+    scaffolder.stage_mobile_assets(self.app, dest_android, dist_dir)
+    scaffolder.stage_ios_mobile_assets(self.app, dest_ios, dist_dir)
+
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                dest_android,
+                "app",
+                "src",
+                "main",
+                "res",
+                "drawable",
+                "ic_launcher_background.xml",
+            )
+        )
+    )
+    self.assertFalse(os.path.exists(stale_dest_res_gz))
+    self.assertFalse(
+        os.path.exists(
+            os.path.join(
+                dest_android,
+                "app",
+                "src",
+                "main",
+                "res",
+                "mipmap-anydpi-v26",
+                "ic_launcher_round.xml.br",
+            )
+        )
+    )
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                dest_android,
+                "app",
+                "src",
+                "main",
+                "assets",
+                "images",
+                "logo.svg",
+            )
+        )
+    )
+    self.assertFalse(os.path.exists(stale_dest_img_br))
+    self.assertTrue(
+        os.path.isfile(
+            os.path.join(
+                dest_ios,
+                "Assets.xcassets",
+                "AppIcon.appiconset",
+                "Contents.json",
+            )
+        )
+    )
+    self.assertFalse(os.path.exists(stale_dest_ios_gz))
 
 
 if __name__ == "__main__":

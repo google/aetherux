@@ -12,7 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//tools/build_defs/android:rules.bzl", "android_library", "android_local_test")
+load("//build_defs:android.bzl", "android_library", "android_local_test")
+load("//build_defs:config.bzl", "project_path")
 
 licenses(["notice"])
 
@@ -68,16 +69,16 @@ android_library(
     ],
     deps = [
         "//client/android/compose:aether_client_android_sdk",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/activity/compose",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_activity_compose",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
     ],
 )
 
@@ -89,14 +90,14 @@ android_library(
         ":aetherux_app_compile_check",
         "//client/android/compose:aether_client_android_sdk",
         "//client/android/compose:aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_test_core",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/android/androidx_test/core",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
     ],
 )
 
@@ -109,7 +110,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,

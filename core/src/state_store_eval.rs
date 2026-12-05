@@ -2217,6 +2217,19 @@ impl StateStore {
         {
             return Some(("null".to_string(), Some(std::sync::Arc::new(serde_json::Value::Null))));
         }
+        // A typed string (a compiled seed, a typed write) reads back as that
+        // string, never re-decoded from its text: `"{\"a\":1}"`, `"[1,2]"` and
+        // `"42"` stay strings for scripts, as they do for bindings and on the
+        // web. Text written through the string API carries no such entry
+        // (or a decoded non-string one) and is still read by its spelling.
+        if let Some(ev) = self.evaluated_values.read_recover().get(key) {
+            if let ast_evaluator::EvaluatedValue::String(s) = &**ev {
+                if *s == raw_token {
+                    let parsed = std::sync::Arc::new(serde_json::Value::String(raw_token.clone()));
+                    return Some((raw_token, Some(parsed)));
+                }
+            }
+        }
         if let Some(cached) = self.parsed_json_cache.read_recover().get(key) {
             let resolved_raw = if raw_token.starts_with(EVAL_VERSION_TOKEN_PREFIX) {
                 self.get_state(key.to_string()).unwrap_or_default()

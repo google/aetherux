@@ -289,6 +289,16 @@ pub fn try_lower_i18n_receiver_call(
             }
             return Some(format!("formatRelativeTime({val_js}, {})", quote_js_string(singular)));
         }
+        // `date.formatted(.relative(presentation:))` of any other date: relative to now.
+        let is_relative = args.first().is_some_and(|a| {
+            matches!(&a.value, Expr::Call { callee, .. } if matches!(
+                callee.as_ref(),
+                Expr::LeadingDot { name, .. } | Expr::Member { name, .. } if name == "relative"
+            ))
+        });
+        if is_relative {
+            return Some(format!("formatDateTime({}, 'relative_time')", ctx.lower_expr(target)));
+        }
         if is_date_formatted_call(target, args) {
             let ms_js = ctx.lower_expr(target);
             let date_style = args
@@ -578,3 +588,40 @@ pub fn lower_printf_format_args(pat: &str, vals: &[String]) -> Option<String> {
     out.push('`');
     Some(out)
 }
+
+#[cfg(test)]
+mod relative_date_tests {
+    use crate::diag::SwiftDiagnosticSink;
+    use crate::{transpile_swift_str_to_tsx, SwiftCompileOptions};
+    use std::path::Path;
+
+    #[test]
+    fn any_date_formatted_relative_is_relative_to_now() {
+        let src = r#"
+import SwiftUI
+
+struct Recent: View {
+  @State private var openedAt = 1767225600000
+
+  var body: some View {
+    Text(
+      Date(timeIntervalSince1970: Double(openedAt) / 1000)
+        .formatted(.relative(presentation: .named))
+    )
+  }
+}
+"#;
+        let mut sink = SwiftDiagnosticSink::new();
+        let tsx = transpile_swift_str_to_tsx(
+            src,
+            Path::new("Recent.swift"),
+            &SwiftCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("must lower")
+        .tsx_source;
+        assert!(tsx.contains("'relative_time')"), "{tsx}");
+        assert!(tsx.contains("formatDateTime("), "{tsx}");
+    }
+}
+

@@ -12,248 +12,215 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "A2UI y transmisión de agentes en vivo"
-sidebar_title: "A2UI"
-description: "Compila y transmite superficies de agentes A2UI (.a2ui, .a2ui.json y .a2ui.jsonl) hacia IU nativa en Android, iOS, Web y Flutter."
-tags: [a2ui, streaming, agents, mcp, generative-ui]
+title: "Transmitir superficies A2UI en vivo"
+sidebar_title: "Transmitir superficies A2UI en vivo"
+description: "Compila y transmite superficies A2UI Express (.a2ui) y A2UI v1.0 JSON y JSONL desde un agente directamente en apps nativas de Android, iOS, Web, Flutter y React Native."
+tags: [a2ui, genui, streaming, agents, mcp, usetool]
 layout: "default"
 ---
 
-Aether compila de forma nativa **[A2UI](https://a2ui.org)** (**v1.0** y **v0.9**
-en JSON y JSONL, además del formato compacto **A2UI Express** `.a2ui`) en
-árboles deterministas de diseño de IU y actualizaciones incrementales de IU, de
-modo que los agentes de IA de backend pueden transmitir formularios, tarjetas,
-listas y modales interactivos en **Android, iOS, Web y Flutter** sin distribuir
-un SDK de cliente de A2UI por separado.
+Transmite respuestas A2UI generadas por modelos directamente en vistas
+nativas de Jetpack Compose, SwiftUI, HTML, Flutter y React Native mediante
+`AetherHost`. Aether compila tanto JSON estándar de A2UI v1.0 como A2UI
+Express compacto (`.a2ui`) en el servidor y aplica parches solo a los nodos
+modificados por la red dentro de un sandbox.
 
-## Elige entre A2UI Express, A2UI JSON y los dialectos completos
+![La misma tarjeta de reserva de restaurante booking.a2ui.json renderizada de forma nativa lado a lado en Android Jetpack Compose, iOS SwiftUI y HTML semántico en la web](/images/docs/native_embed_platforms.png)
 
-En la siguiente tabla se comparan los formatos de IU para agentes de Aether:
+## Antes de comenzar
 
-| Formato             | Consumo de tokens        | Cuándo usarlo             |
-| :------------------ | :----------------------- | :------------------------ |
-| **A2UI Express      | **51% menos tokens** y   | Transmitir tarjetas,      |
-: (`.a2ui`)**         : **77% menos líneas** que : formularios y modales de  :
-:                     : A2UI JSON                : baja latencia desde un    :
-:                     :                          : LLM cuando el costo de    :
-:                     :                          : tokens de salida y el     :
-:                     :                          : tiempo hasta el primer    :
-:                     :                          : fotograma son             :
-:                     :                          : prioritarios. Se          :
-:                     :                          : convierte sin pérdida     :
-:                     :                          : hacia y desde A2UI v1.0   :
-:                     :                          : JSON.                     :
-| **A2UI JSON / JSONL | Sobre de red estándar de | Interoperar directamente  |
-: (`.a2ui.json`,      : A2UI v1.0                : con agentes, servidores   :
-: `.a2ui.jsonl`)**    :                          : de herramientas y buses   :
-:                     :                          : de mensajes existentes de :
-:                     :                          : [A2UI                     :
-:                     :                          : v1.0](https\://a2ui.org). :
-| **Compose, SwiftUI, | ~36% menos tokens que la | Crear pantallas que       |
-: JSX o Flutter**     : IU estilizada            : necesitan estilos         :
-:                     :                          : personalizados,           :
-:                     :                          : comprensiones             :
-:                     :                          : `map`/`filter`, puntos de :
-:                     :                          : corte adaptables,         :
-:                     :                          : `<Canvas>` 2D o lógica    :
-:                     :                          : personalizada en el       :
-:                     :                          : cliente. Consulta         :
-:                     :                          : [Generación de código con :
-:                     :                          : IA](ai_codegen).          :
+*   Integra `AetherHost` (o `<aether-host>` en la web) en tu app host.
+    Consulta [Integrar IU generada por IA](quickstart).
+*   Incluye el endpoint de tu servidor en `sandbox.allowed_rpc` dentro de
+    `aether_app_config.json` (por ejemplo, `"/api/a2ui"`) para que los
+    botones de agentes no confiables puedan despachar acciones al servidor
+    de forma segura.
 
-## Reduce la salida de tokens del agente en un 51% con A2UI Express
+## Elige un formato de IU para agentes
 
-El formato JSON estándar de A2UI aplana cada widget en una lista de adyacencia
-de identificadores, objetos contenedores anidados y enlaces de validación
-extensos. **A2UI Express** (`.a2ui`) expresa exactamente la misma semántica de
-A2UI v1.0 mediante un preámbulo opcional `~data` y un árbol anidado `~view`:
+Aether compila tres formatos de autoría al mismo protocolo de red nativo:
 
-\=== "A2UI Express (.a2ui)"
+| Formato | Consumo de tokens | Cuándo usarlo |
+| :--- | :--- | :--- |
+| **A2UI Express (`.a2ui`)** | 51% menos tokens y 77% menos líneas que A2UI JSON | Transmite tarjetas, formularios y modales de baja latencia desde un LLM cuando importan el costo de tokens de salida y el tiempo hasta el primer fotograma. Se convierte sin pérdida hacia y desde A2UI v1.0 JSON. |
+| **A2UI JSON y JSONL (`.a2ui.json`, `.a2ui.jsonl`)** | Sobre de red estándar de A2UI v1.0 | Interopera directamente con agentes, servidores de herramientas y buses de mensajes existentes de [A2UI v1.0](https://a2ui.org). |
+| **Compose, SwiftUI, JSX o Flutter** | Alrededor de un 36% menos de tokens que la IU con estilos | Crea pantallas que requieran estilos personalizados, comprensiones de listas, puntos de interrupción responsivos, dibujo en lienzo 2D o estado de cliente personalizado. |
 
-```text
+## Reduce los tokens de salida del agente con A2UI Express
+
+El formato A2UI JSON estándar aplana cada widget en una lista de adyacencia
+de ID, objetos contenedores anidados y enlaces de validación extensos. A2UI
+Express (`.a2ui`) conserva el mismo modelo de datos reactivo (`~data`) y el
+árbol de componentes (`~view`) en una sintaxis compacta y apta para
+streaming.
+
+=== "A2UI Express (.a2ui)"
+
+```html
+<a2ui surface="booking">
 ~data
-/guestName: ""
-/email: ""
-/partySize: 2
-
+restaurant = "Osteria Mozza"
+party_size = "2"
+date = "2026-07-14"
 ~view
-Card() {
-  Column() {
-    Text("Reserve a Table", h2)
-    TextField("Guest Name", $/guestName, checks=[
-      check(required($/guestName), "Name is required")
-    ])
-    TextField("Email", $/email, checks=[
-      check(required($/email), "Email is required"),
-      check(email($/email), "Enter a valid email")
-    ])
-    Slider("Party Size", 1, 12, $/partySize)
-    Button("Confirm Reservation", variant="primary",
-      checks=[check(required($/guestName), ""), check(email($/email), "")],
-      action=event("book_table", {
-        guestName: $/guestName,
-        email: $/email,
-        partySize: $/partySize
-      })
-    )
-  }
-}
+<Card>
+  <Column gap="md">
+    <Text variant="h2">Reserve a table at {restaurant}</Text>
+    <TextField label="Party size" bind="party_size" />
+    <DateTimeInput label="Date" bind="date" />
+    <Button variant="primary" onClick="submit_booking">
+      Confirm for {party_size} guests
+    </Button>
+  </Column>
+</Card>
+</a2ui>
 ```
 
-\=== "JSON equivalente de A2UI v1.0 (.a2ui.json)"
+=== "A2UI v1.0 JSON (.a2ui.json)"
 
 ```json
-{
-  "version": "v1.0",
-  "messages": [
-    {
-      "createSurface": {
-        "surfaceId": "main",
-        "root": "card_1",
-        "dataModel": {
-          "guestName": "",
-          "email": "",
-          "partySize": 2
-        },
-        "components": [
-          { "id": "card_1", "type": "Card", "child": "col_1" },
-          {
-            "id": "col_1",
-            "type": "Column",
-            "children": ["title_1", "name_1", "email_1", "party_1", "btn_1"]
-          },
-          { "id": "title_1", "type": "Text", "text": "## Reserve a Table" },
-          {
-            "id": "name_1",
-            "type": "TextField",
-            "label": "Guest Name",
-            "value": { "@path": "/guestName" },
-            "checks": [
-              {
-                "condition": { "call": "required", "args": { "value": { "@path": "/guestName" } } },
-                "message": "Name is required"
-              }
-            ]
-          },
-          {
-            "id": "email_1",
-            "type": "TextField",
-            "label": "Email",
-            "value": { "@path": "/email" },
-            "checks": [
-              {
-                "condition": { "call": "required", "args": { "value": { "@path": "/email" } } },
-                "message": "Email is required"
-              },
-              {
-                "condition": { "call": "email", "args": { "value": { "@path": "/email" } } },
-                "message": "Enter a valid email"
-              }
-            ]
-          },
-          {
-            "id": "party_1",
-            "type": "Slider",
-            "label": "Party Size",
-            "min": 1,
-            "max": 12,
-            "value": { "@path": "/partySize" }
-          },
-          {
-            "id": "btn_1",
-            "type": "Button",
-            "label": "Confirm Reservation",
-            "variant": "primary",
-            "action": {
-              "event": {
-                "name": "book_table",
-                "context": {
-                  "guestName": { "@path": "/guestName" },
-                  "email": { "@path": "/email" },
-                  "partySize": { "@path": "/partySize" }
-                }
-              }
-            }
-          }
-        ]
+[
+  {
+    "version": "v1.0",
+    "createSurface": {
+      "surfaceId": "booking",
+      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+    }
+  },
+  {
+    "version": "v1.0",
+    "updateDataModel": {
+      "surfaceId": "booking",
+      "path": "/",
+      "value": {
+        "restaurant": "Osteria Mozza",
+        "party_size": "2",
+        "date": "2026-07-14"
       }
     }
-  ]
-}
+  },
+  {
+    "version": "v1.0",
+    "updateComponents": {
+      "surfaceId": "booking",
+      "components": [
+        { "id": "root", "component": "Card", "child": "col" },
+        {
+          "id": "col",
+          "component": "Column",
+          "children": ["heading", "guests", "date", "confirm"]
+        },
+        {
+          "id": "heading",
+          "component": "Text",
+          "variant": "h2",
+          "text": { "@call": "formatString", "args": { "value": "Reserve a table at ${/restaurant}" } }
+        },
+        { "id": "guests", "component": "TextField", "label": "Party size", "value": { "@path": "/party_size" } },
+        { "id": "date", "component": "DateTimeInput", "label": "Date", "value": { "@path": "/date" } },
+        {
+          "id": "confirm",
+          "component": "Button",
+          "variant": "primary",
+          "child": "confirm_label",
+          "action": { "event": { "name": "submit_booking" } }
+        },
+        {
+          "id": "confirm_label",
+          "component": "Text",
+          "text": { "@call": "formatString", "args": { "value": "Confirm for ${/party_size} guests" } }
+        }
+      ]
+    }
+  }
+]
 ```
 
-Aether ofrece conversión de ida y vuelta sin pérdida entre `.a2ui` y A2UI v1.0
-JSON, por lo que puedes pedirle salidas a tu LLM en el formato compacto A2UI
-Express mientras intercambias A2UI v1.0 JSON estándar por la red si lo
-necesitas.
+Aether convierte sin pérdida entre `.a2ui` y A2UI v1.0 JSON, por lo que
+puedes indicar a tu modelo que genere A2UI Express compacto mientras
+intercambias A2UI v1.0 JSON estándar por la red.
 
-## Transmite fragmentos de agentes en vivo
+## Transmite fragmentos incrementales en `AetherHost`
 
-Cuando un LLM transmite una respuesta A2UI mediante Server-Sent Events (SSE) o
-WebSockets, Aether compila cada fragmento entrante de forma incremental y
-calcula las diferencias de la superficie actualizada frente al fotograma
-anterior:
+Cuando un agente de backend transmite fragmentos `.a2ui` o `.a2ui.jsonl`
+mediante Server-Sent Events (SSE) o WebSockets, Aether compila cada
+fragmento de forma incremental y envía únicamente los nodos modificados y
+los deltas de estado al `AetherHost` montado:
 
 ```mermaid
 %%{aether: {mirrorInRtl: true}}%%
 sequenceDiagram
-    participant LLM as Flujo de agente / LLM
-    participant Srv as Compilador en transmisión de Aether
+    participant LLM as Flujo del agente
+    participant Srv as Compilador de streaming de Aether
     participant UI as AetherHost
     LLM->>Srv: Transmite fragmento .a2ui o JSONL
-    Srv->>Srv: Compila fragmento + calcula diferencias del diseño
+    Srv->>Srv: Compila fragmento + calcula diff del diseño
     Srv-->>UI: Actualizaciones incrementales de IU y estado (sandbox.a2ui.*)
     UI->>Srv: El usuario toca Button (SERVER_ACTION /api/a2ui)
-    Srv->>LLM: Sobre de acción del cliente A2UI v1.0
+    Srv->>LLM: Sobre de acción de cliente A2UI v1.0
 ```
 
-*   **Aislamiento de estado en entorno aislado**: los datos de la superficie se
-    enlazan bajo `sandbox.a2ui.<surfaceId>`, donde las rutas de agentes que no
-    son de confianza pueden escribir de forma segura y que Aether purga
+En el servidor, pasa los fragmentos entrantes del modelo a
+`aether_a2ui_compiler::session::Session` y serializa los deltas
+incrementales de `LayoutResponse` (o `ActionResponse`) de vuelta a los
+clientes conectados:
+
+```rust
+use aether_a2ui_compiler::session::Session;
+use aether_a2ui_compiler::ACTION_URL;
+use aether_common::DiagnosticSink;
+use aether_server_lib::protobuf::Serialize as _;
+
+let mut session = Session::new("/booking").with_action_url(ACTION_URL);
+let mut sink = DiagnosticSink::new();
+for chunk in llm_token_stream {
+    if let Some(update) = session.push(&chunk, &mut sink) {
+        let bytes = update.incremental_response().serialize()?;
+        tx.send(bytes.to_vec()).await?;
+    }
+}
+```
+
+Las superficies en streaming aplican dos garantías en tiempo de ejecución en
+todas las plataformas:
+
+*   **Aislamiento de estado en sandbox**: Los datos de la superficie se
+    enlazan bajo `sandbox.a2ui.<surfaceId>`, donde las rutas de agentes no
+    confiables pueden escribir de forma segura y que Aether purga
     automáticamente al navegar.
-*   **Aplicación incremental de parches nativos**: solo los nodos modificados y
-    los valores de estado viajan por la red, lo que mantiene intactos las
-    animaciones, el foco y la posición de desplazamiento en **Android, iOS, Web
-    y Flutter**.
+*   **Aplicación nativa incremental de parches**: Solo los nodos y valores
+    de estado modificados cruzan la red, lo que preserva las animaciones, el
+    foco de entrada y la posición de desplazamiento en Android, iOS, Web y
+    Flutter.
 
-## Expón herramientas de IU (`useTool`) e integra `<McpApp>`
+## Expón herramientas de pantalla e integra MCP Apps
 
-Aether conecta la IU para agentes en ambas direcciones: los agentes pueden
-renderizar IU mediante A2UI y las pantallas de Aether pueden exponer
-herramientas o alojar MCP Apps integradas:
+Aether admite interacción con agentes en ambas direcciones:
 
-*   **Ofrece acciones de pantalla a los agentes (`useTool`)**: declara
-    `useTool("apply_coupon", { description: "...", parameters: { ... }, execute:
-    (args) => ... })` (o enlaza `form: "<form_id>"`) para que los agentes del
-    navegador y del sistema operativo puedan invocar acciones de pantalla en
-    **Android** (`AgentTools` y AppFunctions opcional), **iOS** (`Intents` y App
-    Intents), **Web** (WebMCP) y **Flutter** (`AgentToolBridge`). En rutas que
-    no son de confianza, las herramientas marcadas con `consequential: true`
-    requieren un `<form>` vinculado sin `autoSubmit` (`AE1099`) para que una
-    persona confirme la acción.
-*   **Integra MCP Apps (`<McpApp>`)**: renderiza recursos interactivos `ui://`
-    de MCP Apps en línea con `<McpApp uri="ui://server/resource" input={{...}}
-    onToolCall={(e) => ...} />` envuelto en `<Suspense>` y `<ErrorBoundary>`. Al
-    publicar `export const mcpApp = { uri: "ui://..." }` en una ruta de Aether,
-    esta se renderiza de forma nativa dentro de un entorno aislado de invitado
-    en **Android, iOS, Web y Flutter**.
+*   **Exponer acciones de pantalla con `useTool`**: Declara
+    `useTool("apply_coupon", { description, parameters, execute })` (o
+    vincula `form: "<form_id>"`) para que los agentes del navegador y del
+    sistema operativo puedan invocar acciones de pantalla en Android
+    (`AgentTools` y AppFunctions opcionales), iOS (`Intents` y App Intents),
+    Web (WebMCP) y Flutter (`AgentToolBridge`). En rutas no confiables, las
+    herramientas marcadas con `consequential: true` requieren un `<form>`
+    vinculado sin `autoSubmit` (`AE1099`) para que una persona confirme la
+    acción.
+*   **Integrar MCP Apps con `<McpApp>`**: Renderiza recursos interactivos
+    `ui://` de MCP App en línea dentro de `<Suspense>` y `<ErrorBoundary>`
+    usando `<McpApp uri="ui://server/resource" input={{...}} />` (con
+    `onToolCall` opcional). Exportar
+    `export const mcpApp = { uri: "ui://..." }` publica una ruta de Aether
+    como un recurso de MCP App aislado en sandbox en Android, iOS, Web y
+    Flutter. Consulta
+    [Integrar en la web](web#publish-a-screen-as-an-mcp-app) para ver el
+    formato del manifiesto y la API del puente invitado.
 
-## Empaqueta rutas estáticas de A2UI en `src/`
+## Próximos pasos
 
-También puedes colocar archivos `.a2ui`, `.a2ui.json` o `.a2ui.jsonl`
-directamente dentro de `src/` junto con rutas `.kt`, `.swift`, `.tsx`, `.dart` y
-`.md`:
-
-```text
-my_app/
-├── aether_app_config.json
-└── src/
-    ├── index.kt
-    └── dining/
-        └── reserve.a2ui
-```
-
-Ejecuta `bin/aether dev` o `bin/aether build`: Aether detecta y compila cada
-ruta A2UI automáticamente, y todo proyecto generado incluye
-`.agents/skills/aether_a2ui/SKILL.md` para que los agentes de programación
-conozcan la gramática exacta de A2UI Express desde el primer momento.
+*   Explora la demostración ejecutable Restaurant Finder de A2UI en
+    [`apps/aether_a2ui/README.md`](https://github.com/google/aetherux/blob/main/apps/aether_a2ui/README.md).
+*   Integra `AetherHost` en [Android](android), [iOS](ios), [Web](web),
+    [Flutter](flutter) o [React Native](react_native).
+*   Empaqueta rutas `.a2ui` estáticas dentro de una app independiente en
+    [Crear y previsualizar una app](multiplatform_apps).

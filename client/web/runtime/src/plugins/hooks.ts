@@ -586,7 +586,7 @@ export function initHooks(_ctx?: any): void {
 
 // 11. Component lifecycle scopes (`UIScreen.lifecycle_scopes`,
 // STATE_SEMANTICS.md §11.1). The SSR writes a screen's scopes as
-// `<script type="application/json" data-ae-scopes>` inside its root:
+// `<script type="application/json" ae-scopes>` inside its root:
 //
 //   [{"i": id, "d": depth, "g": guardExprId | null, "m": [mount action ids],
 //     "u": [unmount action ids], "t": [teardown (script-only unmount) action
@@ -772,7 +772,7 @@ export function createLifecycle(deps: LifecycleDeps) {
         }
       }
       const sources = (root as ParentNode).querySelectorAll?.(
-        'script[data-ae-scopes]',
+        'script[ae-scopes]',
       );
       if (!sources?.length) return;
       let added = false;

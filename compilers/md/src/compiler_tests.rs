@@ -1935,8 +1935,9 @@ flowchart TD
         assert_eq!(p.layout_style().layout_direction(), LayoutDirection::Ltr);
     }
 
-    // MermaidDiagram has tracking_type = "MermaidDiagram" and typed surface card styling.
-    let mermaid_cards = find_all(&nodes, |n| n.tracking_type() == "MermaidDiagram");
+    // A fence a native view package draws is tracked as its component, with typed surface card
+    // styling.
+    let mermaid_cards = find_all(&nodes, |n| n.tracking_type() == "MermaidLive");
     assert_eq!(mermaid_cards.len(), 1);
     assert_eq!(mermaid_cards[0].layout_style().background_color().token_key(), TOKEN_SURFACE);
 
@@ -2378,23 +2379,6 @@ fn test_doc_chrome_localizes_shell_labels_banner_lang_and_search_url() {
     collect(screen2.root(), &mut pickers2, &|n| n.id() == "ae_doc_lang_picker");
     assert_eq!(pickers2.len(), 1);
     assert_eq!(pickers2[0].text_value(), "en");
-}
-
-#[test]
-fn test_mermaid_rtl_mirror_is_opt_in_and_swaps_horizontal_directions() {
-    let src = "%%{aether: {mirrorInRtl: true}}%%\nflowchart LR\n  subgraph s\n    direction RL\n    a --> b\n  end\n";
-    assert!(mermaid_wants_rtl_mirror(src));
-    assert!(!mermaid_wants_rtl_mirror("flowchart LR\n a --> b\n"));
-    let mirrored = mirror_mermaid_direction(src);
-    assert!(mirrored.contains("\nflowchart RL\n"), "{mirrored}");
-    assert!(mirrored.contains("    direction LR\n"), "{mirrored}");
-    assert!(mirrored.contains("a --> b"));
-    // Vertical diagrams and other diagram kinds are untouched.
-    assert_eq!(mirror_mermaid_direction("graph TD\n a-->b\n"), "graph TD\n a-->b\n");
-    assert_eq!(
-        mirror_mermaid_direction("sequenceDiagram\n A->>B: LR\n"),
-        "sequenceDiagram\n A->>B: LR\n"
-    );
 }
 
 #[test]

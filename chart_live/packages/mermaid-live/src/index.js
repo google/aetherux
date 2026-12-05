@@ -21,4 +21,4 @@
  *     const {svg, report} = await render('flowchart LR\n  A --> B\n');
  */
 
-export {hitArea, hitContains, hitTest, init, render, renderScene, setWasmSource, validate,} from './wasm.js';
+export {hitArea, hitContains, hitRank, hitTest, init, render, renderScene, setWasmSource, validate,} from './wasm.js';

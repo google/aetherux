@@ -3,7 +3,7 @@
 A **zero-dependency, `#![forbid(unsafe_code)]`, pure-`std` Rust compiler** that
 parses Mermaid diagram syntax and lowers it into standalone SVG strings, a typed
 [`SvgDocument`](src/svg_primitives.rs) AST, or any custom 2D canvas via the
-[`SvgSink`](src/svg_primitives.rs) streaming trait. It is the engine of
+[`SvgSink`](src/svg_primitives.rs) streaming trait. It's the engine of
 Mermaid-Live; most apps use the `mermaid-live` crate on top of it.
 
 --------------------------------------------------------------------------------
@@ -15,7 +15,7 @@ Most Rust documentation tools (`mdBook`, `Zola`, `rustdoc`, `pulldown-cmark`,
 `tauri`) face a painful trade-off when rendering Mermaid diagrams:
 
 -   **Client-side `mermaid.min.js`** pushes a ~2 MB JavaScript bundle to the
-    browser, causes layout shift on page load, and cannot render in native apps,
+    browser, causes layout shift on page load, and can't render in native apps,
     emails, PDFs, or offline environments.
 -   **`mermaid-cli` (`mmdc`)** spawns a headless Chromium / Puppeteer instance
     taking **500 ms – 2,000 ms per diagram**.

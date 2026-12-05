@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_cc//cc:objc_library.bzl", "objc_library")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_shared_library", "rust_test")
+load("//build_defs:cc.bzl", "objc_library")
+load("//build_defs:rust.bzl", "rust_library", "rust_shared_library", "rust_test")
+load("//build_defs:wasm.bzl", "rust_wasm_module")
 
 licenses(["notice"])
 
@@ -56,7 +57,7 @@ rust_library(
     rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
-        "@crate_index//:jni",
+        "//deps/rust:jni",
     ],
 )
 
@@ -85,7 +86,7 @@ rust_shared_library(
     rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
     deps = [
         "//chart_live/crates/mermaid-live:mermaid_live",
-        "@crate_index//:jni",
+        "//deps/rust:jni",
     ],
 )
 
@@ -93,6 +94,7 @@ rust_shared_library(
 objc_library(
     name = "mermaid_live_ffi_c",
     hdrs = ["include/mermaid_live.h"],
+    module_name = "MermaidLiveC",
     tags = ["manual"],
     deps = [":mermaid_live_ffi"],
 )
@@ -108,17 +110,22 @@ rust_library(
     deps = ["//chart_live/crates/mermaid-live:mermaid_live"],
 )
 
-rust_shared_library(
+rust_wasm_module(
     name = "mermaid_live_wasm",
     srcs = glob(["src/**/*.rs"]),
+    out = "mermaid_live.wasm",
     crate_features = ["svg-only"],
     edition = "2021",
-    platform = "@rules_rust//rust/platform:wasm",
+    lib = ":mermaid_live_ffi_wasm",
     rustc_env = {"CARGO_PKG_VERSION": "0.1.0"},
-    rustc_flags = [
-        "-Copt-level=z",
-        "-Ccodegen-units=1",
+    exports = [
+        "_mermaid_live_alloc",
+        "_mermaid_live_dealloc",
+        "_mermaid_live_render",
+        "_mermaid_live_result_data",
+        "_mermaid_live_result_drawn",
+        "_mermaid_live_result_free",
+        "_mermaid_live_version",
     ],
-    tags = ["manual"],
     deps = ["//chart_live/crates/mermaid-live:mermaid_live"],
 )

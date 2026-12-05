@@ -14,12 +14,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# AetherUX Android Client (Jetpack Compose)
+# Aether Android Client (Jetpack Compose)
 
-This directory holds the Android renderer SDK for AetherUX. It takes a layout
-compiled to the AetherUX protobuf IR (`UIScreen` / `LayoutResponse`, see
+This directory holds the Android renderer SDK for Aether. It takes a layout
+compiled to the Aether protobuf IR (`UIScreen` / `LayoutResponse`, see
 `layout.proto`) and renders it as native Jetpack Compose UI. The Kotlin layer
-does not parse or own the layout tree; the shared Rust core in `core/` owns the
+doesn't parse or own the layout tree; the shared Rust core in `core/` owns the
 UPB arena, reactive dependency graph, stylesheet cascade, and script runtime.
 Kotlin reads nodes zero-copy out of the arena through a direct `@CriticalNative`
 and `@FastNative` JNI bridge and materializes Jetpack Compose nodes.
@@ -103,7 +103,7 @@ the Android SDK. For the repository as a whole, see the project README
 
 ### SDK files
 
-Roughly in order of how central they are:
+Roughly in order of how central they're:
 
 | File                                                                                    | Responsibility               |
 | :-------------------------------------------------------------------------------------- | :--------------------------- |
@@ -152,22 +152,22 @@ font fallback on API : : : 29+, and FreeType-matching : : :
 `LazyScrollPlan` | : : (`planLazyScrollItems`), automatic : : : `LazyColumn`
 virtualization : : : (`DEFAULT_LAZY_SCROLL_MIN_ITEMS = 8`), : : : windowed
 `<Each>` repeater mounting : : : (`DEFAULT_REPEATER_WINDOW = 48`, : : :
-`LoadWindowedRepeaters`), wrapper : : : `STACK` hoisting and recursive
-nested : : : section `STACK` flattening : : :
-(`MAX_NESTED_STACK_DEPTH = 8`), : : : `<Each>` repeater splicing : : :
-(`spliceableEachGap`), native : : : `ItemTopologies` structural slot keys, : : :
-`WeightedCacheWindow` ahead-prefetch, : : : and above-viewport insert
-re-anchoring : : : (`reanchorIfFirstVisibleItemMoved`). : |
+`LoadWindowedRepeaters`), wrapper : : : `STACK` hoisting and recursive nested :
+: : section `STACK` flattening : : : (`MAX_NESTED_STACK_DEPTH = 8`), : : :
+`<Each>` repeater splicing : : : (`spliceableEachGap`), native : : :
+`ItemTopologies` structural slot keys, : : : `WeightedCacheWindow`
+ahead-prefetch, : : : and above-viewport insert re-anchoring : : :
+(`reanchorIfFirstVisibleItemMoved`). : |
 [`FlatCanvasHost.kt`](sdk/src/com/google/aetherux/render/FlatCanvasHost.kt), |
 Flat-canvas dual-mode list host | :
 [`FlatHostView.kt`](sdk/src/com/google/aetherux/render/FlatHostView.kt), :
 (`PerfFlags.flatCanvasLists`)\: : :
 [`FlatScene.kt`](sdk/src/com/google/aetherux/render/FlatScene.kt), : hosts
 lazily planned vertical : :
-[`FlatSceneReplayer.kt`](sdk/src/com/google/aetherux/render/FlatSceneReplayer.kt), :
-`ScrollView`s in a `RecyclerView` with : :
-[`FlatScenePrefetcher.kt`](sdk/src/com/google/aetherux/render/FlatScenePrefetcher.kt), :
-`FlatHostView` item holders : :
+[`FlatSceneReplayer.kt`](sdk/src/com/google/aetherux/render/FlatSceneReplayer.kt),
+: `ScrollView`s in a `RecyclerView` with : :
+[`FlatScenePrefetcher.kt`](sdk/src/com/google/aetherux/render/FlatScenePrefetcher.kt),
+: `FlatHostView` item holders : :
 [`FlatNodeActions.kt`](sdk/src/com/google/aetherux/render/FlatNodeActions.kt), :
 replaying Rust-computed `FlatScene` : :
 [`NodeTapActions.kt`](sdk/src/com/google/aetherux/render/NodeTapActions.kt) :
@@ -180,13 +180,12 @@ display lists (`OP_DRAW_*`), : : : background scene prefetching : : :
 [`UpbTreeLayout.kt`](sdk/src/com/google/aetherux/render/UpbTreeLayout.kt),
 [`UpbTreeStyle.kt`](sdk/src/com/google/aetherux/render/UpbTreeStyle.kt),
 [`UpbTreeProps.kt`](sdk/src/com/google/aetherux/render/UpbTreeProps.kt) |
-`UpbTreeBridge` (`@CriticalNative` | : : navigation, 128-bit typography
-ABI, : : : `nativeTreePackedTextSpans`, : : : `nativeTreeActionsTrigger`),
-64-bit : : : `RENDER_FLAG_*` and `STYLE_MASK_*` : : : constants,
-`CANVAS_ACTION_*` trigger : : : bitmasks, `UpbNode` extension helpers, : : : and
-batch cache eviction : : : (`evictUpbTreeNodeCachesBatch`). : | `UpbNode.kt`,
-`UpbNodeBridge.kt` | **Generated** at build time by | : :
-`generate_kotlin_node_accessors` (see : : :
+`UpbTreeBridge` (`@CriticalNative` | : : navigation, 128-bit typography ABI, : :
+: `nativeTreePackedTextSpans`, : : : `nativeTreeActionsTrigger`), 64-bit : : :
+`RENDER_FLAG_*` and `STYLE_MASK_*` : : : constants, `CANVAS_ACTION_*` trigger :
+: : bitmasks, `UpbNode` extension helpers, : : : and batch cache eviction : : :
+(`evictUpbTreeNodeCachesBatch`). : | `UpbNode.kt`, `UpbNodeBridge.kt` |
+**Generated** at build time by | : : `generate_kotlin_node_accessors` (see : : :
 [Maintainer : : : invariants](#maintainer-invariants)). : : : Defines
 `@JvmInline value class : : : UpbNode(val handle\: Long)`, protocol : : : enums,
 and `@CriticalNative` / : : : `@FastNative` JNI declarations on : : :
@@ -198,8 +197,8 @@ classes (`ClientAction`, : :
 [`AstUtils.kt`](sdk/src/com/google/aetherux/render/AstUtils.kt) :
 `ClientCommand`, `ClientExpr`, : : : `ClientLiteralValue`, : : :
 `ClientNavigationPayload`, : : : `ClientSvgElement`, etc.) decoded and : : :
-encoded via native UPB cursors, plus : : : literal coercion and CEL AST
-helpers. : |
+encoded via native UPB cursors, plus : : : literal coercion and CEL AST helpers.
+: |
 [`UpbTreeControls.kt`](sdk/src/com/google/aetherux/render/UpbTreeControls.kt) |
 Hand-written Kotlin enum mirrors | : : (`ClientNodeType`, : : :
 `ClientFlexDirection`, : : : `ClientAlignment`, `ClientTriggerType`, : : : etc.)
@@ -208,10 +207,10 @@ verified at test time against : : : `layout.proto`. : |
 [`BoxModelModifiers.kt`](sdk/src/com/google/aetherux/render/BoxModelModifiers.kt),
 [`FlexLayout.kt`](sdk/src/com/google/aetherux/render/FlexLayout.kt) | Custom
 Compose modifiers and layout engines: fused | : : `PaintElement` /
-`BoxStyleElement` / `BoxModelElement`, `FlexMeasurePolicy` CSS Flexbox
-engine, : : : CSS-accurate `aetherShadow`, : : : per-side borders
-(`aetherBorderSides`), : : : dashed/solid outlines : : : (`aetherOutline`), and
-skew transforms (`aetherSkew`). : |
+`BoxStyleElement` / `BoxModelElement`, `FlexMeasurePolicy` CSS Flexbox engine, :
+: : CSS-accurate `aetherShadow`, : : : per-side borders (`aetherBorderSides`), :
+: : dashed/solid outlines : : : (`aetherOutline`), and skew transforms
+(`aetherSkew`). : |
 [`PerfFlags.kt`](sdk/src/com/google/aetherux/render/PerfFlags.kt) | Runtime A/B
 performance flags and | : : tuning knobs (`lazyScrollByDefault`, : : :
 `lazyScrollMinItems`, `repeaterWindow`, : : : `flattenBoxStack`,
@@ -239,9 +238,9 @@ Route-trust write gate | : : (`StateWriteSource`, `gatedStateKey`, : : :
 [`GrpcTransport.kt`](sdk/src/com/google/aetherux/render/GrpcTransport.kt) :
 (`SET_STATE`, `TOGGLE_STATE`, : : : `NAVIGATE`, `SERVER_ACTION`, : : :
 `FETCH_RESOURCE`, `SHOW_DIALOG`, : : : `SERIALIZE_FORM`, `RESET_FORM`, : : :
-`DISPATCH_MEDIA`, timers/throttles), : : : host gRPC / gRPC-Web transport
-hooks, : : : URL/RPC security policy enforcement, : : : and
-`UntrustedDialogBanner`. : |
+`DISPATCH_MEDIA`, timers/throttles), : : : host gRPC / gRPC-Web transport hooks,
+: : : URL/RPC security policy enforcement, : : : and `UntrustedDialogBanner`. :
+|
 [`ViewportRuntimeScope.kt`](sdk/src/com/google/aetherux/render/ViewportRuntimeScope.kt)
 | Per-viewport runtime isolation | : : (`LocalViewportRuntime`) for : : :
 `ScopedFocusRegistry`, : : : `ScopedScrollRegistry`, : : :
@@ -258,8 +257,8 @@ Design token resolution (`ColorValue`, | :
 generation-keyed : : : Compose `Theme` derivation, and : : : dark-mode
 overrides. : | [`Canvas2D.kt`](sdk/src/com/google/aetherux/render/Canvas2D.kt),
 | 2D vector canvas rendering, ICU | :
-[`IcuLocaleFormatter.kt`](sdk/src/com/google/aetherux/render/IcuLocaleFormatter.kt), :
-locale-aware number/date/currency : :
+[`IcuLocaleFormatter.kt`](sdk/src/com/google/aetherux/render/IcuLocaleFormatter.kt),
+: locale-aware number/date/currency : :
 [`ErrorBoundaries.kt`](sdk/src/com/google/aetherux/render/ErrorBoundaries.kt) :
 formatting, and subtree error boundary : : : isolation. : |
 [`SseClient.kt`](sdk/src/com/google/aetherux/render/SseClient.kt) | Server-Sent
@@ -267,11 +266,11 @@ Events client for live | : : state delta pushes and dev-server hot : : :
 reloads. : |
 [`MediaPrewarm.kt`](sdk/src/com/google/aetherux/render/MediaPrewarm.kt) |
 Off-frame background initialization of | : : Chromium : : :
-(`WebViewCompat.startUpWebView`) and : : : `MediaPlayer` when a mounted
-tree : : : contains web or media nodes. : |
+(`WebViewCompat.startUpWebView`) and : : : `MediaPlayer` when a mounted tree : :
+: contains web or media nodes. : |
 [`StorageProvider.kt`](sdk/src/com/google/aetherux/render/StorageProvider.kt) |
-Persistent SQLite/SharedPreferences | : : backing store for `storage.*` keys
-and : : : cached layout bundles. : |
+Persistent SQLite/SharedPreferences | : : backing store for `storage.*` keys and
+: : : cached layout bundles. : |
 [`AotEngine.kt`](sdk/src/com/google/aetherux/render/AotEngine.kt), |
 `AutoCloseable` JNI wrappers around | :
 [`Router.kt`](sdk/src/com/google/aetherux/render/Router.kt), : Rust `AotEngine`
@@ -382,7 +381,7 @@ required). Each node executes the following pipeline:
     paint/decoration bits, gesture triggers, and reactive traits.
 2.  **Selective Surgical Recomposition Subscription:** Nodes with
     `RENDER_FLAG_MAY_BE_INVALIDATED` (nodes with `state_bindings`, dynamic
-    `class_expr`, or an explicit author ID that is not a compiler-generated
+    `class_expr`, or an explicit author ID that isn't a compiler-generated
     `node_<digits>` auto-ID) subscribe via a zero-key `remember {
     NodeVersionHolder(...) }` slot (`rememberNodeVersion`). Purely static nodes
     skip `rememberNodeVersion` and `node.id` JNI string allocation entirely.
@@ -585,7 +584,7 @@ The harness runs in two distinct execution environments:
         to the `__host__` standard-JNI C shim, AndroidX Compose disables
         background `PrefetchScheduler` callbacks on `LazyColumn`
         (`Build.FINGERPRINT == "robolectric"`), and ART AOT/JIT compilation and
-        mobile big.LITTLE core scheduling do not apply. Use the Robolectric
+        mobile big.LITTLE core scheduling don't apply. Use the Robolectric
         runner (especially with `--test_env=AETHER_BENCH_AB=<flag>` and `-c
         opt`) to catch algorithmic, allocation, or `LayoutNode`-count
         regressions during development, and use the ART device benchmark targets
@@ -686,7 +685,7 @@ The harness runs in two distinct execution environments:
         through the host's `Grpc.transport` (an `GrpcTransport` given the
         unframed `FormData` and lowercase metadata) when one is registered, else
         as a gRPC-Web POST (`application/grpc-web+proto`, `x-grpc-web: 1`) to
-        `endpoint_origin` or the configured server. `HttpURLConnection` cannot
+        `endpoint_origin` or the configured server. `HttpURLConnection` can't
         read HTTP/2 trailers, so the built-in transport needs a gRPC-Web front
         (Envoy, ConnectRPC, GFE); native gRPC goes through a registered
         transport. `timeout_ms` becomes `grpc-timeout` and the connection
@@ -752,7 +751,7 @@ route is host-owned or untrusted/third-party. On an untrusted route
     schemes (`isUnsafeNavigationScheme`).
 *   **Bounded delays:** `DELAYED` action commands clamp sleep durations via
     `clampDelayMs(rawDelayMs, isTrusted)` (`10 ms .. 5,000 ms` on untrusted
-    routes) so an untrusted layout cannot spin a zero-delay loop or park
+    routes) so an untrusted layout can't spin a zero-delay loop or park
     coroutines indefinitely.
 *   **In-canvas untrusted dialogs (`UntrustedDialogBanner`):** `SHOW_DIALOG` on
     an untrusted route renders an in-canvas banner explicitly badged with the
@@ -807,7 +806,7 @@ mounts.
     `AetherHostState`, `StateStore`, `AotEngine`, `Router`, and `LayoutCache`
     hold generation-tagged handles into Rust `HandleTable<T>` tables and wrap
     every JNI call in `try { ... } finally { JniSafe.reachabilityFence(this) }`
-    so the JVM garbage collector cannot finalize a wrapper while a native call
+    so the JVM garbage collector can't finalize a wrapper while a native call
     is in flight.
 *   **Multi-viewport isolation (`ViewportRuntimeScope`):** Each
     `AetherHostState` owns its own `ViewportRuntimeScope` (provided via
@@ -1086,7 +1085,7 @@ Behavior that must match byte-for-byte or rule-for-rule across both platforms:
 
 *   **Generated code:** `sdk/src/com/google/aetherux/render/UpbNode.kt` and
     `sdk/src/com/google/aetherux/render/UpbNodeBridge.kt` do **not** exist in
-    the checked-in source tree. They are generated at build time by the
+    the checked-in source tree. They're generated at build time by the
     `generate_kotlin_node_accessors` genrule in [`BUILD`](BUILD) using
     `tools/gen_node_accessors.py`. To add or change a `UINode` accessor, update
     `layout.proto` and `tools/gen_node_accessors.py`—never create hand-written

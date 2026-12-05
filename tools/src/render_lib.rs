@@ -3219,6 +3219,45 @@ mod render_svg;
 /// Whether the bundled font set is next to the binary (see `aether_render
 /// --allow-system-fonts`).
 pub use aether_client_core_shared::fast_text::hermetic_fonts_available;
+/// The bundled fonts' directory, the optional font packs, and the packs whose scripts drew as
+/// missing glyphs (see `aether fonts`).
+pub use aether_client_core_shared::fast_text::{
+    bundled_fonts_dir, installed_font_packs, take_missing_font_packs, FONTS_DIR_ENV, FONT_PACKS,
+};
+
+/// Set to `1` to render with system fonts when the bundled fonts are missing, like
+/// `--allow-system-fonts` (text then measures differently from every client).
+pub const ALLOW_SYSTEM_FONTS_ENV: &str = "AETHER_ALLOW_SYSTEM_FONTS";
+
+/// Whether [`ALLOW_SYSTEM_FONTS_ENV`] is set to a true value.
+pub fn system_fonts_allowed_by_env() -> bool {
+    std::env::var(ALLOW_SYSTEM_FONTS_ENV)
+        .is_ok_and(|v| matches!(v.trim(), "1" | "true" | "yes" | "on"))
+}
+
+/// The error a font-backed tool (`tool`: render, fit, validate, ...) gives without the bundled
+/// fonts: text would measure with one system face, so sizes, audits and pixels would be wrong.
+pub fn fonts_missing_message(tool: &str) -> String {
+    format!(
+        "Bundled fonts not found, so {tool} would measure text with the wrong font. Reinstall \
+         Aether (the release keeps them in lib/fonts next to bin/), point {FONTS_DIR_ENV} at a \
+         directory holding them, or run the binary from its Bazel build output (it reads \
+         <binary>.runfiles). To render with system fonts anyway, pass --allow-system-fonts or \
+         set {ALLOW_SYSTEM_FONTS_ENV}=1."
+    )
+}
+
+/// The note a tool appends when text in `packs`' scripts drew as missing glyphs.
+pub fn missing_font_packs_note(packs: &[&str]) -> Option<String> {
+    (!packs.is_empty()).then(|| {
+        format!(
+            "Note: some text needs fonts this install does not have ({}), so it drew as missing \
+             glyphs and its measured sizes are wrong. Install them with `aether fonts install {}`.",
+            packs.join(", "),
+            packs.join(" ")
+        )
+    })
+}
 pub use render_audit::*;
 pub use render_primitives::scene_primitives_json;
 use render_scene::*;

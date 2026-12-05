@@ -1,4 +1,3 @@
-import {AE} from '../constants';
 // Copyright 2026 Google LLC
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -13,6 +12,8 @@ import {AE} from '../constants';
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import {AE} from '../constants';
+import {trustedScriptURL} from '../trusted_types';
 import {isRouteTrusted} from './common';
 
 export function triggerHapticFeedback(
@@ -263,6 +264,134 @@ export function showSystemDialog(
   });
 }
 
+/** A code a {@link FrameDecoder} found in a video frame. */
+export interface DetectedCode {
+  rawValue: string;
+  format: string;
+}
+
+/** Decodes the codes in a video's current frame (as `BarcodeDetector`). */
+export interface FrameDecoder {
+  detect(video: HTMLVideoElement): Promise<DetectedCode[]>;
+}
+
+/** How long a viewfinder waits before reporting the same code again. */
+const BARCODE_REPEAT_MS = 1500;
+
+/** The formats viewfinders and one-shot scans decode. */
+const BARCODE_FORMATS = ['qr_code', 'ean_13', 'code_128', 'data_matrix'];
+
+let fallbackDecoder: Promise<FrameDecoder | null> | null = null;
+
+/** jsQR's entry point: the code in an RGBA frame, or `null`. */
+type JsQr = (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  options?: {inversionAttempts?: string},
+) => {data: string} | null;
+
+/** The globals the decoders come from. */
+interface DecoderWindow {
+  BarcodeDetector?: new (options: {formats: string[]}) => FrameDecoder;
+  jsQR?: JsQr;
+}
+
+/**
+ * A decoder for `formats`: the browser's `BarcodeDetector` where it exists
+ * (Chrome, Edge, Android), else the app's opt-in QR decoder script
+ * (`web.head.qr_decoder` in aether_app_config.json, which full pages carry as
+ * `qr_decoder` in `__AE_SYSTEM__`), loaded on first use. Resolves `null` when
+ * neither is available; nothing is downloaded unless the app configured a
+ * decoder and the browser lacks `BarcodeDetector`.
+ */
+export function createFrameDecoder(
+  formats: string[],
+): Promise<FrameDecoder | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const win = window as unknown as DecoderWindow;
+  if (win.BarcodeDetector) {
+    try {
+      return Promise.resolve(new win.BarcodeDetector({formats}));
+    } catch (_) {
+      return Promise.resolve(null);
+    }
+  }
+  if (!formats.includes('qr_code')) return Promise.resolve(null);
+  const url = configuredQrDecoder();
+  if (!url) return Promise.resolve(null);
+  fallbackDecoder ??= importScript(url).then(
+    () => (win.jsQR ? jsQrDecoder(win.jsQR) : null),
+    (err) => {
+      console.debug('📷 [Aether Camera] QR decoder failed to load', err);
+      return null;
+    },
+  );
+  return fallbackDecoder;
+}
+
+/** `sys.qr_decoder` from the page's `__AE_SYSTEM__` tag, or `''`. */
+function configuredQrDecoder(): string {
+  const el = document.getElementById?.(AE.ID_SYSTEM);
+  if (!el?.textContent) return '';
+  try {
+    const url = JSON.parse(el.textContent)?.qr_decoder;
+    return typeof url === 'string' ? url : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+/** Test seam: forgets the loaded fallback decoder. */
+export function resetFrameDecoderForTest(): void {
+  fallbackDecoder = null;
+}
+
+/**
+ * Runs the same-origin script at `src`. It's imported as a module rather than
+ * added as a `<script>` element, which keeps it off the runtime's script sinks;
+ * jsQR's UMD build still defines `self.jsQR` when it runs that way.
+ */
+function importSameOriginScript(src: string): Promise<unknown> {
+  return import(
+    /* @vite-ignore */ trustedScriptURL(new URL(src, document.baseURI).href)
+  );
+}
+
+let importScript: (src: string) => Promise<unknown> = importSameOriginScript;
+
+/** Test seam: replaces how the QR decoder script is loaded. */
+export function setScriptImporterForTest(
+  importer: (src: string) => Promise<unknown>,
+): void {
+  importScript = importer;
+}
+
+/** The longest side a frame is scaled to before jsQR scans it. */
+const JSQR_MAX_SIDE = 640;
+
+/** A {@link FrameDecoder} over jsQR's `jsQR(data, width, height, options)`. */
+function jsQrDecoder(jsQR: JsQr): FrameDecoder {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  return {
+    async detect(video: HTMLVideoElement): Promise<DetectedCode[]> {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      if (!ctx || !w || !h) return [];
+      const scale = Math.min(1, JSQR_MAX_SIDE / Math.max(w, h));
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const frame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(frame.data, canvas.width, canvas.height, {
+        inversionAttempts: 'dontInvert',
+      });
+      return code?.data ? [{rawValue: code.data, format: 'qr_code'}] : [];
+    },
+  };
+}
+
 export interface CameraSessionOptions {
   facing?: 'back' | 'front' | 'environment' | 'user';
   barcodeScanning?: boolean;
@@ -276,9 +405,11 @@ export class CameraSession {
   private videoEl: HTMLVideoElement;
   private options: CameraSessionOptions;
   private stream: MediaStream | null = null;
-  private barcodeDetector: any = null;
+  private barcodeDetector: FrameDecoder | null = null;
   private scanTimer: any = null;
   private active = false;
+  private lastScan: string | null = null;
+  private lastScanAt = 0;
 
   constructor(videoEl: HTMLVideoElement, options: CameraSessionOptions = {}) {
     this.videoEl = videoEl;
@@ -369,34 +500,41 @@ export class CameraSession {
   }
 
   private initBarcodeScanner(): void {
-    if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+    void createFrameDecoder(BARCODE_FORMATS).then((decoder) => {
+      // The session may have stopped while a fallback decoder loaded.
+      if (!decoder || !this.active || this.scanTimer) return;
       try {
-        this.barcodeDetector = new (window as any).BarcodeDetector({
-          formats: ['qr_code', 'ean_13', 'code_128', 'data_matrix'],
-        });
+        this.barcodeDetector = decoder;
         this.scanTimer = setInterval(async () => {
           if (!this.active || this.videoEl.readyState < 2) return;
           try {
-            const barcodes = await this.barcodeDetector.detect(this.videoEl);
+            const barcodes = await decoder.detect(this.videoEl);
+            const data = barcodes?.[0]?.rawValue;
+            if (!data || !this.options.onBarcodeScanned) return;
+            // The same code again only after a pause, as on iOS, Android and
+            // Flutter: a code held in view is one scan, not one per frame.
+            const now = Date.now();
             if (
-              barcodes?.length > 0 &&
-              barcodes[0].rawValue &&
-              this.options.onBarcodeScanned
+              data === this.lastScan &&
+              now - this.lastScanAt < BARCODE_REPEAT_MS
             ) {
-              this.options.onBarcodeScanned({
-                data: barcodes[0].rawValue,
-                type: barcodes[0].format || 'qr_code',
-              });
+              return;
             }
+            this.lastScan = data;
+            this.lastScanAt = now;
+            this.options.onBarcodeScanned({
+              data,
+              type: barcodes[0].format || 'qr_code',
+            });
           } catch (_) {}
         }, 150);
       } catch (e) {
         console.debug(
-          '📷 [Aether Camera] BarcodeDetector initialization failed',
+          '📷 [Aether Camera] Barcode scanning failed to start',
           e,
         );
       }
-    }
+    });
   }
 }
 
@@ -528,12 +666,42 @@ function writeCameraResultToState(
   }
 }
 
+/**
+ * Whether this page is a preview inside Aether Studio, which simulates scans
+ * (a desktop seldom has a camera, and never the native system scanner).
+ */
+export function isStudioPreview(): boolean {
+  if (typeof window === 'undefined' || window.top === window) return false;
+  try {
+    return /^\/_aether\/studio(?:\/|$)/.test(window.top!.location.pathname);
+  } catch (_) {
+    return false; // A cross-origin parent is not Studio.
+  }
+}
+
+/** Studio's stand-in for a scan: the typed code, or `null` if dismissed. */
+function promptSimulatedScan(): string | null {
+  const code = window.prompt(
+    'Simulate scan: enter the code the camera reads',
+    '',
+  );
+  return code ? code : null;
+}
+
 export async function scanQrCode(
   options?: CameraActionOptions,
 ): Promise<string> {
   console.debug('📷 [Aether Camera] Scanning QR code');
   if (typeof document === 'undefined') {
     throw new Error('No document context');
+  }
+  if (isStudioPreview()) {
+    const code = promptSimulatedScan();
+    if (code === null) {
+      throw Object.assign(new Error('Cancelled'), {code: 'CANCELLED'});
+    }
+    writeCameraResultToState(code, options);
+    return code;
   }
   const container = document.querySelector<HTMLElement>(
     `.${AE.CLASS_CAMERA_VIEWFINDER}[${AE.ATTR_CAMERA}]`,
@@ -564,6 +732,15 @@ export async function scanQrCode(
     document.querySelector<HTMLVideoElement>(`.${AE.CLASS_CAMERA_VIDEO}`) ||
     document.querySelector<HTMLVideoElement>('video');
 
+  const detector = await createFrameDecoder(BARCODE_FORMATS);
+  if (!detector) {
+    // No BarcodeDetector and no opt-in decoder (`web.head.qr_decoder`): the
+    // same outcome as a native device without a camera.
+    throw Object.assign(new Error('CameraUnavailable'), {
+      code: 'UNSUPPORTED',
+    });
+  }
+
   if (!video) {
     const win = typeof window !== 'undefined' ? (window as any) : null;
     if (win?.Aether?.overlays?.showCameraScannerModal) {
@@ -580,13 +757,6 @@ export async function scanQrCode(
         'No active camera video element found for QR scanning. Enable the overlays plugin or render a <CameraView>.',
       ),
       {code: 'NO_CAMERA_VIEW'},
-    );
-  }
-
-  if (typeof window === 'undefined' || !('BarcodeDetector' in window)) {
-    throw Object.assign(
-      new Error('BarcodeDetector API unavailable in this browser'),
-      {code: 'UNSUPPORTED'},
     );
   }
 
@@ -626,9 +796,6 @@ export async function scanQrCode(
     }
 
     try {
-      const detector = new (window as any).BarcodeDetector({
-        formats: ['qr_code', 'ean_13', 'code_128', 'data_matrix'],
-      });
       timer = setInterval(async () => {
         if (aborted) return;
         if (!video.isConnected) {
@@ -691,10 +858,37 @@ export function hydrateCameraViews(root: Element | Document = document): void {
     });
 
     (container as any)[AE.EXPANDO_SESSION] = session;
+    if (barcodeScanning && isStudioPreview()) {
+      addSimulateScanButton(container);
+    }
     session.start().catch((e) => {
       console.debug('📷 [Aether Camera] Inline CameraView start failed', e);
     });
   });
+}
+
+/** Studio: a button over a scanning viewfinder that reports a typed code. */
+function addSimulateScanButton(container: HTMLElement): void {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Simulate scan';
+  button.setAttribute('data-ae-simulate-scan', '');
+  button.style.cssText =
+    'position:absolute;bottom:8px;right:8px;z-index:2;padding:4px 10px;' +
+    'border-radius:6px;border:0;background:rgba(0,0,0,.6);color:#fff;' +
+    'font:12px sans-serif;';
+  button.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const data = promptSimulatedScan();
+    if (data === null) return;
+    container.dispatchEvent(
+      new CustomEvent('barcodescanned', {
+        detail: {data, type: 'qr_code'},
+        bubbles: true,
+      }),
+    );
+  });
+  container.appendChild(button);
 }
 
 let lifecycleObserverInitialized = false;

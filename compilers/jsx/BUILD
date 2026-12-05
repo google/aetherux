@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_binary", "py_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -25,20 +25,20 @@ package(
 
 # The crate directory relative to the workspace root, for tests/support/mod.rs
 # to find the checked-in data under runfiles.
-CRATE_DIR_ENV = {"AETHER_JSX_CRATE_DIR": "compilers/jsx"}
+CRATE_DIR_ENV = {"AETHER_JSX_CRATE_DIR": package_name()}
 
 # What every test that includes tests/support/mod.rs needs.
 TEST_SUPPORT_DEPS = [
     ":aether_compiler",
     "//protocol:layout_rust_proto",
-    "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
-    "@protobuf//rust:protobuf",
+    "//protocol:expr_rust_proto",
+    "//protocol:protobuf",
     "//protocol/style_kv:aether_style_kv",
-    "@crate_index//:oxc_allocator",
-    "@crate_index//:oxc_parser",
-    "@crate_index//:oxc_semantic",
-    "@crate_index//:oxc_span",
-    "@crate_index//:serde_json",
+    "//deps/rust:oxc_allocator",
+    "//deps/rust:oxc_parser",
+    "//deps/rust:oxc_semantic",
+    "//deps/rust:oxc_span",
+    "//deps/rust:serde_json",
 ]
 
 rust_library(
@@ -91,9 +91,9 @@ rust_library(
         "src/lower/lifecycle.rs",
         "src/lower/loops.rs",
         "src/lower/media.rs",
-        "src/lower/mermaid_live.rs",
         "src/lower/modules.rs",
         "src/lower/mount.rs",
+        "src/lower/native_view_aot.rs",
         "src/lower/picture.rs",
         "src/lower/props.rs",
         "src/lower/repeater.rs",
@@ -147,6 +147,7 @@ rust_library(
         "src/lower/tree.rs",
         "src/lower/try_catch.rs",
         "src/lower/validate.rs",
+        "src/prerender.rs",
         "src/prescan.rs",
         "src/resolver.rs",
         "src/span_table.rs",
@@ -161,6 +162,7 @@ rust_library(
         "src/tests/forms.rs",
         "src/tests/hooks.rs",
         "src/tests/libraries.rs",
+        "src/tests/prerender.rs",
     ],
     compile_data = [
         "src/prelude.js",
@@ -172,26 +174,28 @@ rust_library(
         "//common:aether_common",
         "//common/material_icons:aether_material_icons",
         "//compilers/i18n_catalog:aether_i18n_catalog",
-        "//compilers/mermaid:aether_mermaid_compiler",
         "//compilers/styles:aether_styles",
+        "//deps/rust:boa_engine",
+        "//deps/rust:oxc_allocator",
+        "//deps/rust:oxc_ast",
+        "//deps/rust:oxc_ast_visit",
+        "//deps/rust:oxc_codegen",
+        "//deps/rust:oxc_diagnostics",
+        "//deps/rust:oxc_parser",
+        "//deps/rust:oxc_semantic",
+        "//deps/rust:oxc_span",
+        "//deps/rust:oxc_syntax",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views:aether_native_view_aot_registry",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_lfh",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
         "//protocol/wire:aether_wire",
-        "@crate_index//:oxc_allocator",
-        "@crate_index//:oxc_ast",
-        "@crate_index//:oxc_ast_visit",
-        "@crate_index//:oxc_codegen",
-        "@crate_index//:oxc_diagnostics",
-        "@crate_index//:oxc_parser",
-        "@crate_index//:oxc_semantic",
-        "@crate_index//:oxc_span",
-        "@crate_index//:oxc_syntax",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -245,9 +249,9 @@ rust_test(
         "src/lower/lifecycle.rs",
         "src/lower/loops.rs",
         "src/lower/media.rs",
-        "src/lower/mermaid_live.rs",
         "src/lower/modules.rs",
         "src/lower/mount.rs",
+        "src/lower/native_view_aot.rs",
         "src/lower/picture.rs",
         "src/lower/props.rs",
         "src/lower/repeater.rs",
@@ -301,6 +305,7 @@ rust_test(
         "src/lower/tree.rs",
         "src/lower/try_catch.rs",
         "src/lower/validate.rs",
+        "src/prerender.rs",
         "src/prescan.rs",
         "src/resolver.rs",
         "src/span_table.rs",
@@ -315,6 +320,7 @@ rust_test(
         "src/tests/forms.rs",
         "src/tests/hooks.rs",
         "src/tests/libraries.rs",
+        "src/tests/prerender.rs",
     ],
     compile_data = [
         "src/prelude.js",
@@ -326,26 +332,28 @@ rust_test(
         "//common:aether_common",
         "//common/material_icons:aether_material_icons",
         "//compilers/i18n_catalog:aether_i18n_catalog",
-        "//compilers/mermaid:aether_mermaid_compiler",
         "//compilers/styles:aether_styles",
+        "//deps/rust:boa_engine",
+        "//deps/rust:oxc_allocator",
+        "//deps/rust:oxc_ast",
+        "//deps/rust:oxc_ast_visit",
+        "//deps/rust:oxc_codegen",
+        "//deps/rust:oxc_diagnostics",
+        "//deps/rust:oxc_parser",
+        "//deps/rust:oxc_semantic",
+        "//deps/rust:oxc_span",
+        "//deps/rust:oxc_syntax",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views:aether_native_view_aot_registry",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_lfh",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
         "//protocol/wire:aether_wire",
-        "@crate_index//:oxc_allocator",
-        "@crate_index//:oxc_ast",
-        "@crate_index//:oxc_ast_visit",
-        "@crate_index//:oxc_codegen",
-        "@crate_index//:oxc_diagnostics",
-        "@crate_index//:oxc_parser",
-        "@crate_index//:oxc_semantic",
-        "@crate_index//:oxc_span",
-        "@crate_index//:oxc_syntax",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -358,8 +366,8 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_compiler",
+        "//deps/rust:serde_json",
         "//tools:aether_render_lib",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -471,8 +479,8 @@ py_binary(
     data = [":route_goldens"],
     main = "testdata/golden_text.py",
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -486,8 +494,8 @@ py_test(
     ],
     main = "testdata/golden_text.py",
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -506,16 +514,16 @@ rust_test(
     env = {
         # The project root, as `tools/dev_runner.py` sets it: native-view props are
         # typed from `native_views/*/aether_native_view.json` as in a real build.
-        "AETHER_ROOT": "aether_ux",
-        "AETHER_APP_ROOT": "apps/aetherux",
-        "AETHER_TEMPLATE_ROOT": "apps/templates/blank",
-        "AETHER_STUDIO_ROOT": "server/studio",
-        "AETHER_GOLDEN_DIR": "compilers/jsx/testdata/golden",
+        "AETHER_ROOT": project_path(),
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
+        "AETHER_TEMPLATE_ROOT": project_path("apps/templates/blank"),
+        "AETHER_STUDIO_ROOT": project_path("server/studio"),
+        "AETHER_GOLDEN_DIR": package_name() + "/testdata/golden",
     },
     deps = [
         ":aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -530,7 +538,7 @@ rust_test(
     deps = [
         ":aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -545,7 +553,7 @@ rust_test(
     deps = [
         ":aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -558,14 +566,14 @@ rust_test(
     edition = "2021",
     deps = [
         ":aether_compiler",
+        "//deps/rust:oxc_allocator",
+        "//deps/rust:oxc_ast",
+        "//deps/rust:oxc_ast_visit",
+        "//deps/rust:oxc_parser",
+        "//deps/rust:oxc_span",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:oxc_allocator",
-        "@crate_index//:oxc_ast",
-        "@crate_index//:oxc_ast_visit",
-        "@crate_index//:oxc_parser",
-        "@crate_index//:oxc_span",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -660,7 +668,7 @@ rust_test(
     env = CRATE_DIR_ENV,
     deps = TEST_SUPPORT_DEPS + [
         "//client/web/ssr:aether_web_ssr",
-        "@crate_index//:oxc_ast",
+        "//deps/rust:oxc_ast",
     ],
 )
 
@@ -673,9 +681,9 @@ CORPUS_DATA = [
 ]
 
 CORPUS_ENV = {
-    "AETHER_JSX_CRATE_DIR": "compilers/jsx",
-    "AETHER_APP_ROOT": "apps/aetherux",
-    "AETHER_TEMPLATE_ROOT": "apps/templates/blank",
+    "AETHER_JSX_CRATE_DIR": package_name(),
+    "AETHER_APP_ROOT": project_path("apps/aetherux"),
+    "AETHER_TEMPLATE_ROOT": project_path("apps/templates/blank"),
 }
 
 # Same source, same options, same bytes: every fixture in every profile, twice
@@ -793,4 +801,13 @@ rust_test(
     edition = "2021",
     env = CRATE_DIR_ENV,
     deps = TEST_SUPPORT_DEPS,
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob([
+        "src/**/*.js",
+        "src/**/*.rs",
+    ]),
 )

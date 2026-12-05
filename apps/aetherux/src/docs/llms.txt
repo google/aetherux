@@ -12,9 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# AetherUX — Compact LLM Reference (llms.txt)
+# Aether — Compact LLM Reference (llms.txt)
 
-> AetherUX is an AI-First Native UI framework with a compiler, headless verification engine, and cross-platform rendering runtime that compiles declarative Compose (`.kt`), SwiftUI (`.swift`), zero-import JSX (`.tsx`), Flutter (`.dart`), Markdown (`.md`), and A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) fast into compact UI layout bundles rendered natively on Android (Jetpack Compose), iOS (SwiftUI), Web (HTML + Direct-DOM JS runtime), and Flutter (Dart + Rust FFI). Follow the target project's authoring dialect (`.kt`, `.swift`, `.tsx`, `.dart`, or `.a2ui`). You can embed Aether surfaces inside existing apps (`AetherHost` and `<aether-host>`) or build greenfield multiplatform apps.
+> Aether: Native UI. Built for Agents. Agents write standard Compose (`.kt`), SwiftUI (`.swift`), zero-import JSX (`.tsx`), or Flutter (`.dart`) (plus Markdown `.md` and A2UI `.a2ui`, `.a2ui.json`, `.a2ui.jsonl`); Aether compiles it fast into compact UI layout bundles rendered natively on Android (Jetpack Compose), iOS (SwiftUI), Web (HTML + Direct-DOM JS runtime), and Flutter (Dart + Rust FFI), and its MCP server (`aether mcp`) lets agents validate, fix, pixel-fit, render, and simulate UI headlessly. Follow the target project's authoring dialect (`.kt`, `.swift`, `.tsx`, `.dart`, or `.a2ui`). Three ways to adopt, least commitment first: (1) use the MCP tools on stock SwiftUI, Compose, Flutter, or React code (`--standalone`, no Aether runtime); (2) embed Aether surfaces inside existing apps (`AetherHost` and `<aether-host>`); (3) build greenfield multiplatform apps (`aether init`).
+
+## 0. When Aether Fits (and When Another Approach Fits Better)
+
+- **Choose Aether when**: an agent writes or generates the UI and needs to verify it headlessly; you want server-driven or live A2UI surfaces inside an existing Android, iOS, Web, or Flutter app, rendered natively rather than in a `WebView`; or you want one set of screens across Android, iOS, Web, and Flutter written in a dialect the team (or model) already knows.
+- **Use the MCP tools alone when**: the app doesn't use Aether. `aether render`, `aether fix`, and `aether fit` with `--standalone` work on stock Compose, SwiftUI, React, and Flutter code.
+- **Another approach fits better when**: most of a screen is arbitrary platform code (Aether compiles the declarative UI subset of each dialect; reach platform APIs through host functions and native views); the screen depends on a specific third-party UI library (npm, Swift package, or pub.dev); or the app is a game or a custom-drawn canvas.
+- **Aether works alongside**: Compose, SwiftUI, and Flutter (it renders with them and embeds in their apps), React Native (its JSX dialect accepts React Native components), and A2UI (it's a native renderer and authoring toolchain for the protocol).
 
 ## 1. Dialect Import Rules & Authoring Modes
 
@@ -35,7 +42,7 @@
     3. `bin/aether fix --input <file>` (`aether_fix`) for zero-token AST auto-repair (`AE1001`, `AE1047`, `AE1066`, `AE1093`, `AE2002`, `AE1101`).
     4. `bin/aether fit --input <file> --golden <mock.png>` (`aether_fit`) for zero-token coordinate-descent fitting of numeric style literals (`fontSize`, `padding`, `gap`, `borderRadius`, `width`, `height`).
     5. Verify layout (`AE4001`–`AE4008`), SSIM, multi-viewport contact sheets (`aether_render`), and interactions (`aether_sim`).
-  - For a screen in an app that does **not** use the Aether runtime (stock Compose, SwiftUI, Flutter, or React), pass `--standalone` (MCP `standalone: true`) to `render`/`fix`/`fit`: Aether-only constructs (`@Screen`, Aether imports, `Color(hex:)`, `<VStack>`/`useState` without an import) are reported as `AE2119` with the stock idiom, Aether-only findings (`AE1093`, `AE6001`–`AE6003`) are hidden, and `fit` keeps font sizes whole. `aether_fit` with no mock (`audit: true`) fixes overflow/clipping/overlap alone. Finish with the platform's own compiler.
+  - For a screen in an app that does **not** use the Aether runtime (stock Compose, SwiftUI, React, or Flutter), pass `--standalone` (MCP `standalone: true`) to `render`/`fix`/`fit`: Aether-only constructs (`@Screen`, Aether imports, `Color(hex:)`, `<VStack>`/`useState` without an import) are reported as `AE2119` with the stock idiom, Aether-only findings (`AE1093`, `AE6001`–`AE6003`) are hidden, and `fit` keeps font sizes whole. `aether_fit` with no mock (`audit: true`) fixes overflow/clipping/overlap alone. Finish with the platform's own compiler.
   - Put shared theme tokens in `src/styles/tokens.json` (`var(--color-surface)`, `var(--color-primary)`, `var(--color-text)`, `var(--color-text-muted)`, `var(--color-border)`). Use flat utility classes in `.css` (no combinators like `.card > h3` or `::before`/`::after`).
 - **A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`)**:
   - Supports compact **A2UI Express** (`<a2ui surface="main">...</a2ui>` or `~data` + `~view` blocks—51% fewer tokens and 77% fewer lines than JSON, lossless round-trip with A2UI v1.0 JSON) and standard A2UI JSON/JSONL envelopes (`Card`, `Column`, `Row`, `Text`, `TextField`, `ChoicePicker`, `DateTimeInput`, `Button`), streaming incremental UI and state updates in real time.
@@ -63,6 +70,7 @@
     />
   </label>
   ```
+  A `value` computed from other data stays one-way: `<textarea value={draft === '' ? template : draft} onChange={(e) => setDraft(e.target.value)} />` shows the template until the user types (SSR first paint included), and the handler runs on every edit. A `value` that reads a different state than the handler writes stays bound to the handler's state and warns (`AE1105`). A string seed that looks like JSON (`useState('{"kind": "plan2d"}')`) is a plain string; `AE1069` refuses JSON text only in `useStorage` seeds, experiment defaults and state of conditionally rendered components.
 - **Selection, Toggles, Sliders & Overlays**:
   ```tsx
   <SegmentedControl options={["Starter", "Pro", "Enterprise"]} selected={plan} onChange={(e) => setPlan(e.target.value)} />
@@ -82,7 +90,7 @@
   - `formatNumber(price, "currency:USD")`, `formatNumber(rate, "percent")`, `formatNumber(count, "compact")`
   - `formatDateTime(timestamp, "relative")`, `formatDateTime(timestamp, "medium")`
 - **Icons & Custom SVGs (`AE1102` / `AE1103`)**:
-  - `<Icon name="favorite" size={20} />` (150 cross-platform catalog icons: native SF Symbols on iOS, styled Material Symbols on Android/Flutter/Web), `<Icon name="material:rocket_launch" size={20} />` / `Icons.Rounded.RocketLaunch` / `Symbols.rocket_launch` (~2,500+ compile-time Material Symbols; `AE1102` checks names with typo suggestions), and custom SVGs configured under `icons.custom.entries` in `aether_app_config.json` (`<Icon name="brand_mark" />` / `painterResource(R.drawable.brand_mark)` / `SvgPicture.asset(...)` / `Image("brand_mark")`). Bounded ternary/switch/map icon expressions resolve statically; unbounded runtime icon expressions warn (`AE1103`) unless bounded in `icons.material.include`.
+  - `<Icon name="favorite" size={20} />` (150 cross-platform catalog icons: native SF Symbols on iOS, styled Material Symbols on Android, Web, and Flutter), `<Icon name="material:rocket_launch" size={20} />` / `Icons.Rounded.RocketLaunch` / `Symbols.rocket_launch` (~2,500+ compile-time Material Symbols; `AE1102` checks names with typo suggestions), and custom SVGs configured under `icons.custom.entries` in `aether_app_config.json` (`<Icon name="brand_mark" />` / `painterResource(R.drawable.brand_mark)` / `SvgPicture.asset(...)` / `Image("brand_mark")`). Bounded ternary/switch/map icon expressions resolve statically; unbounded runtime icon expressions warn (`AE1103`) unless bounded in `icons.material.include`.
 
 ## 3. Data, State, Host Embedding & Agent Tools
 

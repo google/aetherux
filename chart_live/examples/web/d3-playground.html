@@ -1,0 +1,195 @@
+<!doctype html>
+<!--
+Copyright 2026 Google LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>D3-Live playground</title>
+  <style>
+    :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { margin: 0; display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+    header { display: flex; gap: .75rem; align-items: center; padding: .5rem 1rem; border-bottom: 1px solid #8884; flex-wrap: wrap; }
+    header h1 { font-size: 1rem; margin: 0 auto 0 0; }
+    main { display: grid; grid-template-columns: minmax(300px, 2fr) 3fr; min-height: 0; }
+    .editors { display: grid; grid-template-rows: 3fr 1fr 1fr; min-height: 0; border-right: 1px solid #8884; }
+    textarea { font: 13px/1.5 ui-monospace, monospace; padding: .75rem 1rem; border: 0; border-bottom: 1px solid #8884; resize: none; background: transparent; color: inherit; }
+    section { overflow: auto; padding: 1rem; }
+    d3-live { width: 100%; max-width: 720px; border-radius: 8px; }
+    #diagnostics, #events { font: 12px ui-monospace, monospace; margin: .5rem 0 0; padding: 0; list-style: none; }
+    #diagnostics .error { color: #d93025; }
+    #diagnostics .warning { color: #b06000; }
+    #events li { opacity: .85; }
+    @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 45% 55%; } }
+  </style>
+  <!-- `npm run build` in packages/d3-live writes dist/. -->
+  <script type="module" src="../../packages/d3-live/dist/d3-live-element.min.mjs"></script>
+</head>
+<body>
+  <header>
+    <h1>D3-Live playground</h1>
+    <label>Theme <select id="theme"><option>auto</option><option>light</option><option>dark</option></select></label>
+    <label><input id="multi" type="checkbox"> Multi-select</label>
+    <label><input id="panzoom" type="checkbox"> Pan &amp; zoom</label>
+    <button id="svg" type="button">Download SVG</button>
+    <button id="share" type="button">Copy share link</button>
+  </header>
+  <main>
+    <div class="editors">
+      <textarea id="source" spellcheck="false" aria-label="D3 chart source"></textarea>
+      <textarea id="data" spellcheck="false" aria-label="data (JSON)"></textarea>
+      <textarea id="state" spellcheck="false" aria-label="state (JSON)"></textarea>
+    </div>
+    <section>
+      <d3-live id="chart" width="640" height="380" selectable edge-hits streaming></d3-live>
+      <p>Selected: <output id="selected">none</output></p>
+      <ul id="diagnostics" aria-live="polite"></ul>
+      <ul id="events"></ul>
+    </section>
+  </main>
+  <script type="module">
+    // Share links carry {code, data, state, width, height, theme} in the URL fragment, raw-DEFLATE
+    // compressed and base64url encoded (`#chart=z:...`, as `d3-live link` writes them).
+    const DEFAULT = {
+      code: `const m = {top: 16, right: 16, bottom: 32, left: 40};
+const x = d3.scaleBand().domain(data.map(d => d.month)).range([m.left, width - m.right]).padding(0.2);
+const y = d3.scaleLinear().domain([0, d3.max(data, d => d.total)]).nice().range([height - m.bottom, m.top]);
+svg.append("g").attr("transform", \`translate(0,\${height - m.bottom})\`).call(d3.axisBottom(x)).attr("color", theme.axis);
+svg.append("g").attr("transform", \`translate(\${m.left},0)\`).call(d3.axisLeft(y).ticks(5)).attr("color", theme.axis);
+svg.selectAll("rect").data(data, d => d.month).join("rect")
+  .attr("id", d => d.month)
+  .attr("aria-label", d => \`\${d.month}: \${d.total}\`)
+  .attr("x", d => x(d.month)).attr("y", d => y(d.total))
+  .attr("width", x.bandwidth()).attr("height", d => y(0) - y(d.total))
+  .attr("fill", d => d.month === state.highlight ? theme.palette[1] : theme.accent)
+  .on("click", (e, d) => emit("select", d.month));
+`,
+      data: [{month: 'Jan', total: 42}, {month: 'Feb', total: 68}, {month: 'Mar', total: 91}, {month: 'Apr', total: 57}],
+      state: {highlight: 'Mar'},
+    };
+
+    const b64url = {
+      encode(bytes) {
+        let s = '';
+        for (const b of bytes) s += String.fromCharCode(b);
+        return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      },
+      decode(text) {
+        const s = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+        return Uint8Array.from(s, (c) => c.charCodeAt(0));
+      },
+    };
+    const pipe = async (bytes, stream) =>
+      new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+    const encode = async (text) =>
+      'z:' + b64url.encode(await pipe(new TextEncoder().encode(text), new CompressionStream('deflate-raw')));
+    const decode = async (param) =>
+      new TextDecoder().decode(await pipe(b64url.decode(param.slice(2)), new DecompressionStream('deflate-raw')));
+
+    const $ = (id) => document.getElementById(id);
+    const chart = $('chart');
+    const source = $('source');
+    const dataEl = $('data');
+    const stateEl = $('state');
+
+    async function fromHash() {
+      const param = new URLSearchParams(location.hash.slice(1)).get('chart');
+      if (!param) return DEFAULT;
+      try {
+        return {...DEFAULT, data: [], state: {}, ...JSON.parse(await decode(param))};
+      } catch {
+        return DEFAULT;
+      }
+    }
+
+    function parse(el, fallback) {
+      try {
+        el.style.outline = '';
+        return el.value.trim() ? JSON.parse(el.value) : fallback;
+      } catch {
+        el.style.outline = '2px solid #d93025';
+        return undefined;
+      }
+    }
+
+    function load(p) {
+      source.value = p.code;
+      dataEl.value = JSON.stringify(p.data, null, 1);
+      stateEl.value = JSON.stringify(p.state ?? {}, null, 1);
+      if (p.width) chart.setAttribute('width', p.width);
+      if (p.height) chart.setAttribute('height', p.height);
+      chart.data = p.data;
+      chart.state = p.state ?? {};
+      chart.code = p.code;
+    }
+
+    function log(type, detail) {
+      const li = document.createElement('li');
+      li.textContent = `${type} ${JSON.stringify(detail)}`;
+      $('events').prepend(li);
+      while ($('events').children.length > 12) $('events').lastChild.remove();
+    }
+
+    function show(diags) {
+      $('diagnostics').replaceChildren(...diags.map((d) => {
+        const li = document.createElement('li');
+        li.className = d.severity;
+        li.textContent = `${d.code} ${d.message}` + (d.hint ? ` (${d.hint})` : '');
+        return li;
+      }));
+    }
+
+    chart.addEventListener('d3-render', (e) => show(e.detail.diagnostics));
+    chart.addEventListener('d3-error', (e) => show(e.detail.diagnostics));
+    chart.addEventListener('d3-select', (e) => {
+      $('selected').textContent = e.detail.ids.join(', ') || 'none';
+      log('d3-select', {ids: e.detail.ids, source: e.detail.source});
+    });
+    for (const t of ['d3-mark-click', 'd3-edge-click', 'd3-emit', 'd3-zoom', 'd3-brush']) {
+      chart.addEventListener(t, (e) => log(t, e.detail));
+    }
+    source.addEventListener('input', () => { chart.code = source.value; });
+    dataEl.addEventListener('input', () => { const v = parse(dataEl, []); if (v !== undefined) chart.data = v; });
+    stateEl.addEventListener('input', () => { const v = parse(stateEl, {}); if (v !== undefined) chart.state = v; });
+    $('theme').addEventListener('change', (e) => chart.setAttribute('theme', e.target.value));
+    $('multi').addEventListener('change', (e) => chart.toggleAttribute('multi-select', e.target.checked));
+    $('panzoom').addEventListener('change', (e) => chart.toggleAttribute('pan-zoom', e.target.checked));
+    $('svg').addEventListener('click', () => {
+      const svg = chart.shadowRoot.querySelector('.stage svg');
+      if (!svg) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([svg.outerHTML], {type: 'image/svg+xml'}));
+      a.download = 'chart.svg';
+      a.click();
+    });
+    $('share').addEventListener('click', async () => {
+      const payload = {
+        code: source.value,
+        data: parse(dataEl, []),
+        state: parse(stateEl, {}),
+        width: Number(chart.getAttribute('width')),
+        height: Number(chart.getAttribute('height')),
+      };
+      const url = new URL(location.href);
+      url.hash = 'chart=' + await encode(JSON.stringify(payload));
+      history.replaceState(null, '', url);
+      await navigator.clipboard?.writeText(url.href);
+    });
+    window.addEventListener('hashchange', async () => load(await fromHash()));
+    load(await fromHash());
+  </script>
+</body>
+</html>

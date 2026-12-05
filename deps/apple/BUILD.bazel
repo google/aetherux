@@ -1,0 +1,104 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Apple SDK frameworks and Swift libraries. Apple targets build on macOS hosts
+# only (build_defs/apple.bzl).
+
+load("//build_defs:apple.bzl", "APPLE_ONLY")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+# The SDK's frameworks, linked by name.
+[
+    cc_library(
+        name = framework,
+        linkopts = [
+            "-framework",
+            framework,
+        ],
+        target_compatible_with = APPLE_ONLY,
+    )
+    for framework in [
+        "AVFoundation",
+        "AVKit",
+        "AppKit",
+        "Combine",
+        "CoreGraphics",
+        "CoreHaptics",
+        "CoreText",
+        "CryptoKit",
+        "Foundation",
+        "ImageIO",
+        "LocalAuthentication",
+        "MapKit",
+        "MediaPlayer",
+        "Network",
+        "QuartzCore",
+        "RealityKit",
+        "SceneKit",
+        "SwiftUI",
+        "UIKit",
+        "UniformTypeIdentifiers",
+        "UserNotifications",
+        "VisionKit",
+        "WebKit",
+        "XCTest",
+    ]
+]
+
+# System modules Swift imports, with nothing to link.
+[
+    cc_library(
+        name = module,
+        target_compatible_with = APPLE_ONLY,
+    )
+    for module in [
+        "Darwin",
+        "_Builtin_stdbool",
+        "_Builtin_stddef",
+        "_Builtin_stdint",
+        "os",
+    ]
+]
+
+cc_library(
+    name = "SQLite3",
+    linkopts = ["-lsqlite3"],
+    target_compatible_with = APPLE_ONLY,
+)
+
+# lottie-ios (Apache-2.0), at a pinned release (bazel/downloads.bzl).
+alias(
+    name = "Lottie",
+    actual = "@aether_lottie_ios//:Lottie",
+)
+
+# SwiftProtobuf (Apache-2.0), as rules_swift fetches it, on macOS hosts.
+alias(
+    name = "SwiftProtobuf",
+    actual = "@rules_swift//proto/compilers:SwiftProtobuf" if not APPLE_ONLY else ":unavailable",
+)
+
+filegroup(
+    name = "unavailable",
+    target_compatible_with = ["@platforms//:incompatible"],
+)
+
+# Foundation, from the SDK.
+alias(
+    name = "swift_foundation",
+    actual = ":Foundation",
+)

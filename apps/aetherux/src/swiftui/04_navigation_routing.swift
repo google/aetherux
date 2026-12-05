@@ -54,7 +54,7 @@ struct NavigationRoutingScreen: View {
               .font(.subheadline)
               .foregroundStyle(AetherTheme.colors.textMuted)
               .multilineTextAlignment(.center)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
               Button("Go to details screen") {
                 path.append("/details")
@@ -117,7 +117,7 @@ struct NavigationRoutingScreen: View {
                   .font(.subheadline)
                   .foregroundStyle(AetherTheme.colors.textMuted)
                   .multilineTextAlignment(.center)
-                  .lineSpacing(AetherTheme.leading.relaxed)
+                  .lineSpacing(AetherTheme.leading.normal)
 
                   HStack(spacing: 12) {
                     Button("Back to home") {

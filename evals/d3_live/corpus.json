@@ -1,0 +1,2428 @@
+{
+  "suite": "d3_live_v2",
+  "version": "2.0.0",
+  "description": "40-task D3 v7 benchmark: 26 generation tasks (categorical, temporal, hierarchical, network with selectable edges, spatial, geographic, statistical), 8 interactive behaviors verified by scripted simulation, 3 selection-aware edits and 3 image-to-chart reconstructions.",
+  "tasks": [
+    {
+      "id": "d3_01_grouped_bar",
+      "family": "bar",
+      "title": "Grouped Regional Revenue Bar Chart",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on the provided `svg` (560x320) and `data` (`[{quarter, amer, emea, apac}]`), render a grouped vertical bar chart with `d3.scaleBand` for quarters, an inner `d3.scaleBand` for regions (`amer`, `emea`, `apac`), a nice `d3.scaleLinear` Y axis, bottom and left axes, and clickable `<rect>` bars emitting `emit('select', {quarter, key, value})`.",
+      "data": [
+        {"quarter": "Q1", "amer": 120, "emea": 85, "apac": 64},
+        {"quarter": "Q2", "amer": 138, "emea": 92, "apac": 78},
+        {"quarter": "Q3", "amer": 152, "emea": 104, "apac": 91},
+        {"quarter": "Q4", "amer": 176, "emea": 118, "apac": 109}
+      ],
+      "expectations": {
+        "min_marks": 20,
+        "expected_tags": ["g", "rect", "line", "text"],
+        "require_axes": true,
+        "min_picks": 12,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const keys = ['amer', 'emea', 'apac'];\nconst x0 = d3.scaleBand().domain(data.map(d => d.quarter)).range([48, width - 16]).paddingInner(0.2);\nconst x1 = d3.scaleBand().domain(keys).range([0, x0.bandwidth()]).padding(0.08);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d3.max(keys, k => d[k]))]).nice().range([height - 32, 16]);\nconst color = d3.scaleOrdinal().domain(keys).range(d3.schemeTableau10);\nsvg.append('g').attr('transform', `translate(0,${height - 32})`).call(d3.axisBottom(x0));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(5));\nconst groups = svg.append('g').selectAll('g.q').data(data).join('g').attr('class', 'q').attr('transform', d => `translate(${x0(d.quarter)},0)`);\ngroups.selectAll('rect').data(d => keys.map(k => ({quarter: d.quarter, key: k, value: d[k]}))).join('rect').attr('id', d => `bar_${d.quarter}_${d.key}`).attr('x', d => x1(d.key)).attr('y', d => y(d.value)).attr('width', x1.bandwidth()).attr('height', d => y(0) - y(d.value)).attr('fill', d => color(d.key)).attr('aria-label', d => `${d.quarter} ${d.key}: ${d.value}`).on('click', (ev, d) => emit('select', d));"
+    },
+    {
+      "id": "d3_02_stacked_area",
+      "family": "area",
+      "title": "Stacked Cloud Workload Area Chart",
+      "width": 560,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Render a stacked area chart over `data` (`[{month, batch, serving, training}]`) using `d3.stack().keys(...)`, `d3.area()` with `d3.curveMonotoneX`, X and Y axes, and clickable layer `<path>`s.",
+      "data": [
+        {"month": 1, "batch": 30, "serving": 45, "training": 25},
+        {"month": 2, "batch": 34, "serving": 50, "training": 38},
+        {"month": 3, "batch": 31, "serving": 56, "training": 49},
+        {"month": 4, "batch": 38, "serving": 62, "training": 64},
+        {"month": 5, "batch": 42, "serving": 68, "training": 79}
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": ["g", "path", "line", "text"],
+        "require_axes": true,
+        "min_picks": 3,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const keys = ['batch', 'serving', 'training'];\nconst series = d3.stack().keys(keys)(data);\nconst x = d3.scaleLinear().domain(d3.extent(data, d => d.month)).range([48, width - 16]);\nconst y = d3.scaleLinear().domain([0, d3.max(series, s => d3.max(s, d => d[1]))]).nice().range([height - 30, 16]);\nconst area = d3.area().x(d => x(d.data.month)).y0(d => y(d[0])).y1(d => y(d[1])).curve(d3.curveMonotoneX);\nsvg.append('g').attr('transform', `translate(0,${height - 30})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(5));\nsvg.append('g').selectAll('path.layer').data(series).join('path').attr('class', 'layer').attr('id', d => `layer_${d.key}`).attr('d', area).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('fill-opacity', 0.85).attr('aria-label', d => d.key).on('click', (ev, d) => emit('layer', {key: d.key}));"
+    },
+    {
+      "id": "d3_03_utc_multi_line",
+      "family": "line",
+      "title": "UTC Multi-Series Latency Line Chart",
+      "width": 560,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Parse ISO dates with `d3.isoParse` / `d3.utcParse('%Y-%m-%d')`, build a `d3.scaleUtc` X axis and `d3.scaleLinear` Y axis, draw `p50` and `p99` lines with `d3.line()`, and attach clickable `<circle>` markers for `p99` points.",
+      "data": [
+        {"date": "2026-01-01", "p50": 18, "p99": 62},
+        {"date": "2026-02-01", "p50": 17, "p99": 58},
+        {"date": "2026-03-01", "p50": 19, "p99": 71},
+        {"date": "2026-04-01", "p50": 15, "p99": 49},
+        {"date": "2026-05-01", "p50": 14, "p99": 44}
+      ],
+      "expectations": {
+        "min_marks": 15,
+        "expected_tags": ["g", "path", "circle", "text"],
+        "require_axes": true,
+        "min_picks": 5,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const parse = d3.utcParse('%Y-%m-%d');\nconst rows = data.map(d => ({dt: parse(d.date), date: d.date, p50: d.p50, p99: d.p99}));\nconst x = d3.scaleUtc().domain(d3.extent(rows, d => d.dt)).range([48, width - 20]);\nconst y = d3.scaleLinear().domain([0, d3.max(rows, d => d.p99)]).nice().range([height - 30, 16]);\nsvg.append('g').attr('transform', `translate(0,${height - 30})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(5));\nconst line50 = d3.line().x(d => x(d.dt)).y(d => y(d.p50));\nconst line99 = d3.line().x(d => x(d.dt)).y(d => y(d.p99));\nsvg.append('path').datum(rows).attr('fill', 'none').attr('stroke', '#0ea5e9').attr('stroke-width', 2).attr('d', line50);\nsvg.append('path').datum(rows).attr('fill', 'none').attr('stroke', '#ef4444').attr('stroke-width', 2.5).attr('d', line99);\nsvg.append('g').selectAll('circle.pt').data(rows).join('circle').attr('class', 'pt').attr('id', d => `pt_${d.date}`).attr('cx', d => x(d.dt)).attr('cy', d => y(d.p99)).attr('r', 4.5).attr('fill', '#ef4444').attr('aria-label', d => `${d.date}: ${d.p99}ms`).on('click', (ev, d) => emit('point', {date: d.date, p99: d.p99}));"
+    },
+    {
+      "id": "d3_04_donut_pie",
+      "family": "pie",
+      "title": "Cost Allocation Donut Chart",
+      "width": 360,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Render a centered donut chart using `d3.pie().value(d => d.share).sort(null)` and `d3.arc().innerRadius(56).outerRadius(116)` with slice `<path>`s, centroid `<text>` labels, and click handlers.",
+      "data": [
+        {"segment": "Compute", "share": 44},
+        {"segment": "Storage", "share": 26},
+        {"segment": "Network", "share": 18},
+        {"segment": "Security", "share": 12}
+      ],
+      "expectations": {
+        "min_marks": 8,
+        "expected_tags": ["g", "path", "text"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const pie = d3.pie().value(d => d.share).sort(null);\nconst arc = d3.arc().innerRadius(56).outerRadius(116);\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\nconst arcs = pie(data);\ng.selectAll('path.slice').data(arcs).join('path').attr('class', 'slice').attr('id', d => `slice_${d.data.segment}`).attr('d', arc).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('stroke', '#ffffff').attr('stroke-width', 1.5).attr('aria-label', d => `${d.data.segment}: ${d.data.share}%`).on('click', (ev, d) => emit('slice', d.data));\ng.selectAll('text.lbl').data(arcs).join('text').attr('class', 'lbl').attr('transform', d => `translate(${arc.centroid(d)})`).attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', '#ffffff').text(d => d.data.segment);"
+    },
+    {
+      "id": "d3_05_scatter_symbols",
+      "family": "scatter",
+      "title": "Model Accuracy vs Latency Symbol Scatter Plot",
+      "width": 520,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Plot models on X (`latencyMs`) and Y (`accuracy`) with `d3.scaleLinear`, size symbols by `paramsB` via `d3.symbol()`, render X and Y axes, and make each symbol clickable with a `<title>` tooltip.",
+      "data": [
+        {"model": "Nano", "latencyMs": 12, "accuracy": 78.4, "paramsB": 2},
+        {"model": "Flash", "latencyMs": 28, "accuracy": 86.2, "paramsB": 8},
+        {"model": "Pro", "latencyMs": 64, "accuracy": 91.5, "paramsB": 32},
+        {"model": "Ultra", "latencyMs": 115, "accuracy": 94.1, "paramsB": 70}
+      ],
+      "expectations": {
+        "min_marks": 14,
+        "expected_tags": ["g", "path", "line", "text"],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const x = d3.scaleLinear().domain([0, 130]).nice().range([48, width - 20]);\nconst y = d3.scaleLinear().domain([70, 100]).nice().range([height - 32, 16]);\nconst size = d3.scaleSqrt().domain([1, 80]).range([60, 260]);\nsvg.append('g').attr('transform', `translate(0,${height - 32})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(5));\nconst pts = svg.append('g').selectAll('path.sym').data(data).join('path').attr('class', 'sym').attr('id', d => `model_${d.model}`).attr('transform', d => `translate(${x(d.latencyMs)},${y(d.accuracy)})`).attr('d', (d, i) => d3.symbol(d3.symbols[i % d3.symbols.length], size(d.paramsB))()).attr('fill', (d, i) => d3.schemeTableau10[i]).on('click', (ev, d) => emit('model', d));\npts.append('title').text(d => `${d.model}: ${d.accuracy}% @ ${d.latencyMs}ms`);"
+    },
+    {
+      "id": "d3_06_treemap",
+      "family": "hierarchy",
+      "title": "Bundle Size Squarified Treemap",
+      "width": 520,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Compute a `d3.hierarchy(data).sum(d => d.kb)` layout with `d3.treemap().size([width, height]).padding(3)` and render clickable leaf `<rect>` cells with `<text>` labels.",
+      "data": {
+        "name": "bundle",
+        "children": [
+          {"name": "core", "children": [{"name": "scales", "kb": 14}, {"name": "shapes", "kb": 18}]},
+          {"name": "layouts", "children": [{"name": "hierarchy", "kb": 12}, {"name": "geo", "kb": 16}, {"name": "sankey", "kb": 9}]}
+        ]
+      },
+      "expectations": {
+        "min_marks": 10,
+        "expected_tags": ["g", "rect", "text"],
+        "require_axes": false,
+        "min_picks": 5,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const root = d3.hierarchy(data).sum(d => d.kb || 0).sort((a, b) => (b.value || 0) - (a.value || 0));\nd3.treemap().size([width, height]).padding(3)(root);\nconst leaves = root.leaves();\nconst color = d3.scaleOrdinal(d3.schemeTableau10);\nconst cell = svg.selectAll('g.leaf').data(leaves).join('g').attr('class', 'leaf').attr('transform', d => `translate(${d.x0},${d.y0})`);\ncell.append('rect').attr('id', d => `leaf_${d.data.name}`).attr('width', d => Math.max(1, d.x1 - d.x0)).attr('height', d => Math.max(1, d.y1 - d.y0)).attr('fill', d => color(d.parent ? d.parent.data.name : d.data.name)).attr('rx', 3).attr('aria-label', d => `${d.data.name}: ${d.value} KB`).on('click', (ev, d) => emit('leaf', {name: d.data.name, kb: d.value}));\ncell.append('text').attr('x', 6).attr('y', 16).attr('font-size', 11).attr('fill', '#ffffff').text(d => d.data.name);"
+    },
+    {
+      "id": "d3_07_circle_pack",
+      "family": "hierarchy",
+      "title": "Service Dependency Circle Packing",
+      "width": 380,
+      "height": 380,
+      "theme": "light",
+      "prompt": "Use `d3.pack().size([width - 8, height - 8]).padding(4)` over `d3.hierarchy(data).sum(d => d.rps)` and render nested `<circle>` nodes with clickable leaf circles.",
+      "data": {
+        "name": "mesh",
+        "children": [
+          {"name": "auth", "rps": 420},
+          {"name": "search", "rps": 910},
+          {"name": "checkout", "children": [{"name": "cart", "rps": 310}, {"name": "pay", "rps": 195}]}
+        ]
+      },
+      "expectations": {
+        "min_marks": 6,
+        "expected_tags": ["circle", "text"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const root = d3.pack().size([width - 8, height - 8]).padding(4)(d3.hierarchy(data).sum(d => d.rps || 0));\nsvg.selectAll('circle.node').data(root.descendants()).join('circle').attr('class', 'node').attr('id', d => `pack_${d.data.name}`).attr('cx', d => d.x + 4).attr('cy', d => d.y + 4).attr('r', d => d.r).attr('fill', d => d.children ? '#e2e8f0' : '#2563eb').attr('fill-opacity', d => d.children ? 0.5 : 0.85).attr('stroke', '#1e40af').on('click', function(ev, d) { if (!d.children) emit('service', {name: d.data.name, rps: d.value}); });\nsvg.selectAll('text.lbl').data(root.leaves()).join('text').attr('class', 'lbl').attr('x', d => d.x + 4).attr('y', d => d.y + 4).attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', '#ffffff').text(d => d.data.name);"
+    },
+    {
+      "id": "d3_08_sunburst_partition",
+      "family": "hierarchy",
+      "title": "Storage Footprint Sunburst Partition",
+      "width": 360,
+      "height": 360,
+      "theme": "light",
+      "prompt": "Compute `d3.partition().size([2 * Math.PI, radius])` on `d3.hierarchy(data).sum(d => d.gb)` and draw radial arc `<path>`s for non-root nodes with click handlers.",
+      "data": {
+        "name": "storage",
+        "children": [
+          {"name": "logs", "children": [{"name": "hot", "gb": 140}, {"name": "cold", "gb": 320}]},
+          {"name": "media", "children": [{"name": "video", "gb": 480}, {"name": "img", "gb": 190}]}
+        ]
+      },
+      "expectations": {
+        "min_marks": 6,
+        "expected_tags": ["g", "path"],
+        "require_axes": false,
+        "min_picks": 6,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const radius = Math.min(width, height) / 2 - 8;\nconst root = d3.partition().size([2 * Math.PI, radius])(d3.hierarchy(data).sum(d => d.gb || 0));\nconst arc = d3.arc().startAngle(d => d.x0).endAngle(d => d.x1).innerRadius(d => d.y0).outerRadius(d => d.y1 - 1);\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\ng.selectAll('path.ring').data(root.descendants().filter(d => d.depth > 0)).join('path').attr('class', 'ring').attr('id', d => `sun_${d.data.name}`).attr('d', arc).attr('fill', (d, i) => d3.schemeTableau10[i % 10]).attr('aria-label', d => `${d.data.name}: ${d.value} GB`).on('click', (ev, d) => emit('ring', {name: d.data.name, gb: d.value}));"
+    },
+    {
+      "id": "d3_09_tidy_tree",
+      "family": "hierarchy",
+      "title": "Org Reporting Tidy Tree",
+      "width": 520,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Lay out `data` with `d3.tree().size([height - 32, width - 120])`, draw `d3.linkHorizontal()` `<path>` edges, and render clickable node `<circle>`s + `<text>` labels.",
+      "data": {
+        "name": "VP",
+        "children": [
+          {"name": "Platform", "children": [{"name": "Runtime"}, {"name": "Compiler"}]},
+          {"name": "Product", "children": [{"name": "Mobile"}, {"name": "Web"}]}
+        ]
+      },
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": ["g", "path", "circle", "text"],
+        "require_axes": false,
+        "min_picks": 7,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const root = d3.tree().size([height - 32, width - 120])(d3.hierarchy(data));\nconst g = svg.append('g').attr('transform', 'translate(60,16)');\nconst link = d3.linkHorizontal().x(d => d.y).y(d => d.x);\ng.selectAll('path.link').data(root.links()).join('path').attr('class', 'link').attr('fill', 'none').attr('stroke', '#94a3b8').attr('stroke-width', 1.5).attr('d', link);\nconst node = g.selectAll('g.node').data(root.descendants()).join('g').attr('class', 'node').attr('transform', d => `translate(${d.y},${d.x})`);\nnode.append('circle').attr('id', d => `node_${d.data.name}`).attr('r', 5).attr('fill', '#2563eb').attr('aria-label', d => d.data.name).on('click', (ev, d) => emit('node', {name: d.data.name}));\nnode.append('text').attr('x', d => d.children ? -8 : 8).attr('dy', 4).attr('text-anchor', d => d.children ? 'end' : 'start').attr('font-size', 11).text(d => d.data.name);"
+    },
+    {
+      "id": "d3_10_radial_cluster",
+      "family": "hierarchy",
+      "title": "Taxonomy Radial Dendrogram",
+      "width": 380,
+      "height": 380,
+      "theme": "light",
+      "prompt": "Use `d3.cluster().size([2 * Math.PI, radius])` and `d3.linkRadial().angle(d => d.x).radius(d => d.y)` to render a radial cluster dendrogram with clickable leaf nodes.",
+      "data": {
+        "name": "Charts",
+        "children": [
+          {"name": "Cartesian", "children": [{"name": "Bar"}, {"name": "Line"}]},
+          {"name": "Polar", "children": [{"name": "Pie"}, {"name": "Chord"}]}
+        ]
+      },
+      "expectations": {
+        "min_marks": 10,
+        "expected_tags": ["g", "path", "circle"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const radius = Math.min(width, height) / 2 - 36;\nconst root = d3.cluster().size([2 * Math.PI, radius])(d3.hierarchy(data));\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\ng.selectAll('path.rk').data(root.links()).join('path').attr('class', 'rk').attr('fill', 'none').attr('stroke', '#64748b').attr('d', d3.linkRadial().angle(d => d.x).radius(d => d.y));\ng.selectAll('circle.nd').data(root.leaves()).join('circle').attr('class', 'nd').attr('id', d => `rad_${d.data.name}`).attr('cx', d => Math.cos(d.x - Math.PI / 2) * d.y).attr('cy', d => Math.sin(d.x - Math.PI / 2) * d.y).attr('r', 5).attr('fill', '#0d9488').attr('aria-label', d => d.data.name).on('click', (ev, d) => emit('leaf', {name: d.data.name}));"
+    },
+    {
+      "id": "d3_11_chord_flow",
+      "family": "network",
+      "title": "Inter-Region Traffic Chord Diagram",
+      "width": 380,
+      "height": 380,
+      "theme": "light",
+      "prompt": "Compute `d3.chord().padAngle(0.05)` over `data.matrix`, render outer group `d3.arc()` `<path>`s and inner `d3.ribbon()` `<path>`s with click handlers on ribbons.",
+      "data": {
+        "names": ["US", "EU", "APAC"],
+        "matrix": [
+          [0, 42, 28],
+          [36, 0, 19],
+          [24, 17, 0]
+        ]
+      },
+      "expectations": {
+        "min_marks": 6,
+        "expected_tags": ["g", "path"],
+        "require_axes": false,
+        "min_picks": 3,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const outerR = Math.min(width, height) / 2 - 20;\nconst innerR = outerR - 14;\nconst chords = d3.chord().padAngle(0.05)(data.matrix);\nconst arc = d3.arc().innerRadius(innerR).outerRadius(outerR);\nconst ribbon = d3.ribbon().radius(innerR);\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\ng.append('g').selectAll('path.grp').data(chords.groups).join('path').attr('class', 'grp').attr('d', arc).attr('fill', d => d3.schemeTableau10[d.index]);\ng.append('g').selectAll('path.rib').data(chords).join('path').attr('class', 'rib').attr('id', (d, i) => `rib_${i}`).attr('d', ribbon).attr('fill', d => d3.schemeTableau10[d.source.index]).attr('fill-opacity', 0.65).on('click', (ev, d) => emit('flow', {source: data.names[d.source.index], target: data.names[d.target.index]}));"
+    },
+    {
+      "id": "d3_12_sankey_energy",
+      "family": "network",
+      "title": "Pipeline Stage Sankey Diagram",
+      "width": 540,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Lay out `data` (`{nodes, links}`) with `d3.sankey().nodeWidth(16).nodePadding(14).extent([[16, 16], [width - 16, height - 16]])`, draw `d3.sankeyLinkHorizontal()` strokes, and render clickable node `<rect>`s.",
+      "data": {
+        "nodes": [{"name": "Ingest"}, {"name": "Validate"}, {"name": "Warehouse"}, {"name": "Deadletter"}],
+        "links": [
+          {"source": 0, "target": 1, "value": 100},
+          {"source": 1, "target": 2, "value": 92},
+          {"source": 1, "target": 3, "value": 8}
+        ]
+      },
+      "expectations": {
+        "min_marks": 7,
+        "expected_tags": ["g", "path", "rect", "text"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const graph = d3.sankey().nodeWidth(16).nodePadding(14).extent([[16, 16], [width - 16, height - 16]])(data);\nsvg.append('g').selectAll('path.slink').data(graph.links).join('path').attr('class', 'slink').attr('d', d3.sankeyLinkHorizontal()).attr('fill', 'none').attr('stroke', '#94a3b8').attr('stroke-opacity', 0.55).attr('stroke-width', d => Math.max(1.5, d.width));\nconst n = svg.append('g').selectAll('g.snode').data(graph.nodes).join('g').attr('class', 'snode');\nn.append('rect').attr('id', d => `sankey_${d.name}`).attr('x', d => d.x0).attr('y', d => d.y0).attr('width', d => Math.max(2, d.x1 - d.x0)).attr('height', d => Math.max(2, d.y1 - d.y0)).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('aria-label', d => `${d.name}: ${d.value}`).on('click', (ev, d) => emit('stage', {name: d.name, value: d.value}));\nn.append('text').attr('x', d => d.x0 < width / 2 ? d.x1 + 6 : d.x0 - 6).attr('y', d => (d.y0 + d.y1) / 2).attr('dy', 4).attr('text-anchor', d => d.x0 < width / 2 ? 'start' : 'end').attr('font-size', 11).text(d => d.name);"
+    },
+    {
+      "id": "d3_13_force_network",
+      "family": "network",
+      "title": "Static Ticked Force-Directed Microservice Graph",
+      "width": 440,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Run a deterministic headless `d3.forceSimulation(nodes)` with `forceLink`, `forceManyBody`, and `forceCenter(width/2, height/2)` (`sim.stop(); sim.tick(120)`), then render `<line>` edges and clickable `<circle>` nodes.",
+      "data": {
+        "nodes": [{"id": "gateway"}, {"id": "auth"}, {"id": "billing"}, {"id": "ledger"}, {"id": "notify"}],
+        "links": [
+          {"source": "gateway", "target": "auth"},
+          {"source": "gateway", "target": "billing"},
+          {"source": "billing", "target": "ledger"},
+          {"source": "billing", "target": "notify"}
+        ]
+      },
+      "expectations": {
+        "min_marks": 9,
+        "expected_tags": ["g", "line", "circle"],
+        "require_axes": false,
+        "min_picks": 5,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const nodes = data.nodes.map(d => ({...d}));\nconst links = data.links.map(d => ({...d}));\nconst sim = d3.forceSimulation(nodes).force('link', d3.forceLink(links).id(d => d.id).distance(72)).force('charge', d3.forceManyBody().strength(-160)).force('center', d3.forceCenter(width / 2, height / 2)).stop();\nsim.tick(120);\nsvg.append('g').selectAll('line.edge').data(links).join('line').attr('class', 'edge').attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y).attr('stroke', '#94a3b8').attr('stroke-width', 1.5);\nsvg.append('g').selectAll('circle.svc').data(nodes).join('circle').attr('class', 'svc').attr('id', d => `svc_${d.id}`).attr('cx', d => d.x).attr('cy', d => d.y).attr('r', 9).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('aria-label', d => d.id).on('click', (ev, d) => emit('svc', {id: d.id}));"
+    },
+    {
+      "id": "d3_14_contours_density",
+      "family": "spatial",
+      "title": "Marching-Squares Elevation Contours",
+      "width": 400,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Compute marching-squares isolines over a 20x15 scalar grid using `d3.contours().size([20, 15]).thresholds([0.2, 0.4, 0.6, 0.8])` and render scaled GeoJSON `<path>` bands colored with `d3.interpolateViridis`.",
+      "data": {"nx": 20, "ny": 15},
+      "expectations": {
+        "min_marks": 4,
+        "expected_tags": ["path"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const nx = data.nx, ny = data.ny;\nconst grid = new Array(nx * ny);\nfor (let j = 0; j < ny; j++) {\n  for (let i = 0; i < nx; i++) {\n    const dx = (i - nx / 2) / (nx / 2);\n    const dy = (j - ny / 2) / (ny / 2);\n    grid[j * nx + i] = Math.exp(-(dx * dx + dy * dy) * 2.2);\n  }\n}\nconst contours = d3.contours().size([nx, ny]).thresholds([0.2, 0.4, 0.6, 0.8])(grid);\nconst pathGen = d3.geoPath(d3.geoIdentity().scale(width / nx));\nsvg.selectAll('path.iso').data(contours).join('path').attr('class', 'iso').attr('id', (d, i) => `iso_${i}`).attr('d', pathGen).attr('fill', d => d3.interpolateViridis(d.value)).attr('stroke', '#0f172a').attr('stroke-width', 0.75).on('click', (ev, d) => emit('level', {value: d.value}));"
+    },
+    {
+      "id": "d3_15_voronoi_cells",
+      "family": "spatial",
+      "title": "Station Coverage Voronoi Tessellation",
+      "width": 440,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Construct `d3.Delaunay.from(data, d => d.x, d => d.y).voronoi([8, 8, width - 8, height - 8])` and render clickable Voronoi cell `<path>`s plus station `<circle>`s.",
+      "data": [
+        {"id": "S1", "x": 90, "y": 80},
+        {"id": "S2", "x": 220, "y": 70},
+        {"id": "S3", "x": 350, "y": 110},
+        {"id": "S4", "x": 140, "y": 210},
+        {"id": "S5", "x": 300, "y": 220}
+      ],
+      "expectations": {
+        "min_marks": 10,
+        "expected_tags": ["g", "path", "circle"],
+        "require_axes": false,
+        "min_picks": 5,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const delaunay = d3.Delaunay.from(data, d => d.x, d => d.y);\nconst voronoi = delaunay.voronoi([8, 8, width - 8, height - 8]);\nsvg.append('g').selectAll('path.cell').data(data).join('path').attr('class', 'cell').attr('id', d => `cell_${d.id}`).attr('d', (d, i) => voronoi.renderCell(i)).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('fill-opacity', 0.25).attr('stroke', '#334155').attr('aria-label', d => d.id).on('click', (ev, d) => emit('station', d));\nsvg.append('g').selectAll('circle.st').data(data).join('circle').attr('class', 'st').attr('cx', d => d.x).attr('cy', d => d.y).attr('r', 4).attr('fill', '#0f172a');"
+    },
+    {
+      "id": "d3_16_geo_world",
+      "family": "geo",
+      "title": "NaturalEarth1 Graticule & Region Map",
+      "width": 520,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Project GeoJSON region polygons and `d3.geoGraticule10()` using `d3.geoNaturalEarth1().fitSize([width - 16, height - 16], data)` and `d3.geoPath()`, with clickable region polygons.",
+      "data": {
+        "type": "FeatureCollection",
+        "features": [
+          {
+            "type": "Feature",
+            "properties": {"name": "West"},
+            "geometry": {"type": "Polygon", "coordinates": [[[-125, 25], [-70, 25], [-70, 55], [-125, 55], [-125, 25]]]}
+          },
+          {
+            "type": "Feature",
+            "properties": {"name": "East"},
+            "geometry": {"type": "Polygon", "coordinates": [[[0, 35], [45, 35], [45, 60], [0, 60], [0, 35]]]}
+          }
+        ]
+      },
+      "expectations": {
+        "min_marks": 3,
+        "expected_tags": ["path"],
+        "require_axes": false,
+        "min_picks": 2,
+        "require_polygonal_pick": true
+      },
+      "reference_code": "const proj = d3.geoNaturalEarth1().translate([width / 2, height / 2]).scale(90);\nconst path = d3.geoPath(proj);\nsvg.append('path').datum(d3.geoGraticule10()).attr('d', path).attr('fill', 'none').attr('stroke', '#cbd5e1').attr('stroke-width', 0.7);\nsvg.selectAll('path.region').data(data.features).join('path').attr('class', 'region').attr('id', d => `geo_${d.properties.name}`).attr('d', path).attr('fill', (d, i) => d3.schemeTableau10[i]).attr('stroke', '#0f172a').attr('aria-label', d => d.properties.name).on('click', (ev, d) => emit('region', d.properties));"
+    },
+    {
+      "id": "d3_17_heatmap_matrix",
+      "family": "matrix",
+      "title": "Day-by-Slot Error Rate Heatmap",
+      "width": 480,
+      "height": 280,
+      "theme": "light",
+      "prompt": "Render a 2D `d3.scaleBand` × `d3.scaleBand` heatmap colored by `d3.scaleSequential(d3.interpolateYlOrRd)` with X/Y axes and clickable cells carrying `<title>` tooltips.",
+      "data": [
+        {"day": "Mon", "slot": "AM", "err": 0.4},
+        {"day": "Mon", "slot": "PM", "err": 1.2},
+        {"day": "Tue", "slot": "AM", "err": 0.7},
+        {"day": "Tue", "slot": "PM", "err": 2.6},
+        {"day": "Wed", "slot": "AM", "err": 0.3},
+        {"day": "Wed", "slot": "PM", "err": 0.9}
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": ["g", "rect", "text"],
+        "require_axes": true,
+        "min_picks": 6,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const days = ['Mon', 'Tue', 'Wed'];\nconst slots = ['AM', 'PM'];\nconst x = d3.scaleBand().domain(days).range([48, width - 16]).padding(0.08);\nconst y = d3.scaleBand().domain(slots).range([16, height - 32]).padding(0.08);\nconst color = d3.scaleSequential(d3.interpolateYlOrRd).domain([0, 3]);\nsvg.append('g').attr('transform', `translate(0,${height - 32})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y));\nconst cells = svg.append('g').selectAll('rect.cell').data(data).join('rect').attr('class', 'cell').attr('id', d => `hm_${d.day}_${d.slot}`).attr('x', d => x(d.day)).attr('y', d => y(d.slot)).attr('width', x.bandwidth()).attr('height', y.bandwidth()).attr('rx', 4).attr('fill', d => color(d.err)).on('click', (ev, d) => emit('cell', d));\ncells.append('title').text(d => `${d.day} ${d.slot}: ${d.err}%`);"
+    },
+    {
+      "id": "d3_18_histogram_bins",
+      "family": "statistical",
+      "title": "Response Size Distribution Histogram",
+      "width": 520,
+      "height": 280,
+      "theme": "light",
+      "prompt": "Bin numeric `data` values with `d3.bin().domain([0, 100]).thresholds(5)` and render histogram `<rect>` bars with bottom and left axes and click handlers.",
+      "data": [8, 12, 15, 22, 27, 31, 35, 38, 42, 47, 51, 58, 63, 72, 84, 91],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": ["g", "rect", "line", "text"],
+        "require_axes": true,
+        "min_picks": 5,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const x = d3.scaleLinear().domain([0, 100]).range([48, width - 16]);\nconst bins = d3.bin().domain(x.domain()).thresholds([20, 40, 60, 80])(data);\nconst y = d3.scaleLinear().domain([0, d3.max(bins, b => b.length)]).nice().range([height - 30, 16]);\nsvg.append('g').attr('transform', `translate(0,${height - 30})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(4));\nsvg.append('g').selectAll('rect.bin').data(bins).join('rect').attr('class', 'bin').attr('id', (b, i) => `bin_${i}`).attr('x', b => x(b.x0) + 1).attr('y', b => y(b.length)).attr('width', b => Math.max(1, x(b.x1) - x(b.x0) - 2)).attr('height', b => y(0) - y(b.length)).attr('fill', '#4f46e5').attr('aria-label', b => `${b.x0}-${b.x1}: ${b.length}`).on('click', (ev, b) => emit('bin', {x0: b.x0, x1: b.x1, count: b.length}));"
+    },
+    {
+      "id": "d3_19_box_whisker",
+      "family": "statistical",
+      "title": "Cluster Latency Quantile Box-and-Whisker Plot",
+      "width": 480,
+      "height": 300,
+      "theme": "light",
+      "prompt": "Compute `q1`, `median`, and `q3` per cluster using `d3.quantile` on sorted samples, render vertical whisker `<line>`s, IQR `<rect>` boxes, median `<line>`s, X/Y axes, and click handlers on IQR boxes.",
+      "data": [
+        {"cluster": "us-east", "samples": [11, 14, 16, 18, 21, 24, 29]},
+        {"cluster": "eu-west", "samples": [15, 19, 22, 25, 28, 33, 41]},
+        {"cluster": "ap-south", "samples": [21, 26, 30, 34, 39, 45, 54]}
+      ],
+      "expectations": {
+        "min_marks": 15,
+        "expected_tags": ["g", "rect", "line", "text"],
+        "require_axes": true,
+        "min_picks": 3,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const stats = data.map(d => {\n  const s = [...d.samples].sort(d3.ascending);\n  return {cluster: d.cluster, min: s[0], q1: d3.quantile(s, 0.25), med: d3.quantile(s, 0.5), q3: d3.quantile(s, 0.75), max: s[s.length - 1]};\n});\nconst x = d3.scaleBand().domain(stats.map(d => d.cluster)).range([48, width - 20]).padding(0.4);\nconst y = d3.scaleLinear().domain([0, 60]).nice().range([height - 30, 16]);\nsvg.append('g').attr('transform', `translate(0,${height - 30})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', 'translate(48,0)').call(d3.axisLeft(y).ticks(5));\nconst g = svg.append('g').selectAll('g.box').data(stats).join('g').attr('class', 'box');\ng.append('line').attr('x1', d => x(d.cluster) + x.bandwidth() / 2).attr('x2', d => x(d.cluster) + x.bandwidth() / 2).attr('y1', d => y(d.min)).attr('y2', d => y(d.max)).attr('stroke', '#334155');\ng.append('rect').attr('id', d => `box_${d.cluster}`).attr('x', d => x(d.cluster)).attr('y', d => y(d.q3)).attr('width', x.bandwidth()).attr('height', d => Math.max(2, y(d.q1) - y(d.q3))).attr('fill', '#38bdf8').attr('stroke', '#0284c7').attr('aria-label', d => `${d.cluster} median ${d.med}`).on('click', (ev, d) => emit('box', d));\ng.append('line').attr('x1', d => x(d.cluster)).attr('x2', d => x(d.cluster) + x.bandwidth()).attr('y1', d => y(d.med)).attr('y2', d => y(d.med)).attr('stroke', '#0f172a').attr('stroke-width', 2);"
+    },
+    {
+      "id": "d3_20_radial_area",
+      "family": "radial",
+      "title": "Seasonal Temperature Range Radial Area Chart",
+      "width": 360,
+      "height": 360,
+      "theme": "light",
+      "prompt": "Render a polar temperature band chart using `d3.areaRadial()` and `d3.lineRadial()` with concentric reference `<circle>` rings and clickable month markers.",
+      "data": [
+        {"m": 0, "lo": 4, "hi": 11, "avg": 7.5},
+        {"m": 1, "lo": 6, "hi": 14, "avg": 10.0},
+        {"m": 2, "lo": 10, "hi": 19, "avg": 14.5},
+        {"m": 3, "lo": 14, "hi": 25, "avg": 19.5},
+        {"m": 4, "lo": 12, "hi": 22, "avg": 17.0},
+        {"m": 5, "lo": 7, "hi": 15, "avg": 11.0}
+      ],
+      "expectations": {
+        "min_marks": 10,
+        "expected_tags": ["g", "circle", "path"],
+        "require_axes": false,
+        "min_picks": 6,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const outerR = Math.min(width, height) / 2 - 20;\nconst innerR = 32;\nconst angle = d3.scaleLinear().domain([0, data.length]).range([0, 2 * Math.PI]);\nconst r = d3.scaleLinear().domain([0, 30]).range([innerR, outerR]);\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\n[10, 20, 30].forEach(t => g.append('circle').attr('r', r(t)).attr('fill', 'none').attr('stroke', '#cbd5e1').attr('stroke-dasharray', '2,2'));\nconst area = d3.areaRadial().angle(d => angle(d.m)).innerRadius(d => r(d.lo)).outerRadius(d => r(d.hi)).curve(d3.curveCatmullRomClosed);\nconst line = d3.lineRadial().angle(d => angle(d.m)).radius(d => r(d.avg)).curve(d3.curveCatmullRomClosed);\ng.append('path').datum(data).attr('fill', '#38bdf8').attr('fill-opacity', 0.35).attr('d', area);\ng.append('path').datum(data).attr('fill', 'none').attr('stroke', '#0284c7').attr('stroke-width', 2).attr('d', line);\ng.selectAll('circle.m').data(data).join('circle').attr('class', 'm').attr('id', d => `m_${d.m}`).attr('cx', d => Math.cos(angle(d.m) - Math.PI / 2) * r(d.avg)).attr('cy', d => Math.sin(angle(d.m) - Math.PI / 2) * r(d.avg)).attr('r', 4.5).attr('fill', '#0369a1').on('click', (ev, d) => emit('month', d));"
+    },
+    {
+      "id": "d3_21_horizontal_bar",
+      "family": "bar",
+      "title": "Sorted Horizontal Bar Chart",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{lang, users}]`), render a horizontal bar chart sorted by `users` descending with a `d3.scaleBand` Y axis of languages, a `d3.scaleLinear` X axis, left and bottom axes, value labels at the end of each bar, and clickable `<rect>` bars (with `id` and `aria-label`) emitting `emit('select', d)`.",
+      "data": [
+        {
+          "lang": "Python",
+          "users": 68
+        },
+        {
+          "lang": "JavaScript",
+          "users": 63
+        },
+        {
+          "lang": "TypeScript",
+          "users": 44
+        },
+        {
+          "lang": "Java",
+          "users": 35
+        },
+        {
+          "lang": "Go",
+          "users": 21
+        },
+        {
+          "lang": "Rust",
+          "users": 17
+        },
+        {
+          "lang": "Kotlin",
+          "users": 12
+        },
+        {
+          "lang": "Swift",
+          "users": 9
+        }
+      ],
+      "expectations": {
+        "min_marks": 24,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 8,
+        "require_polygonal_pick": false,
+        "required_text": [
+          "Python",
+          "68"
+        ]
+      },
+      "reference_code": "const m = {top: 12, right: 40, bottom: 28, left: 84};\nconst rows = data.slice().sort((a, b) => d3.descending(a.users, b.users));\nconst y = d3.scaleBand().domain(rows.map(d => d.lang)).range([m.top, height - m.bottom]).padding(0.2);\nconst x = d3.scaleLinear().domain([0, d3.max(rows, d => d.users)]).nice().range([m.left, width - m.right]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y));\nsvg.selectAll('rect.bar').data(rows).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.lang}`)\n  .attr('x', m.left).attr('y', d => y(d.lang)).attr('width', d => x(d.users) - m.left).attr('height', y.bandwidth())\n  .attr('fill', theme.accent).attr('aria-label', d => `${d.lang}: ${d.users}%`).on('click', (ev, d) => emit('select', d));\nsvg.selectAll('text.value').data(rows).join('text').attr('class', 'value').attr('x', d => x(d.users) + 4)\n  .attr('y', d => y(d.lang) + y.bandwidth() / 2).attr('dy', '0.32em').attr('font-size', 11).attr('fill', theme.text).text(d => d.users);"
+    },
+    {
+      "id": "d3_22_stacked_bar",
+      "family": "bar",
+      "title": "Stacked Energy Mix Bar Chart",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{year, solar, wind, hydro}]`), render a stacked vertical bar chart with `d3.stack` over keys `solar`, `wind`, `hydro`, a `d3.scaleBand` X axis, a nice linear Y axis, an ordinal color scale, a small legend, and clickable segments (with `id` and `aria-label`) emitting `emit('select', {year, key, value})`.",
+      "data": [
+        {
+          "year": "2019",
+          "solar": 12,
+          "wind": 30,
+          "hydro": 40
+        },
+        {
+          "year": "2020",
+          "solar": 18,
+          "wind": 34,
+          "hydro": 41
+        },
+        {
+          "year": "2021",
+          "solar": 25,
+          "wind": 37,
+          "hydro": 39
+        },
+        {
+          "year": "2022",
+          "solar": 33,
+          "wind": 41,
+          "hydro": 40
+        },
+        {
+          "year": "2023",
+          "solar": 44,
+          "wind": 46,
+          "hydro": 38
+        }
+      ],
+      "expectations": {
+        "min_marks": 30,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 15,
+        "require_polygonal_pick": false,
+        "required_text": [
+          "solar",
+          "wind",
+          "hydro"
+        ]
+      },
+      "reference_code": "const keys = ['solar', 'wind', 'hydro'];\nconst m = {top: 16, right: 96, bottom: 28, left: 40};\nconst series = d3.stack().keys(keys)(data);\nconst x = d3.scaleBand().domain(data.map(d => d.year)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(series, s => d3.max(s, d => d[1]))]).nice().range([height - m.bottom, m.top]);\nconst color = d3.scaleOrdinal().domain(keys).range(theme.palette);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.append('g').selectAll('g').data(series).join('g').attr('fill', s => color(s.key))\n  .selectAll('rect').data(s => s.map(d => ({key: s.key, year: d.data.year, y0: d[0], y1: d[1], value: d.data[s.key]}))).join('rect')\n  .attr('id', d => `seg_${d.year}_${d.key}`).attr('x', d => x(d.year)).attr('y', d => y(d.y1)).attr('width', x.bandwidth())\n  .attr('height', d => y(d.y0) - y(d.y1)).attr('aria-label', d => `${d.year} ${d.key}: ${d.value}`)\n  .on('click', (ev, d) => emit('select', {year: d.year, key: d.key, value: d.value}));\nconst legend = svg.append('g').attr('transform', `translate(${width - m.right + 12},${m.top})`);\nkeys.forEach((k, i) => {\n  legend.append('rect').attr('y', i * 18).attr('width', 12).attr('height', 12).attr('fill', color(k));\n  legend.append('text').attr('x', 18).attr('y', i * 18 + 10).attr('font-size', 11).attr('fill', theme.text).text(k);\n});"
+    },
+    {
+      "id": "d3_23_lollipop",
+      "family": "bar",
+      "title": "Lollipop Ranking Chart",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{lang, users}]`), render a vertical lollipop chart: a `d3.scaleBand` X axis of languages, a linear Y axis, a thin `<line>` stem and a `<circle>` head per item, and clickable circles (with `id` and `aria-label`) emitting `emit('select', d)`.",
+      "data": [
+        {
+          "lang": "Python",
+          "users": 68
+        },
+        {
+          "lang": "JavaScript",
+          "users": 63
+        },
+        {
+          "lang": "TypeScript",
+          "users": 44
+        },
+        {
+          "lang": "Java",
+          "users": 35
+        },
+        {
+          "lang": "Go",
+          "users": 21
+        },
+        {
+          "lang": "Rust",
+          "users": 17
+        },
+        {
+          "lang": "Kotlin",
+          "users": 12
+        },
+        {
+          "lang": "Swift",
+          "users": 9
+        }
+      ],
+      "expectations": {
+        "min_marks": 24,
+        "expected_tags": [
+          "g",
+          "line",
+          "circle",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 8,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 40};\nconst x = d3.scaleBand().domain(data.map(d => d.lang)).range([m.left, width - m.right]).padding(0.4);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.users)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nconst cx = d => x(d.lang) + x.bandwidth() / 2;\nsvg.selectAll('line.stem').data(data).join('line').attr('class', 'stem').attr('x1', cx).attr('x2', cx)\n  .attr('y1', y(0)).attr('y2', d => y(d.users)).attr('stroke', theme.muted).attr('stroke-width', 2);\nsvg.selectAll('circle.head').data(data).join('circle').attr('class', 'head').attr('id', d => `pop_${d.lang}`)\n  .attr('cx', cx).attr('cy', d => y(d.users)).attr('r', 7).attr('fill', theme.accent)\n  .attr('aria-label', d => `${d.lang}: ${d.users}%`).on('click', (ev, d) => emit('select', d));"
+    },
+    {
+      "id": "d3_24_bubble_scatter",
+      "family": "scatter",
+      "title": "GDP vs Life Expectancy Bubble Chart",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{country, gdp, life, pop}]`), render a bubble scatter plot: `d3.scaleLog` or linear X for `gdp`, linear Y for `life`, `d3.scaleSqrt` radius for `pop`, semi-transparent circles with country labels, both axes, and clickable bubbles (with `id` and `aria-label`) emitting `emit('select', d)`.",
+      "data": [
+        {
+          "country": "A",
+          "gdp": 4.2,
+          "life": 62,
+          "pop": 30
+        },
+        {
+          "country": "B",
+          "gdp": 12.5,
+          "life": 71,
+          "pop": 120
+        },
+        {
+          "country": "C",
+          "gdp": 28.1,
+          "life": 78,
+          "pop": 55
+        },
+        {
+          "country": "D",
+          "gdp": 45.3,
+          "life": 82,
+          "pop": 18
+        },
+        {
+          "country": "E",
+          "gdp": 8.8,
+          "life": 67,
+          "pop": 210
+        },
+        {
+          "country": "F",
+          "gdp": 19.4,
+          "life": 75,
+          "pop": 75
+        },
+        {
+          "country": "G",
+          "gdp": 36.2,
+          "life": 80,
+          "pop": 9
+        },
+        {
+          "country": "H",
+          "gdp": 2.9,
+          "life": 58,
+          "pop": 95
+        },
+        {
+          "country": "I",
+          "gdp": 52.0,
+          "life": 83,
+          "pop": 40
+        },
+        {
+          "country": "J",
+          "gdp": 15.7,
+          "life": 73,
+          "pop": 160
+        }
+      ],
+      "expectations": {
+        "min_marks": 28,
+        "expected_tags": [
+          "g",
+          "circle",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 10,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const m = {top: 16, right: 24, bottom: 32, left: 40};\nconst x = d3.scaleLinear().domain([0, 60]).range([m.left, width - m.right]);\nconst y = d3.scaleLinear().domain([50, 90]).range([height - m.bottom, m.top]);\nconst r = d3.scaleSqrt().domain([0, d3.max(data, d => d.pop)]).range([0, 26]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(6));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('circle.bubble').data(data.slice().sort((a, b) => b.pop - a.pop)).join('circle').attr('class', 'bubble')\n  .attr('id', d => `c_${d.country}`).attr('cx', d => x(d.gdp)).attr('cy', d => y(d.life)).attr('r', d => r(d.pop))\n  .attr('fill', '#bfdbfe').attr('fill-opacity', 0.85).attr('stroke', theme.accent)\n  .attr('aria-label', d => `${d.country}: GDP ${d.gdp}k, life ${d.life}`).on('click', (ev, d) => emit('select', d));\nsvg.selectAll('text.lbl').data(data).join('text').attr('class', 'lbl').attr('x', d => x(d.gdp) + r(d.pop) + 3).attr('y', d => y(d.life))\n  .attr('dy', '0.32em').attr('text-anchor', 'start').attr('font-size', 10).attr('fill', theme.text).text(d => d.country);"
+    },
+    {
+      "id": "d3_25_service_graph_edges",
+      "family": "network",
+      "title": "Service Dependency Graph with Selectable Edges",
+      "width": 560,
+      "height": 360,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x360) and `data` (`{nodes: [{id}], links: [{source, target}]}`), lay out a force-directed graph (`d3.forceSimulation` with link, many-body and center forces; tick it synchronously ~200 times then stop). Draw links as `<line>` elements bound to link data (so each edge knows its `source`/`target`), then nodes as `<circle>` elements with `id`s and labels. Clicking a node emits `emit('select', {id})`; clicking a link emits `emit('edge', {from, to})`.",
+      "data": {
+        "nodes": [
+          {
+            "id": "Client"
+          },
+          {
+            "id": "Gateway"
+          },
+          {
+            "id": "Auth"
+          },
+          {
+            "id": "Orders"
+          },
+          {
+            "id": "Payments"
+          },
+          {
+            "id": "DB"
+          },
+          {
+            "id": "Cache"
+          }
+        ],
+        "links": [
+          {
+            "source": "Client",
+            "target": "Gateway"
+          },
+          {
+            "source": "Gateway",
+            "target": "Auth"
+          },
+          {
+            "source": "Gateway",
+            "target": "Orders"
+          },
+          {
+            "source": "Orders",
+            "target": "Payments"
+          },
+          {
+            "source": "Orders",
+            "target": "DB"
+          },
+          {
+            "source": "Auth",
+            "target": "Cache"
+          },
+          {
+            "source": "Payments",
+            "target": "DB"
+          }
+        ]
+      },
+      "expectations": {
+        "min_marks": 20,
+        "expected_tags": [
+          "g",
+          "line",
+          "circle",
+          "text"
+        ],
+        "require_axes": false,
+        "min_picks": 14,
+        "require_polygonal_pick": false,
+        "min_edge_picks": 7,
+        "required_text": [
+          "Gateway"
+        ]
+      },
+      "reference_code": "const nodes = data.nodes.map(d => ({...d})), links = data.links.map(d => ({...d}));\nconst sim = d3.forceSimulation(nodes).force('link', d3.forceLink(links).id(d => d.id).distance(80))\n  .force('charge', d3.forceManyBody().strength(-300)).force('center', d3.forceCenter(width / 2, height / 2)).stop();\nfor (let i = 0; i < 200; i++) sim.tick();\nsvg.selectAll('line.link').data(links).join('line').attr('class', 'link').attr('stroke', theme.muted).attr('stroke-width', 2.5)\n  .attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y)\n  .on('click', (ev, d) => emit('edge', {from: d.source.id, to: d.target.id}));\nconst g = svg.selectAll('g.node').data(nodes).join('g').attr('class', 'node').attr('transform', d => `translate(${d.x},${d.y})`);\ng.append('circle').attr('id', d => d.id).attr('r', 14).attr('fill', theme.accent).attr('aria-label', d => d.id)\n  .on('click', (ev, d) => emit('select', {id: d.id}));\ng.append('text').attr('y', 28).attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', theme.text).text(d => d.id);"
+    },
+    {
+      "id": "d3_26_arc_diagram",
+      "family": "network",
+      "title": "Arc Diagram of Service Calls",
+      "width": 560,
+      "height": 260,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x260) and `data` (`{nodes: [{id}], links: [{source, target}]}` with string ids), render an arc diagram: nodes evenly spaced on a horizontal baseline (`d3.scalePoint`) as labeled circles with `id`s, and each link as a semicircular `<path>` arc above the baseline bound to its link datum (`source`/`target`). Clicking a node emits `emit('select', {id})`; clicking an arc emits `emit('edge', {from, to})`.",
+      "data": {
+        "nodes": [
+          {
+            "id": "Client"
+          },
+          {
+            "id": "Gateway"
+          },
+          {
+            "id": "Auth"
+          },
+          {
+            "id": "Orders"
+          },
+          {
+            "id": "Payments"
+          },
+          {
+            "id": "DB"
+          },
+          {
+            "id": "Cache"
+          }
+        ],
+        "links": [
+          {
+            "source": "Client",
+            "target": "Gateway"
+          },
+          {
+            "source": "Gateway",
+            "target": "Auth"
+          },
+          {
+            "source": "Gateway",
+            "target": "Orders"
+          },
+          {
+            "source": "Orders",
+            "target": "Payments"
+          },
+          {
+            "source": "Orders",
+            "target": "DB"
+          },
+          {
+            "source": "Auth",
+            "target": "Cache"
+          },
+          {
+            "source": "Payments",
+            "target": "DB"
+          }
+        ]
+      },
+      "expectations": {
+        "min_marks": 20,
+        "expected_tags": [
+          "path",
+          "circle",
+          "text"
+        ],
+        "require_axes": false,
+        "min_picks": 14,
+        "require_polygonal_pick": false,
+        "min_edge_picks": 7
+      },
+      "reference_code": "const x = d3.scalePoint().domain(data.nodes.map(d => d.id)).range([40, width - 40]);\nconst base = height - 60;\nsvg.selectAll('path.arc').data(data.links).join('path').attr('class', 'arc').attr('fill', 'none').attr('stroke', theme.muted)\n  .attr('stroke-width', 2).attr('d', d => { const a = x(d.source), b = x(d.target), r = Math.abs(b - a) / 2;\n    return `M${a},${base}A${r},${r} 0 0,${a < b ? 1 : 0} ${b},${base}`; })\n  .on('click', (ev, d) => emit('edge', {from: d.source, to: d.target}));\nsvg.selectAll('circle.node').data(data.nodes).join('circle').attr('class', 'node').attr('id', d => d.id)\n  .attr('cx', d => x(d.id)).attr('cy', base).attr('r', 8).attr('fill', theme.accent).attr('aria-label', d => d.id)\n  .on('click', (ev, d) => emit('select', {id: d.id}));\nsvg.selectAll('text.lbl').data(data.nodes).join('text').attr('class', 'lbl').attr('x', d => x(d.id)).attr('y', base + 24)\n  .attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', theme.text).text(d => d.id);"
+    },
+    {
+      "id": "d3_27_hover_highlight",
+      "family": "interactive",
+      "title": "Hover Highlight with Tooltip",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{quarter, revenue}]`), render a bar chart with axes whose bars (with `id`s `bar_<quarter>` and `aria-label`) highlight on `mouseover` (change `fill` to a darker color) and restore on `mouseout`, show the value in a `<title>` tooltip, and emit `emit('select', d)` on click.",
+      "data": [
+        {
+          "quarter": "Q1",
+          "revenue": 120
+        },
+        {
+          "quarter": "Q2",
+          "revenue": 138
+        },
+        {
+          "quarter": "Q3",
+          "revenue": 152
+        },
+        {
+          "quarter": "Q4",
+          "revenue": 176
+        }
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "sim": [
+          {
+            "type": "hover",
+            "targetId": "bar_Q3"
+          }
+        ],
+        "sim_expect": {
+          "mutated": true
+        }
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.quarter)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.revenue)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect.bar').data(data).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.quarter}`)\n  .attr('x', d => x(d.quarter)).attr('y', d => y(d.revenue)).attr('width', x.bandwidth())\n  .attr('height', d => y(0) - y(d.revenue)).attr('fill', theme.accent)\n  .attr('aria-label', d => `${d.quarter}: ${d.revenue}`).on('click', (ev, d) => emit('select', d));\nsvg.selectAll('rect.bar').append('title').text(d => `${d.quarter}: ${d.revenue}`);\nsvg.selectAll('rect.bar').on('mouseover', function () { d3.select(this).attr('fill', '#1e3a8a'); })\n  .on('mouseout', function () { d3.select(this).attr('fill', theme.accent); });"
+    },
+    {
+      "id": "d3_28_legend_filter",
+      "family": "interactive",
+      "title": "Click-to-Filter Legend",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{month, web, app}]`), render a two-series line chart with axes and a clickable legend: each legend item (a `<rect>` with `id` `legend_<key>` and `aria-label`) toggles its series' opacity between 1 and 0.15 and emits `emit('filter', {key, visible})`.",
+      "data": [
+        {
+          "month": "Jan",
+          "web": 32,
+          "app": 12
+        },
+        {
+          "month": "Feb",
+          "web": 41,
+          "app": 18
+        },
+        {
+          "month": "Mar",
+          "web": 38,
+          "app": 25
+        },
+        {
+          "month": "Apr",
+          "web": 52,
+          "app": 31
+        },
+        {
+          "month": "May",
+          "web": 60,
+          "app": 36
+        },
+        {
+          "month": "Jun",
+          "web": 58,
+          "app": 47
+        },
+        {
+          "month": "Jul",
+          "web": 71,
+          "app": 52
+        },
+        {
+          "month": "Aug",
+          "web": 80,
+          "app": 63
+        }
+      ],
+      "expectations": {
+        "min_marks": 14,
+        "expected_tags": [
+          "g",
+          "path",
+          "rect",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "sim": [
+          {
+            "type": "click",
+            "targetId": "legend_app"
+          }
+        ],
+        "sim_expect": {
+          "emit": "filter",
+          "mutated": true
+        }
+      },
+      "reference_code": "const m = {top: 16, right: 64, bottom: 28, left: 40};\nconst x = d3.scalePoint().domain(data.map(d => d.month)).range([m.left, width - m.right]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\n['web', 'app'].forEach((k, i) => {\n  svg.append('path').datum(data).attr('id', `series_${k}`).attr('fill', 'none').attr('stroke', theme.palette[i])\n    .attr('stroke-width', 2.5).attr('aria-label', `${k} series`).attr('d', d3.line().x(d => x(d.month)).y(d => y(d[k])))\n    .on('click', () => emit('select', {series: k}));\n  svg.append('text').attr('x', width - m.right + 6).attr('y', y(data[data.length - 1][k])).attr('dy', '0.32em')\n    .attr('font-size', 12).attr('fill', theme.text).text(k);\n});\nconst hidden = new Set();\nconst lg = svg.append('g').attr('transform', `translate(${48},${8})`);\n['web', 'app'].forEach((k, i) => {\n  lg.append('rect').attr('id', `legend_${k}`).attr('x', i * 70).attr('width', 14).attr('height', 14)\n    .attr('fill', theme.palette[i]).attr('aria-label', `toggle ${k}`)\n    .on('click', () => { hidden.has(k) ? hidden.delete(k) : hidden.add(k);\n      svg.select(`#series_${k}`).attr('opacity', hidden.has(k) ? 0.15 : 1);\n      emit('filter', {key: k, visible: !hidden.has(k)}); });\n  lg.append('text').attr('x', i * 70 + 20).attr('y', 11).attr('font-size', 11).attr('fill', theme.text).text(k);\n});"
+    },
+    {
+      "id": "d3_29_zoom_scatter",
+      "family": "interactive",
+      "title": "Zoomable Scatter Plot",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{id, x, y, group}]` in 0..100), render a scatter plot with axes whose points live in a `<g>` that `d3.zoom()` (scaleExtent [1, 8]) transforms on `zoom`. Points need `id`s and `aria-label`s and emit `emit('select', d)` on click.",
+      "data": [
+        {
+          "id": "p0",
+          "x": 50.0,
+          "y": 95.0,
+          "group": "a"
+        },
+        {
+          "id": "p1",
+          "x": 94.62,
+          "y": 20.02,
+          "group": "b"
+        },
+        {
+          "id": "p2",
+          "x": 38.5,
+          "y": 44.95,
+          "group": "a"
+        },
+        {
+          "id": "p3",
+          "x": 8.34,
+          "y": 86.71,
+          "group": "b"
+        },
+        {
+          "id": "p4",
+          "x": 72.24,
+          "y": 6.13,
+          "group": "a"
+        },
+        {
+          "id": "p5",
+          "x": 85.93,
+          "y": 71.75,
+          "group": "b"
+        },
+        {
+          "id": "p6",
+          "x": 18.51,
+          "y": 64.89,
+          "group": "a"
+        },
+        {
+          "id": "p7",
+          "x": 22.18,
+          "y": 8.41,
+          "group": "b"
+        },
+        {
+          "id": "p8",
+          "x": 88.66,
+          "y": 90.53,
+          "group": "a"
+        },
+        {
+          "id": "p9",
+          "x": 67.85,
+          "y": 37.58,
+          "group": "b"
+        },
+        {
+          "id": "p10",
+          "x": 6.74,
+          "y": 26.02,
+          "group": "a"
+        },
+        {
+          "id": "p11",
+          "x": 43.3,
+          "y": 94.37,
+          "group": "b"
+        },
+        {
+          "id": "p12",
+          "x": 94.99,
+          "y": 14.85,
+          "group": "a"
+        },
+        {
+          "id": "p13",
+          "x": 45.11,
+          "y": 52.47,
+          "group": "b"
+        },
+        {
+          "id": "p14",
+          "x": 6.27,
+          "y": 81.86,
+          "group": "a"
+        },
+        {
+          "id": "p15",
+          "x": 66.16,
+          "y": 5.07,
+          "group": "b"
+        },
+        {
+          "id": "p16",
+          "x": 89.57,
+          "y": 78.0,
+          "group": "a"
+        },
+        {
+          "id": "p17",
+          "x": 23.65,
+          "y": 57.61,
+          "group": "b"
+        },
+        {
+          "id": "p18",
+          "x": 17.22,
+          "y": 11.86,
+          "group": "a"
+        },
+        {
+          "id": "p19",
+          "x": 84.8,
+          "y": 93.22,
+          "group": "b"
+        },
+        {
+          "id": "p20",
+          "x": 73.81,
+          "y": 30.55,
+          "group": "a"
+        },
+        {
+          "id": "p21",
+          "x": 9.06,
+          "y": 32.7,
+          "group": "b"
+        },
+        {
+          "id": "p22",
+          "x": 36.74,
+          "y": 92.51,
+          "group": "a"
+        },
+        {
+          "id": "p23",
+          "x": 94.35,
+          "y": 10.66,
+          "group": "b"
+        },
+        {
+          "id": "p24",
+          "x": 51.83,
+          "y": 59.91,
+          "group": "a"
+        },
+        {
+          "id": "p25",
+          "x": 5.18,
+          "y": 76.13,
+          "group": "b"
+        },
+        {
+          "id": "p26",
+          "x": 59.72,
+          "y": 5.27,
+          "group": "a"
+        },
+        {
+          "id": "p27",
+          "x": 92.32,
+          "y": 83.48,
+          "group": "b"
+        },
+        {
+          "id": "p28",
+          "x": 29.38,
+          "y": 50.12,
+          "group": "a"
+        },
+        {
+          "id": "p29",
+          "x": 13.0,
+          "y": 16.36,
+          "group": "b"
+        },
+        {
+          "id": "p30",
+          "x": 80.16,
+          "y": 94.7,
+          "group": "a"
+        },
+        {
+          "id": "p31",
+          "x": 79.23,
+          "y": 24.07,
+          "group": "b"
+        },
+        {
+          "id": "p32",
+          "x": 12.31,
+          "y": 39.85,
+          "group": "a"
+        },
+        {
+          "id": "p33",
+          "x": 30.48,
+          "y": 89.45,
+          "group": "b"
+        },
+        {
+          "id": "p34",
+          "x": 92.72,
+          "y": 7.57,
+          "group": "a"
+        },
+        {
+          "id": "p35",
+          "x": 58.51,
+          "y": 67.08,
+          "group": "b"
+        },
+        {
+          "id": "p36",
+          "x": 5.08,
+          "y": 69.66,
+          "group": "a"
+        },
+        {
+          "id": "p37",
+          "x": 53.06,
+          "y": 6.72,
+          "group": "b"
+        },
+        {
+          "id": "p38",
+          "x": 94.13,
+          "y": 88.02,
+          "group": "a"
+        },
+        {
+          "id": "p39",
+          "x": 35.56,
+          "y": 42.63,
+          "group": "b"
+        }
+      ],
+      "expectations": {
+        "min_marks": 40,
+        "expected_tags": [
+          "g",
+          "circle",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 40,
+        "require_polygonal_pick": false,
+        "sim": [
+          {
+            "type": "zoom",
+            "cx": 280,
+            "cy": 160,
+            "dk": 2
+          }
+        ],
+        "sim_expect": {
+          "zoomed": true,
+          "mutated": true
+        }
+      },
+      "reference_code": "const x = d3.scaleLinear().domain([0, 100]).range([36, width - 12]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - 28, 12]);\nsvg.append('g').attr('transform', `translate(0,${height - 28})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', 'translate(36,0)').call(d3.axisLeft(y).ticks(5));\nconst g = svg.append('g');\ng.selectAll('circle').data(data).join('circle').attr('id', d => d.id).attr('cx', d => x(d.x)).attr('cy', d => y(d.y))\n  .attr('r', 5).attr('fill', d => d.group === 'a' ? theme.palette[0] : theme.palette[1])\n  .attr('aria-label', d => `${d.id}: ${d.x}, ${d.y}`).on('click', (ev, d) => emit('select', d));\nsvg.call(d3.zoom().scaleExtent([1, 8]).on('zoom', (e) => g.attr('transform', e.transform)));"
+    },
+    {
+      "id": "d3_30_brushx_range",
+      "family": "interactive",
+      "title": "Brushable Timeline Range",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{t, v}]`), render a line chart with a bottom axis and a `d3.brushX()` over the plot area whose `end` handler emits `emit('range', [t0, t1])` (rounded data-space bounds via `x.invert`).",
+      "data": [
+        {
+          "t": 0,
+          "v": 20.0
+        },
+        {
+          "t": 1,
+          "v": 24.71
+        },
+        {
+          "t": 2,
+          "v": 29.19
+        },
+        {
+          "t": 3,
+          "v": 33.22
+        },
+        {
+          "t": 4,
+          "v": 36.62
+        },
+        {
+          "t": 5,
+          "v": 39.23
+        },
+        {
+          "t": 6,
+          "v": 40.96
+        },
+        {
+          "t": 7,
+          "v": 41.76
+        },
+        {
+          "t": 8,
+          "v": 41.64
+        },
+        {
+          "t": 9,
+          "v": 40.67
+        },
+        {
+          "t": 10,
+          "v": 38.98
+        },
+        {
+          "t": 11,
+          "v": 36.72
+        },
+        {
+          "t": 12,
+          "v": 34.12
+        },
+        {
+          "t": 13,
+          "v": 31.38
+        },
+        {
+          "t": 14,
+          "v": 28.74
+        },
+        {
+          "t": 15,
+          "v": 26.43
+        },
+        {
+          "t": 16,
+          "v": 24.65
+        },
+        {
+          "t": 17,
+          "v": 23.58
+        },
+        {
+          "t": 18,
+          "v": 23.34
+        },
+        {
+          "t": 19,
+          "v": 24.01
+        },
+        {
+          "t": 20,
+          "v": 25.62
+        },
+        {
+          "t": 21,
+          "v": 28.12
+        },
+        {
+          "t": 22,
+          "v": 31.42
+        },
+        {
+          "t": 23,
+          "v": 35.38
+        },
+        {
+          "t": 24,
+          "v": 39.81
+        },
+        {
+          "t": 25,
+          "v": 44.5
+        },
+        {
+          "t": 26,
+          "v": 49.23
+        },
+        {
+          "t": 27,
+          "v": 53.75
+        },
+        {
+          "t": 28,
+          "v": 57.85
+        },
+        {
+          "t": 29,
+          "v": 61.35
+        },
+        {
+          "t": 30,
+          "v": 64.07
+        },
+        {
+          "t": 31,
+          "v": 65.92
+        },
+        {
+          "t": 32,
+          "v": 66.84
+        },
+        {
+          "t": 33,
+          "v": 66.84
+        },
+        {
+          "t": 34,
+          "v": 65.98
+        },
+        {
+          "t": 35,
+          "v": 64.37
+        },
+        {
+          "t": 36,
+          "v": 62.18
+        },
+        {
+          "t": 37,
+          "v": 59.61
+        },
+        {
+          "t": 38,
+          "v": 56.87
+        },
+        {
+          "t": 39,
+          "v": 54.21
+        }
+      ],
+      "expectations": {
+        "min_marks": 6,
+        "expected_tags": [
+          "g",
+          "path",
+          "text"
+        ],
+        "require_axes": false,
+        "min_picks": 0,
+        "require_polygonal_pick": false,
+        "require_click_emit": false,
+        "sim": [
+          {
+            "type": "brush",
+            "selection": [
+              120,
+              320
+            ]
+          }
+        ],
+        "sim_expect": {
+          "emit": "range",
+          "brushed": true
+        }
+      },
+      "reference_code": "const x = d3.scaleLinear().domain([0, data.length - 1]).range([30, width - 10]);\nconst y = d3.scaleLinear().domain([0, 80]).range([height - 24, 10]);\nsvg.append('g').attr('transform', `translate(0,${height - 24})`).call(d3.axisBottom(x).ticks(6));\nsvg.append('path').datum(data).attr('id', 'trend').attr('fill', 'none').attr('stroke', theme.accent).attr('stroke-width', 2)\n  .attr('aria-label', 'trend line').attr('d', d3.line().x(d => x(d.t)).y(d => y(d.v)));\nsvg.append('g').attr('class', 'brush').call(d3.brushX().extent([[30, 10], [width - 10, height - 24]])\n  .on('end', (e) => emit('range', e.selection && e.selection.map(v => Math.round(x.invert(v))))));"
+    },
+    {
+      "id": "d3_31_brush2d_select",
+      "family": "interactive",
+      "title": "2D Brush Point Selection",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{id, x, y, group}]` in 0..100), render a scatter plot with axes and a 2D `d3.brush()`; on `end`, color points inside the selection with an accent color (others muted) and emit `emit('selected', ids)`. Points need `id`s.",
+      "data": [
+        {
+          "id": "p0",
+          "x": 50.0,
+          "y": 95.0,
+          "group": "a"
+        },
+        {
+          "id": "p1",
+          "x": 94.62,
+          "y": 20.02,
+          "group": "b"
+        },
+        {
+          "id": "p2",
+          "x": 38.5,
+          "y": 44.95,
+          "group": "a"
+        },
+        {
+          "id": "p3",
+          "x": 8.34,
+          "y": 86.71,
+          "group": "b"
+        },
+        {
+          "id": "p4",
+          "x": 72.24,
+          "y": 6.13,
+          "group": "a"
+        },
+        {
+          "id": "p5",
+          "x": 85.93,
+          "y": 71.75,
+          "group": "b"
+        },
+        {
+          "id": "p6",
+          "x": 18.51,
+          "y": 64.89,
+          "group": "a"
+        },
+        {
+          "id": "p7",
+          "x": 22.18,
+          "y": 8.41,
+          "group": "b"
+        },
+        {
+          "id": "p8",
+          "x": 88.66,
+          "y": 90.53,
+          "group": "a"
+        },
+        {
+          "id": "p9",
+          "x": 67.85,
+          "y": 37.58,
+          "group": "b"
+        },
+        {
+          "id": "p10",
+          "x": 6.74,
+          "y": 26.02,
+          "group": "a"
+        },
+        {
+          "id": "p11",
+          "x": 43.3,
+          "y": 94.37,
+          "group": "b"
+        },
+        {
+          "id": "p12",
+          "x": 94.99,
+          "y": 14.85,
+          "group": "a"
+        },
+        {
+          "id": "p13",
+          "x": 45.11,
+          "y": 52.47,
+          "group": "b"
+        },
+        {
+          "id": "p14",
+          "x": 6.27,
+          "y": 81.86,
+          "group": "a"
+        },
+        {
+          "id": "p15",
+          "x": 66.16,
+          "y": 5.07,
+          "group": "b"
+        },
+        {
+          "id": "p16",
+          "x": 89.57,
+          "y": 78.0,
+          "group": "a"
+        },
+        {
+          "id": "p17",
+          "x": 23.65,
+          "y": 57.61,
+          "group": "b"
+        },
+        {
+          "id": "p18",
+          "x": 17.22,
+          "y": 11.86,
+          "group": "a"
+        },
+        {
+          "id": "p19",
+          "x": 84.8,
+          "y": 93.22,
+          "group": "b"
+        },
+        {
+          "id": "p20",
+          "x": 73.81,
+          "y": 30.55,
+          "group": "a"
+        },
+        {
+          "id": "p21",
+          "x": 9.06,
+          "y": 32.7,
+          "group": "b"
+        },
+        {
+          "id": "p22",
+          "x": 36.74,
+          "y": 92.51,
+          "group": "a"
+        },
+        {
+          "id": "p23",
+          "x": 94.35,
+          "y": 10.66,
+          "group": "b"
+        },
+        {
+          "id": "p24",
+          "x": 51.83,
+          "y": 59.91,
+          "group": "a"
+        },
+        {
+          "id": "p25",
+          "x": 5.18,
+          "y": 76.13,
+          "group": "b"
+        },
+        {
+          "id": "p26",
+          "x": 59.72,
+          "y": 5.27,
+          "group": "a"
+        },
+        {
+          "id": "p27",
+          "x": 92.32,
+          "y": 83.48,
+          "group": "b"
+        },
+        {
+          "id": "p28",
+          "x": 29.38,
+          "y": 50.12,
+          "group": "a"
+        },
+        {
+          "id": "p29",
+          "x": 13.0,
+          "y": 16.36,
+          "group": "b"
+        },
+        {
+          "id": "p30",
+          "x": 80.16,
+          "y": 94.7,
+          "group": "a"
+        },
+        {
+          "id": "p31",
+          "x": 79.23,
+          "y": 24.07,
+          "group": "b"
+        },
+        {
+          "id": "p32",
+          "x": 12.31,
+          "y": 39.85,
+          "group": "a"
+        },
+        {
+          "id": "p33",
+          "x": 30.48,
+          "y": 89.45,
+          "group": "b"
+        },
+        {
+          "id": "p34",
+          "x": 92.72,
+          "y": 7.57,
+          "group": "a"
+        },
+        {
+          "id": "p35",
+          "x": 58.51,
+          "y": 67.08,
+          "group": "b"
+        },
+        {
+          "id": "p36",
+          "x": 5.08,
+          "y": 69.66,
+          "group": "a"
+        },
+        {
+          "id": "p37",
+          "x": 53.06,
+          "y": 6.72,
+          "group": "b"
+        },
+        {
+          "id": "p38",
+          "x": 94.13,
+          "y": 88.02,
+          "group": "a"
+        },
+        {
+          "id": "p39",
+          "x": 35.56,
+          "y": 42.63,
+          "group": "b"
+        }
+      ],
+      "expectations": {
+        "min_marks": 40,
+        "expected_tags": [
+          "g",
+          "circle",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 0,
+        "require_polygonal_pick": false,
+        "require_click_emit": false,
+        "sim": [
+          {
+            "type": "brush",
+            "selection": [
+              [
+                80,
+                40
+              ],
+              [
+                320,
+                220
+              ]
+            ]
+          }
+        ],
+        "sim_expect": {
+          "emit": "selected",
+          "mutated": true
+        }
+      },
+      "reference_code": "const x = d3.scaleLinear().domain([0, 100]).range([36, width - 12]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - 28, 12]);\nsvg.append('g').attr('transform', `translate(0,${height - 28})`).call(d3.axisBottom(x).ticks(5));\nsvg.append('g').attr('transform', 'translate(36,0)').call(d3.axisLeft(y).ticks(5));\nconst dots = svg.append('g').selectAll('circle').data(data).join('circle').attr('id', d => d.id)\n  .attr('cx', d => x(d.x)).attr('cy', d => y(d.y)).attr('r', 5).attr('fill', theme.muted).attr('aria-label', d => d.id);\nsvg.append('g').attr('class', 'brush').call(d3.brush().extent([[36, 12], [width - 12, height - 28]]).on('end', (e) => {\n  if (!e.selection) { dots.attr('fill', theme.muted); return emit('selected', []); }\n  const s = e.selection, x0 = s[0][0], y0 = s[0][1], x1 = s[1][0], y1 = s[1][1];\n  const inside = d => x(d.x) >= x0 && x(d.x) <= x1 && y(d.y) >= y0 && y(d.y) <= y1;\n  dots.attr('fill', d => inside(d) ? theme.accent : theme.muted);\n  emit('selected', data.filter(inside).map(d => d.id));\n}));"
+    },
+    {
+      "id": "d3_32_draggable_nodes",
+      "family": "interactive",
+      "title": "Draggable Network Nodes",
+      "width": 560,
+      "height": 360,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x360) and `data` (`{nodes: [{id}], links: [{source, target}]}`), lay out a static force graph (tick synchronously, then stop), draw links as `<line>`s and nodes as `<circle>`s whose `id` is the node's `id`, and attach `d3.drag()` to nodes so dragging moves the node and its connected link endpoints, emitting `emit('moved', {id, x, y})` on drag end.",
+      "data": {
+        "nodes": [
+          {
+            "id": "Client"
+          },
+          {
+            "id": "Gateway"
+          },
+          {
+            "id": "Auth"
+          },
+          {
+            "id": "Orders"
+          },
+          {
+            "id": "Payments"
+          },
+          {
+            "id": "DB"
+          },
+          {
+            "id": "Cache"
+          }
+        ],
+        "links": [
+          {
+            "source": "Client",
+            "target": "Gateway"
+          },
+          {
+            "source": "Gateway",
+            "target": "Auth"
+          },
+          {
+            "source": "Gateway",
+            "target": "Orders"
+          },
+          {
+            "source": "Orders",
+            "target": "Payments"
+          },
+          {
+            "source": "Orders",
+            "target": "DB"
+          },
+          {
+            "source": "Auth",
+            "target": "Cache"
+          },
+          {
+            "source": "Payments",
+            "target": "DB"
+          }
+        ]
+      },
+      "expectations": {
+        "min_marks": 14,
+        "expected_tags": [
+          "line",
+          "circle"
+        ],
+        "require_axes": false,
+        "min_picks": 7,
+        "require_polygonal_pick": false,
+        "require_click_emit": false,
+        "sim": [
+          {
+            "type": "drag",
+            "targetId": "Gateway",
+            "from": [
+              0,
+              0
+            ],
+            "to": [
+              60,
+              40
+            ],
+            "steps": 4
+          }
+        ],
+        "sim_expect": {
+          "mutated": true,
+          "emit": "moved"
+        }
+      },
+      "reference_code": "const nodes = data.nodes.map(d => ({...d})), links = data.links.map(d => ({...d}));\nconst sim = d3.forceSimulation(nodes).force('link', d3.forceLink(links).id(d => d.id).distance(80))\n  .force('charge', d3.forceManyBody().strength(-300)).force('center', d3.forceCenter(width / 2, height / 2)).stop();\nfor (let i = 0; i < 200; i++) sim.tick();\nconst link = svg.selectAll('line').data(links).join('line').attr('stroke', theme.muted).attr('stroke-width', 2);\nconst node = svg.selectAll('circle').data(nodes).join('circle').attr('id', d => d.id).attr('r', 14)\n  .attr('fill', theme.accent).attr('aria-label', d => d.id);\nconst label = svg.selectAll('text').data(nodes).join('text').attr('text-anchor', 'middle').attr('font-size', 11)\n  .attr('fill', theme.text).text(d => d.id);\nconst draw = () => {\n  label.attr('x', d => d.x).attr('y', d => d.y + 28);\n  link.attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y);\n  node.attr('cx', d => d.x).attr('cy', d => d.y);\n};\ndraw();\nnode.call(d3.drag().on('drag', (e, d) => { d.x = e.x; d.y = e.y; draw(); })\n  .on('end', (e, d) => emit('moved', {id: d.id, x: Math.round(d.x), y: Math.round(d.y)})));"
+    },
+    {
+      "id": "d3_33_animated_entry",
+      "family": "interactive",
+      "title": "Animated Bar Entry Transition",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{quarter, revenue}]`), render a bar chart with axes whose bars (with `id`s and `aria-label`s) grow from the baseline with `.transition().duration(800).delay((d, i) => i * 80)` animating `y` and `height`, and emit `emit('select', d)` on click.",
+      "data": [
+        {
+          "quarter": "Q1",
+          "revenue": 120
+        },
+        {
+          "quarter": "Q2",
+          "revenue": 138
+        },
+        {
+          "quarter": "Q3",
+          "revenue": 152
+        },
+        {
+          "quarter": "Q4",
+          "revenue": 176
+        }
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "sim": [
+          {
+            "type": "step",
+            "ms": 1500
+          }
+        ],
+        "sim_expect": {
+          "mutated": true,
+          "settles": true
+        },
+        "animates": true
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.quarter)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.revenue)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect').data(data).join('rect').attr('id', d => `bar_${d.quarter}`).attr('x', d => x(d.quarter))\n  .attr('width', x.bandwidth()).attr('fill', theme.accent).attr('aria-label', d => `${d.quarter}: ${d.revenue}`)\n  .attr('y', y(0)).attr('height', 0).on('click', (ev, d) => emit('select', d))\n  .transition().duration(800).delay((d, i) => i * 80).attr('y', d => y(d.revenue)).attr('height', d => y(0) - y(d.revenue));"
+    },
+    {
+      "id": "d3_34_timer_pulse",
+      "family": "interactive",
+      "title": "Timer-Driven Pulse Indicator",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{k, v}]`), render a row of labeled status circles (with `id`s and `aria-label`s) and use `d3.timer` (or `d3.interval`) to continuously pulse the radius of the circle with the largest `v` (sinusoidally between 10 and 18). Clicking a circle emits `emit('select', d)`.",
+      "data": [
+        {
+          "k": "Search",
+          "v": 48
+        },
+        {
+          "k": "Ads",
+          "v": 27
+        },
+        {
+          "k": "Cloud",
+          "v": 15
+        },
+        {
+          "k": "Other",
+          "v": 10
+        }
+      ],
+      "expectations": {
+        "min_marks": 8,
+        "expected_tags": [
+          "circle",
+          "text"
+        ],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "sim": [
+          {
+            "type": "step",
+            "ms": 400
+          }
+        ],
+        "sim_expect": {
+          "mutated": true,
+          "timers": true
+        }
+      },
+      "reference_code": "const x = d3.scalePoint().domain(data.map(d => d.k)).range([80, width - 80]);\nconst top = data.reduce((a, b) => (b.v > a.v ? b : a));\nconst circles = svg.selectAll('circle').data(data).join('circle').attr('id', d => `dot_${d.k}`)\n  .attr('cx', d => x(d.k)).attr('cy', height / 2).attr('r', 12).attr('fill', (d, i) => theme.palette[i])\n  .attr('aria-label', d => `${d.k}: ${d.v}`).on('click', (ev, d) => emit('select', d));\nsvg.selectAll('text').data(data).join('text').attr('x', d => x(d.k)).attr('y', height / 2 + 36)\n  .attr('text-anchor', 'middle').attr('font-size', 12).attr('fill', theme.text).text(d => d.k);\nd3.timer((t) => { circles.filter(d => d === top).attr('r', 14 + 4 * Math.sin(t / 150)); });"
+    },
+    {
+      "id": "d3_35_edit_highlight_labels",
+      "family": "edit",
+      "title": "Edit: Highlight Selected Bars and Add Labels",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Highlight the selected bars (Q3 and Q4) in coral and add value labels above every bar.",
+      "data": [
+        {
+          "quarter": "Q1",
+          "revenue": 120
+        },
+        {
+          "quarter": "Q2",
+          "revenue": 138
+        },
+        {
+          "quarter": "Q3",
+          "revenue": 152
+        },
+        {
+          "quarter": "Q4",
+          "revenue": 176
+        }
+      ],
+      "expectations": {
+        "min_marks": 16,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "required_text": [
+          "152",
+          "176"
+        ],
+        "required_attrs": [
+          {
+            "id": "bar_Q3",
+            "attr": "fill",
+            "values": [
+              "coral",
+              "#ff7f50"
+            ]
+          },
+          {
+            "id": "bar_Q4",
+            "attr": "fill",
+            "values": [
+              "coral",
+              "#ff7f50"
+            ]
+          }
+        ]
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.quarter)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.revenue)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect.bar').data(data).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.quarter}`)\n  .attr('x', d => x(d.quarter)).attr('y', d => y(d.revenue)).attr('width', x.bandwidth())\n  .attr('height', d => y(0) - y(d.revenue)).attr('fill', d => (d.quarter === 'Q3' || d.quarter === 'Q4') ? 'coral' : theme.accent)\n  .attr('aria-label', d => `${d.quarter}: ${d.revenue}`).on('click', (ev, d) => emit('select', d));\nsvg.selectAll('text.value').data(data).join('text').attr('class', 'value')\n  .attr('x', d => x(d.quarter) + x.bandwidth() / 2).attr('y', d => y(d.revenue) - 6)\n  .attr('text-anchor', 'middle').attr('font-size', 11).attr('fill', theme.text).text(d => d.revenue);",
+      "kind": "edit",
+      "base_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.quarter)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.revenue)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect.bar').data(data).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.quarter}`)\n  .attr('x', d => x(d.quarter)).attr('y', d => y(d.revenue)).attr('width', x.bandwidth())\n  .attr('height', d => y(0) - y(d.revenue)).attr('fill', theme.accent)\n  .attr('aria-label', d => `${d.quarter}: ${d.revenue}`).on('click', (ev, d) => emit('select', d));",
+      "selected_ids": [
+        "bar_Q3",
+        "bar_Q4"
+      ]
+    },
+    {
+      "id": "d3_36_edit_dashed_markers",
+      "family": "edit",
+      "title": "Edit: Dashed Line with Clickable Markers",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Make the line dashed and add a circle marker at every data point; clicking a marker should emit `select` with its datum.",
+      "data": [
+        {
+          "t": 0,
+          "a": 20,
+          "b": 60
+        },
+        {
+          "t": 1,
+          "a": 24,
+          "b": 61
+        },
+        {
+          "t": 2,
+          "a": 28,
+          "b": 62
+        },
+        {
+          "t": 3,
+          "a": 32,
+          "b": 51
+        },
+        {
+          "t": 4,
+          "a": 36,
+          "b": 52
+        },
+        {
+          "t": 5,
+          "a": 40,
+          "b": 53
+        },
+        {
+          "t": 6,
+          "a": 44,
+          "b": 42
+        },
+        {
+          "t": 7,
+          "a": 48,
+          "b": 43
+        },
+        {
+          "t": 8,
+          "a": 52,
+          "b": 44
+        },
+        {
+          "t": 9,
+          "a": 56,
+          "b": 33
+        },
+        {
+          "t": 10,
+          "a": 60,
+          "b": 34
+        },
+        {
+          "t": 11,
+          "a": 64,
+          "b": 35
+        }
+      ],
+      "expectations": {
+        "min_marks": 16,
+        "expected_tags": [
+          "g",
+          "path",
+          "circle",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 12,
+        "require_polygonal_pick": false,
+        "required_attrs": [
+          {
+            "id": "line",
+            "attr": "stroke-dasharray"
+          }
+        ]
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 28, left: 40};\nconst x = d3.scaleLinear().domain([0, data.length - 1]).range([m.left, width - m.right]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(6));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.append('path').datum(data).attr('id', 'line').attr('fill', 'none').attr('stroke', theme.accent)\n  .attr('stroke-width', 2).attr('stroke-dasharray', '6 4').attr('d', d3.line().x(d => x(d.t)).y(d => y(d.a)));\nsvg.selectAll('circle.pt').data(data).join('circle').attr('class', 'pt').attr('id', d => `pt_${d.t}`)\n  .attr('cx', d => x(d.t)).attr('cy', d => y(d.a)).attr('r', 4).attr('fill', theme.accent)\n  .attr('aria-label', d => `t${d.t}: ${d.a}`).on('click', (ev, d) => emit('select', d));",
+      "kind": "edit",
+      "base_code": "const m = {top: 16, right: 16, bottom: 28, left: 40};\nconst x = d3.scaleLinear().domain([0, data.length - 1]).range([m.left, width - m.right]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x).ticks(6));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.append('path').datum(data).attr('id', 'line').attr('fill', 'none').attr('stroke', theme.accent)\n  .attr('stroke-width', 2).attr('d', d3.line().x(d => x(d.t)).y(d => y(d.a)));",
+      "selected_ids": [
+        "line"
+      ]
+    },
+    {
+      "id": "d3_37_edit_explode_slice",
+      "family": "edit",
+      "title": "Edit: Recolor and Pull Out Selected Slice",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Color the selected slice #dc2626 and pull it out from the center by about 12px.",
+      "data": [
+        {
+          "k": "Search",
+          "v": 48
+        },
+        {
+          "k": "Ads",
+          "v": 27
+        },
+        {
+          "k": "Cloud",
+          "v": 15
+        },
+        {
+          "k": "Other",
+          "v": 10
+        }
+      ],
+      "expectations": {
+        "min_marks": 4,
+        "expected_tags": [
+          "g",
+          "path",
+          "text"
+        ],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": true,
+        "required_attrs": [
+          {
+            "id": "slice_Cloud",
+            "attr": "fill",
+            "values": [
+              "#dc2626"
+            ]
+          },
+          {
+            "id": "slice_Cloud",
+            "attr": "transform"
+          }
+        ]
+      },
+      "reference_code": "const r = Math.min(width, height) / 2 - 16;\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\nconst arc = d3.arc().innerRadius(r * 0.55).outerRadius(r);\ng.selectAll('path').data(d3.pie().sort(null).value(d => d.v)(data)).join('path')\n  .attr('id', d => `slice_${d.data.k}`).attr('d', arc).attr('fill', (d, i) => d.data.k === 'Cloud' ? '#dc2626' : theme.palette[i])\n  .attr('transform', d => { if (d.data.k !== 'Cloud') return null; const a = (d.startAngle + d.endAngle) / 2; return `translate(${Math.sin(a) * 12},${-Math.cos(a) * 12})`; })\n  .attr('stroke', theme.bg).attr('aria-label', d => `${d.data.k}: ${d.data.v}%`)\n  .on('click', (ev, d) => emit('select', d.data));\nconst outer = d3.arc().innerRadius(r + 8).outerRadius(r + 8);\ng.selectAll('text').data(d3.pie().sort(null).value(d => d.v)(data)).join('text')\n  .attr('transform', d => `translate(${outer.centroid(d)})`).attr('dy', '0.32em')\n  .attr('text-anchor', d => ((d.startAngle + d.endAngle) / 2 < Math.PI ? 'start' : 'end'))\n  .attr('font-size', 11).attr('fill', theme.text).text(d => d.data.k);",
+      "kind": "edit",
+      "base_code": "const r = Math.min(width, height) / 2 - 16;\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\nconst arc = d3.arc().innerRadius(r * 0.55).outerRadius(r);\ng.selectAll('path').data(d3.pie().sort(null).value(d => d.v)(data)).join('path')\n  .attr('id', d => `slice_${d.data.k}`).attr('d', arc).attr('fill', (d, i) => theme.palette[i])\n  .attr('stroke', theme.bg).attr('aria-label', d => `${d.data.k}: ${d.data.v}%`)\n  .on('click', (ev, d) => emit('select', d.data));\nconst outer = d3.arc().innerRadius(r + 8).outerRadius(r + 8);\ng.selectAll('text').data(d3.pie().sort(null).value(d => d.v)(data)).join('text')\n  .attr('transform', d => `translate(${outer.centroid(d)})`).attr('dy', '0.32em')\n  .attr('text-anchor', d => ((d.startAngle + d.endAngle) / 2 < Math.PI ? 'start' : 'end'))\n  .attr('font-size', 11).attr('fill', theme.text).text(d => d.data.k);",
+      "selected_ids": [
+        "slice_Cloud"
+      ]
+    },
+    {
+      "id": "d3_38_image_bar",
+      "family": "image",
+      "title": "Image-to-Chart: Quarterly Bars",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Recreate the chart in the reference image with D3 v7 using the provided data. Bars need `id`s and `aria-label`s and must emit `emit('select', d)` on click.",
+      "data": [
+        {
+          "quarter": "Q1",
+          "revenue": 120
+        },
+        {
+          "quarter": "Q2",
+          "revenue": 138
+        },
+        {
+          "quarter": "Q3",
+          "revenue": 152
+        },
+        {
+          "quarter": "Q4",
+          "revenue": 176
+        }
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": [
+          "g",
+          "rect",
+          "line",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "min_similarity": 0.45
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.quarter)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.revenue)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect.bar').data(data).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.quarter}`)\n  .attr('x', d => x(d.quarter)).attr('y', d => y(d.revenue)).attr('width', x.bandwidth())\n  .attr('height', d => y(0) - y(d.revenue)).attr('fill', theme.accent)\n  .attr('aria-label', d => `${d.quarter}: ${d.revenue}`).on('click', (ev, d) => emit('select', d));",
+      "kind": "image",
+      "reference_image": "references/d3_38_image_bar.png"
+    },
+    {
+      "id": "d3_39_image_multi_line",
+      "family": "image",
+      "title": "Image-to-Chart: Two-Series Lines",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Recreate the chart in the reference image with D3 v7 using the provided data. Each series path needs an `id` and `aria-label` and must emit `emit('select', {series})` on click.",
+      "data": [
+        {
+          "month": "Jan",
+          "web": 32,
+          "app": 12
+        },
+        {
+          "month": "Feb",
+          "web": 41,
+          "app": 18
+        },
+        {
+          "month": "Mar",
+          "web": 38,
+          "app": 25
+        },
+        {
+          "month": "Apr",
+          "web": 52,
+          "app": 31
+        },
+        {
+          "month": "May",
+          "web": 60,
+          "app": 36
+        },
+        {
+          "month": "Jun",
+          "web": 58,
+          "app": 47
+        },
+        {
+          "month": "Jul",
+          "web": 71,
+          "app": 52
+        },
+        {
+          "month": "Aug",
+          "web": 80,
+          "app": 63
+        }
+      ],
+      "expectations": {
+        "min_marks": 8,
+        "expected_tags": [
+          "g",
+          "path",
+          "text"
+        ],
+        "require_axes": true,
+        "min_picks": 2,
+        "require_polygonal_pick": false,
+        "min_similarity": 0.45
+      },
+      "reference_code": "const m = {top: 16, right: 64, bottom: 28, left: 40};\nconst x = d3.scalePoint().domain(data.map(d => d.month)).range([m.left, width - m.right]);\nconst y = d3.scaleLinear().domain([0, 100]).range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\n['web', 'app'].forEach((k, i) => {\n  svg.append('path').datum(data).attr('id', `series_${k}`).attr('fill', 'none').attr('stroke', theme.palette[i])\n    .attr('stroke-width', 2.5).attr('aria-label', `${k} series`).attr('d', d3.line().x(d => x(d.month)).y(d => y(d[k])))\n    .on('click', () => emit('select', {series: k}));\n  svg.append('text').attr('x', width - m.right + 6).attr('y', y(data[data.length - 1][k])).attr('dy', '0.32em')\n    .attr('font-size', 12).attr('fill', theme.text).text(k);\n});",
+      "kind": "image",
+      "reference_image": "references/d3_39_image_multi_line.png"
+    },
+    {
+      "id": "d3_40_image_donut",
+      "family": "image",
+      "title": "Image-to-Chart: Market Share Donut",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Recreate the chart in the reference image with D3 v7 using the provided data. Slices need `id`s and `aria-label`s and must emit `emit('select', d.data)` on click.",
+      "data": [
+        {
+          "k": "Search",
+          "v": 48
+        },
+        {
+          "k": "Ads",
+          "v": 27
+        },
+        {
+          "k": "Cloud",
+          "v": 15
+        },
+        {
+          "k": "Other",
+          "v": 10
+        }
+      ],
+      "expectations": {
+        "min_marks": 4,
+        "expected_tags": [
+          "g",
+          "path"
+        ],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": true,
+        "min_similarity": 0.45
+      },
+      "reference_code": "const r = Math.min(width, height) / 2 - 16;\nconst g = svg.append('g').attr('transform', `translate(${width / 2},${height / 2})`);\nconst arc = d3.arc().innerRadius(r * 0.55).outerRadius(r);\ng.selectAll('path').data(d3.pie().sort(null).value(d => d.v)(data)).join('path')\n  .attr('id', d => `slice_${d.data.k}`).attr('d', arc).attr('fill', (d, i) => theme.palette[i])\n  .attr('stroke', theme.bg).attr('aria-label', d => `${d.data.k}: ${d.data.v}%`)\n  .on('click', (ev, d) => emit('select', d.data));\nconst outer = d3.arc().innerRadius(r + 8).outerRadius(r + 8);\ng.selectAll('text').data(d3.pie().sort(null).value(d => d.v)(data)).join('text')\n  .attr('transform', d => `translate(${outer.centroid(d)})`).attr('dy', '0.32em')\n  .attr('text-anchor', d => ((d.startAngle + d.endAngle) / 2 < Math.PI ? 'start' : 'end'))\n  .attr('font-size', 11).attr('fill', theme.text).text(d => d.data.k);",
+      "kind": "image",
+      "reference_image": "references/d3_40_image_donut.png"
+    },
+    {
+      "id": "d3_41_geo_natural_earth_map",
+      "family": "geo",
+      "title": "Natural Earth Regional Hub Map",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{id, lon, lat, hubs}]`), fit a `d3.geoNaturalEarth1()` projection to `{type: 'Sphere'}`, draw the sphere outline and `d3.geoGraticule10()` with `d3.geoPath()`, plot each hub as a clickable `<circle>` with `id`, `aria-label`, and a text label, and emit `emit('hub', d)` on click.",
+      "data": [
+        {"id": "NYC", "lon": -74.0, "lat": 40.7, "hubs": 14},
+        {"id": "LON", "lon": -0.1, "lat": 51.5, "hubs": 11},
+        {"id": "TYO", "lon": 139.7, "lat": 35.7, "hubs": 16},
+        {"id": "SYD", "lon": 151.2, "lat": -33.9, "hubs": 8}
+      ],
+      "expectations": {
+        "min_marks": 10,
+        "expected_tags": ["path", "circle", "text"],
+        "require_axes": false,
+        "min_picks": 4,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const proj = d3.geoNaturalEarth1().fitExtent([[18, 18], [width - 18, height - 18]], {type: 'Sphere'});\nconst path = d3.geoPath(proj);\nsvg.append('path').datum({type: 'Sphere'}).attr('d', path).attr('fill', '#f8fafc').attr('stroke', theme.axis);\nsvg.append('path').datum(d3.geoGraticule10()).attr('d', path).attr('fill', 'none').attr('stroke', theme.grid).attr('stroke-width', 0.75);\nconst pts = data.map(d => ({...d, xy: proj([d.lon, d.lat])}));\nsvg.selectAll('circle.hub').data(pts).join('circle').attr('class', 'hub').attr('id', d => `hub_${d.id}`)\n  .attr('cx', d => d.xy[0]).attr('cy', d => d.xy[1]).attr('r', d => 4 + d.hubs * 0.4)\n  .attr('fill', theme.accent).attr('stroke', '#ffffff').attr('stroke-width', 1.5)\n  .attr('aria-label', d => `${d.id}: ${d.hubs} hubs`).on('click', (ev, d) => emit('hub', {id: d.id, hubs: d.hubs}));\nsvg.selectAll('text.hub').data(pts).join('text').attr('class', 'hub')\n  .attr('x', d => d.xy[0]).attr('y', d => d.xy[1] - 14).attr('text-anchor', 'middle')\n  .attr('font-size', 11).attr('fill', theme.text).text(d => d.id);"
+    },
+    {
+      "id": "d3_42_chromatic_viridis_heatmap",
+      "family": "heatmap",
+      "title": "Viridis Chromatic Reliability Heatmap",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{service, quarter, score}]`), render a band-scaled heatmap colored with `d3.scaleSequential(d3.interpolateViridis).domain([0, 100])`, bottom and left axes, contrast-aware numeric labels in each cell (using `d3.hcl(color).l`), and clickable `<rect>` cells emitting `emit('cell', d)`.",
+      "data": [
+        {"service": "API", "quarter": "Q1", "score": 28},
+        {"service": "API", "quarter": "Q2", "score": 52},
+        {"service": "API", "quarter": "Q3", "score": 76},
+        {"service": "API", "quarter": "Q4", "score": 94},
+        {"service": "Auth", "quarter": "Q1", "score": 41},
+        {"service": "Auth", "quarter": "Q2", "score": 68},
+        {"service": "Auth", "quarter": "Q3", "score": 83},
+        {"service": "Auth", "quarter": "Q4", "score": 91},
+        {"service": "Store", "quarter": "Q1", "score": 19},
+        {"service": "Store", "quarter": "Q2", "score": 45},
+        {"service": "Store", "quarter": "Q3", "score": 64},
+        {"service": "Store", "quarter": "Q4", "score": 88}
+      ],
+      "expectations": {
+        "min_marks": 24,
+        "expected_tags": ["g", "rect", "text"],
+        "require_axes": true,
+        "min_picks": 12,
+        "require_polygonal_pick": false
+      },
+      "reference_code": "const m = {top: 20, right: 20, bottom: 32, left: 60};\nconst cols = Array.from(new Set(data.map(d => d.quarter)));\nconst rows = Array.from(new Set(data.map(d => d.service)));\nconst x = d3.scaleBand().domain(cols).range([m.left, width - m.right]).padding(0.08);\nconst y = d3.scaleBand().domain(rows).range([m.top, height - m.bottom]).padding(0.08);\nconst color = d3.scaleSequential(d3.interpolateViridis).domain([0, 100]);\nconst relLum = c => {\n  const rgb = d3.rgb(c);\n  const lin = v => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };\n  return 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);\n};\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y));\nsvg.selectAll('rect.cell').data(data).join('rect').attr('class', 'cell')\n  .attr('id', d => `cell_${d.service}_${d.quarter}`)\n  .attr('x', d => x(d.quarter)).attr('y', d => y(d.service))\n  .attr('width', x.bandwidth()).attr('height', y.bandwidth()).attr('rx', 4)\n  .attr('fill', d => color(d.score)).attr('aria-label', d => `${d.service} ${d.quarter}: ${d.score}`)\n  .on('click', (ev, d) => emit('cell', d));\nsvg.selectAll('text.val').data(data).join('text').attr('class', 'val')\n  .attr('x', d => x(d.quarter) + x.bandwidth() / 2).attr('y', d => y(d.service) + y.bandwidth() / 2)\n  .attr('dy', '0.35em').attr('text-anchor', 'middle').attr('font-size', 12)\n  .attr('fill', d => (relLum(color(d.score)) < 0.18 ? '#ffffff' : '#000000')).text(d => `${d.score}`);"
+    },
+    {
+      "id": "d3_43_eased_color_transition",
+      "family": "interactive",
+      "title": "Eased Bar Height and Color Transition",
+      "width": 560,
+      "height": 320,
+      "theme": "light",
+      "prompt": "Using D3 v7 on `svg` (560x320) and `data` (`[{stage, ms}]`), render a bar chart with axes whose bars animate from baseline height 0 and `#93c5fd` fill to their target height and `#1d4ed8` fill using `.transition().duration(600).ease(d3.easeCubicOut)`, and emit `emit('select', d)` on click.",
+      "data": [
+        {"stage": "Parse", "ms": 18},
+        {"stage": "Layout", "ms": 42},
+        {"stage": "Paint", "ms": 29},
+        {"stage": "Flush", "ms": 11}
+      ],
+      "expectations": {
+        "min_marks": 12,
+        "expected_tags": ["g", "rect", "line", "text"],
+        "require_axes": true,
+        "min_picks": 4,
+        "require_polygonal_pick": false,
+        "sim": [
+          {"type": "step", "ms": 1000}
+        ],
+        "sim_expect": {
+          "mutated": true,
+          "settles": true
+        },
+        "animates": true
+      },
+      "reference_code": "const m = {top: 16, right: 16, bottom: 32, left: 48};\nconst x = d3.scaleBand().domain(data.map(d => d.stage)).range([m.left, width - m.right]).padding(0.25);\nconst y = d3.scaleLinear().domain([0, d3.max(data, d => d.ms)]).nice().range([height - m.bottom, m.top]);\nsvg.append('g').attr('transform', `translate(0,${height - m.bottom})`).call(d3.axisBottom(x));\nsvg.append('g').attr('transform', `translate(${m.left},0)`).call(d3.axisLeft(y).ticks(5));\nsvg.selectAll('rect.bar').data(data).join('rect').attr('class', 'bar').attr('id', d => `bar_${d.stage}`)\n  .attr('x', d => x(d.stage)).attr('width', x.bandwidth()).attr('y', y(0)).attr('height', 0).attr('fill', '#93c5fd')\n  .attr('aria-label', d => `${d.stage}: ${d.ms}ms`).on('click', (ev, d) => emit('select', d))\n  .transition().duration(600).ease(d3.easeCubicOut).attr('y', d => y(d.ms)).attr('height', d => y(0) - y(d.ms)).attr('fill', '#1d4ed8');"
+    }
+  ]
+}

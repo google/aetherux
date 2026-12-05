@@ -17,6 +17,7 @@
 //! `vector_canvas`, `native_views`, `components`, and `ComposeWorkspace`.
 
 pub mod actions;
+pub mod code_scanner;
 pub mod components;
 pub mod composables;
 pub mod modifiers;
@@ -121,14 +122,9 @@ pub fn emit_tsx_from_kotlin_ast(
     }
 
     // Emit native view package imports when referenced in the file
-    for (nv_name, pkg_name) in [
-        ("ThreeLive", "@aether/three-live"),
-        ("NativeMapView", "@aether/maps"),
-        ("Lottie", "@aether/lottie"),
-        ("MermaidLive", "@aether/mermaid-live"),
-    ] {
-        if file_references_ident(file, nv_name) {
-            out.push_str(&format!("import {{ {nv_name} }} from '{pkg_name}';\n"));
+    for pkg in aether_native_view_registry::builtin_packages() {
+        if file_references_ident(file, pkg.component()) {
+            out.push_str(&format!("import {{ {} }} from '{}';\n", pkg.component(), pkg.name()));
         }
     }
 

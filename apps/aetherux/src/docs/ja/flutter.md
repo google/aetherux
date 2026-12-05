@@ -12,28 +12,51 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Flutter との統合"
-sidebar_title: "Flutter との統合"
+title: "Flutter に埋め込む"
+sidebar_title: "Flutter"
+description: "package:aether_flutter をインストールし、既存の Flutter ウィジェットツリー内にネイティブの A2UI やサーバー駆動型サーフェスを埋め込む方法を説明します。"
 layout: "default"
 ---
 
-Aether は、`dart:ffi` を介して共有 Rust コアを基盤とするオプトイン方式の Flutter クライアント
-SDK（`package:aether_flutter`）を提供し、オフライン アセットのバンドルと Server-Sent Events（SSE）によるライブ
-ホットリロードをサポートしています。既存の Flutter アプリ内に無線（OTA）サーバー駆動型サーフェスや [A2UI](a2ui) サーフェスとして
-`AetherHost` を埋め込むことも、Android、iOS、ウェブと並べてスタンドアロンの Flutter
-ターゲットをスキャフォールディングして出荷することもできます。
+`package:aether_flutter` をインストールすると、任意の Flutter
+ウィジェットツリー内にライブの A2UI やサーバー駆動型サーフェスを
+埋め込めます。この SDK は、`dart:ffi` を介して共有 Rust コアと
+連携するネイティブの Flutter ウィジェットを描画します。
 
-> [!TIP] Flutter をクライアント ランタイムのターゲットにするだけでなく、既存の Flutter コードベースを持つチームは
-> `bin/aether init my-app --dialect=flutter` または
-> `bin/aether migrate <src> --from=flutter`
-> を実行することで、Dart（`package:flutter/material.dart` を使用した `StatelessWidget` および
-> `StatefulWidget`）でクロスプラットフォームの Aether 画面を直接作成できます。すべての `.dart`
-> ルートは、**Android、iOS、ウェブ、Flutter** 全体で同じネイティブ UI および SSR HTML ペイロードにコンパイルされます。
+## 始める前に
 
-## 既存の Flutter アプリに `AetherHost` を埋め込む
+*   **Flutter SDK**: 3.24 以降。
+*   **Dart SDK**: 3.6 以降。
 
-既存の任意の Flutter ウィジェット ツリー内に `AetherHost` を埋め込むことで、コンパイル済みレイアウトやストリーミング A2UI
-エージェント カードをレンダリングし、`StateBridge` を介してホストアプリと状態やコールバックを共有できます。
+## パッケージのインストール
+
+`pubspec.yaml` に Git 依存関係として `aether_flutter` を
+追加します。
+
+```yaml
+dependencies:
+  aether_flutter:
+    git:
+      url: https://github.com/google/aetherux.git
+      path: client/flutter/sdk
+      ref: main
+```
+
+`flutter pub get` を実行してパッケージを取得します。ローカルに
+チェックアウトしたリポジトリにリンクする場合は、`git:` を
+`path: ../aetherux/client/flutter/sdk` に置き換えてください。
+
+宣言型の Flutter SDK を既存の Flutter アプリに追加した場合の
+圧縮サイズは `2.4 MB`（スクリプト付きルート用に組み込み
+JavaScript エンジンをバンドルする場合は `4.0 MB`）です。詳しい
+内訳については、[Aether を選ぶ理由](why#runtime-cost)を
+ご覧ください。
+
+## `AetherHost` の埋め込み
+
+`RuntimeController` を作成してコンパイル済みのレイアウトバイトを
+読み込み、共有状態とホスト コールバック用の `StateBridge` を接続
+して、ウィジェットツリーに `AetherHost` をマウントします。
 
 <!-- snippet: host -->
 
@@ -65,7 +88,7 @@ class _CartHostPageState extends State<CartHostPage> {
       ..registerHostFunction(
         'checkout',
         (instanceId, args, payload, payloadType) async {
-          // Trigger native Flutter checkout flow
+          // Trigger native Flutter checkout flow.
           return null;
         },
       );
@@ -87,104 +110,41 @@ class _CartHostPageState extends State<CartHostPage> {
 }
 ```
 
-## グリーンフィールド Flutter ターゲットのスキャフォールディングとビルド
+## 状態、ホスト関数、エージェント ツールの連携
 
-グリーンフィールド（新規アプリ構築）のマルチプラットフォーム アプリにおいて、Flutter はオプトイン方式のターゲット
-プラットフォームです。`aether_app_config.json` の `"platforms"` 配列に `"flutter"` を追加するか、CLI に
-`--platform=flutter` を渡します。
+*   **双方向の状態同期（`StateBridge`）**: `setInt`、`setString`、
+    または `setBool` で埋め込みサーフェスに Dart の値を反映し、
+    ページ全体を再ビルドすることなくサーフェスの変更を
+    サブスクライブできます。
+*   **ホスト コールバック**: `registerHostFunction` で非同期の
+    Dart ハンドラを登録すると、レイアウトから
+    `Aether.host("...")` を介してホストのナビゲーションや
+    プラットフォーム プラグインを呼び出せます。詳しくは
+    [ホスト関数](host_functions)をご覧ください。
+*   **エージェント ツール**: `useTool` で登録された画面
+    アクションを、`AgentToolBridge` を通じてホスト側の
+    エージェントに公開します。
+*   **確実なリソース破棄**: `State.dispose()` 内で
+    `_bridge.dispose()` と `_controller.dispose()` を呼び出し、
+    Rust FFI ハンドルを即座に解放します。
 
-```bash
-# 1. Scaffold a project with Flutter enabled
-bin/aether init my-app --platform=flutter
+## トラブルシューティング
 
-# 2. Compile layouts and stage the Flutter package in apps/my-app/flutter/
-bin/aether build my-app --platform=flutter
+*   **統合ランタイムログ**: 開発中、Flutter SDK は未捕捉の Dart
+    エラーや FFI レイアウトエラーを `aether dev` に転送します。
+    Studio の **Console** タブで確認するか、
+    `aether logs --source flutter` を実行してください。
+*   **FFI ライブラリの読み込み**:
+    `aether doctor --platform=flutter` を実行し、Dart の
+    ネイティブ アセットと共有 Rust コアライブラリが
+    ステージングされていることを確認します。
 
-# 3. Verify Flutter toolchain prerequisites (Flutter SDK, Dart FFI)
-bin/aether doctor --platform=flutter
-```
+## 次のステップ
 
-ビルド中、ツールチェーンは次の 4 つのステップを自動的に実行します。
-
-1.  Compose、SwiftUI、JSX、および Flutter（`.dart`）の画面を事前コンパイルされたバイナリ UI
-    レイアウトにコンパイルします。
-2.  事前コンパイルされたバンドル、デザイントークン、初期シード状態を `flutter/assets/aether/` にステージングします。
-3.  `aether_app_config.json` からルート メタデータとネットワーク設定を含む
-    `flutter/lib/aether_bundle.dart` を生成します。
-4.  アプリのネイティブ ビュー パッケージを解決し、`pubspec_deps` を `pubspec.yaml` にマージしたうえで、パッケージ
-    マニフェストから `flutter/lib/native/native_views_registry.dart` を生成します。
-
-### 起動ライフサイクル
-
-次の図は、起動時に Flutter クライアントがどのように初期化されるかを示しています。
-
-```text
-┌────────────────────────────────────────────────────────┐
-│ 1. Launch app                                          │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 2. Load local bundled assets (AppBundle.load())        │
-│    Render initial frame locally                        │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 3. Connect dev SSE stream (/_aether/api/v1/subscribe)  │
-│    Live subtree rebuilds on code edits (hot reload)    │
-└────────────────────────────────────────────────────────┘
-```
-
-1.  **オフライン コールド スタート**: 起動すると、`AppScreen` は Flutter
-    アセット（`assets/aether/`）からバンドル済みレイアウトを直接読み込み、ネットワーク
-    レスポンスを待たずに最初のフレームをローカルでレンダリングします。
-2.  **ライブ更新ストリーム（SSE）**: 開発モードでは、`SseClient` が
-    `/_aether/api/v1/subscribe?platform=flutter` に接続し、ファイルを編集するたびにリアルタイムの UI
-    更新と状態デルタを受信します。
-
-### ネットワークとブランディングの設定
-
-Flutter のビルド パイプラインは、プロジェクトのネットワーク設定とブランディング設定を `aether_app_config.json`
-から直接読み取ります。
-
-*   **ネットワーク設定**: `aether_app_config.json` の `server` ブロックでホストとポートを設定します。ステージング
-    スクリプトはエンドポイント設定を `lib/aether_bundle.dart` に書き込みます。
-
-    ```json
-    {
-      "host": "127.0.0.1",
-      "port": 8080,
-      "subscribe_path": "/_aether/api/v1/subscribe",
-      "default_route": "/index",
-      "client_version": "v1"
-    }
-    ```
-
-*   **アプリのブランディング**: ビルドスクリプトは `aether_app_config.json` の `"name"` プロパティから
-    `AppBundle` と `pubspec.yaml` のアプリタイトルを設定します。
-
-## 開発中の実行
-
-### 開発サーバーの起動
-
-開発中に SSE によるライブ ホットリロードを有効にするには、Aether 開発サーバーを起動します。
-
-```bash
-bin/aether dev --app=my-app
-```
-
-### Flutter CLI での実行
-
-ステージングされた Flutter ディレクトリに移動し、ターゲット デバイス上で起動します。
-
-```bash
-cd apps/my-app/flutter
-flutter run
-```
-
-## ランタイム エラーとログの確認
-
-開発中、Flutter SDK は未捕捉の Dart エラーや FFI レイアウト エラーを捕捉し、開発サーバーに転送します。
-
-*   **クラッシュ レポート**: 未捕捉のランタイム エラー、レイアウトのアタッチ エラー、ネットワーク障害を捕捉します。
-*   **統合ログ**: 捕捉された Flutter のエラーは Studio の **Console** タブに表示され、ターミナルから
-    `bin/aether logs --source flutter` でクエリを実行できます。
+*   [ライブ A2UI サーフェスをストリーミングする](a2ui)で、
+    エージェントのライブレスポンスを `AetherHost` に
+    ストリーミングする。
+*   [アプリを作成してプレビューする](multiplatform_apps)で、
+    スタンドアロンの Flutter ターゲットをビルドしてリリースする。
+*   [`client/flutter/README.md`](https://github.com/google/aetherux/blob/main/client/flutter/README.md)
+    で Flutter ランタイムの内部構造を確認する。

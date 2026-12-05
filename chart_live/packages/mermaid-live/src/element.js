@@ -24,9 +24,11 @@
  *     </mermaid-live>
  *
  * Attributes: `code`, `theme` (`auto` | `light` | `dark`), `streaming`,
- * `pan-zoom`, `editable`, `label`. Events: `render`, `error`, `node-click`,
- * `node-hover`. The last drawn diagram stays on screen until new source draws
- * (atomic swap), so streaming and editing never flash an error.
+ * `pan-zoom`, `editable`, `label`, `edge-hits` (edges, transitions and
+ * relationships are targets too). Events: `render`, `error`, `node-click`,
+ * `node-hover`, `edge-click`, `edge-hover`. The last drawn diagram stays on
+ * screen until new source draws (atomic swap), so streaming and editing never
+ * flash an error.
  */
 
 import {hitTest, render} from './wasm.js';
@@ -183,10 +185,23 @@ function styles() {
 
 const Base = globalThis.HTMLElement ?? class {};
 
+/**
+ * The event a target fires: `edge-click` / `edge-hover` for edges, else
+ * `node-click` / `node-hover`.
+ * @param {!Object} hit
+ * @param {string} action `click` or `hover`
+ * @return {string}
+ */
+function eventName(hit, action) {
+  return `${hit.kind === 'edge' ? 'edge' : 'node'}-${action}`;
+}
+
 /** The `<mermaid-live>` element. */
 export class MermaidLiveElement extends Base {
   static get observedAttributes() {
-    return ['code', 'theme', 'streaming', 'pan-zoom', 'editable', 'label'];
+    return [
+      'code', 'theme', 'streaming', 'pan-zoom', 'editable', 'label', 'edge-hits'
+    ];
   }
 
   constructor() {
@@ -334,6 +349,7 @@ export class MermaidLiveElement extends Base {
       result = await render(code, {
         theme: compilerTheme(this.getAttribute('theme')),
         streaming: this.hasAttribute('streaming'),
+        edgeHits: this.hasAttribute('edge-hits'),
       });
     } catch (e) {
       if (generation !== this.generation_) return;
@@ -463,7 +479,7 @@ export class MermaidLiveElement extends Base {
     if (hit) {
       this.focused_ = this.report_.hits.indexOf(hit);
       this.updateFocus_();
-      this.dispatch_('node-click', {...hit});
+      this.dispatch_(eventName(hit, 'click'), {...hit});
     }
   }
 
@@ -482,10 +498,16 @@ export class MermaidLiveElement extends Base {
       return;
     }
     const hit = this.hitAt_(e);
-    if (hit?.id !== this.hovered_) {
-      this.hovered_ = hit?.id;
+    if (hit !== this.hovered_) {
+      // Leaving a target reports `null` on its kind's event.
+      const left = this.hovered_;
+      this.hovered_ = hit;
       this.diagram_.style.cursor = hit ? 'pointer' : '';
-      this.dispatch_('node-hover', hit ? {...hit} : null);
+      const leftEvent = left && eventName(left, 'hover');
+      if (leftEvent && (!hit || leftEvent !== eventName(hit, 'hover'))) {
+        this.dispatch_(leftEvent, null);
+      }
+      if (hit) this.dispatch_(eventName(hit, 'hover'), {...hit});
     }
   }
 
@@ -521,7 +543,8 @@ export class MermaidLiveElement extends Base {
       this.updateFocus_();
       e.preventDefault();
     } else if ((e.key === 'Enter' || e.key === ' ') && this.focused_ >= 0) {
-      this.dispatch_('node-click', {...hits[this.focused_]});
+      const hit = hits[this.focused_];
+      this.dispatch_(eventName(hit, 'click'), {...hit});
       e.preventDefault();
     } else if (e.key === 'Escape') {
       this.focused_ = -1;

@@ -18,7 +18,7 @@
 
 Aether's Dart compiler (`//compilers/flutter:dartc`) compiles idiomatic Flutter
 `StatelessWidget` and `StatefulWidget` classes directly into cross-platform
-`UIScreen` Protobuf payloads (`.pb`) for Web, Android, iOS, and Flutter.
+`UIScreen` Protobuf payloads (`.pb`) for Android, iOS, Web, and Flutter.
 
 ## 1. Screen Structure (`StatelessWidget` & `StatefulWidget`)
 

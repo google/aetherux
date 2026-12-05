@@ -14,7 +14,7 @@
 
 # A2UI v1.0 -> Aether UIScreen compiler (single pass, zero copy, one arena).
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -47,9 +47,9 @@ rust_library(
     edition = "2021",
     deps = [
         "//common:aether_common",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -62,7 +62,7 @@ rust_test(
     edition = "2021",
     deps = [
         "//client/web/ssr:aether_web_ssr",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -83,6 +83,12 @@ rust_binary(
         ":aether_a2ui_compiler",
         "//common:aether_common",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob(["src/**/*.rs"]),
 )

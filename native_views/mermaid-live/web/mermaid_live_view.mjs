@@ -29,6 +29,8 @@ const THEME_FLAGS = {
   auto: 2,
 };
 const FLAG_STREAMING = 1 << 4;
+// Edges are hit targets too (`MERMAID_LIVE_EDGE_HITS`): only with an `onEdgeClick` handler.
+const FLAG_EDGE_HITS = 1 << 5;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const OBSERVED_ATTRS = [
@@ -534,7 +536,8 @@ class AetherMermaidLiveElement extends ElementBase {
     const streaming = boolAttr(this.getAttribute('streaming'));
     const themeName = (this.getAttribute('theme') || 'auto').trim().toLowerCase();
     const themeFlag = THEME_FLAGS[themeName] ?? THEME_FLAGS.auto;
-    const flags = themeFlag | (streaming ? FLAG_STREAMING : 0);
+    const edgeHits = !!this.getAttribute('ae-on-edge-click');
+    const flags = themeFlag | (streaming ? FLAG_STREAMING : 0) | (edgeHits ? FLAG_EDGE_HITS : 0);
     const effectiveCode = rtl ? mirrorMermaidDirection(rawCode) : rawCode;
 
     try {
@@ -592,13 +595,19 @@ class AetherMermaidLiveElement extends ElementBase {
   }
 
   _attachHitOverlays(svgEl, hits) {
-    if (!this.getAttribute('ae-on-node-click') || !hits.length) return;
+    const onNode = !!this.getAttribute('ae-on-node-click');
+    const onEdge = !!this.getAttribute('ae-on-edge-click');
+    // Overlays only for kinds with a handler (edges are reported only with one).
+    hits = hits.filter((h) => (h.kind === 'edge' ? onEdge : onNode));
+    if (!hits.length) return;
     // Topmost last: groups under everything, then larger under smaller; the
     // stable sort keeps later targets above equal earlier ones. Outlined
     // targets draw as their outline, so the browser hit-tests the true shape.
+    // Paint order is hit order here: subgraphs under edges under nodes.
+    const paintRank = (h) => (h.kind === 'subgraph' ? 0 : h.kind === 'edge' ? 1 : 2);
     const ordered = [...hits].sort((a, b) => {
-      const rankA = a.kind === 'subgraph' ? 0 : 1;
-      const rankB = b.kind === 'subgraph' ? 0 : 1;
+      const rankA = paintRank(a);
+      const rankB = paintRank(b);
       if (rankA !== rankB) return rankA - rankB;
       return hitOutlineArea(b) - hitOutlineArea(a);
     });
@@ -631,11 +640,23 @@ class AetherMermaidLiveElement extends ElementBase {
       }
       target.setAttribute('role', 'button');
       target.setAttribute('tabindex', '0');
-      const label = String(hit.tooltip || hit.label || hit.id || '');
+      const isEdge = hit.kind === 'edge';
+      const edgeName = isEdge && hit.from && hit.to ? `${hit.from} → ${hit.to}` : '';
+      const label = String(hit.tooltip || hit.label || edgeName || hit.id || '');
       if (label) target.setAttribute('aria-label', label);
       target.style.cursor = 'pointer';
       const fire = (ev) => {
         ev.stopPropagation();
+        if (isEdge) {
+          this._dispatch('edge-click', {
+            id: String(hit.id || ''),
+            kind: 'edge',
+            label: String(hit.label || ''),
+            from: String(hit.from || ''),
+            to: String(hit.to || ''),
+          });
+          return;
+        }
         this._dispatch('node-click', {
           id: String(hit.id || ''),
           kind: String(hit.kind || ''),

@@ -16,7 +16,7 @@ import Foundation
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Hands out "old" and, on refresh, "new" bearer tokens, counting the calls.
 private final class FakeProvider: CredentialProvider, @unchecked Sendable {

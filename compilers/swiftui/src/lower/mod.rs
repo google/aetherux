@@ -17,6 +17,7 @@
 //! `actions`, `vector_canvas`, `tables`, `native_views`, and `SwiftWorkspace`.
 
 pub mod actions;
+pub mod code_scanner;
 pub mod components;
 pub mod modifiers;
 pub mod native_views;
@@ -222,18 +223,11 @@ pub fn emit_tsx_from_swift_ast(file: &SwiftFile, ws: &SwiftWorkspace, is_entry: 
     if file_references_ident(file, "CameraView") {
         out.push_str("import {CameraView} from 'expo-camera';\n");
     }
-    if file_references_ident(file, "Lottie") {
-        out.push_str("import { Lottie } from '@aether/lottie';\n");
-    }
-    for (nv_name, pkg_name) in [
-        ("ThreeLive", "@aether/three-live"),
-        ("MermaidLive", "@aether/mermaid-live"),
-        ("NativeMapView", "@aether/maps"),
-    ] {
-        if file_references_ident(file, nv_name)
-            || (nv_name == "NativeMapView" && file_references_ident(file, "Map"))
-        {
-            out.push_str(&format!("import {{{nv_name}}} from '{pkg_name}';\n"));
+    for pkg in aether_native_view_registry::builtin_packages() {
+        let referenced = file_references_ident(file, pkg.component())
+            || pkg.aliases("swiftui").any(|alias| file_references_ident(file, alias));
+        if referenced {
+            out.push_str(&format!("import {{{}}} from '{}';\n", pkg.component(), pkg.name()));
         }
     }
     if is_entry {
@@ -380,6 +374,7 @@ fn lower_view_struct_tsx(
 ) -> String {
     let mut ctx = base_ctx.clone();
     ctx.self_type = Some(view.name.clone());
+    ctx.code_scanner_sheets = code_scanner::collect_sheets(view, &ctx.data_scanner_wrappers);
     let mut hooks = ExtractedHooks::default();
     extract_hooks_from_view_struct(view, is_entry_screen, &mut ctx, &mut hooks);
 
@@ -732,6 +727,12 @@ fn build_base_expr_context(file: &SwiftFile, ws: &SwiftWorkspace) -> ExprLowerCo
         populate_file_decls_into_ctx(mod_ast, &mut ctx, false);
     }
     populate_file_decls_into_ctx(file, &mut ctx, true);
+    for mod_ast in ws.modules.values() {
+        ctx.data_scanner_wrappers
+            .extend(code_scanner::collect_data_scanner_wrappers(&mod_ast.declarations));
+    }
+    ctx.data_scanner_wrappers
+        .extend(code_scanner::collect_data_scanner_wrappers(&file.declarations));
     ctx
 }
 

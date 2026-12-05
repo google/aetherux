@@ -1,0 +1,48 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Platform pieces: allocator, linker script, test devices and runners.
+
+load("@rules_apple//apple/testing/default_runner:ios_xctestrun_runner.bzl", "ios_xctestrun_runner")
+load("//build_defs:apple.bzl", "APPLE_ONLY")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+# Version script for Android JNI libraries: exports the JNI entry points only.
+exports_files(["jni.lds"])
+
+# The system allocator (the default).
+cc_library(
+    name = "system_malloc",
+    linkstatic = 1,
+)
+
+# The iOS simulator test runner, on macOS hosts.
+ios_xctestrun_runner(
+    name = "ios_test_runner",
+    target_compatible_with = APPLE_ONLY,
+)
+
+# Emulator images: the open-source build runs on-device tests on a local
+# emulator or device.
+
+filegroup(name = "android_31_x86_64")
+
+filegroup(name = "android_33_x86_64")
+
+filegroup(name = "android_34_x86_64")
+
+filegroup(name = "android_35_x86_64")

@@ -43,7 +43,9 @@
 // Nothing here may throw: it runs before the runtime has an error boundary, so
 // an exception would take the page down with it.
 
-interface MediaQueryWindow extends Window {
+// `Aether` is redeclared optional: this script can run before the runtime has
+// installed the global the ambient `Window.Aether` declaration describes.
+interface MediaQueryWindow extends Omit<Window, 'Aether'> {
   __AE_MQ__?: Record<string, string>;
   __AE_MQ_VP__?: boolean;
   __ae_reeval_mq?: () => void;

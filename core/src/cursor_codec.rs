@@ -661,6 +661,8 @@ pub fn write_svg_element(buf: &mut Vec<u8>, svg: lp::SvgElementView<'_>) {
         for v in polygon.iter() {
             write_f32(buf, v);
         }
+        write_str(buf, region.from_id().as_bytes());
+        write_str(buf, region.to_id().as_bytes());
     }
     let children = svg.children();
     write_i32(buf, children.len() as i32);

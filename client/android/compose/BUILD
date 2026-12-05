@@ -14,8 +14,8 @@
 
 # Corrected Android SDK compilation rule linking the android-constrained core engine!
 
-load("//devtools/deviceinfra/api/builddefs/device:rules.bzl", "shared_lab_android_device")
-load("//tools/build_defs/android:rules.bzl", "android_binary", "android_instrumentation_test", "android_library", "android_local_test")
+load("//build_defs:android.bzl", "android_binary", "android_instrumentation_test", "android_library", "android_local_test", "shared_lab_android_device")
+load("//build_defs:config.bzl", "project_path")
 
 licenses(["notice"])
 
@@ -86,6 +86,10 @@ filegroup(
         "cast/src/**/*.kt",
         "device_benchmark/**",
         "push_fcm/src/**/*.kt",
+        # The system camera module: Gradle builds only (see sdk/build.gradle.kts).
+        "sdk/scanner/**/*.kt",
+        # The optional viewfinder module, staged into apps by tools/scaffolder.py.
+        "viewfinder/src/**/*.kt",
         "sdk/src/**/*.kt",
         "test/**/*.kt",
     ]),
@@ -109,8 +113,8 @@ android_library(
     srcs = glob(["push_fcm/src/**/*.kt"]),
     deps = [
         ":aether_client_android_sdk",
-        "//third_party/java/androidx/core",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
+        "//deps/java:androidx_core",
+        "//deps/java:kotlinx_coroutines_jvm",
     ],
 )
 
@@ -130,31 +134,67 @@ android_library(
     deps = [
         # ActivityResultContracts, for ActivityResultFilePickerAdapter. Reachable transitively via
         # activity/compose, but named directly because strict deps will not accept that.
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/activity/compose",
-        "//third_party/java/androidx/appcompat",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/androidx/core",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_activity_compose",
+        "//deps/java:androidx_appcompat",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_core",
         # ExploreByTouchHelper, the virtual a11y tree of flat canvas items (PerfFlags.flatCanvasLists).
-        "//third_party/java/androidx/customview",
-        "//third_party/java/androidx/lifecycle/common",
-        "//third_party/java/androidx/lifecycle/runtime",
-        "//third_party/java/androidx/lifecycle/viewmodel",
+        "//deps/java:androidx_customview",
+        "//deps/java:androidx_lifecycle_common",
+        "//deps/java:androidx_lifecycle_runtime",
+        "//deps/java:androidx_lifecycle_viewmodel",
         # The flat canvas list host (PerfFlags.flatCanvasLists, FlatCanvasHost.kt).
-        "//third_party/java/androidx/recyclerview",
-        "//third_party/java/androidx/savedstate",
+        "//deps/java:androidx_recyclerview",
+        "//deps/java:androidx_savedstate",
         # WebViewCompat.startUpWebView, for MediaPrewarm.
-        "//third_party/java/androidx/webkit",
+        "//deps/java:androidx_webkit",
         # Jetpack Compose UI toolkit libs
-        "//third_party/java/androidx/compose/animation",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
+        "//deps/java:androidx_compose_animation",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:kotlinx_coroutines_jvm",
+    ],
+)
+
+# Type-checks the system camera module (sdk/scanner/, shipped by Gradle only) and the optional
+# viewfinder module (viewfinder/) against the SDK, CameraX, and test-only Play services / ML Kit
+# signatures.
+android_library(
+    name = "scanner_typecheck",
+    testonly = True,
+    srcs = glob([
+        "scanner_stubs/*.kt",
+        "sdk/scanner/**/*.kt",
+        "viewfinder/src/**/*.kt",
+    ]),
+    disable_lint_checks = [
+        "PackageName",
+        "TopLevelName",
+        # The stubs mirror the real API shapes.
+        "ClassShouldBeObject",
+    ],
+    tags = [
+        "no-android-lint",
+        "no_android_lint",
+    ],
+    deps = [
+        ":aether_client_android_sdk",
+        "//compilers/compose:codescanner_typecheck_stubs",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_annotation",
+        "//deps/java:androidx_camera_camera2",
+        "//deps/java:androidx_camera_core",
+        "//deps/java:androidx_camera_lifecycle",
+        "//deps/java:androidx_camera_view",
+        "//deps/java:androidx_core",
+        "//deps/java:androidx_lifecycle_common",
+        "//deps/java:listenablefuture",
     ],
 )
 
@@ -185,9 +225,9 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         "//client/android/devtools:aether_devtools_android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
     ],
 )
 
@@ -216,27 +256,27 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_appcompat",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_core",
+        "//deps/java:androidx_test_monitor",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
+        "//deps/java:robolectric",
+        "//deps/java:screendiffing_compose",
+        "//deps/java:screendiffing_espresso",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//java/com/google/thirdparty/robolectric/screendiffing:compose",
-        "//java/com/google/thirdparty/robolectric/screendiffing:espresso",
-        "//third_party/android/androidx_test/runner/monitor/java/androidx/test:monitor",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/appcompat",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/androidx/core",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
     ],
 )
 
@@ -259,7 +299,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -286,7 +326,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -323,15 +363,15 @@ android_library(
         ":aether_client_android_sdk",
         ":aether_client_android_test_lib",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_appfunctions",
+        "//deps/java:androidx_appfunctions_compiler",  # unuseddeps: keep buildcleaner: keep
+        "//deps/java:androidx_appfunctions_testing",
+        "//deps/java:androidx_test_core",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/android/androidx_test/core",
-        "//third_party/java/androidx/appfunctions",
-        "//third_party/java/androidx/appfunctions/compiler:compiler_plugin_export",  # unuseddeps: keep buildcleaner: keep
-        "//third_party/java/androidx/appfunctions/testing",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
     ],
 )
 
@@ -345,7 +385,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -379,7 +419,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
         "-Daether.flatCanvasLists=true",
     ],
@@ -404,18 +444,18 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -438,7 +478,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -462,18 +502,18 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/geometry",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_geometry",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -488,7 +528,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -511,17 +551,17 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -537,7 +577,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -571,22 +611,22 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
     ],
 )
 
@@ -605,7 +645,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -629,17 +669,17 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_core",
+        "//deps/java:androidx_customview",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/core",
-        "//third_party/java/androidx/customview",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
     ],
 )
 
@@ -654,7 +694,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -680,14 +720,14 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -703,7 +743,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -724,12 +764,12 @@ android_library(
     srcs = ["test/ClientConformanceTest.kt"],
     deps = [
         ":aether_client_android_sdk",
+        "//deps/java:androidx_core",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/core",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
     ],
 )
 
@@ -742,7 +782,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android",
+        "-Djava.library.path=" + project_path("client/core/android"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -764,9 +804,9 @@ android_library(
     srcs = ["test/PlaybackTest.kt"],
     deps = [
         ":aether_client_android_sdk",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -780,9 +820,9 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_media_cast",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -805,12 +845,12 @@ android_library(
         ":aether_client_android_sdk",
         ":aether_push_fcm",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_core",
+        "//deps/java:junit",
+        "//deps/java:kotlinx_coroutines_jvm",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/core",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
-        "//third_party/kotlin/kotlinx_coroutines:kotlinx_coroutines-jvm",
     ],
 )
 
@@ -824,7 +864,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -844,9 +884,9 @@ android_library(
     srcs = ["test/NativeViewPropsTest.kt"],
     deps = [
         ":aether_client_android_sdk",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -857,9 +897,9 @@ android_library(
     srcs = ["test/KeyedEntityListSyncTest.kt"],
     deps = [
         ":aether_client_android_sdk",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -894,9 +934,9 @@ android_library(
     testonly = True,
     srcs = ["test/CustomTypeLintTest.kt"],
     deps = [
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -918,15 +958,15 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
     ],
 )
 
@@ -942,7 +982,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -967,15 +1007,14 @@ android_library(
     srcs = ["test/RenderBenchmarkHarness.kt"],
     deps = [
         ":aether_client_android_sdk",
-        ":aether_test_linker_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/truth:truth-android",
     ],
 )
 
@@ -987,12 +1026,12 @@ android_library(
         ":aether_client_android_sdk",
         ":aether_render_benchmark_harness_lib",
         ":aether_test_linker_lib",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -1009,7 +1048,7 @@ android_local_test(
     ],
     env = {"AETHER_BYPASS_VERSION_CHECK": "1"},
     jvm_flags = [
-        "-Djava.library.path=client/core/android:client/android/devtools",
+        "-Djava.library.path=" + project_path("client/core/android") + ":" + project_path("client/android/devtools"),
         "-Drobolectric.graphicsMode=NATIVE",
     ],
     local = 1,
@@ -1084,15 +1123,15 @@ android_library(
     deps = [
         ":aether_client_android_sdk",
         ":aether_render_benchmark_harness_lib",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_test_ext_junit",
+        "//deps/java:androidx_test_monitor",
+        "//deps/java:junit",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/android/androidx_test/ext/junit",
-        "//third_party/android/androidx_test/runner/monitor",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/junit:junit-android",
     ],
 )
 
@@ -1108,11 +1147,11 @@ android_binary(
     deps = [
         ":aether_client_render_device_benchmark_lib",
         "//client/core/android:aether_client_core_shared_cc",
-        "//third_party/android/androidx_test/runner/android_junit_runner",
-        "//third_party/java/androidx/compose/ui/test_manifest",
+        "//deps/java:androidx_test_runner",
+        "//deps/java:androidx_compose_ui_test_manifest",
         # ProfileInstallReceiver: lets aether_baseline_profile_ab install the APK's
         # assets/dexopt/baseline.prof on demand when the startup initializer is absent.
-        "//third_party/java/androidx/profileinstaller",
+        "//deps/java:androidx_profileinstaller",
     ],
 )
 
@@ -1123,7 +1162,7 @@ android_instrumentation_test(
         "manual",
         "notap",
     ],
-    target_device = "//tools/mobile/devices/android/generic_phone:android_34_x86_64",
+    target_device = "//deps/platform:android_34_x86_64",
     test_app = ":aether_client_render_device_benchmark_app",
     test_class = "com.google.aetherux.ClientRenderDeviceBenchmark",
 )
@@ -1148,6 +1187,9 @@ genrule(
     srcs = [":aether_client_render_device_benchmark_app_primary.prof"],
     outs = ["device_benchmark/nosdkprofile/baseline-prof.txt"],
     cmd = "grep -v -e 'com/google/aetherux/' $< > $@",
+    # Built with the app that uses it (the open-source build builds apps on
+    # request only).
+    tags = ["manual"],
 )
 
 android_binary(
@@ -1161,9 +1203,9 @@ android_binary(
     deps = [
         ":aether_client_render_device_benchmark_lib",
         "//client/core/android:aether_client_core_shared_cc",
-        "//third_party/android/androidx_test/runner/android_junit_runner",
-        "//third_party/java/androidx/compose/ui/test_manifest",
-        "//third_party/java/androidx/profileinstaller",
+        "//deps/java:androidx_compose_ui_test_manifest",
+        "//deps/java:androidx_profileinstaller",
+        "//deps/java:androidx_test_runner",
     ],
 )
 
@@ -1176,10 +1218,10 @@ android_library(
     ],
     manifest = "device_benchmark/driver/AndroidManifest.xml",
     deps = [
-        "//third_party/android/androidx_test/ext/junit",
-        "//third_party/android/androidx_test/runner/android_junit_runner",
-        "//third_party/android/androidx_test/runner/monitor",
-        "//third_party/java/junit:junit-android",
+        "//deps/java:androidx_test_ext_junit",
+        "//deps/java:androidx_test_monitor",
+        "//deps/java:androidx_test_runner",
+        "//deps/java:junit",
     ],
 )
 
@@ -1189,7 +1231,7 @@ android_binary(
     manifest = "device_benchmark/driver/AndroidManifest.xml",
     deps = [
         ":aether_baseline_profile_ab_driver_lib",
-        "//third_party/android/androidx_test/runner/android_junit_runner",
+        "//deps/java:androidx_test_runner",
     ],
 )
 
@@ -1204,7 +1246,7 @@ android_instrumentation_test(
         "manual",
         "notap",
     ],
-    target_device = "//tools/mobile/devices/android/generic_phone:android_34_x86_64",
+    target_device = "//deps/platform:android_34_x86_64",
     test_app = ":aether_baseline_profile_ab_driver_app",
     test_class = "com.google.aetherux.BaselineProfileAbDriver",
 )
@@ -1228,17 +1270,17 @@ android_library(
     manifest = "device_benchmark/parity/AndroidManifest.xml",
     deps = [
         ":aether_client_android_sdk",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_test",
+        "//deps/java:androidx_compose_ui_test_junit4",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_test_ext_junit",
+        "//deps/java:androidx_test_monitor",
+        "//deps/java:junit",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/android/androidx_test/ext/junit",
-        "//third_party/android/androidx_test/runner/monitor",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/test",
-        "//third_party/java/androidx/compose/ui/test_junit4",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/junit:junit-android",
     ],
 )
 
@@ -1249,8 +1291,8 @@ android_binary(
     deps = [
         ":aether_fast_text_parity_device_test_lib",
         "//client/core/android:aether_client_core_shared_cc",
-        "//third_party/android/androidx_test/runner/android_junit_runner",
-        "//third_party/java/androidx/compose/ui/test_manifest",
+        "//deps/java:androidx_compose_ui_test_manifest",
+        "//deps/java:androidx_test_runner",
     ],
 )
 
@@ -1262,7 +1304,7 @@ android_binary(
             "manual",
             "notap",
         ],
-        target_device = "//tools/mobile/devices/android/generic_phone:android_%d_x86_64" % api,
+        target_device = "//deps/platform:android_%d_x86_64" % api,
         test_app = ":aether_fast_text_parity_device_test_app",
         test_class = "com.google.aetherux.FastTextParityDeviceTest",
     )

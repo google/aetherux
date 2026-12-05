@@ -12,12 +12,29 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# The Aether MCP server, from a published GitHub Release. The release workflow
+# (.github/workflows/release.yml) builds this for linux/amd64 and linux/arm64
+# with AETHER_VERSION set to the release being published.
 FROM debian:bookworm-slim
+ARG AETHER_VERSION=1.0.0
+ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl python3 tar && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /opt/aether && \
-    curl -fsSL "https://github.com/google/aetherux/releases/download/v1.0.0/aether-v1.0.0-linux-x64.tar.gz" | tar -xz --strip-components=1 -C /opt/aether && \
-    chmod +x /opt/aether/bin/* && \
-    ln -s /opt/aether/bin/aether /usr/local/bin/aether && \
+RUN set -eu; \
+    case "${TARGETARCH:-amd64}" in \
+      amd64) target=linux-x64 ;; \
+      arm64) target=linux-arm64 ;; \
+      *) echo "unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    archive="aether-v${AETHER_VERSION}-${target}.tar.gz"; \
+    base="https://github.com/google/aetherux/releases/download/v${AETHER_VERSION}"; \
+    mkdir -p /opt/aether; \
+    curl -fsSLo "/tmp/${archive}" "${base}/${archive}"; \
+    curl -fsSLo "/tmp/${archive}.sha256" "${base}/${archive}.sha256"; \
+    (cd /tmp && echo "$(cut -d' ' -f1 "${archive}.sha256")  ${archive}" | sha256sum -c -); \
+    tar -xzf "/tmp/${archive}" --strip-components=1 -C /opt/aether; \
+    rm -f "/tmp/${archive}" "/tmp/${archive}.sha256"; \
+    chmod +x /opt/aether/bin/*; \
+    ln -s /opt/aether/bin/aether /usr/local/bin/aether; \
     ln -s /opt/aether/bin/aether_render /usr/local/bin/aether_render
 ENV PATH="/opt/aether/bin:${PATH}"
 ENTRYPOINT ["/usr/local/bin/aether", "mcp"]

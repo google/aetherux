@@ -110,6 +110,44 @@ class MermaidLiveComposeTest {
   }
 
   @Test
+  fun edgeTapsGoToOnEdgeClickOnlyWhenItIsSet() {
+    val nodes = mutableListOf<HitTarget>()
+    val edges = mutableListOf<HitTarget>()
+    var report: MermaidReport? = null
+    val code = "flowchart LR\n  A e1@--> B\n"
+    compose.setContent {
+      MermaidLive(
+        code = code,
+        modifier = Modifier.size(400.dp, 200.dp),
+        theme = MermaidTheme.LIGHT,
+        contentDescription = "diagram",
+        onNodeClick = { nodes += it },
+        onEdgeClick = { edges += it },
+        onRender = { report = it },
+      )
+    }
+    compose.waitUntil(5_000) { report != null }
+    compose.waitForIdle()
+    assertEquals(listOf("edge"), report!!.hits.filter { it.kind == "edge" }.map { it.kind })
+    val node = compose.onNodeWithContentDescription("diagram")
+    val bounds = node.fetchSemanticsNode().size
+    val scene = MermaidRenderer.render(code, MermaidTheme.LIGHT, edgeHits = true).scene!!
+    val edge = scene.hits.first { it.kind == "edge" }
+    val viewport = Viewport(bounds.width.toFloat(), bounds.height.toFloat(), scene.viewBox)
+    // The middle of the edge's first segment.
+    val (vx, vy) =
+      viewport.toView(
+        (edge.polygon[0] + edge.polygon[2]) / 2,
+        (edge.polygon[1] + edge.polygon[3]) / 2,
+      )
+    node.performTouchInput { click(Offset(vx, vy)) }
+    compose.waitForIdle()
+    assertEquals(listOf("e1"), edges.map { it.id })
+    assertEquals(listOf("A" to "B"), edges.map { it.from to it.to })
+    assertEquals(emptyList<HitTarget>(), nodes)
+  }
+
+  @Test
   fun aBrokenEditKeepsTheLastDiagramAndReportsErrors() {
     var code by mutableStateOf(FAMILIES.getValue("flowchart"))
     val errors = mutableListOf<List<Diagnostic>>()
@@ -140,7 +178,7 @@ class MermaidLiveComposeTest {
         code = "flowchart LR\n  A --> B\n",
         modifier = Modifier.size(100.dp),
         onError = { errors += it },
-        renderer = { _, _, _ -> throw IllegalArgumentException("CL2D buffer is truncated") },
+        renderer = { _, _, _, _ -> throw IllegalArgumentException("CL2D buffer is truncated") },
       )
     }
     compose.waitUntil(5_000) { errors.isNotEmpty() }

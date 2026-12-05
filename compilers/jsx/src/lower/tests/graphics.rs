@@ -472,6 +472,79 @@ fn test_mermaid_live_tier1_static_and_interactive_hit_regions() {
 }
 
 #[test]
+fn test_mermaid_live_tier1_edge_clicks() {
+    let tsx = r#"
+        import { MermaidLive } from '@aether/mermaid-live';
+
+        export default function DiagramScreen() {
+            const [picked, setPicked] = useState("none");
+            return (
+                <VStack id="root">
+                    <MermaidLive
+                        id="edges_only"
+                        code={`flowchart LR
+  A e1@-->|go| B`}
+                        onEdgeClick={(e) => setPicked(e.from)}
+                    />
+                    <MermaidLive
+                        id="both"
+                        code={`flowchart LR
+  A --> B`}
+                        onNodeClick={(e) => setPicked(e.id)}
+                        onEdgeClick={(e) => setPicked(e.to)}
+                    />
+                    <MermaidLive
+                        id="nodes_only"
+                        code={`flowchart LR
+  A --> B`}
+                        onNodeClick={(e) => setPicked(e.id)}
+                    />
+                </VStack>
+            );
+        }
+    "#;
+    let pb_bytes = compile_str(tsx).expect("Tier-1 MermaidLive with onEdgeClick should compile");
+    let screen = UIScreen::parse(&pb_bytes).expect("parse UIScreen");
+
+    // Only `onEdgeClick`: the edge is the only region, with the author's id and endpoints.
+    let edges_only = screen.root().children().get(0).unwrap();
+    assert_eq!(edges_only.r#type(), NodeType::Svg);
+    let regions = edges_only.svg_element().hit_regions();
+    assert_eq!(regions.len(), 1);
+    let e1 = regions.get(0).unwrap();
+    assert_eq!(e1.id(), "e1");
+    assert_eq!(e1.kind(), "edge");
+    assert_eq!(e1.label(), "go");
+    assert_eq!(e1.from_id(), "A");
+    assert_eq!(e1.to_id(), "B");
+    assert!(e1.stroke_slop() > 0.0 && e1.polygon().len() >= 4);
+    assert_eq!(edges_only.actions().len(), 1);
+    assert_eq!(edges_only.actions().get(0).unwrap().trigger(), "onTap");
+
+    // Both: nodes then the edge, and one tap action branching on `$event.kind`.
+    let both = screen.root().children().get(1).unwrap();
+    let kinds: Vec<_> = both
+        .svg_element()
+        .hit_regions()
+        .iter()
+        .map(|r| r.kind().to_str().unwrap().to_string())
+        .collect();
+    assert_eq!(kinds, ["node", "node", "edge"]);
+    assert_eq!(both.actions().len(), 1);
+    let tap = both.actions().get(0).unwrap();
+    assert_eq!(tap.trigger(), "onTap");
+    assert_eq!(tap.commands().len(), 1);
+    let branch = tap.commands().get(0).unwrap();
+    assert_eq!(branch.r#type(), CommandType::Conditional);
+    assert!(!branch.conditional_params().then_commands().is_empty());
+    assert!(!branch.conditional_params().else_commands().is_empty());
+
+    // Without `onEdgeClick`, no edges.
+    let nodes_only = screen.root().children().get(2).unwrap();
+    assert!(nodes_only.svg_element().hit_regions().iter().all(|r| r.kind() != "edge"));
+}
+
+#[test]
 fn test_mermaid_live_src_confinement_show_source_rtl_and_tier3_policy() {
     let mut files = HashMap::new();
     files.insert(
@@ -551,40 +624,383 @@ fn test_mermaid_live_src_confinement_show_source_rtl_and_tier3_policy() {
         &mut bad_sink,
     );
     assert!(bad_sink.diagnostics().iter().any(|d| d.code == "AE1061"));
+}
 
-    // `client_compiler: "disabled"` reports AE3002 naming the exact Tier-3 prop.
-    let mut disabled_files = HashMap::new();
-    disabled_files.insert(
-        PathBuf::from("/app/aether_app_config.json"),
-        r#"{"native_views":{"@aether/mermaid-live":{"version":"^1.0","client_compiler":"disabled"}}}"#
-            .to_string(),
+/// A package no compiler step names: it draws one box per line of its source,
+/// with a `mark` hit target per box and a `link` target between boxes.
+struct CanaryAot;
+
+impl aether_native_view_aot_registry::NativeViewAot for CanaryAot {
+    fn compile(
+        &self,
+        req: &aether_native_view_aot_registry::AotRequest<'_>,
+    ) -> aether_native_view_aot_registry::AotOutput {
+        use layout_rust_proto::{SvgElement, SvgElementType, SvgHitRegion};
+        let mut svg = SvgElement::new();
+        svg.set_type(SvgElementType::Svg);
+        svg.set_view_box("0 0 100 100");
+        let mut hits = Vec::new();
+        for (i, line) in req.source.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            let mut hit = SvgHitRegion::new();
+            hit.set_id(line.trim());
+            hit.set_kind("mark");
+            hit.set_x(0.0);
+            hit.set_y(i as f32 * 10.0);
+            hit.set_width(10.0);
+            hit.set_height(10.0);
+            hits.push(hit);
+        }
+        if req.has_handler("onLink") {
+            let mut link = SvgHitRegion::new();
+            link.set_id("link");
+            link.set_kind("link");
+            hits.push(link);
+        }
+        let diagnostics = if req.source.contains("??") {
+            vec![aether_native_view_aot_registry::AotDiagnostic::error("CN100", "bad box")]
+        } else {
+            Vec::new()
+        };
+        aether_native_view_aot_registry::AotOutput {
+            svg,
+            hits,
+            width: 100.0,
+            height: req.num_prop("height").unwrap_or(100.0) as f32,
+            drawn: !req.source.contains("??"),
+            label: "canary drawing".to_string(),
+            needs_client: req.source.contains("animate").then(|| "animation".to_string()),
+            diagnostics,
+            ..Default::default()
+        }
+    }
+}
+
+static CANARY: CanaryAot = CanaryAot;
+
+fn canary_manifest(client_runtime: &str) -> serde_json::Value {
+    serde_json::json!({
+        "name": "@acme/canary",
+        "version": "1.0.0",
+        "contract": "^3",
+        "component": "Canary",
+        "props": {
+            "code": {"type": "string"},
+            "src": {"type": "string"},
+            "height": {"type": "number"},
+            "live": {"type": "boolean"},
+            "showSource": {"type": "boolean"}
+        },
+        "events": {"onPick": {"id": "string"}, "onLink": {"id": "string"}, "onReady": {}},
+        "aot": {
+            "source": {"prop": "code", "file_prop": "src", "extensions": [".box"]},
+            "inputs": ["height"],
+            "client_only_props": ["live"],
+            "hit_events": [{"event": "onPick"}, {"event": "onLink", "kind": "link"}],
+            "max_hit_regions": 3,
+            "source_toggle_prop": "showSource",
+            "client_runtime": client_runtime
+        }
+    })
+}
+
+fn compile_canary(
+    manifest: serde_json::Value,
+    files: &[(&str, &str)],
+) -> (Option<UIScreen>, aether_web_ssr::DiagnosticSink) {
+    aether_web_ssr::native_views::register_native_view_schema("Canary", &manifest);
+    let _pinned = crate::lower::native_view_aot::with_test_package(manifest, &CANARY);
+    let files: HashMap<PathBuf, String> =
+        files.iter().map(|(p, c)| (PathBuf::from(p), c.to_string())).collect();
+    let resolver = crate::resolver::MemoryFileResolver::new(files);
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb = compile_tsx_file_with_sink_and_profile(
+        "/app/src/index.tsx",
+        Some("/app/src"),
+        None,
+        &resolver,
+        CompilerProfile::Permissive,
+        &mut sink,
     );
-    disabled_files.insert(
+    (pb.ok().map(|b| UIScreen::parse(&b).unwrap()), sink)
+}
+
+#[test]
+fn a_package_no_compiler_names_lowers_through_its_own_aot_compiler() {
+    let screen_src = r#"
+        import { Canary } from '@acme/canary';
+        export default function Screen() {
+            const [picked, setPicked] = useState("");
+            const [dyn, setDyn] = useState("a");
+            return (
+                <VStack id="root">
+                    <Canary id="t1" code={"a\nb"} height={40} onPick={(e) => setPicked(e.id)}
+                        onLink={(e) => setPicked("link")} onReady={() => setPicked("r")} />
+                    <Canary id="file" src="./boxes.box" showSource />
+                    <Canary id="live" code="a" live />
+                    <Canary id="anim" code="animate" />
+                    <Canary id="dyn" code={dyn} />
+                    <Canary id="many" code={"a\nb\nc\nd"} onPick={() => setPicked("x")} />
+                    <Canary id="bad" code="??" />
+                </VStack>
+            );
+        }
+    "#;
+    let (screen, sink) = compile_canary(
+        canary_manifest("auto"),
+        &[("/app/src/index.tsx", screen_src), ("/app/src/boxes.box", "x\ny\n")],
+    );
+    let screen = screen.unwrap_or_else(|| panic!("compiles: {:?}", sink.diagnostics()));
+    let kids = screen.root().children();
+
+    // Tier 1: an Svg whose hit regions dispatch one tap branching on `$event.kind`;
+    // `onReady` (a package event no Tier-1 drawing fires) is dropped.
+    let t1 = kids.get(0).unwrap();
+    assert_eq!(t1.r#type(), NodeType::Svg);
+    assert!(t1.custom_type().is_empty());
+    assert_eq!(t1.svg_element().hit_regions().len(), 3);
+    assert_eq!(t1.a11y_role(), "group");
+    assert_eq!(t1.a11y_label(), "canary drawing");
+    assert_eq!(t1.layout_style().width().dp(), 100.0);
+    assert!((t1.layout_style().aspect_ratio() - 2.5).abs() < 1e-5);
+    let triggers: Vec<String> =
+        t1.actions().iter().map(|a| a.trigger().to_str().unwrap().to_string()).collect();
+    assert_eq!(triggers, vec!["onTap".to_string()], "{triggers:?}");
+    let tap = t1.actions().get(0).unwrap();
+    assert_eq!(tap.commands().get(0).unwrap().r#type(), CommandType::Conditional);
+
+    // A checked-in source file with the source toggle: Stack(tablist, Svg, Pre).
+    let file = kids.get(1).unwrap();
+    assert_eq!(file.r#type(), NodeType::Stack);
+    assert_eq!(file.children().get(1).unwrap().r#type(), NodeType::Svg);
+    assert_eq!(file.children().get(2).unwrap().semantic_tag(), SemanticTag::Pre);
+    assert_eq!(file.children().get(2).unwrap().text_value(), "x\ny");
+
+    // Tier 3: a client-only prop, the compiler's verdict, a bound source, and
+    // more hit targets than the manifest allows keep the native view, with the
+    // drawing as its fallback when there is one.
+    for (idx, id) in [(2, "live"), (3, "anim"), (4, "dyn"), (5, "many")] {
+        let n = kids.get(idx).unwrap();
+        assert_eq!(n.r#type(), NodeType::NativeView, "{id}");
+        assert_eq!(n.custom_type(), "Canary", "{id}");
+    }
+    let anim_fb = kids.get(3).unwrap().children().get(0).unwrap();
+    assert_eq!(anim_fb.r#type(), NodeType::Fallback);
+    assert_eq!(anim_fb.children().get(0).unwrap().r#type(), NodeType::Svg);
+
+    // A source the compiler cannot draw shows the source and reports AE3002.
+    let bad = kids.get(6).unwrap();
+    assert_eq!(bad.semantic_tag(), SemanticTag::Pre);
+    assert!(sink.diagnostics().iter().any(|d| d.code == "AE3002"
+        && d.message == "bad box"
+        && d.explanation.contains("@acme/canary")));
+}
+
+#[test]
+fn a_package_without_a_client_runtime_reports_views_that_need_one() {
+    let (_, sink) = compile_canary(
+        canary_manifest("disabled"),
+        &[(
+            "/app/src/index.tsx",
+            r#"
+                import { Canary } from '@acme/canary';
+                export default function Screen() {
+                    return <Canary code="a" live />;
+                }
+            "#,
+        )],
+    );
+    assert!(
+        sink.diagnostics().iter().any(|d| d.code == "AE3002"
+            && d.message.contains("(live)")
+            && d.message.contains("@acme/canary")),
+        "{:?}",
+        sink.diagnostics()
+    );
+
+    let (screen, _) = compile_canary(
+        canary_manifest("enabled"),
+        &[(
+            "/app/src/index.tsx",
+            r#"
+                import { Canary } from '@acme/canary';
+                export default function Screen() {
+                    return <Canary id="c" code="a" />;
+                }
+            "#,
+        )],
+    );
+    assert_eq!(screen.unwrap().root().r#type(), NodeType::NativeView);
+
+    let (_, both) = compile_canary(
+        canary_manifest("auto"),
+        &[(
+            "/app/src/index.tsx",
+            r#"
+                import { Canary } from '@acme/canary';
+                export default function Screen() {
+                    return <Canary code="a" src="./x.box" />;
+                }
+            "#,
+        )],
+    );
+    assert!(both.diagnostics().iter().any(|d| d.message.contains("mutually exclusive")));
+}
+
+#[test]
+fn test_d3_live_tier1_static_lowering_tier3_fallback_and_diagnostics() {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    // 1. Tier-1 static lowering: inline `code` + array literal `data={[...]}` + plain `onMarkClick`
+    //    lowers to `NodeType::Svg` with `SvgHitRegion`s and 0 `component_dependencies`!
+    let tsx_tier1 = r#"
+        import { useState } from 'react';
+        import { VStack } from '@aether/ui';
+        import { D3Live } from '@aether/d3-live';
+
+        const ROWS = [
+            { label: 'Alpha', value: 30 },
+            { label: 'Beta', value: 70 },
+        ];
+
+        export default function Screen() {
+            const [picked, setPicked] = useState('');
+            return (
+                <VStack id="root">
+                    <D3Live
+                        id="static_d3"
+                        data={ROWS}
+                        width={360}
+                        height={220}
+                        code={`
+                            const x = d3.scaleBand().domain(data.map(d => d.label)).range([20, width - 20]).padding(0.2);
+                            const y = d3.scaleLinear().domain([0, d3.max(data, d => d.value)]).range([height - 20, 20]);
+                            svg.selectAll('rect.bar').data(data).join('rect')
+                              .attr('class', 'bar')
+                              .attr('id', d => 'bar-' + d.label)
+                              .attr('x', d => x(d.label))
+                              .attr('y', d => y(d.value))
+                              .attr('width', x.bandwidth())
+                              .attr('height', d => (height - 20) - y(d.value))
+                              .attr('fill', '#2563eb');
+                        `}
+                        onMarkClick={(e) => setPicked(e.id)}
+                    />
+                </VStack>
+            );
+        }
+    "#;
+    let pb_bytes = compile_str(tsx_tier1).expect("Tier-1 D3Live should compile");
+    let screen = UIScreen::parse(&pb_bytes).unwrap();
+    assert!(
+        screen.component_dependencies().get("D3Live").is_none(),
+        "Tier-1 D3Live must emit 0 component_dependencies"
+    );
+    let d3_node = screen.root().children().get(0).unwrap();
+    assert_eq!(d3_node.r#type(), NodeType::Svg);
+    assert_eq!(d3_node.svg_element().view_box(), "0 0 360 220");
+    assert_eq!(d3_node.svg_element().hit_regions().len(), 2);
+    assert_eq!(d3_node.svg_element().hit_regions().get(0).unwrap().id(), "bar-Alpha");
+    assert_eq!(d3_node.svg_element().hit_regions().get(1).unwrap().id(), "bar-Beta");
+    assert_eq!(d3_node.actions().len(), 1);
+    assert_eq!(d3_node.actions().get(0).unwrap().trigger(), "onTap");
+
+    // 2. Checked-in `src="./charts/donut.d3.js"` + Tier-3 fallback with automatic `<Fallback><Svg>`
+    //    preview!
+    let mut files = HashMap::new();
+    files.insert(
+        PathBuf::from("/app/src/charts/donut.d3.js"),
+        r#"
+            const pie = d3.pie().value(d => d.v).padAngle(0.03);
+            const arc = d3.arc().innerRadius(40).outerRadius(90);
+            const g = svg.append('g').attr('transform', 'translate(120,120)');
+            g.selectAll('path').data(pie([{k: 'A', v: 40}, {k: 'B', v: 60}])).join('path')
+              .attr('id', d => 'slice-' + d.data.k)
+              .attr('d', arc)
+              .attr('fill', '#2563eb');
+        "#
+        .to_string(),
+    );
+    files.insert(
         PathBuf::from("/app/src/index.tsx"),
         r#"
-            import { MermaidLive } from '@aether/mermaid-live';
+            import { VStack } from '@aether/ui';
+            import { D3Live } from '@aether/d3-live';
+
             export default function Screen() {
-                return <MermaidLive code="flowchart TD; A-->B" editable />;
+                const [picked, setPicked] = useState('');
+                return (
+                    <VStack id="root" data-picked={picked}>
+                        <D3Live id="donut_tier1" src="./charts/donut.d3.js" width={240} height={240} onMarkClick={(e) => setPicked(e.id)} />
+                        <D3Live id="zoom_tier3" src="./charts/donut.d3.js" width={240} height={240} onZoom={(z) => setPicked(String(z.k))} />
+                    </VStack>
+                );
             }
         "#
         .to_string(),
     );
-    let dis_res = crate::resolver::MemoryFileResolver::new(disabled_files);
-    let mut dis_sink = aether_web_ssr::DiagnosticSink::new();
+    let resolver = crate::resolver::MemoryFileResolver::new(files);
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb2 = compile_tsx_file_with_sink_and_profile(
+        "/app/src/index.tsx",
+        Some("/app/src"),
+        None,
+        &resolver,
+        CompilerProfile::Strict,
+        &mut sink,
+    )
+    .expect("D3Live src compile should succeed");
+    assert!(sink.diagnostics().is_empty(), "Unexpected diags: {:?}", sink.diagnostics());
+    let screen2 = UIScreen::parse(&pb2).unwrap();
+    assert!(screen2.component_dependencies().get("D3Live").is_some());
+
+    let donut_t1 = screen2.root().children().get(0).unwrap();
+    assert_eq!(donut_t1.r#type(), NodeType::Svg);
+    assert!(
+        donut_t1.svg_element().hit_regions().get(0).unwrap().polygon().len() >= 12,
+        "Donut slice hit region must preserve polygonal outline"
+    );
+
+    let zoom_t3 = screen2.root().children().get(1).unwrap();
+    assert_eq!(zoom_t3.r#type(), NodeType::NativeView);
+    assert_eq!(zoom_t3.custom_type(), "D3Live");
+    assert!(zoom_t3.component_props().get("code").is_some());
+    assert!(zoom_t3.component_props().get("src").is_none());
+    let fb = zoom_t3.children().get(0).unwrap();
+    assert_eq!(fb.r#type(), NodeType::Fallback);
+    assert_eq!(fb.children().get(0).unwrap().r#type(), NodeType::Svg);
+
+    // 3. Diagnostics: DL301 -> AE3003, DL101 -> AE3002, and traversal outside `src/` -> AE1061.
+    let mut diag_files = HashMap::new();
+    diag_files.insert(
+        PathBuf::from("/app/src/index.tsx"),
+        r#"
+            import { VStack } from '@aether/ui';
+            import { D3Live } from '@aether/d3-live';
+            export default function Screen() {
+                return (
+                    <VStack>
+                        <D3Live code="d3.csv('https://evil.example/x.csv');" />
+                        <D3Live code="const x = ;" />
+                        <D3Live src="../../etc/passwd" />
+                    </VStack>
+                );
+            }
+        "#
+        .to_string(),
+    );
+    let diag_res = crate::resolver::MemoryFileResolver::new(diag_files);
+    let mut diag_sink = aether_web_ssr::DiagnosticSink::new();
     let _ = compile_tsx_file_with_sink_and_profile(
         "/app/src/index.tsx",
         Some("/app/src"),
         None,
-        &dis_res,
+        &diag_res,
         CompilerProfile::Permissive,
-        &mut dis_sink,
+        &mut diag_sink,
     );
-    assert!(
-        dis_sink
-            .diagnostics()
-            .iter()
-            .any(|d| d.code == "AE3002" && d.message.contains("`editable`")),
-        "Expected AE3002 naming `editable`, got: {:?}",
-        dis_sink.diagnostics()
-    );
+    let codes: Vec<&str> = diag_sink.diagnostics().iter().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"AE3003"), "Expected AE3003 in {codes:?}");
+    assert!(codes.contains(&"AE3002"), "Expected AE3002 in {codes:?}");
+    assert!(codes.contains(&"AE1061"), "Expected AE1061 in {codes:?}");
 }

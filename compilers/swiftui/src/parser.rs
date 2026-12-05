@@ -1738,6 +1738,20 @@ impl<'a> Parser<'a> {
                 self.advance();
                 self.advance();
             }
+            // Nested enum case pattern, e.g. `.failure(.permissionDenied)`: recorded as a
+            // binding whose name keeps the leading dot so callers can tell it apart.
+            if matches!(self.cur().kind, TokenKind::Dot)
+                && matches!(self.peek_at(1).kind, TokenKind::Ident(_))
+            {
+                self.advance();
+                let case_name = self.expect_ident("nested enum case");
+                out.push((false, format!(".{case_name}")));
+                if matches!(self.cur().kind, TokenKind::Comma) {
+                    self.advance();
+                    continue;
+                }
+                break;
+            }
             let is_var = if self.eat_ident("var") {
                 true
             } else {

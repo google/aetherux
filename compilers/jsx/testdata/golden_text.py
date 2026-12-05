@@ -81,8 +81,9 @@ layout_pb2 = _import_layout_pb2()
 _PREFIX = _repo_prefix()
 PACKAGE = f"{_PREFIX}compilers/jsx"
 
+# The schema by its path from the project's root, the same in every checkout.
 HEADER = (
-    f"# proto-file: {_PREFIX}protocol/layout.proto\n# proto-message:"
+    "# proto-file: protocol/layout.proto\n# proto-message:"
     " aetherux.protocol.UIScreen\n#\n# The .pb next to this file, decoded by"
     " testdata/golden_text.py. Generated;\n# regenerate with"
     " testdata/update_goldens.sh rather than editing.\n\n"

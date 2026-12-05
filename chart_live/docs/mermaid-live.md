@@ -139,8 +139,7 @@ Aether apps opt into the `@aether/mermaid-live` wrapper package in
   "client_version": "v1",
   "native_views": {
     "@aether/mermaid-live": {
-      "version": "^1.0",
-      "client_compiler": "auto"
+      "version": "^1.0"
     }
   }
 }
@@ -155,6 +154,7 @@ MermaidLive(
   code = "flowchart LR\n  Client --> API\n  API --> Database",
   showSource = true,
   onNodeClick = { e -> selected = e.label },
+  onEdgeClick = { e -> selected = "${e.from} → ${e.to}" }, // optional: edges are clickable only with it
 )
 ```
 
@@ -164,7 +164,8 @@ MermaidLive(
 MermaidLive(
   code: "flowchart LR\n  Client --> API\n  API --> Database",
   showSource: true,
-  onNodeClick: { e in selected = e.label }
+  onNodeTap: { e in selected = e.label },
+  onEdgeTap: { e in selected = e.from }  // optional: edges are tappable only with it
 )
 ```
 
@@ -183,6 +184,7 @@ export default function ArchitectureScreen() {
   API --> Database`}
         showSource
         onNodeClick={(e) => setSelected(e.label)}
+        onEdgeClick={(e) => setSelected(`${e.from} → ${e.to}`)}
       />
       <Text>Selected: {selected}</Text>
     </VStack>
@@ -195,21 +197,29 @@ export default function ArchitectureScreen() {
 ```dart
 import 'package:aether_flutter/mermaid_live.dart';
 
-const MermaidLive(
+MermaidLive(
   code: 'flowchart LR\n  Client --> API\n  API --> Database',
   showSource: true,
+  onNodeTap: (e) => setState(() => selected = e.label),
+  onEdgeTap: (e) => setState(() => selected = e.from), // optional
 )
 ```
 
-### Compilation tiers & `client_compiler` in Aether
+Each language uses its own word for the interaction: `onNodeClick` /
+`onEdgeClick` in Compose and JSX, `onNodeTap` / `onEdgeTap` in SwiftUI and
+Flutter. Edges (flowchart edges, state transitions, class / ER relationships)
+are targets only when the edge handler is set; nodes win where they overlap, and
+edges win over subgraphs. An edge's id is the one the author gave it
+(`A e1@--> B`), else `edge-N`, its `linkStyle` index.
 
-<!-- mdformat off(reason: keep GFM single-line pipe tables) -->
-| Policy | Behavior |
-| :--- | :--- |
-| `"auto"` *(default)* | Static `code` and checked-in `src` `.mmd` files lower ahead of time to `NodeType::Svg` + `SvgHitRegion` overlays (`0` client bytes). Client assets (`mermaid_live.wasm`, JNI, C FFI) stage only when a route uses dynamic `code`, `editable`, `panZoom`, or `streaming`. |
-| `"enabled"` | Always stages client assets (useful when runtime A2UI streams may emit `MermaidLive` nodes). |
-| `"disabled"` | Fails the build (`AE3002`) naming the exact prop if any `<MermaidLive>` requires the client compiler. |
-<!-- mdformat on -->
+### Compilation tiers in Aether
+
+Static `code` and checked-in `src` `.mmd` files lower ahead of time to
+`NodeType::Svg` + `SvgHitRegion` overlays (`0` client bytes) through the
+package's own AOT crate, declared by the `aot` block of its manifest. The
+manifest's `aot.client_runtime` is `"auto"`: client assets (`mermaid_live.wasm`,
+JNI, C FFI) stage only when a route uses dynamic `code`, `editable`, `panZoom`,
+or `streaming`.
 
 ### Props & events (`@aether/mermaid-live`)
 
@@ -225,7 +235,8 @@ const MermaidLive(
 | `showSource` | `boolean` | `false` | Adds a `Diagram` / `Source` tab switcher. |
 | `rtl` | `boolean` | `false` | Mirrors horizontal flow (`LR` ↔ `RL`) for right-to-left layouts. |
 | `fallback` | `Node` / `Widget` | — | Per-instance fallback rendered when the client package is unavailable. |
-| `onNodeClick` | `{id, kind, label, callback, tooltip}` | — | Fired when an interactive node, participant, state, class, entity, slice, or bar is activated. |
+| `onNodeClick` (SwiftUI, Flutter: `onNodeTap`) | `{id, kind, label, callback, tooltip}` | — | Fired when an interactive node, subgraph, participant, state, class, entity, slice, or bar is activated. |
+| `onEdgeClick` (SwiftUI, Flutter: `onEdgeTap`) | `{id, kind, label, from, to}` | — | Makes edges, transitions and relationships interactive, and fires when one is activated (`kind: "edge"`). |
 | `onRender` | `{width, height}` | — | Fired when client compilation produces a valid diagram. |
 | `onError` | `{code, line, message, suggestedFix}` | — | Fired when client compilation reports an error diagnostic. |
 <!-- mdformat on -->

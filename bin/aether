@@ -53,6 +53,13 @@ else
   AETHER_TEMPLATES_DIR="$PROJECT_ROOT/apps/templates"
   AETHER_ASSETS_DIR="$PROJECT_ROOT/core/assets"
 fi
+# The native render adapters for `aether fit --renderer` and the release's version.json.
+if [ "$IS_STANDALONE_DISTRO" = true ]; then
+  export AETHER_HARNESS_DIR="${AETHER_HARNESS_DIR:-$AETHER_HOME/lib/harnesses}"
+  export AETHER_VERSION_JSON="${AETHER_VERSION_JSON:-$AETHER_HOME/version.json}"
+else
+  export AETHER_HARNESS_DIR="${AETHER_HARNESS_DIR:-$PROJECT_ROOT/tools/fit/harnesses}"
+fi
 export AETHER_HOME
 export AETHER_TOOLS_DIR
 export AETHER_TEMPLATES_DIR
@@ -393,36 +400,35 @@ COMMAND="$1"
 shift || true
 
 case "$COMMAND" in
-  inspect)
-    INSPECT_BIN=$(find_tool_binary aether_inspect)
-    if [ -z "$INSPECT_BIN" ]; then
-      echo "🔨 Compiling aether_inspect via Bazel..." >&2
-      aether_bazel build "//tools:aether_inspect" >&2
-      INSPECT_BIN=$(find_tool_binary aether_inspect)
-    fi
-    if [ -n "$INSPECT_BIN" ]; then
-      "$INSPECT_BIN" "$@"
-    else
-      echo "❌ Failed to locate or build aether_inspect binary." >&2
-      exit 1
-    fi
-    ;;
-
-  fit|fix)
-    # `aether fit` tunes numeric style literals against mock PNGs;
-    # `aether fix` applies the compiler's machine-applicable fixes.
-    TOOL_NAME="aether_${COMMAND}_cli"
-    TOOL_BIN=$(find_tool_binary "$TOOL_NAME")
-    if [ -z "$TOOL_BIN" ]; then
-      echo "🔨 Compiling $TOOL_NAME via Bazel..." >&2
-      aether_bazel build "//tools:$TOOL_NAME" >&2
+  inspect|fit|fix|fonts)
+    # `aether inspect` measures design mocks; `aether fit` tunes numeric style literals against
+    # them; `aether fix` applies the compiler's machine-applicable fixes; `aether fonts`
+    # lists / installs font packs. A release ships them all in `aether_render` (`aether_render
+    # fit ...`); a source checkout may also have the separate CLI binaries.
+    case "$COMMAND" in
+      inspect) TOOL_NAME="aether_inspect" ;;
+      fonts) TOOL_NAME="" ;;
+      *) TOOL_NAME="aether_${COMMAND}_cli" ;;
+    esac
+    TOOL_BIN=""
+    if [ -n "$TOOL_NAME" ] && [ "$IS_STANDALONE_DISTRO" = false ]; then
       TOOL_BIN=$(find_tool_binary "$TOOL_NAME")
     fi
     if [ -n "$TOOL_BIN" ]; then
       "$TOOL_BIN" "$@"
     else
-      echo "❌ Failed to locate or build $TOOL_NAME binary." >&2
-      exit 1
+      RENDER_BIN=$(find_render_binary)
+      if [ -z "$RENDER_BIN" ]; then
+        echo "🔨 Compiling aether_render via Bazel..." >&2
+        aether_bazel build "//tools:aether_render" >&2
+        RENDER_BIN=$(find_render_binary)
+      fi
+      if [ -n "$RENDER_BIN" ]; then
+        "$RENDER_BIN" "$COMMAND" "$@"
+      else
+        echo "❌ Failed to locate or build aether_render." >&2
+        exit 1
+      fi
     fi
     ;;
 
@@ -1234,8 +1240,13 @@ EOF
       web)
         echo "🧪 Running Web Runtime test suite..."
         python3 "$PROJECT_ROOT/tools/testing/run_web_runtime_test.py" "$@"
+        python3 "$PROJECT_ROOT/tools/check_runtime_sizes.py"
         echo "🧪 Type-checking and running Web Runtime specs..."
         python3 "$PROJECT_ROOT/tools/testing/run_web_specs.py"
+        ;;
+      size|sizes)
+        echo "🧪 Verifying release binary size ratchets and localized benchmark docs..."
+        python3 "$PROJECT_ROOT/tools/check_runtime_sizes.py" --measure-release "$@"
         ;;
       rust)
         echo "🧪 Running Rust test targets..."
@@ -1264,6 +1275,7 @@ EOF
       all|*)
         echo "🧪 Running full Aether test suite..."
         python3 "$PROJECT_ROOT/tools/testing/run_web_runtime_test.py" "$@"
+        python3 "$PROJECT_ROOT/tools/check_runtime_sizes.py"
         echo "🧪 Type-checking and running Web Runtime specs..."
         python3 "$PROJECT_ROOT/tools/testing/run_web_specs.py"
         run_rust_tests "$@"
@@ -1377,6 +1389,7 @@ EOF
     echo -e "    \033[1;32minspect\033[0m <mock.png> [--scale=auto|<n>] [--emit=md,json,overlay] Measure an exported UI mock (layout, colors, type, assets)"
     echo -e "    \033[1;32mfit\033[0m --input <f.kt|swift|tsx|dart> --golden <mock.png> [--dry-run] Tune numeric style literals to match design mocks"
     echo -e "    \033[1;32mfix\033[0m --input <f.tsx> [--dry-run] [--json]    Apply the compiler's machine-applicable fixes and recompile"
+    echo -e "    \033[1;32mfonts\033[0m [list|install <pack>]          List or install optional font packs (cjk, emoji)"
     echo -e "    \033[1;32mmcp\033[0m                                Start the Model Context Protocol (MCP) stdio server"
     echo -e "    \033[1;32mdoctor\033[0m [--quiet|--fix]            Verify compilers, runtimes, and mobile SDKs"
     echo -e "    \033[1;32msetup\033[0m                             Install project-local dependencies and configure gradlew"

@@ -3096,6 +3096,10 @@ struct SingleChoiceLoop<'a> {
     /// What the item compares the loop variable to (`selected = value == option`), when that is
     /// not `state` itself.
     value: Option<&'a Expr>,
+    /// The loop variable, and the rest of the item's `onClick` after the state write, which run
+    /// on a change with the variable bound to the picked option.
+    var: &'a str,
+    then: Vec<Stmt>,
 }
 
 /// Finds a [`SingleChoiceLoop`] in `stmts`. `forEachIndexed { i, option -> }` and
@@ -3132,35 +3136,44 @@ fn find_single_choice_loop<'a>(stmts: &'a [Stmt], item_fn: &str) -> Option<Singl
             }
             _ => continue,
         };
-        if let Some((state, value)) = find_choice_item(body, item_fn, var) {
-            return Some(SingleChoiceLoop { options: iterable, state, value });
+        if let Some((state, value, then)) = find_choice_item(body, item_fn, var) {
+            return Some(SingleChoiceLoop { options: iterable, state, value, var, then });
         }
     }
     None
 }
 
-/// In `item_fn(selected = value == var, onClick = { state = var })`, the state variable and
-/// the compared value (when it is not the state variable). Searches nested calls.
+/// In `item_fn(selected = value == var, onClick = { state = var; ... })`, the state variable,
+/// the compared value (when it is not the state variable), and the statements after the write.
+/// Searches nested calls.
 fn find_choice_item<'a>(
     stmts: &'a [Stmt],
     item_fn: &str,
     var: &str,
-) -> Option<(String, Option<&'a Expr>)> {
+) -> Option<(String, Option<&'a Expr>, Vec<Stmt>)> {
     let is_var = |e: &Expr| matches!(e, Expr::Ident(n, _) if n == var);
     for stmt in stmts {
         let Stmt::Expr(Expr::Call { callee, args, trailing_lambda, .. }) = stmt else { continue };
         if matches!(callee.as_ref(), Expr::Ident(n, _) if n == item_fn) {
-            let state = match find_arg(args, "onClick", None) {
-                Some(Expr::Lambda(on_click)) => on_click.body.iter().find_map(|s| match s {
-                    Stmt::Assign {
-                        target: Expr::Ident(state, _),
-                        op: crate::ast::AssignOp::Assign,
-                        value,
-                        ..
-                    } if is_var(value) => Some(state.clone()),
-                    _ => None,
-                }),
-                _ => None,
+            let (state, then) = match find_arg(args, "onClick", None) {
+                Some(Expr::Lambda(on_click)) => {
+                    let at = on_click.body.iter().position(|s| {
+                        matches!(s, Stmt::Assign {
+                            target: Expr::Ident(_, _),
+                            op: crate::ast::AssignOp::Assign,
+                            value,
+                            ..
+                        } if is_var(value))
+                    });
+                    match at.map(|i| (&on_click.body[i], i)) {
+                        Some((Stmt::Assign { target: Expr::Ident(state, _), .. }, i)) => (
+                            Some(state.clone()),
+                            on_click.body.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, s)| s.clone()).collect(),
+                        ),
+                        _ => (None, Vec::new()),
+                    }
+                }
+                _ => (None, Vec::new()),
             };
             if let Some(state) = state {
                 let value = match find_arg(args, "selected", None) {
@@ -3176,7 +3189,7 @@ fn find_choice_item<'a>(
                     }
                     _ => None,
                 };
-                return Some((state, value));
+                return Some((state, value, then));
             }
         }
         if let Some(l) = trailing_lambda {
@@ -3213,21 +3226,34 @@ fn lower_single_choice_selection(
             span: span.clone(),
         },
     ];
-    if choice.value.is_some() {
-        // `{ state = it }`: the value is not the state variable, so name the write.
-        let write = Stmt::Assign {
+    // A segmented button's `onClick` may go on after the write (to navigate, say); a dropdown
+    // item's rest only closes its menu, which the native picker does itself.
+    let then: &[Stmt] = if tag_fn == "SegmentedControl" { &choice.then } else { &[] };
+    if choice.value.is_some() || !then.is_empty() {
+        // `{ state = it; ... }`: name the write when the value is not the state variable, and
+        // run the rest of the item's `onClick` with its loop variable bound to the pick.
+        let mut body = vec![Stmt::Assign {
             target: state,
             op: crate::ast::AssignOp::Assign,
             value: Expr::Ident("it".to_string(), span.clone()),
             span: span.clone(),
-        };
+        }];
+        if !then.is_empty() {
+            body.push(Stmt::Prop(crate::ast::PropDecl {
+                annotations: Vec::new(),
+                is_var: false,
+                is_by_delegate: false,
+                name: choice.var.to_string(),
+                destructured_names: Vec::new(),
+                type_ann: None,
+                init: Some(Expr::Ident("it".to_string(), span.clone())),
+                span: span.clone(),
+            }));
+            body.extend(then.iter().cloned());
+        }
         sel_args.push(CallArg {
             name: Some("onChange".to_string()),
-            value: Expr::Lambda(LambdaExpr {
-                params: Vec::new(),
-                body: vec![write],
-                span: span.clone(),
-            }),
+            value: Expr::Lambda(LambdaExpr { params: Vec::new(), body, span: span.clone() }),
             span: span.clone(),
         });
     }
@@ -4822,4 +4848,57 @@ fn text_auto_size_range(expr: &Expr, ctx: &ExprLowerContext) -> Option<String> {
         Some(step) => format!("{min} {max} {step}"),
         None => format!("{min} {max}"),
     })
+}
+
+#[cfg(test)]
+mod single_choice_tests {
+    use crate::diag::ComposeDiagnosticSink;
+    use crate::{transpile_compose_str_to_tsx, ComposeCompileOptions};
+    use std::path::Path;
+
+    #[test]
+    fn segmented_button_on_click_runs_its_statements_after_the_write() {
+        let src = r#"
+package demo.compose
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import com.google.aetherux.*
+
+@Composable
+fun DialectScreen() {
+    var dialect by remember { mutableStateOf("Compose") }
+    var saved by remember { mutableStateOf("") }
+    SingleChoiceSegmentedButtonRow {
+        listOf("Compose", "JSX").forEachIndexed { index, label ->
+            SegmentedButton(
+                selected = dialect == label,
+                onClick = {
+                    dialect = label
+                    saved = label.lowercase()
+                    navigate("/next", replace = true)
+                },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+            ) {
+                Text(label)
+            }
+        }
+    }
+}
+"#;
+        let mut sink = ComposeDiagnosticSink::new();
+        let tsx = transpile_compose_str_to_tsx(
+            src,
+            Path::new("DialectScreen.kt"),
+            &ComposeCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("should transpile")
+        .tsx_source;
+        assert!(tsx.contains("<SegmentedControl value={dialect}"), "{tsx}");
+        assert!(tsx.contains("options={['Compose', 'JSX']}"), "{tsx}");
+        assert!(tsx.contains("setDialect(e.target.value)"), "{tsx}");
+        assert!(tsx.contains("setSaved("), "{tsx}");
+        assert!(tsx.contains("replace: true"), "{tsx}");
+        assert!(!tsx.contains("SegmentedButton"), "{tsx}");
+    }
 }

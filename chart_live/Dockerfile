@@ -12,16 +12,17 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# The mermaid-live MCP server: `docker run -i --rm ghcr.io/google/mermaid-live`.
+# The chart-live MCP server (Mermaid-Live and D3-Live tools):
+# `docker run -i --rm ghcr.io/google/chart-live`.
 FROM rust:1-slim AS build
 WORKDIR /src
 COPY . .
-RUN cargo install --locked --path crates/mermaid-cli --root /out
+RUN cargo install --locked --path crates/chart-cli --root /out
 
 FROM debian:bookworm-slim
 # A font for PNG labels.
 RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /out/bin/mermaid-live /usr/local/bin/mermaid-live
-RUN /usr/local/bin/mermaid-live --version
-ENTRYPOINT ["/usr/local/bin/mermaid-live", "mcp"]
+COPY --from=build /out/bin/chart-live /usr/local/bin/chart-live
+RUN /usr/local/bin/chart-live --version
+ENTRYPOINT ["/usr/local/bin/chart-live", "mcp"]

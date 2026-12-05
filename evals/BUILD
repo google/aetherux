@@ -12,7 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_test")
+load("//build_defs:typescript.bzl", "disable_taze")
+load(
+    "//native_views:d3-live/engine.bzl",
+    "CHART_LIVE_AI_RUST",
+    "D3_LIVE_AUTHORING_SKILL",
+    "D3_LIVE_CLI_RUST",
+    "D3_LIVE_RUST",
+)
 
 licenses(["notice"])
 
@@ -20,6 +28,8 @@ package(
     default_applicable_licenses = ["//:license"],
     default_visibility = ["//visibility:public"],
 )
+
+disable_taze(reason = "Standalone OSS Node 22 evaluation harness; not compiled by ts_library.")
 
 rust_binary(
     name = "seed_d2c_mocks",
@@ -51,11 +61,11 @@ rust_binary(
     edition = "2021",
     deps = [
         "//compilers/jsx:aether_compiler",
+        "//deps/proto:protobuf_rust",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
         "//tools:aether_mock_inspect",
         "//tools:aether_render_lib",
-        "//third_party/protobuf/rust:protobuf",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -68,6 +78,42 @@ rust_test(
         "//core:hermetic_test_fonts",
         "//native_views:manifests",
     ],
+)
+
+D3_EVAL_DATA = ["d3_live/corpus.json"] + glob(["d3_live/references/*.png"])
+
+D3_EVAL_ENV = {"D3_LIVE_SKILL_MD": "$(execpath " + D3_LIVE_AUTHORING_SKILL + ")"}
+
+# D3-Live benchmark: deterministic scorer (default) and LLM runner (`--generate`).
+rust_binary(
+    name = "d3_eval_scorer",
+    srcs = [
+        "tools/d3_evals/report.rs",
+        "tools/d3_evals/runner.rs",
+        "tools/d3_evals/symbols.rs",
+        "tools/score_d3_evals.rs",
+    ],
+    compile_data = [D3_LIVE_AUTHORING_SKILL],
+    crate_root = "tools/score_d3_evals.rs",
+    data = D3_EVAL_DATA,
+    edition = "2021",
+    rustc_env = D3_EVAL_ENV,
+    deps = [
+        CHART_LIVE_AI_RUST,
+        D3_LIVE_CLI_RUST,
+        D3_LIVE_RUST,
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+    ],
+)
+
+rust_test(
+    name = "d3_eval_scorer_test",
+    size = "medium",
+    compile_data = [D3_LIVE_AUTHORING_SKILL],
+    crate = ":d3_eval_scorer",
+    data = D3_EVAL_DATA,
+    rustc_env = D3_EVAL_ENV,
 )
 
 filegroup(

@@ -21,6 +21,7 @@ fn spec(name: &str, source: &str) -> ModuleSpec {
     ModuleSpec {
         name: name.to_string(),
         sources: vec![source.to_string()],
+        chunks: BTreeMap::new(),
         limits: ModuleLimits::default(),
         kernel_extensions: Vec::new(),
     }
@@ -140,6 +141,51 @@ fn bundled_index_rejects_bad_input() {
             format!(r#"{{"version": 1, "modules": [{{"name": "m", "sources": ["{bad}"]}}]}}"#);
         assert!(index_source_paths(&index).is_err(), "{bad}");
     }
+    // Invalid chunk IDs, empty chunk lists, and bad chunk paths are rejected.
+    assert!(index_source_paths(
+        r#"{"version": 1, "modules": [{"name": "m", "sources": ["aether_script_modules/a.js"], "chunks": {"BAD": ["aether_script_modules/c.js"]}}]}"#
+    )
+    .is_err());
+    assert!(index_source_paths(
+        r#"{"version": 1, "modules": [{"name": "m", "sources": ["aether_script_modules/a.js"], "chunks": {"geo": []}}]}"#
+    )
+    .is_err());
+    assert!(index_source_paths(
+        r#"{"version": 1, "modules": [{"name": "m", "sources": ["aether_script_modules/a.js"], "chunks": {"geo": ["../evil.js"]}}]}"#
+    )
+    .is_err());
+}
+
+#[test]
+fn bundled_index_lists_and_registers_chunks_in_sorted_order() {
+    let index = r#"{"version": 1, "modules": [
+        {"name": "@test/chunked",
+         "sources": ["aether_script_modules/m_0/0_core.js"],
+         "chunks": {
+           "geo": ["aether_script_modules/m_0/chunks/geo/0_geo.js"],
+           "alpha": ["aether_script_modules/m_0/chunks/alpha/0_a1.js",
+                     "aether_script_modules/m_0/chunks/alpha/1_a2.js"]
+         }}
+    ]}"#;
+    assert_eq!(
+        index_source_paths(index).unwrap(),
+        vec![
+            "aether_script_modules/m_0/0_core.js",
+            "aether_script_modules/m_0/chunks/alpha/0_a1.js",
+            "aether_script_modules/m_0/chunks/alpha/1_a2.js",
+            "aether_script_modules/m_0/chunks/geo/0_geo.js",
+        ]
+    );
+    assert!(register_index(index, vec!["core".into()]).is_err(), "chunk count mismatch");
+    assert_eq!(
+        register_index(index, vec!["core".into(), "a1".into(), "a2".into(), "geo".into()]).unwrap(),
+        1
+    );
+    let loaded = spec_of("@test/chunked").unwrap();
+    assert_eq!(loaded.sources, vec!["core"]);
+    assert_eq!(loaded.chunks.get("alpha").unwrap(), &vec!["a1".to_string(), "a2".to_string()]);
+    assert_eq!(loaded.chunks.get("geo").unwrap(), &vec!["geo".to_string()]);
+    unregister_module("@test/chunked");
 }
 
 #[cfg(feature = "boa_scripting")]
@@ -457,26 +503,8 @@ mod scripting {
               const hitRing = H.pointInPath('M 0 0 L 100 0 L 100 100 L 0 100 M 25 25 L 75 25 L 75 75 L 25 75 Z', 10, 10, 'evenodd');
               const hitPoly = H.pointInPath(new Float64Array([0, 0, 20, 0, 20, 20, 0, 20]), 10, 10);
 
-              // 3. Delaunay triangulation.
-              const del = H.delaunay(new Float64Array([0, 0, 10, 0, 10, 10, 0, 10, 5, 5]));
-
-              // 4. Marching-squares contours.
-              const grid = new Float64Array(25);
-              for (let y = 0; y < 5; y++) {
-                for (let x = 0; x < 5; x++) {
-                  const dx = x - 2, dy = y - 2;
-                  grid[y * 5 + x] = Math.max(0, 10 - (dx * dx + dy * dy) * 3);
-                }
-              }
-              const cnt = H.contours(grid, 5, 5, [4]);
-
-              // 5. Force simulation step.
-              const nodes = new Float64Array([
-                0, 0, 0, 0, NaN, NaN,
-                1, 0, 0, 0, NaN, NaN,
-              ]);
-              const links = new Float64Array([0, 1, 30, 0.5]);
-              const sim = H.forceStep(nodes, links, { chargeStrength: -30, ticks: 20 });
+              // 3. Library-specific kernels (d3-live's) come from kernel extensions, not the host.
+              const libraryKernels = ['delaunay', 'contours', 'forceStep'].filter((k) => k in H);
 
               return {
                 bytesLen: built.bytes.length,
@@ -488,11 +516,7 @@ mod scripting {
                 hitIn,
                 hitRing,
                 hitPoly,
-                triLen: del.triangles.length,
-                hullLen: del.hull.length,
-                contourPolys: cnt[0].coordinates.length,
-                simSep: Math.hypot(sim.nodes[6] - sim.nodes[0], sim.nodes[7] - sim.nodes[1]),
-                simAlpha: sim.alpha,
+                libraryKernels,
               };
             };
             "#,
@@ -513,11 +537,7 @@ mod scripting {
         assert_eq!(v["hitIn"], false);
         assert_eq!(v["hitRing"], true);
         assert_eq!(v["hitPoly"], true);
-        assert_eq!(v["triLen"], 12);
-        assert_eq!(v["hullLen"], 4);
-        assert_eq!(v["contourPolys"], 1);
-        assert!(v["simSep"].as_f64().unwrap() > 5.0);
-        assert!(v["simAlpha"].as_f64().unwrap() < 1.0);
+        assert_eq!(v["libraryKernels"], serde_json::json!([]), "{v}");
         unregister_module("t/host2d");
     }
 
@@ -614,5 +634,55 @@ mod scripting {
         );
 
         unregister_module("t/eval_budgeted");
+    }
+
+    #[test]
+    fn load_chunks_evaluates_named_chunks_once_as_top_level_scripts() {
+        let mut s = spec(
+            "t/chunks",
+            r#"
+            globalThis.loads = 0;
+            globalThis.useChunk = () => typeof chunkFn === 'function' ? chunkFn() : -1;
+            globalThis.countLoads = () => globalThis.loads;
+            "#,
+        );
+        s.chunks.insert(
+            "geo".to_string(),
+            vec![
+                "globalThis.loads++; let hidden = 40;".to_string(),
+                "function chunkFn() { return 42; }".to_string(),
+            ],
+        );
+        s.chunks.insert("data".to_string(), vec!["globalThis.dataLoaded = true;".to_string()]);
+        register_module(s).unwrap();
+        assert_eq!(call_module("t/chunks", "useChunk", vec![]).unwrap(), ModuleValue::Number(-1.0));
+        // Both argument forms; each chunk evaluates once.
+        assert_eq!(
+            call_module(
+                "t/chunks",
+                LOAD_CHUNKS_FUNCTION,
+                vec![ModuleArg::Json(r#"["geo"]"#.into())]
+            )
+            .unwrap(),
+            ModuleValue::Json(r#"["geo"]"#.into())
+        );
+        assert_eq!(
+            call_module(
+                "t/chunks",
+                LOAD_CHUNKS_FUNCTION,
+                vec![ModuleArg::String("geo".into()), ModuleArg::String("data".into())]
+            )
+            .unwrap(),
+            ModuleValue::Json(r#"["data","geo"]"#.into())
+        );
+        assert_eq!(call_module("t/chunks", "useChunk", vec![]).unwrap(), ModuleValue::Number(42.0));
+        assert_eq!(call_module("t/chunks", "countLoads", vec![]).unwrap(), ModuleValue::Number(1.0));
+        let err = call_module("t/chunks", LOAD_CHUNKS_FUNCTION, vec![ModuleArg::String("nope".into())])
+            .unwrap_err();
+        assert!(err.contains("has no chunk"), "{err}");
+        let err = call_module("t/chunks", LOAD_CHUNKS_FUNCTION, vec![ModuleArg::Number(1.0)])
+            .unwrap_err();
+        assert!(err.contains("chunk ids must be strings"), "{err}");
+        unregister_module("t/chunks");
     }
 }

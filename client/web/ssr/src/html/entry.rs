@@ -768,9 +768,10 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
         }
         scope_specs.push(spec);
     }
+    let mut root_tail = String::new();
     if !scope_specs.is_empty() {
-        body_html.push_str(&format!(
-            "<script type=\"application/json\" data-ae-scopes>{}</script>",
+        root_tail.push_str(&format!(
+            "<script type=\"application/json\" ae-scopes>{}</script>",
             crate::js::json_in_script(
                 &serde_json::to_string(&scope_specs).unwrap_or_else(|_| "[]".to_string())
             )
@@ -778,15 +779,15 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
     }
 
     // MCP App embeds (`UIScreen.mcp_app_embeds`): their table rides inside
-    // the root, like the scopes, for the `iframe` plugin's host bridge.
+    // `#ae-root`, like the scopes, for the `iframe` plugin's host bridge.
     if let Some(table) =
         super::mcp_apps::embed_table_html(&screen, &mut manifest_entries, is_trusted)
     {
-        body_html.push_str(&table);
+        root_tail.push_str(&table);
         required_plugins.insert("iframe".to_string());
     }
 
-    // Agent tools (`UIScreen.agent_tools`): their table rides inside the root
+    // Agent tools (`UIScreen.agent_tools`): their table rides inside `#ae-root`
     // too, for the `webmcp` plugin (`super::agent_tools`).
     if let Some(table) = super::agent_tools::tool_table_html(
         &screen,
@@ -794,14 +795,14 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
         &mut manifest_entries,
         is_trusted,
     ) {
-        body_html.push_str(&table);
+        root_tail.push_str(&table);
         required_plugins.insert("webmcp".to_string());
     }
 
     // Per-page deduplicated SVG `<symbol>` sprite for all static and branch-bound icons on this
     // route; rides inside `#ae-root` so SPA navigations swap it with the route's markup.
     if !icon_symbols.is_empty() {
-        body_html.push_str(&super::icon::format_icon_sprite_svg(&icon_symbols));
+        root_tail.push_str(&super::icon::format_icon_sprite_svg(&icon_symbols));
     }
 
     let script_mod = screen.script_module().to_str().unwrap_or("");
@@ -944,6 +945,7 @@ pub(in crate::html) fn transcode_upb_screen_direct_impl(
             &mut repeater_slots,
         )
     };
+    append_inside_root_element(&mut shell_root_html, &root_tail);
     if !screen.channels().is_empty() {
         let raw_channels: Vec<String> = screen
             .channels()
@@ -1443,4 +1445,22 @@ pub fn transcode_tree_patches(
         css,
         required_plugins: plugins,
     })
+}
+
+/// Inserts root-scoped tables and sprites immediately before the closing tag of `#ae-root`
+/// (or the embedded `.ae-layout-root` container) so SPA navigations that swap `#ae-root`
+/// always carry them along even when the screen's own root node rendered `<main>...</main>`.
+fn append_inside_root_element(root_html: &mut String, tail: &str) {
+    if tail.is_empty() {
+        return;
+    }
+    let trimmed_end = root_html.trim_end().len();
+    if let Some(close_start) = root_html[..trimmed_end].rfind("</") {
+        let close_tag = &root_html[close_start..trimmed_end];
+        if close_tag.ends_with('>') && !close_tag[2..].contains('<') {
+            root_html.insert_str(close_start, tail);
+            return;
+        }
+    }
+    root_html.push_str(tail);
 }

@@ -21,6 +21,12 @@ export interface ThreeLiveProps {
   iosSrc?: string;
   scriptSrc?: string;
   code?: string;
+  /**
+   * Domain kits for the scene script on web (`architecture`, `mechanical`,
+   * `industrial`, `science`, `electronics`, or `all`); needs the `scripts`
+   * capability. Native views always include every kit.
+   */
+  kits?: string;
   sandbox?: 'worker' | 'iframe' | 'none' | string;
   poster?: string;
   scale?: string;
@@ -31,6 +37,8 @@ export interface ThreeLiveProps {
   minCameraOrbit?: string;
   maxCameraOrbit?: string;
   fieldOfView?: string;
+  /** Viewport-fill target (e.g. `0.72`, `"72%"`, or `"auto"`) for perspective AABB auto-framing when `cameraOrbit` has no explicit radius (web only). */
+  cameraFitFill?: number | string;
   selectedMesh?: string;
   ar?: boolean | string;
   arModes?: string;
@@ -43,6 +51,10 @@ export interface ThreeLiveProps {
   shadowIntensity?: number | string;
   shadowSoftness?: number | string;
   toneMapping?: 'neutral' | 'aces' | 'agx' | 'reinhard' | 'none' | string;
+  /** Real-time multi-light depth shadow maps (web only; unset leaves the engine default). */
+  shadowMaps?: 'auto' | 'pcf' | 'off' | string;
+  /** Scene rendering backend (web only; unset leaves the engine default). */
+  renderer?: 'auto' | 'webgpu' | 'webgl2' | string;
   /** Dual-Kawase HDR emissive bloom strength (`0` disables; `> 0` or `true` enables viewport bloom). */
   bloom?: number | boolean | string;
   /** Soft-knee luminance threshold for HDR bloom extraction (default `0.62`). */
@@ -60,6 +72,10 @@ export interface ThreeLiveProps {
   /** Active `KHR_materials_variants` material variant name (`""` or `"default"` restores the base look). */
   variantName?: string;
   autoRotate?: boolean | string;
+  /** Milliseconds before auto-rotation resumes after the user interacts (web only; default 3000). */
+  autoRotateDelay?: number | string;
+  /** Turntable auto-rotation rate, e.g. `"30deg"`, `"0.5rad"`, `"100%"`, or a number of degrees (web only; default `"30deg"`). */
+  rotationPerSecond?: number | string;
   plugins?: string;
   /** Spatial session mode (web only); anything but "none" uses <xr-live>. */
   xrMode?: 'none' | 'ar' | 'vr' | 'inline' | 'auto';
@@ -119,6 +135,14 @@ export interface ThreeLiveProps {
   explodeScale?: number | string;
   /** Cross-section cut plane specification (`"none"`, `"x:0.2"`, `"y:0.0"`, `"-z:0.1"`, `"interactive"`). */
   sectionPlane?: string;
+  /** Visibility of the section-plane drag gizmo on `<xr-live>` while `sectionPlane` is active (web only; default `"auto"`). */
+  sectionGizmo?: 'auto' | 'always' | 'none';
+  /** Cross-section cap fill mode when `sectionPlane` is active: `"solid"` fills closed mesh cuts with flat poché caps, `"none"` (default) leaves them open (web only). */
+  sectionCap?: 'none' | 'solid';
+  /** Matte poché `#rrggbb` / `#rgb` color for back-faces a `sectionPlane` exposes (web only). */
+  sectionCapColor?: string;
+  /** Dollhouse cutaway for `userData.xr.cutaway` meshes: `"auto"` (default) hides them while the camera is outside, `"off"` always draws them (web only). */
+  cutaway?: 'auto' | 'off';
   /** Persistence namespace for saving and restoring manipulated object poses across reloads. */
   persistentAnchors?: string;
   /** Sync persisted anchor poses into the URL `#xr-state=` hash (web only). */

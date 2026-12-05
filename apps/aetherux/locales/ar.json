@@ -101,11 +101,12 @@
     "label": "الوثائق",
     "exit_label": "العودة إلى Aether",
     "nav": {
-      "getting_started": "البدء",
-      "components": "المكوّنات",
-      "state_and_navigation": "الحالة والتنقل",
-      "client_sdks": "حزم SDK للعملاء",
-      "backend_and_operations": "الخادم والعمليات",
+      "start": "البداية",
+      "verify_with_mcp": "التحقق من واجهة المستخدم المولّدة بالذكاء الاصطناعي",
+      "embed_in_app": "تضمين واجهة مستخدم مولّدة بالذكاء الاصطناعي",
+      "deploy_to_production": "النشر في بيئة الإنتاج",
+      "build_an_app": "بناء تطبيق جديد",
+      "reference": "المرجع",
       "additional_resources": "موارد إضافية"
     }
   }

@@ -581,6 +581,18 @@ pub fn process_composable_prop(
                             return true;
                         }
                         if let Some(Stmt::Expr(inner_expr)) = tl.body.last() {
+                            if tl.body.len() == 1
+                                && crate::lower::code_scanner::is_get_client_call(inner_expr)
+                            {
+                                hooks.handle_vars.insert(
+                                    prop.name.clone(),
+                                    (
+                                        crate::lower::code_scanner::CODE_SCANNER_HANDLE.to_string(),
+                                        String::new(),
+                                    ),
+                                );
+                                return true;
+                            }
                             if tl.body.len() == 1 {
                                 let is_focus_requester = matches!(
                                     inner_expr,

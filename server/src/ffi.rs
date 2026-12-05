@@ -555,6 +555,7 @@ mod tests {
 
     #[test]
     fn test_c_abi_server_handle_and_layout_provider() {
+        let _globals = crate::SERVER_GLOBALS_TEST_LOCK.blocking_lock();
         let tmp = std::env::temp_dir().join(format!(
             "aether_server_ffi_test_{}_{}",
             std::process::id(),

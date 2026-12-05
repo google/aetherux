@@ -1780,7 +1780,7 @@ impl<'a> Lowerer<'a> {
                 "Imported project modules and local native view folders must exist on disk within the source root (in Permissive Mode, unresolved tags recover as host-rendered `custom_type` components).",
             )
             .with_suggested_fix(
-                "Fix the import path or create the module on disk (or import packaged native views from their package name such as `@aether/maps`).",
+                "Fix the import path or create the module on disk (or import packaged native views from their package name, `@scope/name`).",
             ),
         );
     }

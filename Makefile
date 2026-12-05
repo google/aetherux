@@ -17,7 +17,7 @@
 # =========================================================================
 
 .DEFAULT_GOAL := help
-.PHONY: all help dev server build build-server stop restart status doctor setup check-prereqs test test-web test-rust evals evals-smoke lint format dist clean run-android run-ios sync build-android build-android-release build-ios build-flutter
+.PHONY: all help dev server build build-server stop restart status doctor setup check-prereqs test test-web test-rust check-sizes evals evals-smoke lint format dist dist-mcp dist-npm dist-smoke clean run-android run-ios sync build-android build-android-release build-ios build-flutter
 
 # -------------------------------------------------------------------------
 # 1. Interactive Help Catalog
@@ -148,6 +148,9 @@ test-web: ## 🧪 Run fast client micro-runtime tests
 test-rust: ## 🧪 Run cargo test across all Rust crates
 	@./bin/aether test rust
 
+check-sizes: ## 🧪 Verify release binary size ratchets and localized benchmark docs
+	@./bin/aether test size
+
 evals: ## 🧪 Run LLM codegen & design-to-code evaluation suite
 	@./bin/aether evals $(ARGS)
 
@@ -165,6 +168,15 @@ format: ## 🧪 Auto-format source code across all languages
 # -------------------------------------------------------------------------
 dist: ## 📦 Package standalone binary distribution (.tar.gz) and SHA-256 checksums
 	@python3 tools/package_distribution.py $(ARGS)
+
+dist-mcp: ## 📦 Package Aether MCP (one binary + fonts + render adapters) and font packs
+	@python3 tools/package_distribution.py --flavor mcp $(ARGS)
+
+dist-npm: ## 📦 Build the @aetherux/mcp npm packages from the mcp tarballs (VERSION=x.y.z)
+	@python3 tools/package_npm.py --version $(VERSION) $(ARGS)
+
+dist-smoke: ## 🧪 Smoke-test a release tarball from a scratch HOME (TARBALL=..., PACKS=dir)
+	@sh tools/testing/dist_smoke.sh $(TARBALL) $(PACKS)
 
 # -------------------------------------------------------------------------
 # 7. Housekeeping

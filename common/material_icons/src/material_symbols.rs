@@ -17,7 +17,7 @@
 //! `opsz` (`24`), plus symbol validation and edit-distance suggestions (`AE1102`).
 
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 use aether_common::icons;
@@ -32,12 +32,10 @@ use sleipnir::pens::SvgPathPen;
 
 use crate::catalog_tables::compact_path;
 
-const OUTLINED_REL: &str =
-    "third_party/googlefonts/api/apache/materialsymbolsoutlined/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf";
-const ROUNDED_REL: &str =
-    "third_party/googlefonts/api/apache/materialsymbolsrounded/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
-const SHARP_REL: &str =
-    "third_party/googlefonts/api/apache/materialsymbolssharp/MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf";
+// The fonts' paths relative to the repository root (//fonts).
+const OUTLINED_REL: &str = "fonts/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf";
+const ROUNDED_REL: &str = "fonts/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
+const SHARP_REL: &str = "fonts/MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf";
 
 const OUTLINED_FILENAME: &str = "MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf";
 const ROUNDED_FILENAME: &str = "MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
@@ -49,7 +47,7 @@ pub enum MaterialSymbolsFamily {
     #[default]
     Outlined,
     Rounded,
-    Sharp
+    Sharp,
 }
 
 impl MaterialSymbolsFamily {
@@ -57,7 +55,7 @@ impl MaterialSymbolsFamily {
         match self {
             Self::Outlined => "outlined",
             Self::Rounded => "rounded",
-            Self::Sharp => "sharp"
+            Self::Sharp => "sharp",
         }
     }
 
@@ -65,7 +63,7 @@ impl MaterialSymbolsFamily {
         match raw.trim().to_ascii_lowercase().as_str() {
             "rounded" | "round" => Self::Rounded,
             "sharp" => Self::Sharp,
-            _ => Self::Outlined
+            _ => Self::Outlined,
         }
     }
 
@@ -73,7 +71,7 @@ impl MaterialSymbolsFamily {
         match self {
             Self::Outlined => "AETHER_MATERIAL_SYMBOLS_OUTLINED_TTF",
             Self::Rounded => "AETHER_MATERIAL_SYMBOLS_ROUNDED_TTF",
-            Self::Sharp => "AETHER_MATERIAL_SYMBOLS_SHARP_TTF"
+            Self::Sharp => "AETHER_MATERIAL_SYMBOLS_SHARP_TTF",
         }
     }
 
@@ -81,7 +79,7 @@ impl MaterialSymbolsFamily {
         match self {
             Self::Outlined => OUTLINED_REL,
             Self::Rounded => ROUNDED_REL,
-            Self::Sharp => SHARP_REL
+            Self::Sharp => SHARP_REL,
         }
     }
 
@@ -89,7 +87,7 @@ impl MaterialSymbolsFamily {
         match self {
             Self::Outlined => OUTLINED_FILENAME,
             Self::Rounded => ROUNDED_FILENAME,
-            Self::Sharp => SHARP_FILENAME
+            Self::Sharp => SHARP_FILENAME,
         }
     }
 }
@@ -106,36 +104,7 @@ fn locate_family_font(family: MaterialSymbolsFamily) -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    let rel = family.rel_path();
-    let in_dir = |dir: &Path| -> Option<PathBuf> {
-        let direct = dir.join(rel);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path().join(rel)).find(|p| p.is_file())
-    };
-    if let (Ok(srcdir), Ok(ws)) = (std::env::var("TEST_SRCDIR"), std::env::var("TEST_WORKSPACE")) {
-        if let Some(p) = in_dir(&Path::new(&srcdir).join(ws)) {
-            return Some(p);
-        }
-    }
-    if let Ok(runfiles) = std::env::var("RUNFILES_DIR") {
-        if let Some(p) = in_dir(Path::new(&runfiles)) {
-            return Some(p);
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut runfiles = exe.as_os_str().to_os_string();
-        runfiles.push(".runfiles");
-        if let Some(p) = in_dir(Path::new(&runfiles)) {
-            return Some(p);
-        }
-        if let Some(p) = exe.ancestors().map(|a| a.join(rel)).find(|p| p.is_file()) {
-            return Some(p);
-        }
-    }
-    let cwd = std::env::current_dir().ok()?;
-    cwd.ancestors().map(|a| a.join(rel)).find(|p| p.is_file())
+    crate::find_font_file(family.rel_path())
 }
 
 fn family_font_bytes(family: MaterialSymbolsFamily) -> Option<&'static [u8]> {
@@ -145,14 +114,14 @@ fn family_font_bytes(family: MaterialSymbolsFamily) -> Option<&'static [u8]> {
     let slot = match family {
         MaterialSymbolsFamily::Outlined => &OUTLINED,
         MaterialSymbolsFamily::Rounded => &ROUNDED,
-        MaterialSymbolsFamily::Sharp => &SHARP
+        MaterialSymbolsFamily::Sharp => &SHARP,
     };
     slot.get_or_init(|| locate_family_font(family).and_then(|p| std::fs::read(p).ok())).as_deref()
 }
 
 struct SymbolIndex {
     set: HashSet<String>,
-    sorted: Vec<String>
+    sorted: Vec<String>,
 }
 
 fn symbol_index() -> &'static SymbolIndex {
@@ -271,7 +240,7 @@ struct CacheKey {
     family: MaterialSymbolsFamily,
     filled: bool,
     weight: i32,
-    grade: i32
+    grade: i32,
 }
 
 /// Draws a Material Symbol at `{family, filled, weight, grade, opsz=24}` into a
@@ -301,7 +270,7 @@ pub fn draw_material_symbol_path(
         Some(m) if m.implies_outline && raw != m.entry.material => {
             (m.entry.material.as_str(), false)
         }
-        _ => (raw, filled)
+        _ => (raw, filled),
     };
 
     static CACHE: OnceLock<Mutex<HashMap<CacheKey, String>>> = OnceLock::new();
@@ -311,7 +280,7 @@ pub fn draw_material_symbol_path(
         family,
         filled: eff_filled,
         weight: eff_weight,
-        grade: eff_grade
+        grade: eff_grade,
     };
     if let Ok(guard) = cache.lock() {
         if let Some(hit) = guard.get(&key) {
@@ -355,7 +324,7 @@ fn draw_from_variable_font(
         ("FILL", fill_val),
         ("wght", weight as f32),
         ("GRAD", grade as f32),
-        ("opsz", 24.0f32)
+        ("opsz", 24.0f32),
     ]);
     let ident = IconIdentifier::Name(name.into());
     let gid = ident.resolve(&font, &loc).map_err(|_| {
@@ -455,7 +424,7 @@ fn bezpath_to_svg_d(path: &BezPath) -> String {
                     curr = p;
                     out.push_str(&format!("C{} {} {} {} {} {}", c1.x, c1.y, c2.x, c2.y, p.x, p.y));
                 }
-                PathEl::ClosePath => out.push('Z')
+                PathEl::ClosePath => out.push('Z'),
             }
         }
     };
@@ -485,7 +454,7 @@ mod tests {
         for family in [
             MaterialSymbolsFamily::Outlined,
             MaterialSymbolsFamily::Rounded,
-            MaterialSymbolsFamily::Sharp
+            MaterialSymbolsFamily::Sharp,
         ] {
             assert!(
                 family_font_bytes(family).is_some(),

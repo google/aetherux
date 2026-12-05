@@ -83,6 +83,8 @@ ROUTES = (
     ("15_async_resources", "15: Async Data Resources"),
     ("16_entities", "16: Normalized Entities"),
     ("17_i18n", "17: Internationalization (i18n)"),
+    # The home page: each dialect's `index` against the JSX `/index`.
+    ("index", "Home page"),
 )
 
 
@@ -203,7 +205,10 @@ class VerifyComposeParityTest(unittest.TestCase):
           with open(out_pb, "rb") as f:
             kt_bytes = f.read()
           golden_pb = os.path.join(
-              jsx_golden_dir, "aetherux", "jsx", f"{stem}.pb"
+              jsx_golden_dir,
+              "aetherux",
+              *(() if stem == "index" else ("jsx",)),
+              f"{stem}.pb",
           )
           with open(golden_pb, "rb") as f:
             jsx_bytes = f.read()

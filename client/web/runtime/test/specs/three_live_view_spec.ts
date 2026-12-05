@@ -121,11 +121,67 @@ describeDom('three-live web view: element choice', () => {
     expect(win.document.getElementById('tl').localName).toBe('xr-live');
   });
 
+  it('forwards the newer element attributes only when set, and live', async () => {
+    // What web.html renders for these props when unset, then one set.
+    const unset =
+      'section-gizmo="" section-cap-color="" cutaway="" shadow-maps="" ' +
+      'renderer="" auto-rotate-delay="" rotation-per-second=""';
+    const win = await boot(
+      `<ae-three-live id="tl" ${DEFAULTS} ${unset.replace(
+        'section-gizmo=""',
+        'section-gizmo="always"',
+      )} tone-mapping="aces"></ae-three-live>`,
+    );
+    const el = win.document.getElementById('tl');
+    // None of them boots <xr-live> on its own (`sectionGizmo` takes effect
+    // there, once `sectionPlane` boots it).
+    expect(el.localName).toBe('three-live');
+    expect(el.getAttribute('section-gizmo')).toBe('always');
+    expect(el.getAttribute('tone-mapping')).toBe('aces');
+    for (const name of [
+      'section-cap-color',
+      'cutaway',
+      'shadow-maps',
+      'renderer',
+      'auto-rotate-delay',
+      'rotation-per-second',
+    ]) {
+      expect(el.hasAttribute(name)).withContext(name).toBe(false);
+    }
+
+    // Reactive updates arrive as lowercased names.
+    el.setAttribute('sectiongizmo', 'none');
+    el.setAttribute('sectioncapcolor', '#334455');
+    el.setAttribute('cutaway', 'off');
+    el.setAttribute('shadowmaps', 'pcf');
+    el.setAttribute('renderer', 'webgl2');
+    el.setAttribute('autorotatedelay', '500');
+    el.setAttribute('rotationpersecond', '45deg');
+    el.setAttribute('tonemapping', 'agx');
+    await new Promise<void>((r) => win.setTimeout(r, 0));
+    expect(el.getAttribute('section-gizmo')).toBe('none');
+    expect(el.getAttribute('section-cap-color')).toBe('#334455');
+    expect(el.getAttribute('cutaway')).toBe('off');
+    expect(el.getAttribute('shadow-maps')).toBe('pcf');
+    expect(el.getAttribute('renderer')).toBe('webgl2');
+    expect(el.getAttribute('auto-rotate-delay')).toBe('500');
+    expect(el.getAttribute('rotation-per-second')).toBe('45deg');
+    expect(el.getAttribute('tone-mapping')).toBe('agx');
+
+    // A binding back at the engine default ("auto") drops the attribute;
+    // the runtime never writes an empty value back.
+    el.setAttribute('shadowmaps', 'auto');
+    el.setAttribute('cutaway', 'auto');
+    await new Promise<void>((r) => win.setTimeout(r, 0));
+    expect(el.hasAttribute('shadow-maps')).toBe(false);
+    expect(el.hasAttribute('cutaway')).toBe(false);
+  });
+
   it('grants scripts while stripping ungranted camera and Gemini Live capabilities', async () => {
     const {JSDOM} = require('jsdom');
     dom = new JSDOM(
       '<!doctype html><html><body>' +
-        `<ae-three-live id="tl" data-ae-capabilities="scripts" code="scene.add(box);" ar="true" ` +
+        `<ae-three-live id="tl" data-ae-capabilities="scripts" code="scene.add(box);" kits="architecture" ar="true" ` +
         `shared-room="lobby" data-gemini-live-url="wss://live.example/ws" ${DEFAULTS}></ae-three-live>` +
         '</body></html>',
       {
@@ -159,6 +215,7 @@ describeDom('three-live web view: element choice', () => {
     expect(el.hasAttribute('data-ae-capabilities')).toBe(false);
     expect(el.getAttribute('capabilities')).toBe('scripts');
     expect(el.hasAttribute('allow-client-scripts')).toBe(true);
+    expect(el.getAttribute('kits')).toBe('architecture');
     expect(el.hasAttribute('ar')).toBe(false);
     expect(el.hasAttribute('shared-room')).toBe(false);
     expect(el.executedScripts).toEqual(['scene.add(box);']);
@@ -178,7 +235,7 @@ describeDom('three-live web view: element choice', () => {
     const {JSDOM} = require('jsdom');
     dom = new JSDOM(
       '<!doctype html><html><body>' +
-        `<ae-three-live id="tl" data-ae-capabilities="none" code="scene.add(box);" ${DEFAULTS}></ae-three-live>` +
+        `<ae-three-live id="tl" data-ae-capabilities="none" code="scene.add(box);" kits="all" ${DEFAULTS}></ae-three-live>` +
         '</body></html>',
       {
         url: 'https://aether.example/guest',
@@ -208,6 +265,7 @@ describeDom('three-live web view: element choice', () => {
     const el = win.document.getElementById('tl');
     expect(el.getAttribute('capabilities')).toBe('none');
     expect(el.hasAttribute('allow-client-scripts')).toBe(false);
+    expect(el.hasAttribute('kits')).toBe(false);
     expect(el.executedScripts).toEqual([]);
 
     el.setAttribute('code', 'scene.add(sphere);');

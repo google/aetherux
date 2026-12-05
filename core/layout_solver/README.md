@@ -238,7 +238,7 @@ are from plan §4.5.
     behaves as `flex-start`, §8.3, fixture 58). Items with an `auto` cross
     margin, and every item of a `wrap-reverse` container, also fall back to
     `flex-start`; fixture 61 agrees with Chromium, though with synthesized
-    (bottom-edge) baselines it cannot tell this from cross-end baseline
+    (bottom-edge) baselines it can't tell this from cross-end baseline
     alignment, so a text fixture should re-check it in Phase 5. Each
     participating item's baseline comes from `LayoutHost::baseline` (first-line
     ascent from the platform text engine; for a container item, its first
@@ -261,8 +261,8 @@ are from plan §4.5.
     no locks or global state across the call.
 -   Never called for `Display::None` children, or when style fully determines
     the answer (plan §4.4 rule 3). `is_scroll_container` children skip the
-    automatic-minimum query; they are asked for a content size only when their
-    size is not definite (`.ae-scroll` is `100%` × `100%`, so normally never). A
+    automatic-minimum query; they're asked for a content size only when their
+    size isn't definite (`.ae-scroll` is `100%` × `100%`, so normally never). A
     Compose host must still answer that case without calling `LazyColumn`'s
     intrinsics, which throw (C15).
 -   `input.sizing_mode` is `InherentSize` (the child applies its own
@@ -368,7 +368,7 @@ child in cell 1/1 (`aether-base.css`).
 :                         : so it is always the     :                         :
 :                         : containing block).      :                         :
 
-Taffy reference: its grid module implements general grid and is not a useful
+Taffy reference: its grid module implements general grid and isn't a useful
 structural reference for this 1×1 case; read `compute/grid/alignment.rs` for
 self-alignment only.
 
@@ -396,7 +396,7 @@ A host lays out **one container per call**:
     `parent_w`/`parent_h`.
 
 `handle` is a `NodeHandle`, or one of four wrapper encodings
-(`layout_ffi.rs`; real handles stay below `2^61 - 2`, so the ranges cannot meet):
+(`layout_ffi.rs`; real handles stay below `2^61 - 2`, so the ranges can't meet):
 
 -   `SCREEN_WRAPPER_HANDLE` (`-2`): the `.ae-screen` wrapper around the root,
     whose records are the root followed by every hoisted `position: fixed`
@@ -407,7 +407,7 @@ A host lays out **one container per call**:
 -   `fixed_layer_handle(h)` (`-3 - 2^61 - h`): the subtree's hoisted `fixed`
     nodes alone in a viewport-sized `.ae-screen`-like wrapper
     (`computed::fixed_layer_solve`), for a host that composes them over its
-    screen so they are placed against the viewport, as on Web.
+    screen so they're placed against the viewport, as on Web.
 -   `item_wrapper_handle(h)` (`i64::MIN + h`): lazy-list item `h` alone
     (`computed::item_solve`): its container's solve reduced to the item's
     record, without the container's padding, border, sizes or clipping, for a
@@ -416,28 +416,29 @@ A host lays out **one container per call**:
     against the input's `parent_h`: the host passes the scroll's content-box
     height there, the basis Web resolves them against.
 
-A leaf, or a `display: contents`/`none` node, is not a container: both calls
+A leaf, or a `display: contents`/`none` node, isn't a container: both calls
 return `-3`.
 
 `layout_insets(handle, cb_width)` writes a container's padding plus border as
 physical `[left, top, right, bottom]` dp (`INSETS_LEN = 4`), percentage padding
 resolved against `cb_width` (NaN: indefinite, 0). A host uses it where it
-insets content the solver does not lay out: a lazy list's `contentPadding`, a
+insets content the solver doesn't lay out: a lazy list's `contentPadding`, a
 loaded `LAZY_VIEW`'s sub-viewport. JNI `nativeLayoutInsets(vp, handle, cbWidth,
 out: FloatArray): Int`; C `c_upb_tree_layout_insets(vp, handle, cb_width, out,
 out_cap)`.
 
 The entry points snapshot the published tree (an owned `Arc`) and the
 environment (`sys.viewportWidth`, `sys.viewportHeight`, `sys.active_route`,
-`sys.dir` and `sys.error_boundaries` from the viewport's state store; tokens from `GLOBAL_TOKEN_RESOLVER`) before
-solving, so no lock is held across a callback. If the viewport is unpublished,
-the screen wrapper uses its own known size, else its definite available size.
+`sys.dir` and `sys.error_boundaries` from the viewport's state store; tokens
+from `GLOBAL_TOKEN_RESOLVER`) before solving, so no lock is held across a
+callback. If the viewport is unpublished, the screen wrapper uses its own known
+size, else its definite available size.
 
 ### 6.1 Arguments (`WireInput`)
 
 The solver's measure queries mix kinds per axis (`Definite` width with a
 `MaxContent` height, `MinContent` with a known size, ...), which a
-min/max-constraints-plus-mode encoding cannot express. The FFI therefore
+min/max-constraints-plus-mode encoding can't express. The FFI therefore
 carries `LayoutInput` losslessly as `host::WireInput`, and a measure callback
 receives the same scalars, so forwarding is exact:
 
@@ -479,7 +480,7 @@ interface FlexMeasureBridge {   // kept by proguard-rules.pro
 raw `out_ptr`; the buffer object lets native check capacity and keeps the
 pointer out of Kotlin). An exception thrown by the bridge abandons the solve:
 native stops calling back, returns `-5` and leaves the exception pending, so
-it is rethrown when `nativeLayoutSolve` returns.
+it's rethrown when `nativeLayoutSolve` returns.
 
 C (iOS, declared in `UpbTree.swift` with `@_silgen_name`):
 
@@ -511,9 +512,9 @@ panic is caught and returned as `-4`. Host answers are sanitized (NaN/negative
 
 -   `content_w/h` is the container's content box at the solved size (percentage
     padding against its own `parent_w`): the `parent_w/h` its container
-    children are laid out with. `first_baseline` is NaN when there is none;
+    children are laid out with. `first_baseline` is NaN when there's none;
     hosts answer `baseline` callbacks from it. Both were added to the plan's
-    four-slot header because the host cannot compute them without the adapter.
+    four-slot header because the host can't compute them without the adapter.
 -   `revision_*` are bit-cast `u32` halves: read as ints, never as floats.
 -   `flags` is an exact small integer in an `f32`: bit 0 `FLAG_EXCLUDED`, bit 1
     `FLAG_OUT_OF_FLOW`, bit 2 `FLAG_BASELINE_SOURCE`; higher bits reserved,
@@ -577,7 +578,7 @@ to a Rust parent.
 
 -   **Children.** Composed in record order (`nativeLayoutChildren`, `key`ed by
     handle); each carries a `RustFlexSlotElement` parent-data modifier, which
-    maps measurables to records. Excluded records are not composed. Flattened
+    maps measurables to records. Excluded records aren't composed. Flattened
     wrappers compose no layout node (§6.3); their `versionOf` is observed so a
     wrapper change recomposes the container.
 -   **One measure per child.** `measure` solves once, then measures every child
@@ -587,7 +588,7 @@ to a Rust parent.
 -   **Content sizes.** A leaf answers the solver with Compose intrinsics
     (min/max-content, fit-content for a definite available width). A replaced
     element (`IMAGE`) with one definite axis transfers its natural aspect ratio
-    to the other, as CSS does and Compose intrinsics do not. A child that is
+    to the other, as CSS does and Compose intrinsics don't. A child that is
     itself a Rust container answers through a **side channel**: the parent
     parks the query in the child's slot and calls `minIntrinsicWidth` on it; the
     child's policy sees the pending query and answers with its own
@@ -611,7 +612,7 @@ to a Rust parent.
     parent, a subtree wrapper; a loaded `LAZY_VIEW` wraps its sub-viewport's
     root in one too. Under a Rust screen wrapper, a subtree wrapper hands its
     hoisted nodes to the screen's fixed layer (`LocalRustFixedLayer`), which
-    composes a `fixed_layer_handle` container over the screen, so they are
+    composes a `fixed_layer_handle` container over the screen, so they're
     placed against the viewport. A `SCREEN` node places its own hoisted
     descendants. A hoisted record (`CHILD_FLAG_HOISTED`) is composed only when
     the node that would otherwise compose it (its tree parent, above flattened
@@ -638,10 +639,10 @@ to a Rust parent.
     the scroll and hoisted wrapper (`nativeLayoutInsets`). Each item renders as
     an item wrapper (`item_wrapper_handle`) at the list's width, so its
     cross-axis size, alignment and margins come from the solver (the legacy
-    items did not stretch), and its percentage heights resolve against the
+    items didn't stretch), and its percentage heights resolve against the
     list's content-box height (`RustPercentBasis`). A `display: none` item
     renders empty, with no box and no gap. A scroll whose own
-    `justify_content` is not start (free space when the items fall short of
+    `justify_content` isn't start (free space when the items fall short of
     the viewport) or with an item lacking an in-flow record (`fixed`,
     `absolute`, an unspliced wrapper) stays on the eager Rust scroll; an
     author-virtualized list in that case keeps its legacy `LazyColumn` and logs
@@ -656,7 +657,7 @@ to a Rust parent.
 Phase 4c closed the known differences Phase 4b listed (lazy-item percentage
 heights and border inset, subtree `fixed` nodes, `LAZY_VIEW` percentage
 padding). Tier B now measures the **settled** SSR page: the harness streams
-every deferred `SUSPENSE` fragment into its slot, as the runtime does. It is
+every deferred `SUSPENSE` fragment into its slot, as the runtime does. It's
 measured against the themed reference (the harness inlines the app's
 `tokens.json` and `global.css`).
 
@@ -667,7 +668,7 @@ Removed in Phase R; kept as a historical record.
 With `PerfFlags.rustFlexLayout` on (default off; set at runtime or with
 `PerfFlags.set(name:value:)`), the same containers as on Android render as one
 SwiftUI `Layout` (`AetherRustFlexLayout`) each: `STACK`, `BOX`, `ROUTE`,
-`ROUTER`, `SCREEN`, `FALLBACK` and `LAZY_VIEW` (iOS never loads one, so it is
+`ROUTER`, `SCREEN`, `FALLBACK` and `LAZY_VIEW` (iOS never loads one, so it's
 always the unloaded `.ae-block` container), eager `ScrollView`s, and the screen
 and subtree wrappers. `BUTTON`, host overrides, a `BOX` with a legacy custom
 renderer, legacy list items, author-virtualized and default-lazy vertical
@@ -679,7 +680,7 @@ opaque leaves to a Rust parent.
     per `c_upb_tree_layout_children` entry, in-flow records first (SwiftUI
     draws later views on top), each tagged with its `AetherRustFlexSlot`
     (`LayoutValueKey`), which maps subviews to records and survives body
-    evaluations (`AetherRustSlotTable`). Excluded records are not declared;
+    evaluations (`AetherRustSlotTable`). Excluded records aren't declared;
     flattened wrappers declare nothing (§6.3). A windowed `EACH` the solver
     flattens has its remaining items mounted by the container
     (`materializingAllRepeaterItems`), as `RepeaterView` would.
@@ -722,7 +723,7 @@ opaque leaves to a Rust parent.
     the main axis to the scrollable overflow: the in-flow records' far edges
     plus the end padding and border (`c_upb_tree_layout_insets`).
     `scroll_item_height` is a fixed row size on this path (rule 13).
-    End-reached actions are not wired on it yet.
+    End-reached actions aren't wired on it yet.
 -   **`SUSPENSE`, `FALLBACK`, `ERROR_BOUNDARY`.** As on Android: a `SUSPENSE`
     shows its `FALLBACK` only while `sys.suspense_pending` lists it, its content
     mounted but hidden (`SuspenseHiddenLayoutKey`, rule 4d); an `ERROR_BOUNDARY`
@@ -744,7 +745,7 @@ opaque leaves to a Rust parent.
 
 Both entry points (`nativeLayoutSolve`, `c_upb_tree_layout_solve`) go through
 `layout_solve_cached` with the viewport's `flex_solve_cache`. A repeated
-`(handle, WireInput)` returns the stored records: the solver does not run and
+`(handle, WireInput)` returns the stored records: the solver doesn't run and
 the host gets no callbacks, including the re-entrant side channel. This
 covers Compose's repeated intrinsic queries, placement after measurement, and
 every unchanged subtree on an update.
@@ -774,14 +775,14 @@ resolver generation it was solved against.
     -   a measure answer that is `NaN` on an unknown axis: the host could
         not answer, e.g. a child container's own solve failed on a handle
         from before a tree swap. It reads as 0;
-    -   a baseline the host could not answer yet. Hosts return `NaN` both
+    -   a baseline the host couldn't answer yet. Hosts return `NaN` both
         for "no baseline" and "not measured yet", so in practice a
         `PerformLayout` solve that asks for a baseline the host answers with
         `NaN` is never stored. Compute-size solves, which make up the nested
         side-channel traffic, don't ask for baselines. A distinct "not yet"
         answer would lift this.
 
-    A solve that reads either is not stored. A thread-local stack keeps
+    A solve that reads either isn't stored. A thread-local stack keeps
     every solve that encloses it out too, including nested side-channel
     solves.
 -   **Dirty notification (Phase 7d).** A host may report a host-sized
@@ -811,14 +812,14 @@ wrapper reads one bumped on every edit). Every edit bumps the states of the
 edited nodes and their ancestors, the entries `invalidate_edits` drops, so
 exactly those containers re-measure, without recomposing. Bumping every
 container on every edit instead measured 3.4× slower than flag-off on the
-Android update benchmark. A container whose solve fails (a
-measure between a tree swap and the recomposition that hands out the new
-handles) measures again up to twice, and answers a parent's side-channel query
-it could not solve with `NaN`, so the parent's solve is not cached with a 0. The iOS host needed no change: its
-tests pass with the cache on.
+Android update benchmark. A container whose solve fails (a measure between a
+tree swap and the recomposition that hands out the new handles) measures again
+up to twice, and answers a parent's side-channel query it couldn't solve with
+`NaN`, so the parent's solve isn't cached with a 0. The iOS host needed no
+change: its tests pass with the cache on.
 
 Host-only inputs other than images and font scale, such as a downloadable
-font arriving, are not tracked. A host that changes one must publish an edit
+font arriving, aren't tracked. A host that changes one must publish an edit
 or a `sys.*` key.
 
 ## 7. Adapter rules (`core/src/computed.rs`, Phases 2b–2c)
@@ -828,7 +829,7 @@ Its input is the node *after* its linked style is materialized
 (`CoreStyleTable::apply_style_to_node`), so class rules, including the
 framework's own `aether-base.css` (`.ae-center`, `.ae-hidden`, `.ae-items-*`,
 ...), already sit in `layout_style` as typed fields. The adapter adds what the
-cascade does not carry: the classes Web SSR attaches by node type, and the few
+cascade doesn't carry: the classes Web SSR attaches by node type, and the few
 rules SSR emits per node. They sit below the authored style, as the browser
 applies them below an inline `style`.
 
@@ -862,8 +863,8 @@ Rules that are easy to miss:
     using the resolved direction; logical wins on the same edge.
     `layout_direction` `AUTO` inherits (as on mobile generally); the screen root
     inherits `UIScreen.layout_direction`, and when that is `AUTO` the document
-    direction (`sys.dir`, which the core sets from `LayoutResponse.layout_direction`;
-    `<html dir>` on Web).
+    direction (`sys.dir`, which the core sets from
+    `LayoutResponse.layout_direction`; `<html dir>` on Web).
 3.  **Borders.** `border` (all sides) then `border_sides` per side, `width_dim`
     preferred over `width`. A side with no width, zero width or style `NONE`
     changes nothing, because SSR emits no declaration for it. A percentage width
@@ -899,7 +900,7 @@ Rules that are easy to miss:
         (and a bare reversal as `column-reverse`); before Phase 2c Web dropped
         it. Block flow (`display: block`) has no axis.
     -   **4b. Block-like semantic tags.** Mobile has no block flow, so neither
-        does Web: `.ae-block` is a flex column whose children do not shrink
+        does Web: `.ae-block` is a flex column whose children don't shrink
         (`aether.web.css`), which matches block flow except for margin
         collapsing, floats and inline formatting. The tag carries semantics
         and accessibility only.
@@ -907,22 +908,22 @@ Rules that are easy to miss:
         join the nearest non-contents ancestor's solve, in tree order, and
         inherit `direction` through it. `EACH` rows have no element on Web, so
         the parent's child rules (rule 6) apply to them; an `ERROR_BOUNDARY`'s
-        children are its DOM children, so they do not.
+        children are its DOM children, so they don't.
     -   **4d. `FALLBACK` and pending `SUSPENSE`.** `Display::None` (Phase 4b),
         except under a pending `SUSPENSE` or rule 4e. SSR renders a bare
         `FALLBACK` as `display: none`, and a `SUSPENSE` renders its `FALLBACK`'s
         children only as the placeholder its streamed content replaces; the
         settled page lays out neither, and a settled `SUSPENSE` has no box
-        (Phase 4c). A `SUSPENSE` is *pending* while its streamed content has not
+        (Phase 4c). A `SUSPENSE` is *pending* while its streamed content hasn't
         arrived (Web, and a native streamed layout: STATE_SEMANTICS.md §27
-        rule 6) or a client-side suspension source under it has not
+        rule 6) or a client-side suspension source under it hasn't
         settled since it first mounted: its id is then listed in
         `sys.suspense_pending` (`AdapterEnv.pending_suspense`). A pending
         `SUSPENSE` lays out its `FALLBACK` as a block (as rule 4e) and gives its
         other children no box (`Display::None`, `FLAG_EXCLUDED`); the hosts keep
         those children mounted, hidden, so their loads continue. A suspension
         source reloading after its `SUSPENSE` was revealed (a new `src` or
-        `uri`) does not make it pending again. (Before Phase 4c, Web missed a
+        `uri`) doesn't make it pending again. (Before Phase 4c, Web missed a
         typed `NODE_TYPE_FALLBACK`, the JSX compiler's form, and streamed it
         with the content.)
     -   **4e. Errored `ERROR_BOUNDARY`.** A boundary whose id is listed in
@@ -940,11 +941,11 @@ Rules that are easy to miss:
     `SCROLL_VIEW`, of a `.ae-block` node, or of an authored `display: block`
     get `flex_shrink = 0` unless they author `flexShrink`.
 
-7.  **Per-node SSR rules.** A growing item (`flex_grow > 0`) gets
-    `flex-basis: 0%` (plan P3) and keeps CSS `min-*: auto`, so it never shrinks
-    below its content-based minimum (CSS Flexbox §4.5 automatic minimum; `flex.rs`
+7.  **Per-node SSR rules.** A growing item (`flex_grow > 0`) gets `flex-basis:
+    0%` (plan P3) and keeps CSS `min-*: auto`, so it never shrinks below its
+    content-based minimum (CSS Flexbox §4.5 automatic minimum; `flex.rs`
     `min_main`). `align_self: center` renders as `.ae-self-center`, which also
-    sets `justify_self: center` when it is unset.
+    sets `justify_self: center` when it's unset.
 
 8.  **Overlay alignment carriers (P7).** `justify_items` / `justify_self` come
     from the `LayoutStyle` fields of the same name (typed by `style_kv`,
@@ -976,16 +977,16 @@ Rules that are easy to miss:
     `is_scroll_container`.
 
 11. **Flex factors.** A negative `flex_grow` / `flex_shrink` is invalid CSS, so
-    it is ignored and the default stands (`0`, and `1` or rule 6's `0`);
+    it's ignored and the default stands (`0`, and `1` or rule 6's `0`);
     `aspect_ratio <= 0` → `None`.
 
 12. **Active route.** A ROUTER shows one ROUTE, chosen as the mobile hosts
-    choose it: the active path is `sys.active_route` (`AdapterEnv.active_route`),
-    else the ROUTER's `initialRoute` / `initialPath` / `initial-path` prop, else
-    `/home`; the ROUTE (anywhere below the ROUTER, by `url` or a `path` /
-    `route_path` / `pathAttr` prop) whose path matches it with the leading slash
-    ignored wins, else the first ROUTE. The others are `Display::None`. A ROUTE
-    outside any ROUTER always shows.
+    choose it: the active path is `sys.active_route`
+    (`AdapterEnv.active_route`), else the ROUTER's `initialRoute` /
+    `initialPath` / `initial-path` prop, else `/home`; the ROUTE (anywhere below
+    the ROUTER, by `url` or a `path` / `route_path` / `pathAttr` prop) whose
+    path matches it with the leading slash ignored wins, else the first ROUTE.
+    The others are `Display::None`. A ROUTE outside any ROUTER always shows.
 
     Web SSR selects the same route when the active path matches a route
     exactly. It differs in edge cases outside layout: it compares paths
@@ -1032,7 +1033,7 @@ Rules that are easy to miss:
         `LayoutUnit` (`LINE_FIT_EPSILON`).
 
 -   Implement from the **W3C spec text**. Taffy (MIT) is a reading reference
-    only: do not copy its source or `gentest` fixtures into
+    only: don't copy its source or `gentest` fixtures into
     `experimental/…/core`. Third-party code must live under `//third_party`, and
     Aether's Apache-2.0 release would need MIT attribution.
 
@@ -1054,7 +1055,7 @@ Rules that are easy to miss:
     `flex-start`. (Plain `center` stays unsafe and overflows both sides.)
 -   **Q3 (resolved for fixed leaves by Phase 5).** `sizeThatFits(width: 0)`
     stands in for min-content; the font-free Tier A cases (wrapping rows of
-    fixed boxes included) match at ≤ 0.5 pt. Text min-content is not compared
+    fixed boxes included) match at ≤ 0.5 pt. Text min-content isn't compared
     in isolation: Tier B text differs in font metrics either way.
 -   **Q4 (resolved by Phase 5).** SwiftUI mirrors a custom `Layout`'s placement
     under `.rightToLeft`; the host pre-mirrors physical records (§6.5), and the
@@ -1073,10 +1074,10 @@ Rules that are easy to miss:
 -   [x] Phase 2c: `.ae-block` for semantic `BOX` tags and `LAZY_VIEW` on Web;
     adapter rules 4 (`display`, 4a–4c) and 12; Tier A cases 62–66.
 -   [x] Phase 3: `core/src/layout_ffi.rs`; `nativeLayoutChildren` /
-    `nativeLayoutSolve` + `FlexMeasureBridge` (JNI), `c_upb_tree_layout_children`
-    / `c_upb_tree_layout_solve` (C); `WireInput`; 7-slot header; `-5`;
-    record order and flattened wrappers (§6.3); Tier A through the FFI driver
-    (`core:layout_solver_conformance_test`).
+    `nativeLayoutSolve` + `FlexMeasureBridge` (JNI),
+    `c_upb_tree_layout_children` / `c_upb_tree_layout_solve` (C); `WireInput`;
+    7-slot header; `-5`; record order and flattened wrappers (§6.3); Tier A
+    through the FFI driver (`core:layout_solver_conformance_test`).
 -   [x] Phase 4: Android `AetherFlexLayout.kt` behind `PerfFlags.rustFlexLayout`
     (§6.4); `sys.dir` as the document direction; Tier A at ≤ 0.5 dp
     (`conformance:flex_layout_bounds_test`);
@@ -1101,10 +1102,10 @@ Rules that are easy to miss:
     -   [x] 6a: `-c opt`-only A/Bs; per-route flag-on Solve/Leaf/SideCh counters
         (`RustFlexSolveStats`, `RustFlexStats`) and an informational GATE line
         (suite render and update p50 medians ≤ 1.10×, no route > 1.25×) in both
-        `AETHER_BENCH_AB=rustFlexLayout` benchmarks. First run: GATE FAIL on both
-        (iOS simulator render 1.48×, update 1.33×; Android Robolectric compose
-        1.60×, update 4.07×). Android re-solves up to 2,404 times per route
-        (no cross-call cache), the main update cost.
+        `AETHER_BENCH_AB=rustFlexLayout` benchmarks. First run: GATE FAIL on
+        both (iOS simulator render 1.48×, update 1.33×; Android Robolectric
+        compose 1.60×, update 4.07×). Android re-solves up to 2,404 times per
+        route (no cross-call cache), the main update cost.
     -   [x] 6c: persistent solve cache in the core (§6.6). Android Robolectric
         compose 1.60× → 1.23×, update 4.07× → 1.70× (route 02 solves 2,404 →
         897); iOS simulator render 1.48× → 1.41×, update 1.33× → 1.20×. GATE

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -27,14 +27,14 @@ filegroup(
 )
 
 # The font PNG output builds in (Cargo builds use the system's fonts instead).
-FONT = "//third_party/googlefonts/api/apache/roboto:Roboto-Regular_ttf"
+FONT = "//fonts:RobotoStatic-Regular.ttf"
 
 CLI_DEPS = [
     "//chart_live/crates/chart-scene:chart_live_scene",
+    "//chart_live/crates/chart-share:chart_live_share",
     "//chart_live/crates/mermaid-live:mermaid_live",
-    "@crate_index//:miniz_oxide",
-    "@crate_index//:resvg",
-    "@crate_index//:serde_json",
+    "//deps/rust:resvg",
+    "//deps/rust:serde_json",
 ]
 
 # rules_rust expands `$(execpath)` in `rustc_env` to an absolute path, which

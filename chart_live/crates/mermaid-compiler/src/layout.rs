@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 
-use crate::hit::{ClickDirective, CompileNote, HitKind, HitTarget};
+use crate::hit::{ClickDirective, CompileNote, HitKind, HitTarget, Outline};
 use crate::numfmt::{round_half_away, F0};
 use crate::palette::MermaidPalette;
 use crate::svg_primitives::{
@@ -37,6 +37,8 @@ pub(crate) struct ParsedEdge {
     pub invisible: bool,
     pub custom_stroke: Option<String>,
     pub custom_stroke_width: Option<f64>,
+    /// The id the author gave the edge (`e1` in `A e1@--> B`).
+    pub id: Option<String>,
 }
 
 /// Assigns cycle-safe topological ranks (`0..max_rank`) to `nodes` based on `edges` (`C-6`).
@@ -159,6 +161,7 @@ pub(crate) fn assign_subgraph_aware_ranks(
                 invisible: false,
                 custom_stroke: None,
                 custom_stroke_width: None,
+                id: None,
             });
         }
     }
@@ -210,6 +213,7 @@ pub(crate) fn assign_subgraph_aware_ranks(
                                 invisible: false,
                                 custom_stroke: None,
                                 custom_stroke_width: None,
+                                id: None,
                             });
                         }
                     }
@@ -931,6 +935,35 @@ pub(crate) fn polyline_arc_midpoint(pts: &[(f64, f64)]) -> (f64, f64) {
 
 /// Renders a `beautiful-mermaid` (`rx = 2`, `1px` `--_inner-stroke` border) multi-line edge label
 /// pill centered at `(lbl_x, lbl_y)`.
+const EDGE_LABEL_LINE_H: f64 = 14.3;
+
+fn normalize_edge_label(raw_label: &str) -> String {
+    raw_label
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n")
+        .replace("<br>", "\n")
+        .replace("\\n", "\n")
+}
+
+/// The size of the pill [`push_edge_label_pill`] draws for `lines`, or `None` for no text.
+fn edge_label_pill_size(lines: &[&str]) -> Option<(f64, f64)> {
+    if lines.is_empty() {
+        return None;
+    }
+    let max_line_w =
+        lines.iter().map(|s| measure_proportional_text_width(s, 11.0, 400)).fold(0.0_f64, f64::max);
+    Some(((max_line_w + 16.0).max(22.0), (lines.len() as f64) * EDGE_LABEL_LINE_H + 6.0))
+}
+
+/// Where an edge's label pill is centered: above a self-loop, else halfway along the route.
+pub(crate) fn edge_label_anchor(edge: &ParsedEdge, r: &ComputedEdgeRoute) -> (f64, f64) {
+    if edge.from_idx == edge.to_idx {
+        (r.jog, r.y1 - 7.0)
+    } else {
+        polyline_arc_midpoint(&r.waypoints())
+    }
+}
+
 pub(crate) fn push_edge_label_pill<S: SvgSink>(
     root_svg: &mut S,
     prefix: &str,
@@ -940,21 +973,13 @@ pub(crate) fn push_edge_label_pill<S: SvgSink>(
     raw_label: &str,
     palette: &MermaidPalette,
 ) {
-    let normalized = raw_label
-        .replace("<br/>", "\n")
-        .replace("<br />", "\n")
-        .replace("<br>", "\n")
-        .replace("\\n", "\n");
+    let normalized = normalize_edge_label(raw_label);
     let lines: Vec<&str> =
         normalized.split('\n').map(str::trim).filter(|s| !s.is_empty()).collect();
-    if lines.is_empty() {
+    let Some((pill_w, pill_h)) = edge_label_pill_size(&lines) else {
         return;
-    }
-    let max_line_w =
-        lines.iter().map(|s| measure_proportional_text_width(s, 11.0, 400)).fold(0.0_f64, f64::max);
-    let line_h = 14.3_f64;
-    let pill_w = (max_line_w + 16.0).max(22.0);
-    let pill_h = (lines.len() as f64) * line_h + 6.0;
+    };
+    let line_h = EDGE_LABEL_LINE_H;
     push_svg_rect(
         root_svg,
         &format!("{prefix}_edge_lbl_bg_{idx}"),
@@ -1688,7 +1713,7 @@ pub(crate) fn push_layered_edges<S: SvgSink>(
     is_horizontal: bool,
     is_reversed: bool,
     palette: &MermaidPalette,
-) {
+) -> Vec<ComputedEdgeRoute> {
     let routes = compute_orthogonal_edge_routes(
         node_coords,
         node_dims,
@@ -1701,7 +1726,7 @@ pub(crate) fn push_layered_edges<S: SvgSink>(
         is_reversed,
     );
     if routes.is_empty() {
-        return;
+        return routes;
     }
 
     // Emit SVG edge paths, arrowheads, and labels (`beautiful-mermaid` 1px connector stroke, `4
@@ -1748,13 +1773,130 @@ pub(crate) fn push_layered_edges<S: SvgSink>(
             );
         }
         if !edge.edge_label.is_empty() {
-            let (lbl_x, lbl_y) = if edge.from_idx == edge.to_idx {
-                (r.jog, r.y1 - 7.0)
-            } else {
-                polyline_arc_midpoint(&r.waypoints())
-            };
+            let (lbl_x, lbl_y) = edge_label_anchor(edge, r);
             push_edge_label_pill(root_svg, prefix, idx, lbl_x, lbl_y, &edge.edge_label, palette);
         }
+    }
+    routes
+}
+
+/// How far from an edge's line a tap still hits it, in diagram units.
+pub(crate) const EDGE_HIT_SLOP: f64 = 6.0;
+
+/// Most rows an edge's hit line sweeps across its label pill (taller pills keep the middle).
+const MAX_LABEL_ROWS: usize = 6;
+
+/// Makes an edge's label pill tappable as part of the edge: from the route point nearest the
+/// label, the hit line sweeps across the pill in rows [`EDGE_HIT_SLOP`] apart and returns.
+fn add_label_detour(points: &mut Vec<(f64, f64)>, edge: &ParsedEdge, route: &ComputedEdgeRoute) {
+    let normalized = normalize_edge_label(&edge.edge_label);
+    let lines: Vec<&str> =
+        normalized.split('\n').map(str::trim).filter(|s| !s.is_empty()).collect();
+    let Some((w, h)) = edge_label_pill_size(&lines) else {
+        return;
+    };
+    let (ax, ay) = edge_label_anchor(edge, route);
+    let s = EDGE_HIT_SLOP;
+    // Rows run edge to edge, so the slop reaches the pill's corners too.
+    let (left, right) = (ax - w / 2.0, ax + w / 2.0);
+    let rows = ((h / (2.0 * s)).ceil() as usize).clamp(1, MAX_LABEL_ROWS);
+    let row_y = |r: usize| ay - (rows as f64 - 1.0) * s + 2.0 * s * r as f64;
+    // Insert after the start of the route segment nearest the label.
+    let nearest = (0..points.len().saturating_sub(1))
+        .min_by(|&a, &b| {
+            let d = |i: usize| segment_distance2(points[i], points[i + 1], (ax, ay));
+            d(a).partial_cmp(&d(b)).unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .unwrap_or(0);
+    let mut detour = vec![(ax, ay)];
+    for r in 0..rows {
+        let y = row_y(r);
+        if r % 2 == 0 {
+            detour.extend([(left, y), (right, y)]);
+        } else {
+            detour.extend([(right, y), (left, y)]);
+        }
+    }
+    detour.push((ax, ay));
+    let at = (nearest + 1).min(points.len());
+    points.splice(at..at, detour);
+}
+
+/// The squared distance from `p` to the segment `a`-`b`.
+fn segment_distance2(a: (f64, f64), b: (f64, f64), p: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (qx, qy) = (a.0 + t * dx - p.0, a.1 + t * dy - p.1);
+    qx * qx + qy * qy
+}
+
+/// Records a [`HitKind::Edge`] target for every drawn edge: its route (from arrow tip to
+/// arrow tip) as an open polyline that hits within [`EDGE_HIT_SLOP`], its label, and its
+/// endpoints' ids (`node_ids`, by node
+/// index). The id is the author's (`e1` in `A e1@--> B`), else `edge-N` (the edge's
+/// `linkStyle` index). [`crate::compile`] keeps them only with `edge_hits`.
+pub(crate) fn record_edge_targets<S: SvgSink>(
+    root_svg: &mut S,
+    edges: &[ParsedEdge],
+    routes: &[ComputedEdgeRoute],
+    node_ids: &[&str],
+) {
+    for (idx, (edge, route)) in edges.iter().zip(routes).enumerate() {
+        let (Some(&from), Some(&to)) = (node_ids.get(edge.from_idx), node_ids.get(edge.to_idx))
+        else {
+            continue;
+        };
+        if edge.invisible {
+            continue;
+        }
+        // The route stops short of each node for the arrowhead or marker; the hit line runs
+        // on to the tips at the node borders, so the whole drawn edge is tappable.
+        let mut points = route.waypoints();
+        let (sx, sy, _) = route.start_arrow;
+        let (ex, ey, _) = route.end_arrow;
+        if points.first() != Some(&(sx, sy)) {
+            points.insert(0, (sx, sy));
+        }
+        if points.last() != Some(&(ex, ey)) {
+            points.push((ex, ey));
+        }
+        add_label_detour(&mut points, edge, route);
+        let outline = Outline::from_points(&points);
+        let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
+        let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for &(x, y) in &points {
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+        }
+        if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
+            continue;
+        }
+        let fallback;
+        let id = match edge.id.as_deref() {
+            Some(id) => id,
+            None => {
+                fallback = format!("edge-{idx}");
+                &fallback
+            }
+        };
+        let s = EDGE_HIT_SLOP;
+        root_svg.record_hit_target(
+            &HitTarget::new(
+                HitKind::Edge,
+                id,
+                &edge.edge_label,
+                x0 - s,
+                y0 - s,
+                x1 - x0 + 2.0 * s,
+                y1 - y0 + 2.0 * s,
+            )
+            .with_polyline(outline.as_slice(), s)
+            .with_endpoints(from, to),
+        );
     }
 }
 
@@ -1844,7 +1986,7 @@ pub(crate) fn estimate_text_display_width(s: &str) -> usize {
 }
 
 /// Per-character proportional width ratio (relative to `1em`) matching `beautiful-mermaid`'s
-/// Inter font metrics (`third_party/javascript/beautiful_mermaid/src/text-metrics.ts`).
+/// Inter font metrics (beautiful-mermaid's `src/text-metrics.ts`).
 fn estimate_char_width_ratio(ch: char) -> f64 {
     let w = char_display_width(ch);
     if w == 0 {
@@ -1924,6 +2066,8 @@ impl<'a> HitStyle<'a> {
             tooltip: click.and_then(|c| c.tooltip.as_deref()),
             polygon: &[],
             stroke_slop: 0.0,
+            from: None,
+            to: None,
         }
     }
 }
@@ -2130,7 +2274,7 @@ pub(crate) fn render_layered_flowchart_svg<S: SvgSink>(
     }
 
     // 3. Edges & arrowheads (`C-6`)
-    push_layered_edges(
+    let routes = push_layered_edges(
         root_svg,
         prefix,
         &node_coords,
@@ -2161,6 +2305,16 @@ pub(crate) fn render_layered_flowchart_svg<S: SvgSink>(
                 .with_polygon(outline.as_slice()),
         );
     }
+
+    // Edges after nodes, so keyboard navigation reaches every node first.
+    let node_ids: Vec<&str> = nodes
+        .iter()
+        .map(|n| match n.shape {
+            FlowchartShape::StartCircle | FlowchartShape::EndBullseye => "[*]",
+            _ => n.id.as_str(),
+        })
+        .collect();
+    record_edge_targets(root_svg, edges, &routes, &node_ids);
 
     // 5. Fallback items
     let mut fb_y = fallback_start_y;

@@ -349,7 +349,13 @@ export function showCameraScannerModal(options?: {
       });
       session.start().catch((err: any) => {
         console.debug('📷 [Aether Overlays] Camera start failed', err);
-        cancel(err.message || 'Camera access failed', 'CAMERA_ERROR');
+        // The messages native camera adapters report (STATE_SEMANTICS.md §19).
+        const denied =
+          err?.name === 'NotAllowedError' || err?.name === 'SecurityError';
+        cancel(
+          denied ? 'PermissionDenied' : 'CameraUnavailable',
+          'CAMERA_ERROR',
+        );
       });
     }
 

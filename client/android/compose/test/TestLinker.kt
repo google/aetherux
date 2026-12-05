@@ -51,9 +51,8 @@ object TestLinker {
   /**
    * The linked twin of the route golden [compiledPath] (a runfiles path under
    * `compilers/jsx/testdata/golden/`, or `core/test/search_dashboard.pb`), as native clients
-   * receive it: built by
-   * `//compilers/jsx:route_goldens_native`, after loading the
-   * table all of them link into.
+   * receive it: built by `//compilers/jsx:route_goldens_native`, after loading the table all of
+   * them link into.
    */
   @JvmStatic
   fun goldenRoute(compiledPath: String): ByteArray {
@@ -71,6 +70,28 @@ object TestLinker {
     return runfile(native).readBytes()
   }
 
+  /**
+   * The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in the runfiles
+   * manifest.
+   */
+  private fun manifestRunfile(rel: String): File? {
+    val srcDir = System.getenv("TEST_SRCDIR")
+    val manifest =
+      listOfNotNull(System.getenv("RUNFILES_DIR"), srcDir)
+        .map { File(it, "MANIFEST") }
+        .firstOrNull { it.isFile } ?: return null
+    manifest.useLines { lines ->
+      for (line in lines) {
+        val fields = line.split(' ', limit = 2)
+        if (fields[0] == rel || fields[0].endsWith("/$rel")) {
+          val linked = srcDir?.let { File(it, fields[0]) }
+          return linked?.takeIf { it.exists() } ?: fields.getOrNull(1)?.let(::File) ?: linked
+        }
+      }
+    }
+    return null
+  }
+
   private fun runfile(rel: String): File {
     val roots =
       listOfNotNull(
@@ -80,11 +101,14 @@ object TestLinker {
         ".",
       )
     for (root in roots) {
-      for (prefix in listOf("", "")) {
-        val file = File(root, prefix + rel)
-        if (file.isFile) return file
-      }
+      val file = File(root, rel)
+      if (file.isFile) return file
     }
+    manifestRunfile(rel)
+      ?.takeIf { it.isFile }
+      ?.let {
+        return it
+      }
     val srcDir = System.getenv("TEST_SRCDIR") ?: error("no runfile $rel (looked under $roots)")
     return File(srcDir).walkTopDown().firstOrNull { it.isFile && it.path.endsWith("/$rel") }
       ?: error("no runfile $rel under $srcDir")

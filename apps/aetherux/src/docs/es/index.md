@@ -12,198 +12,77 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Descripción general"
-sidebar_title: "Descripción general"
+title: "Descripción general de Aether"
+sidebar_title: "Descripción general de Aether"
+description: "Verifica, repara e integra de forma segura IU generada por IA en Jetpack Compose, SwiftUI, Web, Flutter y React Native, sin conexión o en vivo al momento de la solicitud."
 layout: "default"
 ---
 
-Aether es un framework de IU nativa con prioridad en la IA que cuenta con un
-compilador, un motor de verificación sin interfaz gráfica y un entorno de
-ejecución de renderizado multiplataforma para **Android, iOS, Web y Flutter**.
+**Verifica, repara e integra IU generada por IA de forma nativa.**
 
-## Dos formas de adoptar Aether
+Aether compila Jetpack Compose, SwiftUI, React (JSX), Flutter y A2UI en
+Rust puro para ofrecer un ciclo de verificación en menos de 100 ms.
+Úsalo en modo headless para renderizar, auditar la accesibilidad y
+ajustar al píxel la IU generada por IA —por adelantado en tu IDE o en
+línea al momento de la solicitud—, o integra en vivo IU generada en el
+servidor dentro de un sandbox de capacidades no confiables usando
+controles nativos reales en Android, iOS, Web, Flutter y React Native.
 
-Puedes adoptar Aether para agregar IU generativa y actualizaciones controladas
-por el servidor a una aplicación existente, o para desarrollar una nueva
-aplicación multiplataforma:
+![Progresión animada de una tarjeta de carga de vehículos eléctricos en Jetpack Compose desde un borrador inicial del agente (64.3% de píxeles exactos), pasando por el ajuste mecánico con aether_fix y aether_fit sin tokens del modelo (88.3% exactos, 93.5% de ajuste), hasta la IU verificada final (99.0% de coincidencia alineada)](/images/docs/hero_mcp_fit.gif)
 
-*   **Integra superficies en vivo en una aplicación existente**: monta un
-    `AetherHost` (o el elemento personalizado `<aether-host>`) dentro de
-    cualquier pantalla, tarjeta u hoja inferior existente en [Android](android),
-    [iOS](ios), [Web](web) o [Flutter](flutter). Transmite respuestas en vivo de
-    agentes con [A2UI](a2ui) o entrega superficies inalámbricas controladas por
-    el servidor, renderizadas con Jetpack Compose nativo, SwiftUI, HTML
-    semántico y widgets de Flutter en lugar de un `WebView` o un lienzo de
-    píxeles en Wasm.
-*   **[Crea una aplicación multiplataforma greenfield](quickstart)**: escribe
-    pantallas compartidas una sola vez en Compose, SwiftUI, JSX o Flutter y
-    entrega aplicaciones nativas en **Android, iOS, Web y Flutter** con paquetes
-    sin conexión, localización y actualizaciones en vivo mediante Server-Sent
-    Events (SSE).
+## Qué puedes hacer con Aether
 
-En ambos flujos de trabajo, [`bin/aether mcp`](mcp) proporciona a los agentes de
-programación un ciclo rápido de verificación sin interfaz gráfica (`inspect` →
-`validate` → `fix` → `fit` → `render` → `sim`) sin iniciar Xcode, Gradle ni un
-navegador.
+*   **[Verificar IU generada por IA](mcp)** *(no requiere el entorno de
+    ejecución de Aether)*: Conecta `npx -y @aetherux/mcp` —o ejecuta
+    Aether en línea en tu servidor— para compilar, renderizar, auditar
+    la accesibilidad (contraste WCAG AA, áreas táctiles de `48x48 dp`,
+    etiquetas para lectores de pantalla, texto grande `2x`, RTL) y
+    ajustar al píxel componentes de Compose, SwiftUI, React o Flutter
+    con cero tokens del modelo para correcciones mecánicas.
+*   **[Integrar IU generada por IA](quickstart)** *(`2.4 a 3.3 MB` en
+    móviles, `7.6 kB` en la web)*: Compila IU de LLM al momento de la
+    solicitud en **cualquier formato de autoría** —Compose, SwiftUI,
+    JSX, Flutter o [A2UI](a2ui)— en cargas útiles `.pb` solo de datos
+    (`no WebView, no eval`) confinadas dentro de un sandbox de
+    capacidades no confiables en tu app de Android, iOS, Web, Flutter o
+    React Native.
+*   **[Crear y previsualizar una app](multiplatform_apps)**: Escribe
+    pantallas una sola vez en Compose, SwiftUI, JSX o Flutter
+    (`aether init`), previsualízalas en distintas plataformas en Aether
+    Studio y en tu teléfono, y publica versiones nativas con paquetes
+    sin conexión, experimentos y actualizaciones en vivo mediante SSE.
 
-## Arquitectura central
+## Plataformas compatibles
 
-*   **Cuatro dialectos de creación**: **Compose** (`--dialect=compose`),
-    **SwiftUI** (`--dialect=swiftui`), **JSX** sin importaciones
-    (`--dialect=jsx`) y **Flutter** (`--dialect=flutter`) se compilan
-    rápidamente sin sobrecarga de demonios de JVM ni de Xcode hacia exactamente
-    la misma representación multiplataforma.
-*   **Árbol de diseño de IU**: las pantallas se compilan en un árbol
-    determinista de diseño de IU con enlaces reactivos de datos, tokens de
-    diseño del W3C y actualizaciones incrementales de IU.
-*   **Renderizado nativo por plataforma**:
-    *   **Android**: Jetpack Compose nativo (`AetherHost`) con
-        compatibilidad total de accesibilidad mediante TalkBack.
-    *   **iOS**: SwiftUI nativo (`AetherHost`) con compatibilidad total de
-        accesibilidad mediante VoiceOver.
-    *   **Web**: HTML semántico renderizado en el servidor con un entorno de
-        ejecución ligero de JavaScript directo al DOM y accesibilidad completa.
-    *   **Flutter**: widgets nativos de Flutter (`AetherHost`) mediante
-        Dart FFI con accesibilidad completa.
-*   **Interoperabilidad extensible con el host**: registra
-    [funciones del host](host_functions) tipadas, expón acciones de pantalla a
-    agentes de IA con `useTool`, integra [MCP Apps](mcp) o monta
-    [vistas nativas](native_views) específicas de cada plataforma (como mapas,
-    animaciones Lottie o escenas 3D) con renderizado de respaldo automático y
-    control por versión.
+Aether renderiza con controles nativos de la plataforma en lugar de un
+`WebView` o un lienzo personalizado. Cada plataforma de destino requiere
+estas versiones mínimas del SDK:
 
-## Plataformas de destino
+| Plataforma | Renderizador nativo | Versión mínima |
+| :--- | :--- | :--- |
+| **Android** | Jetpack Compose | Android 8.0 (API 26), Compose 1.5 |
+| **iOS** | SwiftUI | iOS 16.0 |
+| **Web** | HTML semántico y JavaScript Direct-DOM | Chrome 90, Safari 14, Firefox 88, Edge 90 |
+| **Flutter** | Widgets de Flutter mediante FFI de Rust | Flutter 3.24, Dart 3.6 |
+| **React Native** | Hosts de Compose en Android y SwiftUI en iOS | React Native 0.76 (Nueva arquitectura) |
 
-En la siguiente tabla se muestran las plataformas compatibles, sus
-renderizadores principales y las versiones mínimas del entorno de ejecución:
+## Tutoriales interactivos
 
-| Plataforma  | Renderizador principal        | Versión mínima           |
-| :---------- | :---------------------------- | :----------------------- |
-| **Android** | Jetpack Compose               | Android 8.0+ (API 26+),  |
-:             :                               : Compose 1.5+             :
-| **iOS**     | SwiftUI                       | iOS 15.0+                |
-| **Web**     | HTML y JavaScript directo al  | Chrome 90+, Safari 14+,  |
-:             : DOM                           : Firefox 88+, Edge 90+    :
-| **Flutter** | Widgets de Flutter y Rust FFI | Flutter 3.19+, Dart 3.3+ |
+Abre la suite de tutoriales en vivo para inspeccionar pantallas
+ejecutables de diseño, estado, formularios, temas e
+internacionalización en tu dialecto preferido:
 
-## Escribe código en tu dialecto preferido
-
-**Compose**, **SwiftUI**, **JSX**, **Flutter**, **Markdown** y **A2UI** se
-compilan en la misma representación intermedia, y la pestaña de código que
-selecciones se conserva en todas las páginas de documentación. Compose, SwiftUI
-y Flutter usan importaciones estándar de cada plataforma, mientras que JSX
-ofrece primitivas y hooks ambientales sin importaciones desde el primer momento.
-
-En el siguiente ejemplo se muestra un componente de contador interactivo:
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-@Composable
-fun Counter() {
-  var count by remember { mutableStateOf(0) }
-
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text("Count: $count", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    Button(onClick = { count += 1 }) {
-      Text("Increment")
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct Counter: View {
-  @State private var count = 0
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Text("Count: \(count)")
-        .font(.system(size: 18, weight: .bold))
-      Button("Increment") {
-        count += 1
-      }
-    }
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export function Counter() {
-  const [count, setCount] = useState(0);
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <span style={{ fontSize: 18, fontWeight: 'bold' }}>Count: {count}</span>
-      <button onClick={() => setCount((c) => c + 1)}>Increment</button>
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class Counter extends StatefulWidget {
-  const Counter({super.key});
-
-  @override
-  State<Counter> createState() => _CounterState();
-}
-
-class _CounterState extends State<Counter> {
-  int count = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      spacing: 8,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          'Count: $count',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        ElevatedButton(
-          onPressed: () => setState(() => count += 1),
-          child: const Text('Increment'),
-        ),
-      ],
-    );
-  }
-}
-```
+*   [Tutoriales de Compose](/compose/00_overview_hub)
+*   [Tutoriales de SwiftUI](/swiftui/00_overview_hub)
+*   [Tutoriales de JSX](/jsx/00_overview_hub)
+*   [Tutoriales de Flutter](/flutter/00_overview_hub)
 
 ## Próximos pasos
 
-*   **[Guía de inicio rápido](quickstart)**: integra una superficie en vivo en
-    una aplicación existente, conecta `aether mcp` o genera la estructura de una
-    aplicación multiplataforma greenfield.
-*   **[Servidor MCP y verificación por CLI](mcp)**: conecta las herramientas de
-    verificación de Aether a un agente de programación.
-*   **[Generación de código con IA](ai_codegen)**: genera pantallas con
-    primitivas semánticas o ajusta maquetas de diseño con `inspect`, `fix` y
-    `fit`.
-*   **[A2UI y transmisión de agentes en vivo](a2ui)**: transmite superficies de
-    agentes **A2UI** en tiempo real en **Android, iOS, Web y Flutter**.
-*   **[SDK de cliente](android)**: integra un `AetherHost` en aplicaciones
-    existentes de **Android, iOS, Web y Flutter**.
+*   Compara Aether con sandboxes de `WebView`, ciclos MCP con
+    emuladores, renderizadores A2UI y frameworks multiplataforma, y
+    consulta las pruebas de rendimiento completas en
+    [Por qué Aether](why).
+*   Revisa las construcciones de lenguaje compatibles y las
+    compilaciones ligeras para móviles en
+    [Diferencias entre dialectos y modo ligero](compatibility).

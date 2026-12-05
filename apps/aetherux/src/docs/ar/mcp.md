@@ -12,273 +12,175 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "خادم MCP والتحقق عبر CLI"
-sidebar_title: "خادم MCP والتحقق عبر CLI"
-description: "اربط خادم Model Context Protocol (MCP) وأداة CLI في Aether للتحقق من أسطح واجهة المستخدم وإصلاحها تلقائيًا وتدقيق تخطيطها ومطابقتها على مستوى البكسل ومحاكاتها."
-tags: [mcp, cli, ai, codegen, inspect, fix, fit]
+title: "التحقق من واجهة المستخدم المولّدة بالذكاء الاصطناعي"
+sidebar_title: "التحقق من واجهة المستخدم المولّدة بالذكاء الاصطناعي"
+description: "تحقّق من صحة واجهات Compose وSwiftUI وReact وFlutter المولّدة بالذكاء الاصطناعي واعرضها ودقّق إمكانية الوصول وأصلحها تلقائيًا وطابقها على مستوى البكسل في أقل من 100 ms—دون اتصال أو وقت الطلب."
+tags: [mcp, ai, codegen, accessibility, inspect, fix, fit, standalone]
 layout: "default"
 ---
 
-يتضمن Aether خادم Model Context Protocol (MCP) مدمجًا (`bin/aether mcp`) وأوامر
-CLI مرافقة تمنح وكلاء البرمجة مترجمًا مرئيًا حتميًا، ومدققًا للتخطيط، ومحركًا
-للمطابقة على مستوى البكسل لأنظمة **Android وiOS والويب وFlutter**.
+تولّد نماذج الذكاء الاصطناعي واجهات مستخدم Jetpack Compose وSwiftUI
+وReact وFlutter في ثوانٍ، لكنها تشحنها دون معاينة بصرية—مما يغفل النصوص
+المبتورة، وخلل الوضع الداكن، وضعف التباين، وصغر أهداف اللمس، وانحراف
+المسافات. يمنح Aether وكلاء البرمجة والخدمات الخلفية حلقة عمل دون واجهة
+رسومية تقل مدتها عن 100 ms لتصريف واجهة المستخدم وعرضها وتدقيق التخطيط
+وإمكانية الوصول وإصلاحها **دون استهلاك أي رموز من النموذج** للإصلاحات
+الآلية والرقمية. اربط `@aetherux/mcp` بوكيل البرمجة لديك لتوليد الكود
+مسبقًا—دون الحاجة إلى وقت تشغيل Aether أو Xcode أو Gradle أو محاكي أو
+متصفح—أو شغّل عملية التحقق نفسها مباشرةً **وقت الطلب** قبل تقديم واجهة
+المستخدم المولّدة للمستخدمين.
 
-وبدلاً من انتظار Gradle أو معاينات Xcode أو متصفح بلا واجهة رسومية مع كل تعديل،
-يمكن لوكيل البرمجة لديك التحقق من مسارات Aether وأسطح [A2UI](a2ui) وإصلاحها
-تلقائيًا ومطابقتها على مستوى البكسل ومحاكاتها مباشرةً:
+## قبل البدء
 
-*   **تأليف الأسطح المضمّنة أو التطبيقات الجديدة بالكامل (greenfield)**: تحقّق
-    من مسارات `.kt` و`.swift` و`.tsx` و`.dart` و`.md` و`.a2ui` مقابل قواعد
-    التخطيط `AE4001`–`AE4008`، وأصلِح تشخيصات Aether دون استهلاك أي رموز LLM
-    (`aether_fix`)، وطابِق القيم الحرفية الرقمية للأنماط مع نماذج PNG
-    (`aether_fit`)، وحاكِ تفاعلات المستخدم متعددة الخطوات (`aether_sim`).
-*   **معايرة النماذج المرئية من البكسلات وحدها (`aether_inspect` /
-    `bin/aether inspect`)**: قِس أي صورة PNG مصدَّرة من Figma أو Sketch أو
-    Penpot من وحدات البكسل وحدها لتحويلها إلى جدول معايرة بصيغة Markdown محدد
-    بميزانية رموز، وملف تخطيط مهيكل بصيغة JSON، وتراكبات مرقّمة بالمعرّفات—حتى
-    لنماذج التصميم الواقعة خارج مساحة عمل Aether.
+*   ثبّت Node.js 18 أو إصدارًا أحدث (لأمر `npx`) على نظام macOS (معالج
+    Apple Silicon) أو Linux (معمارية x64).
+*   استخدم عميل MCP يدعم خوادم الإدخال والإخراج القياسية (stdio)، مثل
+    Gemini CLI أو Claude Code أو Cursor أو VS Code—أو استدعِ أداة CLI
+    ومكتبة Rust مباشرةً من خدمة خلفية أو مهمة تكامل مستمر (CI).
 
-## ضبط `aether mcp` في وكيل البرمجة لديك
+## ربط خادم MCP
 
-سجِّل `aether mcp` بوصفه خادم MCP يعمل عبر `stdio` في إعدادات وكيل البرمجة لديك
-(على سبيل المثال، `.mcp.json` أو `~/.gemini/settings.json`). وإذا كنت تعمل داخل
-نسخة مستنسخة من المستودع، وجِّه الحقل `command` إلى `./bin/aether` بدلاً من
-`aether`:
+أضف `@aetherux/mcp` إلى ملف إعدادات MCP الخاص بوكيلك (على سبيل المثال،
+`.mcp.json` أو `~/.gemini/settings.json`):
 
 ```json
 {
   "mcpServers": {
     "aether": {
-      "command": "aether",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "@aetherux/mcp"]
     }
   }
 }
 ```
 
-بمجرد الاتصال، يعرض خادم MCP أيضًا مرجع التأليف في Aether (`llms.txt`) ومهارات
-الصيغ (`aether_compose_genui`، و`aether_swiftui_genui`، و`aether_jsx_genui`،
-و`aether_flutter_genui`، و`aether_a2ui`، ومهارات تحويل التصميم إلى كود) بوصفها
-موارد MCP.
-
-## مسار عمل التحقق ذو الحلقة المغلقة للوكيل
-
-عند توليد سطح Aether أو تعديله—سواء كان مضمّنًا داخل تطبيق مضيف قائم أو جزءًا من
-تطبيق متعدد المنصات جديد بالكامل (greenfield)—يشغّل الوكيل حلقة تحقق سريعة بلا
-واجهة رسومية قبل عرض النتيجة:
-
-```mermaid
-%%{aether: {mirrorInRtl: true}}%%
-flowchart LR
-    A["نموذج تصميم PNG<br/>أو مطالبة نصية"] --> B["aether_inspect<br/>(جدول المعايرة)"]
-    B --> C["يكتب الوكيل مسار Aether<br/>.kt أو .swift أو .tsx أو .dart"]
-    C --> D["aether_fix + aether_fit<br/>(0 رموز LLM)"]
-    D --> E["aether_render + aether_sim<br/>(فحص مرئي وفحص للحالة)"]
-    E --> F["التجميع للمضيف المضمّن<br/>أو التطبيق الجديد بالكامل"]
-```
-
-تستخدم شاشات Compose وSwiftUI وFlutter استيرادات المنصات القياسية، بينما تستخدم
-شاشات JSX الخطافات والعناصر الأساسية المحيطة دون عبارات استيراد:
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-
-@Composable
-fun PlanSummaryCard() {
-  var annual by remember { mutableStateOf(true) }
-  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-    Row(
-      modifier = Modifier.padding(16.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("Pro Workspace", style = MaterialTheme.typography.titleMedium)
-        Text(if (annual) "$12 / month (billed annually)" else "$15 / month")
-      }
-      Switch(checked = annual, onCheckedChange = { annual = it })
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct PlanSummaryCard: View {
-  @State private var annual = true
-
-  var body: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Pro Workspace")
-          .font(.headline)
-        Text(annual ? "$12 / month (billed annually)" : "$15 / month")
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
-      Toggle("", isOn: $annual)
-        .labelsHidden()
-    }
-    .padding(16)
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function PlanSummaryCard() {
-  const [annual, setAnnual] = useState(true);
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16 }}>
-      <div style={{ flex: 1 }}>
-        <h3 style={{ margin: 0 }}>Pro Workspace</h3>
-        <p style={{ margin: '4px 0 0' }}>
-          {annual ? '$12 / month (billed annually)' : '$15 / month'}
-        </p>
-      </div>
-      <input
-        type="checkbox"
-        checked={annual}
-        onChange={(e) => setAnnual(e.target.checked)}
-        aria-label="Annual billing"
-      />
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class PlanSummaryCard extends StatefulWidget {
-  const PlanSummaryCard({super.key});
-
-  @override
-  State<PlanSummaryCard> createState() => _PlanSummaryCardState();
-}
-
-class _PlanSummaryCardState extends State<PlanSummaryCard> {
-  bool annual = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.all(16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Pro Workspace', style: theme.textTheme.titleMedium),
-                  Text(annual ? '\$12 / month (billed annually)' : '\$15 / month'),
-                ],
-              ),
-            ),
-            Switch(
-              value: annual,
-              onChanged: (value) => setState(() => annual = value),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-```
-
-## مرجع أدوات MCP
-
-استدعِ أدوات التحقق في الحلقة الداخلية بالترتيب الوارد في الجدول التالي قبل
-استدعاء أدوات البناء أو الخادم على مستوى المشروع:
-
-| الأداة                | الغرض                                                |
-| :-------------------- | :--------------------------------------------------- |
-| **`aether_validate`** | تشغّل تشخيصات بناء الجملة والدلالات وبيئة العزل      |
-:                       : الثابتة (`AE1xxx`–`AE2xxx`) على ملفات `.kt` أو       :
-:                       : `.swift` أو `.tsx` أو `.dart` أو `.md` أو `.a2ui`    :
-:                       : المصدرية وتعاين الإصلاحات القابلة للتطبيق آليًا.     :
-| **`aether_fix`**      | تطبّق إصلاحات مترجم Aether الحتمية (متغيرات كتالوج   |
-:                       : الأيقونات `AE1093`، واستيرادات المنصة غير المستخدمة  :
-:                       : `AE2002`، ومحارف الهروب في نصوص JSX `AE1001`، وصيغ   :
-:                       : TeX الرياضية `AE1101`، والاستيرادات المفقودة         :
-:                       : `AE1047`، والسمات `attr="default"` `AE1066`) دون     :
-:                       : استهلاك أي رموز LLM.                                 :
-| **`aether_inspect`**  | تستخرج جدول معايرة للتخطيط والألوان بصيغة Markdown   |
-:                       : من أي نموذج تصميم PNG مستهدف، أو تعرض مصدر Aether    :
-:                       : لديك بلا واجهة رسومية للتحقق من تدقيقات التخطيط      :
-:                       : `AE4001`–`AE4008` وحساب مؤشر التشابه البنيوي (SSIM)  :
-:                       : مقابل النموذج.                                       :
-| **`aether_fit`**      | تضبط القيم الحرفية الرقمية للأنماط (`fontSize`       |
-:                       : و`padding` و`gap` و`borderRadius` و`width`           :
-:                       : و`height`) عبر الانحدار الإحداثي لتعظيم مؤشر SSIM    :
-:                       : المرئي مقابل نموذج PNG دون استهلاك أي رموز LLM.      :
-| **`aether_render`**   | تعرض منفذ عرض واحدًا أو لوحة معاينة متجاوبة بأبعاد   |
-:                       : اثنين في اثنين (`320x568` و`390x844` و`768x1024`     :
-:                       : و`1280x800`) بالإضافة إلى تراكبات فروق مرجعية        :
-:                       : اختيارية جنبًا إلى جنب.                              :
-| **`aether_sim`**      | تنفّذ سلسلة مبرمجة من إجراءات المستخدم (`click`      |
-:                       : و`input` و`submit` و`navigate`) وتُرجع شريط لقطات    :
-:                       : أفقيًا بصيغة PNG إلى جانب فروق الحالة لكل خطوة.      :
-| **`aether_compile`**  | تُرجع شجرة تخطيط واجهة المستخدم المترجمة بصيغة JSON، |
-:                       : وخريطة الحالة الأولية، وجدول التعبيرات المخفَّضة     :
-:                       : للفحص.                                               :
-| **`aether_i18n`**     | تستخرج مفاتيح الترجمة، وتتحقق من فئات صيغ الجمع في   |
-:                       : ICU، وتراجع اكتمال كتالوجات اللغات عبر               :
-:                       : `locales/*.json`.                                    :
-| **`aether_logs`**     | تُرجع أحدث أخطاء الترجمة ووقت التشغيل المنسّقة       |
-:                       : للذكاء الاصطناعي والخالية من التكرار من خادم التطوير :
-:                       : النشط.                                               :
-| **`aether_build`**    | تترجم دليل تطبيق Aether بالكامل إلى حِزم إنتاج أو    |
-:                       : تطوير عبر **Android وiOS والويب وFlutter**.          :
-| **`aether_server`**   | تبدأ تشغيل خادم تطوير Aether وبيئة عمل Studio في     |
-:                       : الخلفية أو توقفهما أو تستعلم عن حالتهما.             :
-
-## تشغيل الحلقة نفسها من أداة CLI
-
-لكل عملية MCP في الحلقة الداخلية أمر مباشر مقابل في `bin/aether` للنصوص البرمجية
-المحلية ومسارات التكامل المستمر (CI):
+يتضمن الملف الثنائي الأصلي الموحّد خطوط Roboto وNoto والعربية والعبرية.
+وإذا كانت واجهة المستخدم لديك تعرض رموز الصينية أو اليابانية أو الكورية
+أو الرموز التعبيرية (Emoji)، فثبّت حزم الخطوط الاختيارية مرة واحدة:
 
 ```bash
-# 1. Calibrate layout bounds, typography, and hex colors from any Figma export
-bin/aether inspect designs/checkout_mock.png
-
-# 2. Apply deterministic zero-token AST fixes to a generated Aether screen
-bin/aether fix --input src/CheckoutScreen.kt
-
-# 3. Pixel-fit numeric spacing, font sizes, and corner radii to the mock
-bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
-
-# 4. Run headless layout audits (AE4001-AE4008) and verify SSIM in CI
-bin/aether render --source src/CheckoutScreen.kt --golden designs/checkout_mock.png --audit
+npx @aetherux/mcp fonts install cjk emoji
 ```
+
+## التحقق من مكون قائم
+
+اطلب من وكيلك التحقق من صحة ملف Compose (`.kt`) أو SwiftUI (`.swift`)
+أو React (`.tsx`) أو Flutter (`.dart`) قائم وعرضه مع تمرير الخيار
+`standalone: true`. على سبيل المثال:
+
+> "استخدم `aether_render` مع `standalone: true` على الملف
+> `src/Card.swift` وتحقّق من ملاحظات التخطيط أو التباين أو أهداف اللمس
+> أو الفيض عبر منافذ عرض الهاتف بالوضع الفاتح والداكن والنص الكبير
+> واتجاه RTL."
+
+عند النجاح، تُرجع الأداة صورة PNG معروضة وملخصًا بتنسيق JSON:
+
+```json
+{
+  "status": "ok",
+  "standalone": true,
+  "standalone_violations": 0,
+  "dialect": "swift",
+  "compile_us": 21400,
+  "render_us": 48200,
+  "compiler_diagnostics": [],
+  "audit": { "violations": 0 }
+}
+```
+
+![شبكة تدقيق متجاوبة من صفين وعمودين معروضة دون واجهة رسومية بواسطة aether_render تُظهر تخطيطات الهاتف الفاتح، والهاتف الداكن، والنص المكبّر بمقدار 1.4x، والاتجاه من اليمين إلى اليسار دون محاكي أو متصفح](/images/docs/mcp_contact_sheet.png)
+
+يفرض تمرير `standalone: true` ضمانتين للتطبيقات التي لا تستخدم وقت تشغيل
+Aether:
+
+*   **التراكيب الاصطلاحية القياسية فقط**: تفشل التراكيب الخاصة بـ
+    Aether فقط مثل `@Screen` أو `Color(hex:)` أو عناصر `<VStack>` ودالة
+    `useState` غير المستوردة مع الخطأ `AE2119`، وتقترح الصياغة القياسية
+    لإطار العمل.
+*   **منع التشويش الخاص بوقت التشغيل**: تُكتم قواعد وقت تشغيل Aether
+    (`AE1093`، ومن `AE6001` إلى `AE6003`)، وتحافظ أداة `aether_fit` على
+    أحجام الخطوط بقيم صحيحة من النقاط.
+
+## تدقيق إمكانية الوصول والتخطيط وإصلاحهما تلقائيًا
+
+تُدقّق كل تمريرة من `aether_render` و`aether_inspect` الشجرة المعروضة
+بحثًا عن عيوب التصميم الشامل والتخطيط التي تعجز أدوات التدقيق الثابتة
+عن رؤيتها:
+
+| الفحص | رمز التشخيص | ما يتحقق منه Aether ويصلحه |
+| :--- | :--- | :--- |
+| **تباين الألوان** | `AE6203` | يحسب التباين الفعلي المركّب بين العنصر الأمامي والسطح في كلٍّ من الوضعين الفاتح والداكن مقارنةً بحدود **WCAG 2.1 AA**. |
+| **أهداف اللمس** | `AE6201`، `AE6202` | يرصد عناصر التحكم التفاعلية الأصغر من `48x48 dp` أو ذات مناطق النقر المتداخلة؛ وتوسّع أداة `aether_fit` الهوامش الداخلية والفجوات الصغيرة تلقائيًا. |
+| **تسميات قارئ الشاشة** | `AE6204` | يلتقط أزرار الأيقونات ومفاتيح التبديل وأشرطة التمرير وحقول الإدخال التي تفتقر إلى تسمية وصول (`contentDescription` أو `accessibilityLabel` أو `aria-label`). |
+| **النص الكبير واتجاه RTL** | من `AE6101` إلى `AE6105` | يعرض الواجهة بتكبير نص ديناميكي بمقدار `1.4x` و`2.0x` (`fontScale`) وباتجاه RTL لاكتشاف النصوص المبتورة والتفاف منتصف الكلمات وتداخل العناصر المتجاورة وفيض الحاويات، ثم يضبط التباعد عبر `aether_fit` دون استهلاك أي رموز من النموذج. |
+
+## توليد الكود المسبق مقابل واجهة المستخدم وقت الطلب
+
+نظرًا لأن Aether يُصرّف الكود بلغة Rust الخالصة (`5 to 38 ms` للتشغيل
+الدافئ) ويعرضه عبر محرك رسم نقطي مدمج يعمل على المعالج (`43 to 73 ms`)،
+فإن مسار التحقق نفسه يناسب المستودعات غير المتصلة وطلبات المستخدمين
+الحية على حدٍّ سواء:
+
+| مسار العمل | آلية التشغيل |
+| :--- | :--- |
+| **مسبقًا (في IDE وCI)** | يستدعي وكلاء البرمجة `@aetherux/mcp` (`standalone: true`) أثناء كتابة ملفات `.kt` أو `.swift` أو `.tsx` أو `.dart` في مستودعك، وتفحص أنظمة CI طلبات السحب باستخدام `npx @aetherux/mcp render --audit`. |
+| **وقت الطلب (واجهة خادم حية)** | تصرّف خدمتك الخلفية واجهة المستخدم المولّدة عبر نماذج اللغة الكبيرة وتدقّقها وتضبطها تلقائيًا بصورة مباشرة قبل بث حمولة `.pb` موثّقة (`trust = untrusted`) إلى [عملاء أصليين مضمّنين](quickstart)—مما يحجب الواجهات المعطوبة أو غير القابلة للوصول قبل أن يراها المستخدم. |
+
+## التحقق من دقة البكسل النهائية بالعارض الأصلي
+
+بصورة افتراضية، تستخدم أداتا `aether_render` و`aether_fit` عارض المعالج
+المدمج في Aether حتى يتمكن الوكلاء من اختبار عشرات التخطيطات المرشحة في
+غضون ثوانٍ. وعندما تحتاج إلى دقة بكسل نهائية مطابقة لخطوط المنصة وعناصر
+تحكمها الأصلية أثناء توليد الكود المسبق، مرّر `renderer` إلى
+`aether_fit` (`--renderer` في سطر الأوامر) لتشغيل تمريرة أولية سريعة
+على Aether تتبعها تمريرة صقل نهائية على المحرك الأصلي:
+
+| قيمة `renderer` | المنصة | المتطلب المحلي |
+| :--- | :--- | :--- |
+| `playwright` | React (`.tsx`) | بيئة Node.js مع `playwright` و`esbuild` و`react` و`react-dom` |
+| `swiftui` | SwiftUI (`.swift`) | نظام macOS 14 أو أحدث مع Xcode |
+| `paparazzi` | Jetpack Compose (`.kt`) | وحدة Gradle تطبّق Paparazzi (`nativeProject`) |
+| `flutter` | Flutter (`.dart`) | حزمة Flutter تتضمن `flutter_test` (`nativeProject`) |
+
+استدعِ `aether_doctor` (أو نفّذ `npx @aetherux/mcp doctor`) للتحقق من
+العوارض الأصلية وحزم الخطوط المتوفرة على جهازك.
+
+## مرجع الأدوات
+
+يتيح خادم MCP أدوات التحقق والمشاريع التالية، إلى جانب ملف `llms.txt`
+ومهارات الصيغ كموارد MCP:
+
+| الأداة | الغرض |
+| :--- | :--- |
+| **`aether_inspect`** | تقيس أي نموذج تصميم بصيغة PNG وتحوّله إلى جدول معايرة للتخطيط والألوان مع طبقات توضيحية مسمّاة، أو تدقّق تخطيط الشاشة وإمكانية الوصول (`AE6101` حتى `AE6204`) مقارنةً بنموذج التصميم. |
+| **`aether_validate`** | تشغّل فحوصات الصياغة والدلالات والوضع المستقل (`AE2119`) والبيئة المعزولة على ملفات `.kt` و`.swift` و`.tsx` و`.dart` و`.md` و`.a2ui`. |
+| **`aether_fix`** | تطبّق إصلاحات حتمية على شجرة الصياغة المجردة (`AE1001` و`AE1047` و`AE1066` و`AE1093` و`AE1101` و`AE2002`) دون استهلاك أي رموز من النموذج. |
+| **`aether_fit`** | تضبط القيم الرقمية الثابتة للأنماط (`fontSize` و`padding` و`gap` و`borderRadius` و`width` و`height`) عبر انحدار الإحداثيات دون استهلاك أي رموز من النموذج. وعند تفعيل `audit: true` (الوضع الافتراضي) دون نموذج تصميم، فإنها تصلح الفيض والاقتطاع وأحجام أهداف اللمس تلقائيًا. |
+| **`aether_render`** | تعرض منفذ عرض واحدًا أو لوحة معاينة متجاوبة من أربع لوحات مع طبقات اختيارية لفروق المقارنة المرجعية. |
+| **`aether_sim`** | تشغّل إجراءات `click` و`input` و`submit` و`navigate` المبرمجة وتُرجع شريطًا مصورًا للخطوات بصيغة PNG وفروق الحالة. |
+| **`aether_doctor`** | تعرض تقريرًا بحزم الخطوط المثبّتة وبيئات التشغيل الأصلية المتاحة لخيار `--renderer`. |
+| **`aether_compile`**، **`aether_i18n`**، **`aether_logs`**، **`aether_build`**، **`aether_server`** | أدوات على مستوى المشروع لتطبيقات Aether: فحص أشجار التخطيط المصرَّفة، وتدقيق الترجمات، وقراءة سجلات التطوير، وبناء الحزم، والتحكم في `aether dev`. |
+
+تستنتج الأدوات البصرية مظهر المنصة من امتداد الملف افتراضيًا
+(`platform: "auto"`: تُعامل Compose وFlutter كنظام Android، وSwiftUI
+كنظام iOS مع رموز SF Symbols، وJSX كويب). مرّر `platform` (`android` أو
+`ios` أو `web`) أو `iconSet` لتجاوز هذا الإعداد.
+
+## استكشاف الأخطاء وإصلاحها
+
+*   **تحذير بشأن خط مفقود**: نفّذ الأمر
+    `npx @aetherux/mcp fonts install cjk emoji`. تُبلّغ الأدوات عن
+    المحارف المفقودة صراحةً بدلاً من قياس مقاييس الخطوط الاحتياطية بصمت.
+*   **واجهات برمجة لمكتبات واجهة خارجية غير منمذجة في Aether**: عندما
+    يستورد ملف مكتبات واجهة مستخدم خارجية تقع خارج نطاق المعاينة المدعوم
+    في Aether، استدعِ `aether_fit` مع `nativeOnly: true` وخيار
+    `renderer` حتى يعمل انحدار الإحداثيات مباشرةً على العارض الأصلي.
 
 ## الخطوات التالية
 
-*   **[توليد واجهات المستخدم بالذكاء الاصطناعي](ai_codegen)**: تعمَّق في قواعد
-    تحويل المطالبات إلى واجهات مستخدم، ورموز التدقيق المرئي `AE4001`–`AE4008`،
-    ومجموعة التقييم المعيارية المكونة من 50 مهمة في `evals/`.
-*   **[A2UI والبث المباشر للوكلاء](a2ui)**: ابثّ استجابات **A2UI** من وكلاء
-    الخلفية إلى التطبيقات الأصلية، أو اعرض إجراءات الشاشة التفاعلية باستخدام
-    `useTool` و`<McpApp>`.
-*   **[حِزم SDK للعملاء](android)**: ضمِّن مضيف `AetherHost` في تطبيقات
-    **Android وiOS والويب وFlutter** القائمة.
+*   تعرّف بالتفصيل على مسار مطابقة التصميم ذي المراحل الأربع في
+    [مطابقة واجهة المستخدم مع نموذج التصميم](ai_codegen).
+*   شغّل فحوصات التحقق نفسها داخل نصوص التكامل المستمر (CI) باستخدام
+    [مرجع سطر الأوامر (CLI)](cli).
+*   قدّم واجهات مستخدم مولّدة وقت الطلب داخل بيئة معزولة غير موثوقة في
+    [تضمين واجهة مستخدم مولّدة بالذكاء الاصطناعي](quickstart).

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -40,10 +40,10 @@ filegroup(
 filegroup(
     name = "icon_fonts",
     srcs = [
-        "//third_party/dart_lang/flutter/material_fonts:MaterialIcons-Extended.ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolsoutlined/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght]_ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolsrounded/MaterialSymbolsRounded[FILL,GRAD,opsz,wght]_ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolssharp/MaterialSymbolsSharp[FILL,GRAD,opsz,wght]_ttf",
+        "//fonts:MaterialIcons-Extended.ttf",
+        "//fonts:MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
+        "//fonts:MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf",
+        "//fonts:MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf",
     ],
     visibility = ["//visibility:public"],
 )
@@ -60,11 +60,11 @@ rust_library(
     edition = "2021",
     deps = [
         "//common:aether_common",
-        "@crate_index//:kurbo",
-        "@crate_index//:skrifa",
-        "@crate_index//:sleipnir",
-        "@crate_index//:ttf_parser",
-        "@crate_index//:usvg",
+        "//deps/rust:kurbo",
+        "//deps/rust:skrifa",
+        "//deps/rust:sleipnir",
+        "//deps/rust:ttf-parser",
+        "//deps/rust:usvg",
     ],
 )
 
@@ -75,10 +75,10 @@ rust_test(
         "//client/android/compose:sdk/src/com/google/aetherux/render/CatalogIconPaths.kt",
         "//client/flutter/sdk:lib/src/widgets/catalog_icon_data.dart",
         "//client/web/ssr:src/html/catalog_icon_paths.rs",
-        "//third_party/dart_lang/flutter/material_fonts:MaterialIcons-Extended.ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolsoutlined/MaterialSymbolsOutlined[FILL,GRAD,opsz,wght]_ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolsrounded/MaterialSymbolsRounded[FILL,GRAD,opsz,wght]_ttf",
-        "//third_party/googlefonts/api/apache:materialsymbolssharp/MaterialSymbolsSharp[FILL,GRAD,opsz,wght]_ttf",
+        "//fonts:MaterialIcons-Extended.ttf",
+        "//fonts:MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf",
+        "//fonts:MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf",
+        "//fonts:MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf",
     ],
     env = {
         "CATALOG_ICONS_KOTLIN": "$(rootpath //client/android/compose:sdk/src/com/google/aetherux/render/CatalogIconPaths.kt)",
@@ -92,7 +92,7 @@ rust_test(
 rust_binary(
     name = "catalog_icon_tables",
     srcs = ["tools/catalog_icon_tables.rs"],
-    data = ["//third_party/dart_lang/flutter/material_fonts:MaterialIcons-Extended.ttf"],
+    data = ["//fonts:MaterialIcons-Extended.ttf"],
     edition = "2021",
     deps = [":aether_material_icons"],
 )

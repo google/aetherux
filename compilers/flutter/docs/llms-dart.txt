@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Aether UX — Idiomatic Flutter / Dart Authoring Reference for LLMs
+# Aether — Idiomatic Flutter / Dart Authoring Reference for LLMs
 
 ## Overview
 Aether compiles pure idiomatic Flutter `.dart` screen files into deterministic

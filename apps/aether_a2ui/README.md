@@ -16,33 +16,20 @@ limitations under the License.
 
 # A2UI on Aether: static and interactive surfaces
 
-A2UI v1.0 surfaces rendered natively on Android, iOS and the web by an
+A2UI v1.0 surfaces rendered natively on Android, iOS, Web, and Flutter by an
 unmodified Aether client. An `.a2ui.json` (one array of messages) or
 `.a2ui.jsonl` (one message per line) file in `src/` is a route, like a `.tsx`,
-`.kt` or `.md` file: the bundler precompiles it to `dist/<route>.pb`, and in
+`.kt`, or `.md` file: the bundler precompiles it to `dist/<route>.pb`, and in
 development the server compiles it on request. Both use `compilers/a2ui`; no
 A2UI code runs on the client.
 
-| Route                       | Source                                   | Shows               |
-| --------------------------- | ---------------------------------------- | ------------------- |
-| `/`                         | `src/index.tsx`                          | Landing page        |
-| `/restaurants`              | `src/restaurants.a2ui.json` +            | Interactive         |
-:                             : `server/main.rs`                         : Restaurant Finder   :
-:                             :                                          : session             :
-:                             :                                          : (`book_restaurant`  :
-:                             :                                          : -> `submit_booking` :
-:                             :                                          : -> `new_search`)    :
-| `/restaurants/booking`      | `src/restaurants/booking.a2ui.json`      | Two-way bound       |
-:                             :                                          : inputs and          :
-:                             :                                          : client-side         :
-:                             :                                          : `checks`            :
-| `/restaurants/confirmation` | `src/restaurants/confirmation.a2ui.json` | `formatString`,     |
-:                             :                                          : `pluralize`,        :
-:                             :                                          : `formatDate`        :
-| `/contact`                  | `src/contact.a2ui.jsonl` +               | Inputs, validation, |
-:                             : `server/main.rs`                         : tabs, slider and    :
-:                             :                                          : `submitContactForm` :
-:                             :                                          : action              :
+| Route | Source | Shows |
+| :--- | :--- | :--- |
+| `/` | `src/index.tsx` | Landing page |
+| `/restaurants` | `src/restaurants.a2ui.json` + `server/main.rs` | Interactive Restaurant Finder session (`book_restaurant` -> `submit_booking` -> `new_search`) |
+| `/restaurants/booking` | `src/restaurants/booking.a2ui.json` | Two-way bound inputs and client-side `checks` |
+| `/restaurants/confirmation` | `src/restaurants/confirmation.a2ui.json` | `formatString`, `pluralize`, and `formatDate` |
+| `/contact` | `src/contact.a2ui.jsonl` + `server/main.rs` | Inputs, validation, tabs, slider, and `submitContactForm` action |
 
 `/api/a2ui` is listed in `sandbox.allowed_rpc`, so `action.event`s on A2UI
 surfaces compile to `SERVER_ACTION` requests posted to `/api/a2ui`. The app's

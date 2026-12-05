@@ -28,6 +28,7 @@ const THEMES = {
   auto: 2
 };
 const STREAMING = 1 << 4;
+const EDGE_HITS = 1 << 5;
 const OUTPUT = {
   svg: 0,
   cl2d: 1,
@@ -109,7 +110,8 @@ const decoder = new TextDecoder();
  * One call into the compiler: renders `code`, copies the requested outputs
  * out of Wasm memory and frees everything.
  * @param {string} code
- * @param {{theme: (string|undefined), streaming: (boolean|undefined)}} options
+ * @param {{theme: (string|undefined), streaming: (boolean|undefined),
+ *     edgeHits: (boolean|undefined)}} options
  * @param {!Array<string>} outputs keys of OUTPUT
  * @return {!Promise<!Object<string, !Uint8Array>>}
  */
@@ -117,7 +119,8 @@ async function call(code, options, outputs) {
   const theme = THEMES[options.theme ?? 'light'];
   if (theme === undefined)
     throw new RangeError(`unknown theme "${options.theme}"`);
-  const flags = theme | (options.streaming ? STREAMING : 0);
+  const flags = theme | (options.streaming ? STREAMING : 0) |
+      (options.edgeHits ? EDGE_HITS : 0);
   const instance = await compiler();
   const x = instance.exports;
   const bytes = encoder.encode(code);
@@ -173,6 +176,7 @@ export let Diagnostic;
  *   kind: string, id: string, label: string, x: number, y: number,
  *   width: number, height: number, callback: ?string, tooltip: ?string,
  *   polygon: (!Array<number>|undefined), strokeSlop: (number|undefined),
+ *   from: (string|undefined), to: (string|undefined),
  * }}
  */
 export let HitTarget;
@@ -189,9 +193,11 @@ export let Report;
 /**
  * Renders `code` to SVG.
  * @param {string} code Mermaid source.
- * @param {{theme: (string|undefined), streaming: (boolean|undefined)}=} options
+ * @param {{theme: (string|undefined), streaming: (boolean|undefined),
+ *     edgeHits: (boolean|undefined)}=} options
  *     `theme` is `light`, `dark` or `css-vars` (`auto`); `streaming` treats
- *     `code` as a prefix still arriving.
+ *     `code` as a prefix still arriving; `edgeHits` adds edges, transitions
+ *     and relationships to `report.hits` (`kind: 'edge'`, with `from`, `to`).
  * @return {!Promise<{svg: string, report: !Report}>} `svg` is empty when
  *     nothing was drawn (see `report.diagnostics`).
  */
@@ -294,6 +300,16 @@ export function hitContains(h, x, y) {
 }
 
 /**
+ * `h`'s tap priority: nodes (and everything else) 0, edges 1, groups 2; lower
+ * wins.
+ * @param {!HitTarget} h
+ * @return {number}
+ */
+export function hitRank(h) {
+  return h.kind === 'edge' ? 1 : h.kind === 'subgraph' ? 2 : 0;
+}
+
+/**
  * `h`'s size for choosing among overlapping targets: its outline's area (a
  * polyline's length times twice its slop), else `width * height`.
  * @param {!HitTarget} h
@@ -318,9 +334,9 @@ export function hitArea(h) {
 }
 
 /**
- * The hit target at `(x, y)` in diagram units: the smallest (by outline area)
- * containing the point, preferring anything over a group (a subgraph or
- * composite state); of equal ones, the last (topmost in paint order).
+ * The hit target at `(x, y)` in diagram units: nodes beat edges beat groups
+ * (subgraphs and composite states), then the smallest (by outline area), then
+ * the last (topmost in paint order).
  * @param {!Array<!HitTarget>} hits
  * @param {number} x
  * @param {number} y
@@ -331,7 +347,7 @@ export function hitTest(hits, x, y) {
   let bestKey = null;
   for (const h of hits) {
     if (!hitContains(h, x, y)) continue;
-    const key = [h.kind === 'subgraph' ? 1 : 0, hitArea(h)];
+    const key = [hitRank(h), hitArea(h)];
     if (!bestKey || key[0] < bestKey[0] ||
         (key[0] === bestKey[0] && key[1] <= bestKey[1])) {
       best = h;

@@ -1,0 +1,84 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Bug report
+description: Something in Aether doesn't work the way the docs say it should.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. For security issues, don't
+        file an issue: report them at https://g.co/vulnz (see SECURITY.md).
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - "@aetherux/mcp (render, validate, fit, fix, sim, inspect)"
+        - Compose compiler
+        - SwiftUI compiler
+        - JSX / React compiler
+        - Flutter compiler
+        - A2UI
+        - Android SDK (AetherHost)
+        - iOS SDK (AetherHost)
+        - Web runtime (<aether-host>)
+        - Flutter SDK
+        - React Native binding
+        - Server / Aether Studio
+        - aether CLI / install.sh
+        - Docs / aetherux.dev
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: >-
+        The smallest component or command that shows the problem. Paste the
+        source file and the exact command (for example,
+        `npx @aetherux/mcp render Card.swift -o card.png --standalone`).
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and logs
+      description: >-
+        Compiler diagnostics (`AE####` codes), stack traces, or `aether logs`
+        output. Attach rendered PNGs if the problem is visual.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`aether --version`, the `@aetherux/mcp` version, or a commit SHA."
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS and architecture, plus device, browser, or agent client if relevant.
+      placeholder: macOS 15 (arm64), Claude Code / Gemini CLI, Pixel 9 (Android 16)

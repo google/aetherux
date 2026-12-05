@@ -34,8 +34,8 @@ use aether_compiler::{
     MemoryFileResolver, Source, Trust,
 };
 use aether_fit::{
-    calibrated_font_sizes, compile_kotlin_with_profile, fit, is_dart_source, is_kotlin_source,
-    is_swift_source, pixel, FitOptions, Stop,
+    calibrated_font_sizes, compile_kotlin_with_profile, find_params, fit, fit_guided,
+    infer_mock_density, is_dart_source, is_kotlin_source, is_swift_source, pixel, FitOptions, Stop,
 };
 use aether_flutter_compiler::diag::{DartCompilerProfile, DartDiagnosticSink};
 use aether_flutter_compiler::{compile_dart_str, DartCompileOptions};
@@ -55,6 +55,8 @@ Usage: aether_fit --input Component.kt|Component.swift|Component.tsx|Component.d
                   [--max-renders 120] [--max-seconds 20] [--dry-run] [--watch]
                   [--audit [--viewport WxH]] [--platform auto|android|ios|web]
                   [--icon-set material|sfsymbols] [--standalone]
+                  [--renderer playwright|swiftui|paparazzi|flutter
+                     [--native-project DIR] [--native-module NAME] [--native-entry NAME]]
                   [--render-cmd 'CMD {source_file} {out_png} {width_px} {height_px}']
                   [--native-only] [--native-max-renders 25] [--render-timeout 120]
 
@@ -73,13 +75,18 @@ input's own platform (.swift -> ios with SF Symbols, .tsx/.jsx -> web).
 
 --standalone fits stock Compose/SwiftUI/Flutter/React code that will run
 without Aether: font sizes stay on whole points (or --calibration sizes), the
-default --target is 90 with no margin (Aether's text metrics only approximate
-the platform's), unbundled native icons render as placeholders, and Aether-only
-constructs are reported (AE2119) before fitting.
+default --target is 90 (polishing up to 95.5% while budget remains), unbundled
+native icons render as placeholders, and Aether-only constructs are reported
+(AE2119) before fitting.
 
---render-cmd scores candidates with a native renderer instead (Playwright,
-SwiftUI ImageRenderer, Paparazzi, flutter test; see tools/fit/harnesses/). The
-command gets {source_file} (the candidate, same file name), {original_file},
+--renderer scores candidates with the platform's own renderer: playwright
+(React in Chromium), swiftui (ImageRenderer, macOS + Xcode), paparazzi (Compose
+on the JVM; --native-project is the Gradle root, --native-module the module
+with the Paparazzi plugin, default app) or flutter (flutter test;
+--native-project is the Flutter package). --native-entry names the view,
+composable or widget when it is not the file's first. `aether doctor` lists
+which renderers it finds. --render-cmd runs your own render command instead
+(see the adapters in lib/harnesses or tools/fit/harnesses/). The command gets {source_file} (the candidate, same file name), {original_file},
 {out_png} (write the PNG here), {width_px}, {height_px}, {width_dp},
 {height_dp} and {density}, also as AETHER_* environment variables. When Aether
 compiles the file, a coarse pass on Aether's renderer runs first and the
@@ -90,6 +97,7 @@ struct Args {
     input: PathBuf,
     goldens: Vec<PathBuf>,
     density: f32,
+    density_explicit: bool,
     assets_dir: Option<PathBuf>,
     state: Option<String>,
     profile: CompilerProfile,
@@ -105,8 +113,14 @@ struct Args {
     viewport: Option<(f32, f32)>,
     /// `--standalone`: the component is stock platform code (see USAGE).
     standalone: bool,
-    /// `--render-cmd`: score candidates with a native renderer.
+    /// `--render-cmd`: score candidates with a native renderer (also set by `--renderer`).
     render_cmd: Option<String>,
+    /// Environment for the render command (`--renderer`'s project, module and entry).
+    render_env: Vec<(String, String)>,
+    /// `--renderer`: a named native renderer.
+    renderer: Option<String>,
+    /// `--native-project`, `--native-module`, `--native-entry`: what `--renderer` renders in.
+    native: aether_fit::presets::PresetOptions,
     /// `--native-only`: skip the coarse Aether pass before `--render-cmd`.
     native_only: bool,
     /// `--native-max-renders`: the native pass's render budget.
@@ -120,6 +134,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         input: PathBuf::new(),
         goldens: Vec::new(),
         density: 1.5,
+        density_explicit: false,
         assets_dir: None,
         state: None,
         profile: CompilerProfile::Parity,
@@ -133,11 +148,15 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         viewport: None,
         standalone: false,
         render_cmd: None,
+        render_env: Vec::new(),
+        renderer: None,
+        native: aether_fit::presets::PresetOptions::default(),
         native_only: false,
         native_max_renders: DEFAULT_NATIVE_MAX_RENDERS,
         render_timeout: Duration::from_secs(120),
     };
     let mut target_given = false;
+    let mut margin_given = false;
     let mut platform_spec: Option<String> = None;
     let mut icon_set_override: Option<IconSet> = None;
     let mut i = 1;
@@ -152,7 +171,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--help" | "-h" => return Err(USAGE.to_string()),
             "--input" | "-i" => a.input = PathBuf::from(value(i)?),
             "--golden" => a.goldens.push(PathBuf::from(value(i)?)),
-            "--density" => a.density = number(i)? as f32,
+            "--density" => {
+                a.density = number(i)? as f32;
+                a.density_explicit = true;
+            }
             "--assets-dir" => a.assets_dir = Some(PathBuf::from(value(i)?)),
             "--state" => a.state = Some(value(i)?.to_string()),
             "--profile" => {
@@ -173,7 +195,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 a.opts.target = number(i)?;
                 target_given = true;
             }
-            "--margin" => a.opts.margin = number(i)?,
+            "--margin" => {
+                a.opts.margin = number(i)?;
+                margin_given = true;
+            }
             "--max-renders" => a.opts.max_renders = number(i)? as usize,
             "--max-seconds" => a.opts.max_time = Duration::from_secs_f64(number(i)?),
             "--dry-run" => {
@@ -202,6 +227,10 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
                 continue;
             }
             "--render-cmd" => a.render_cmd = Some(value(i)?.to_string()),
+            "--renderer" => a.renderer = Some(value(i)?.to_string()),
+            "--native-project" => a.native.project = Some(PathBuf::from(value(i)?)),
+            "--native-module" => a.native.module = Some(value(i)?.to_string()),
+            "--native-entry" => a.native.entry = Some(value(i)?.to_string()),
             "--native-max-renders" => a.native_max_renders = number(i)?.max(1.0) as usize,
             "--render-timeout" => {
                 a.render_timeout = Duration::from_secs_f64(number(i)?.max(0.1));
@@ -234,11 +263,37 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
     if let Some(icons) = icon_set_override {
         a.icon_set = icons;
     }
+    if let Some(name) = a.renderer.clone() {
+        if a.render_cmd.is_some() {
+            return Err(format!("use --renderer or --render-cmd, not both\n\n{USAGE}"));
+        }
+        let preset = aether_fit::presets::find_preset(&name).ok_or_else(|| {
+            format!(
+                "unknown --renderer {name} (use {})\n\n{USAGE}",
+                aether_fit::presets::preset_names()
+            )
+        })?;
+        let ext = a.input.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let cmd = aether_fit::presets::preset_command(
+            preset,
+            aether_fit::presets::harness_dir().as_deref(),
+            ext,
+            &a.native,
+        )?;
+        a.render_cmd = Some(cmd.template);
+        a.render_env = cmd.env;
+    } else if a.native.project.is_some() || a.native.module.is_some() || a.native.entry.is_some() {
+        return Err(format!(
+            "--native-project, --native-module and --native-entry need --renderer\n\n{USAGE}"
+        ));
+    }
     if a.render_cmd.is_some() && a.goldens.is_empty() {
-        return Err(format!("--render-cmd needs at least one --golden to compare with\n\n{USAGE}"));
+        return Err(format!(
+            "--renderer / --render-cmd needs at least one --golden to compare with\n\n{USAGE}"
+        ));
     }
     if a.native_only && a.render_cmd.is_none() {
-        return Err(format!("--native-only needs --render-cmd\n\n{USAGE}"));
+        return Err(format!("--native-only needs --renderer or --render-cmd\n\n{USAGE}"));
     }
     if a.goldens.is_empty() && !(a.audit && a.viewport.is_some()) {
         return Err(format!(
@@ -251,7 +306,11 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
         a.opts.margin = 0.0;
     } else if a.standalone && !target_given {
         a.opts.target = STANDALONE_TARGET;
-        a.opts.margin = 0.0;
+        a.opts.margin = if margin_given { a.opts.margin } else { 5.5 };
+    } else if !target_given && !margin_given {
+        // Large solid backgrounds can clear 93.5% while titles and bars are still several sp/dp
+        // off; keep polishing until 96.5% when budget remains.
+        a.opts.margin = 4.5;
     }
     a.opts.integer_font_sizes = a.standalone;
     if !(a.density.is_finite() && a.density > 0.0) {
@@ -381,6 +440,7 @@ impl Scorer {
             standalone: a.standalone,
             render_cmd: a.render_cmd.as_ref().map(|t| aether_fit::native::RenderCommand {
                 timeout: a.render_timeout,
+                env: a.render_env.clone(),
                 ..aether_fit::native::RenderCommand::new(t.clone())
             }),
         })
@@ -550,28 +610,71 @@ impl Scorer {
         Ok(worst)
     }
 
-    /// The worst mock's similarity, in percent, less the layout penalty with `--audit`. With no
-    /// mocks it is [`AUDIT_CLEAN_SCORE`] less the penalty.
-    fn score(&self, src: &str) -> Result<f64, String> {
-        let pb = self.compile(src)?;
-        let mut worst = 100.0_f64;
-        for golden in &self.goldens {
-            worst = worst.min(pixel::similarity_pct(&self.render(&pb, golden)?, golden));
+    /// Groups goldens by `(width_px, height_px)` so each distinct viewport renders once per
+    /// candidate. Same-size mocks (e.g. `initial.png` + interactive `step_1.png` without a step
+    /// script) match against whichever state the static initial render represents (`max`), while
+    /// distinct responsive viewports (`360x360` + `640x240`) combine via `0.5 * min + 0.5 * mean`.
+    fn golden_buckets(&self) -> Vec<Vec<&RgbaImage>> {
+        let mut buckets: Vec<Vec<&RgbaImage>> = Vec::new();
+        for g in &self.goldens {
+            let dims = g.dimensions();
+            if let Some(b) = buckets.iter_mut().find(|b| b[0].dimensions() == dims) {
+                b.push(g);
+            } else {
+                buckets.push(vec![g]);
+            }
         }
+        buckets
+    }
+
+    /// `(strict_score, guidance_score)` in percent, less the layout penalty with `--audit`.
+    /// With no mocks both equal [`AUDIT_CLEAN_SCORE`] less the penalty.
+    fn score_pair(&self, src: &str) -> Result<(f64, f64), String> {
+        let pb = self.compile(src)?;
+        let (mut strict, mut guidance) = if self.goldens.is_empty() {
+            (AUDIT_CLEAN_SCORE, AUDIT_CLEAN_SCORE)
+        } else {
+            let buckets = self.golden_buckets();
+            let mut strict_worst = 100.0_f64;
+            let mut strict_sum = 0.0_f64;
+            let mut guide_worst = 100.0_f64;
+            let mut guide_sum = 0.0_f64;
+            for bucket in &buckets {
+                let rendered = self.render(&pb, bucket[0])?;
+                let bs = bucket
+                    .iter()
+                    .map(|g| pixel::similarity_pct(&rendered, g))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let bg = bucket
+                    .iter()
+                    .map(|g| pixel::alignment_guidance_pct(&rendered, g))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                strict_worst = strict_worst.min(bs);
+                strict_sum += bs;
+                guide_worst = guide_worst.min(bg);
+                guide_sum += bg;
+            }
+            let n = buckets.len() as f64;
+            let strict_mean = strict_sum / n;
+            let guide_mean = guide_sum / n;
+            (0.5 * strict_worst + 0.5 * strict_mean, 0.5 * guide_worst + 0.5 * guide_mean)
+        };
         if self.audit_viewport.is_some() {
             let findings = self.audit(&pb)?;
-            // Without mocks the layout is the whole score; with them a violation weighs about
-            // as much as a few points of similarity, so the fit trades a little likeness to lay
-            // out cleanly, as the eval requires.
             let penalty = if self.goldens.is_empty() {
                 audit_penalty(&findings, 10.0, 0.25)
             } else {
                 audit_penalty(&findings, 3.0, 0.05)
             };
-            // Not clamped at 0: a layout far from clean still improves as it gets closer.
-            worst -= penalty;
+            strict -= penalty;
+            guidance -= penalty;
         }
-        Ok(worst)
+        Ok((strict, guidance))
+    }
+
+    /// Strict similarity score (less the layout penalty with `--audit`).
+    fn score(&self, src: &str) -> Result<f64, String> {
+        self.score_pair(src).map(|(s, _)| s)
     }
 }
 
@@ -624,7 +727,31 @@ fn fit_once(a: &Args) -> Result<(), String> {
             }
         }
     }
-    let scorer = Scorer::new(a)?;
+    let mut scorer = Scorer::new(a)?;
+    let mut density_note = String::new();
+    if !a.density_explicit && !a.goldens.is_empty() {
+        let parsed_params = find_params(&src).unwrap_or_default();
+        let g0 = &scorer.goldens[0];
+        let (inferred, source) =
+            infer_mock_density(&a.goldens[0], g0.width(), g0.height(), &parsed_params);
+        scorer.density = inferred;
+        if a.audit && a.viewport.is_none() {
+            let (width_dp, height_dp) =
+                (g0.width() as f32 / inferred, g0.height() as f32 / inferred);
+            scorer.audit_viewport = Some(AuditViewportProfile {
+                name: format!("{}x{}", width_dp.round(), height_dp.round()),
+                width_dp,
+                height_dp,
+                density: inferred,
+                font_scale: 1.0,
+                is_rtl: false,
+                dark: false,
+            });
+        }
+        if source != "default" {
+            density_note = format!(", density {inferred}x from {source}");
+        }
+    }
     let mut opts = a.opts.clone();
     if let Some(cal) = &a.calibration {
         let md = std::fs::read_to_string(cal)
@@ -634,13 +761,16 @@ fn fit_once(a: &Args) -> Result<(), String> {
     let file = a.input.file_name().and_then(|n| n.to_str()).unwrap_or("component");
     let r = if a.render_cmd.is_some() {
         fit_with_native(a, &scorer, &src, &opts, file)?
-    } else {
+    } else if scorer.goldens.is_empty() {
         opts.start_score = Some(scorer.score(&src)?);
         let mut score = |candidate: &str| scorer.score(candidate).ok();
         fit(&src, &mut score, &opts).map_err(|e| e.to_string())?
+    } else {
+        let mut eval = |candidate: &str| scorer.score_pair(candidate).ok();
+        fit_guided(&src, &mut eval, &opts).map_err(|e| e.to_string())?
     };
     println!(
-        "aether fit: {:.2}% -> {:.2}% in {} renders ({:.1}s, {} numeric style values considered)",
+        "aether fit: {:.2}% -> {:.2}% in {} renders ({:.1}s, {} numeric style values considered{density_note})",
         r.start,
         r.best,
         r.renders,
@@ -690,6 +820,15 @@ fn fit_with_native(
     fine_opts.max_renders = a.native_max_renders;
     fine_opts.integer_font_sizes = false;
     fine_opts.start_score = None;
+    // Native renders take seconds each: say how far along the pass is.
+    fine_opts.progress = Some(aether_fit::ProgressSink::new(|p: &aether_fit::FitProgress| {
+        if p.best.is_finite() {
+            eprintln!(
+                "aether fit (native): {}/{} renders, best {:.1}%",
+                p.renders, p.max_renders, p.best
+            );
+        }
+    }));
     let mut coarse_score = |candidate: &str| scorer.score(candidate).ok();
     let mut native_failure: Option<String> = None;
     let mut fine_score = |candidate: &str| match scorer.score_native(candidate) {
@@ -736,6 +875,9 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 fn run(args: &[String]) -> Result<(), String> {
     let a = parse_args(args)?;
+    if let Some(preset) = a.renderer.as_deref().and_then(aether_fit::presets::find_preset) {
+        aether_fit::presets::preflight(preset)?;
+    }
     if !a.watch {
         return fit_once(&a);
     }
@@ -755,20 +897,28 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    main_with_args(std::env::args().collect());
+}
+
+/// The CLI with `args` (`args[0]` is the program name): also `aether_render fit ...`.
+pub(crate) fn main_with_args(args: Vec<String>) {
     // As `aether_render`: without the bundled fonts text measures with one system face, so the
     // fit would tune numbers against the wrong text sizes.
     if !aether_render_lib::hermetic_fonts_available()
         && !args.iter().any(|a| a == "--allow-system-fonts")
+        && !aether_render_lib::system_fonts_allowed_by_env()
     {
-        eprintln!(
-            "Bundled fonts not found: run aether_fit_cli from its build output (it reads fonts \
-             from aether_fit_cli.runfiles), or pass --allow-system-fonts."
-        );
+        eprintln!("{}", aether_render_lib::fonts_missing_message("aether fit"));
         std::process::exit(2);
     }
     let args: Vec<String> = args.into_iter().filter(|a| a != "--allow-system-fonts").collect();
-    if let Err(e) = run(&args) {
+    let res = run(&args);
+    if let Some(note) =
+        aether_render_lib::missing_font_packs_note(&aether_render_lib::take_missing_font_packs())
+    {
+        eprintln!("{note}");
+    }
+    if let Err(e) = res {
         eprintln!("{e}");
         std::process::exit(2);
     }
@@ -787,7 +937,7 @@ mod tests {
         let a = parse_args(&args(&["--input", "A.swift", "--golden", "m.png", "--standalone"]))
             .expect("parses");
         assert!(a.standalone && a.opts.integer_font_sizes);
-        assert_eq!((a.opts.target, a.opts.margin), (STANDALONE_TARGET, 0.0));
+        assert_eq!((a.opts.target, a.opts.margin), (STANDALONE_TARGET, 5.5));
         let explicit = parse_args(&args(&[
             "--input",
             "A.swift",
@@ -847,6 +997,51 @@ mod tests {
         assert_eq!((web.platform, web.icon_set), (RenderPlatform::Web, IconSet::SfSymbols));
         assert!(parse_args(&args(&["--input", "A.tsx", "--golden", "m.png", "--platform", "tv"]))
             .is_err());
+    }
+
+    #[test]
+    fn renderer_flags_expand_to_the_adapter() {
+        let dir = std::env::temp_dir().join(format!("aether_fit_presets_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        for p in aether_fit::presets::RENDERER_PRESETS {
+            std::fs::write(dir.join(p.harness), "").expect("write");
+        }
+        std::env::set_var(aether_fit::presets::HARNESS_DIR_ENV, &dir);
+        let a = parse_args(&args(&[
+            "--input",
+            "Card.dart",
+            "--golden",
+            "m.png",
+            "--renderer",
+            "flutter",
+            "--native-project",
+            dir.to_str().unwrap(),
+            "--native-entry",
+            "Card",
+        ]))
+        .expect("parses");
+        assert!(a.render_cmd.as_deref().is_some_and(|c| c.contains("flutter_golden.sh")));
+        assert!(a.render_env.iter().any(|(k, v)| k == "AETHER_FLUTTER_WIDGET" && v == "Card"));
+        let both = parse_args(&args(&[
+            "--input",
+            "A.tsx",
+            "--golden",
+            "m.png",
+            "--renderer",
+            "web",
+            "--render-cmd",
+            "x",
+        ]));
+        assert!(both.is_err());
+        let wrong =
+            parse_args(&args(&["--input", "A.kt", "--golden", "m.png", "--renderer", "swiftui"]));
+        assert!(wrong.is_err_and(|e| e.contains("paparazzi")));
+        let unknown =
+            parse_args(&args(&["--input", "A.kt", "--golden", "m.png", "--renderer", "x"]));
+        assert!(unknown.is_err_and(|e| e.contains("unknown --renderer")));
+        let stray =
+            parse_args(&args(&["--input", "A.kt", "--golden", "m.png", "--native-entry", "A"]));
+        assert!(stray.is_err());
     }
 
     #[test]

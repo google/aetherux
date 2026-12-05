@@ -335,7 +335,20 @@ class ClientSvgHitRegion(
   val polygon: FloatArray = FloatArray(0),
   /** When positive, [polygon] is an open polyline hit within this distance. */
   val strokeSlop: Float = 0f,
-)
+  /** An edge's source id (`kind == "edge"`); empty otherwise. */
+  val fromId: String = "",
+  /** An edge's target id. */
+  val toId: String = "",
+) {
+  /** The accessible name (§16.1): the label, else `from → to` for an edge, else the id. */
+  val a11yName: String
+    get() =
+      when {
+        label.isNotEmpty() -> label
+        kind == "edge" && fromId.isNotEmpty() && toId.isNotEmpty() -> "$fromId → $toId"
+        else -> id
+      }
+}
 
 /**
  * Pure-Kotlin representation of `com.google.aetherux.protocol.SvgElement` for the fields rendered
@@ -2429,6 +2442,8 @@ internal object ClientProtocolDecoder {
             val strokeSlop = c.readFloat()
             val polygonCount = c.readInt()
             val polygon = FloatArray(polygonCount.coerceAtLeast(0)) { c.readFloat() }
+            val fromId = c.readString()
+            val toId = c.readString()
             add(
               ClientSvgHitRegion(
                 id = id,
@@ -2442,6 +2457,8 @@ internal object ClientProtocolDecoder {
                 tooltip = tooltip,
                 polygon = polygon,
                 strokeSlop = strokeSlop,
+                fromId = fromId,
+                toId = toId,
               )
             )
           }

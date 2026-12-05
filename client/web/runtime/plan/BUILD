@@ -17,7 +17,7 @@
 # client/web/runtime/plugins.json, and the builder that turns a plan into the
 # app's runtime files.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -26,8 +26,10 @@ package(
     default_visibility = ["//visibility:public"],
 )
 
+exports_files(["testdata/size_ledger.json"])
+
 # For the source scans in //tools
-# (run_web_runtime_test, oss_compliance_test).
+# (run_web_runtime_test).
 filegroup(
     name = "plan_sources",
     srcs = ["BUILD"] + glob(["src/*.rs"]),
@@ -49,9 +51,9 @@ rust_library(
     },
     deps = [
         "//common:aether_common",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:zopfli",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:zopfli",
     ],
 )
 
@@ -80,11 +82,11 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_runtime_plan",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
-_ESBUILD = "//third_party/golang/esbuild/cmd/esbuild"
+_ESBUILD = "//deps/web:esbuild"
 
 _RUNTIME_ENTRY = "//client/web/runtime:src/aether.ts"
 
@@ -117,8 +119,8 @@ rust_test(
     },
     deps = [
         ":aether_runtime_plan",
-        "@crate_index//:flate2",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:flate2",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
     ],
 )

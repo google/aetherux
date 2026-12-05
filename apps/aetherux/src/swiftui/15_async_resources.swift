@@ -72,7 +72,7 @@ struct AsyncResourcesScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           TutorialCard(spacing: 12, backgroundColor: AetherTheme.colors.surfaceSubtle) {

@@ -12,7 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//javascript/typescript:build_defs.bzl", "ts_library")
+load("//build_defs:typescript.bzl", "disable_taze", "ts_library")
+
+package(default_visibility = ["//tools/eslint-plugin-aether-ux:__subpackages__"])
+
+# Dependencies are //deps aliases, which the dependency fixer doesn't resolve.
+disable_taze(reason = "Depends on third-party typings through //deps aliases.")
 
 exports_files(
     [
@@ -49,5 +54,5 @@ ts_library(
         "restrict-aether-imports.ts",
         "style-reads.ts",
     ],
-    deps = ["//third_party/javascript/node_modules/typescript_eslint_utils:typings"],
+    deps = ["//deps/web:typescript_eslint_utils_typings"],
 )

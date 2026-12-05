@@ -533,6 +533,21 @@ export function applyStateUpdateImmediate(
     options?.allowSysAuth === true || options?.fromBatch === true;
   const allowSysNotifications =
     options?.allowSysNotifications === true || options?.fromBatch === true;
+  // Unwrap any state proxies before batching, storing into `liveState`, or
+  // forwarding to bindings/listeners, so proxies can never accumulate inside
+  // state values.
+  let cleanDelta: Record<string, unknown> | null = null;
+  for (const [k, v] of Object.entries(stateDelta)) {
+    const u = unwrapStateValue(v);
+    if (u !== v) {
+      if (cleanDelta === null) cleanDelta = {...stateDelta};
+      cleanDelta[k] = u;
+    }
+  }
+  if (cleanDelta !== null) {
+    stateDelta = cleanDelta;
+  }
+
   if (isBatching) {
     for (const [rawKey, value] of Object.entries(stateDelta)) {
       if (
@@ -685,12 +700,12 @@ export function applyStateUpdateImmediate(
         Array.isArray(value) ? value : [],
         win.Aether?.init,
       );
-    } else {
-      // A filter query is a plain value, so no list would otherwise notice that
-      // it changed.
-      win.AetherPlugins?.range_patching?.refilterRangesForQuery?.(key);
-      win.AetherPlugins?.range_patching?.updateRangesForStateKey?.(key, value);
     }
+    // Notify filter queries and external repeater-row dependencies for BOTH
+    // scalar and array updates (e.g. `selectedThreadIds.includes(thread.id)`),
+    // so rows re-bind without needing to clone the repeater's item array.
+    win.AetherPlugins?.range_patching?.refilterRangesForQuery?.(key);
+    win.AetherPlugins?.range_patching?.updateRangesForStateKey?.(key, value);
   }
 
   win.Aether?._beforeUpdate?.();
@@ -818,13 +833,99 @@ export function applyStateUpdateImmediate(
   }
 }
 
+/** Maps every state Proxy created by `createStateProxy` back to its raw target. */
+const stateProxyTargets = new WeakMap<object, object>();
+
+/** Caches the most recent `(path, proxy)` per raw object so repeated reads reuse one Proxy. */
+const stateProxyCache = new WeakMap<object, {path: string; proxy: object}>();
+
+/** Returns true for arrays and plain objects (cross-realm safe, excluding Date/RegExp/Map/Set/DOM). */
+function isProxyableStateObject(val: unknown): val is Record<string, unknown> {
+  if (typeof val !== 'object' || val === null) return false;
+  if (Array.isArray(val)) return true;
+  const proto = Object.getPrototypeOf(val);
+  return (
+    proto === null ||
+    proto === Object.prototype ||
+    Object.getPrototypeOf(proto) === null
+  );
+}
+
+/** Unwraps a state Proxy (if any) back to its underlying raw target in O(1). */
+function unwrapProxyTarget<T>(val: T): T {
+  let cur: unknown = val;
+  while (typeof cur === 'object' && cur !== null) {
+    const raw = stateProxyTargets.get(cur);
+    if (raw === undefined) break;
+    cur = raw;
+  }
+  return cur as T;
+}
+
+/**
+ * Strips state Proxies from `val` (copy-on-proxy, leaving already-raw values
+ * untouched with identical references). A direct state Proxy unwraps in O(1)
+ * because every value stored in `liveState` is already unwrapped.
+ */
+function unwrapStateValue<T>(
+  val: T,
+  seen: WeakMap<object, unknown> = new WeakMap(),
+): T {
+  if (typeof val !== 'object' || val === null) return val;
+  const directRaw = stateProxyTargets.get(val);
+  if (directRaw !== undefined) {
+    return directRaw as T;
+  }
+  if (!isProxyableStateObject(val)) return val;
+  if (seen.has(val)) return seen.get(val) as T;
+  seen.set(val, val);
+
+  if (Array.isArray(val)) {
+    let out: unknown[] | null = null;
+    for (let i = 0; i < val.length; i++) {
+      const item = val[i];
+      const unwrapped = unwrapStateValue(item, seen);
+      if (unwrapped !== item) {
+        if (out === null) {
+          out = val.slice();
+          seen.set(val, out);
+        }
+        out[i] = unwrapped;
+      }
+    }
+    return (out ?? val) as T;
+  }
+
+  const obj = val as Record<string, unknown>;
+  let out: Record<string, unknown> | null = null;
+  const keys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const prop = obj[k];
+    const unwrapped = unwrapStateValue(prop, seen);
+    if (unwrapped !== prop) {
+      if (out === null) {
+        out = {...obj};
+        seen.set(val, out);
+      }
+      out[k] = unwrapped;
+    }
+  }
+  return (out ?? val) as T;
+}
+
 export function createStateProxy(
   liveState: Record<string, any>,
   path = '',
 ): any {
+  const rawTarget = unwrapProxyTarget(liveState);
+  const cached = stateProxyCache.get(rawTarget);
+  if (cached && cached.path === path) {
+    return cached.proxy;
+  }
   const win = typeof window !== 'undefined' ? (window as any) : null;
 
-  const proxy: any = new Proxy(liveState, {
+  const proxy: Record<string, unknown> = new Proxy(rawTarget, {
     has(target, prop: string | symbol) {
       if (typeof prop === 'symbol') return prop in target;
       const propStr = String(prop);
@@ -838,9 +939,9 @@ export function createStateProxy(
         !isRouteTrusted() &&
         (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
       ) {
-        return `sandbox.${fullPath}` in liveState;
+        return `sandbox.${fullPath}` in rawTarget;
       }
-      if (cleanKey in target || fullPath in liveState) return true;
+      if (cleanKey in target || fullPath in rawTarget) return true;
       if (fullPath.startsWith('storage.') && win?.Aether?.storage) {
         return fullPath in win.Aether.storage;
       }
@@ -871,10 +972,13 @@ export function createStateProxy(
         (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
       ) {
         const virtualPath = `sandbox.${fullPath}`;
-        const val = liveState[virtualPath];
+        const val = rawTarget[virtualPath];
         if (val !== undefined) {
           if (typeof val === 'object' && val !== null) {
-            return createStateProxy(val, fullPath);
+            const rawVal = unwrapProxyTarget(val);
+            return isProxyableStateObject(rawVal)
+              ? createStateProxy(rawVal, fullPath)
+              : rawVal;
           }
           return val;
         }
@@ -882,7 +986,7 @@ export function createStateProxy(
       }
 
       let val =
-        target[cleanKey] !== undefined ? target[cleanKey] : liveState[fullPath];
+        target[cleanKey] !== undefined ? target[cleanKey] : rawTarget[fullPath];
 
       if (val === undefined) {
         if (fullPath.startsWith('storage.')) {
@@ -894,7 +998,10 @@ export function createStateProxy(
 
       if (val !== undefined) {
         if (typeof val === 'object' && val !== null) {
-          return createStateProxy(val, fullPath);
+          const rawVal = unwrapProxyTarget(val);
+          return isProxyableStateObject(rawVal)
+            ? createStateProxy(rawVal, fullPath)
+            : rawVal;
         }
         return val;
       }
@@ -914,8 +1021,9 @@ export function createStateProxy(
         });
         return true;
       }
+      const rawValue = unwrapStateValue(value);
       if (typeof prop === 'symbol') {
-        (target as any)[prop] = value;
+        Reflect.set(target, prop, rawValue);
         return true;
       }
       const propStr = String(prop);
@@ -943,13 +1051,13 @@ export function createStateProxy(
         (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
       ) {
         const virtualPath = `sandbox.${fullPath}`;
-        liveState[virtualPath] = value;
-        applyStateDelta({[virtualPath]: value});
+        rawTarget[virtualPath] = rawValue;
+        applyStateDelta({[virtualPath]: rawValue});
         return true;
       }
 
-      target[cleanKey] = value;
-      applyStateDelta({[fullPath]: value});
+      target[cleanKey] = rawValue;
+      applyStateDelta({[fullPath]: rawValue});
       return true;
     },
     deleteProperty(target, prop: string | symbol) {
@@ -973,7 +1081,7 @@ export function createStateProxy(
         (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
       ) {
         const virtualPath = `sandbox.${fullPath}`;
-        delete liveState[virtualPath];
+        delete rawTarget[virtualPath];
         applyStateDelta({[virtualPath]: undefined});
         return true;
       }
@@ -996,7 +1104,7 @@ export function createStateProxy(
           : propStr
         : propStr;
       const fullPath = path ? `${path}.${cleanKey}` : cleanKey;
-      // A descriptor borrowed from `liveState` describes a key the target does
+      // A descriptor borrowed from `rawTarget` describes a key the target does
       // not own; the Proxy invariants allow reporting it only as configurable.
       const borrowed = (d: PropertyDescriptor | undefined) =>
         d ? {...d, configurable: true} : undefined;
@@ -1005,15 +1113,17 @@ export function createStateProxy(
         (fullPath.startsWith('storage.') || fullPath.startsWith('session.'))
       ) {
         return borrowed(
-          Reflect.getOwnPropertyDescriptor(liveState, `sandbox.${fullPath}`),
+          Reflect.getOwnPropertyDescriptor(rawTarget, `sandbox.${fullPath}`),
         );
       }
       return (
         Reflect.getOwnPropertyDescriptor(target, cleanKey) ??
-        borrowed(Reflect.getOwnPropertyDescriptor(liveState, fullPath))
+        borrowed(Reflect.getOwnPropertyDescriptor(rawTarget, fullPath))
       );
     },
   });
+  stateProxyTargets.set(proxy, rawTarget);
+  stateProxyCache.set(rawTarget, {path, proxy});
   return proxy;
 }
 

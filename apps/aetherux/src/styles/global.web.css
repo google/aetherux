@@ -61,13 +61,16 @@ button:focus-visible {
   font-size: var(--text-xs);
 }
 
-.tutorial-lang-segment .ae-segment-btn:hover {
+.tutorial-lang-segment .ae-segment-btn:hover,
+.ae-segment-sm .ae-segment-btn:hover {
   transform: none;
   box-shadow: none;
 }
 
 .tutorial-lang-segment .ae-segment-btn[aria-checked="true"]:hover,
-.tutorial-lang-segment .ae-segment-btn[data-selected="true"]:hover {
+.tutorial-lang-segment .ae-segment-btn[data-selected="true"]:hover,
+.ae-segment-sm .ae-segment-btn[aria-checked="true"]:hover,
+.ae-segment-sm .ae-segment-btn[data-selected="true"]:hover {
   box-shadow: var(--shadow-1);
 }
 

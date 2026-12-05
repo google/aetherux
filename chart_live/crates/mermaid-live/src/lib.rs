@@ -82,6 +82,8 @@ pub struct Options {
     /// line and close open blocks, so every prefix draws.
     pub streaming: bool,
     pub limits: Limits,
+    /// Report edges, transitions and relationships as `"edge"` hit targets too.
+    pub edge_hits: bool,
 }
 
 /// A rendered diagram: the scene (empty when nothing was drawn) and the report.
@@ -186,6 +188,7 @@ fn compile_options(options: &Options) -> CompileOptions<'static> {
         palette: None,
         limits: options.limits,
         streaming: options.streaming,
+        edge_hits: options.edge_hits,
     }
 }
 
@@ -385,6 +388,8 @@ impl SvgSink for SceneSink {
             tooltip: t.tooltip.map(str::to_string),
             polygon: t.polygon.to_vec(),
             stroke_slop: t.stroke_slop,
+            from: t.from.map(str::to_string),
+            to: t.to.map(str::to_string),
         });
     }
 }
@@ -402,6 +407,8 @@ struct SvgHit {
     tooltip: Option<String>,
     polygon: Vec<f64>,
     stroke_slop: f64,
+    from: Option<String>,
+    to: Option<String>,
 }
 
 impl json::HitRecord for SvgHit {
@@ -437,6 +444,12 @@ impl json::HitRecord for SvgHit {
     }
     fn stroke_slop(&self) -> f64 {
         self.stroke_slop
+    }
+    fn from(&self) -> Option<&str> {
+        self.from.as_deref()
+    }
+    fn to(&self) -> Option<&str> {
+        self.to.as_deref()
     }
 }
 
@@ -571,6 +584,8 @@ impl SvgSink for DirectSvgSink {
             tooltip: t.tooltip.map(str::to_string),
             polygon: t.polygon.to_vec(),
             stroke_slop: t.stroke_slop,
+            from: t.from.map(str::to_string),
+            to: t.to.map(str::to_string),
         });
     }
 }
@@ -615,7 +630,8 @@ mod tests {
     #[test]
     fn every_family_round_trips_through_cl2d_and_encodes_to_ae2d() {
         for code in CORPUS {
-            let out = render(code, &Options { theme: Theme::CssVars, ..Options::default() });
+            let opts = Options { theme: Theme::CssVars, edge_hits: true, ..Options::default() };
+            let out = render(code, &opts);
             let cl2d = out.cl2d();
             let decoded = ChartScene::from_cl2d(&cl2d).unwrap_or_else(|e| panic!("{code}: {e}"));
             assert_eq!(decoded.to_cl2d(), cl2d, "{code}");
@@ -623,8 +639,8 @@ mod tests {
             assert_eq!(decoded.hits.len(), out.scene.hits.len(), "{code}");
             for (d, h) in decoded.hits.iter().zip(&out.scene.hits) {
                 assert_eq!(
-                    (&d.kind, &d.id, &d.label, &d.callback, &d.tooltip),
-                    (&h.kind, &h.id, &h.label, &h.callback, &h.tooltip)
+                    (&d.kind, &d.id, &d.label, &d.callback, &d.tooltip, &d.from, &d.to),
+                    (&h.kind, &h.id, &h.label, &h.callback, &h.tooltip, &h.from, &h.to)
                 );
                 assert!(
                     (d.x - h.x).abs() < 1e-3 && (d.width - h.width).abs() < 1e-3,
@@ -685,6 +701,69 @@ mod tests {
         let center = (d.x + d.width / 2.0, d.y + d.height / 2.0);
         assert_eq!(out.scene.hit_test(center.0, center.1).map(|h| h.id.as_str()), Some("A"));
         assert_eq!(out.scene.hit_test(d.x + 1.0, d.y + 1.0), None, "corner outside the diamond");
+    }
+
+    #[test]
+    fn edge_hits_add_edges_that_lose_to_nodes_and_carry_endpoints() {
+        let code = "flowchart LR\n  A e1@-->|go| B\n";
+        let off = render(code, &Options::default());
+        assert!(off.scene.hits.iter().all(|h| h.kind != "edge"));
+        assert!(!off.report_json().contains("\"from\""));
+
+        let opts = Options { edge_hits: true, ..Options::default() };
+        let out = render(code, &opts);
+        let e = out.scene.hit("e1").expect("e1");
+        assert_eq!(
+            (e.kind.as_str(), e.from.as_deref(), e.to.as_deref()),
+            ("edge", Some("A"), Some("B"))
+        );
+        let json = out.report_json();
+        assert!(json.contains("\"kind\":\"edge\",\"id\":\"e1\",\"label\":\"go\""), "{json}");
+        assert!(json.contains(",\"strokeSlop\":6,\"from\":\"A\",\"to\":\"B\"}"), "{json}");
+        assert_eq!(render_svg(code, &opts).report_json(), json);
+        // The middle of the edge's first segment hits it.
+        let (mx, my) = ((e.polygon[0] + e.polygon[2]) / 2.0, (e.polygon[1] + e.polygon[3]) / 2.0);
+        assert_eq!(out.scene.hit_test(mx, my).map(|h| h.id.as_str()), Some("e1"));
+        // Just inside B next to the edge's end is within the edge's slop, but B wins.
+        let n = e.polygon.len();
+        let (ex, ey) = (e.polygon[n - 2], e.polygon[n - 1]);
+        let b = out.scene.hit("B").unwrap();
+        let (px, py) = (
+            ex.max(b.x + 1.0).min(b.x + b.width - 1.0),
+            ey.max(b.y + 1.0).min(b.y + b.height - 1.0),
+        );
+        assert!(e.contains(px, py), "edge end ({ex}, {ey}), probe ({px}, {py}), {e:?}");
+        assert!(b.contains(px, py));
+        assert_eq!(out.scene.hit_test(px, py).map(|h| h.id.as_str()), Some("B"));
+    }
+
+    #[test]
+    fn an_edge_label_is_part_of_the_edge() {
+        for code in [
+            "flowchart TD\n  A -->|a fairly long label| B\n",
+            "flowchart LR\n  A -->|two<br/>lines| B\n",
+        ] {
+            let out = render(code, &Options { edge_hits: true, ..Options::default() });
+            let Some(Item::Rect { x, y, width, height, .. }) =
+                out.scene.items.iter().find(|i| i.id().contains("_edge_lbl_bg_0"))
+            else {
+                panic!("no label pill: {code}");
+            };
+            // Every corner region of the pill (1 unit in) hits the edge, unless a node is
+            // there too (nodes win).
+            let edge = out.scene.hits.iter().find(|h| h.kind == "edge").unwrap();
+            for (px, py) in [
+                (x + 1.0, y + 1.0),
+                (x + width - 1.0, y + 1.0),
+                (x + 1.0, y + height - 1.0),
+                (x + width - 1.0, y + height - 1.0),
+            ] {
+                assert!(edge.contains(px, py), "{code} at ({px}, {py}): {edge:?}");
+                let on_node = out.scene.hits.iter().any(|h| h.kind == "node" && h.contains(px, py));
+                let want = if on_node { "node" } else { "edge" };
+                assert_eq!(out.scene.hit_test(px, py).map(|h| h.kind.as_str()), Some(want));
+            }
+        }
     }
 
     #[test]

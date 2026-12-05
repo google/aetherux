@@ -14,294 +14,166 @@
   limitations under the License.
 -->
 
-# AetherUX
+# Aether
+
+[![CI](https://github.com/google/aetherux/actions/workflows/ci.yml/badge.svg)](https://github.com/google/aetherux/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@aetherux/mcp?label=%40aetherux%2Fmcp)](https://www.npmjs.com/package/@aetherux/mcp)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/google/aetherux/badge)](https://scorecard.dev/viewer/?uri=github.com/google/aetherux)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Docs](https://img.shields.io/badge/docs-aetherux.dev-0f172a)](https://aetherux.dev)
+
+**Verify, repair, and embed AI-generated UI—natively.**
 
 *Disclaimer: This isn't an officially supported Google product.*
 
-AetherUX is an AI-First Native UI framework with a compiler, headless
-verification engine, and cross-platform rendering runtime for **Android, iOS,
-Web, and Flutter**.
+Aether compiles Jetpack Compose, SwiftUI, React (JSX), Flutter, and A2UI in
+pure Rust for a sub-100 ms verification loop. Render, accessibility-audit, and
+pixel-fit AI-generated UI headlessly—ahead of time in your IDE or inline at
+request time—or embed live server-generated UI inside an untrusted capability
+sandbox across **Android, iOS, Web, Flutter, and React Native**.
 
-It compiles **Compose** (`.kt`), **SwiftUI** (`.swift`), **JSX** (`.tsx`),
-**Flutter** (`.dart`), **Markdown** (`.md`), and **A2UI** (`.a2ui` and
-`.a2ui.json`) fast—giving existing applications a native surface for
-server-driven and live-streamed agent UIs, and giving coding agents a
-deterministic visual verification loop.
+![Animated progression of a Jetpack Compose EV charging card from a zero-shot agent draft (64.3% exact pixels), to mechanical aether_fix and aether_fit tuning with zero model tokens (88.3% exact, 93.5% fit), to the final verified UI (99.0% aligned match)](apps/aetherux/src/images/docs/hero_mcp_fit.gif)
 
----
+## Verify AI-generated UI
 
-## Two ways to adopt AetherUX
-
-You can adopt AetherUX to add generative UI and server-driven updates to an
-existing app, or to develop a new multiplatform app:
-
-### Embed live surfaces in an existing app
-
-Mount an `AetherHost` (or `<aether-host>` custom element) inside any existing
-screen, card, or modal sheet on **Android** (Jetpack Compose), **iOS**
-(SwiftUI), **Web**, or **Flutter**. Stream live **A2UI** responses from an LLM
-or ship over-the-air server-driven promos, onboarding flows, and checkout
-widgets—rendered with genuine platform primitives rather than a `WebView` or
-Wasm pixel canvas, complete with two-way state synchronization (`StateStore`),
-typed host callbacks (`Aether.host`), agent tools (`useTool`), and version-gated
-native views.
-
-### Build a greenfield multiplatform app
-
-Author shared screens once in **Compose** (`--dialect=compose`), **SwiftUI**
-(`--dialect=swiftui`), zero-import **JSX** (`--dialect=jsx`), or **Flutter**
-(`--dialect=flutter`) and ship native applications across **Android, iOS, Web,
-and Flutter** backed by offline startup bundles, server-side rendering (SSR),
-localization, and differential Server-Sent Events (SSE) updates.
-
---------------------------------------------------------------------------------
-
-## Headless AI verification with `aether mcp`
-
-Install the CLI on macOS or Linux:
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh
-sh install.sh
-```
-
-Register `aether mcp` in your coding agent's MCP configuration (for example,
-`.mcp.json` or `~/.gemini/settings.json`):
+`@aetherux/mcp` works on Jetpack Compose, SwiftUI, React, and Flutter files
+with no Aether runtime required. Add it to your agent's MCP configuration (for
+example, `.mcp.json` or `~/.gemini/settings.json`):
 
 ```json
 {
   "mcpServers": {
-    "aether": {
-      "command": "aether",
-      "args": ["mcp"]
-    }
+    "aether": { "command": "npx", "args": ["-y", "@aetherux/mcp"] }
   }
 }
 ```
 
-Instead of waiting on Gradle, Xcode Previews, or a headless browser, your coding
-agent gets headless tools to verify Aether surfaces and routes:
+Pass `standalone: true` (CLI: `--standalone`) when checking code in an app that
+doesn't use the Aether runtime. Your agent gets six core verification tools:
 
-*   **`aether_inspect`**: Measures any exported PNG or Figma mock from pixels
-    alone (`CALIBRATION.md` and annotated overlays—usable on any design mock
-    even outside an Aether project), or renders an Aether route headlessly to
-    check `AE4001`–`AE4008` layout audits and Structural Similarity Index
-    Measure (SSIM).
-*   **`aether_validate`**: Static syntax, semantic, and sandbox diagnostics
-    (`AE1xxx`–`AE2xxx`) across `.kt`, `.swift`, `.tsx`, `.dart`, `.md`, and
-    `.a2ui` files.
-*   **`aether_fix`**: Zero-LLM-token AST auto-repair for Aether icon catalog
-    variants (`AE1093`), unused platform imports (`AE2002`), JSX text escapes
-    (`AE1001`), and missing component imports (`AE1047`).
-*   **`aether_fit`**: Zero-LLM-token coordinate-descent optimization of numeric
-    style literals (`fontSize`, `padding`, `gap`, `borderRadius`, `width`, and
-    `height`) against a target mock PNG.
-*   **`aether_render`**: Multi-viewport two-by-two contact sheet (`320x568`,
-    `390x844`, `768x1024`, and `1280x800`) and side-by-side golden diff
-    overlays.
-*   **`aether_sim`**: Scripted multi-step user interactions (`click`, `input`,
-    `submit`, and `navigate`) returning a horizontal filmstrip PNG and state
-    diffs.
-*   **`aether_compile`**, **`aether_i18n`**, **`aether_logs`**,
-    **`aether_build`**, and **`aether_server`**: Compiled UI layout inspection,
-    locale catalog linting, AI-formatted runtime error logs, multiplatform
-    bundle builds, and live server management.
+*   **`aether_inspect`**: Measures any PNG or Figma export into a layout and
+    color calibration table, or audits a rendered screen (`AE6101` through
+    `AE6204`).
+*   **`aether_validate`**: Checks syntax, semantics, standalone compatibility
+    (`AE2119`), and sandbox rules across `.kt`, `.swift`, `.tsx`, `.dart`,
+    `.md`, and `.a2ui` files.
+*   **`aether_fix`**: Repairs mechanical compiler findings from the syntax tree
+    using zero model tokens.
+*   **`aether_fit`**: Tunes numeric style literals (`fontSize`, `padding`,
+    `gap`, `borderRadius`, `width`, `height`) to match a mock PNG or clear
+    layout violations using zero model tokens. Pass `renderer` (`playwright`,
+    `swiftui`, `paparazzi`, or `flutter`) to polish against the platform's own
+    renderer after Aether's fast pass (see
+    [native render adapters](tools/fit/harnesses/README.md)).
+*   **`aether_render`**: Renders a single viewport or a four-panel responsive
+    contact sheet (light, dark, large text, and RTL) with golden diff overlays.
+*   **`aether_sim`**: Runs scripted taps, text input, and navigation, returning
+    a step filmstrip PNG and state diffs.
 
-See the [MCP server and CLI verification guide](apps/aetherux/src/docs/mcp.md)
-for the complete reference.
+Run the same checks from scripts or CI with `npx @aetherux/mcp render ...` (or
+install the standalone binary via `sh install.sh --flavor mcp`). Install
+optional CJK and emoji fonts with `npx @aetherux/mcp fonts install cjk emoji`.
+See [Verify AI-generated UI](apps/aetherux/src/docs/mcp.md).
 
---------------------------------------------------------------------------------
+## Embed AI-generated UI in an existing app
 
-## Embed in an existing app or scaffold a greenfield project
+Compile request-time LLM-generated screens in `5 to 38 ms` into data-only
+Protocol Buffers or stream live [A2UI](apps/aetherux/src/docs/a2ui.md) into
+`AetherHost` (`<aether-host>` on the web) inside an **untrusted capability
+sandbox**—isolating state to `sandbox.*`, blocking host credentials and unlisted
+endpoints, and rendering with native platform controls rather than a `WebView`.
 
-### Embed a surface in an existing app
-
-Follow the platform integration guides for
+Start with [Embed AI-generated UI](apps/aetherux/src/docs/quickstart.md) or
+go straight to your platform guide:
 [Android](apps/aetherux/src/docs/android.md),
-[iOS](apps/aetherux/src/docs/ios.md), [Web](apps/aetherux/src/docs/web.md), and
-[Flutter](apps/aetherux/src/docs/flutter.md) to drop an `AetherHost` into an
-existing screen, sync host state via `StateStore`, and register native callbacks
-via `HostFunctionRegistry`.
+[iOS](apps/aetherux/src/docs/ios.md), [Web](apps/aetherux/src/docs/web.md),
+[Flutter](apps/aetherux/src/docs/flutter.md), or
+[React Native](apps/aetherux/src/docs/react_native.md).
 
-### Scaffold a greenfield project (or local surface workbench)
+Building a whole app from one shared codebase instead? See
+[Create and preview an app](apps/aetherux/src/docs/multiplatform_apps.md) to
+scaffold a project with `aether init`, preview in Aether Studio and on your
+phone, and ship to app stores.
 
-Use `aether init` to scaffold a greenfield multiplatform app—or a local
-authoring workspace for routes you plan to serve into an existing host app—in
-your preferred dialect (`compose`, `swiftui`, `jsx`, or `flutter`):
+## Benchmarks
 
-```bash
-aether init my-app --dialect=compose
-cd my-app
-aether dev
-```
+Aether's [benchmarks](apps/aetherux/src/docs/why.md#benchmarks) measure warm
+MCP latency on a 43-node interactive screen, code generation across 50 tasks
+(`gemini-3.8-flash`), and compressed release binary deltas:
 
-When you run `aether dev` (or `bin/aether dev start`), you can preview and
-inspect your screens with live hot reload:
+*   **Agent loop speed**: `5 to 38 ms` compile · `43 to 73 ms` PNG render ·
+    `37 to 67 ms` (`0` model turns) validate, auto-fix, and re-render.
+*   **Code generation evals**: `100%` pass rate across Compose, SwiftUI, JSX,
+    and Flutter after the repair loop (`95.2% to 97.1%` design-to-code
+    similarity).
+*   **Incremental runtime cost**: `2.4 to 3.3 MB` on mobile (`+1.5 to 1.6 MB`
+    with embedded JS) · `7.6 to 37.9 kB` on the web · `2 to 96 ms` cold start
+    to first rendered surface.
 
-*   **Aether Studio (`http://localhost:8080/_aether`)**: Browser workbench with
-    side-by-side previews for **Android, iOS, Web, and Flutter**, a live Monaco
-    editor, a design token inspector, and a network timeline.
-*   **Phone preview via QR code**: Scan the terminal QR code with the
-    **AetherUX** companion app on Android or iOS to render Jetpack Compose and
-    SwiftUI directly on your phone without Android Studio or Xcode installed.
-*   **Native host harnesses**: Build standalone packages or inspect staged host
-    projects with `bin/aether build --platform=android`, `--platform=ios`,
-    `--platform=web`, or `--platform=flutter`.
+## What Aether isn't
 
---------------------------------------------------------------------------------
+*   **A compiler for arbitrary Kotlin, Swift, TypeScript, or Dart code.**
+    Aether compiles the declarative UI subset of each language. Platform APIs
+    and business logic stay in your app behind
+    [host functions](apps/aetherux/src/docs/host_functions.md) and
+    [native views](apps/aetherux/src/docs/native_views.md). See
+    [Dialect differences and lean mode](apps/aetherux/src/docs/compatibility.md).
+*   **A replacement for Compose, SwiftUI, or Flutter.** Aether renders with
+    them and embeds in apps built with them.
+*   **An alternative to A2UI.** A2UI is the protocol for agent-generated UI;
+    Aether is a native renderer and authoring toolchain for it.
 
-## Core architecture
+## Documentation
 
-The following table summarizes how AetherUX compiles and renders UI across
-**Android, iOS, Web, and Flutter**:
+Read the guides in [`apps/aetherux/src/docs/`](apps/aetherux/src/docs/) or open
+the local docs portal (`aether dev` → `http://localhost:8080/_aether/docs`):
 
-| Layer                   | Technology              | Role                     |
-| :---------------------- | :---------------------- | :----------------------- |
-| **Authoring compilers** | Rust (`compilers/*`)    | Compiles Compose,        |
-:                         :                         : SwiftUI, zero-import     :
-:                         :                         : JSX, Flutter, Markdown,  :
-:                         :                         : and A2UI fast with zero  :
-:                         :                         : JVM or Xcode daemon      :
-:                         :                         : overhead.                :
-| **UI layout tree**      | Protocol Buffers        | Compact, deterministic   |
-:                         : (`protocol/`)           : UI layout tree with      :
-:                         :                         : reactive expressions,    :
-:                         :                         : W3C design tokens, and   :
-:                         :                         : incremental UI updates.  :
-| **Shared evaluation     | Rust (`core/`)          | Cross-platform layout    |
-: core**                  :                         : solver, reactive state   :
-:                         :                         : store, expression        :
-:                         :                         : evaluator, and sandboxed :
-:                         :                         : script engine.           :
-| **Android renderer**    | Jetpack Compose         | Renders                  |
-:                         : (`client/android/`)     : `AetherHost` into  :
-:                         :                         : native Compose nodes     :
-:                         :                         : with full TalkBack       :
-:                         :                         : accessibility.           :
-| **iOS renderer**        | SwiftUI (`client/ios/`) | Renders                  |
-:                         :                         : `AetherHost` into  :
-:                         :                         : native SwiftUI views     :
-:                         :                         : with full VoiceOver      :
-:                         :                         : accessibility.           :
-| **Web renderer**        | Rust SSR + Direct-DOM   | Emits semantic HTML with |
-:                         : JS (`client/web/`)      : zero virtual-DOM diffing :
-:                         :                         : and modular              :
-:                         :                         : `<AetherHost>` and       :
-:                         :                         : `<aether-host>`        :
-:                         :                         : embeds.                  :
-| **Flutter renderer**    | Dart + Rust FFI         | Renders                  |
-:                         : (`client/flutter/`)     : `AetherHost` into  :
-:                         :                         : native Material and      :
-:                         :                         : Cupertino widgets over   :
-:                         :                         : C-ABI FFI.               :
-
----
-
-## Quick CLI reference
-
-```bash
-# Measure any exported UI mock PNG from pixels alone
-bin/aether inspect path/to/mock.png
-
-# Auto-fix compiler findings and pixel-fit an Aether route against a mock
-bin/aether fix --input src/Screen.kt
-bin/aether fit --input src/Screen.kt --golden path/to/mock.png
-
-# Start the Model Context Protocol (MCP) stdio server for AI coding agents
-bin/aether mcp
-
-# Start, inspect, or stop the local development server and Aether Studio
-bin/aether dev start
-bin/aether dev status
-bin/aether dev stop
-
-# Build multiplatform bundles or platform-specific packages
-bin/aether build
-bin/aether build --platform=android
-bin/aether build --platform=ios
-bin/aether build --platform=web
-bin/aether build --platform=flutter
-```
-
----
-
-## Documentation index
-
-Explore the interactive documentation in Aether Studio
-(`http://localhost:8080/_aether/docs`) or read the Markdown guides in
-[`apps/aetherux/src/docs/`](apps/aetherux/src/docs/):
-
-*   **[Overview](apps/aetherux/src/docs/index.md)** — Adoption paths, supported
-    dialects, and target platforms.
-*   **[Quickstart](apps/aetherux/src/docs/quickstart.md)** — Embed a live
-    surface in an existing app, connect `aether mcp`, or scaffold a greenfield
-    app.
-*   **[MCP server and CLI verification](apps/aetherux/src/docs/mcp.md)** —
-    Headless verification tools for coding agents.
-*   **[AI UI generation](apps/aetherux/src/docs/ai_codegen.md)** — Closed-loop
-    design-to-code (`inspect`, `fix`, `fit`, `render`, and `sim`) and
-    benchmarks.
-*   **[A2UI and live agent streaming](apps/aetherux/src/docs/a2ui.md)** — Live
-    **A2UI** streaming, `useTool`, and `<McpApp>`.
-*   **[CLI reference](apps/aetherux/src/docs/cli.md)** — Command-line flags,
-    diagnostics, and CI automation.
-*   **[Recipes](apps/aetherux/src/docs/recipes.md)** — Copy-pasteable UI
-    patterns in Compose, SwiftUI, JSX, and Flutter.
-*   **[Client SDKs: Android](apps/aetherux/src/docs/android.md),
-    [iOS](apps/aetherux/src/docs/ios.md), [Web](apps/aetherux/src/docs/web.md),
-    and [Flutter](apps/aetherux/src/docs/flutter.md)** — Embed in existing apps
-    or ship greenfield releases.
-*   **[Native views](apps/aetherux/src/docs/native_views.md)** and
-    **[Host functions](apps/aetherux/src/docs/host_functions.md)** — Bridge
-    maps, Lottie, 3D scenes, and host actions safely across platforms.
-*   **[Architecture](apps/aetherux/src/docs/architecture.md)** and
-    **[Server deployment](apps/aetherux/src/docs/server.md)** — Wire protocol,
-    static CDN hosting, HTTP/2 serving, and in-process FFI.
-
----
-
-## Repository structure
-
-*   `bin/` — Unified command-line entrypoint (`bin/aether`).
-*   `apps/` — Reference showcase (`apps/aetherux/`), A2UI demo
-    (`apps/aether_a2ui/`), and starter templates (`apps/templates/`).
-*   `client/` — Platform-native SDKs for
-    [Android](client/android/compose/README.md),
-    [iOS](client/ios/swiftui/README.md),
-    [Web runtime](client/web/runtime/README.md) and
-    [Web SSR](client/web/ssr/README.md), and
-    [Flutter](client/flutter/README.md), plus shared FFI targets
-    (`client/core/`).
-*   `compilers/` — Rust compilers for [Compose](compilers/compose/README.md),
-    [SwiftUI](compilers/swiftui/README.md), [JSX](compilers/jsx/README.md),
-    [Flutter](compilers/flutter/README.md), [A2UI](compilers/a2ui/README.md),
-    Markdown (`compilers/md/`), and styles (`compilers/styles/`).
-*   `chart_live/` — Mermaid-Live: the Mermaid compiler and its tooling,
-    incubated here with no Aether dependencies (an alias at `compilers/mermaid/`
-    keeps Aether's label).
-*   `core/` — Shared Rust layout solver, CEL evaluator, state store, and Boa
-    script sandbox ([architecture note](core/README.md)).
-*   `evals/` — 50-task multi-dialect LLM UI generation and visual fitting
-    benchmark suite ([benchmark guide](evals/README.md)).
-*   `protocol/` — Protocol Buffer schemas and C-ABI headers.
-*   `server/` — HTTP/2 serving engine, JIT compiler, SSE broadcaster, and Aether
-    Studio workbench.
-*   `skills/` — Modular agent skills for Compose, SwiftUI, JSX, Flutter,
-    Markdown, and A2UI authoring.
-*   `tools/` — Headless renderer and MCP server (`aether_render`), mock
-    inspector (`aether_mock_inspect`), numeric style fitter (`aether_fit`), AST
-    auto-fixer (`aether_fix`), bundler, and test suites.
-
---------------------------------------------------------------------------------
+*   **Start**: [Aether overview](apps/aetherux/src/docs/index.md) ·
+    [Why Aether](apps/aetherux/src/docs/why.md)
+*   **Verify AI-generated UI**:
+    [Verify AI-generated UI](apps/aetherux/src/docs/mcp.md) ·
+    [Fit UI to a design mock](apps/aetherux/src/docs/ai_codegen.md)
+*   **Embed AI-generated UI**:
+    [Embed AI-generated UI](apps/aetherux/src/docs/quickstart.md) ·
+    [Stream live A2UI surfaces](apps/aetherux/src/docs/a2ui.md) ·
+    [Android](apps/aetherux/src/docs/android.md) ·
+    [iOS](apps/aetherux/src/docs/ios.md) ·
+    [Web](apps/aetherux/src/docs/web.md) ·
+    [Flutter](apps/aetherux/src/docs/flutter.md) ·
+    [React Native](apps/aetherux/src/docs/react_native.md) ·
+    [Host functions](apps/aetherux/src/docs/host_functions.md) ·
+    [Native views](apps/aetherux/src/docs/native_views.md)
+*   **Deploy to production**:
+    [Deploy to CDN and static hosts](apps/aetherux/src/docs/production.md) ·
+    [Configure the server](apps/aetherux/src/docs/server.md) ·
+    [Authentication](apps/aetherux/src/docs/auth.md) ·
+    [Run experiments](apps/aetherux/src/docs/experimentation.md)
+*   **Build a new app**:
+    [Create and preview an app](apps/aetherux/src/docs/multiplatform_apps.md) ·
+    [Build native release packages](apps/aetherux/src/docs/release_packages.md) ·
+    [Routes, cache, and prefetch](apps/aetherux/src/docs/navigation.md) ·
+    [Push notifications](apps/aetherux/src/docs/notifications.md)
+*   **Reference**:
+    [Dialect differences](apps/aetherux/src/docs/compatibility.md) ·
+    [CLI reference](apps/aetherux/src/docs/cli.md) ·
+    [Architecture](apps/aetherux/src/docs/architecture.md) ·
+    [Contributing and repo layout](CONTRIBUTING.md)
 
 ## Security
 
+Report vulnerabilities at https://g.co/vulnz; see [`SECURITY.md`](SECURITY.md).
 Eligibility for the
 [Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security)
 is determined by the
 [Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules).
 
----
+## Contributing
+
+We welcome issues and pull requests. Read [`CONTRIBUTING.md`](CONTRIBUTING.md)
+to build from source, and follow our [code of conduct](CODE_OF_CONDUCT.md). Ask
+questions in
+[GitHub Discussions](https://github.com/google/aetherux/discussions), and see
+[`CHANGELOG.md`](CHANGELOG.md) for what's new.
 
 ## License
 

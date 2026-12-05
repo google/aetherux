@@ -15,8 +15,8 @@
 import AVFoundation
 import Foundation
 
-#if canImport(aether_client_ios_sdk)
-  import aether_client_ios_sdk
+#if canImport(AetherUXSdk)
+  import AetherUXSdk
 #elseif canImport(AetherUXSdk)
   import AetherUXSdk
 #endif

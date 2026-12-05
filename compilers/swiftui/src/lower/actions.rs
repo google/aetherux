@@ -189,6 +189,17 @@ pub fn lower_action_stmt_block_with_mode(
     let mut local_ctx = ctx.clone();
 
     for (stmt_idx, stmt) in stmts.iter().enumerate() {
+        // Presenting a QR scanner sheet is the one-shot system scan (`lower/code_scanner.rs`).
+        if let Some(sheet) = crate::lower::code_scanner::trigger_of(stmt, &local_ctx) {
+            out.push(crate::lower::code_scanner::lower_trigger(sheet, None, &local_ctx, hooks));
+            continue;
+        }
+        if let Some(lines) =
+            crate::lower::code_scanner::lower_availability_if(stmt, &local_ctx, hooks)
+        {
+            out.extend(lines);
+            continue;
+        }
         match stmt {
             Stmt::Prop(prop) => {
                 local_ctx.aliases.remove(&prop.name);

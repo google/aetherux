@@ -146,6 +146,19 @@ public enum ScriptModules {
     return true
   }
 
+  /// Registers modules from an explicit `aether_script_modules.json` index payload and matching
+  /// file contents (in `sources` + sorted `chunks` order).
+  public static func registerIndex(indexJSON: String, contents: [String]) throws {
+    let index = Array(indexJSON.utf8)
+    let contentBytes = encodeStrings(contents)
+    var err = [UInt8](repeating: 0, count: 1024)
+    let rc = err.withUnsafeMutableBufferPointer { errBuf in
+      c_aether_script_register_index(
+        index, index.count, contentBytes, contentBytes.count, errBuf.baseAddress, errBuf.count)
+    }
+    if rc < 0 { throw ScriptModuleError(description: errorText(err)) }
+  }
+
   private static let bundledIndex = "aether_script_modules.json"
 
   // MARK: - Wire format

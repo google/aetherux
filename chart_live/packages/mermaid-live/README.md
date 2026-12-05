@@ -44,6 +44,7 @@ affiliated with the Mermaid project.
 | `pan-zoom` | Wheel zooms, drag pans, `0` resets |
 | `editable` | Shows a source editor with inline diagnostics |
 | `label` | Accessible name (default: "flowchart diagram, 3 nodes, 2 edges") |
+| `edge-hits` | Edges, transitions and relationships are targets too (`edge-click`, `edge-hover`); nodes win where they overlap |
 <!-- mdformat on -->
 
 <!-- mdformat off(reason: keep GFM single-line pipe tables) -->
@@ -53,6 +54,8 @@ affiliated with the Mermaid project.
 | `error` | `{diagnostics, report}` when new source draws nothing or has errors |
 | `node-click` | The hit target: `{kind, id, label, x, y, width, height, callback, tooltip}`, plus `polygon` (and `strokeSlop`) for non-rectangular targets |
 | `node-hover` | The hit target under the pointer, or `null` |
+| `edge-click` | With `edge-hits`: the edge (`kind: "edge"`, `id` from `A e1@--> B` or `edge-N`, `label`, `from`, `to`, `polygon`, `strokeSlop`) |
+| `edge-hover` | With `edge-hits`: the edge under the pointer, or `null` |
 <!-- mdformat on -->
 
 The last drawn diagram stays on screen until new source draws (atomic swap), so

@@ -15,9 +15,9 @@
 # Build-time Aether tooling callable from Android tests and benchmarks. Never a dependency of an
 # app: `libaether_devtools.so` carries the style linker, which the shipped core does not.
 
-load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_test")
-load("//tools/build_defs/android:rules.bzl", "android_library")
+load("//build_defs:android.bzl", "android_library")
+load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:rust.bzl", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
 
@@ -31,14 +31,14 @@ rust_shared_library(
     srcs = ["src/lib.rs"],
     edition = "2021",
     # Like the core library: a JVM loads both, and each linking its own tcmalloc corrupts frees.
-    malloc = "//base:system_malloc",
+    malloc = "//deps/platform:system_malloc",
     rustc_flags = [
         "-Copt-level=3",
         "-Clink-arg=-Wl,-z,max-page-size=16384",
     ],
     deps = [
         "//compilers/styles:aether_styles",
-        "@crate_index//:jni",
+        "//deps/rust:jni_v0_21",
     ],
 )
 
@@ -51,9 +51,9 @@ rust_test(
     edition = "2021",
     deps = [
         "//compilers/styles:aether_styles",
+        "//deps/rust:jni_v0_21",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:jni",
+        "//protocol:protobuf",
     ],
 )
 

@@ -13,286 +13,83 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "المصادقة"
+sidebar_title: "المصادقة"
+description: "اضبط محوّلات CredentialProvider على العميل، وأدوات التحقق server.auth على الخادم، والمسارات المحمية، وحالة sys.auth للقراءة فقط دون كشف بيانات الاعتماد الخام."
 layout: "default"
 ---
 
-يفصل Aether بين **بيانات الاعتماد** (التي تظل داخل موفّر بيانات الاعتماد الأصلي
-الخاص بالتطبيق المضيف ولا تدخل أبدًا إلى الحالة أو تعبيرات CEL أو السكربتات أو
-السجلات أو `$event`) وبين **حالة عرض الحساب**
-(`sys.auth.{status, account, accounts}`) التي تقرؤها التخطيطات عبر `useAuth()`
-أو `rememberAuth()`.
+يفصل Aether بين **بيانات الاعتماد**، التي تبقى داخل
+`CredentialProvider` الخاص بمنصة التطبيق المضيف ولا تدخل أبدًا إلى
+الحالة أو تعبيرات CEL أو النصوص البرمجية أو السجلات أو `$event`، وبين
+**حالة عرض الحساب** للقراءة فقط (`sys.auth.{status, account, accounts}`).
+ويؤدي استخدام واجهات برمجة تطبيقات المصادقة دون تحديد سياسة `auth` أو
+سياسة نقطة نهاية إلى إصدار التحذير `AE2117`.
 
-## إعداد المصادقة (`aether_app_config.json`)
+## إعداد سياسات `auth` ونقاط النهاية
 
-اضبط وضع بيانات الاعتماد الافتراضي على مستوى التطبيق (`"cookie"` أو `"bearer"`
-أو `"session"`)، والمصادر الإضافية المسموح لها باستلام بيانات الاعتماد،
-والتجاوزات الخاصة بكل نقطة نهاية في `aether_app_config.json`:
+صرّح عن وضع بيانات الاعتماد الافتراضي (`"cookie"` أو `"bearer"` أو
+`"session"`)، والمصادر (origins) الإضافية المسموح لها باستلام بيانات
+الاعتماد، والتجاوزات الخاصة بكل نقطة نهاية في ملف
+`aether_app_config.json` (تكون القيمة الافتراضية للمفتاح `login_route`
+هي `/login`):
 
 ```json
 {
   "auth": {
     "mode": "bearer",
-    "origins": [
-      "https://api.example.com"
-    ],
+    "origins": ["https://api.example.com"],
     "login_route": "/signin"
   },
   "endpoints": {
-    "/api/profile": {
-      "auth": "bearer"
-    },
-    "/api/public/*": {
-      "auth": "none"
-    }
-  },
-  "errors": {
-    "default": "/error"
+    "/api/profile": { "auth": "bearer" },
+    "/api/public/*": { "auth": "none" }
   }
 }
 ```
 
-الحقل `login_route` اختياري: فبموجب العرف تكون شاشة تسجيل الدخول هي `/login`
-(`src/login.kt` أو `src/login.swift` أو `src/login.tsx` أو `src/login.dart`).
+قواعد إرفاق بيانات الاعتماد:
 
-### قواعد إرفاق بيانات الاعتماد (`STATE_SEMANTICS.md` §22)
+*   **المسارات الموثوقة والمصادر المسموح بها فقط**: تُرفَق بيانات
+    الاعتماد فقط في المسارات الموثوقة (`sandbox.trusted_routes`) عندما
+    لا تكون قيمة `auth` لنقطة النهاية مساويةً لـ `"none"` ويطابق عنوان
+    URL مصدر التطبيق أو أحد عناصر `auth.origins`. ولا تستلم المسارات
+    غير الموثوقة أو عمليات تحميل الأصول أو استدعاءات `http.fetch`
+    البرمجية بيانات الاعتماد أبدًا.
+*   **تحديث موحّد عند الخطأ `401`**: عند استلام رمز HTTP `401` أو حالة
+    gRPC `UNAUTHENTICATED`، يدمج العملاء الطلبات المتزامنة في استدعاء
+    `CredentialProvider.refresh` واحد ويعيدون المحاولة مرة واحدة؛ وإذا
+    فشل التحديث، تصبح قيمة `sys.auth.status` مساويةً لـ `"signed_out"`
+    وتعرض عمليات التنقل المحمية صفحة `errors.401` أو المسار `/login`.
 
-1.  **المسارات الموثوقة والمصادر المسموح بها فقط:** لا يرفق Aether بيانات
-    الاعتماد إلا عندما يكون المسار النشط موثوقًا، وتكون قيمة `EndpointAuth`
-    الفعلية للطلب غير مساوية لـ `"none"`، ويطابق مصدر عنوان URL المستهدف مصدر
-    التطبيق أو أحد مدخلات `auth.origins`.
-2.  **عزل الأطراف الثالثة والمسارات غير الموثوقة:** لا تتلقّى المصادر الخارجية،
-    ولا المسارات غير الموثوقة، ولا طلبات جلب أصول الصور والفيديو، ولا استدعاءات
-    `http.fetch` من السكربتات أي بيانات اعتماد إطلاقًا.
-3.  **تجديد موحّد عند استجابة 401:** عندما يتلقّى طلب مصادَق عليه رمز HTTP `401`
-    (أو `UNAUTHENTICATED` في gRPC)، يستدعي العميل `CredentialProvider.refresh`
-    مرة واحدة (تُدمج عبر طلبات 401 المتزامنة) ويعيد محاولة الطلب مرة واحدة. وإذا
-    فشل التجديد أو باءت إعادة المحاولة بالفشل، يضبط العميل
-    `sys.auth.status = "signed_out"`، ويشغّل معالج `on_error` للإجراء مع
-    `$event.error = "unauthenticated"`، وفي عمليات التنقّل بين المسارات يعرض
-    `errors.401`، وإلا مسار تسجيل الدخول (`/login` افتراضيًا)، وإلا
-    `errors.default`.
+## قراءة حالة المصادقة وتشغيل الإجراءات
 
-## قراءة حالة المصادقة وتنفيذ إجراءاتها في التخطيطات
+| الصيغة | قراءة الحالة (`status`، `account`، `accounts`) | الإجراءات (`signIn`، `signOut`، `switchAccount`) |
+| :--- | :--- | :--- |
+| **Compose** | `val (status, account, accounts) = rememberAuth()` | `Aether.auth.signIn(...)`, `Aether.auth.signOut()` |
+| **SwiftUI** | `@Environment(\.aetherAuth) private var auth` | `auth.signIn(...)`, `auth.signOut()` |
+| **JSX** | `const { status, account, accounts, signIn, signOut, switchAccount } = useAuth()` | `signIn({ hint })`, `signOut()`, `switchAccount(id)` |
+| **Flutter** | `final auth = useAuth()` | `auth.signIn(...)`, `auth.signOut()` |
 
-تقرأ التخطيطات `sys.auth.*` وترسل أوامر `COMMAND_TYPE_AUTH` (`sign_in`
-و`sign_out` و`switch_account` و`refresh`) عبر `rememberAuth()` في Compose، أو
-`@Environment(\.aetherAuth)` في SwiftUI، أو `useAuth()` في JSX، أو `useAuth()`
-في Flutter:
+*   **قيم `sys.auth.status`**: إما `"signed_in"` أو `"signed_out"` أو
+    `"unknown"`. تعامل مع القيمة `"unknown"` باعتبارها حالة تحميل (اعرض
+    هيكلاً تمهيديًا بدلاً من إعادة التوجيه إلى تسجيل الدخول؛ إذ تبدأ
+    صفحات الويب المُصيّرة على الخادم SSR مسجّلة الدخول أو خارجة منه،
+    ولا تبدأ أبدًا بالقيمة `"unknown"`). ويؤدي إغلاق منتقي الحسابات دون
+    تسجيل الدخول إلى تشغيل `on_error` مع `$event.error = "cancelled"`.
+*   **إعادة الضبط الذرية عند تغيير الحساب**: كلما تغيرت قيمة
+    `account.id`، يمسح Aether البيانات المؤقتة `session.*` والكيانات
+    المُطبَّعة وذاكرات التخزين المؤقت للموارد ومكدسات التراجع، ويعيد ربط
+    مفاتيح `storage.*` بالنطاق `account:<id>` (`"default"` عند تسجيل
+    الخروج)، ويعيد تحميل المسار النشط مع الاحتفاظ بالتخطيطات المُصرّفة
+    ورموز التصميم.
 
-\=== "Compose"
+## تسجيل محوّلات `CredentialProvider` على العميل
 
-```kotlin
-package app.screens
+سجّل مزوّد تسجيل دخول موحّد (SSO) مخصصًا أو مزوّدًا مدمجًا
+(`OidcCredentialProvider` المتوافق مع معيار RFC 7636 `S256` PKCE، أو
+`CookieCredentialProvider`) عند بدء التشغيل:
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-
-@Composable
-fun AccountBanner() {
-  var authError by remember { mutableStateOf("") }
-  val (status, account, accounts) = rememberAuth()
-
-  Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    if (status == "signed_in") {
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(text = account.displayName)
-        Text(text = account.email)
-        Button(onClick = { Aether.auth.signOut() }) { Text("Sign out") }
-      }
-    } else {
-      Button(
-        onClick = {
-          Aether.auth.signIn(
-            loginHint = "user@example.com",
-            onSuccess = { authError = "" },
-            onError = { err -> authError = err.error }
-          )
-        }
-      ) {
-        Text("Sign in")
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-@Screen(title: "Account")
-struct AccountBanner: View {
-  @State private var authError = ""
-  @Environment(\.aetherAuth) private var auth
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      if auth.status == "signed_in" {
-        HStack(spacing: 12) {
-          AsyncImage(url: URL(string: auth.account.avatarUrl))
-            .accessibilityLabel(auth.account.displayName)
-            .frame(width: 40, height: 40)
-            .cornerRadius(20)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(auth.account.displayName)
-              .fontWeight(.semibold)
-            Text(auth.account.email)
-          }
-          Button("Sign out") {
-            auth.signOut()
-          }
-        }
-      } else {
-        Button("Sign in") {
-          auth.signIn(["hint": "user@example.com"])
-        }
-      }
-      if !authError.isEmpty {
-        Text(authError)
-          .foregroundStyle(Color(red: 217 / 255, green: 48 / 255, blue: 37 / 255))
-      }
-    }
-    .padding(16)
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function AccountBanner() {
-  const { status, account, accounts, signIn, signOut, switchAccount } = useAuth();
-  const [authError, setAuthError] = useState("");
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16 }}>
-      {status === "signed_in" ? (
-        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-          <img src={account.avatarUrl} alt={account.displayName} style={{ width: 40, height: 40, borderRadius: 20 }} />
-          <div>
-            <p style={{ fontWeight: 600, margin: 0 }}>{account.displayName}</p>
-            <p style={{ margin: 0 }}>{account.email}</p>
-          </div>
-          <button onClick={() => switchAccount(accounts[0].id)}>Switch</button>
-          <button onClick={() => signOut()}>Sign out</button>
-        </div>
-      ) : (
-        <button
-          onClick={() =>
-            signIn({ hint: "user@example.com" })
-              .then(() => setAuthError(""))
-              .catch((err) => setAuthError(err.error))
-          }
-        >
-          Sign in
-        </button>
-      )}
-      {authError !== "" && <p style={{ color: "#d93025" }}>{authError}</p>}
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class AccountBanner extends StatefulWidget {
-  const AccountBanner({super.key});
-
-  @override
-  State<AccountBanner> createState() => _AccountBannerState();
-}
-
-class _AccountBannerState extends State<AccountBanner> {
-  String authError = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final auth = useAuth();
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        spacing: 12,
-        children: [
-          if (auth.status == 'signed_in')
-            Row(
-              spacing: 12,
-              children: [
-                Text(auth.account.displayName),
-                Text(auth.account.email),
-                ElevatedButton(
-                  onPressed: () => auth.signOut(),
-                  child: const Text('Sign out'),
-                ),
-              ],
-            )
-          else
-            ElevatedButton(
-              onPressed: () => auth.signIn({'hint': 'user@example.com'}),
-              child: const Text('Sign in'),
-            ),
-          if (authError.isNotEmpty)
-            Text(authError, style: const TextStyle(color: Color(0xFFD93025))),
-        ],
-      ),
-    );
-  }
-}
-```
-
-### مفاتيح الحالة للقراءة فقط
-
-| المفتاح             | النوع    | القيمة                                     |
-| :------------------ | :------- | :----------------------------------------- |
-| `sys.auth.status`   | `string` | `"signed_in"` أو `"signed_out"` أو         |
-:                     :          : `"unknown"`                                :
-| `sys.auth.account`  | `object` | الحساب النشط `{ id, displayName, email,    |
-:                     :          : avatarUrl }`                               :
-| `sys.auth.accounts` | `array`  | الحسابات المعروفة لدى `CredentialProvider` |
-
-يرفض مخزن الحالة أي كتابة مباشرة إلى `sys.auth` أو `sys.auth.*` من أوامر التخطيط
-أو السكربتات أو تعديلات حالة الخادم.
-
-### إعادة الضبط عند تغيّر الحساب (`STATE_SEMANTICS.md` §22 القاعدة 4)
-
-كلما تغيّر معرّف الحساب المسجّل دخوله `account.id` (عند تسجيل الدخول أو الخروج
-أو تبديل الحساب)، ينفّذ Aether ذريًا ما يلي:
-
--   يمسح `session.*`، ومخزن الكيانات المطبّعة، و`resource.*` ومفاتيح بيانات
-    الموارد المعلَنة، ومكدسات التراجع التفاؤلي، وذاكرة بيانات المسارات المؤقتة؛
--   يحتفظ بالتخطيطات المترجمة والأنماط ورموز التصميم (لأنها مستقلة عن المستخدم)؛
--   يعيد ربط مفاتيح `storage.*` بنطاق الأسماء `account:<id>` (أو `"default"` عند
-    تسجيل الخروج) لعزل التفضيلات الدائمة لكل حساب؛
--   يعيد طلب المسار النشط ويُطلق إشعار تغيّر حالة لـ `sys.auth`.
-
-### القيمة `"unknown"` تعني جاري التحميل
-
-تظل قيمة `sys.auth.status` هي `"unknown"` إلى أن يُبلّغ موفّر الاعتماد بحالته
-(وتبقى كذلك عند عدم تسجيل أي موفّر). وهي لا تعني تسجيل الخروج: فلا تمسح الجلسة
-ولا تبدّل نطاق `storage.*`، وعندما يُبلّغ الموفّر بالحساب نفسه كما كان من قبل لا
-يُعاد ضبط أي شيء. تعامل معها بوصفها حالة تحميل: اعرض عنصرًا نائبًا ولا تُعد
-التوجيه إلى صفحة الدخول أو تعرض زر «تسجيل الدخول» حتى تصبح الحالة
-`"signed_out"`. أمّا صفحات الويب التي يعرضها الخادم فتبدأ دائمًا إمّا مسجّلة
-الدخول أو مسجّلة الخروج، ولا تبدأ أبدًا بحالة `"unknown"`.
-
-## محوّلات `CredentialProvider` على العميل
-
-تسجّل التطبيقات `CredentialProvider` عند بدء التشغيل—سواء كان موفّرًا مخصّصًا
-(مثل حسابات Google أو حزمة SSO مؤسسية) أو أحد الموفّرين المدمجين
-(`OidcCredentialProvider` مع PKCE بخوارزمية `S256` وفق RFC 7636، أو
-`CookieCredentialProvider`).
-
-### Android
+=== "Android"
 
 <!-- snippet: host
 object tokenStore {
@@ -303,7 +100,6 @@ object tokenStore {
 
 ```kotlin
 import com.google.aetherux.render.Auth
-import com.google.aetherux.render.AuthAccountInfo
 import com.google.aetherux.render.Credential
 import com.google.aetherux.render.OidcCredentialProvider
 
@@ -316,7 +112,7 @@ Auth.provider = OidcCredentialProvider(
 )
 ```
 
-### iOS
+=== "iOS"
 
 <!-- snippet: host
 import Foundation
@@ -339,10 +135,7 @@ Auth.shared.provider = OidcCredentialProvider(
 )
 ```
 
-### الويب
-
-تثبّت بيئة تشغيل الويب واجهة الموفّر على `window.Aether`. وتُرجع دوال جلب الرمز
-الكائن `{token, expiresAt?}` (أو `null` في حال عدم توفّره):
+=== "الويب"
 
 <!-- snippet: host
 declare const sessionTokenStore: {
@@ -366,16 +159,11 @@ registerCredentialProvider(
 );
 ```
 
-إذا انتهى استدعاء `signIn` أو `switchAccount` دون تسجيل دخول حساب (على سبيل
-المثال إذا أغلق المستخدم محدّد الحسابات)، فلن يتغيّر شيء وسيعمل معالج `on_error`
-مع `$event.error = "cancelled"` على جميع المنصات.
+## التحقق من الجلسات على الخادم (`server.auth`)
 
-## التحقّق من تسجيل الدخول على الخادم (`server.auth`)
-
-يفحص الخادم بيانات اعتماد كل طلب ويحدّد المسارات التي تتطلّب مستخدمًا مسجّل
-الدخول. ويُضبط كلاهما في `aether_app_config.json` دون كتابة أي شيفرة خادم.
-وتُكتب الأسرار كمراجع (`{"env": "NAME"}` أو `{"file": "path"}`) وليس كقيم نصية
-حرفية في الملف.
+اضبط التحقق من الطلبات وحماية المسارات تصريحيًا في ملف
+`aether_app_config.json` (أشِر إلى الأسرار عبر `{"env": "NAME"}` أو
+`{"file": "path"}`، ولا تكتبها كقيم نصية مباشرة أبدًا):
 
 ```json
 {
@@ -389,66 +177,30 @@ registerCredentialProvider(
       "protected_routes": ["/account/**", "/library"],
       "public_routes": ["/", "/legal/**"],
       "require": "none",
-      "cache": { "ttl_secs": 30 },
-      "on_verifier_error": "unavailable"
+      "cache": { "ttl_secs": 30 }
     }
   }
 }
 ```
 
-### أدوات التحقّق (Verifiers)
+*   **أنواع أدوات التحقق**: `session_endpoint` (تمرّر ترويستي `Cookie`
+    و`Authorization`، وتخزّن الردود ذات الرمز `200` مؤقتًا لمدة
+    `cache.ttl_secs`)، و`trusted_header` (تقرأ ترويسات الهوية خلف IAP أو
+    Cloudflare Access أو oauth2-proxy؛ وتتطلب `proxy_secret`)،
+    و`static` (تقرأ `auth.dev.json` للتطوير المحلي فقط؛ ويُرفض استخدامها
+    في بيئة الإنتاج).
+*   **أولوية المسارات والتخزين المؤقت**: تكون مسارات `errors.*`
+    و`login_route` (الذي يجب أن يظهر في `sandbox.trusted_routes`) عامةً
+    دائمًا، تليها `public_routes` ثم `protected_routes` ثم `require`
+    (`"none"` أو `"all"`). وتختم استجابات SSR للمستخدمين المسجّلين
+    الدخول الترويستين `Cache-Control: private`
+    و`Vary: Authorization, Cookie` مع قيمة ETag مخصصة لكل مستخدم، ولا
+    تُسقط في `sys.auth.account` سوى الحقول
+    `{ id, displayName, email, avatarUrl }`.
 
--   **`session_endpoint`** (موصى به): يمرّر الخادم ترويستَي `Cookie`
-    و`Authorization` (`forward_headers`) من الطلب إلى خادمك الخلفي. أجب برمز
-    `200` مع كائن JSON للمستخدم المسجّل دخوله (تُربط حقوله عبر `principal`)، أو
-    `200` مع `{"signed_in": false}` أو `204` للزائر غير المسجّل، أو `401` للجلسة
-    غير الصالحة أو المنتهية، أو `403` للحساب المحظور. ويبقى أي منطق مخصّص (مثل
-    حزمة SSO أو مخزن جلسات) خلف نقطة النهاية هذه بأي لغة برمجة. تُخزَّن الإجابات
-    مؤقتًا لمدة `cache.ttl_secs` بمفتاح تجزئة لبيانات الاعتماد، بينما لا تُخزَّن
-    الأخطاء أبدًا.
--   **`trusted_header`**: للاستخدام خلف وكيل عكسي يتولّى مصادقة المستخدمين (مثل
-    IAP أو Cloudflare Access أو oauth2-proxy). حدّد ترويسات الهوية (`id_header`
-    و`email_header` و`name_header` و`avatar_header` واختياريًا `strip_prefix`)
-    وسرًا مشتركًا يضيفه الوكيل إلى كل طلب (`"proxy_secret": {"header":
-    "X-Aether-Proxy-Secret", "value": {"env": "PROXY_SECRET"}}`). ومن دون هذا
-    السر يرفض الخادم بدء التشغيل، إذ يمكن لأي عميل انتحال ترويسات الهوية.
--   **`static`** (للتطوير فقط): هويات مدرجة في ملف `auth.dev.json` بجوار ملف
-    الإعداد، لكل منها رمز `bearer` أو `cookie`. ويرفضه خادم الإنتاج.
+## الخطوات التالية
 
-### قواعد المسارات
-
-أول قاعدة تطابق المسار هي التي تحسم القرار:
-
-1.  شاشات الأخطاء (`errors.*`) ومسار تسجيل الدخول والمسارات المدمجة عامة دائمًا.
-2.  `public_routes` (يطابق `*` مقطع مسار واحدًا، ويطابق `**` أي عدد من المقاطع).
-3.  `protected_routes`.
-4.  `require`: إمّا `"none"` (الافتراضي) أو `"all"`.
-
-يؤدي الطلب غير المسجّل الدخول على مسار محمي إلى عرض شاشة تسجيل الدخول برمز حالة
-`401` على عنوان URL المطلوب نفسه: `errors.401` إن وُجدت، وإلا مسار تسجيل الدخول،
-وإلا `errors.default`. وبعد تسجيل الدخول يُعاد تحميل المسار بحالة مصادَق عليها.
-وعلى المسارات العامة، يؤدي ملف الارتباط المنتهي أو تعذّر الوصول إلى أداة التحقّق
-إلى عرض الصفحة دون تسجيل دخول بدلًا من إفشالها.
-
-إذا كانت أداة التحقّق متوقفة، تجيب المسارات المحمية بالرمز `503` (بينما يوجّهها
-الخيار `"on_verifier_error": "unauthenticated"` إلى شاشة تسجيل الدخول بدلًا من
-ذلك). ويوقف أي إعداد `server.auth` غير صالح الخادم عند بدء التشغيل.
-
-### مسار تسجيل الدخول
-
-يمتلك كل تطبيق شاشة تسجيل دخول بموجب العرف على المسار **`/login`** من الملف
-`src/login.kt` (أو `src/login.swift` أو `src/login.tsx` أو `src/login.dart`)،
-وتتضمّنها التطبيقات الجديدة المنشأة من القالب الفارغ تلقائيًا. لاستخدام مسار
-آخر، اضبط `"auth": {"login_route": "/signin"}`. ويكون مسار تسجيل الدخول عامًا
-دائمًا، ويجب إدراجه ضمن `sandbox.trusted_routes` لأن أوامر تسجيل الدخول لا تعمل
-إلا على المسارات الموثوقة.
-
-### ما يرسله الخادم
-
-تحمل الصفحات المعروضة لمستخدم مسجّل الدخول حالته في `sys.auth.*` منذ الرسمة
-الأولى، وتُرسل مع الترويستين `Cache-Control: private`
-و`Vary: Authorization, Cookie` مع قيمة ETag مملّحة لكل مستخدم بحيث لا تخزّنها
-ذاكرات التخزين المؤقت المشتركة أبدًا. ولا يُسقَط في `sys.auth.*` سوى حقول العرض
-في `Principal` (`id` و`displayName` و`email` و`avatarUrl`)؛ أمّا بقية حقول
-استجابة أداة التحقّق وبيانات الاعتماد الخام فلا تُسلسَل أبدًا في HTML أو
-`__AE_STATE__` أو استجابات protobuf.
+*   أعد ربط رموز الإشعارات الفورية عند التبديل بين الحسابات في
+    [الإشعارات الفورية](notifications).
+*   اضبط نقاط نهاية الخادم الخلفي وبروتوكول TLS في
+    [إعداد الخادم](server).

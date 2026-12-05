@@ -1,0 +1,101 @@
+#!/bin/sh
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# `aether` driver of the Aether MCP package (`install.sh --flavor mcp`): headless
+# validate, render, fit and fix for SwiftUI, Jetpack Compose, Flutter and React components. Every
+# command runs the one `aether_render` binary next to this script, with the fonts and native
+# render harnesses in ../lib. Staged as bin/aether by tools/package_distribution.py.
+
+set -e
+
+# This script's real directory, through symlinks (`/usr/local/bin/aether -> .../bin/aether`).
+self="$0"
+while [ -h "$self" ]; do
+  link="$(readlink "$self")"
+  case "$link" in
+    /*) self="$link" ;;
+    *) self="$(dirname "$self")/$link" ;;
+  esac
+done
+BIN_DIR="$(cd "$(dirname "$self")" && pwd)"
+PREFIX="$(cd "$BIN_DIR/.." && pwd)"
+RENDER="$BIN_DIR/aether_render"
+
+export AETHER_FONTS_DIR="${AETHER_FONTS_DIR:-$PREFIX/lib/fonts}"
+export AETHER_HARNESS_DIR="${AETHER_HARNESS_DIR:-$PREFIX/lib/harnesses}"
+export AETHER_VERSION_JSON="${AETHER_VERSION_JSON:-$PREFIX/version.json}"
+
+usage() {
+  cat <<'EOF'
+Aether MCP: compile, validate, render, fit and fix SwiftUI, Jetpack Compose, Flutter and
+React components, from the command line or a coding agent (aether mcp).
+
+Usage: aether <command> [options]
+
+Commands:
+  render <file> -o <out.png>   Render a .swift / .kt / .dart / .tsx / .jsx component to PNG
+  fit --input <file> --golden <mock.png> [--renderer <name>]
+                               Tune numeric style literals to match a design mock
+  fix --input <file>           Apply the compiler's machine-applicable fixes
+  inspect <mock.png>           Measure a design mock (boxes, colors, type sizes)
+  mcp                          Start the MCP stdio server (the default with no command
+                               when stdin is not a terminal, as when an agent runs it)
+  doctor [--json]              Check fonts and the native renderers fit can use
+  fonts [list|install <pack>]  List or install optional font packs (cjk, emoji)
+  version                      Print the version
+
+Add --standalone to render, fit and fix for apps that do not use the Aether runtime.
+Run 'aether <command> --help' for a command's options. The full Aether toolchain (apps,
+dev server, builds) installs with: install.sh --flavor full
+EOF
+}
+
+if [ ! -x "$RENDER" ]; then
+  echo "aether: $RENDER is missing; reinstall Aether MCP." >&2
+  exit 1
+fi
+
+# With no command, a coding agent launching the MCP server (stdin is a pipe) gets it; a person
+# at a terminal gets the usage.
+if [ "$#" -gt 0 ]; then
+  cmd="$1"
+  shift
+elif [ -t 0 ]; then
+  cmd=help
+else
+  cmd=mcp
+fi
+case "$cmd" in
+  render)
+    exec "$RENDER" "$@"
+    ;;
+  fit | fix | inspect | mcp | doctor | fonts)
+    exec "$RENDER" "$cmd" "$@"
+    ;;
+  version | --version | -v)
+    version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' "$AETHER_VERSION_JSON" 2>/dev/null | head -n 1)"
+    echo "aether (mcp) ${version:-unknown}"
+    ;;
+  help | --help | -h)
+    usage
+    ;;
+  *)
+    echo "aether: '$cmd' is not part of Aether MCP." >&2
+    echo "The full Aether toolchain (apps, dev server, builds) installs with: install.sh --flavor full" >&2
+    echo >&2
+    usage >&2
+    exit 1
+    ;;
+esac

@@ -31,31 +31,72 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 ds = importlib.import_module("docs_snippets")
 
-_ROOT = "aether_ux"
+_DOCS = "apps/aetherux/src/docs"
+
+
+def _test_package_runfile(rel):
+  """`rel` under the nearest ancestor of the test's package that has it.
+
+  For runfiles trees without a manifest (e.g. remote execution): the project
+  root is the test package itself or one of its ancestors.
+  """
+  workspace = os.path.join(
+      os.environ.get("TEST_SRCDIR", ""), os.environ.get("TEST_WORKSPACE", "")
+  )
+  package = os.environ.get("TEST_TARGET", "").lstrip("/").split(":")[0]
+  parts = package.split("/") if package else []
+  for i in range(len(parts), 0, -1):
+    candidate = os.path.join(workspace, *parts[:i], rel)
+    if os.path.exists(candidate):
+      return candidate
+  return None
 
 
 def _runfile(rel):
-  base = os.path.join(
-      os.environ.get("TEST_SRCDIR", ""), os.environ.get("TEST_WORKSPACE", "")
-  )
-  return os.path.join(base, rel)
+  """Resolves project-relative `rel` (a file or directory) in the runfiles."""
+  srcdir = os.environ.get("TEST_SRCDIR", "")
+  path = os.path.join(srcdir, os.environ.get("TEST_WORKSPACE", ""), rel)
+  if os.path.exists(path):
+    return path
+  manifest = os.path.join(os.environ.get("RUNFILES_DIR", ""), "MANIFEST")
+  if not os.path.isfile(manifest):
+    manifest = os.path.join(srcdir, "MANIFEST")
+  if not os.path.isfile(manifest):
+    return _test_package_runfile(rel) or path
+  with open(manifest, encoding="utf-8") as f:
+    for line in f:
+      fields = line.rstrip("\n").split(" ", 1)
+      key = fields[0]
+      if key == rel or key.endswith("/" + rel):
+        if os.path.exists(os.path.join(srcdir, key)) or len(fields) < 2:
+          return os.path.join(srcdir, key)
+        return fields[1]
+      i = key.find("/" + rel + "/")
+      if i >= 0:
+        return os.path.join(srcdir, key[: i + 1 + len(rel)])
+  return _test_package_runfile(rel) or path
+
+
+def _project_root():
+  """The project root in the runfiles, found via the docs directory."""
+  return _runfile(_DOCS)[: -len(_DOCS)].rstrip("/")
 
 
 _COMPILERS = {
     "kotlin": (
-        _ROOT + "/compilers/compose/kotlin_compiler",
+        "compilers/compose/kotlin_compiler",
         lambda src, out: [src, out],
     ),
     "swift": (
-        _ROOT + "/compilers/swiftui/swift_compiler",
+        "compilers/swiftui/swift_compiler",
         lambda src, out: [src, out],
     ),
     "jsx": (
-        _ROOT + "/compilers/jsx/aether_compiler_cli",
+        "compilers/jsx/aether_compiler_cli",
         lambda src, out: ["--input", src, "--output", out],
     ),
     "dart": (
-        _ROOT + "/compilers/flutter/dartc",
+        "compilers/flutter/dartc",
         lambda src, out: [src, out],
     ),
 }
@@ -65,9 +106,7 @@ class DocsSnippetsAetherTest(unittest.TestCase):
 
   def _check(self, lang):
     docs = sorted(
-        glob.glob(
-            _runfile(_ROOT + "/apps/aetherux/src/docs/**/*.md"), recursive=True
-        )
+        glob.glob(os.path.join(_runfile(_DOCS), "**/*.md"), recursive=True)
     )
     self.assertTrue(docs, "no docs in runfiles")
     exe, argv = _COMPILERS[lang]
@@ -83,7 +122,7 @@ class DocsSnippetsAetherTest(unittest.TestCase):
           [exe] + argv(src, src + ".pb"),
           capture_output=True,
           text=True,
-          env={**os.environ, "AETHER_ROOT": _runfile(_ROOT)},
+          env={**os.environ, "AETHER_ROOT": _project_root()},
           check=False,
       )
       if run.returncode:

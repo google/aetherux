@@ -42,8 +42,21 @@
 -keep,includedescriptorclasses class com.google.aetherux.render.FlatSceneBridge {
     native <methods>;
 }
--keep,includedescriptorclasses class com.google.aetherux.render.** {
+-keep,includedescriptorclasses class com.google.aetherux.render.ScriptModules {
     native <methods>;
+}
+-keepclasseswithmembers,includedescriptorclasses class com.google.aetherux.render.** {
+    native <methods>;
+}
+
+# Locale formatter resolved via GetMethodID on the instance returned by
+# StateStore.obtainDefaultLocaleFormatter() or passed to setLocaleFormatter().
+-keep class com.google.aetherux.render.AetherLocaleFormatter {
+    public java.lang.String currentLocale();
+    public java.lang.String formatNumberJni(...);
+    public java.lang.String formatDateTimeJni(...);
+    public java.lang.String formatRelativeTimeJni(...);
+    public java.lang.String formatListJni(...);
 }
 
 # Callback interfaces whose methods are resolved with GetMethodID by name and
@@ -73,3 +86,20 @@
     public void removeItem(java.lang.String, java.lang.String);
     public void clearNamespace(java.lang.String);
 }
+
+# The system camera and viewfinder modules, which DeviceHardware loads with Class.forName
+# when their underlying Google Code Scanner or CameraX runtime is on the classpath.
+-if class com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+-keep class com.google.aetherux.scanner.AetherScannerModule {
+    public <init>();
+}
+-dontwarn com.google.mlkit.vision.codescanner.**
+-dontwarn com.google.mlkit.vision.barcode.**
+-dontwarn com.google.mlkit.common.**
+-dontwarn com.google.android.gms.tasks.**
+
+-if class androidx.camera.lifecycle.ProcessCameraProvider
+-keep class com.google.aetherux.viewfinder.AetherViewfinderModule {
+    public <init>();
+}
+-dontwarn androidx.camera.**

@@ -1,0 +1,13 @@
+# Rust protobufs default to the upb kernel, in every configuration (tools built
+# for the exec platform too), as the native clients use.
+--- a/rust/BUILD
++++ b/rust/BUILD
+@@ -402,7 +402,7 @@
+ # This flag controls what kernel all Rust Protobufs are using in the current build.
+ string_flag(
+     name = "rust_proto_library_kernel",
+-    build_setting_default = "cpp",
++    build_setting_default = "upb",
+     values = [
+         "upb",
+         "cpp",

@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_library")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//build_defs:python.bzl", "py_binary", "py_library", "py_test")
 
 licenses(["notice"])
 
@@ -42,6 +40,7 @@ filegroup(
 py_library(
     name = "gen_dart_accessors_lib",
     srcs = ["gen_dart_accessors.py"],
+    type_checking = True,
 )
 
 py_binary(
@@ -51,6 +50,7 @@ py_binary(
         "//tools:gen_node_accessors.py",
     ],
     main = "gen_dart_accessors.py",
+    type_checking = True,
 )
 
 py_test(
@@ -62,11 +62,13 @@ py_test(
         "//tools:gen_node_accessors.py",
     ],
     main = "gen_dart_accessors_test.py",
+    type_checking = True,
 )
 
 py_library(
     name = "stage_flutter_lib",
     srcs = ["stage_flutter.py"],
+    type_checking = True,
 )
 
 py_test(
@@ -79,4 +81,5 @@ py_test(
         "//tools:native_view_packages.py",
     ],
     main = "stage_flutter_test.py",
+    type_checking = True,
 )

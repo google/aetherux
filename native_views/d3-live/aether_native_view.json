@@ -1,0 +1,327 @@
+{
+  "$schema": "../aether_native_view.schema.json",
+  "name": "@aether/d3-live",
+  "version": "1.0.0",
+  "contract": "^3",
+  "component": "D3Live",
+  "description": "Deterministic D3 v7 data visualizations compiled ahead of time to zero-JS SVG or executed on device via Aether's single Boa runtime + Ae2dCanvasPlayer on Android/iOS and a custom element / sandboxed iframe on Web.",
+  "props": {
+    "code": {
+      "type": "string",
+      "reactive": true,
+      "doc": "Inline D3 v7 script receiving (d3, svg, data, state, width, height, theme, emit)."
+    },
+    "src": {
+      "type": "string",
+      "doc": "Checked-in .d3.js file path inside src/, resolved at compile time."
+    },
+    "data": {
+      "type": "any",
+      "reactive": true,
+      "doc": "Dataset array/object (or JSON string) passed as the data parameter."
+    },
+    "state": {
+      "type": "any",
+      "reactive": true,
+      "doc": "State object (or JSON string) passed as the state parameter."
+    },
+    "width": {
+      "type": "number",
+      "default": 640,
+      "doc": "Viewport width in logical pixels / dp."
+    },
+    "height": {
+      "type": "number",
+      "default": 400,
+      "doc": "Viewport height in logical pixels / dp."
+    },
+    "theme": {
+      "type": "enum",
+      "values": ["auto", "light", "dark", "css-vars"],
+      "default": "auto",
+      "reactive": true,
+      "doc": "Color theme: auto follows the system (live, via --chart-* tokens), css-vars always uses tokens."
+    },
+    "sandbox": {
+      "type": "enum",
+      "values": ["auto", "iframe", "none"],
+      "default": "auto",
+      "platforms": ["web"],
+      "doc": "Web script isolation mode; untrusted routes always force sandboxed iframe execution."
+    },
+    "selectedMarks": {
+      "type": "any",
+      "reactive": true,
+      "doc": "Selected hit ids (array or comma-separated string); drawn with selection rings."
+    },
+    "selectable": {
+      "type": "boolean",
+      "default": false,
+      "doc": "Taps and Enter select marks (also enabled by onSelect)."
+    },
+    "multiSelect": {
+      "type": "boolean",
+      "default": false,
+      "doc": "Shift/Cmd taps and Shift+Enter toggle marks in the selection."
+    },
+    "panZoom": {
+      "type": "boolean",
+      "default": false,
+      "doc": "Pinch, wheel and drag pan and zoom the chart when its script has no d3.zoom."
+    },
+    "streaming": {
+      "type": "boolean",
+      "default": false,
+      "reactive": true,
+      "doc": "Code is still arriving: keep the last chart until new code compiles, without error events."
+    }
+  },
+  "events": {
+    "onMarkClick": {
+      "id": "string",
+      "kind": "string",
+      "label": "string",
+      "tooltip": "string",
+      "datum": "string",
+      "from": "string",
+      "to": "string"
+    },
+    "onEdgeClick": {
+      "id": "string",
+      "kind": "string",
+      "label": "string",
+      "tooltip": "string",
+      "datum": "string",
+      "from": "string",
+      "to": "string"
+    },
+    "onMarkHover": {
+      "id": "string",
+      "kind": "string",
+      "label": "string",
+      "tooltip": "string",
+      "from": "string",
+      "to": "string"
+    },
+    "onSelect": {
+      "ids": "string",
+      "primaryId": "string",
+      "source": "string"
+    },
+    "onZoom": {
+      "k": "number",
+      "x": "number",
+      "y": "number"
+    },
+    "onBrush": {
+      "selection": "string"
+    },
+    "onEmit": {
+      "name": "string",
+      "payload": "string"
+    },
+    "onError": {
+      "code": "string",
+      "message": "string",
+      "hint": "string"
+    }
+  },
+  "android": {
+    "sources": ["android/*.kt"],
+    "register": "com.google.aetherux.views.d3live.registerD3Live"
+  },
+  "ios": {
+    "sources": ["ios/*.swift"],
+    "register": "registerD3Live"
+  },
+  "script_modules": [
+    {
+      "name": "@aether/d3-live",
+      "sources": [
+        [
+          "d3-live-engine.min.js",
+          "node_modules/d3-live/dist/d3-live-engine.min.js",
+          "${D3_LIVE_ENGINE_BUNDLE}"
+        ],
+        "js/d3_live_host_bridge.js"
+      ],
+      "chunks": {
+        "geo": [
+          [
+            "d3-live-chunk-geo.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-geo.min.js",
+            "${D3_LIVE_CHUNK_GEO}"
+          ]
+        ],
+        "chromatic": [
+          [
+            "d3-live-chunk-chromatic.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-chromatic.min.js",
+            "${D3_LIVE_CHUNK_CHROMATIC}"
+          ]
+        ],
+        "delaunay": [
+          [
+            "d3-live-chunk-delaunay.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-delaunay.min.js",
+            "${D3_LIVE_CHUNK_DELAUNAY}"
+          ]
+        ],
+        "hierarchy": [
+          [
+            "d3-live-chunk-hierarchy.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-hierarchy.min.js",
+            "${D3_LIVE_CHUNK_HIERARCHY}"
+          ]
+        ],
+        "force": [
+          [
+            "d3-live-chunk-force.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-force.min.js",
+            "${D3_LIVE_CHUNK_FORCE}"
+          ]
+        ],
+        "behaviors": [
+          [
+            "d3-live-chunk-behaviors.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-behaviors.min.js",
+            "${D3_LIVE_CHUNK_BEHAVIORS}"
+          ]
+        ],
+        "data": [
+          [
+            "d3-live-chunk-data.min.js",
+            "node_modules/d3-live/dist/d3-live-chunk-data.min.js",
+            "${D3_LIVE_CHUNK_DATA}"
+          ]
+        ]
+      },
+      "limits": {
+        "loopIterations": 250000,
+        "recursion": 256,
+        "stackSlots": 262144,
+        "callCeilingMs": 1500,
+        "loadCeilingMs": 10000
+      },
+      "kernel_extensions": ["d3-live"]
+    }
+  ],
+  "web": {
+    "entry": "web/web.html",
+    "assets": [
+      "web/d3_live_view.mjs",
+      "web/d3-live-sandbox.html"
+    ],
+    "vendor": {
+      "d3-live-engine.min.js": [
+        "node_modules/d3-live/dist/d3-live-engine.min.js",
+        "${D3_LIVE_ENGINE_BUNDLE}"
+      ],
+      "d3-live.min.mjs": [
+        "node_modules/d3-live/dist/d3-live.min.mjs",
+        "${D3_LIVE_WEB_ESM}"
+      ],
+      "d3-live-interaction.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-interaction.min.mjs",
+        "${D3_LIVE_INTERACTION_ESM}"
+      ],
+      "d3-live-chunk-geo.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-geo.min.js",
+        "${D3_LIVE_CHUNK_GEO}"
+      ],
+      "d3-live-chunk-chromatic.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-chromatic.min.js",
+        "${D3_LIVE_CHUNK_CHROMATIC}"
+      ],
+      "d3-live-chunk-delaunay.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-delaunay.min.js",
+        "${D3_LIVE_CHUNK_DELAUNAY}"
+      ],
+      "d3-live-chunk-hierarchy.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-hierarchy.min.js",
+        "${D3_LIVE_CHUNK_HIERARCHY}"
+      ],
+      "d3-live-chunk-force.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-force.min.js",
+        "${D3_LIVE_CHUNK_FORCE}"
+      ],
+      "d3-live-chunk-behaviors.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-behaviors.min.js",
+        "${D3_LIVE_CHUNK_BEHAVIORS}"
+      ],
+      "d3-live-chunk-data.min.js": [
+        "node_modules/d3-live/dist/d3-live-chunk-data.min.js",
+        "${D3_LIVE_CHUNK_DATA}"
+      ],
+      "d3-live-chunk-geo.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-geo.min.mjs",
+        "${D3_LIVE_CHUNK_GEO_ESM}"
+      ],
+      "d3-live-chunk-chromatic.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-chromatic.min.mjs",
+        "${D3_LIVE_CHUNK_CHROMATIC_ESM}"
+      ],
+      "d3-live-chunk-delaunay.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-delaunay.min.mjs",
+        "${D3_LIVE_CHUNK_DELAUNAY_ESM}"
+      ],
+      "d3-live-chunk-hierarchy.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-hierarchy.min.mjs",
+        "${D3_LIVE_CHUNK_HIERARCHY_ESM}"
+      ],
+      "d3-live-chunk-force.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-force.min.mjs",
+        "${D3_LIVE_CHUNK_FORCE_ESM}"
+      ],
+      "d3-live-chunk-behaviors.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-behaviors.min.mjs",
+        "${D3_LIVE_CHUNK_BEHAVIORS_ESM}"
+      ],
+      "d3-live-chunk-data.min.mjs": [
+        "node_modules/d3-live/dist/d3-live-chunk-data.min.mjs",
+        "${D3_LIVE_CHUNK_DATA_ESM}"
+      ]
+    }
+  },
+  "aot": {
+    "source": {"prop": "code", "file_prop": "src", "extensions": [".d3.js"]},
+    "inputs": ["data", "state", "width", "height", "theme"],
+    "client_only_props": ["selectedMarks", "selectable", "multiSelect", "panZoom", "streaming"],
+    "client_only_events": ["onMarkHover", "onZoom", "onBrush", "onEmit", "onSelect"],
+    "hit_events": [{"event": "onMarkClick"}, {"event": "onEdgeClick", "kind": "edge"}],
+    "script_handlers": "client",
+    "max_hit_regions": 256,
+    "client_runtime": "auto",
+    "route_extensions": [".d3.js"],
+    "route_state_input": "state"
+  },
+  "dialects": {
+    "compose": {
+      "standalone_hint": "Use standalone `com.google.chartlive.compose.D3Live` or a `WebView`."
+    },
+    "swiftui": {
+      "standalone_hint": "Use standalone `D3Live` from `ChartLive` or a `WKWebView`.",
+      "events": {
+        "onMarkTap": "onMarkClick",
+        "onEdgeTap": "onEdgeClick"
+      }
+    },
+    "flutter": {
+      "standalone_hint": "Render the chart with `CustomPainter` or in a `WebViewWidget`.",
+      "events": {
+        "onMarkTap": "onMarkClick",
+        "onEdgeTap": "onEdgeClick"
+      }
+    }
+  },
+  "capabilities": {
+    "scripts": {
+      "props": ["code", "src"]
+    }
+  },
+  "security": {
+    "untrusted": {
+      "allow": ["scripts"]
+    }
+  }
+}

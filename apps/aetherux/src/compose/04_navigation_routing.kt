@@ -75,7 +75,7 @@ fun NavigationRoutingScreen() {
             Text(
               text =
                 "Learn how to handle multi-screen routing with client-side navigation using declarative Router and Route tags.",
-              modifier = Modifier.tutorialBodyMedium().paragraph(),
+              modifier = Modifier.tutorialBodyMedium(),
             )
           }
 
@@ -103,6 +103,7 @@ fun NavigationRoutingScreen() {
                 color = AetherTheme.colors.textMuted,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.paragraph(),
               )
 
               // Click to Push screen
@@ -181,6 +182,7 @@ fun NavigationRoutingScreen() {
                 color = AetherTheme.colors.textMuted,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.paragraph(),
               )
 
               Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -302,19 +302,22 @@ const BUILTIN_SWIFTUI_SYMBOLS: &[&str] = &[
     "Animate",
     "AetherTrans",
     "AnimateTransform",
-    "ThreeLive",
-    "Lottie",
-    "MermaidLive",
     "NativeView",
     "NativeChart",
     "NativeVideoPlayer",
     "NativeMarkdown",
     "NativeWebView",
-    "NativeMapView",
-    "Map",
     "MapMarker",
     "CameraView",
-    "MediaPlayer",
+    // System QR / barcode scanner (twostraws/CodeScanner API and VisionKit).
+    "CodeScannerView",
+    "ScanResult",
+    "ScanError",
+    "ScanMode",
+    "DataScannerViewController",
+    "DataScannerViewControllerDelegate",
+    "RecognizedItem",
+    "AVMetadataObject",
     "LazyView",
     "Suspense",
     "ErrorBoundary",
@@ -406,6 +409,10 @@ pub fn validate_swift_file_with_icons(
         BUILTIN_SWIFTUI_SYMBOLS.iter().map(|s| (*s).to_string()).collect();
     for sym in known_workspace_components {
         allowed_symbols.insert(sym.clone());
+    }
+    for pkg in aether_native_view_registry::builtin_packages() {
+        allowed_symbols.insert(pkg.component().to_string());
+        allowed_symbols.extend(pkg.aliases("swiftui").map(str::to_string));
     }
 
     // 1. Validate imports (`AE2002`). Allow `import UIKit` when the file uses one of the supported
@@ -752,8 +759,10 @@ fn validate_struct_decl(
     let local_untrusted =
         parent_untrusted || s.screen_attribute().is_some_and(is_screen_attr_untrusted);
 
-    // Forbid `UIViewRepresentable`, `UIViewController`, etc. (`AE2002`)
-    for conf in &s.conformances {
+    // Forbid `UIViewRepresentable`, `UIViewController`, etc. (`AE2002`). A representable
+    // wrapping VisionKit's `DataScannerViewController` lowers to the system scanner.
+    let is_scanner_wrapper = crate::lower::code_scanner::is_data_scanner_wrapper(s);
+    for conf in s.conformances.iter().filter(|_| !is_scanner_wrapper) {
         let base = conf.split('<').next().unwrap_or(conf).trim();
         if FORBIDDEN_INTEROP_TYPES.contains(&base) {
             sink.error(

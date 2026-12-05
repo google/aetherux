@@ -82,7 +82,8 @@ public struct MermaidReport: Equatable, Sendable {
         width: Float(num($0, "width")), height: Float(num($0, "height")),
         callback: $0["callback"] as? String, tooltip: $0["tooltip"] as? String,
         polygon: ($0["polygon"] as? [NSNumber] ?? []).map(\.floatValue),
-        strokeSlop: Float(num($0, "strokeSlop")))
+        strokeSlop: Float(num($0, "strokeSlop")),
+        from: $0["from"] as? String, to: $0["to"] as? String)
     }
   }
 }
@@ -101,26 +102,29 @@ public struct MermaidLiveError: Error {}
 /// Renders Mermaid source with the native compiler (the `mermaid-live-ffi` C ABI). Thread-safe;
 /// call it off the main thread.
 public enum MermaidRenderer {
-  static func flags(_ theme: MermaidTheme, streaming: Bool) -> UInt32 {
+  static func flags(_ theme: MermaidTheme, streaming: Bool, edgeHits: Bool = false) -> UInt32 {
     let t: UInt32
     switch theme {
     case .light: t = MERMAID_LIVE_THEME_LIGHT
     case .dark: t = MERMAID_LIVE_THEME_DARK
     case .auto: t = MERMAID_LIVE_THEME_CSS_VARS
     }
-    return t | (streaming ? MERMAID_LIVE_STREAMING : 0)
+    return t | (streaming ? MERMAID_LIVE_STREAMING : 0) | (edgeHits ? MERMAID_LIVE_EDGE_HITS : 0)
   }
 
-  /// Renders `code` to a scene and report (about 50 µs for a typical diagram).
+  /// Renders `code` to a scene and report (about 50 µs for a typical diagram). With `edgeHits`,
+  /// edges are hit targets too (`kind == "edge"`).
   public static func render(
-    _ code: String, theme: MermaidTheme = .auto, streaming: Bool = false, svg: Bool = false
+    _ code: String, theme: MermaidTheme = .auto, streaming: Bool = false, svg: Bool = false,
+    edgeHits: Bool = false
   ) throws -> MermaidRender {
     var bytes = Array(code.utf8)
     if bytes.isEmpty { bytes = [0] }  // A valid pointer; the length below stays 0.
     let len = code.utf8.count
     guard
       let result = bytes.withUnsafeBufferPointer({
-        mermaid_live_render($0.baseAddress, len, flags(theme, streaming: streaming))
+        mermaid_live_render(
+          $0.baseAddress, len, flags(theme, streaming: streaming, edgeHits: edgeHits))
       })
     else { throw MermaidLiveError() }
     defer { mermaid_live_result_free(result) }

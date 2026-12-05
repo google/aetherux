@@ -1431,16 +1431,14 @@ class ComponentRegistryBuiltInNodeTypeTest : ComponentRegistryTestBase() {
       assertThat(vs.currentRoute).isEqualTo("/index")
       assertThat(vs.isTrusted).isTrue()
 
-      // 2b. Selecting another language in the segmented control updates storage and routes there.
+      // 2b. Selecting another language in the segmented control opens that dialect's own home page
+      // in place (`router.replace('/compose/index')` in apps/aetherux/src/index.tsx), resolved from
+      // the app server under its trust. The fake server answers it with this same landing page.
       composeTestRule.onNodeWithText("Compose").performClick()
-      composeTestRule.waitForIdle()
-      composeTestRule.onNodeWithText("Start tutorial ➔").performClick()
-      idleUntil { shownPaths.lastOrNull() == "/compose/00_overview_hub" }
-      assertThat(requested).contains("http://app.test/compose/00_overview_hub.pb")
-      composeTestRule.runOnUiThread {
-        composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-      }
-      idleUntil { shownPaths.lastOrNull() == "/index" }
+      idleUntil { shownPaths.lastOrNull() == "/compose/index" }
+      assertThat(requested).contains("http://app.test/compose/index.pb")
+      assertThat(vs.currentRoute).isEqualTo("/compose/index")
+      assertThat(vs.isTrusted).isTrue()
 
       // 3. The URL field keeps focus once `:focus` styles it, takes the typed URL, and Launch
       // commits it before its handler reads it.

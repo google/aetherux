@@ -251,8 +251,8 @@ fn test_form_onsubmit_event_boilerplate_and_array_spread() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let root = screen.root();
     let form_node = root.children().get(0).unwrap();
     assert_eq!(form_node.id(), "my_form");
@@ -316,8 +316,8 @@ fn test_select_option_lowering_to_select_options() {
             }
         "#;
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with select and options");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let root = screen.root();
     assert_eq!(root.id(), "country");
     assert_eq!(root.r#type(), layout_rust_proto::NodeType::Picker);
@@ -362,4 +362,38 @@ fn test_select_option_lowering_to_select_options() {
         "Missing Other option in HTML: {}",
         html
     );
+}
+
+/// A code editor seeded with a JSON document: the string seed is a string
+/// from the compiler to the first paint. It ships as `string_value`, the
+/// page's `dynamic_state` (what the runtime hydrates from) carries it as a
+/// JSON string, and the server-rendered `<textarea>` shows the document
+/// itself, with no trailing-newline workaround in the source.
+#[test]
+fn json_text_seed_reaches_the_first_paint_as_a_string() {
+    let tsx = r#"
+            export default function Editor() {
+                const [code, setCode] = useState('{\n  "kind": "plan2d",\n  "walls": [1, 2]\n}');
+                return (
+                    <Box id="root">
+                        <textarea id="editor" value={code} onChange={(e) => setCode(e.target.value)} />
+                        <Text id="echo">{code}</Text>
+                    </Box>
+                );
+            }
+        "#;
+    let document = "{\n  \"kind\": \"plan2d\",\n  \"walls\": [1, 2]\n}";
+    let pb_bytes = compile_str(tsx).expect("compile");
+    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("parse");
+    let seed = screen.initial_state().get("code").expect("seed `code`");
+    assert!(seed.has_string_value(), "{seed:?}");
+    assert_eq!(seed.string_value(), document);
+
+    let artifacts = ssr_artifacts(&pb_bytes, "/editor");
+    assert_eq!(artifacts.dynamic_state["code"], serde_json::Value::String(document.to_string()));
+    let html = artifacts.render_shell_root_with_state(&artifacts.dynamic_state);
+    let escaped = document.replace('"', "&quot;");
+    let shown = html.matches(document).count() + html.matches(escaped.as_str()).count();
+    assert!(shown >= 2, "the textarea and the echo must both show the document itself: {html}");
+    assert!(!html.contains("[object Object]"), "{html}");
 }

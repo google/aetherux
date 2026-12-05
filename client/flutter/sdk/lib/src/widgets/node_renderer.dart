@@ -1880,7 +1880,7 @@ final class _NodeWidgetState extends State<NodeWidget> {
         return _buildCanvasNode(context: context, tree: tree, node: node);
 
       case NodeType.cameraView:
-        return _buildCameraViewNode(tree: tree, node: node);
+        return _buildCameraViewNode(context: context, tree: tree, node: node);
     }
   }
 
@@ -3093,6 +3093,20 @@ final class _NodeWidgetState extends State<NodeWidget> {
         selection: TextSelection.collapsed(offset: boundVal.length),
         composing: TextRange.empty,
       );
+    } else if (rawKey.isEmpty && seededUnboundVal == null) {
+      // A computed `value` (no state key to bind): follow it when what it
+      // reads changes, as Android and iOS do, but never under the user's
+      // cursor.
+      final computed = node.textValue(vp);
+      if (widget.controller.unboundFieldValueChanged(slotKey, computed) &&
+          !fn.hasFocus &&
+          tc.text != computed) {
+        tc.value = tc.value.copyWith(
+          text: computed,
+          selection: TextSelection.collapsed(offset: computed.length),
+          composing: TextRange.empty,
+        );
+      }
     }
 
     final disabled = node.disabled(vp);
@@ -5629,6 +5643,8 @@ final class _NodeWidgetState extends State<NodeWidget> {
             'label': hit.label,
             'callback': hit.callback,
             'tooltip': hit.tooltip,
+            'from': hit.fromId,
+            'to': hit.toId,
             'x': tapOffset.dx,
             'y': tapOffset.dy,
           },
@@ -5973,8 +5989,16 @@ final class _NodeWidgetState extends State<NodeWidget> {
     );
   }
 
-  Widget _buildCameraViewNode({required UpbTree tree, required UpbNode node}) {
+  Widget _buildCameraViewNode({
+    required BuildContext context,
+    required UpbTree tree,
+    required UpbNode node,
+  }) {
     final vp = tree.viewportPtr;
+    final scans = _actionsMatching(tree, node, const <String>{
+      'onBarcodeScanned',
+    });
+    final slotKey = _controlSlotId(node, vp);
     final facing =
         CameraFacing.fromValue(node.cameraFacing(vp)) ??
         CameraFacing.unspecified;
@@ -6000,6 +6024,20 @@ final class _NodeWidgetState extends State<NodeWidget> {
       semanticLabel: semanticLabel,
       width: w,
       height: h,
+      onBarcodeScanned: scans.isEmpty
+          ? null
+          : (data, type) {
+              if (!mounted) {
+                return;
+              }
+              _fireActions(
+                scans,
+                slotKey,
+                context,
+                event: <String, Object?>{'data': data, 'type': type},
+                userGesture: false,
+              );
+            },
       overlayChildren: <Widget>[
         for (var i = 0; i < childCount; i++)
           NodeWidget(
@@ -8814,13 +8852,14 @@ _SimpleSvgXmlData? _resolveSimpleSvgForUrl(String url) {
     } else {
       final clean = url.startsWith('/') ? url.substring(1) : url;
       final srcDir = Platform.environment['TEST_SRCDIR'];
+      final fromManifest = _manifestRunfile('apps/aetherux/src/$clean');
       final candidates = <String>[
         clean,
         if (srcDir != null && srcDir.isNotEmpty) ...<String>[
           '$srcDir/$clean',
           '$srcDir/_main/apps/aetherux/src/$clean',
-          '$srcDir/_main/apps/aetherux/src/$clean',
         ],
+        if (fromManifest != null) fromManifest,
       ];
       for (final path in candidates) {
         final f = File(path);
@@ -9002,6 +9041,72 @@ ui.Image? _lookupPredecodedImage(String url) {
   return _predecodedImages[url];
 }
 
+/// The runfiles manifest's lines, read once (empty outside a test with one).
+List<String>? _runfilesManifest;
+
+/// The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in
+/// the runfiles manifest, else under the test's package (dev-time lookup of the
+/// app's sources).
+String? _manifestRunfile(String rel) {
+  final srcDir = Platform.environment['TEST_SRCDIR'];
+  final lines = _runfilesManifest ??= _readRunfilesManifest();
+  for (final line in lines) {
+    final space = line.indexOf(' ');
+    final key = space < 0 ? line : line.substring(0, space);
+    if (key == rel || key.endsWith('/$rel')) {
+      if (srcDir != null && File('$srcDir/$key').existsSync()) {
+        return '$srcDir/$key';
+      }
+      return space < 0 ? null : line.substring(space + 1);
+    }
+  }
+  return lines.isEmpty ? _testPackageRunfile(rel) : null;
+}
+
+/// [rel] under the nearest ancestor of the test's package (`$TEST_TARGET`) that
+/// has it, for runfiles trees without a manifest (e.g. remote execution).
+String? _testPackageRunfile(String rel) {
+  final env = Platform.environment;
+  final srcDir = env['TEST_SRCDIR'];
+  final target = env['TEST_TARGET'];
+  if (srcDir == null || srcDir.isEmpty || target == null) {
+    return null;
+  }
+  final workspace = env['TEST_WORKSPACE'] ?? '';
+  final package = target.replaceFirst(RegExp('^/+'), '').split(':').first;
+  final parts = package.isEmpty ? <String>[] : package.split('/');
+  for (var i = parts.length; i > 0; i--) {
+    final path = [
+      srcDir,
+      workspace,
+      ...parts.take(i),
+      rel,
+    ].where((p) => p.isNotEmpty).join('/');
+    if (FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound) {
+      return path;
+    }
+  }
+  return null;
+}
+
+List<String> _readRunfilesManifest() {
+  final env = Platform.environment;
+  for (final dir in <String?>[env['RUNFILES_DIR'], env['TEST_SRCDIR']]) {
+    if (dir == null || dir.isEmpty) {
+      continue;
+    }
+    final manifest = File('$dir/MANIFEST');
+    try {
+      if (manifest.existsSync()) {
+        return manifest.readAsLinesSync();
+      }
+    } on IOException {
+      return const <String>[];
+    }
+  }
+  return const <String>[];
+}
+
 File? _resolveLocalRasterFile(String url) {
   if (url.isEmpty ||
       url.startsWith('http://') ||
@@ -9011,13 +9116,14 @@ File? _resolveLocalRasterFile(String url) {
   }
   final clean = url.startsWith('/') ? url.substring(1) : url;
   final srcDir = Platform.environment['TEST_SRCDIR'];
+  final fromManifest = _manifestRunfile('apps/aetherux/src/$clean');
   final candidates = <String>[
     clean,
     if (srcDir != null && srcDir.isNotEmpty) ...<String>[
       '$srcDir/$clean',
       '$srcDir/_main/apps/aetherux/src/$clean',
-      '$srcDir/_main/apps/aetherux/src/$clean',
     ],
+    if (fromManifest != null) fromManifest,
   ];
   for (final p in candidates) {
     final f = File(p);
@@ -10658,6 +10764,19 @@ double svgHitRegionAreaAt(ClientSvgHitRegion region, double sx, double sy) {
   return area > 0 ? area : rw * rh;
 }
 
+/// A hit region's tap rank (§16.1): nodes and the like 0, `edge` 1,
+/// `subgraph` 2; lower wins.
+int svgHitRegionRank(String kind) {
+  switch (kind.trim().toLowerCase()) {
+    case 'edge':
+      return 1;
+    case 'subgraph':
+      return 2;
+    default:
+      return 0;
+  }
+}
+
 ClientSvgHitRegion? _hitTestSvgRegions(
   List<ClientSvgHitRegion> regions,
   String viewBox,
@@ -10678,20 +10797,19 @@ ClientSvgHitRegion? _hitTestSvgRegions(
     return null;
   }
   ClientSvgHitRegion? best;
-  var bestIsSubgraph = true;
+  var bestRank = 3;
   var bestArea = double.infinity;
   for (final region in regions) {
     final area = svgHitRegionAreaAt(region, svgPt.dx, svgPt.dy);
     if (area < 0) {
       continue;
     }
-    final isSubgraph = region.kind.trim().toLowerCase() == 'subgraph';
-    final wins = best == null
-        ? true
-        : (isSubgraph != bestIsSubgraph ? !isSubgraph : area <= bestArea);
-    if (wins) {
+    final rank = svgHitRegionRank(region.kind);
+    if (best == null ||
+        rank < bestRank ||
+        (rank == bestRank && area <= bestArea)) {
       best = region;
-      bestIsSubgraph = isSubgraph;
+      bestRank = rank;
       bestArea = area;
     }
   }
@@ -10761,9 +10879,7 @@ final class _SvgHitRegionsOverlay extends StatelessWidget {
                       );
                       final vw = math.max(1.0, rect.width);
                       final vh = math.max(1.0, rect.height);
-                      final a11yName = hit.label.isNotEmpty
-                          ? hit.label
-                          : hit.id;
+                      final a11yName = hit.a11yName;
                       return Positioned(
                         left: rect.left,
                         top: rect.top,

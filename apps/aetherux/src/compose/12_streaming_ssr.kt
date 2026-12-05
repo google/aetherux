@@ -56,7 +56,7 @@ fun StreamingSsrScreen() {
         Text(
           text =
             "Learn how out-of-order HTML stream chunks and Suspense boundaries deliver fast initial time-to-first-byte (TTFB) shells with minimal layout shifts.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -80,6 +80,7 @@ fun StreamingSsrScreen() {
             "The server delivers everything above the <Suspense /> boundary synchronously in the first HTTP response chunk, minimizing layout shifts and optimizing network efficiency.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
       }
 
@@ -114,6 +115,7 @@ fun StreamingSsrScreen() {
               "The server streams this section after initial paint using <template> and <script> DOM replacement without requiring client-side stream reader libraries.",
             color = AetherTheme.colors.textMuted,
             fontSize = 14.sp,
+            modifier = Modifier.paragraph(),
           )
         }
       }

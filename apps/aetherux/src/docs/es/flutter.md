@@ -12,34 +12,49 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Integración con Flutter"
-sidebar_title: "Integración con Flutter"
+title: "Integrar en Flutter"
+sidebar_title: "Flutter"
+description: "Instala package:aether_flutter e integra superficies A2UI nativas o dirigidas por servidor dentro de un árbol de widgets de Flutter existente."
 layout: "default"
 ---
 
-Aether proporciona un SDK de cliente opcional para Flutter
-(`package:aether_flutter`) respaldado por el núcleo compartido en Rust mediante
-`dart:ffi`, con empaquetado de recursos sin conexión y recarga en caliente en
-vivo a través de Server-Sent Events (SSE). Puedes integrar `AetherHost` como una
-superficie inalámbrica controlada por el servidor o de [A2UI](a2ui) dentro de
-una aplicación de Flutter existente, o bien generar y distribuir un destino
-independiente de Flutter junto con Android, iOS y Web.
+Instala `package:aether_flutter` para integrar superficies A2UI en vivo y
+dirigidas por servidor dentro de cualquier árbol de widgets de Flutter. El
+SDK renderiza widgets nativos de Flutter respaldados por el núcleo
+compartido de Rust mediante `dart:ffi`.
 
-> [!TIP] Además de usar Flutter como entorno de ejecución de cliente, los
-> equipos con bases de código existentes en Flutter pueden crear pantallas
-> multiplataforma de Aether directamente en Dart (`StatelessWidget` y
-> `StatefulWidget` con `package:flutter/material.dart`) ejecutando
-> `bin/aether init my-app --dialect=flutter` o
-> `bin/aether migrate <src> --from=flutter`. Cada ruta `.dart` se compila en las
-> mismas cargas útiles de IU nativa y HTML con SSR para Android, iOS, Web y
-> Flutter.
+## Antes de empezar
 
-## Integra `AetherHost` en una aplicación de Flutter existente
+*   **SDK de Flutter**: 3.24 o superior.
+*   **SDK de Dart**: 3.6 o superior.
 
-Integra `AetherHost` dentro de cualquier árbol de widgets existente de Flutter
-para renderizar diseños compilados o tarjetas de agentes A2UI en transmisión, y
-comparte estado y devoluciones de llamada con tu aplicación host mediante
-`StateBridge`:
+## Instala el paquete
+
+Agrega `aether_flutter` como dependencia de Git en `pubspec.yaml`:
+
+```yaml
+dependencies:
+  aether_flutter:
+    git:
+      url: https://github.com/google/aetherux.git
+      path: client/flutter/sdk
+      ref: main
+```
+
+Ejecuta `flutter pub get` para obtener el paquete. Para enlazar en su lugar
+con una copia local del repositorio, reemplaza `git:` por
+`path: ../aetherux/client/flutter/sdk`.
+
+El SDK declarativo de Flutter agrega `2.4 MB` comprimidos a una app de
+Flutter existente, o `4.0 MB` al incluir el motor de JavaScript integrado
+para rutas con scripts. Consulta [Por qué Aether](why#runtime-cost) para
+ver el desglose completo.
+
+## Integra `AetherHost`
+
+Crea un `RuntimeController`, carga los bytes del diseño compilado, adjunta
+un `StateBridge` para el estado compartido y los callbacks del host, y
+monta `AetherHost` en tu árbol de widgets:
 
 <!-- snippet: host -->
 
@@ -71,7 +86,7 @@ class _CartHostPageState extends State<CartHostPage> {
       ..registerHostFunction(
         'checkout',
         (instanceId, args, payload, payloadType) async {
-          // Trigger native Flutter checkout flow
+          // Trigger native Flutter checkout flow.
           return null;
         },
       );
@@ -93,118 +108,38 @@ class _CartHostPageState extends State<CartHostPage> {
 }
 ```
 
-## Genera y compila un destino greenfield de Flutter
+## Conecta el estado, las funciones del host y las herramientas de agentes
 
-En aplicaciones multiplataforma greenfield, Flutter es una plataforma de destino
-opcional. Agrega `"flutter"` al arreglo `"platforms"` en
-`aether_app_config.json`, o pasa `--platform=flutter` a la CLI:
+*   **Estado bidireccional (`StateBridge`)**: Envía valores de Dart a la
+    superficie integrada con `setInt`, `setString` o `setBool`, y
+    suscríbete a las mutaciones de la superficie sin reconstruir toda la
+    página.
+*   **Callbacks del host**: Registra controladores asíncronos de Dart con
+    `registerHostFunction` para que los diseños puedan activar la
+    navegación del host o complementos de la plataforma mediante
+    `Aether.host("...")`. Consulta [Funciones del host](host_functions).
+*   **Herramientas de agentes**: Expón las acciones de pantalla registradas
+    mediante `useTool` a los agentes del host con `AgentToolBridge`.
+*   **Liberación determinista**: Llama a `_bridge.dispose()` y
+    `_controller.dispose()` en `State.dispose()` para liberar de inmediato
+    los descriptores FFI de Rust.
 
-```bash
-# 1. Scaffold a project with Flutter enabled
-bin/aether init my-app --platform=flutter
+## Solución de problemas
 
-# 2. Compile layouts and stage the Flutter package in apps/my-app/flutter/
-bin/aether build my-app --platform=flutter
+*   **Registros unificados del entorno de ejecución**: Durante el
+    desarrollo, el SDK de Flutter reenvía los errores no capturados de Dart
+    y de diseño FFI a `aether dev`. Inspecciónalos en la pestaña
+    **Console** de Studio o ejecuta `aether logs --source flutter`.
+*   **Carga de la biblioteca FFI**: Ejecuta
+    `aether doctor --platform=flutter` para verificar que los recursos
+    nativos de Dart y la biblioteca compartida del núcleo de Rust estén
+    preparados.
 
-# 3. Verify Flutter toolchain prerequisites (Flutter SDK, Dart FFI)
-bin/aether doctor --platform=flutter
-```
+## Siguientes pasos
 
-Durante la compilación, la cadena de herramientas ejecuta cuatro pasos
-automáticamente:
-
-1.  Compila las pantallas de Compose, SwiftUI, JSX y Flutter (`.dart`) en
-    diseños binarios de IU precompilados.
-2.  Prepara los paquetes precompilados, los tokens de diseño y el estado inicial
-    en `flutter/assets/aether/`.
-3.  Genera `flutter/lib/aether_bundle.dart` con los metadatos de rutas y los
-    ajustes de red de `aether_app_config.json`.
-4.  Resuelve los paquetes de vistas nativas de la aplicación, fusiona
-    `pubspec_deps` en `pubspec.yaml` y genera
-    `flutter/lib/native/native_views_registry.dart` a partir de los manifiestos
-    de los paquetes.
-
-### Ciclo de vida de arranque
-
-En el siguiente diagrama se ilustra cómo se inicializa el cliente de Flutter al
-abrirse:
-
-```text
-┌────────────────────────────────────────────────────────┐
-│ 1. Launch app                                          │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 2. Load local bundled assets (AppBundle.load())        │
-│    Render initial frame locally                        │
-└──────────────────────────┬─────────────────────────────┘
-                           ▼
-┌────────────────────────────────────────────────────────┐
-│ 3. Connect dev SSE stream (/_aether/api/v1/subscribe)  │
-│    Live subtree rebuilds on code edits (hot reload)    │
-└────────────────────────────────────────────────────────┘
-```
-
-1.  **Arranque en frío sin conexión**: al iniciarse, `AppScreen` lee los diseños
-    empaquetados directamente desde los recursos de Flutter (`assets/aether/`) y
-    renderiza el primer fotograma localmente sin esperar una respuesta de la
-    red.
-2.  **Flujo de actualizaciones en vivo (SSE)**: en el modo de desarrollo,
-    `SseClient` se conecta a `/_aether/api/v1/subscribe?platform=flutter` para
-    recibir actualizaciones de IU en tiempo real y deltas de estado a medida que
-    editas los archivos.
-
-### Configura la red y la identidad visual
-
-La canalización de compilación de Flutter lee los ajustes de red e identidad
-visual de tu proyecto directamente desde `aether_app_config.json`:
-
-*   **Configuración de red**: configura el host y el puerto en el bloque
-    `server` de `aether_app_config.json`. El script de preparación escribe la
-    configuración del endpoint en `lib/aether_bundle.dart`:
-
-    ```json
-    {
-      "host": "127.0.0.1",
-      "port": 8080,
-      "subscribe_path": "/_aether/api/v1/subscribe",
-      "default_route": "/index",
-      "client_version": "v1"
-    }
-    ```
-
-*   **Identidad visual de la aplicación**: el script de compilación completa el
-    título de la aplicación en `AppBundle` y `pubspec.yaml` a partir de la
-    propiedad `"name"` en `aether_app_config.json`.
-
-## Ejecuta durante el desarrollo
-
-### Inicia el servidor de desarrollo
-
-Para habilitar la recarga en caliente mediante SSE en vivo mientras desarrollas,
-inicia el servidor de desarrollo de Aether:
-
-```bash
-bin/aether dev --app=my-app
-```
-
-### Ejecuta con la CLI de Flutter
-
-Navega al directorio preparado de Flutter e inicia la aplicación en tu
-dispositivo de destino:
-
-```bash
-cd apps/my-app/flutter
-flutter run
-```
-
-## Inspecciona errores y registros en tiempo de ejecución
-
-Durante el desarrollo, el SDK de Flutter captura los errores no controlados de
-Dart y de diseño por FFI y los reenvía al servidor de desarrollo:
-
-*   **Informes de fallos**: captura errores no controlados en tiempo de
-    ejecución, errores al adjuntar diseños y fallos de red.
-*   **Registros unificados**: los errores de Flutter capturados aparecen en la
-    pestaña **Console** de Studio y se pueden consultar desde tu terminal con
-    `bin/aether logs --source flutter`.
+*   Transmite respuestas de agentes en vivo en `AetherHost` en
+    [Transmitir superficies A2UI en vivo](a2ui).
+*   Compila y distribuye un destino de Flutter independiente en
+    [Crear y previsualizar una app](multiplatform_apps).
+*   Revisa el funcionamiento interno del entorno de ejecución de Flutter en
+    [`client/flutter/README.md`](https://github.com/google/aetherux/blob/main/client/flutter/README.md).

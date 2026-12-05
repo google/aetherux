@@ -72,6 +72,7 @@ fun LazyFeedItem() {
         "The application streamed and mounted this component bundle dynamically when you scrolled to the bottom of the feed.",
       color = AetherTheme.colors.primary,
       fontSize = 12.sp,
+      modifier = Modifier.paragraph(),
     )
   }
 }

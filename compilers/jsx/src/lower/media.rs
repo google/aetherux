@@ -428,14 +428,20 @@ enum MediaAsk {
     RemotePlayback,
 }
 
-/// Whether `node` is a `<Video>`, `<Audio>`, or `@aether/media-player` (`<MediaPlayer>`).
+/// Whether `node` is a `<Video>`, `<Audio>`, or a media native view (manifest `media`).
 pub(super) fn is_media_node(node: UINodeView<'_>) -> bool {
-    matches!(node.r#type(), NodeType::Video | NodeType::Audio)
-        || (node.r#type() == NodeType::NativeView && node.custom_type() == "MediaPlayer")
+    matches!(node.r#type(), NodeType::Video | NodeType::Audio) || is_media_native_view(node)
 }
 
-/// Whether `node` is a video-capable media node (`<Video>` or `<MediaPlayer>`).
+/// Whether `node` is a video-capable media node (`<Video>` or a media native view).
 pub(super) fn is_video_like_media_node(node: UINodeView<'_>) -> bool {
-    node.r#type() == NodeType::Video
-        || (node.r#type() == NodeType::NativeView && node.custom_type() == "MediaPlayer")
+    node.r#type() == NodeType::Video || is_media_native_view(node)
+}
+
+/// Whether `node` is a native view whose package declares `"media": true`.
+fn is_media_native_view(node: UINodeView<'_>) -> bool {
+    node.r#type() == NodeType::NativeView
+        && node.custom_type().to_str().is_ok_and(|c| {
+            aether_web_ssr::native_views::native_view_schema(c).is_some_and(|s| s.media)
+        })
 }

@@ -12,15 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//third_party/bazel_rules/rules_cc/cc:cc_library.bzl", "cc_library")
-load("@rules_python//python:proto.bzl", "py_proto_library")
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
-load("//third_party/protobuf/bazel:cc_proto_library.bzl", "cc_proto_library")
-load("//third_party/protobuf/bazel:proto_library.bzl", "proto_library")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
-load("//tools/build_defs/swift:swift_proto_library.bzl", "swift_proto_library")
-load("@protobuf//rust:defs.bzl", "rust_proto_library")
+load("//build_defs:apple.bzl", "swift_library", "swift_module_reexports", "swift_proto_library")
+load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:proto.bzl", "cc_proto_library", "proto_library", "rust_upb_proto_alias", "rust_upb_proto_library", "rust_upb_proto_runtime")
+load("//build_defs:python.bzl", "py_binary", "py_proto_library")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 package(
     default_applicable_licenses = ["//:license"],
@@ -33,7 +29,7 @@ proto_library(
     name = "layout_proto",
     srcs = ["layout.proto"],
     deps = [
-        "//google/api/expr/v1alpha1:expr",
+        "//deps/proto:expr_proto",
     ],
 )
 
@@ -59,18 +55,24 @@ swift_proto_library(
 
 swift_proto_library(
     name = "expr_swift_proto",
-    deps = ["//google/api/expr/v1alpha1:expr"],
+    deps = ["//deps/proto:expr_proto"],
 )
 
-genrule(
+# The Swift protos' module names are the build's own (after the proto_library labels), so sources
+# import them through `AetherProtocol`, which re-exports them.
+swift_module_reexports(
     name = "aether_protocol_export_swift",
-    outs = ["AetherProtocolExport.swift"],
-    cmd = "echo '@_exported import aether_ux_protocol_layout_proto' > $@ && echo '@_exported import google_api_expr_v1alpha1_expr' >> $@",
+    out = "AetherProtocolExport.swift",
+    deps = [
+        ":expr_swift_proto",
+        ":layout_swift_proto",
+    ],
 )
 
 swift_library(
     name = "AetherProtocol",
     srcs = [":aether_protocol_export_swift"],
+    module_name = "AetherProtocol",
     deps = [
         ":expr_swift_proto",
         ":layout_swift_proto",
@@ -82,7 +84,7 @@ proto_library(
     srcs = ["repository_bundle.proto"],
     deps = [
         ":layout_proto",
-        "//google/api/expr/v1alpha1:expr",
+        "//deps/proto:expr_proto",
     ],
 )
 
@@ -91,12 +93,21 @@ cc_proto_library(
     deps = [":repository_bundle_proto"],
 )
 
-rust_proto_library(
+# The protobuf Rust runtime (upb kernel) as the crate `protobuf`, and the Rust
+# protos built on it.
+rust_upb_proto_runtime(name = "protobuf")
+
+rust_upb_proto_alias(
+    name = "expr_rust_proto",
+    actual = "//deps/proto:expr_rust_proto",
+)
+
+rust_upb_proto_library(
     name = "layout_rust_proto",
     deps = [":layout_proto"],
 )
 
-rust_proto_library(
+rust_upb_proto_library(
     name = "repository_bundle_rust_proto",
     deps = [":repository_bundle_proto"],
 )
@@ -118,6 +129,7 @@ py_binary(
     data = [
         "dictionary/aether_v1.dict",
     ],
+    type_checking = True,
 )
 
 py_proto_library(
@@ -151,7 +163,7 @@ rust_library(
         ":layout_rust_proto",
         ":protobuf",
         "//common:aether_common",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 

@@ -16,7 +16,7 @@
 
 # Agent Instructions for `{{APP_NAME}}`
 
-This is an AetherUX cross-platform application that compiles into native UI for
+This is an Aether cross-platform application that compiles into native UI for
 **Android** (Jetpack Compose), **iOS** (SwiftUI), **Web** (HTML + JS runtime),
 and **Flutter**.
 
@@ -103,7 +103,7 @@ or modifying screens:
 -   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
     -   Built-in cross-platform catalog icons (`home`, `search`, `favorite`,
         `settings`, etc.) render as native SF Symbols on iOS and styled Material
-        Symbols on Android, Flutter, and Web.
+        Symbols on Android, Web, and Flutter.
     -   Use any of the ~2,500+ Material Symbols via `material:<name>` in JSX
         (`<Icon name="material:rocket_launch" size={20} />`),
         `Icons.Default.<Name>` / `Icons.Rounded.<Name>` in Compose,
@@ -120,12 +120,12 @@ or modifying screens:
         compile time; open-ended runtime icon strings emit `AE1103` unless
         listed in `icons.material.include`.
 
-## 3. Build, Debugging, and Verification Commands
+## 3. Build, debugging, and verification commands
 
--   **Live dev server**: `bin/aether dev --app apps/{{APP_NAME}}` (`--qr` prints
-    a LAN QR code for Android/iOS companion preview)
--   **Build & check structured diagnostics**:
-    `bin/aether build --app apps/{{APP_NAME}} --diagnostic-format json`
--   **Stream AI-formatted runtime error logs**: `bin/aether logs --format=ai`
-    (or `bin/aether logs -e`)
--   **Inspect a reference mock**: `bin/aether inspect <path/to/mock.png>`
+-   **Live dev server**: `aether dev --app apps/{{APP_NAME}}` (`--qr` prints
+    a LAN QR code for Android and iOS companion preview)
+-   **Build and check structured diagnostics**:
+    `aether build --app apps/{{APP_NAME}} --diagnostic-format json`
+-   **Stream AI-formatted runtime error logs**: `aether logs --format=ai`
+    (or `aether logs -e`)
+-   **Inspect a reference mock**: `aether inspect <path/to/mock.png>`

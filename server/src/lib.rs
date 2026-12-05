@@ -593,7 +593,64 @@ impl Server {
         }
         Ok(val)
     }
+
+    /// The app's `src/` and `dist/` directories.
+    fn source_dirs(&self) -> (PathBuf, PathBuf) {
+        let src_dir = self.state.project_root.join(&self.state.config.routing.src_dir);
+        let p = PathBuf::from(&self.state.config.routing.dist_dir);
+        let dist_dir = if p.is_absolute() { p } else { self.state.project_root.join(p) };
+        (src_dir, dist_dir)
+    }
+
+    /// Draws a checked-in route file a native view package claims (`aot.route_extensions`,
+    /// `chart.d3.js`) under `src/` (or `dist/`) with the package's ahead-of-time compiler into
+    /// a zero-JS `UIScreen` protobuf (`NodeType::Svg` + `SvgHitRegion`s), strictly enforcing
+    /// checked-in provenance. `inputs` are the compiler's props (`aot.inputs`).
+    pub fn compile_native_view_screen(
+        &self,
+        rel_src_path: &std::path::Path,
+        inputs: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Vec<u8>, ServerError> {
+        use aether_web_ssr::ProtoSerialize as _;
+        let (src_dir, dist_dir) = self.source_dirs();
+        let mut req = jit::aot_route::AotRouteRequest::checked_in(rel_src_path);
+        req.inputs = inputs;
+        let route =
+            jit::aot_route::compile_checked_in(&self.state.project_root, &src_dir, &dist_dir, &req)
+                .map_err(|e| ServerError::new(e.to_string()))?;
+        let screen = jit::aot_route::build_screen("", "", &route, None);
+        screen
+            .serialize()
+            .map(|b| b.to_vec())
+            .map_err(|e| ServerError::new(format!("Failed to serialize route UIScreen: {e}")))
+    }
+
+    /// Draws a checked-in route file like [`Self::compile_native_view_screen`] into an
+    /// incremental `ActionResponse` (`TreePatches` `UpdateNode` on `node_id` + optional
+    /// `StateDelta`), strictly enforcing checked-in provenance.
+    pub fn compile_native_view_action_response(
+        &self,
+        rel_src_path: &std::path::Path,
+        node_id: &str,
+        inputs: serde_json::Map<String, serde_json::Value>,
+        state_updates: Option<&serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<layout_rust_proto::ActionResponse, ServerError> {
+        let (src_dir, dist_dir) = self.source_dirs();
+        let mut req = jit::aot_route::AotRouteRequest::checked_in(rel_src_path);
+        req.inputs = inputs;
+        let route =
+            jit::aot_route::compile_checked_in(&self.state.project_root, &src_dir, &dist_dir, &req)
+                .map_err(|e| ServerError::new(e.to_string()))?;
+        Ok(jit::aot_route::build_action_response(node_id, &route, state_updates))
+    }
 }
+
+/// Held by the tests that build a `Server` and by those that read the process-wide state
+/// building one replaces (the app config and mock data caches). Tests run on parallel
+/// threads, so without it one test's `Server::builder` swaps that state under another.
+#[cfg(test)]
+pub(crate) static SERVER_GLOBALS_TEST_LOCK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 mod h2c_tests {
@@ -967,6 +1024,7 @@ mod h2c_tests {
 
     #[tokio::test]
     async fn test_server_builder_and_layout_provider_html_and_pb() {
+        let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
         #[cfg(not(feature = "bazel"))]
         use aether_web_ssr::ProtoSerialize as _;
         #[cfg(feature = "bazel")]

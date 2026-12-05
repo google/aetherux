@@ -52,6 +52,10 @@ pub struct RenderCommand {
     pub timeout: Duration,
     /// The working directory (default: the fitted file's directory).
     pub cwd: Option<PathBuf>,
+    /// Extra environment variables (a [`RendererPreset`]'s project, module and entry point).
+    pub env: Vec<(String, String)>,
+    /// Set to kill a running render (an MCP `notifications/cancelled`).
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// Where one native render should land.
@@ -64,7 +68,13 @@ pub struct RenderTarget {
 
 impl RenderCommand {
     pub fn new(template: impl Into<String>) -> Self {
-        Self { template: template.into(), timeout: Duration::from_secs(120), cwd: None }
+        Self {
+            template: template.into(),
+            timeout: Duration::from_secs(120),
+            cwd: None,
+            env: Vec::new(),
+            cancel: None,
+        }
     }
 
     /// Writes `source` to a scratch copy of `original` (same file name), runs the command, and
@@ -101,12 +111,22 @@ impl RenderCommand {
             for (name, _, value) in &vars {
                 script = script.replace(&format!("{{{name}}}"), &shell_quote(value));
             }
+            // Output goes to a file, not a pipe: a chatty build (Gradle, `flutter test`) would fill
+            // a pipe nobody reads until the command exits, and hang until the timeout.
+            let log_path = scratch.join("render.log");
+            let log = std::fs::File::create(&log_path)
+                .map_err(|e| format!("cannot create {}: {e}", log_path.display()))?;
+            let log_err =
+                log.try_clone().map_err(|e| format!("cannot open {}: {e}", log_path.display()))?;
             let mut cmd = Command::new("sh");
             cmd.arg("-c")
                 .arg(&script)
                 .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped());
+                .stdout(Stdio::from(log))
+                .stderr(Stdio::from(log_err));
+            for (key, value) in &self.env {
+                cmd.env(key, value);
+            }
             for (_, env, value) in &vars {
                 cmd.env(env, value);
             }
@@ -116,9 +136,10 @@ impl RenderCommand {
             if let Some(dir) = cwd.filter(|d| d.is_dir()) {
                 cmd.current_dir(dir);
             }
-            let output = run_with_timeout(cmd, self.timeout)?;
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
+            let status = run_with_timeout(cmd, self.timeout, self.cancel.as_deref())?;
+            if !status.success() {
+                let output = std::fs::read(&log_path).unwrap_or_default();
+                let stderr = String::from_utf8_lossy(&output);
                 let tail: String = stderr
                     .lines()
                     .rev()
@@ -128,7 +149,7 @@ impl RenderCommand {
                     .rev()
                     .collect::<Vec<_>>()
                     .join("\n");
-                return Err(format!("render command exited with {}: {tail}", output.status));
+                return Err(format!("render command exited with {status}: {tail}"));
             }
             let img = image::open(&out_png)
                 .map_err(|e| {
@@ -162,7 +183,7 @@ fn trim_float(v: f64) -> String {
 }
 
 /// `value` as one POSIX shell word.
-fn shell_quote(value: &str) -> String {
+pub(crate) fn shell_quote(value: &str) -> String {
     if !value.is_empty()
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-+:=@%,".contains(&b))
     {
@@ -184,22 +205,57 @@ fn scratch_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn run_with_timeout(mut cmd: Command, timeout: Duration) -> Result<std::process::Output, String> {
+fn run_with_timeout(
+    mut cmd: Command,
+    timeout: Duration,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<std::process::ExitStatus, String> {
+    let cancelled = || cancel.is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed));
+    if cancelled() {
+        return Err("render cancelled".to_string());
+    }
+    // A cancellable render (MCP) runs in its own process group, so a cancel or timeout also
+    // stops what the adapter started (Gradle, `flutter test`, Chromium), not just its shell. A
+    // CLI render stays in the terminal's group, where Ctrl-C reaches it.
+    let own_group = cancel.is_some();
+    #[cfg(unix)]
+    if own_group {
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    }
     let mut child = cmd.spawn().map_err(|e| format!("cannot run render command: {e}"))?;
     let began = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
+            Ok(None) if cancelled() => {
+                kill_tree(&mut child, own_group);
+                return Err("render cancelled".to_string());
+            }
             Ok(None) if began.elapsed() >= timeout => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_tree(&mut child, own_group);
                 return Err(format!("render command timed out after {}s", timeout.as_secs()));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(10)),
             Err(e) => return Err(format!("render command failed: {e}")),
         }
     }
-    child.wait_with_output().map_err(|e| format!("render command failed: {e}"))
+    child.wait().map_err(|e| format!("render command failed: {e}"))
+}
+
+/// Kills `child` and, when it leads its own process group (Unix), the rest of the group.
+fn kill_tree(child: &mut std::process::Child, own_group: bool) {
+    #[cfg(not(unix))]
+    let _ = own_group;
+    #[cfg(unix)]
+    if own_group {
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -254,6 +310,22 @@ mod tests {
             .render("x", &original, RenderTarget { width_px: 1, height_px: 1, density: 1.0 })
             .unwrap_err();
         assert!(err.contains("timed out"), "{err}");
+        // A cancel kills a running render promptly.
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancellable =
+            RenderCommand { cancel: Some(flag.clone()), ..RenderCommand::new("sleep 30") };
+        let setter = flag.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            setter.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let began = Instant::now();
+        let err = cancellable
+            .render("x", &original, RenderTarget { width_px: 1, height_px: 1, density: 1.0 })
+            .unwrap_err();
+        t.join().unwrap();
+        assert!(err.contains("cancelled"), "{err}");
+        assert!(began.elapsed() < Duration::from_secs(5), "took {:?}", began.elapsed());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

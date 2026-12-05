@@ -18,7 +18,7 @@ import UIKit
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Shared fixtures and harness for tests that render the canonical golden routes end to end:
 /// `ClientRenderBenchmarkTest` (latency) and `RenderParityTest` (pixel fingerprints).

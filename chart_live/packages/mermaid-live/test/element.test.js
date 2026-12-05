@@ -221,6 +221,30 @@ test('the focus ring follows a target outline, or its box', async () => {
   assert.equal(polygon.style.display, 'none');
 });
 
+test('edge-hits makes edges targets that fire edge-click', async () => {
+  const code = 'flowchart LR\n  A e1@--> B\n';
+  const plain = await mount(`<mermaid-live code="${code}"></mermaid-live>`);
+  assert.ok(plain.report.hits.every((h) => h.kind !== 'edge'));
+  const el =
+      await mount(`<mermaid-live edge-hits code="${code}"></mermaid-live>`);
+  const nodeClicks = events(el, 'node-click');
+  const edgeClicks = events(el, 'edge-click');
+  // Keyboard order: A, B, then the edge.
+  assert.deepEqual(el.report.hits.map((h) => h.kind), ['node', 'node', 'edge']);
+  for (let i = 0; i < 3; i++) {
+    el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight'}));
+  }
+  el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));
+  assert.equal(nodeClicks.length, 0);
+  assert.deepEqual(
+      edgeClicks.map((e) => [e.id, e.from, e.to]), [['e1', 'A', 'B']]);
+  const polyline = el.shadowRoot.querySelector('.focus polyline');
+  assert.equal(polyline.style.display, '', 'the focus ring follows the edge');
+  el.removeAttribute('edge-hits');
+  await el.updateComplete;
+  assert.ok(el.report.hits.every((h) => h.kind !== 'edge'));
+});
+
 test('editable shows the source and its diagnostics', async () => {
   const el =
       await mount(`<mermaid-live editable code="${FLOWCHART}"></mermaid-live>`);

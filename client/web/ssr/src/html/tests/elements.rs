@@ -683,6 +683,113 @@ fn test_link_and_anchor_attributes_emission() {
 }
 
 #[test]
+fn test_dynamic_anchor_href_emits_reactive_attr_comment() {
+    let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
+    let frozen = registry.freeze();
+
+    let url_expr = || {
+        let mut e = expr_rust_proto::Expr::new();
+        e.ident_expr_mut().set_name("state.url");
+        e
+    };
+    let bind_url = |n: &mut layout_rust_proto::UINode| {
+        let mut b = layout_rust_proto::StateBinding::new();
+        b.set_field(layout_rust_proto::BindingField::Url);
+        b.set_ast(url_expr());
+        n.state_bindings_mut().push(b);
+    };
+
+    let mut screen = layout_rust_proto::UIScreen::new();
+    screen.set_screen_id("dyn_links_test");
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Box);
+
+    let mut text_link = layout_rust_proto::UINode::new();
+    text_link.set_id("dyn_text_a");
+    text_link.set_type(layout_rust_proto::NodeType::Text);
+    text_link.set_semantic_tag(layout_rust_proto::SemanticTag::A);
+    text_link.set_text_value("Dynamic Text Link");
+    bind_url(&mut text_link);
+    root.children_mut().push(text_link);
+
+    let mut stack_link = layout_rust_proto::UINode::new();
+    stack_link.set_id("dyn_stack_a");
+    stack_link.set_type(layout_rust_proto::NodeType::Stack);
+    stack_link.set_semantic_tag(layout_rust_proto::SemanticTag::A);
+    bind_url(&mut stack_link);
+    root.children_mut().push(stack_link);
+
+    let mut box_link = layout_rust_proto::UINode::new();
+    box_link.set_id("dyn_box_a");
+    box_link.set_type(layout_rust_proto::NodeType::Box);
+    box_link.set_semantic_tag(layout_rust_proto::SemanticTag::A);
+    bind_url(&mut box_link);
+    root.children_mut().push(box_link);
+
+    screen.set_root(root);
+
+    // 1. State starts empty during SSR: omit initial `href` attribute, but
+    //    still emit reactive `ae-attr` comments so client hydration populates it.
+    let empty_art = transcode_upb_screen_direct(
+        &screen,
+        "/dyn_links",
+        "/_aether/styles/aether.css",
+        "hash",
+        r#"{"url":""}"#,
+        true,
+        &frozen,
+    )
+    .unwrap();
+    let url_ast = url_expr();
+    let expected_hash = crate::expr::compute_expression_hash(
+        &crate::expr::proto_ast_to_expr_string(&url_ast.as_view()),
+    );
+    assert!(
+        !empty_art.shell_root_html.contains(" href="),
+        "empty initial state.url must not emit an empty href attribute:\n{}",
+        empty_art.shell_root_html
+    );
+    for id in ["dyn_text_a", "dyn_stack_a", "dyn_box_a"] {
+        let comment = format!("<!--ae-attr:{id}:url:href:{expected_hash}-->");
+        assert!(
+            empty_art.shell_root_html.contains(&comment),
+            "missing reactive href comment {comment} in:\n{}",
+            empty_art.shell_root_html
+        );
+    }
+    assert!(
+        empty_art.route_scripts.page_js.contains(&expected_hash),
+        "route manifest script must include {expected_hash}:\n{}",
+        empty_art.route_scripts.page_js
+    );
+
+    // 2. Non-empty initial state.url emits both initial `href` and reactive comment.
+    let filled_art = transcode_upb_screen_direct(
+        &screen,
+        "/dyn_links",
+        "/_aether/styles/aether.css",
+        "hash",
+        r#"{"url":"https://example.com/item"}"#,
+        true,
+        &frozen,
+    )
+    .unwrap();
+    assert!(
+        filled_art.shell_root_html.contains("href=\"https://example.com/item\""),
+        "non-empty initial state.url must render initial href:\n{}",
+        filled_art.shell_root_html
+    );
+    assert!(
+        filled_art
+            .shell_root_html
+            .contains(&format!("<!--ae-attr:dyn_stack_a:url:href:{expected_hash}-->")),
+        "non-empty initial state.url must still emit reactive href comment:\n{}",
+        filled_art.shell_root_html
+    );
+}
+
+#[test]
 fn test_phase3_structural_elements_emission() {
     let registry = crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development);
     let frozen = registry.freeze();

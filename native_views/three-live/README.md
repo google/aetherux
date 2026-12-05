@@ -27,6 +27,20 @@ single Boa runtime, and the web template. The engine is a separate project.
 "native_views": {"@aether/three-live": "^1.2"}
 ```
 
+The props are declared in [`aether_native_view.json`](aether_native_view.json)
+and typed in [`index.d.ts`](index.d.ts); [`web/web.html`](web/web.html) maps
+each to the `<three-live>` / `<xr-live>` attribute it sets (mostly the same name
+in kebab case). On the web an optional prop left unset renders no attribute, so
+the element keeps its own default; a reactive prop is forwarded live when its
+binding changes, and a binding that returns to an engine default (`"auto"`, or
+`"none"` for `sectionCap`) drops the attribute. Web-only engine attributes
+include `sectionGizmo`, `sectionCap`, `sectionCapColor`, `cameraFitFill`,
+`cutaway`, `shadowMaps`, `renderer`, `autoRotateDelay` and `rotationPerSecond`.
+`capabilities` and `allow-client-scripts` are set by the view from the route's
+capability grant, never from a prop.
+`native_views/tests/three_live_bridge_attrs_test.py` keeps the manifest, the
+template and the bridge in agreement.
+
 ## Where the engine comes from
 
 The engine is published from https://github.com/google/three-live. On Android
@@ -48,8 +62,11 @@ in Aether's own Boa runtime so an Aether app carries only one copy of Boa:
 Outside Bazel, install the bundles from npm (`npm install three-live xr-live` in
 the app or project); the build stages
 `node_modules/three-live/dist/three-live-full.js`,
-`node_modules/xr-live/dist/xr-live-full.js`, and
-`node_modules/three-live/dist/three-live-compiler-bundle.min.js`. Android
+`node_modules/xr-live/dist/xr-live-full.js`,
+`node_modules/three-live/dist/three-live-compiler-bundle.min.js`, and the
+domain kit bundles for the web `kits` prop
+(`node_modules/three-live/dist/three-live-kit-*.min.js`,
+`three-live-kits.min.js`). Android
 resolves the `runtime`, `filament`, and `kernels` AARs from JitPack and Xcode
 the `ThreeLiveRuntime` and `ThreeLiveKernels` SwiftPM products.
 

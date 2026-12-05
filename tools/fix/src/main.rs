@@ -426,7 +426,11 @@ fn run(args: &Args) -> Result<bool, String> {
 }
 
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
+    main_with_args(std::env::args().collect());
+}
+
+/// The CLI with `argv` (`argv[0]` is the program name): also `aether_render fix ...`.
+pub(crate) fn main_with_args(argv: Vec<String>) {
     let args = match parse_args(&argv) {
         Ok(a) => a,
         Err(msg) => {

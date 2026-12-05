@@ -64,6 +64,14 @@ _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _PROJECT_ROOT = os.path.abspath(os.path.join(_THIS_DIR, "..", ".."))
 
 
+def _is_repeated(fd):
+  """Whether `fd` is repeated, with or without `FieldDescriptor.label`."""
+  is_repeated = getattr(fd, "is_repeated", None)
+  if is_repeated is not None:
+    return bool(is_repeated)
+  return fd.label == pb_descriptor.FieldDescriptor.LABEL_REPEATED
+
+
 def _resolve_workspace_root() -> tuple[str, str]:
   """Resolves the Bazel workspace root and project relative path."""
   curr = _PROJECT_ROOT
@@ -1056,7 +1064,7 @@ def diff_ui_screens(
       k_ls = kn.layout_style
       for fd in layout_pb2.LayoutStyle.DESCRIPTOR.fields:
         fname = fd.name
-        if fd.label == pb_descriptor.FieldDescriptor.LABEL_REPEATED:
+        if _is_repeated(fd):
           jv, kv = list(getattr(j_ls, fname)), list(getattr(k_ls, fname))
         elif fd.cpp_type == pb_descriptor.FieldDescriptor.CPPTYPE_MESSAGE:
           j_has, k_has = j_ls.HasField(fname), k_ls.HasField(fname)
@@ -1162,7 +1170,7 @@ def diff_ui_screens(
           "text_value",
       ):
         continue
-      if fd.label == pb_descriptor.FieldDescriptor.LABEL_REPEATED:
+      if _is_repeated(fd):
         if fd.message_type and fd.message_type.GetOptions().map_entry:
           j_map = dict(getattr(jn, fname))
           k_map = dict(getattr(kn, fname))

@@ -31,17 +31,16 @@ project (`https://github.com/google/chart-live`).
 {
   "native_views": {
     "@aether/mermaid-live": {
-      "version": "^1.0",
-      "client_compiler": "auto"
+      "version": "^1.0"
     }
   }
 }
 ```
 
-`client_compiler` defaults to `"auto"` (omitting client assets when every
-`<MermaidLive>` compiles ahead of time to `NodeType::Svg`); set `"enabled"` to
-always stage the client compiler or `"disabled"` to require ahead-of-time
-lowering.
+The package compiles static diagrams ahead of time through its own AOT crate
+([`aot/`](aot/lib.rs)), declared by the manifest's `aot` block. Its
+`client_runtime` is `"auto"`: client assets stage only when some `<MermaidLive>`
+needs them (dynamic `code`, `editable`, `panZoom`, or `streaming`).
 
 ## Where the engine comes from
 

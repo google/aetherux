@@ -48,55 +48,32 @@ cells):
     (`inspect/CALIBRATION.md`, `inspect/SPEC.md`,
     `inspect/initial.annotated.png`).
 
-Both tracks pass on the same bar: the code compiles, mounts, runs its step script
-without script errors, and leaves no layout violation (`AE6101`-`AE6104`,
+Both tracks pass on the same bar: the code compiles, mounts, runs its step
+script without script errors, and leaves no layout violation (`AE6101`-`AE6104`,
 `AE6202`) in the audit. A Design-to-Code task must also match every mock at its
 similarity threshold (`passThresholdPct`, 90% by default). A Prompt-to-Code task
 whose step must change the UI (`expectStepChange`) also checks that it did.
 
-## Stage Progression Across Both `vanilla` and `guided` Arms
+## Stage progression across `vanilla` and `guided` arms
 
-Every `(dialect, arm, task)` cell is evaluated through a staged progression to
-isolate the impact of stock framework syntax, deterministic compiler fixes,
-deterministic layout fitting, and compiler-guided self-repair:
+Every `(dialect, arm, task)` cell runs through a staged progression to isolate
+standard framework syntax, deterministic compiler fixes, deterministic layout
+fitting, and compiler-guided self-repair:
 
-| Stage                 | Description                       | Extra LLM Tokens |
-| :-------------------- | :-------------------------------- | :--------------: |
-| **Stage 1: `0-Shot`** | Raw first-attempt LLM output      | `0`              |
-:                       : compiled, mounted, stepped, and   :                  :
-:                       : audited by `aether_render`.       :                  :
-| **Stage 1b: `+ Fix`** | Runs `aether_fix_cli` on every    | `0`              |
-:                       : dialect\: JSX-text escapes, TeX   :                  :
-:                       : math and missing imports (JSX);   :                  :
-:                       : icon catalog variants (AE1093)    :                  :
-:                       : and unused platform imports       :                  :
-:                       : (Compose AE2002) for Compose,     :                  :
-:                       : SwiftUI and Flutter. Recompiles;  :                  :
-:                       : kept only when no worse.          :                  :
-| **Stage 2: `+ Fit`**  | Runs `aether_fit_cli --audit`     | `0`              |
-:                       : coordinate descent on numeric     :                  :
-:                       : style literals (`padding`, `gap`, :                  :
-:                       : `fontSize`, `borderRadius`,       :                  :
-:                       : `width`, `height`) of compiled    :                  :
-
-\: : code: a design toward its mocks : : : : and a clean layout audit, a
-P2C : : : : task toward a clean layout audit : : : : at its viewport. Kept only
-when : : : : the full check is no worse. : : | **Stage 3:
-`+ Repair & | If Stage 2 did not pass, feeds | `1 repair turn`| : Fit`** :
-structured compiler diagnostics : : : : (`AE1xxx`/`AE2xxx`), failed step : : : :
-assertions, and layout audit : : : : violations back to the LLM for 1 : : : :
-repair turn (naming the edits `+ : : : : Fix` already made), with the : : : :
-task images, what the code : : : : rendered and (for a design) its : : : : diff
-against each visible mock; : : : : followed by `aether_fix_cli` and : : : :
-`aether_fit_cli --audit`. : :
+| Stage | Description | Extra LLM tokens |
+| :--- | :--- | :---: |
+| **Stage 1: `0-Shot`** | Raw first-attempt LLM output compiled, mounted, stepped, and audited by `aether_render`. | `0` |
+| **Stage 1b: `+ Fix`** | Runs `aether_fix_cli` on every dialect: JSX text escapes, TeX math, and missing imports (JSX); icon catalog variants (`AE1093`) and unused platform imports (Compose `AE2002`) for Compose, SwiftUI, and Flutter. Recompiles and keeps edits only when no worse. | `0` |
+| **Stage 2: `+ Fit`** | Runs `aether_fit_cli --audit` coordinate descent on numeric style literals (`padding`, `gap`, `fontSize`, `borderRadius`, `width`, `height`) of compiled code—fitting design tasks toward their mocks and a clean layout audit, and prompt-to-code tasks toward a clean layout audit at their viewport. Kept only when the full check is no worse. | `0` |
+| **Stage 3: `+ Repair and Fit`** | If Stage 2 didn't pass, feeds structured compiler diagnostics (`AE1xxx` and `AE2xxx`), failed step assertions, and layout audit violations back to the LLM for one repair turn (naming the edits `+ Fix` already made), along with task images, rendered output, and mock diffs, followed by `aether_fix_cli` and `aether_fit_cli --audit`. | `1 repair turn` |
 
 `--no-fix` skips Stage 1b (and the fix after each repair turn); `--no-fit` skips
 fitting. The reports count how many tasks `+ Fix` edited, made compile, and
 passed outright without an LLM turn, by diagnostic code.
 
--   **`--arm=vanilla`**: Prompts the LLM to write stock Jetpack Compose (`.kt`),
-    stock SwiftUI (`.swift`), stock React (`.tsx`), or stock Flutter (`.dart`)
-    with **zero** Aether documentation.
+-   **`--arm=vanilla`**: Prompts the LLM to write idiomatic Jetpack Compose
+    (`.kt`), SwiftUI (`.swift`), React (`.tsx`), or Flutter (`.dart`) with
+    **zero** Aether documentation.
 -   **`--arm=guided`**: Injects the dialect's `SKILL.md`
     (`skills/aether_<dialect>_genui/SKILL.md` or
     `skills/aether_<dialect>_design_to_code/SKILL.md`) plus `inspect/SPEC.md`
@@ -107,14 +84,14 @@ passed outright without an LLM turn, by diagnostic code.
 
 ### Standalone track (`--standalone`)
 
-`--standalone` measures Aether's loop on code for ordinary apps that do not use
-the Aether runtime. With any arm, it:
+`--standalone` measures Aether's loop on code for apps that don't use the Aether
+runtime. With any arm, it:
 
-*   Tells the model the code goes into a stock Compose, SwiftUI, Flutter, or
+*   Tells the model the code goes into an existing Compose, SwiftUI, Flutter, or
     React app (no Aether imports, annotations, primitives, or globals).
 *   Checks every stage with `aether render --standalone`: an Aether-only
     construct (`AE2119`) fails the stage, and Aether-only findings (`AE1093`,
-    `AE6001`–`AE6003`) are not counted. `aether fix` and `aether fit` run with
+    `AE6001`–`AE6003`) aren't counted. `aether fix` and `aether fit` run with
     `--standalone` too.
 *   Runs the final code through the platform's own compiler when
     `AETHER_NATIVE_CHECK_<KT|SWIFT|JSX|DART>` is set to a shell command
@@ -181,11 +158,12 @@ Results are written to `evals/results/`:
 -   `evals/results/artifacts/<dialect>_<arm>/<task_id>/`: Generated source files
     (`stage1_zeroshot.*`, `stage1b_fixed.*`, `stage2_fitted.*`,
     `stage3_repaired.*`, `component.*`) and `2x2` `contact_sheet.png` renders.
--   `evals/results/flips_<dialect>_<arm>.md` (with `--baseline-dir=<previous
-    out dir>`): tasks whose final pass/fail changed versus the baseline. With
+-   `evals/results/flips_<dialect>_<arm>.md` (with `--baseline-dir=<previous out
+    dir>`): tasks whose final pass/fail changed versus the baseline. With
     `--repeat-flips=N`, each flipped task runs `N` times in total (repeats go to
     `repeat_<k>/`), and a flip counts as a `stable-fix` / `stable-regression`
-    only when every run agrees; anything else is `noisy` (LLM sampling variance).
+    only when every run agrees; anything else is `noisy` (LLM sampling
+    variance).
 -   **Aligned Sim %** (reported, never gating): D2C similarity after aligning
     horizontal bands of the render to the mock, which tolerates a vertical shift
     that accumulates down long pages. It shows `N/A` until the renderer reports

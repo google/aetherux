@@ -12,283 +12,170 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "MCP server and CLI verification"
-sidebar_title: "MCP and CLI verification"
-description: "Connect Aether's Model Context Protocol (MCP) server and CLI to validate, auto-fix, layout-audit, pixel-fit, and simulate UI surfaces."
-tags: [mcp, cli, ai, codegen, inspect, fix, fit]
+title: "Verify AI-generated UI"
+sidebar_title: "Verify AI-generated UI"
+description: "Validate, render, audit accessibility, auto-fix, and pixel-fit AI-generated Compose, SwiftUI, React, and Flutter UI in under 100 ms—offline or at request time."
+tags: [mcp, ai, codegen, accessibility, inspect, fix, fit, standalone]
 layout: "default"
 ---
 
-Aether includes a built-in Model Context Protocol (MCP) server
-(`bin/aether mcp`) and companion CLI commands that give coding agents a
-deterministic visual compiler, layout auditor, and pixel-fitting engine for
-**Android, iOS, Web, and Flutter**.
+AI models generate Jetpack Compose, SwiftUI, React, and Flutter UI in seconds,
+but they ship blind—missing clipped text, broken dark mode, low contrast,
+undersized tap targets, and spacing drift. Aether gives coding agents and
+backend services a sub-100 ms headless loop to compile, render, audit layout
+and accessibility, and repair UI using **zero model tokens** for mechanical and
+numeric fixes. Connect `@aetherux/mcp` to your coding agent for ahead-of-time
+codegen—with no Aether runtime, Xcode, Gradle, emulator, or browser—or run the
+same verification inline **at request time** before serving generated UI to
+users.
 
-Instead of waiting on Gradle, Xcode Previews, or a headless browser on every
-edit, your coding agent can validate, auto-repair, pixel-fit, and simulate
-Aether routes and [A2UI](a2ui) surfaces directly:
+## Before you begin
 
-*   **Authoring embedded surfaces or greenfield apps**: Verify `.kt`, `.swift`,
-    `.tsx`, `.dart`, `.md`, and `.a2ui` routes against `AE4001`–`AE4008` layout
-    rules, repair Aether diagnostics with zero LLM tokens (`aether_fix`), fit
-    numeric style literals to mock PNGs (`aether_fit`), and simulate multi-step
-    user interactions (`aether_sim`).
-*   **Pixel-only mock calibration (`aether_inspect` / `bin/aether inspect`)**:
-    Measure any exported Figma, Sketch, or Penpot PNG from pixels alone into a
-    token-budgeted Markdown calibration table, structured layout JSON, and
-    ID-labeled overlays—even on design mocks outside an Aether workspace.
+*   Install Node.js 18 or later (for `npx`) on macOS (Apple Silicon) or Linux
+    (x64).
+*   Use an MCP client that supports stdio servers, such as Gemini CLI, Claude
+    Code, Cursor, or VS Code—or call the CLI and Rust library directly from a
+    backend service or CI job.
 
-## Configure `aether mcp` in your coding agent
+## Connect the MCP server
 
-Register `aether mcp` as a `stdio` MCP server in your coding agent's
-configuration (for example, `.mcp.json` or `~/.gemini/settings.json`). If you're
-working inside a repository clone, point `command` to `./bin/aether` instead of
-`aether`:
+Add `@aetherux/mcp` to your agent's MCP configuration file (for example,
+`.mcp.json` or `~/.gemini/settings.json`):
 
 ```json
 {
   "mcpServers": {
     "aether": {
-      "command": "aether",
-      "args": ["mcp"]
+      "command": "npx",
+      "args": ["-y", "@aetherux/mcp"]
     }
   }
 }
 ```
 
-Once connected, the MCP server also exposes Aether's authoring reference
-(`llms.txt`) and dialect skills (`aether_compose_genui`, `aether_swiftui_genui`,
-`aether_jsx_genui`, `aether_flutter_genui`, `aether_a2ui`, and design-to-code
-skills) as MCP resources.
-
-## Closed-loop agent verification workflow
-
-When generating or editing an Aether surface—whether embedded inside an existing
-host app or part of a greenfield multiplatform app—the agent runs a fast
-headless verification loop before presenting the result:
-
-```mermaid
-%%{aether: {mirrorInRtl: true}}%%
-flowchart LR
-    A["Design mock PNG<br/>or prompt"] --> B["aether_inspect<br/>(calibration table)"]
-    B --> C["Agent writes Aether<br/>.kt, .swift, .tsx, or .dart"]
-    C --> D["aether_fix + aether_fit<br/>(0 LLM tokens)"]
-    D --> E["aether_render + aether_sim<br/>(visual + state check)"]
-    E --> F["Bundle for embedded host<br/>or greenfield app"]
-```
-
-Compose, SwiftUI, and Flutter screens use standard platform imports, while JSX
-screens use zero-import ambient hooks and primitives:
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-
-@Composable
-fun PlanSummaryCard() {
-  var annual by remember { mutableStateOf(true) }
-  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-    Row(
-      modifier = Modifier.padding(16.dp),
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text("Pro Workspace", style = MaterialTheme.typography.titleMedium)
-        Text(if (annual) "$12 / month (billed annually)" else "$15 / month")
-      }
-      Switch(checked = annual, onCheckedChange = { annual = it })
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct PlanSummaryCard: View {
-  @State private var annual = true
-
-  var body: some View {
-    HStack(spacing: 12) {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Pro Workspace")
-          .font(.headline)
-        Text(annual ? "$12 / month (billed annually)" : "$15 / month")
-          .font(.subheadline)
-          .foregroundStyle(.secondary)
-      }
-      Spacer()
-      Toggle("", isOn: $annual)
-        .labelsHidden()
-    }
-    .padding(16)
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function PlanSummaryCard() {
-  const [annual, setAnnual] = useState(true);
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16 }}>
-      <div style={{ flex: 1 }}>
-        <h3 style={{ margin: 0 }}>Pro Workspace</h3>
-        <p style={{ margin: '4px 0 0' }}>
-          {annual ? '$12 / month (billed annually)' : '$15 / month'}
-        </p>
-      </div>
-      <input
-        type="checkbox"
-        checked={annual}
-        onChange={(e) => setAnnual(e.target.checked)}
-        aria-label="Annual billing"
-      />
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class PlanSummaryCard extends StatefulWidget {
-  const PlanSummaryCard({super.key});
-
-  @override
-  State<PlanSummaryCard> createState() => _PlanSummaryCardState();
-}
-
-class _PlanSummaryCardState extends State<PlanSummaryCard> {
-  bool annual = true;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.all(16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Pro Workspace', style: theme.textTheme.titleMedium),
-                  Text(annual ? '\$12 / month (billed annually)' : '\$15 / month'),
-                ],
-              ),
-            ),
-            Switch(
-              value: annual,
-              onChanged: (value) => setState(() => annual = value),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-```
-
-## MCP tool reference
-
-Call the inner-loop verification tools in the order listed in the following
-table before invoking project-wide build or server tools:
-
-| Tool                  | Purpose                                              |
-| :-------------------- | :--------------------------------------------------- |
-| **`aether_validate`** | Runs static syntax, semantic, and sandbox            |
-:                       : diagnostics (`AE1xxx`–`AE2xxx`) on `.kt`, `.swift`,  :
-:                       : `.tsx`, `.dart`, `.md`, or `.a2ui` sources and       :
-:                       : previews machine-applicable fixes.                   :
-| **`aether_fix`**      | Applies deterministic Aether compiler fixes (icon    |
-:                       : catalog variants `AE1093`, unused platform imports   :
-:                       : `AE2002`, JSX text escapes `AE1001`, TeX math        :
-:                       : `AE1101`, missing imports `AE1047`, and              :
-:                       : `attr="default"` `AE1066`) using zero LLM tokens.    :
-| **`aether_inspect`**  | Extracts a Markdown layout and color calibration     |
-:                       : table from any target mock PNG, or renders your      :
-:                       : Aether source headlessly to check `AE4001`–`AE4008`  :
-:                       : layout audits and compute SSIM against a mock.       :
-| **`aether_fit`**      | Tunes numeric style literals (`fontSize`, `padding`, |
-:                       : `gap`, `borderRadius`, `width`, and `height`) via    :
-:                       : coordinate descent to maximize visual SSIM against a :
-
-\: : mock PNG using zero LLM tokens. With `audit: true` : : : (the default) it
-also removes layout overflow, : : : clipping, and overlap (`AE6101`–`AE6104`,
-`AE6202`), : : : and with no `goldenPath` it fits layout alone at : : :
-`viewport` (default `390x844`). : | **`aether_render`** | Renders a single
-viewport or a two-by-two responsive | : : contact sheet (`320x568`, `390x844`,
-`768x1024`, and : : : `1280x800`) plus optional side-by-side golden diff : : :
-overlays. : | **`aether_sim`** | Executes a scripted sequence of user actions
-| : : (`click`, `input`, `submit`, and `navigate`) and : : : returns a
-horizontal filmstrip PNG alongside state : : : diffs for each step. : |
-**`aether_compile`** | Returns the compiled UI layout tree JSON, initial | : :
-state map, and lowered expression table for : : : inspection. : |
-**`aether_i18n`** | Extracts translation keys, checks ICU plural | : :
-categories, and verifies locale catalog completeness : : : across
-`locales/*.json`. : | **`aether_logs`** | Returns recent AI-formatted,
-deduplicated compile | : : and runtime errors from the active dev server. : |
-**`aether_build`** | Compiles an entire Aether application directory into | : :
-production or development bundles across **Android, : : : | iOS, Web, and
-Flutter**. : | **`aether_server`** | Starts, stops, or queries the status of the
-| : : background Aether development server and Studio : : : workbench. :
-
-`aether_validate`, `aether_render`, `aether_sim`, and `aether_fit` render
-controls and icons for the source's own platform by default (`platform: "auto"`:
-SwiftUI as iOS with SF Symbols, JSX as web, Compose and Flutter as Android);
-pass `platform` (`android`, `ios`, or `web`) or `iconSet` to override. Layout,
-contrast, and golden findings on Compose, SwiftUI, and Flutter sources report
-the authored `.kt`, `.swift`, or `.dart` file, line, and snippet.
-
-For screens in apps that do not use the Aether runtime, pass `standalone: true`
-to `aether_validate`, `aether_render`, `aether_sim`, `aether_fit`, or
-`aether_fix`: Aether-only constructs are reported as `AE2119` with the stock
-idiom, and Aether-only findings (`AE1093`, `AE6001`–`AE6003`) are hidden. See
-[the CLI guide](cli) for details.
-
-## Run the same loop from the CLI
-
-Every inner-loop MCP operation has a direct `bin/aether` CLI counterpart for
-local scripts and Continuous Integration (CI) pipelines:
+The single native binary bundles Roboto, Noto, Arabic, and Hebrew fonts. If
+your UI renders Chinese, Japanese, Korean, or emoji glyphs, install the
+optional font packs once:
 
 ```bash
-# 1. Calibrate layout bounds, typography, and hex colors from any Figma export
-bin/aether inspect designs/checkout_mock.png
-
-# 2. Apply deterministic zero-token AST fixes to a generated Aether screen
-bin/aether fix --input src/CheckoutScreen.kt
-
-# 3. Pixel-fit numeric spacing, font sizes, and corner radii to the mock
-bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
-
-# 4. Run headless layout audits (AE4001-AE4008) and verify SSIM in CI
-bin/aether render --source src/CheckoutScreen.kt --golden designs/checkout_mock.png --audit
+npx @aetherux/mcp fonts install cjk emoji
 ```
 
-## Next steps
+## Verify an existing component
 
-*   **[AI UI generation](ai_codegen)**: Dive deeper into prompt-to-UI rules,
-    `AE4001`–`AE4008` visual audit codes, and the 50-task `evals/` benchmark
-    suite.
-*   **[A2UI and live agent streaming](a2ui)**: Stream **A2UI** responses from
-    backend agents into native apps, or expose interactive screen actions with
-    `useTool` and `<McpApp>`.
-*   **[Client SDKs](android)**: Embed an `AetherHost` into existing **Android,
-    iOS, Web, and Flutter** apps.
+Ask your agent to validate and render an existing Compose (`.kt`), SwiftUI
+(`.swift`), React (`.tsx`), or Flutter (`.dart`) file with `standalone: true`.
+For example:
+
+> "Use `aether_render` with `standalone: true` on `src/Card.swift` and check
+> for layout, contrast, tap-target, or overflow findings across phone light,
+> dark, large-text, and RTL viewports."
+
+On success, the tool returns a rendered PNG and a JSON summary:
+
+```json
+{
+  "status": "ok",
+  "standalone": true,
+  "standalone_violations": 0,
+  "dialect": "swift",
+  "compile_us": 21400,
+  "render_us": 48200,
+  "compiler_diagnostics": [],
+  "audit": { "violations": 0 }
+}
+```
+
+![Two-by-two responsive audit grid rendered headlessly by aether_render showing light phone, dark phone, 1.4x large-text, and right-to-left layouts with no simulator or browser](/images/docs/mcp_contact_sheet.png)
+
+Passing `standalone: true` enforces two safeguards for apps that don't use the
+Aether runtime:
+
+*   **Standard idioms only**: Aether-only constructs such as `@Screen`,
+    `Color(hex:)`, or unimported `<VStack>` and `useState` fail with `AE2119`
+    and suggest the standard framework idiom.
+*   **No runtime-specific noise**: Aether runtime rules (`AE1093`, `AE6001`
+    through `AE6003`) are suppressed, and `aether_fit` keeps font sizes on
+    whole points.
+
+## Audit and auto-fix accessibility and layout
+
+Every `aether_render` and `aether_inspect` pass audits the rendered tree for
+inclusive-design and layout defects that static linters can't see:
+
+| Check | Diagnostic | What Aether verifies and repairs |
+| :--- | :--- | :--- |
+| **Color contrast** | `AE6203` | Computes actual composited foreground-to-surface contrast in both light and dark modes against **WCAG 2.1 AA** thresholds. |
+| **Touch targets** | `AE6201`, `AE6202` | Flags interactive controls smaller than `48x48 dp` or with overlapping hit regions; `aether_fit` expands undersized padding and gaps automatically. |
+| **Screen-reader labels** | `AE6204` | Catches icon buttons, switches, sliders, and inputs missing an accessible label (`contentDescription`, `accessibilityLabel`, or `aria-label`). |
+| **Large text and RTL** | `AE6101` to `AE6105` | Renders at `1.4x` and `2.0x` Dynamic Type (`fontScale`) and RTL direction to catch clipped text, mid-word wraps, sibling overlap, and container overflow, then tunes spacing with `aether_fit` using zero model tokens. |
+
+## Ahead-of-time codegen vs. request-time UI
+
+Because Aether compiles in pure Rust (`5 to 38 ms` warm) and renders on a
+built-in CPU rasterizer (`43 to 73 ms`), the same verification pipeline fits
+both offline repositories and live user requests:
+
+| Workflow | How it runs |
+| :--- | :--- |
+| **Ahead-of-time (IDE and CI)** | Coding agents call `@aetherux/mcp` (`standalone: true`) while authoring `.kt`, `.swift`, `.tsx`, or `.dart` files in your repo, and CI gates pull requests with `npx @aetherux/mcp render --audit`. |
+| **Request-time (live server UI)** | Your backend compiles, audits, and auto-fits LLM-generated UI inline before streaming a verified `.pb` payload (`trust = untrusted`) to [embedded native clients](quickstart)—blocking broken or inaccessible UI before a user sees it. |
+
+## Verify final pixels with the native renderer
+
+By default, `aether_render` and `aether_fit` use Aether's built-in CPU renderer
+so agents can test dozens of layout candidates in seconds. When you need final
+pixel accuracy against the platform's own typography and controls during
+ahead-of-time codegen, pass `renderer` to `aether_fit` (`--renderer` on the
+CLI) to run a fast coarse pass on Aether followed by a polish pass on the
+native engine:
+
+| `renderer` value | Platform | Local prerequisite |
+| :--- | :--- | :--- |
+| `playwright` | React (`.tsx`) | Node.js with `playwright`, `esbuild`, `react`, and `react-dom` |
+| `swiftui` | SwiftUI (`.swift`) | macOS 14 or later with Xcode |
+| `paparazzi` | Jetpack Compose (`.kt`) | Gradle module applying Paparazzi (`nativeProject`) |
+| `flutter` | Flutter (`.dart`) | Flutter package with `flutter_test` (`nativeProject`) |
+
+Call `aether_doctor` (or `npx @aetherux/mcp doctor`) to check which native
+renderers and font packs are available on your machine.
+
+## Tool reference
+
+The MCP server exposes these verification and project tools, along with
+`llms.txt` and dialect skills as MCP resources:
+
+| Tool | Purpose |
+| :--- | :--- |
+| **`aether_inspect`** | Measures any design mock PNG into a layout and color calibration table with labeled overlays, or audits a screen's layout and accessibility (`AE6101` through `AE6204`) against a mock. |
+| **`aether_validate`** | Runs syntax, semantic, standalone (`AE2119`), and sandbox checks on `.kt`, `.swift`, `.tsx`, `.dart`, `.md`, and `.a2ui` files. |
+| **`aether_fix`** | Applies deterministic AST fixes (`AE1001`, `AE1047`, `AE1066`, `AE1093`, `AE1101`, `AE2002`) using zero model tokens. |
+| **`aether_fit`** | Tunes numeric style literals (`fontSize`, `padding`, `gap`, `borderRadius`, `width`, `height`) via coordinate descent using zero model tokens. With `audit: true` (default) and no mock, it fixes overflow, clipping, and tap-target sizing on its own. |
+| **`aether_render`** | Renders a single viewport or a four-panel responsive contact sheet with optional golden diff overlays. |
+| **`aether_sim`** | Runs scripted `click`, `input`, `submit`, and `navigate` actions and returns a step filmstrip PNG and state diffs. |
+| **`aether_doctor`** | Reports installed font packs and available native `--renderer` harnesses. |
+| **`aether_compile`**, **`aether_i18n`**, **`aether_logs`**, **`aether_build`**, **`aether_server`** | Project-level tools for Aether apps: inspect compiled layout trees, lint translations, read dev logs, build bundles, and control `aether dev`. |
+
+Visual tools infer the platform skin from the file extension by default
+(`platform: "auto"`: Compose and Flutter as Android, SwiftUI as iOS with SF
+Symbols, JSX as web). Pass `platform` (`android`, `ios`, or `web`) or `iconSet`
+to override.
+
+## Troubleshoot
+
+*   **Missing font warning**: Run `npx @aetherux/mcp fonts install cjk emoji`.
+    Tools report missing glyphs explicitly rather than measuring fallback
+    metrics silently.
+*   **Third-party UI APIs not modeled by Aether**: When a file imports
+    third-party UI libraries outside Aether's preview subset, call `aether_fit`
+    with `nativeOnly: true` and `renderer` so coordinate descent runs directly
+    against the native renderer.
+
+## What's next
+
+*   Walk through the four-stage mock-fitting pipeline in
+    [Fit UI to a design mock](ai_codegen).
+*   Run the same verification checks in CI scripts using the
+    [CLI reference](cli).
+*   Serve request-time generated UI inside an untrusted sandbox in
+    [Embed AI-generated UI](quickstart).

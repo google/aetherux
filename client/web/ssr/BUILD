@@ -15,8 +15,8 @@
 # client/web/ssr/BUILD
 # Bazel build target specification for AetherUX Web Server-Side Rendering (SSR) Engine
 
-load("//devtools/rust/build_defs:rules.bzl", "rust_binary")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -159,20 +159,21 @@ rust_library(
         "//compilers/styles:aether_styles",
         "//core/lazy_scroll:aether_lazy_scroll",
         "//core/render_flags:aether_render_flags",
+        "//deps/proto:upb_rust_sys",
+        "//deps/rust:lazy_static",
+        "//deps/rust:pulldown-cmark_v0_9",
+        "//deps/rust:regex",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_lfh",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
         "//protocol/style_kv:aether_style_kv",
         "//protocol/wire:aether_wire",
-        "@crate_index//:lazy_static",
-        "@crate_index//:pulldown_cmark",
-        "@crate_index//:regex",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "//third_party/upb/rust/sys",
     ],
 )
 
@@ -183,8 +184,8 @@ rust_binary(
     edition = "2021",
     deps = [
         ":aether_web_ssr",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -343,20 +344,21 @@ rust_test(
         "//compilers/styles:aether_styles",
         "//core/lazy_scroll:aether_lazy_scroll",
         "//core/render_flags:aether_render_flags",
+        "//deps/proto:upb_rust_sys",
+        "//deps/rust:lazy_static",
+        "//deps/rust:pulldown-cmark_v0_9",
+        "//deps/rust:regex",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:aether_lfh",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
         "//protocol/style_kv:aether_style_kv",
         "//protocol/wire:aether_wire",
-        "@crate_index//:lazy_static",
-        "@crate_index//:pulldown_cmark",
-        "@crate_index//:regex",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "//third_party/upb/rust/sys",
     ],
 )
 
@@ -401,16 +403,16 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_APPS_DIR": "apps",
-        "AETHER_ROUTE_GOLDEN_DIR": "compilers/jsx/testdata/golden",
-        "AETHER_SSR_GOLDEN_DIR": "client/web/ssr/testdata/golden",
+        "AETHER_APPS_DIR": project_path("apps"),
+        "AETHER_ROUTE_GOLDEN_DIR": project_path("compilers/jsx/testdata/golden"),
+        "AETHER_SSR_GOLDEN_DIR": package_name() + "/testdata/golden",
     },
     deps = [
         ":aether_web_ssr",
         "//compilers/i18n_catalog:aether_i18n_catalog",
+        "//deps/rust:serde_json",
         "//protocol:aether_literal_json",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 

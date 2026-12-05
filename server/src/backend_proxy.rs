@@ -369,6 +369,7 @@ mod tests {
 
     #[tokio::test]
     async fn proxies_endpoints_json_and_backend_routes_while_keeping_pages_local() {
+        let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind upstream");
         let upstream_addr = listener.local_addr().expect("local_addr");
         let upstream_router = Router::new()

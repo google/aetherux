@@ -67,10 +67,10 @@ def _manifest(**overrides):
       "component": "Lottie",
       "android": {
           "sources": ["android/*.kt"],
-          "register": "com.google.aetherux.views.lottie.registerLottie"
+          "register": "com.google.aetherux.views.lottie.registerLottie",
       },
       "ios": {"sources": ["ios/*.swift"], "register": "registerLottie"},
-      "web": {"entry": "web/lottie_view.mjs"}
+      "web": {"entry": "web/lottie_view.mjs"},
   }
   m.update(overrides)
   return m
@@ -127,10 +127,10 @@ class ManifestValidationTest(unittest.TestCase):
             "mode": {"type": "enum"},
             "items": {"type": "list", "items": "Missing"},
             "x": {"type": "float"},
-            "p": {"type": "string", "platforms": ["tv"]}
+            "p": {"type": "string", "platforms": ["tv"]},
         },
         "binaries": [{"path": "a.so", "sha256": "XYZ"}],
-        "security": {"untrusted_routes": "maybe"}
+        "security": {"untrusted_routes": "maybe"},
     })
     joined = "\n".join(errors)
     for needle in [
@@ -148,7 +148,7 @@ class ManifestValidationTest(unittest.TestCase):
         "props.x: unknown type",
         "props.p: 'platforms'",
         "binaries[0]",
-        "untrusted_routes"
+        "untrusted_routes",
     ]:
       self.assertIn(needle, joined)
 
@@ -156,7 +156,7 @@ class ManifestValidationTest(unittest.TestCase):
     m = _manifest(
         props={
             "state": {"type": "enum", "values": ["a", "b"], "default": "c"},
-            "overrides": {"type": "list", "items": "Override"}
+            "overrides": {"type": "list", "items": "Override"},
         },
         types={"Override": {"keyPath": {"type": "list", "items": "string"}}},
     )
@@ -231,7 +231,7 @@ class ResolveTest(_TempDirTest):
     cfg = {
         "native_views": {
             "@aether/lottie": "^1.0",
-            "./src/native_views/CustomCard": {}
+            "./src/native_views/CustomCard": {},
         }
     }
     pkgs = nvp.resolve_app_packages(self.app, cfg, self.first_party)
@@ -291,7 +291,7 @@ class ResolveTest(_TempDirTest):
         json.dumps({
             "name": name,
             "version": version,
-            "aether": {"nativeView": nvp.MANIFEST_NAME}
+            "aether": {"nativeView": nvp.MANIFEST_NAME},
         }),
     )
     return root
@@ -370,7 +370,7 @@ class ResolveTest(_TempDirTest):
             "@acme/charts": {
                 "git": "file://" + repo,
                 "tag": "v3.1.0",
-                "subdir": "pkg"
+                "subdir": "pkg",
             }
         }
     }
@@ -429,7 +429,7 @@ class ResolveTest(_TempDirTest):
     cfg = {
         "native_views": {
             "@aether/lottie": "^1",
-            "./src/native_views/Lottie": {}
+            "./src/native_views/Lottie": {},
         }
     }
     with self.assertRaisesRegex(
@@ -510,8 +510,8 @@ class ClientVersionsTest(_TempDirTest):
         "client_version": "v1",
         "native_views": {
             "@aether/lottie": "^1",
-            "./src/native_views/CustomCard": {}
-        }
+            "./src/native_views/CustomCard": {},
+        },
     }
     stamped = nvp.reconcile_client_versions(self.app, cfg, self.resolve(cfg))
     self.assertEqual(stamped, {"android": "v1", "ios": "v1", "web": "v1"})
@@ -520,7 +520,7 @@ class ClientVersionsTest(_TempDirTest):
         data["android"],
         {
             "default": "v1",
-            "versions": {"v1": {"native_views": {"@aether/lottie": 1}}}
+            "versions": {"v1": {"native_views": {"@aether/lottie": 1}}},
         },
     )
     self.assertEqual(
@@ -543,8 +543,8 @@ class ClientVersionsTest(_TempDirTest):
         "client_version": {"android": "v1", "ios": "v1", "web": "v1"},
         "native_views": {
             "@aether/lottie": "^1",
-            "./src/native_views/CustomCard": {}
-        }
+            "./src/native_views/CustomCard": {},
+        },
     }
     nvp.reconcile_client_versions(self.app, cfg, self.resolve(cfg))
 
@@ -606,7 +606,7 @@ class RegistryTest(_TempDirTest):
     cfg = {
         "native_views": {
             "@aether/lottie": "^1",
-            "./src/native_views/CustomCard": {}
+            "./src/native_views/CustomCard": {},
         }
     }
     pkgs = nvp.resolve_app_packages(self.app, cfg, self.first_party)
@@ -632,7 +632,7 @@ class RegistryTest(_TempDirTest):
             "contract": 3,
             "packages": {"@aether/lottie": "1.2.3"},
             # No `security` block: untrusted routes are blocked by default.
-            "untrusted_blocked": ["Lottie"]
+            "untrusted_blocked": ["Lottie"],
         },
     )
 
@@ -652,14 +652,14 @@ class DeclarationsTest(_TempDirTest):
             "src": {"type": "string", "doc": "Inline JSON", "required": True},
             "state": {"type": "enum", "values": ["playing", "paused"]},
             "overrides": {"type": "list", "items": "Override"},
-            "cache": {"type": "boolean", "platforms": ["android"]}
+            "cache": {"type": "boolean", "platforms": ["android"]},
         },
         types={
             "Override": {
                 "keyPath": {
                     "type": "list",
                     "items": "string",
-                    "required": True
+                    "required": True,
                 }
             }
         },
@@ -748,7 +748,7 @@ class DeclarationsTest(_TempDirTest):
             "progress": {"type": "number"},
             "state": {"type": "enum", "values": ["playing", "paused"]},
             "overrides": {"type": "list", "items": "Override"},
-            "cache": {"type": "boolean", "platforms": ["android"]}
+            "cache": {"type": "boolean", "platforms": ["android"]},
         },
         types={"Override": {"keyPath": {"type": "list", "items": "string"}}},
         events={"onLoadError": {"message": "string"}},
@@ -789,7 +789,7 @@ class StageWebCliTest(_TempDirTest):
         "--dist",
         dist,
         "--first-party",
-        self.first_party
+        self.first_party,
     ]
     self.assertEqual(nvp.main(argv), 1)
     self.assertFalse(
@@ -856,11 +856,12 @@ class VendorAndScaffoldTest(_TempDirTest):
             "entry": "web/lottie_view.mjs",
             "vendor": {
                 "web/vendor/player.js": [
-                    "node_modules/p/player.js"
+                    "vendor/player.js",
+                    "node_modules/p/player.js",
                 ],
                 "bundle.js": ["${NVP_TEST_BUNDLE}", "node_modules/b/bundle.js"],
-                "missing.js": ["nowhere/missing.js"]
-            }
+                "missing.js": ["nowhere/missing.js"],
+            },
         }
     )
     ws = os.path.join(self.tmp, "ws")
@@ -878,7 +879,7 @@ class VendorAndScaffoldTest(_TempDirTest):
             (
                 os.path.join(ws, "node_modules", "p", "player.js"),
                 "web/vendor/player.js",
-            )
+            ),
         ],
     )
     self.assertEqual(missing, ["missing.js"])
@@ -892,8 +893,8 @@ class VendorAndScaffoldTest(_TempDirTest):
             "entry": "web/lottie_view.mjs",
             "vendor": {
                 "engine.js": ["node_modules/e/engine.js"],
-                "other.js": ["node_modules/o/other.js"]
-            }
+                "other.js": ["node_modules/o/other.js"],
+            },
         }
     )
     ws = os.path.join(self.tmp, "ws")
@@ -907,7 +908,7 @@ class VendorAndScaffoldTest(_TempDirTest):
         vendor_json,
         json.dumps({
             pkg.name: {"engine.js": built, "other.js": "/does/not/exist.js"},
-            "@other/pkg": {"engine.js": "/elsewhere.js"}
+            "@other/pkg": {"engine.js": "/elsewhere.js"},
         }),
     )
     os.environ["AETHER_NATIVE_VIEW_VENDOR"] = vendor_json
@@ -918,7 +919,7 @@ class VendorAndScaffoldTest(_TempDirTest):
         found,
         [
             (built, "engine.js"),
-            (os.path.join(ws, "node_modules", "o", "other.js"), "other.js")
+            (os.path.join(ws, "node_modules", "o", "other.js"), "other.js"),
         ],
     )
     self.assertEqual(missing, [])
@@ -940,7 +941,7 @@ class VendorAndScaffoldTest(_TempDirTest):
             "sources": ["android/*.kt"],
             "register": "x.registerEngine",
             "maven": ["com.github.example.engine:core:v1.0.0"],
-            "maven_repositories": ["https://jitpack.io"]
+            "maven_repositories": ["https://jitpack.io"],
         },
         ios={
             "sources": ["ios/*.swift"],
@@ -949,8 +950,8 @@ class VendorAndScaffoldTest(_TempDirTest):
                 "url": "https://github.com/example/engine.git",
                 "from": "1.0.0",
                 "product": "EngineKit",
-                "local_path_env": "NVP_TEST_ENGINE_DIR"
-            }]
+                "local_path_env": "NVP_TEST_ENGINE_DIR",
+            }],
         },
     )
     self.assertEqual(
@@ -988,7 +989,7 @@ class VendorAndScaffoldTest(_TempDirTest):
         android={
             "sources": ["android/*.kt"],
             "register": "x.registerLottie",
-            "maven": ["com.airbnb.android:lottie-compose:6.4.1"]
+            "maven": ["com.airbnb.android:lottie-compose:6.4.1"],
         },
         ios={
             "sources": ["ios/*.swift"],
@@ -996,8 +997,8 @@ class VendorAndScaffoldTest(_TempDirTest):
             "spm": [{
                 "url": "https://github.com/airbnb/lottie-spm",
                 "from": "4.6.0",
-                "product": "Lottie"
-            }]
+                "product": "Lottie",
+            }],
         },
     )
     pkgs = nvp.resolve_app_packages(
@@ -1029,7 +1030,7 @@ class VendorAndScaffoldTest(_TempDirTest):
             "register": "registerThreeLive",
             "spm": [
                 {"path": "${THREE_LIVE_IOS_DIR}", "product": "ThreeLiveView"}
-            ]
+            ],
         },
     )
     tl_pkgs = nvp.resolve_app_packages(
@@ -1059,8 +1060,8 @@ class VendorAndScaffoldTest(_TempDirTest):
                 "register": "registerLottie",
                 "pubspec_deps": {
                     "lottie": "^3.1.0",
-                    "local_helper": {"path": "../helper"}
-                }
+                    "local_helper": {"path": "../helper"},
+                },
             }
         )
     )
@@ -1071,7 +1072,7 @@ class VendorAndScaffoldTest(_TempDirTest):
             flutter={
                 "sources": ["flutter/*.dart"],
                 "register": "registerLottie",
-                "pubspec_deps": {"bad": 42}
+                "pubspec_deps": {"bad": 42},
             }
         )
     )
@@ -1099,7 +1100,7 @@ class VendorAndScaffoldTest(_TempDirTest):
     # configured_platforms + reconcile_client_versions for Flutter-only apps.
     flutter_cfg = {
         "platforms": ["flutter", "web"],
-        "client_version": {"flutter": "1.2.0", "web": "web"}
+        "client_version": {"flutter": "1.2.0", "web": "web"},
     }
     self.assertEqual(nvp.configured_platforms(flutter_cfg), ("flutter", "web"))
     self.assertEqual(nvp.configured_platforms({}), nvp.PLATFORMS)
@@ -1135,15 +1136,15 @@ class ScriptModulesTest(_TempDirTest):
     good = _manifest(
         script_modules=[{
             "name": "@aether/lottie/engine",
-            "sources": ["js/a.js", ["dist/b.js", "third_party/b.js"]],
+            "sources": ["js/a.js", ["dist/b.js", "vendor/b.js"]],
             "limits": "limits.json",
             "kernel_extensions": ["@aether/lottie"],
-            "platforms": ["android", "ios"]
+            "platforms": ["android", "ios"],
         }],
         build={
             "command": ["make"],
             "outputs": ["dist/b.js"],
-            "inputs": ["src/*"]
+            "inputs": ["src/*"],
         },
     )
     self.assertEqual(nvp.validate_manifest(good), [])
@@ -1151,7 +1152,7 @@ class ScriptModulesTest(_TempDirTest):
         script_modules=[
             {"sources": [], "bogus": 1, "platforms": ["web"]},
             {"name": "bad name!", "sources": ["a.js"], "limits": 3},
-            {"sources": ["a.js"], "kernel_extensions": "x"}
+            {"sources": ["a.js"], "kernel_extensions": "x"},
         ],
         build={"command": "make", "outputs": ["../escape.js"]},
     )
@@ -1165,7 +1166,7 @@ class ScriptModulesTest(_TempDirTest):
         "script_modules[2]: duplicate module name '@aether/lottie'",
         "script_modules[2]: 'kernel_extensions'",
         "'build.command'",
-        "'build.outputs' must stay inside the package"
+        "'build.outputs' must stay inside the package",
     ]:
       self.assertIn(needle, joined)
 
@@ -1181,7 +1182,7 @@ class ScriptModulesTest(_TempDirTest):
     )
 
   def test_stage_writes_index_and_sources(self):
-    vendor = os.path.join(self.tmp, "ws", "third_party", "bundle.js")
+    vendor = os.path.join(self.tmp, "ws", "vendor", "bundle.js")
     _write(vendor, "globalThis.b = 2;")
     pkgs = self._package(
         script_modules=[
@@ -1189,12 +1190,12 @@ class ScriptModulesTest(_TempDirTest):
                 "name": "@aether/lottie/engine",
                 "sources": [
                     "js/engine.js",
-                    ["dist/missing.js", "third_party/bundle.js"]
+                    ["dist/missing.js", "vendor/bundle.js"],
                 ],
                 "limits": "engine-requirements.json",
-                "kernel_extensions": ["@aether/lottie"]
+                "kernel_extensions": ["@aether/lottie"],
             },
-            {"sources": ["js/engine.js"], "platforms": ["ios"]}
+            {"sources": ["js/engine.js"], "platforms": ["ios"]},
         ],
     )
     dest = os.path.join(self.tmp, "assets")
@@ -1239,12 +1240,47 @@ class ScriptModulesTest(_TempDirTest):
     with self.assertRaisesRegex(nvp.PackageError, "source not found"):
       nvp.stage_script_modules(missing, "android", dest)
 
+  def test_stages_script_module_chunks_and_rejects_invalid_chunk_ids(self):
+    chunk_geo = os.path.join(self.tmp, "ws", "chunks", "geo.js")
+    _write(chunk_geo, "globalThis.geoLoaded = true;")
+    pkgs = self._package(
+        script_modules=[
+            {
+                "name": "@aether/lottie/chunked",
+                "sources": ["js/engine.js"],
+                "chunks": {
+                    "geo": [["missing.js", "chunks/geo.js"]],
+                },
+            }
+        ],
+    )
+    dest = os.path.join(self.tmp, "chunk_assets")
+    index_path = nvp.stage_script_modules(
+        pkgs, "android", dest, [os.path.join(self.tmp, "ws")]
+    )
+    with open(index_path) as f:
+      index = json.load(f)
+    (module,) = index["modules"]
+    self.assertIn("chunks", module)
+    self.assertEqual(list(module["chunks"].keys()), ["geo"])
+    geo_rel = module["chunks"]["geo"][0]
+    self.assertTrue(geo_rel.startswith("aether_script_modules/"))
+    with open(os.path.join(dest, geo_rel)) as f:
+      self.assertEqual(f.read(), "globalThis.geoLoaded = true;")
+
+    bad_manifest = dict(pkgs[0].manifest)
+    bad_manifest["script_modules"] = [
+        {"sources": ["js/engine.js"], "chunks": {"BAD_ID": ["js/engine.js"]}}
+    ]
+    errors = nvp.validate_manifest(bad_manifest, "test")
+    self.assertTrue(any("invalid chunk id" in e for e in errors), errors)
+
   def test_builds_run_when_stale_and_need_opt_in_for_third_party(self):
     pkgs = self._package(
         build={
             "command": ["gen"],
             "outputs": ["dist/out.js"],
-            "inputs": ["js/*"]
+            "inputs": ["js/*"],
         }
     )
     calls = []
@@ -1312,30 +1348,30 @@ class CapabilitySecurityTest(_TempDirTest):
             "ar": {"type": "boolean"},
             "sharedRoomVoice": {"type": "boolean"},
             "xrHands": {"type": "string"},
-            "persistentAnchors": {"type": "string"}
+            "persistentAnchors": {"type": "string"},
         },
         events={
             "onGesture": {"hand": "string"},
-            "onTranscript": {"text": "string"}
+            "onTranscript": {"text": "string"},
         },
         capabilities={
             "scripts": {"props": ["code", "scriptSrc"]},
             "network": {
                 "schemes": ["https", "wss"],
-                "props": ["geminiLiveUrl", "sharedRoom"]
+                "props": ["geminiLiveUrl", "sharedRoom"],
             },
             "remote_content": {"props": ["allowRemoteSplats"]},
             "camera": {"props": ["ar"]},
             "microphone": {
                 "props": ["geminiLiveUrl", "sharedRoomVoice"],
-                "events": ["onTranscript"]
+                "events": ["onTranscript"],
             },
             "sensors": {"props": ["xrHands"], "events": ["onGesture"]},
-            "storage": {"props": ["persistentAnchors"]}
+            "storage": {"props": ["persistentAnchors"]},
         },
         security={
             "untrusted": {"allow": ["scripts"]},
-            "network": ["https", "wss"]
+            "network": ["https", "wss"],
         },
     )
 
@@ -1349,8 +1385,8 @@ class CapabilitySecurityTest(_TempDirTest):
                 "schemes": ["https:"],
                 "props": ["missingProp"],
                 "events": ["missingEvent"],
-                "extra": 1
-            }
+                "extra": 1,
+            },
         },
         security={"untrusted": {"allow": ["undeclared"], "extra": 2}},
     )
@@ -1382,7 +1418,7 @@ class CapabilitySecurityTest(_TempDirTest):
             "native_views": {
                 "@aether/three-live": {
                     "version": "^1.2",
-                    "untrusted": {"allow": []}
+                    "untrusted": {"allow": []},
                 }
             }
         },
@@ -1397,7 +1433,7 @@ class CapabilitySecurityTest(_TempDirTest):
             "native_views": {
                 "@aether/three-live": {
                     "version": "^1.2",
-                    "untrusted": "blocked"
+                    "untrusted": "blocked",
                 }
             }
         },
@@ -1412,7 +1448,7 @@ class CapabilitySecurityTest(_TempDirTest):
             "native_views": {
                 "@aether/three-live": {
                     "version": "^1.2",
-                    "untrusted": {"allow": ["scripts", "sensors", "storage"]}
+                    "untrusted": {"allow": ["scripts", "sensors", "storage"]},
                 }
             }
         },
@@ -1431,7 +1467,7 @@ class CapabilitySecurityTest(_TempDirTest):
                 "native_views": {
                     "@aether/three-live": {
                         "version": "^1.2",
-                        "untrusted": {"allow": ["scripts", cap]}
+                        "untrusted": {"allow": ["scripts", cap]},
                     }
                 }
             },
@@ -1449,8 +1485,8 @@ class CapabilitySecurityTest(_TempDirTest):
                         "version": "^1.2",
                         "untrusted": {
                             "allow": ["scripts", "network"],
-                            "origins": [bad_origin]
-                        }
+                            "origins": [bad_origin],
+                        },
                     }
                 }
             },
@@ -1468,9 +1504,9 @@ class CapabilitySecurityTest(_TempDirTest):
                         "allow": ["scripts", "network", "camera"],
                         "origins": [
                             "https://API.Example.com:443",
-                            "wss://live.example.com:8443"
-                        ]
-                    }
+                            "wss://live.example.com:8443",
+                        ],
+                    },
                 }
             }
         },
@@ -1528,9 +1564,9 @@ class FirstPartyPackagesTest(unittest.TestCase):
     self.assertEqual(
         tl.manifest["android"]["maven"],
         [
-            "com.github.google.three-live:runtime:v1.4.0",
-            "com.github.google.three-live:filament:v1.4.0",
-            "com.github.google.three-live:kernels:v1.4.0"
+            "com.github.google.three-live:runtime:v1.5.1",
+            "com.github.google.three-live:filament:v1.5.1",
+            "com.github.google.three-live:kernels:v1.5.1",
         ],
     )
     self.assertEqual(
@@ -1558,20 +1594,81 @@ class FirstPartyPackagesTest(unittest.TestCase):
     self.assertEqual(ml.untrusted_allow, ("diagrams",))
     self.assertFalse(ml.untrusted_blocked)
 
-  def test_mermaid_live_client_compiler_auto_enabled_and_disabled(self):
+    dl = by_name["@aether/d3-live"]
+    self.assertEqual(dl.component, "D3Live")
+    self.assertEqual(dl.declared_capabilities(), ("scripts",))
+    self.assertEqual(dl.untrusted_allow, ("scripts",))
+    self.assertFalse(dl.untrusted_blocked)
+    self.assertNotIn("maven", dl.manifest["android"])
+    self.assertNotIn("spm", dl.manifest["ios"])
+    self.assertEqual(
+        [m["name"] for m in dl.manifest["script_modules"]],
+        ["@aether/d3-live"],
+    )
+
+  def test_d3_live_client_runtime_comes_from_its_manifest(self):
     fp_root = os.path.join(_PROJECT_ROOT, "native_views")
     with tempfile.TemporaryDirectory() as tmp:
       app_dir = os.path.join(tmp, "app")
       dist_dir = os.path.join(app_dir, "dist")
       os.makedirs(dist_dir, exist_ok=True)
 
-      # Default for @aether/mermaid-live is client_compiler = "auto".
+      # The manifest's aot.client_runtime is "auto".
+      pkgs_auto = nvp.resolve_app_packages(
+          app_dir,
+          {"native_views": {"@aether/d3-live": "^1.0"}},
+          fp_root,
+      )
+      self.assertEqual(pkgs_auto[0].client_runtime, "auto")
+
+      # Tier-1 route .pb without UINode.custom_type = "D3Live" ships 0 bytes.
+      prose_pb = os.path.join(dist_dir, "index.pb")
+      with open(prose_pb, "wb") as f:
+        f.write(b"\x2a\x06D3Live")
+      self.assertEqual(
+          nvp.filter_client_runtime_packages(pkgs_auto, [dist_dir]), []
+      )
+
+      # Tier-3 route .pb with UINode.custom_type = "D3Live" retains D3Live.
+      with open(prose_pb, "wb") as f:
+        f.write(b"\xb2\x08\x06D3Live")
+      self.assertEqual(
+          len(nvp.filter_client_runtime_packages(pkgs_auto, [dist_dir])), 1
+      )
+
+      # The app config cannot override it.
+      with self.assertRaisesRegex(nvp.PackageError, "unknown field"):
+        nvp.resolve_app_packages(
+            app_dir,
+            {
+                "native_views": {
+                    "@aether/d3-live": {
+                        "version": "^1.0",
+                        "client_compiler": "disabled",
+                    }
+                }
+            },
+            fp_root,
+        )
+
+  def test_client_runtime_auto_enabled_and_disabled(self):
+    fp_root = os.path.join(_PROJECT_ROOT, "native_views")
+    with tempfile.TemporaryDirectory() as tmp:
+      app_dir = os.path.join(tmp, "app")
+      dist_dir = os.path.join(app_dir, "dist")
+      os.makedirs(dist_dir, exist_ok=True)
+
       pkgs_auto = nvp.resolve_app_packages(
           app_dir,
           {"native_views": {"@aether/mermaid-live": "^1.0"}},
           fp_root,
       )
-      self.assertEqual(pkgs_auto[0].client_compiler, "auto")
+      self.assertEqual(pkgs_auto[0].client_runtime, "auto")
+      # A package without `aot` always ships its client.
+      pkgs_plain = nvp.resolve_app_packages(
+          app_dir, {"native_views": {"@aether/lottie": "^1.0"}}, fp_root
+      )
+      self.assertEqual(pkgs_plain[0].client_runtime, "enabled")
 
       # Write a Tier-1 route .pb whose text_value (field 5, 0x2a) mentions
       # "MermaidLive" in prose, but has NO UINode.custom_type (field 134).
@@ -1579,9 +1676,7 @@ class FirstPartyPackagesTest(unittest.TestCase):
       with open(prose_pb, "wb") as f:
         f.write(b"\x2a\x0bMermaidLive")
 
-      filtered_tier1 = nvp.filter_client_compiler_packages(
-          pkgs_auto, [dist_dir]
-      )
+      filtered_tier1 = nvp.filter_client_runtime_packages(pkgs_auto, [dist_dir])
       self.assertEqual(filtered_tier1, [])
 
       # `stage_web` under "auto" removes stale MermaidLive dir (0 client bytes),
@@ -1606,20 +1701,11 @@ class FirstPartyPackagesTest(unittest.TestCase):
       )
 
       # "enabled" stages MermaidLive even when only Tier-1 routes exist.
-      pkgs_enabled = nvp.resolve_app_packages(
-          app_dir,
-          {
-              "native_views": {
-                  "@aether/mermaid-live": {
-                      "version": "^1.0",
-                      "client_compiler": "enabled"
-                  }
-              }
-          },
-          fp_root,
-      )
+      pkgs_enabled = [
+          dataclasses.replace(pkgs_auto[0], client_runtime="enabled")
+      ]
       self.assertEqual(
-          len(nvp.filter_client_compiler_packages(pkgs_enabled, [dist_dir])), 1
+          len(nvp.filter_client_runtime_packages(pkgs_enabled, [dist_dir])), 1
       )
 
       # Now write a Tier-3 route .pb containing
@@ -1628,27 +1714,103 @@ class FirstPartyPackagesTest(unittest.TestCase):
       with open(prose_pb, "wb") as f:
         f.write(b"\xb2\x08\x0bMermaidLive")
       self.assertEqual(
-          len(nvp.filter_client_compiler_packages(pkgs_auto, [dist_dir])), 1
+          len(nvp.filter_client_runtime_packages(pkgs_auto, [dist_dir])), 1
       )
 
       # "disabled" raises PackageError when any compiled .pb uses Tier-3
       # MermaidLive.
-      pkgs_disabled = nvp.resolve_app_packages(
-          app_dir,
-          {
-              "native_views": {
-                  "@aether/mermaid-live": {
-                      "version": "^1.0",
-                      "client_compiler": "disabled"
-                  }
-              }
-          },
-          fp_root,
-      )
+      pkgs_disabled = [
+          dataclasses.replace(pkgs_auto[0], client_runtime="disabled")
+      ]
       with self.assertRaisesRegex(
-          nvp.PackageError, "client_compiler.*disabled"
+          nvp.PackageError, "client_runtime is 'disabled'"
       ):
-        nvp.filter_client_compiler_packages(pkgs_disabled, [dist_dir])
+        nvp.filter_client_runtime_packages(pkgs_disabled, [dist_dir])
+
+  def test_aot_block_is_validated(self):
+    base = {
+        "name": "@acme/chart",
+        "version": "1.0.0",
+        "contract": "^3",
+        "component": "Chart",
+    }
+    ok = dict(
+        base,
+        aot={
+            "source": {"prop": "code"},
+            "hit_events": [{"event": "onPick"}],
+            "client_runtime": "auto",
+        },
+    )
+    self.assertEqual(nvp.validate_manifest(ok), [])
+    bad = dict(
+        base,
+        aot={
+            "source": "code",
+            "hit_events": ["onPick"],
+            "client_runtime": "sometimes",
+            "max_hit_regions": 0,
+            "extra": 1,
+        },
+    )
+    problems = "\n".join(nvp.validate_manifest(bad))
+    for needle in (
+        "aot.source",
+        "aot.hit_events",
+        "aot.client_runtime",
+        "aot.max_hit_regions",
+        "aot.extra",
+    ):
+      self.assertIn(needle, problems)
+
+  def test_dialects_block_is_validated(self):
+    base = {
+        "name": "@acme/chart",
+        "version": "1.0.0",
+        "contract": "^3",
+        "component": "Chart",
+    }
+    ok = dict(
+        base,
+        dialects={
+            "swiftui": {"aliases": ["Plot"], "events": {"onTap": "onPick"}},
+            "flutter": {
+                "standalone_hint": "Use CustomPainter.",
+                "literal_strings": ["zoom"],
+                "default_args": {"width": "'100%'"},
+                "constructors": {
+                    "network": {
+                        "args": [
+                            {"from": 0, "to": "url"},
+                            {
+                                "from": "errorBuilder",
+                                "to": "fallback",
+                                "arrow_body": True,
+                            },
+                        ]
+                    }
+                },
+            },
+        },
+    )
+    self.assertEqual(nvp.validate_manifest(ok), [])
+    bad = dict(
+        base,
+        dialects={
+            "react": {},
+            "swiftui": {"aliases": "Plot", "extra": 1},
+            "flutter": {"events": {"onTap": 1}, "constructors": {"x": {}}},
+        },
+    )
+    problems = "\n".join(nvp.validate_manifest(bad))
+    for needle in (
+        "dialects.react",
+        "dialects.swiftui.aliases",
+        "dialects.swiftui.extra",
+        "dialects.flutter.events",
+        "dialects.flutter.constructors.x",
+    ):
+      self.assertIn(needle, problems)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ import SwiftProtobuf
 import aether_client_core_shared
 import aether_devtools
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Links screens the tests build by hand, the way the bundler links compiled ones.
 ///
@@ -54,8 +54,8 @@ enum TestLinker {
 
   /// The linked twin of the route golden `compiledSuffix` (a runfiles path suffix under
   /// `compilers/jsx/testdata/golden/`, or `core/test/search_dashboard.pb`), as native clients
-  /// receive it: built by `//compilers/jsx:route_goldens_native`.
-  /// Loads the table all of them link into first. `nil` when the twin is not in the runfiles.
+  /// receive it: built by `//compilers/jsx:route_goldens_native`. Loads the table all of them link
+  /// into first. `nil` when the twin is not in the runfiles.
   static func goldenRoute(
     _ compiledSuffix: String, file: StaticString = #file, line: UInt = #line
   ) -> Data? {

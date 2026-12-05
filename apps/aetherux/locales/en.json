@@ -74,12 +74,13 @@
     "label": "Docs",
     "exit_label": "Back to Aether",
     "nav": {
-      "getting_started": "Getting Started",
-      "components": "Components",
-      "state_and_navigation": "State and Navigation",
-      "client_sdks": "Client SDKs",
-      "backend_and_operations": "Backend and Operations",
-      "additional_resources": "Additional Resources"
+      "start": "Start",
+      "verify_with_mcp": "Verify AI-generated UI",
+      "embed_in_app": "Embed AI-generated UI",
+      "deploy_to_production": "Deploy to production",
+      "build_an_app": "Build a new app",
+      "reference": "Reference",
+      "additional_resources": "Additional resources"
     }
   }
 }

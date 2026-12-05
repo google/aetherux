@@ -56,7 +56,7 @@ struct RichThirdPartyViewsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             AsyncImage(
               url: URL(
@@ -88,7 +88,7 @@ struct RichThirdPartyViewsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             VStack {
               Video(
@@ -113,7 +113,7 @@ struct RichThirdPartyViewsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             Audio(
               url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3",
@@ -132,7 +132,7 @@ struct RichThirdPartyViewsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             VStack {
               WebView(htmlPage)
@@ -161,7 +161,7 @@ struct RichThirdPartyViewsScreen: View {
             )
             .font(.caption)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             NativeMapView(
               latitude: "37.4220",

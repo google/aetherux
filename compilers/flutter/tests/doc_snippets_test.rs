@@ -109,7 +109,11 @@ fn every_dart_doc_snippet_uses_real_flutter_apis() {
             }
         }
     }
-    assert!(blocks > 50, "expected Flutter snippets, found {blocks}");
+    // Guards against a vacuous pass (e.g. the docs corpus missing from
+    // runfiles). The condensed docs carry 4 ```dart blocks per locale
+    // (`flutter`, `quickstart`, `host_functions`, `experimentation`) x 4
+    // locales; raise this floor when Flutter snippets are added.
+    assert!(blocks >= 16, "expected Flutter snippets, found {blocks}");
     assert!(
         failures.is_empty(),
         "doc snippets outside the Flutter API surface:\n{}",

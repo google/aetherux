@@ -28,6 +28,8 @@ object MermaidLiveFfi {
   const val THEME_DARK = 1
   const val THEME_CSS_VARS = 2
   const val FLAG_STREAMING = 1 shl 4
+  /** Also report edges, transitions and relationships as `edge` hit targets. */
+  const val FLAG_EDGE_HITS = 1 shl 5
 
   const val OUTPUT_SVG = 0
   const val OUTPUT_CL2D = 1

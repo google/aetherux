@@ -285,7 +285,18 @@ pub fn lower_swiftui_view_call(
         );
     }
 
-    // 4. Native viewport extensions
+    // 4. A `CodeScannerView` in a layout is a live viewfinder (`lower/code_scanner.rs`).
+    if fn_name == "CodeScannerView" {
+        if let Some(completion) =
+            crate::lower::code_scanner::completion_closure(args, trailing_closure)
+        {
+            return crate::lower::code_scanner::lower_viewfinder(
+                args, completion, view_mods, ctx, hooks, indent,
+            );
+        }
+    }
+
+    // 5. Native viewport extensions
     if is_native_view_name(fn_name) {
         return lower_native_view_call(
             fn_name,
@@ -1819,6 +1830,27 @@ fn lower_text_call(
         view_mods.inner.styles.push(("margin".to_string(), "0".to_string()));
     }
 
+    // SwiftUI's `.frame(width:height:)` defaults to `alignment: .center`: when both axes
+    // are sized on a `Text` without an explicit alignment (e.g. a 40x40 icon box or badge),
+    // center the glyph inside the frame rather than pinning it to the top-left corner.
+    if let Some(frame) = view_mods.inner_frame {
+        if frame.alignment.is_none() && frame.sized_w && frame.sized_h {
+            let styles = &mut view_mods.inner.styles;
+            if !styles.iter().any(|(k, _)| k == "display") {
+                styles.push(("display".to_string(), "'flex'".to_string()));
+            }
+            if !styles.iter().any(|(k, _)| k == "justifyContent") {
+                styles.push(("justifyContent".to_string(), "'center'".to_string()));
+            }
+            if !styles.iter().any(|(k, _)| k == "alignItems") {
+                styles.push(("alignItems".to_string(), "'center'".to_string()));
+            }
+            if !styles.iter().any(|(k, _)| k == "textAlign") {
+                styles.push(("textAlign".to_string(), "'center'".to_string()));
+            }
+        }
+    }
+
     let is_localized_table =
         args.iter().any(|a| matches!(a.label.as_deref(), Some("tableName" | "bundle" | "comment")));
     let content = if let Some(first) = args.first() {
@@ -2417,6 +2449,42 @@ fn lower_text_input_call(
         &mut view_mods.inner.classes,
         multiline,
     );
+    // In SwiftUI, `TextField`, `SecureField`, and `TextEditor` are horizontally flexible views:
+    // inside an `HStack` they take remaining horizontal space (`flex: 1, minWidth: 0`), and
+    // inside a vertical container (whose default alignment is `.center` or `.leading`, not
+    // `stretch`) they expand to fill the proposed width (`width: '100%'`) unless explicitly
+    // constrained (`.frame(width:)`, `.fixedSize()`, `.position(...)`, etc.).
+    let is_h_constrained = |styles: &[(String, String)]| {
+        styles.iter().any(|(k, _)| {
+            matches!(k.as_str(), "width" | "flexShrink" | "position")
+                || (view_mods.parent_is_hstack && matches!(k.as_str(), "flex" | "flexGrow"))
+        })
+    };
+    let constrained = is_h_constrained(&view_mods.inner.styles)
+        || view_mods.outer_wrappers.iter().any(|w| match w {
+            crate::lower::modifiers::OuterWrapper::Box(m) => is_h_constrained(&m.styles),
+            _ => false,
+        });
+    if !constrained {
+        if view_mods.parent_is_hstack {
+            if let Some(crate::lower::modifiers::OuterWrapper::Box(outer)) =
+                view_mods.outer_wrappers.last_mut()
+            {
+                view_mods.inner.styles.push(("width".to_string(), "'100%'".to_string()));
+                outer.styles.push(("flex".to_string(), "1".to_string()));
+                if !outer.styles.iter().any(|(k, _)| k == "minWidth") {
+                    outer.styles.push(("minWidth".to_string(), "0".to_string()));
+                }
+            } else {
+                view_mods.inner.styles.push(("flex".to_string(), "1".to_string()));
+                if !view_mods.inner.styles.iter().any(|(k, _)| k == "minWidth") {
+                    view_mods.inner.styles.push(("minWidth".to_string(), "0".to_string()));
+                }
+            }
+        } else {
+            view_mods.inner.styles.push(("width".to_string(), "'100%'".to_string()));
+        }
+    }
 
     let open = format_opening_tag(tag, &view_mods.inner, true);
     wrap_with_outer_layers(

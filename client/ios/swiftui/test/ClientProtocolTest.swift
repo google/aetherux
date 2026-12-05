@@ -17,7 +17,7 @@ import Foundation
 import SwiftProtobuf
 import XCTest
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Pins `ClientProtocol.swift` -- the SDK's protobuf-free readers and writers -- against the
 /// generated SwiftProtobuf types.
@@ -484,6 +484,35 @@ final class ClientProtocolTests: XCTestCase {
     XCTAssertEqual(hit(2, 2), "square", "outside the diamond")
     XCTAssertEqual(hit(70, 51.5), "edge")
     XCTAssertNil(hit(60, 80), "inside the polyline's bounds, far from it")
+  }
+
+  func testSvgSceneDecodesEdgeEndpointsAndRanksNodesOverEdges() throws {
+    var node = Aetherux_Protocol_SvgHitRegion()
+    node.id = "big"
+    node.kind = "node"
+    node.width = 90
+    node.height = 90
+    var edge = Aetherux_Protocol_SvgHitRegion()
+    edge.id = "e1"
+    edge.kind = "edge"
+    edge.width = 10
+    edge.height = 10
+    edge.fromID = "A"
+    edge.toID = "B"
+    var root = Aetherux_Protocol_SvgElement()
+    root.type = .svg
+    root.viewBox = "0 0 100 100"
+    root.hitRegions = [edge, node]
+    var uiNode = Aetherux_Protocol_UINode()
+    uiNode.svgElement = root
+    let svg = try XCTUnwrap(ClientSvgScene(nodeBytes: uiNode.serializedData()).svgElement)
+    XCTAssertEqual(svg.hitRegions[0].fromId, "A")
+    XCTAssertEqual(svg.hitRegions[0].toId, "B")
+    XCTAssertEqual(svg.hitRegions[0].a11yName, "A → B")
+    let hit = hitTestSvgRegions(
+      svg.hitRegions, viewBox: svg.viewBox, preserveAspectRatio: "",
+      viewSize: CGSize(width: 100, height: 100), point: CGPoint(x: 1, y: 1))
+    XCTAssertEqual(hit?.id, "big", "nodes beat edges")
   }
 
   // MARK: - Malformed input

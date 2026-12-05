@@ -12,232 +12,154 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "ルーティングとナビゲーション"
+title: "ルート、キャッシュ、プリフェッチ"
+sidebar_title: "ルート、キャッシュ、プリフェッチ"
+description: "ファイルベースのルーティング、クロスプラットフォームのナビゲーション、ビュートランジション、Stale-While-Revalidate（SWR）レイアウトキャッシュ、オフラインキュー、ルートのプリフェッチについて説明します。"
 layout: "default"
 ---
 
-Aether は、Android、iOS、ウェブ全体でネイティブの画面遷移を備えたファイルベースのルーティングと宣言的ナビゲーションを提供します。
+Aether は `src/` 内のファイルをルートに直接
+マッピングし、コンパイルされた画面を
+Stale-While-Revalidate（SWR）セマンティクスで
+メモリとディスクにキャッシュして、ユーザーが
+タップを完了する前に遷移先のルートをプリフェッチ
+します。
 
-## ルート階層
+## ファイルベースのルート階層
 
-ルートは `src/` ディレクトリ内のファイルに直接マッピングされます。
+ルートは `src/` のディレクトリ構成に従い、同じ
+プロジェクト内で `.kt`、`.swift`、`.tsx`、`.dart`、
+`.md`、`.a2ui` の各ファイルを混在させることが
+できます。
 
 ```text
 src/
 ├── index.kt            -> /
-├── checkout.kt         -> /checkout
+├── checkout.tsx        -> /checkout
 └── products/
     ├── index.kt        -> /products
-    └── [id].kt         -> /products/:id (dynamic route parameter)
+    └── [id].swift      -> /products/:id (dynamic route parameter)
 ```
 
-同じプロジェクト内で
-Compose（`.kt`）、SwiftUI（`.swift`）、JSX（`.jsx`、`.tsx`）、Flutter（`.dart`）、または
-Markdown（`.md`）を使用してルートを作成できます。
+## リンク、プログラムによるナビゲーション、トランジション
 
-## 宣言的リンク
+`<Link href="/products/42">`（Compose では
+`LinkAnnotation.Url`、SwiftUI では `Link`）を
+使って宣言的に遷移するか、各ダイアレクトで
+プログラムから遷移します。
 
-オプションのルート プリフェッチを備えたアクセシブルなナビゲーション リンクをレンダリングするには、`<Link>`（または JSX の標準の `<a>` 要素）を使用します。
+*   **Compose**:
+    `navigate("/products/42", replace = false, transition = "slide-left")`
+    および `back()`。
+*   **SwiftUI**:
+    `@Environment(\.aetherRouter) private var router`
+    （`router.push`、`router.replace`、
+    `router.back`）、または
+    `Aether.router.push(...)`。
+*   **JSX**: `const router = useRouter()`
+    （`router.push`、`router.replace`、
+    `router.back`、`router.prefetch`）、または
+    `Aether.router.push(...)`。`useNavigate`
+    よりも `useRouter` を優先し（`AE1039`）、
+    未定義の `router` や `navigate` を直接参照せず
+    （`AE1050`）、`target="_blank"` のリンクには
+    `Navigate` ハンドラを付与しないでください
+    （`AE1075`）。
+*   **Flutter**:
+    `Navigator.of(context).pushNamed('/products/42')`、
+    `pushReplacementNamed`、および `pop`。
 
-\=== "Compose"
+サポートされている `transition` の値は
+`"slide-left"`、`"slide-right"`、`"fade"`、
+`"zoom"`、`"none"` です（省略した場合、
+クライアントはルート階層から遷移方向を推論
+します）。
 
-```kotlin
-Text(
-  buildAnnotatedString {
-    withLink(LinkAnnotation.Url("/products/42")) { append("View product") }
-  }
-)
-```
+## 3 層レイアウトキャッシュと SWR（`revalidate`）
 
-\=== "SwiftUI"
+クライアントは 3 つの層でレイアウトを解決します。
+**Tier 1**（インメモリのセッションキャッシュ）、
+**Tier 2**（Android、iOS、Flutter では SQLite、
+Web では IndexedDB と Cache Storage）、および
+**Tier 3**（`304 Not Modified` または増分サブ
+ツリーと状態デルタを返すオリジン HTTP/2 ETag
+検証）です。
 
-```swift
-Link("View product", destination: URL(string: "/products/42")!)
-```
+バックグラウンド SWR は、Compose、SwiftUI、
+Flutter では `@Screen(revalidateSeconds = ...)`、
+JSX では
+`export const metadata = { revalidate: ... }` を
+使って画面ごとに設定します。
 
-=== "JSX"
+| ポリシー | 値 | 動作 |
+| :--- | :--- | :--- |
+| **Never** *(デフォルト)* | `0` | バックグラウンドのネットワークリクエストを行わず、セッションキャッシュから配信します。 |
+| **Timed SWR** | `> 0` *(例: `60`)* | キャッシュされた UI を即座に表示し、`N` 秒以上経過している場合はバックグラウンドで再検証します。 |
+| **Always SWR** | `-1` | キャッシュされた UI を即座に表示し、アクセスするたびにバックグラウンドで再検証します。 |
 
-```jsx
-<Link href="/products/42" prefetch="hover">
-  View product
-</Link>
-```
+プルトゥリフレッシュなどの手動での再検証は、
+`Aether.revalidate()` または
+`Aether.revalidate("/dashboard")` でトリガー
+します。デバイスがオフラインのとき、2G や低速 2G
+モバイル通信のとき、データセーバーモードのとき、
+または低電力モードやバッテリーセーバーモード
+（`< 20%`）のときは、バックグラウンド SWR が
+自動的に一時停止します。
 
-\=== "Flutter"
+## オフラインバンドルと変更キュー
 
-```dart
-TextButton(
-  onPressed: () => Navigator.of(context).pushNamed(
-    '/products/42',
-    arguments: const NavigationOptions(prefetch: PrefetchMode.hover),
-  ),
-  child: const Text('View product'),
-)
-```
+`aether_app_config.json` で `"offline"` を設定
+します（機密性の高いルートは
+`@Screen(offline = "none")` または
+`<Screen offline="none">` で上書きします）。
 
-## プログラムによるナビゲーション
+| モード | モバイル（Android、iOS、Flutter） | Web |
+| :--- | :--- | :--- |
+| **`"lazy"`** *(デフォルト)* | 即座にコールドスタートできるよう、ネイティブのオフラインアセットバンドルにパッケージ化されます。 | ナビゲーション時に取得され、初回アクセス後にキャッシュされます。 |
+| **`"eager"`** | ネイティブのオフラインアセットバンドルにパッケージ化されます。 | 初回ページ読み込み後にバックグラウンドで事前キャッシュされます。 |
+| **`"none"`** | ローカルバンドルから除外され、アクセスするたびにライブで取得されます。 | ディスクに一切キャッシュされません。 |
 
-プログラムによるルート遷移、履歴スタック操作、置換を行うには、JSX では `useRouter()`（または `navigate()` と
-`back()`）、Compose では `navigate()` / `back()`（または `rememberRouter()`）、Dart では
-`Navigator.of(context)` を使用します。
+*   **Web のオフラインコールドスタート**:
+    `"offline": { "mode": "eager", "service_worker": true, "pwa": true }`
+    を設定すると、`/_aether/sw.js?offline=1` と
+    `/site.webmanifest` が登録され、オフライン時
+    でもタブの再読み込みや起動が可能になります。
+*   **オフライン編集キュー**:
+    `"offline": { "queue": ["/api/todos/*"] }`
+    配下にべき等なエンドポイントを許可リストとして
+    登録します。オフライン中の呼び出しは画面上で
+    楽観的 UI 更新を維持し、接続が回復したときに
+    `Idempotency-Key` ヘッダー付きで FIFO 順に再送
+    されます（保留中の編集数は
+    `sys.offline.pending` に記録され、サーバーに
+    拒否された変更はロールバックされて
+    `sys.offline.rejected` に格納されます）。
+    モバイルでの永続化は Android の
+    `OfflineQueue.configure(...)` と iOS の
+    `OfflineQueue.shared.configure(...)` で有効に
+    し、サインアウト時には `OfflineQueue.clear()`
+    または
+    `window.AetherPlugins.offline.clearOfflineData()`
+    でキャッシュ済みのユーザーデータを消去します。
 
-\=== "Compose"
+## プリフェッチ戦略
 
-```kotlin
-Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-  Button(onClick = { navigate("/products/42", prefetch = "hover") }) {
-    Text("View product")
-  }
+`aether_app_config.json` でデフォルトの
+`"prefetch"` ポリシーを設定するか、リンクや
+`navigate()` 呼び出しごとに指定します。
 
-  Button(onClick = { back() }) {
-    Text("Go back")
-  }
+| 戦略 | 使用可能なエイリアス | 動作 |
+| :--- | :--- | :--- |
+| **`"hover"`** *(デフォルト)* | `"intent"` | ポインターのホバー、キーボードフォーカス、または最初のタッチダウン時にプリフェッチします。 |
+| **`"viewport"`** | `"eager"`、`"render"`、`true`、値なしの `prefetch` | リンクがビューポートに入った時点でプリフェッチします（初回描画時に表示されている場合は即座に実行されます）。 |
+| **`"none"`** | `false` | プリフェッチを無効にします。状態を変更するルートやサインアウトルート（`/logout`、`/account/delete`）では必ず `"none"` を使用してください。 |
 
-  Button(onClick = { navigate("/dashboard", replace = true) }) {
-    Text("Complete sign-in")
-  }
-}
-```
+## 次のステップ
 
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct NavigationControls: View {
-  @Environment(\.aetherRouter) private var router
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Button("View product") {
-        router.push("/products/42", ["prefetch": "hover"])
-      }
-
-      Button("Go back") {
-        router.back()
-      }
-
-      Button("Complete sign-in") {
-        router.replace("/dashboard")
-      }
-    }
-  }
-}
-```
-
-=== "JSX"
-
-```tsx
-export default function NavigationControls() {
-  const router = useRouter();
-
-  return (
-    <VStack style={{ gap: 12 }}>
-      <Button onClick={() => router.push("/products/42", { prefetch: "hover" })}>
-        View product
-      </Button>
-
-      <Button onClick={() => router.back()}>
-        Go back
-      </Button>
-
-      <Button onClick={() => router.replace("/dashboard")}>
-        Complete sign-in
-      </Button>
-    </VStack>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-Column(
-  spacing: 12,
-  children: [
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushNamed('/products/42'),
-      child: const Text('View product'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pop(),
-      child: const Text('Go back'),
-    ),
-    ElevatedButton(
-      onPressed: () => Navigator.of(context).pushReplacementNamed('/dashboard'),
-      child: const Text('Complete sign-in'),
-    ),
-  ],
-)
-```
-
-## ビュー遷移
-
-`transition` オプションを使用して画面遷移アニメーションをカスタマイズできます。次の表に、サポートされている遷移スタイルを示します。
-
-| 遷移 | 説明 |
-| :--- | :--- |
-| **`"slide-left"`** | 右から左へ進むプッシュ アニメーション。 |
-| **`"slide-right"`** | 左から右へ戻るポップ アニメーション。 |
-| **`"fade"`** | クロスフェードの不透明度遷移。 |
-| **`"zoom"`** | スケールとフェードを組み合わせたモーダル表示。 |
-| **`"none"`** | アニメーションなしの即時切り替え。 |
-
-`transition` を省略すると、各プラットフォームはルート階層とナビゲーション方向に基づいて適切な遷移方向を自動的に推論します。
-
-\=== "Compose"
-
-```kotlin
-Box(
-  modifier = Modifier
-    .padding(16.dp)
-    .clip(RoundedCornerShape(12.dp))
-    .clickable { navigate("/checkout", transition = "slide-left") }
-) {
-  Text("Proceed to checkout")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-VStack(alignment: .leading) {
-  Text("Proceed to checkout")
-}
-.padding(16)
-.cornerRadius(12)
-.onTapGesture {
-  Aether.router.push("/checkout", ["transition": "slide-left"])
-}
-```
-
-\=== "JSX"
-
-```jsx
-<Box
-  style={{ padding: 16, borderRadius: 12 }}
-  onClick={() => Aether.navigate("/checkout", { transition: "slide-left" })}
->
-  <Text>Proceed to checkout</Text>
-</Box>
-```
-
-\=== "Flutter"
-
-```dart
-GestureDetector(
-  onTap: () => Navigator.of(context).pushNamed(
-    '/checkout',
-    arguments: const NavigationOptions(transition: PageTransition.slideLeft),
-  ),
-  child: Container(
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
-    child: const Text('Proceed to checkout'),
-  ),
-)
-```
-
-## 画面のキャッシュと再検証
-
-訪問済みおよびプリフェッチ済みの画面はメモリにキャッシュされるため、以降の訪問時にはローカル キャッシュから即座にレンダリングされます。デフォルトでは、静的な画面は `revalidate="never"` を使用します。時間ベースまたは訪問時のバックグラウンド再検証を設定する方法については、[レイアウト キャッシュと SWR](caching)をご覧ください。
+*   [状態、ストレージ、フォーム](state)で画面
+    キャッシュとエンティティキャッシュを管理
+    します。
+*   [サーバーを設定する](server)と
+    [CDN と静的ホストにデプロイする](production)で
+    HTTP/2 ETag キャッシュと CDN ヘッダーを設定
+    します。

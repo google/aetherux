@@ -25,10 +25,10 @@
 #   (`mobile_scanner`, `syncfusion_flutter_gauges`, `two_dimensional_scrollables`,
 #   `styled_text`, `haptic_feedback`, `flutter_gen` l10n) map onto the stubs.
 
-load("//dart:build_defs.bzl", "dart_library", "dart_package")
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/build_defs/build_test:build_test.bzl", "build_test")
+load("//build_defs:dart.bzl", "dart_library", "dart_package", "dart_package_uri")
+load("//build_defs:python.bzl", "py_binary", "py_test")
+load("//build_defs:testing.bzl", "build_test")
+load("//native_views:dialects.bzl", "FLUTTER_DIALECT_LIBRARIES")
 
 licenses(["notice"])
 
@@ -42,6 +42,7 @@ dart_package(sound_null_safety = True)
 py_binary(
     name = "flutter_typecheck_sources",
     srcs = ["flutter_typecheck_sources.py"],
+    type_checking = True,
 )
 
 py_test(
@@ -51,25 +52,23 @@ py_test(
         "flutter_typecheck_sources_test.py",
     ],
     main = "flutter_typecheck_sources_test.py",
+    type_checking = True,
 )
 
-_PKG = "package:aether_ux.compilers.flutter.typecheck"
+_PKG = dart_package_uri("//compilers/flutter/typecheck")
 
-# The Aether packages and the pub packages the monorepo lacks.
+# The Aether packages and the pub packages the monorepo lacks. Native view packages' stubs
+# come from their folders (`native_views/<pkg>/dialects/`).
 _STUBS = [
     "aether_annotations",
     "borders",
     "easy_debounce",
     "haptic_feedback",
     "localization",
-    "lottie",
     "media",
-    "mermaid_live",
     "mobile_scanner",
-    "native_map_view",
     "styled_text",
     "syncfusion_flutter_gauges",
-    "three_live",
     "two_dimensional_scrollables",
 ]
 
@@ -89,8 +88,10 @@ _SCREEN_IMPORT_MAP = ",".join([
 
 genrule(
     name = "stub_srcs",
-    srcs = ["//compilers/flutter:lib/%s.dart" % s for s in _STUBS],
-    outs = ["lib/%s.dart" % s for s in _STUBS],
+    srcs = ["//compilers/flutter:lib/%s.dart" % s for s in _STUBS] + [
+        "//native_views:flutter_dialect_stubs",
+    ],
+    outs = ["lib/%s.dart" % s for s in _STUBS + FLUTTER_DIALECT_LIBRARIES.values()],
     cmd = "$(location :flutter_typecheck_sources) stubs $(RULEDIR)/lib " +
           "'package:flutter/material.dart=package:material_ui/material_ui.dart' $(SRCS)",
     tools = [":flutter_typecheck_sources"],
@@ -112,7 +113,7 @@ dart_library(
         ":stub_srcs",
     ],
     required_libs = ["ui"],
-    deps = ["//third_party/dart/flutter"],
+    deps = ["//deps/dart:flutter"],
 )
 
 _SHOWCASE = [
@@ -135,6 +136,7 @@ _SHOWCASE = [
     "16_entities",
     "17_i18n",
     "global",
+    "index",
     "lazy_feed_item",
     "tutorial_header",
 ]
@@ -154,13 +156,13 @@ dart_library(
     required_libs = ["ui"],
     deps = [
         ":aether_flutter_stubs",
-        "//third_party/dart/flutter",
-        "//third_party/dart/flutter_svg",
-        "//third_party/dart/http",
-        "//third_party/dart/intl",
-        "//third_party/dart/material_ui",
-        "//third_party/dart/share_plus",
-        "//third_party/dart/webview_flutter:webview_flutter_latest",
+        "//deps/dart:flutter",
+        "//deps/dart:flutter_svg",
+        "//deps/dart:http",
+        "//deps/dart:intl",
+        "//deps/dart:material_ui",
+        "//deps/dart:share_plus",
+        "//deps/dart:webview_flutter",
     ],
 )
 
@@ -184,8 +186,8 @@ dart_library(
     srcs = [":stock_api_srcs"],
     required_libs = ["ui"],
     deps = [
-        "//third_party/dart/material_ui",
-        "//third_party/dart/video_player",
+        "//deps/dart:material_ui",
+        "//deps/dart:video_player",
     ],
 )
 

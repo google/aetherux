@@ -41,7 +41,7 @@ struct LazyFeedItem: View {
       )
       .font(.system(size: 12))
       .foregroundStyle(AetherTheme.colors.primary)
-      .lineSpacing(AetherTheme.leading.relaxed)
+      .lineSpacing(AetherTheme.leading.normal)
     }
     .padding(16)
     .frame(maxWidth: .infinity, alignment: .leading)

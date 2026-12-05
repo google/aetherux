@@ -1,0 +1,14 @@
+# protobuf's Rust aspect keys crate aliases by `struct(label = ...)` for proto
+# dependencies; rules_rust 0.75 tests those keys for CrateInfo, which only
+# Targets support.
+--- a/rust/private/rustc.bzl
++++ b/rust/private/rustc.bzl
+@@ -230,7 +230,7 @@
+             crate_deps.append(dep)
+ 
+     aliases = {
+-        (k[rust_common.crate_info].owner if rust_common.crate_info in k else k.label): v
++        (k[rust_common.crate_info].owner if type(k) == "Target" and rust_common.crate_info in k else k.label): v
+         for k, v in aliases.items()
+     }
+     for dep in crate_deps:

@@ -35,6 +35,7 @@ import './media_session_spec';
 import './notifications_spec';
 import './offline_queue_spec';
 import './playback_spec';
+import './qr_decoder_spec';
 import './route_document_spec';
 import './route_policy_spec';
 import './route_trust_spec';

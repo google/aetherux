@@ -77,7 +77,7 @@ fun DeviceIntegrationsScreen() {
         Text(
           text =
             "Test hardware and system integrations across Android, iOS, macOS, Windows, and Web using Web Standards, Expo, React Native, or Canonical Aether.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
         Text(
           text =
@@ -368,7 +368,7 @@ fun DeviceIntegrationsScreen() {
             Text(
               text =
                 "This is a custom declarative modal dialog rendered directly inside the Aether component tree.",
-              modifier = Modifier.tutorialBodyMedium().paragraph(),
+              modifier = Modifier.tutorialBodyMedium(),
             )
             Row(modifier = Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
               FilledTonalButton(

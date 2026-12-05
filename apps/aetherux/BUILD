@@ -94,14 +94,15 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# Hermetic compilation of theme assets for local dev server
+# Hermetic compilation of theme assets for local dev server (outside `dist/`,
+# which `:dist` declares as a directory).
 genrule(
     name = "compile_ts_es_v3",
     srcs = [
         "//apps/aetherux/src/styles:global.css",
     ],
     outs = [
-        "dist/styles/global.kt",
+        "theme/styles/global.kt",
     ],
     cmd = "$(execpath //tools:build_app_bin) --generate-theme-kt --css $(execpath //apps/aetherux/src/styles:global.css) --out $@",
     tools = ["//tools:build_app_bin"],

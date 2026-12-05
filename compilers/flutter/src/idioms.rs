@@ -220,6 +220,7 @@ pub fn desugar_idiomatic_flutter_file(
     f = fixpoint_file(f, classes::form_keys);
     f = fixpoint_file(f, |x| overlays::scaffold_drawer(x, &overlays::END_DRAWER));
     f = fixpoint_file(f, |x| overlays::scaffold_drawer(x, &overlays::START_DRAWER));
+    f = fixpoint_file(f, overlays::scanner_modals);
     f = fixpoint_file(f, overlays::bottom_sheets);
     f = fixpoint_file(f, overlays::tab_controllers);
     f = fixpoint_file(f, overlays::stock_video_players);
@@ -381,6 +382,19 @@ mod tests {
         assert!(out.contains("CameraPreview(facing: facing"), "{out}");
         assert!(out.contains("capture['data']"), "{out}");
         assert!(out.contains("child: Text('${facing}')"), "{out}");
+    }
+
+    #[test]
+    fn desugars_scanner_modal_to_scan_continuation() {
+        let out = d("void f() {\n  final b = ElevatedButton(onPressed: () async {\n    final code = await showDialog<String>(context: context, builder: (ctx) => MobileScanner(onDetect: (c) { Navigator.of(ctx).pop(c.barcodes.first.rawValue); }, errorBuilder: (ctx, err) { setState(() => msg = err.errorCode == MobileScannerErrorCode.permissionDenied ? 'denied' : 'Failed: $err'); return const SizedBox.shrink(); }));\n    if (code == null) return;\n    if (!mounted) return;\n    setState(() => last = code);\n  }, child: Text('Scan'));\n}\n");
+        assert!(out.contains("Aether.camera.scanQrCode().then((code) { setState(() => last = code);"), "{out}");
+        assert!(out.contains(".catchError((err) { if (err.message != 'Cancelled') {"), "{out}");
+        assert!(out.contains("err.message == 'PermissionDenied'"), "{out}");
+        assert!(out.contains("'Failed: ${err.message}'"), "{out}");
+        assert!(!out.contains("code == null"), "{out}");
+        assert!(!out.contains("mounted"), "{out}");
+        assert!(!out.contains("async"), "{out}");
+        assert!(!out.contains("MobileScanner"), "{out}");
     }
 
     #[test]

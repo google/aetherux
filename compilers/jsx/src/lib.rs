@@ -21,6 +21,7 @@ pub mod ffi;
 pub mod fix;
 pub mod limits;
 pub mod lower;
+mod prerender;
 pub mod prescan;
 pub mod resolver;
 pub mod span_table;

@@ -91,6 +91,42 @@ class MermaidLiveTest {
   }
 
   @Test
+  fun edgesAreOptInAndLoseToNodes() {
+    val code = "flowchart LR\n  A e1@-->|go| B\n"
+    assertTrue(MermaidRenderer.render(code).scene!!.hits.none { it.kind == "edge" })
+    val r = MermaidRenderer.render(code, edgeHits = true)
+    val scene = r.scene!!
+    val e = scene.hits.first { it.kind == "edge" }
+    assertEquals(listOf("e1", "go", "A", "B"), listOf(e.id, e.label, e.from, e.to))
+    assertEquals(r.report.hits.map { it.from to it.to }, scene.hits.map { it.from to it.to })
+    assertEquals("e1", scene.hitTest((e.polygon[0] + e.polygon[2]) / 2, e.polygon[1])?.id)
+    val tie =
+      ChartScene(
+        10f,
+        10f,
+        floatArrayOf(0f, 0f, 10f, 10f),
+        emptyList(),
+        listOf(
+          HitTarget("subgraph", "g", "", 0f, 0f, 4f, 4f),
+          HitTarget(
+            "edge",
+            "e",
+            "",
+            0f,
+            0f,
+            10f,
+            4f,
+            polygon = listOf(0f, 2f, 10f, 2f),
+            strokeSlop = 2f,
+          ),
+          HitTarget("node", "n", "", 0f, 0f, 100f, 100f),
+        ),
+      )
+    assertEquals("nodes beat edges", "n", tie.hitTest(1f, 2f)?.id)
+    assertEquals(listOf(2, 1, 0), tie.hits.map { it.rank })
+  }
+
+  @Test
   fun polylinesHitWithinTheirSlop() {
     val edge =
       HitTarget(

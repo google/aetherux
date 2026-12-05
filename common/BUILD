@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -82,11 +82,11 @@ rust_library(
     compile_data = ["//core:styles/icons.json"],
     edition = "2021",
     deps = [
-        "@crate_index//:icu_locale",
-        "@crate_index//:icu_plurals",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:unicode_bidi",
+        "//deps/rust:icu_locale",
+        "//deps/rust:icu_plurals",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:unicode-bidi",
     ],
 )
 

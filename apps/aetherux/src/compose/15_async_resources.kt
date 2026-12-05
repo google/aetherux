@@ -67,7 +67,7 @@ fun AsyncResourcesScreen() {
         Text(
           text =
             "Fetch a catalog declaratively with useEntitySet and apply atomic state deltas (append, update, remove). Lesson 16 edits the same entities, so its changes are reflected here across screens. This demo is served from static files: Reload from server fetches the original catalog again, where a real backend would return the saved values.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -90,6 +90,7 @@ fun AsyncResourcesScreen() {
             "The useEntitySet hook connects declarative views to remote API endpoints with configurable caching, stale-while-revalidate policies, and atomic mutation helpers.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
       }
 

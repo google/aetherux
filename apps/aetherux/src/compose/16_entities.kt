@@ -92,7 +92,7 @@ fun EntitiesScreen() {
         Text(
           text =
             "Lesson 15 and this screen share the inventory_items entity set, so each product is stored once. Save an edit here and Lesson 15 shows it immediately, before the server answers. If the server rejects the change, it is rolled back on both screens.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -387,6 +387,7 @@ fun EntitiesScreen() {
             "The catalog there reads the same entities, so saved prices and Low Stock badges are already live without a network fetch. This demo is served from static files: Reload from server on Lesson 15 fetches the original catalog again, where a real backend would return the saved values.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
         Row {
           OutlinedButton(

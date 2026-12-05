@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Lowers Compose third-party / native viewport extension composables
-//! (`NativeChart`, `NativeVideoPlayer`, `NativeMarkdown`, `NativeMapView`,
-//! `NativeWebView`, `CameraView`, `NativeView`) into canonical TSX elements.
+//! Lowers Compose native view composables (the built-in `NativeChart`,
+//! `NativeVideoPlayer`, `NativeMarkdown`, `NativeWebView`, `CameraView` and
+//! `NativeView`, and every native view package's component) into canonical TSX
+//! elements.
 
 use crate::ast::{CallArg, Expr, LambdaExpr, Stmt};
 use crate::expr::ExprLowerContext;
@@ -31,12 +32,10 @@ pub fn is_native_view_composable(fn_name: &str) -> bool {
         "NativeChart"
             | "NativeVideoPlayer"
             | "NativeMarkdown"
-            | "NativeMapView"
             | "NativeWebView"
             | "CameraView"
             | "NativeView"
-            | "MermaidLive"
-    )
+    ) || aether_native_view_registry::by_dialect_name("compose", fn_name).is_some()
 }
 
 /// Lowers a native view composable call into JSX lines.
@@ -158,7 +157,8 @@ mod tests {
                     MermaidLive(
                         id = "tier1",
                         code = "flowchart LR\n  A[Client] --> B[Server]",
-                        onNodeClick = { e -> selected = e.label }
+                        onNodeClick = { e -> selected = e.label },
+                        onEdgeClick = { e -> selected = e.to }
                     )
                     MermaidLive(
                         id = "tier3",
@@ -180,11 +180,59 @@ mod tests {
         let screen = UIScreen::parse(&pb).unwrap();
         let tier1 = screen.root().children().get(0).unwrap();
         assert_eq!(tier1.r#type(), NodeType::Svg);
-        assert!(tier1.svg_element().hit_regions().len() >= 2);
+        assert!(tier1.svg_element().hit_regions().len() >= 3, "two nodes and the edge");
+        assert!(tier1.svg_element().hit_regions().iter().any(|r| r.kind() == "edge"));
+        assert_eq!(tier1.actions().len(), 1);
         assert_eq!(tier1.actions().get(0).unwrap().trigger(), "onTap");
 
         let tier3 = screen.root().children().get(1).unwrap();
         assert_eq!(tier3.r#type(), NodeType::NativeView);
         assert_eq!(tier3.custom_type(), "MermaidLive");
+    }
+
+    #[test]
+    fn test_compose_d3_live_tier1_and_tier3_lowering() {
+        let kt = r#"
+            import androidx.compose.runtime.*
+            import com.google.aetherux.*
+
+            @Composable
+            fun ChartScreen() {
+                var picked by remember { mutableStateOf("") }
+                Column {
+                    D3Live(
+                        id = "tier1_d3",
+                        code = "svg.append('rect').attr('id', 'bar-A').attr('x', 10).attr('y', 10).attr('width', 50).attr('height', 80).attr('fill', '#2563eb');",
+                        width = 320,
+                        height = 180,
+                        onMarkClick = { e -> picked = e.id }
+                    )
+                    D3Live(
+                        id = "tier3_d3",
+                        code = "svg.append('rect').attr('width', 40).attr('height', 40).on('click', () => emit('picked', 'ok'));",
+                        onEmit = { e -> picked = e.name }
+                    )
+                }
+            }
+        "#;
+        let mut sink = ComposeDiagnosticSink::new();
+        let pb = compile_compose_str(
+            kt,
+            Path::new("ChartScreen.kt"),
+            &ComposeCompileOptions::default(),
+            &mut sink,
+        )
+        .expect("Compose D3Live should compile");
+        assert!(sink.diagnostics().is_empty(), "{:?}", sink.diagnostics());
+        let screen = UIScreen::parse(&pb).unwrap();
+        let tier1 = screen.root().children().get(0).unwrap();
+        assert_eq!(tier1.r#type(), NodeType::Svg);
+        assert_eq!(tier1.svg_element().hit_regions().len(), 1);
+        assert_eq!(tier1.svg_element().hit_regions().get(0).unwrap().id(), "bar-A");
+        assert_eq!(tier1.actions().get(0).unwrap().trigger(), "onTap");
+
+        let tier3 = screen.root().children().get(1).unwrap();
+        assert_eq!(tier3.r#type(), NodeType::NativeView);
+        assert_eq!(tier3.custom_type(), "D3Live");
     }
 }

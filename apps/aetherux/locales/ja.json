@@ -96,11 +96,12 @@
     "label": "ドキュメント",
     "exit_label": "Aether に戻る",
     "nav": {
-      "getting_started": "はじめに",
-      "components": "コンポーネント",
-      "state_and_navigation": "状態とナビゲーション",
-      "client_sdks": "クライアント SDK",
-      "backend_and_operations": "バックエンドと運用",
+      "start": "スタート",
+      "verify_with_mcp": "AI 生成 UI を検証する",
+      "embed_in_app": "AI 生成 UI を埋め込む",
+      "deploy_to_production": "本番環境にデプロイする",
+      "build_an_app": "新しいアプリを構築する",
+      "reference": "リファレンス",
       "additional_resources": "その他のリソース"
     }
   }

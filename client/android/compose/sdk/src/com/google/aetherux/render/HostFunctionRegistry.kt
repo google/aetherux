@@ -34,6 +34,12 @@ class HostFunctionCall(
    * `LiteralStruct` (STATE_SEMANTICS.md §10); empty otherwise.
    */
   val event: ByteArray = ByteArray(0),
+  /**
+   * The store of the surface that dispatched the call, or null when the call didn't come from a
+   * surface. The registry is process-wide, so a host with several surfaces uses it to tell which one
+   * called.
+   */
+  val stateStore: StateStore? = null,
 )
 
 /**

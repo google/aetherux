@@ -648,16 +648,41 @@ class LessonInteractionTest {
     private fun mock(name: String): String? =
       File(srcDir, "jsx/$name.mock.json").takeIf { it.isFile }?.readText()
 
+    /**
+     * The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in the runfiles
+     * manifest.
+     */
+    private fun manifestRunfile(rel: String): File? {
+      val srcDir = System.getenv("TEST_SRCDIR")
+      val manifest =
+        listOfNotNull(System.getenv("RUNFILES_DIR"), srcDir)
+          .map { File(it, "MANIFEST") }
+          .firstOrNull { it.isFile } ?: return null
+      manifest.useLines { lines ->
+        for (line in lines) {
+          val fields = line.split(' ', limit = 2)
+          if (fields[0] == rel || fields[0].endsWith("/$rel")) {
+            val linked = srcDir?.let { File(it, fields[0]) }
+            return linked?.takeIf { it.exists() } ?: fields.getOrNull(1)?.let(::File) ?: linked
+          }
+        }
+      }
+      return null
+    }
+
     private fun runfile(rel: String): File {
       val srcDir = System.getenv("TEST_SRCDIR") ?: "."
       val workspace = System.getenv("TEST_WORKSPACE")
       val roots = listOfNotNull(workspace?.let { File(srcDir, it) }, File(srcDir), File("."))
       for (root in roots) {
-        for (prefix in listOf("", "")) {
-          val file = File(root, prefix + rel)
-          if (file.isFile) return file
-        }
+        val file = File(root, rel)
+        if (file.isFile) return file
       }
+      manifestRunfile(rel)
+        ?.takeIf { it.isFile }
+        ?.let {
+          return it
+        }
       return File(srcDir).walkTopDown().firstOrNull { it.isFile && it.path.endsWith("/$rel") }
         ?: error("no runfile $rel under $srcDir")
     }

@@ -280,6 +280,9 @@ export const enum AE {
   ATTR_HIT_TOOLTIP = 'data-ae-hit-tooltip',
   // On a `<polyline>` hit target: its `stroke_slop`.
   ATTR_HIT_SLOP = 'data-ae-hit-slop',
+  // On an edge's hit target: its source and target ids.
+  ATTR_HIT_FROM = 'data-ae-hit-from',
+  ATTR_HIT_TO = 'data-ae-hit-to',
   ATTR_FIT = 'ae-fit',
   ATTR_FIT_INDICATOR = 'ae-fit-i',
   // On a styled run element a `run:` binding rewrites: its `binding_id`.

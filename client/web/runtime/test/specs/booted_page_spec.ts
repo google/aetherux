@@ -789,15 +789,19 @@ describeDom('blank/index golden page (trusted), booted', () => {
         }),
       );
       expect(seen.length).toBe(1);
-      expect(seen[0]).toEqual({
+      // `$event` also carries the standard event fields (`target`, `clientX`,
+      // ...) alongside the hit region's own.
+      expect(seen[0]).toEqual(jasmine.objectContaining({
         id: 'A',
         kind: 'node',
         label: 'Start',
         callback: 'cbStart',
         tooltip: 'Begin flow',
+        from: '',
+        to: '',
         x: 40,
         y: 25,
-      });
+      }));
 
       // 2. Click inside subgraph but outside node resolves subgraph.
       svg.dispatchEvent(
@@ -833,15 +837,17 @@ describeDom('blank/index golden page (trusted), booted', () => {
         }),
       );
       expect(seen.length).toBe(3);
-      expect(seen[2]).toEqual({
+      expect(seen[2]).toEqual(jasmine.objectContaining({
         id: 'A',
         kind: 'node',
         label: 'Start',
         callback: 'cbStart',
         tooltip: 'Begin flow',
+        from: '',
+        to: '',
         x: 50,
         y: 30,
-      });
+      }));
       expect(page.errors).toEqual([]);
     });
 
@@ -918,6 +924,26 @@ describeDom('blank/index golden page (trusted), booted', () => {
       click(70, 51); // Within the polyline's slop.
       click(60, 80); // Inside the polyline's bounds, far from it: suppressed.
       expect(seen.map((e) => e.id)).toEqual(['diamond', 'square_over', 'edge']);
+      // An edge reports its endpoints; where it crosses a node, the node wins
+      // even when the edge's outline is smaller (40 + 40 long x 4 < 19 x 19).
+      const edgeEl = svg.querySelector('[data-ae-hit-id="edge"]') as Element;
+      edgeEl.setAttribute('data-ae-hit-kind', 'edge');
+      edgeEl.setAttribute('data-ae-hit-from', 'A');
+      edgeEl.setAttribute('data-ae-hit-to', 'B');
+      make('rect', {
+        'x': '80',
+        'y': '40',
+        'width': '19',
+        'height': '19',
+        'data-ae-hit-id': 'big_node',
+        'data-ae-hit-kind': 'node',
+      });
+      click(70, 51);
+      click(90, 50);
+      expect(seen.slice(3).map((e) => [e.id, e.from, e.to])).toEqual([
+        ['edge', 'A', 'B'],
+        ['big_node', '', ''],
+      ]);
       expect(page.errors).toEqual([]);
     });
   });

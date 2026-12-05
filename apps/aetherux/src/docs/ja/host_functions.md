@@ -13,82 +13,69 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "ホスト関数"
+sidebar_title: "ホスト関数"
+description: "Aether.host と HostFunctionRegistry を使用して、Aether レイアウトから Kotlin、Swift、TypeScript、Dart のネイティブ ホスト コールバックを呼び出す方法を説明します。"
 layout: "default"
 ---
 
-**ホスト関数**とは、デバイス上（ウェブではページ内）で動作し、レイアウトから名前で呼び出せるアプリ側のコードです。組み込みのデバイス API
-では提供されていない処理（アプリ独自の設定画面を開く、アナリティクス SDK にイベントを渡す、ネイティブ
-コードだけが保持している値を読み取るなど）が必要な場合に使用します。
+`Aether.host(id, args?)` を使用すると、任意のレイアウトから名前を
+指定してネイティブまたはホストページのアプリコードを呼び出せます。
+ネイティブの決済シートの表示、アナリティクス SDK の実行、ホスト
+専用の状態の読み取りなど、組み込みの[デバイス API](device) を
+超えるアプリ固有のロジックが画面で必要な場合にホスト関数を使用
+します。
 
-レイアウトからは `Aether.host(id, args?)` でホスト関数を呼び出します。
+## レイアウトからホスト関数を呼び出す
 
-\=== "Compose"
+静的な文字列リテラルの `id`（`acme.*` などの独自の名前空間
+プレフィックスを使用してください。`aether.*` は予約済みです）と、
+任意のリアクティブ引数を渡します。
+
+=== "Compose"
 
 ```kotlin
 Button(onClick = { Aether.host("acme.openSettings") }) { Text("Settings") }
 Button(onClick = { Aether.host("acme.logEvent", "name" to "opened") }) { Text("Log") }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 HStack(spacing: 8) {
-  Button("Settings") {
-    Aether.host("acme.openSettings")
-  }
-  Button("Log") {
-    Aether.host("acme.logEvent", ["name": "opened"])
-  }
+  Button("Settings") { Aether.host("acme.openSettings") }
+  Button("Log") { Aether.host("acme.logEvent", ["name": "opened"]) }
 }
 ```
 
-\=== "JSX"
+=== "JSX"
 
 ```tsx
-<Button onClick={() => Aether.host('acme.openSettings')}>Settings</Button>
-<Button onClick={() => Aether.host('acme.logEvent', {name: 'opened'})}>Log</Button>
+<Button onClick={() => Aether.host("acme.openSettings")}>Settings</Button>
+<Button onClick={() => Aether.host("acme.logEvent", { name: "opened" })}>Log</Button>
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 ```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () =>
-          const MethodChannel('aether/host').invokeMethod('acme.openSettings'),
-      child: const Text('Settings'),
-    ),
-    ElevatedButton(
-      onPressed: () => const MethodChannel('aether/host')
-          .invokeMethod('acme.logEvent', {'name': 'opened'}),
-      child: const Text('Log'),
-    ),
-  ],
+ElevatedButton(
+  onPressed: () => const MethodChannel('aether/host')
+      .invokeMethod('acme.logEvent', {'name': 'opened'}),
+  child: const Text('Log'),
 )
 ```
 
-ID
-は文字列リテラルでなければなりません。これにより、レイアウトが到達できるすべての関数がソースコード上で明示されます。引数の値はステートを参照でき、コマンド実行時に評価されます。
+各呼び出しは `INVOKE_HOST_FUNCTION` コマンドにコンパイルされます。
+プラットフォーム側で `id` に対応するハンドラが登録されていない
+場合は、呼び出しをログに記録して安全にスキップします。
 
-4 つのコンパイラはすべて、`router.push` と同様に各呼び出しをハンドラ内の `INVOKE_HOST_FUNCTION`
-コマンドへと変換します。各プラットフォームはその ID で登録されている処理を実行し、未登録のプラットフォームでは呼び出しをログに記録してスキップするため、1
-つのレイアウトがあらゆるプラットフォームでそのまま動作します。
+## `src/host_functions/` でのハンドラ登録
 
-## シンプルな方法: `src/host_functions/`
+スタンドアロンの Aether アプリでは、任意のハンドラ ファイルを
+`src/host_functions/`（`android.kt`、`ios.swift`、`web.ts`）に
+配置します。`aether build` を実行すると、各ターゲットへ自動的に
+組み込まれます。
 
-必要なプラットフォームごとに最大 3 つのファイルをアプリに配置します。`bin/aether build` が生成アプリおよびウェブ
-ビルドへそれらを組み込み、各プラットフォームの起動時に自動登録します。Android や iOS のプロジェクトを個別に開く必要はありません。
-
-```text
-src/host_functions/
-├── android.kt   # optional
-├── ios.swift    # optional
-└── web.ts       # optional
-```
-
-### Android: `android.kt`
+=== "Android (`src/host_functions/android.kt`)"
 
 <!-- snippet: host -->
 
@@ -101,18 +88,14 @@ import com.google.aetherux.render.HostFunctionRegistry
 object AppHostFunctions {
   fun registerAll(app: Context) {
     HostFunctionRegistry.register("acme.openSettings") { call ->
-      // call.args, call.payload and call.event; return a StateDelta's bytes, or null.
+      // Read call.args, call.payload, and call.event; return StateDelta bytes or null.
       null
     }
   }
 }
 ```
 
-ビルド時にこのファイルは Android アプリの `com/google/aetherux/app/host/AppHostFunctions.kt`
-としてコピーされ、最初のレイアウトを描画する前に `AppHostFunctions.registerAll(applicationContext)` が 1
-度呼び出されます。
-
-### iOS: `ios.swift`
+=== "iOS (`src/host_functions/ios.swift`)"
 
 <!-- snippet: host -->
 
@@ -122,81 +105,66 @@ import AetherUXSdk
 enum AppHostFunctions {
   static func registerAll() {
     HostFunctionRegistry.shared.register("acme.openSettings") { call in
-      nil  // or a serialized StateDelta
+      nil  // Or return serialized StateDelta bytes
     }
   }
 }
 ```
 
-ビルド時にこのファイルは iOS アプリの `Sources/Host/` にコピーされ、起動時に
-`AppHostFunctions.registerAll()` が呼び出されます。
-
-対応するファイルが存在しないプラットフォームでは、空の `registerAll` が自動生成されます。
-
-### Web: `web.ts`
+=== "ウェブ (`src/host_functions/web.ts`)"
 
 ```ts
-import type {HostFunctions} from 'aether/host';
-
-function track(name: string) {
-  console.log('event', name);
-}
+import type { HostFunctions } from "aether/host";
 
 export default {
-  'acme.openSettings': {run: () => { location.assign('/settings'); }},
-  'acme.logEvent': {allowUntrusted: true, run: ({args}) => track(String(args['name']))},
+  "acme.openSettings": {
+    run: () => {
+      location.assign("/settings");
+    },
+  },
+  "acme.logEvent": {
+    allowUntrusted: true,
+    run: ({ args }) => console.log("event", String(args["name"])),
+  },
 } satisfies HostFunctions;
 ```
 
-デフォルト エクスポートで各 ID を `run(call, event?)` 関数にマッピングします。関数は適用するステート デルタ（またはその
-Promise）を返すことができます。
+`web.ts` はスタンドアロン モジュールとして
+`/_aether/scripts/host_functions.<hash>.js` に出力されます。
+ヘルパー関数は同じファイル内に記述し、型のみをインポートして
+ください（バンドラは値のインポートや `enum` などのランタイム
+TypeScript 構文を拒否します）。
 
-バンドラは TypeScript の型情報を除去し、`/_aether/scripts/host_functions.<hash>.js`
-として出力します。フルページ表示ではランタイムの後に読み込まれ、ページ起動前にすべてのエントリが登録されます。このファイルは外部モジュールをバンドルせず単独で配信されるため、`import type`
-以外のインポートは使用できません。ヘルパー関数は同じファイル内に記述してください。値のインポート、複数のエクスポート、または `enum`
-のような実行時コードを持つ TypeScript
-構文が含まれている場合、バンドラはビルドを失敗させます（この検査がないと、関数が暗黙的に欠落し、ユーザーがタップした時点で初めて失敗するためです）。
+## 埋め込み先ホストアプリでの直接登録
 
-信頼されていないルートはサンドボックス フレーム内で実行され、このスクリプトを読み込むことはありません。
+既存のアプリ内に `AetherHost` を埋め込む場合は、SDK のレジストリに
+ハンドラを直接登録します。
 
-## 手動での登録: 独自のコードから登録する
+| プラットフォーム | 登録 API |
+| :--- | :--- |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
+| **ウェブ** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **React Native** | `<AetherHost>` の `hostFunctions={['acme.logEvent']}` と `onHostCall={(name, args) => ...}` |
 
-SDK
-を既存アプリに埋め込む場合や生成ハーネスをカスタマイズする場合は、任意の場所からレジストリを直接呼び出せます。フォルダの作成は不要で、両方の方法を併用することも可能です。
+## 信頼ルール
 
-| プラットフォーム | 呼び出し                                      |
-| -------- | ----------------------------------------- |
-| Android  | `HostFunctionRegistry.register(id,        |
-:          : allowUntrusted) { call -> … }`            :
-| iOS      | `HostFunctionRegistry.shared.register(id, |
-:          : allowUntrusted\:) { call in … }`          :
-| Web      | `Aether.host.register(id, (call, event)   |
-:          : => …, {allowUntrusted})`                  :
-| Windows  | `HostFunctionRegistry.Shared.Register(id, |
-:          : call => …, allowUntrusted)`               :
-| Flutter  | `HostFunctionRegistry.register(id,        |
-:          : (instanceId, args, payload, type) async   :
-:          : => …, allowUntrusted\: …)`                :
+*   **デフォルトでは信頼済みルートのみ**: ホスト関数で明示的に
+    `allowUntrusted = true` を設定しない限り、信頼されていない
+    ルートからはホスト関数を呼び出せません。
+*   **クロスオリジン開発ホストの分離**: `allowUntrusted = true` を
+    設定していても、デベロッパー ホスト（`"app_kind": "dev_host"`）
+    内で開かれた外部オリジンからは、ホストアプリの関数を決して
+    呼び出せません。組み込みの `aether.devHost.resetOrigins` は、
+    デベロッパー ホスト自身の画面でのみ実行されます。
+*   **入力の検証**: `call.args` は信頼されていないユーザー入力
+    として扱ってください。
 
-## 信頼モデル
+## 次のステップ
 
-*   **デフォルトでは信頼されたルートのみ。** ホスト関数はアプリの権限でアプリ
-    コードを実行するため、クライアントが信頼を保証できないルートからは呼び出せません。
-*   **`allowUntrusted` で関数単位にオプトイン。**
-    フラグはすべてのプラットフォームで共通です。信頼されていないルート用の別ファイルは存在しないため、レイアウトが呼び出せるすべての関数を 1
-    つのファイルで一覧できます。
-*   **開発者ホストのセッションからは常に拒否。** `allowUntrusted`
-    が許可するのは、あくまで*自身のアプリ*内の信頼されていないルートです。開発者ホストのセッション内で開かれた別オリジンのアプリは、信頼設定にかかわらずホスト側の関数を一切呼び出せません（Android
-    と iOS は呼び出しを拒否し、ウェブにはホスト セッションがありません）。
-*   **`aether.*` の ID は予約済み。** 生成アプリ自身が提供する組み込み関数用です。独自の関数には `acme.*`
-    などのプレフィックスを付けてください。
-*   **引数はレイアウト由来のデータ。** 外部入力と同様に必ず検証してください。
-
-## 組み込みホスト関数
-
-ID                            | 対象                                                | 動作
------------------------------ | ------------------------------------------------- | ---
-`aether.devHost.resetOrigins` | Android および iOS の開発者ホスト（`"app_kind": "dev_host"`） | 記憶された「信頼済み / 未信頼として開く」の選択と権限の回答をすべて消去し、開いているセッションを閉じます。
-
-AetherUX ランチャーの **Recent layouts** にある **Clear** ボタンは、最近のアプリ一覧を消去した後に
-`aether.devHost.resetOrigins` を呼び出します。ウェブではこの ID に何も登録されていないため、呼び出しは何も行いません。
+*   [ネイティブビュー](native_views)でカスタムのプラットフォーム
+    ウィジェットをラップする。
+*   [Android](android)、[iOS](ios)、[ウェブ](web)、
+    [Flutter](flutter)、または
+    [React Native](react_native) に `AetherHost` を埋め込む。

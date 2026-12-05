@@ -30,7 +30,9 @@ impl<'a> SinglePassVisitor<'a> {
             layout_rust_proto::NodeType::NativeView => {
                 if let Kind::Named(name) = kind {
                     self.required_components.insert(name.to_string());
-                    if name == "MediaPlayer" || node.has_media_session() {
+                    if node.has_media_session()
+                        || crate::native_views::native_view_schema(name).is_some_and(|s| s.media)
+                    {
                         self.required_plugins.insert("media".to_string());
                     }
                 }

@@ -139,6 +139,10 @@ data class HitTarget(
   val polygon: List<Float> = emptyList(),
   /** When positive, [polygon] is an open polyline that hits within this distance. */
   val strokeSlop: Float = 0f,
+  /** An edge's source node id (`[*]` for a state diagram's start or end); null otherwise. */
+  val from: String? = null,
+  /** An edge's target node id. */
+  val to: String? = null,
 ) {
   private val isPolyline: Boolean
     get() = strokeSlop > 0f && polygon.size >= 4 && polygon.size % 2 == 0
@@ -226,6 +230,15 @@ data class HitTarget(
   /** Whether it groups other targets (taps prefer what is inside). */
   val isGroup: Boolean
     get() = kind == "subgraph"
+
+  /** Tap priority: nodes (and everything else) 0, edges 1, groups 2; lower wins. */
+  val rank: Int
+    get() =
+      when (kind) {
+        "edge" -> 1
+        "subgraph" -> 2
+        else -> 0
+      }
 }
 
 /** A decoded `CL2D` scene: size, viewBox, primitives and hit index. */
@@ -238,17 +251,15 @@ class ChartScene(
   val hits: List<HitTarget>,
 ) {
   /**
-   * The target at scene point `(x, y)`: the smallest (by outline area), preferring anything over a
-   * group; of equal ones, the last (topmost in paint order).
+   * The target at scene point `(x, y)`: nodes beat edges beat groups, then the smallest (by outline
+   * area), then the last (topmost in paint order).
    */
   fun hitTest(x: Float, y: Float): HitTarget? {
     var best: HitTarget? = null
     for (h in hits) {
       if (!h.contains(x, y)) continue
       val b = best
-      val keep =
-        b != null &&
-          (b.isGroup != h.isGroup && !b.isGroup || b.isGroup == h.isGroup && b.area < h.area)
+      val keep = b != null && (b.rank < h.rank || b.rank == h.rank && b.area < h.area)
       if (!keep) best = h
     }
     return best
@@ -256,8 +267,8 @@ class ChartScene(
 
   companion object {
     private const val NONE = -1 // 0xFFFF_FFFF
-    /** The `CL2D` version this decoder follows; it also reads version 1 (no hit outlines). */
-    const val VERSION = 2
+    /** The `CL2D` version this decoder follows; it also reads versions 1 and 2. */
+    const val VERSION = 3
 
     /** Decodes `CL2D` (see `chart-scene/src/cl2d.rs`); throws [Cl2dException] if malformed. */
     fun decode(bytes: ByteArray): ChartScene = Reader(bytes).scene()
@@ -332,7 +343,7 @@ private class Reader(bytes: ByteArray) {
     val magic = ByteArray(4).also { b.get(it) }
     if (String(magic, Charsets.US_ASCII) != "CL2D") throw Cl2dException("not a CL2D buffer")
     val version = u16()
-    if (version != 1 && version != ChartScene.VERSION) {
+    if (version !in 1..ChartScene.VERSION) {
       throw Cl2dException("CL2D version $version is not supported")
     }
     u16() // flags
@@ -356,16 +367,19 @@ private class Reader(bytes: ByteArray) {
         val kind = str()
         val id = str()
         val label = str()
-        val hit = HitTarget(kind, id, label, f32(), f32(), f32(), f32(), optStr(), optStr())
+        var hit = HitTarget(kind, id, label, f32(), f32(), f32(), f32(), optStr(), optStr())
         if (version >= 2) {
           val slop = f32()
           val n = u16()
           // Each float takes four bytes: a larger count is corrupt.
           need(4 * n)
-          hit.copy(polygon = List(n) { f32() }, strokeSlop = slop)
-        } else {
-          hit
+          hit = hit.copy(polygon = List(n) { f32() }, strokeSlop = slop)
         }
+        if (version >= 3) {
+          val from = optStr()
+          hit = hit.copy(from = from, to = optStr())
+        }
+        hit
       }
     return ChartScene(width, height, viewBox, items, hits)
   }
@@ -487,7 +501,7 @@ data class Viewport(
   }
 }
 
-/** Dark values of the `mermaid-*` tokens, for scenes rendered with CSS variables. */
+/** Dark values of the `mermaid-*` and `chart-*` tokens, for scenes rendered with CSS variables. */
 object DarkTokens {
   val ARGB: Map<String, Int> =
     mapOf(
@@ -509,6 +523,23 @@ object DarkTokens {
         "mermaid-inner-stroke" to 0xFF333336,
         "mermaid-faint-text" to 0xFF515153,
         "mermaid-key-badge-bg" to 0xFF2E2E31,
+        // D3-Live `theme` tokens (`theme="auto"` / `css-vars`; see `packages/d3-live/src/theme.ts`).
+        "chart-bg" to 0xFF18181B,
+        "chart-text" to 0xFFFAFAFA,
+        "chart-muted" to 0xFFA1A1AA,
+        "chart-grid" to 0xFF3F3F46,
+        "chart-axis" to 0xFFA1A1AA,
+        "chart-accent" to 0xFF60A5FA,
+        "chart-palette-0" to 0xFF60A5FA,
+        "chart-palette-1" to 0xFFFB923C,
+        "chart-palette-2" to 0xFF4ADE80,
+        "chart-palette-3" to 0xFFF87171,
+        "chart-palette-4" to 0xFFC084FC,
+        "chart-palette-5" to 0xFFFACC15,
+        "chart-palette-6" to 0xFFF472B6,
+        "chart-palette-7" to 0xFF9CA3AF,
+        "chart-palette-8" to 0xFFA3E635,
+        "chart-palette-9" to 0xFF22D3EE,
       )
       .mapValues { it.value.toInt() }
 

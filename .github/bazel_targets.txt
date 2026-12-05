@@ -1,0 +1,19 @@
+# Bazel targets CI tests with the standalone (Bzlmod) build
+# (.github/workflows/ci.yml). One pattern per line; `#` starts a comment, and a
+# leading `-` excludes a target. CI builds all of `//...` first; this list only
+# narrows what it runs as tests.
+#
+# Everything builds on Linux: Rust, protos, web bundles, fonts, Python, and,
+# with the Android SDK installed (ANDROID_HOME), the Kotlin libraries and their
+# Robolectric tests. Apple targets build on macOS hosts (the `apple` job) and
+# are skipped elsewhere. Bazel collects Dart and TypeScript sources without
+# compiling them (the `web` job type-checks TypeScript), and builds the
+# on-device test apps on request (`manual`).
+//...
+
+# Tests that fail in the open-source build. Remove a line once its test passes
+# with `bazel test --config=ci <target>` from a clean checkout.
+#
+# Compose Material3 1.5.0 reports a slider's value as its state description;
+# the monorepo's newer Material3 and the shared corpus don't.
+-//client/android/compose:aether_a11y_conformance_test

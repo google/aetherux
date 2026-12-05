@@ -12,9 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+load("//build_defs:android.bzl", "android_library")
+load("//build_defs:testing.bzl", "build_test")
 load("//compilers/compose:defs.bzl", "aether_bundle_compile")
-load("//tools/build_defs/android:rules.bzl", "android_library")
-load("//tools/build_defs/build_test:build_test.bzl", "build_test")
 
 licenses(["notice"])
 
@@ -28,6 +28,15 @@ exports_files(glob(["**/*"]))
 filegroup(
     name = "compose_sources",
     srcs = glob(["**/*"]),
+)
+
+aether_bundle_compile(
+    name = "index_pb",
+    srcs = [
+        "index.kt",
+        "//apps/aetherux/src/styles:global.css",
+    ],
+    script_class_name = "demo.compose.index",
 )
 
 aether_bundle_compile(
@@ -227,6 +236,8 @@ genrule(
 
 android_library(
     name = "showcase_typecheck",
+    # Test-only: `index.kt` uses Google's code scanner, checked against test-only signatures.
+    testonly = True,
     srcs = glob(["*.kt"]) + [":global_css_styles_kt"],
     # Route filenames are numbered (`13_component_gallery.kt`) and this manifestless type-check
     # library defaults Android Lint's minSdk to 24 rather than the SDK's API 26 (`ListFormatter`).
@@ -242,21 +253,22 @@ android_library(
     ],
     deps = [
         "//compilers/compose:aether_stubs",
-        "//third_party/java/androidx/compose/animation",
-        "//third_party/java/androidx/compose/animation/animation_core",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material/icons_core",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/androidx/navigation/common",
-        "//third_party/java/androidx/navigation/compose",
-        "//third_party/java/androidx/navigation/runtime",
-        "//third_party/java/coil3:coil_compose",
+        "//compilers/compose:codescanner_typecheck_stubs",
+        "//deps/java:androidx_compose_animation",
+        "//deps/java:androidx_compose_animation_animation_core",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_material_icons_core",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_navigation_common",
+        "//deps/java:androidx_navigation_compose",
+        "//deps/java:androidx_navigation_runtime",
+        "//deps/java:coil_compose",
     ],
 )
 

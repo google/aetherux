@@ -80,7 +80,7 @@ fun VectorCanvasScreen() {
         Text(
           text =
             "Learn how to render declarative vector shapes (rectangles, grid lines, Bézier curves, and text) inside the native SVG component with reactive state bindings.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -192,6 +192,7 @@ fun VectorCanvasScreen() {
               "The declarative SVG engine generates vector shapes dynamically, reactively updated by state below.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
       }
@@ -335,6 +336,7 @@ fun VectorCanvasScreen() {
               "Animated <svg> and immediate-mode <canvas> compile to shared AE2D binary display lists.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
       }
@@ -396,6 +398,7 @@ fun VectorCanvasScreen() {
               "The <ThreeLive> native view renders procedural Three.js scene graphs across Web (<three-live> WebGL2/WebXR), Android (Filament), and iOS (RealityKit).",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
       }

@@ -79,6 +79,7 @@ fn register_hosted_three_live(module_name: &str, with_kernels: bool) {
     register_module(ModuleSpec {
         name: module_name.to_string(),
         sources: vec![BRIDGE_JS.to_string(), BUNDLE_JS.to_string(), INIT_JS.to_string()],
+        chunks: Default::default(),
         limits,
         kernel_extensions: if with_kernels { vec!["three-live".to_string()] } else { Vec::new() },
     })

@@ -149,11 +149,7 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     // Tables
     // Native views & DSL helpers
     "NativeView",
-    "NativeMapView",
     "CameraView",
-    "ThreeLive",
-    "Lottie",
-    "MermaidLive",
     "MapMarker",
     "Screen",
     "Modifier",
@@ -253,7 +249,6 @@ const BUILTIN_UPPERCASE_SYMBOLS: &[&str] = &[
     "ClipPath",
     "Ellipse",
     "GoogleMapsViewport",
-    "MediaPlayer",
     "SpanStyle",
     "AnnotatedString",
     "LinkAnnotation",
@@ -491,6 +486,10 @@ pub fn validate_kotlin_file_with_icons(
         BUILTIN_UPPERCASE_SYMBOLS.iter().map(|s| (*s).to_string()).collect();
     for sym in known_workspace_components {
         allowed_symbols.insert(sym.clone());
+    }
+    for pkg in aether_native_view_registry::builtin_packages() {
+        allowed_symbols.insert(pkg.component().to_string());
+        allowed_symbols.extend(pkg.aliases("compose").map(str::to_string));
     }
 
     for imp in &ast.imports {

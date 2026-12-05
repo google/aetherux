@@ -21,7 +21,7 @@ interface RecentApp {
 export const metadata = {
   title: 'AetherUX',
   description:
-    'AI-First Native UI. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations.',
+    'Native UI. Built for Agents. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations.',
 };
 
 export default function AetherUXHomeScreen() {
@@ -32,7 +32,6 @@ export default function AetherUXHomeScreen() {
   const [errorMessage, setErrorMessage] = useState('');
   const [showCameraFallback, setShowCameraFallback] = useState(false);
   const [recentApps, setRecentApps] = useStorage<RecentApp[]>([]);
-  const [tutorialLanguage, setTutorialLanguage] = useStorage('jsx');
 
   // Record a newly opened URL into the persistent recentApps storage
   const recordRecentApp = (url: string) => {
@@ -140,7 +139,7 @@ export default function AetherUXHomeScreen() {
                   letterSpacing: '0.2px',
                   margin: 0,
                 }}>
-                AI-First Native UI
+                Native UI. Built for Agents.
               </p>
             </VStack>
 
@@ -183,28 +182,28 @@ export default function AetherUXHomeScreen() {
                   frameworks.
                 </p>
               </VStack>
+              {/* This page is the JSX version; each dialect has its own
+                  (`/compose/index`, `/swiftui/index`, `/flutter/index`). */}
               <SegmentedControl
                 className="tutorial-lang-segment"
                 aria-label="Tutorial authoring language"
-                value={tutorialLanguage}
+                value="jsx"
                 options={[
-                  {label: 'JSX', value: 'jsx'},
                   {label: 'Compose', value: 'compose'},
                   {label: 'SwiftUI', value: 'swiftui'},
+                  {label: 'JSX', value: 'jsx'},
                   {label: 'Flutter', value: 'flutter'},
                 ]}
-                onChange={(e: {target: {value: string}}) =>
-                  setTutorialLanguage(e.target.value)
-                }
+                onChange={(e: {target: {value: string}}) => {
+                  const dialect = e.target.value;
+                  if (dialect !== 'jsx') {
+                    router.replace(`/${dialect}/index`);
+                  }
+                }}
               />
               <Button
                 variant="primary"
-                size="md"
-                onClick={() =>
-                  router.push(
-                    `/${tutorialLanguage ? tutorialLanguage : 'jsx'}/00_overview_hub`,
-                  )
-                }
+                onClick={() => router.push('/jsx/00_overview_hub')}
                 style={{
                   alignSelf: 'flex-start',
                 }}>
@@ -233,11 +232,9 @@ export default function AetherUXHomeScreen() {
               </VStack>
               <Button
                 variant="secondary"
-                size="md"
                 onClick={() => router.push('/docs')}
                 style={{
                   alignSelf: 'flex-start',
-                  marginTop: 4,
                 }}>
                 Explore docs ➔
               </Button>
@@ -310,7 +307,7 @@ export default function AetherUXHomeScreen() {
                       fontSize: 'var(--text-sm)',
                     }}
                   />
-                  <Button variant="secondary" size="md" type="submit">
+                  <Button variant="secondary" type="submit">
                     Launch ➔
                   </Button>
                 </HStack>
@@ -426,14 +423,12 @@ export default function AetherUXHomeScreen() {
                 <HStack style={{gap: 10, width: '100%', marginTop: 8}}>
                   <Button
                     variant="primary"
-                    size="md"
                     onClick={() => setShowCameraFallback(false)}
                     style={{flexGrow: 1}}>
                     Enter URL
                   </Button>
                   <Button
                     variant="secondary"
-                    size="md"
                     onClick={() => setShowCameraFallback(false)}
                     style={{flexGrow: 1}}>
                     Close

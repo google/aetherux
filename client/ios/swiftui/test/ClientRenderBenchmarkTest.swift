@@ -19,7 +19,7 @@ import UIKit
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Cross-platform Client Render benchmark suite for the iOS SwiftUI SDK on the iOS Simulator.
 ///

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//tools/build_defs/license:license.bzl", "license")
+load("//build_defs:license.bzl", "license")
 
 licenses(["notice"])
 
@@ -30,7 +30,13 @@ exports_files(
     [
         ".mcp.json",
         "LICENSE",
+        "README.md",
+        "defs.bzl",
         "llms.txt",
+        # Staged as bin/aether by tools/package_distribution.py --flavor mcp.
+        "packaging/npm/README.md",
+        "packaging/npm/aether-mcp.js",
+        "packaging/mcp/aether",
         # Read by //tools:run_web_runtime_test.
         "Cargo.toml",
         "settings.gradle.kts",
@@ -52,15 +58,22 @@ filegroup(
 filegroup(
     name = "oss_root_files",
     srcs = [
+        ".bazelignore",
+        ".bazelrc",
+        ".bazelversion",
         ".dockerignore",
         ".mcp.json",
         "AGENTS.md",
         "BUILD",
+        "CHANGELOG.md",
+        "CODE_OF_CONDUCT.md",
         "CONTRIBUTING.md",
         "Dockerfile",
         "LICENSE",
+        "MODULE.bazel",
         "Makefile",
         "README.md",
+        "SECURITY.md",
         "WORKSPACE",
         "bin/aether",
         "build.gradle.kts",
@@ -71,11 +84,15 @@ filegroup(
         "gradlew.bat",
         "install.sh",
         "llms.txt",
+        "packaging/mcp/aether",
+        "packaging/npm/README.md",
+        "packaging/npm/aether-mcp.js",
         "server.json",
         "settings.gradle.kts",
         "smithery.yaml",
     ] + glob(
         [
+            ".github/**",
             "docs/**",
             "gradle/**",
         ],

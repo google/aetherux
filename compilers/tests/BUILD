@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_library")
-load("@rules_python//python:defs.bzl", "py_test")
+load("//build_defs:python.bzl", "py_binary", "py_library", "py_test")
 
 package(
     default_applicable_licenses = ["//:license"],
@@ -35,15 +33,17 @@ py_library(
         "//apps/aetherux/src/styles:theme.web.css",
         "//tools:aether_render_primitives",
     ],
+    type_checking = True,
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
 py_test(
     name = "ui_parity_test",
     srcs = ["ui_parity_test.py"],
+    type_checking = True,
     deps = [":ui_parity"],
 )
 
@@ -58,9 +58,10 @@ py_binary(
         "//native_views:manifests",
     ],
     main = "verify_transcoder_parity.py",
+    type_checking = True,
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )
 
@@ -77,8 +78,9 @@ py_test(
         "//native_views:manifests",
     ],
     main = "verify_transcoder_parity.py",
+    type_checking = True,
     deps = [
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
 )

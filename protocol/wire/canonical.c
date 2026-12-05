@@ -31,9 +31,10 @@
 
 #include <stddef.h>
 
+#include "deps/proto/upb_api.h"
 #include "protocol/layout.upb_minitable.h"
 #include "protocol/repository_bundle.upb_minitable.h"
-#include#include#include#include#include
+
 // Receives the canonical bytes; called at most once per call, before return.
 typedef void (*aether_wire_sink)(void* ctx, const char* data, size_t len);
 
@@ -43,7 +44,7 @@ enum {
   AETHER_WIRE_OK = 0,
   AETHER_WIRE_OUT_OF_MEMORY = 1,
   AETHER_WIRE_DECODE_FAILED = 0x100,
-  AETHER_WIRE_ENCODE_FAILED = 0x200
+  AETHER_WIRE_ENCODE_FAILED = 0x200,
 };
 
 static _Thread_local _Alignas(16) char tls_arena_slab[262144];
@@ -122,8 +123,20 @@ void aether_wire_arena_free_ui_screen(aether_upb_screen_arena* handle) {
   }
 }
 
-static int canonicalize(const upb_MiniTable* table, const char* in,
-                        size_t in_len, aether_wire_sink sink, void* ctx) {
+// `sink` is an `extern "C" fn` compiled by `rustc`, which does not emit
+// Clang's CFI/KCFI/function-sanitizer prologue hash before the entry point.
+#if defined(__clang__)
+#define AETHER_RUST_CALLBACK_CALLER \
+  __attribute__((noinline, no_sanitize("cfi", "kcfi", "function")))
+#else
+#define AETHER_RUST_CALLBACK_CALLER
+#endif
+
+AETHER_RUST_CALLBACK_CALLER static int canonicalize(const upb_MiniTable* table,
+                                                    const char* in,
+                                                    size_t in_len,
+                                                    aether_wire_sink sink,
+                                                    void* ctx) {
   int uses_tls = 0;
   upb_Arena* arena = NULL;
   if (!tls_arena_in_use) {
@@ -176,9 +189,9 @@ done:
   return result;
 }
 
-static int encode_deterministic(const upb_MiniTable* table,
-                                const upb_Message* msg, aether_wire_sink sink,
-                                void* ctx) {
+AETHER_RUST_CALLBACK_CALLER static int encode_deterministic(
+    const upb_MiniTable* table, const upb_Message* msg, aether_wire_sink sink,
+    void* ctx) {
   int uses_tls = 0;
   char stack_buf[65536];
   upb_Arena* arena = NULL;
@@ -216,27 +229,26 @@ done:
   return result;
 }
 
-int aether_wire_canonicalize_ui_screen(const char* in, size_t in_len,
-                                       aether_wire_sink sink, void* ctx) {
+AETHER_RUST_CALLBACK_CALLER int aether_wire_canonicalize_ui_screen(
+    const char* in, size_t in_len, aether_wire_sink sink, void* ctx) {
   return canonicalize(&aetherux__protocol__UIScreen_msg_init, in, in_len,
                       sink, ctx);
 }
 
-int aether_wire_canonicalize_repository_bundle(const char* in, size_t in_len,
-                                               aether_wire_sink sink,
-                                               void* ctx) {
+AETHER_RUST_CALLBACK_CALLER int aether_wire_canonicalize_repository_bundle(
+    const char* in, size_t in_len, aether_wire_sink sink, void* ctx) {
   return canonicalize(&aetherux__protocol__ProtoRepositoryBundle_msg_init, in,
                       in_len, sink, ctx);
 }
 
-int aether_wire_encode_ui_screen(const void* msg, aether_wire_sink sink,
-                                 void* ctx) {
+AETHER_RUST_CALLBACK_CALLER int aether_wire_encode_ui_screen(
+    const void* msg, aether_wire_sink sink, void* ctx) {
   return encode_deterministic(&aetherux__protocol__UIScreen_msg_init,
                               (const upb_Message*)msg, sink, ctx);
 }
 
-int aether_wire_encode_repository_bundle(const void* msg, aether_wire_sink sink,
-                                         void* ctx) {
+AETHER_RUST_CALLBACK_CALLER int aether_wire_encode_repository_bundle(
+    const void* msg, aether_wire_sink sink, void* ctx) {
   return encode_deterministic(
       &aetherux__protocol__ProtoRepositoryBundle_msg_init,
       (const upb_Message*)msg, sink, ctx);

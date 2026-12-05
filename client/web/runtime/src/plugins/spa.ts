@@ -816,14 +816,21 @@ export async function applyStylesheetAndLayout(
       .forEach((el) => (el.style.viewTransitionName = ''));
   };
 
-  if ((document as any).startViewTransition) {
+  // Skip View Transitions inside embedded iframes (e.g. Aether Studio preview):
+  // Chromium 159+ hits a Blink CHECK/SIGTRAP crash ("Aw, Snap! Error code 5")
+  // when startViewTransition runs in a subframe during an active CSS transition.
+  if (
+    window.parent === window &&
+    (document as Document & {startViewTransition?: unknown}).startViewTransition
+  ) {
     try {
       (window as any)[AE.EXPANDO_VIEW_TRANSITION_ACTIVE] = true;
       const vt = (document as any).startViewTransition(async () => {
         await performDomAndStyleUpdate();
       });
       if (vt) {
-        if (vt.finished) vt.finished.finally(cleanupTransition);
+        vt.ready?.catch(() => {});
+        vt.finished?.catch(() => {}).finally(cleanupTransition);
         if (vt.updateCallbackDone) {
           try {
             await vt.updateCallbackDone;
@@ -1792,8 +1799,8 @@ async function revalidateRouteInBackground(
       );
       const isHtmlChanged = Boolean(
         freshData.html_content &&
-          freshData.html_content.trim() !== '' &&
-          freshData.html_content !== staleData.html_content,
+        freshData.html_content.trim() !== '' &&
+        freshData.html_content !== staleData.html_content,
       );
 
       let isStateChanged = false;

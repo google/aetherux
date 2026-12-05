@@ -16,9 +16,10 @@
 # `client/android/devtools`). Never a dependency of an app: it carries the style linker, which the
 # shipped core does not.
 
-load("//devtools/rust/uniffi:uniffi.bzl", "uniffi_swift_bindings")
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:apple.bzl", "swift_library")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
+load("//build_defs:uniffi.bzl", "uniffi_swift_bindings")
 
 licenses(["notice"])
 
@@ -40,13 +41,13 @@ rust_library(
     compile_data = [":uniffi_manifest_stub"],
     edition = "2021",
     rustc_env = {
-        "CARGO_MANIFEST_DIR": "$(GENDIR)/client/ios/devtools/uniffi_manifest",
+        "CARGO_MANIFEST_DIR": "$(GENDIR)/" + project_path("client/ios/devtools/uniffi_manifest"),
     },
     deps = [
-        "//devtools/rust/uniffi",
         "//compilers/styles:aether_styles",
+        "//deps/rust:uniffi",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/style_kv:aether_style_kv",
     ],
 )
@@ -74,12 +75,13 @@ swift_library(
     features = [
         "-swift.layering_check",
     ],
+    module_name = "aether_devtools",
     deps = [
         ":aether_devtools",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:_Builtin_stdbool",
-        "//third_party/apple_frameworks:_Builtin_stddef",
-        "//third_party/apple_frameworks:_Builtin_stdint",
-        "//third_party/swift/foundation",
+        "//deps/apple:Foundation",
+        "//deps/apple:_Builtin_stdbool",
+        "//deps/apple:_Builtin_stddef",
+        "//deps/apple:_Builtin_stdint",
+        "//deps/apple:swift_foundation",
     ],
 )

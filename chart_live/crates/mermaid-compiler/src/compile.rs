@@ -69,11 +69,21 @@ pub struct CompileOptions<'a> {
     /// its unterminated last line and close the blocks it left open, so every prefix
     /// draws (`ML106`).
     pub streaming: bool,
+    /// Report flowchart edges, state transitions and class / ER relationships as
+    /// [`HitKind::Edge`] hit targets too. Off by default: hosts that only handle node taps
+    /// never see edges.
+    pub edge_hits: bool,
 }
 
 impl Default for CompileOptions<'_> {
     fn default() -> Self {
-        Self { theme: "default", palette: None, limits: Limits::DEFAULT, streaming: false }
+        Self {
+            theme: "default",
+            palette: None,
+            limits: Limits::DEFAULT,
+            streaming: false,
+            edge_hits: false,
+        }
     }
 }
 
@@ -244,7 +254,13 @@ pub fn compile<S: SvgSink>(sink: &mut S, code: &str, opts: &CompileOptions<'_>) 
         }
     };
     let seed = if opts.palette.is_some() { palette.card_bg } else { opts.theme };
-    let mut tap = Tap { inner: sink, notes: Vec::new(), boxes: Vec::new(), node_hits: 0 };
+    let mut tap = Tap {
+        inner: sink,
+        notes: Vec::new(),
+        boxes: Vec::new(),
+        node_hits: 0,
+        edge_hits: opts.edge_hits,
+    };
     let (width, height) =
         compile_mermaid_into_sink_with_palette(&mut tap, code.trim(), palette, seed);
 
@@ -498,6 +514,8 @@ struct Tap<'s, S: SvgSink> {
     /// Boxes of node-like targets that should never overlap (not slices, bars or points).
     boxes: Vec<(String, [f64; 4])>,
     node_hits: usize,
+    /// Whether edge targets pass through ([`CompileOptions::edge_hits`]).
+    edge_hits: bool,
 }
 
 impl<S: SvgSink> SvgSink for Tap<'_, S> {
@@ -628,6 +646,8 @@ impl<S: SvgSink> SvgSink for Tap<'_, S> {
             }
             HitKind::Slice | HitKind::Bar | HitKind::Point => self.node_hits += 1,
             HitKind::Subgraph | HitKind::Message => {}
+            HitKind::Edge if !self.edge_hits => return,
+            HitKind::Edge => {}
         }
         self.inner.record_hit_target(target);
     }
@@ -959,9 +979,193 @@ mod tests {
         assert_eq!(x.iter().find(|h| h.1 == "0:Feb").unwrap().2, "Feb: 5");
     }
 
+    /// An owned [`HitTarget`].
+    #[derive(Debug, Clone, PartialEq)]
+    struct Owned {
+        kind: HitKind,
+        id: String,
+        label: String,
+        bounds: [f64; 4],
+        polygon: Vec<f64>,
+        slop: f64,
+        from: Option<String>,
+        to: Option<String>,
+    }
+
+    /// Records hit targets and notes; draws nothing.
+    #[derive(Default)]
+    struct Recorder {
+        hits: Vec<Owned>,
+    }
+
+    impl SvgSink for Recorder {
+        fn init_root_svg(&mut self, _: &str, _: &str, _: &str) {}
+        fn push_rect(
+            &mut self,
+            _: &str,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: &str,
+            _: &str,
+            _: f64,
+        ) {
+        }
+        fn push_line(
+            &mut self,
+            _: &str,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: &str,
+            _: f64,
+            _: Option<&str>,
+        ) {
+        }
+        fn push_circle(
+            &mut self,
+            _: &str,
+            _: f64,
+            _: f64,
+            _: f64,
+            _: &str,
+            _: Option<(&str, f64)>,
+        ) {
+        }
+        fn push_path(
+            &mut self,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: Option<(&str, f64)>,
+            _: bool,
+            _: bool,
+        ) {
+        }
+        fn push_text(
+            &mut self,
+            _: &str,
+            _: f64,
+            _: f64,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+            _: &str,
+        ) {
+        }
+        fn record_hit_target(&mut self, t: &HitTarget<'_>) {
+            self.hits.push(Owned {
+                kind: t.kind,
+                id: t.id.to_string(),
+                label: t.label.to_string(),
+                bounds: [t.x, t.y, t.width, t.height],
+                polygon: t.polygon.to_vec(),
+                slop: t.stroke_slop,
+                from: t.from.map(str::to_string),
+                to: t.to.map(str::to_string),
+            });
+        }
+    }
+
+    fn record(code: &str, edge_hits: bool) -> (CompileReport, Vec<Owned>) {
+        let mut rec = Recorder::default();
+        let opts = CompileOptions { edge_hits, ..CompileOptions::default() };
+        let report = compile(&mut rec, code, &opts);
+        (report, rec.hits)
+    }
+
+    fn edges(hits: &[Owned]) -> Vec<(&str, &str, &str, &str)> {
+        hits.iter()
+            .filter(|h| h.kind == HitKind::Edge)
+            .map(|h| {
+                (
+                    h.id.as_str(),
+                    h.label.as_str(),
+                    h.from.as_deref().unwrap_or(""),
+                    h.to.as_deref().unwrap_or(""),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn edges_are_hit_targets_only_when_asked() {
+        let code = "flowchart LR\n  A e1@-->|go| B --> C\n  A -.-> D\n  C ~~~ D\n";
+        let (_, off) = record(code, false);
+        assert!(off.iter().all(|h| h.kind != HitKind::Edge && h.from.is_none()), "{off:?}");
+
+        let (report, on) = record(code, true);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        // Author ids win; others are their linkStyle index; the invisible `~~~` has none.
+        assert_eq!(
+            edges(&on),
+            vec![("e1", "go", "A", "B"), ("edge-1", "", "B", "C"), ("edge-2", "", "A", "D")]
+        );
+        // Node counts ignore edges, and every edge comes after every node.
+        assert_eq!(report.node_count, 4);
+        let first_edge = on.iter().position(|h| h.kind == HitKind::Edge).unwrap();
+        assert!(on[first_edge..].iter().all(|h| h.kind == HitKind::Edge), "{on:?}");
+        for e in on.iter().filter(|h| h.kind == HitKind::Edge) {
+            let [x, y, w, h] = e.bounds;
+            assert_eq!(e.slop, crate::layout::EDGE_HIT_SLOP);
+            assert!(e.polygon.len() >= 4 && e.polygon.len() % 2 == 0, "{e:?}");
+            for p in e.polygon.chunks(2) {
+                // The bounds hold the polyline plus the slop on every side.
+                assert!(p[0] - e.slop >= x - 1e-9 && p[0] + e.slop <= x + w + 1e-9, "{e:?}");
+                assert!(p[1] - e.slop >= y - 1e-9 && p[1] + e.slop <= y + h + 1e-9, "{e:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn edge_ids_parse_in_chains_and_metadata_lines_are_not_nodes() {
+        let (report, hits) = record(
+            "flowchart TD\n  A e1@--> B e2@==> C\n  B e3@-- label --> D\n  e1@{ animate: true }\n",
+            true,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            edges(&hits),
+            vec![("e1", "", "A", "B"), ("e2", "", "B", "C"), ("e3", "label", "B", "D")]
+        );
+        let nodes: Vec<&str> =
+            hits.iter().filter(|h| h.kind == HitKind::Node).map(|h| h.id.as_str()).collect();
+        assert_eq!(nodes.len(), 4, "no `e1@` or `B e2@` nodes: {nodes:?}");
+        assert!(nodes.iter().all(|n| !n.contains('@')), "{nodes:?}");
+        // `A@{ shape: ... }` is not an edge's metadata.
+        let (_, hits) = record("flowchart TD\n  A --> B\n  X@{ shape: rect }\n", true);
+        assert!(hits.iter().any(|h| h.id.contains('X')), "{hits:?}");
+    }
+
+    #[test]
+    fn transitions_and_relationships_are_edges_too() {
+        let (_, st) = record("stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : start\n", true);
+        assert_eq!(
+            edges(&st),
+            vec![("edge-0", "", "[*]", "Idle"), ("edge-1", "start", "Idle", "Busy")]
+        );
+        let (_, class) = record("classDiagram\n  Animal <|-- Duck : is\n", true);
+        assert_eq!(edges(&class), vec![("edge-0", "is", "Animal", "Duck")]);
+        let (_, er) = record("erDiagram\n  CUSTOMER ||--o{ ORDER : places\n", true);
+        assert_eq!(edges(&er), vec![("edge-0", "places", "CUSTOMER", "ORDER")]);
+        // A self-loop still has a route.
+        let (_, lp) = record("flowchart LR\n  A --> A\n", true);
+        assert_eq!(edges(&lp), vec![("edge-0", "", "A", "A")]);
+        let e = lp.iter().find(|h| h.kind == HitKind::Edge).unwrap();
+        assert!(e.polygon.len() >= 4 && e.bounds[2] > 0.0 && e.bounds[3] > 0.0, "{e:?}");
+        // Diagrams without edges are unchanged.
+        let (_, pie) = record("pie\n  \"A\" : 1\n", true);
+        assert!(edges(&pie).is_empty());
+    }
+
     /// One diagram per family, used by the prefix and adversarial tests.
     const CORPUS: &[&str] = &[
-        "flowchart LR\n  subgraph api[\"API\"]\n    A([Client]) -->|gRPC| B{Check}\n  end\n  B -- yes --> C[(DB)]\n  click C call open() \"Open\"\n",
+        "flowchart LR\n  subgraph api[\"API\"]\n    A([Client]) -->|gRPC| B{Check}\n  end\n  B e1@-- yes --> C[(DB)]\n  e1@{ animate: true }\n  click C call open() \"Open\"\n",
         "sequenceDiagram\n  autonumber\n  actor U as User\n  U->>+S: login\n  alt ok\n    S-->>-U: token\n  else bad\n    S--xU: denied\n  end\n  Note over U,S: done\n",
         "stateDiagram-v2\n  [*] --> Idle\n  state Busy {\n    [*] --> Work\n    Work --> [*]\n  }\n  Idle --> Busy : start\n  Busy --> [*]\n",
         "classDiagram\n  class Animal {\n    +String name\n    +eat() void\n  }\n  Animal <|-- Duck\n  Zoo \"1\" --> \"*\" Animal : holds\n",

@@ -1060,6 +1060,108 @@ fn test_two_way_binding_takes_only_a_setter_on_the_events_value() {
     assert_eq!(root.children().get(4).unwrap().actions().get(0).unwrap().commands().len(), 2);
 }
 
+/// A change handler binds a text control two-way only when the control's
+/// `value` reads the state the handler writes (or there is no `value`). A
+/// `value` computed from it -- an editor showing a template while its draft
+/// is empty -- stays the control's one-way `value` binding and the handler
+/// is an ordinary action on every edit (`onInput`, React's text `onChange`):
+/// binding the control to the handler's key showed the empty draft instead
+/// of the template. A plain read of another state keeps the binding to the
+/// handler's state, as before, and is reported (`AE1105`); a fallback that
+/// is itself state (`draft ?? saved`) is computed; a radio's `value` is its
+/// choice, not its state, and so may be a checkbox's or radio's at run time.
+#[test]
+fn test_two_way_binding_needs_a_value_reading_the_handlers_state() {
+    let tsx = r#"
+            const TEMPLATE = '{"kind": "plan2d"}';
+            export default function App() {
+                const [customText, setCustomText] = useState("");
+                const [dirty, setDirty] = useState(false);
+                const [q, setQ] = useState("");
+                const [a, setA] = useState("x");
+                const [b, setB] = useState("");
+                const [sel, setSel] = useState("one");
+                const [kind] = useState("text");
+                const [draft, setDraft] = useStorage();
+                const editorValue = useMemo(() => (customText === "" ? TEMPLATE : customText), [customText]);
+                return (
+                    <VStack>
+                        <textarea id="editor" value={editorValue} onChange={(e) => setCustomText(e.target.value)} />
+                        <input id="leading" value={editorValue} onChange={(e) => { setCustomText(e.target.value); setDirty(true); }} />
+                        <input id="same" value={q} onChange={(e) => setQ(e.target.value)} />
+                        <input id="fallback" value={q ?? ""} onChange={(e) => { setQ(e.target.value); setDirty(true); }} />
+                        <textarea id="nullish" value={q || ""} onChange={(e) => setQ(e.target.value)} />
+                        <input id="novalue" onChange={(e) => setQ(e.target.value)} />
+                        <input id="other" value={a} onChange={(e) => setB(e.target.value)} />
+                        <input id="radio" type="radio" value="two" onChange={(e) => setSel(e.target.value)} />
+                        <input id="radio_expr" type="radio" value={a} onChange={(e) => setSel(e.target.value)} />
+                        <input id="dyn_type" type={kind} value={a} onChange={(e) => setSel(e.target.value)} />
+                        <input id="state_fallback" value={q ?? a} onChange={(e) => setQ(e.target.value)} />
+                        <input id="stored" value={draft} onChange={(e) => setDraft(e.target.value)} />
+                        <TextInput id="bare" value={editorValue} onChangeText={setCustomText} />
+                    </VStack>
+                );
+            }
+        "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb =
+        compile_tsx_with_sink(tsx, Path::new("twoway.tsx"), &mut sink).expect("Compilation failed");
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let root = screen.root();
+    let node = |id: &str| {
+        (0..root.children().len())
+            .filter_map(|i| root.children().get(i))
+            .find(|n| n.id() == id)
+            .unwrap_or_else(|| panic!("no node `{id}`"))
+    };
+    let key = |id: &str| node(id).input_state_key().to_str().unwrap().to_string();
+    let actions = |id: &str| node(id).actions().len();
+    let has_value_binding = |id: &str| {
+        node(id).state_bindings().iter().any(|b| {
+            aether_style_kv::effective_binding_field(b)
+                == Some(layout_rust_proto::BindingField::Value)
+        })
+    };
+
+    // The editor: one-way value, the handler an action writing the draft on
+    // every edit.
+    for id in ["editor", "leading", "state_fallback", "bare"] {
+        assert_eq!(key(id), "", "`{id}` must not bind to the handler's state");
+        assert!(has_value_binding(id), "`{id}` keeps its computed value");
+        assert_eq!(actions(id), 1, "`{id}` runs its handler");
+    }
+    for id in ["editor", "leading", "state_fallback"] {
+        assert_eq!(node(id).actions().get(0).unwrap().trigger(), "onInput", "`{id}`");
+    }
+    assert_eq!(set_state_value_atoms(&root, 0), vec!["id:$event.value"]);
+    // The same state, with or without a fallback for a missing value, or no
+    // value at all: bound two-way as before.
+    assert_eq!((key("same"), actions("same")), ("q".to_string(), 0));
+    assert_eq!((key("fallback"), actions("fallback")), ("q".to_string(), 1));
+    assert_eq!((key("nullish"), actions("nullish")), ("q".to_string(), 0));
+    assert_eq!((key("novalue"), actions("novalue")), ("q".to_string(), 0));
+    assert_eq!((key("stored"), actions("stored")), ("storage.draft".to_string(), 0));
+    assert!(has_value_binding("same"), "the bound control keeps its `value` binding");
+    // A plain read of other state: still bound to `b`, as before, and reported.
+    assert_eq!((key("other"), actions("other")), ("b".to_string(), 0));
+    // Radios, and a `type` known only at run time, keep their binding.
+    assert_eq!(key("radio"), "sel");
+    assert_eq!(key("radio_expr"), "sel");
+    assert_eq!(key("dyn_type"), "sel");
+
+    let reported: Vec<&str> = sink
+        .diagnostics()
+        .iter()
+        .filter(|d| d.code == "AE1105")
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(reported.len(), 1, "{:?}", sink.diagnostics());
+    assert!(
+        reported[0].contains("reads state `a`") && reported[0].contains("writes state `b`"),
+        "{reported:?}"
+    );
+}
+
 /// In a lean build (no script module to run them in); with one they run as
 /// JavaScript, like every binding CEL cannot express.
 #[test]

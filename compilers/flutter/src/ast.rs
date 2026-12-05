@@ -198,6 +198,9 @@ pub struct WidgetNode {
     pub child_ui: Option<Box<UiExpr>>,
     /// `children:` (and the Scaffold / AppBar slots, in render order).
     pub children_ui: Vec<UiExpr>,
+    /// When `widget_type == "Scaffold"` and `children_ui` holds multiple slots (`appBar`, `body`,
+    /// `floatingActionButton`, `bottomNavigationBar`), the index of the `body` slot.
+    pub scaffold_body_index: Option<usize>,
     pub raw_source: DartCode,
     pub span: Span,
 }

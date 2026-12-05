@@ -17,13 +17,13 @@ sidebar_title: "Privacy"
 layout: "default"
 ---
 
-AetherUX is an open-source multi-platform UI framework and developer tool: it
+Aether is an open-source multi-platform UI framework and developer tool: it
 runs bundled interactive lessons and opens applications that developers are
 building from their own development servers. It has no user accounts and no
-analytics or telemetry, and it does not collect, sell, or share personal data.
+analytics or telemetry, and it doesn't collect, sell, or share personal data.
 
-> **Note:** AetherUX is an open-source project licensed under the Apache License
-> 2.0. It is not an officially supported Google product.
+> **Note:** Aether is an open-source project licensed under the Apache License
+> 2.0. It's not an officially supported Google product.
 
 ## What stays on your device
 
@@ -51,13 +51,13 @@ endpoints that application itself calls.
     not to AetherUX. An application opened in developer mode may send
     diagnostics, such as errors and logs, to its own development server.
 *   Each opened application origin gets its own isolated storage and its own
-    cookies. It cannot read AetherUX's data or another origin's data.
+    cookies. It can't read AetherUX's data or another origin's data.
 
 ## Camera, clipboard, and location
 
 *   **Camera**: AetherUX uses the camera on your device to scan developer QR
     codes and to run user-initiated camera preview lessons. Camera frames used
-    for QR code scanning are processed on-device and are not sent anywhere.
+    for QR code scanning are processed on-device and aren't sent anywhere.
 *   **Per-origin consent**: Any application you open asks you before it uses the
     camera, reads the clipboard, or requests your location, and you can decline
     or revoke access at any time.
@@ -65,7 +65,7 @@ endpoints that application itself calls.
 ## Links on `aetherux.dev`
 
 *   A link such as `https://aetherux.dev/open#...` carries a development
-    server's address after the `#` fragment, which your browser does not send to
+    server's address after the `#` fragment, which your browser doesn't send to
     `aetherux.dev`.
 *   The `aetherux.dev` pages load nothing from third-party sites and run no
     analytics. Like any static website, its host (GitHub Pages) may keep

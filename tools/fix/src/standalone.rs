@@ -31,6 +31,7 @@
 //! platform rejects.
 
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 /// The diagnostic code for an Aether-only construct in a standalone source.
 pub const STANDALONE_CODE: &str = "AE2119";
@@ -183,7 +184,7 @@ pub fn standalone_violations(dialect: StandaloneDialect, src: &str) -> Vec<Stand
         StandaloneDialect::React => REACT_RULES,
     };
     let bytes = masked.as_bytes();
-    for rule in rules {
+    for rule in rules.iter().chain(native_view_rules(dialect)) {
         let needle = rule.needle.as_bytes();
         let first = needle[0];
         let last = needle[needle.len() - 1];
@@ -255,6 +256,36 @@ const fn named(needle: &'static str, name: &'static str, suggestion: &'static st
     Rule { needle, declared_guard: Some(name), suggestion }
 }
 
+/// The stock idiom for native view component `name` in `dialect`
+/// (`dialects.<dialect>.standalone_hint`). Aliases are stock names (SwiftUI `Map`), so only the
+/// component itself is flagged.
+fn native_view_hint(dialect: &str, name: &str) -> Option<&'static str> {
+    aether_native_view_registry::by_component(name)?.standalone_hint(dialect)
+}
+
+/// `Component(` rules for every native view package with a standalone hint in `dialect`
+/// (SwiftUI scans identifiers instead: [`native_view_hint`]).
+fn native_view_rules(dialect: StandaloneDialect) -> &'static [Rule] {
+    static COMPOSE: OnceLock<Vec<Rule>> = OnceLock::new();
+    static FLUTTER: OnceLock<Vec<Rule>> = OnceLock::new();
+    let (cell, name) = match dialect {
+        StandaloneDialect::Compose => (&COMPOSE, "compose"),
+        StandaloneDialect::Flutter => (&FLUTTER, "flutter"),
+        _ => return &[],
+    };
+    cell.get_or_init(|| {
+        aether_native_view_registry::builtin_packages()
+            .iter()
+            .filter_map(|p| {
+                let hint = p.standalone_hint(name)?;
+                let needle: &'static str =
+                    Box::leak(format!("{}(", p.component()).into_boxed_str());
+                Some(named(needle, p.component(), hint))
+            })
+            .collect()
+    })
+}
+
 const COMPOSE_RULES: &[Rule] = &[
     rule("@Screen", "Remove the annotation; register the route in your `NavHost` (`composable(\"route\") { ... }`)."),
     rule("@McpApp", "Remove the annotation; MCP App metadata is an Aether runtime feature."),
@@ -267,10 +298,7 @@ const COMPOSE_RULES: &[Rule] = &[
     named("McpApp(", "McpApp", "Remove; MCP Apps are an Aether runtime feature."),
     named("Video(", "Video", "Use Media3: `AndroidView(factory = { PlayerView(it).apply { player = exoPlayer } })`."),
     named("Audio(", "Audio", "Use Media3 `ExoPlayer` driven from your state holder."),
-    named("ThreeLive(", "ThreeLive", "Embed your 3D view with `AndroidView` (SceneView, Filament)."),
-    named("NativeMapView(", "NativeMapView", "Use `GoogleMap { ... }` from maps-compose."),
     named("CameraView(", "CameraView", "Use CameraX `PreviewView` inside `AndroidView`."),
-    named("MermaidLive(", "MermaidLive", "Render the diagram as an image or in a `WebView`."),
     rule(".borderDashed(", "Use `Modifier.drawBehind { drawRoundRect(color, style = Stroke(width, pathEffect = PathEffect.dashPathEffect(floatArrayOf(on, off)))) }`."),
     rule(".zoomable(", "Use `Modifier.transformable(rememberTransformableState { ... })` with `graphicsLayer`."),
     rule(".loading(", "Show a `CircularProgressIndicator` from your state instead."),
@@ -359,10 +387,6 @@ const SWIFT_AETHER_TYPES: &[(&str, &str)] = &[
     ("TableHeader", "Use a `Text` in the header `GridRow`."),
     ("TableCell", "Use a view in a `GridRow`."),
     ("CameraView", "Use `AVCaptureSession` with a `UIViewRepresentable` preview."),
-    ("NativeMapView", "Use MapKit `Map { ... }`."),
-    ("Lottie", "Use `LottieView` from lottie-ios."),
-    ("ThreeLive", "Use RealityKit `RealityView` or SceneKit `SceneView`."),
-    ("MermaidLive", "Render the diagram as an image or in a `WKWebView`."),
     ("haptic", "Use `.sensoryFeedback(.impact, trigger:)` or `UIImpactFeedbackGenerator`."),
 ];
 
@@ -405,9 +429,6 @@ const FLUTTER_RULES: &[Rule] = &[
         "AudioView",
         "Use an audio package such as `just_audio` or `audioplayers`.",
     ),
-    named("NativeMapView(", "NativeMapView", "Use `GoogleMap` from `google_maps_flutter`."),
-    named("ThreeLive(", "ThreeLive", "Embed your 3D view with a platform view or a 3D package."),
-    named("MermaidLive(", "MermaidLive", "Render the diagram as an image or in a `WebViewWidget`."),
     rule("context.setLocale(", "Change `MaterialApp.locale` from your app state."),
     named("useTool(", "useTool", "Remove; agent tools are an Aether runtime feature."),
     rule("Aether.", "Call your app's own navigation, storage, or platform APIs."),
@@ -504,8 +525,8 @@ fn mask_comments_and_strings(src: &str, dialect: StandaloneDialect) -> String {
             let end = src[i + 2..].find("*/").map_or(bytes.len(), |e| i + 2 + e + 2);
             blank(&mut out, i, end);
             i = end;
-        } else if src[i..].starts_with("\"\"\"")
-            || (single_quote_strings && src[i..].starts_with("'''"))
+        } else if bytes[i..].starts_with(b"\"\"\"")
+            || (single_quote_strings && bytes[i..].starts_with(b"'''"))
         {
             let delim = &src[i..i + 3];
             let end = src[i + 3..].find(delim).map_or(bytes.len(), |e| i + 3 + e);
@@ -654,7 +675,11 @@ fn scan_swift_aether_identifiers(
         } else if w == "Aether" {
             Some("Call your app's own navigation, storage, or platform APIs (no `Aether` namespace exists in SwiftUI).")
         } else {
-            SWIFT_AETHER_TYPES.iter().find(|(n, _)| *n == w).map(|(_, s)| *s)
+            SWIFT_AETHER_TYPES
+                .iter()
+                .find(|(n, _)| *n == w)
+                .map(|(_, s)| *s)
+                .or_else(|| native_view_hint("swiftui", w))
         };
         let Some(suggestion) = suggestion else { continue };
         if !used_as_type_or_call {
@@ -837,6 +862,24 @@ mod tests {
             constructs(StandaloneDialect::React, aether_import),
             vec!["import { VStack } from '@aether/ui';"]
         );
+    }
+
+    #[test]
+    fn non_ascii_text_outside_strings_does_not_panic() {
+        // JSX text, comments and identifiers may hold multi-byte characters at any byte offset
+        // the scanner looks at.
+        let jsx = "export default function A() {\n  return <p>Hello \u{4F60}\u{597D} \u{1F600} \u{05E9}</p>; // \u{00E9}t\u{00E9}\n}\n";
+        assert!(
+            constructs(StandaloneDialect::React, jsx).is_empty(),
+            "{:?}",
+            constructs(StandaloneDialect::React, jsx)
+        );
+        let swift = "import SwiftUI\nstruct \u{00C9}cran: View { var body: some View { Text(\"\u{4F60}\") } } /* \u{1F600} */\n";
+        let _ = constructs(StandaloneDialect::SwiftUi, swift);
+        let dart = "import 'package:flutter/material.dart';\n// \u{4F60}\nclass A extends StatelessWidget { Widget build(c) => const Text('\u{1F600}'); }\n";
+        let _ = constructs(StandaloneDialect::Flutter, dart);
+        let kt = "@Composable\nfun A() { \u{4F60}(); Text(\"\"\"\u{4F60}\"\"\") } // \u{05E9}\n";
+        let _ = constructs(StandaloneDialect::Compose, kt);
     }
 
     #[test]

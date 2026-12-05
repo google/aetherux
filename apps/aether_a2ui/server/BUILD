@@ -14,7 +14,8 @@
 
 # Interactive A2UI Restaurant Finder backend embedding `aether_server_lib`.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:rust.bzl", "rust_binary", "rust_test")
 
 licenses(["notice"])
 
@@ -35,15 +36,15 @@ rust_binary(
     ],
     edition = "2021",
     env = {
-        "A2UI_APP_ROOT": "apps/aether_a2ui",
+        "A2UI_APP_ROOT": project_path("apps/aether_a2ui"),
     },
     deps = [
         "//common:aether_common",
         "//compilers/a2ui:aether_a2ui_compiler",
+        "//deps/rust:axum",
+        "//deps/rust:serde_json",
+        "//deps/rust:tokio",
         "//server:aether_server_lib",
-        "@crate_index//:axum",
-        "@crate_index//:serde_json",
-        "@crate_index//:tokio",
     ],
 )
 
@@ -61,15 +62,15 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "A2UI_APP_ROOT": "apps/aether_a2ui",
+        "A2UI_APP_ROOT": project_path("apps/aether_a2ui"),
     },
     deps = [
         "//common:aether_common",
         "//compilers/a2ui:aether_a2ui_compiler",
+        "//deps/rust:axum",
+        "//deps/rust:serde_json",
+        "//deps/rust:tokio",
+        "//deps/rust:tower",
         "//server:aether_server_lib",
-        "@crate_index//:axum",
-        "@crate_index//:serde_json",
-        "@crate_index//:tokio",
-        "@crate_index//:tower",
     ],
 )

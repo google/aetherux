@@ -464,21 +464,6 @@ pub(super) fn font_faces_from_css(
         } else {
             css_dir.join(path_part)
         };
-        let exists_in_bindir = || {
-            ["AETHER_FONTS_GENDIR", "AETHER_FONTS_BINDIR"].into_iter().any(|var| {
-                std::env::var(var).ok().is_some_and(|b| {
-                    Path::new(&b).join(path_part.trim_start_matches('/')).is_file()
-                })
-            })
-        };
-        if !file.is_file() && !exists_in_bindir() {
-            eprintln!(
-                "⚠️  [Fonts] '{}' in {label}: font file '{}' not found.",
-                rule.family,
-                file.display()
-            );
-            continue;
-        }
         // The path under `src_root` as written (lexically, `..` resolved), not through symlinks:
         // a build sandbox links every file to content-addressed storage.
         let normalize = |p: &Path| {
@@ -494,6 +479,25 @@ pub(super) fn font_faces_from_css(
             }
             out
         };
+        // A generated face (in the build's output tree) at the same path under `src_root`.
+        let under_root = {
+            let lexical = normalize(&file);
+            let root = normalize(src_root);
+            lexical.strip_prefix(&root).map(Path::to_path_buf).unwrap_or(lexical)
+        };
+        let exists_in_bindir = || {
+            ["AETHER_FONTS_GENDIR", "AETHER_FONTS_BINDIR"].into_iter().any(|var| {
+                std::env::var(var).ok().is_some_and(|b| Path::new(&b).join(&under_root).is_file())
+            })
+        };
+        if !file.is_file() && !exists_in_bindir() {
+            eprintln!(
+                "⚠️  [Fonts] '{}' in {label}: font file '{}' not found.",
+                rule.family,
+                file.display()
+            );
+            continue;
+        }
         let lexical = normalize(&file);
         let root = normalize(src_root);
         let src = lexical

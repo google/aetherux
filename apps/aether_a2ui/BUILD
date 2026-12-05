@@ -16,7 +16,7 @@
 # README.md.
 
 load("//:defs.bzl", "aether_app_dist")
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//build_defs:rust.bzl", "rust_test")
 
 licenses(["notice"])
 
@@ -61,7 +61,7 @@ rust_test(
     srcs = ["tests/surfaces_test.rs"],
     data = glob(["src/**/*.a2ui.json*"]),
     edition = "2021",
-    env = {"A2UI_APP_SRC": "apps/aether_a2ui/src"},
+    env = {"A2UI_APP_SRC": package_name() + "/src"},
     deps = [
         "//common:aether_common",
         "//compilers/a2ui:aether_a2ui_compiler",

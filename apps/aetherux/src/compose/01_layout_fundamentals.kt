@@ -61,6 +61,7 @@ fun LayoutFundamentalsScreen() {
             "Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
       }
 
@@ -117,6 +118,7 @@ fun LayoutFundamentalsScreen() {
             "A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
       }
 

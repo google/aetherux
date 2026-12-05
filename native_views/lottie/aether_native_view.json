@@ -37,15 +37,77 @@
     "onLoad": {},
     "onLoadError": {"message": "string"}
   },
+  "dialects": {
+    "swiftui": {
+      "standalone_hint": "Use `LottieView` from lottie-ios."
+    },
+    "flutter": {
+      "pub_package": "lottie",
+      "constructors": {
+        "network": {
+          "args": [
+            {
+              "from": 0,
+              "to": "url"
+            },
+            {
+              "from": "animate",
+              "to": "playbackState",
+              "values": {
+                "false": "'paused'"
+              },
+              "otherwise": "'playing'"
+            },
+            {
+              "from": "repeat",
+              "to": "loop"
+            },
+            {
+              "from": "errorBuilder",
+              "to": "fallback",
+              "arrow_body": true
+            }
+          ]
+        },
+        "asset": {
+          "args": [
+            {
+              "from": 0,
+              "to": "url"
+            },
+            {
+              "from": "animate",
+              "to": "playbackState",
+              "values": {
+                "false": "'paused'"
+              },
+              "otherwise": "'playing'"
+            },
+            {
+              "from": "repeat",
+              "to": "loop"
+            },
+            {
+              "from": "errorBuilder",
+              "to": "fallback",
+              "arrow_body": true
+            }
+          ]
+        }
+      }
+    }
+  },
   "playback": true,
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.lottie.registerLottie",
+    "bazel_deps": ["//deps/java:lottie", "//deps/java:lottie_compose"],
     "maven": ["com.airbnb.android:lottie-compose:6.4.1"]
   },
   "ios": {
     "sources": ["ios/*.swift"],
     "register": "registerLottie",
+    "bazel_deps": ["//deps/apple:Lottie"],
     "spm": [{"url": "https://github.com/airbnb/lottie-spm", "from": "4.6.0", "product": "Lottie"}]
   },
   "web": {

@@ -467,3 +467,75 @@ describeDom('plain row-path text bindings', () => {
     expect(page.errors).toEqual([]);
   });
 });
+
+describeDom('external array state re-binds repeater rows', () => {
+  let page: BootedPage;
+  afterEach(() => page?.close());
+
+  it('re-evaluates row bindings when an external array key changes without cloning rows', async () => {
+    page = bootGoldenPage('blank/index', {
+      beforeBoot(
+        window: Window & {__ae_expr_manifest?: Record<string, unknown>},
+      ) {
+        const doc = window.document;
+        const stateEl = doc.getElementById('__AE_STATE__')!;
+        const state = JSON.parse(stateEl.textContent || '{}') as Record<
+          string,
+          unknown
+        >;
+        state.rows = rowsFrom(1, 3);
+        state.selectedIds = [];
+        stateEl.textContent = JSON.stringify(state);
+        window.__ae_expr_manifest = {
+          e_lbl: (_s: unknown, p: {row?: Row}) => p?.row?.label,
+          e_sel: (s: {selectedIds?: number[]}, p: {row?: Row}) =>
+            Array.isArray(s?.selectedIds) &&
+            p?.row?.id !== undefined &&
+            s.selectedIds.includes(p.row.id),
+        };
+        doc
+          .getElementById('ae-root')!
+          .insertAdjacentHTML(
+            'beforeend',
+            `<div id="list"><template id="ae-tpl:${ROWS}" ae-as="row" ae-key="row.id">` +
+              '<!--ae-attr::selectedIds:class=is-selected:e_sel-->' +
+              '<div class="row"><span><!--ae-s:lbl:e_lbl--> </span></div>' +
+              `</template><!--ae-r:${ROWS}-->` +
+              '<div class="row" ae-item="0" ae-as="row"><span>Item 1</span></div>' +
+              '<div class="row" ae-item="1" ae-as="row"><span>Item 2</span></div>' +
+              '<div class="row" ae-item="2" ae-as="row"><span>Item 3</span></div>' +
+              `<!--/ae-r:${ROWS}--></div>`,
+          );
+      },
+    });
+    expect(page.errors).toEqual([]);
+    const initialEls = rowEls(page);
+    expect(initialEls.map((r) => r.classList.contains('is-selected'))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+
+    // Select one row via external array state (even before `rows` is ever rewritten).
+    page.Aether.state.selectedIds = [2];
+    await page.settle();
+    expect(rowEls(page)).toEqual(initialEls);
+    expect(
+      rowEls(page).map((r) => r.classList.contains('is-selected')),
+    ).toEqual([false, true, false]);
+
+    // Select all, then deselect all via external array state.
+    page.Aether.state.selectedIds = [1, 2, 3];
+    await page.settle();
+    expect(
+      rowEls(page).map((r) => r.classList.contains('is-selected')),
+    ).toEqual([true, true, true]);
+
+    page.Aether.state.selectedIds = [];
+    await page.settle();
+    expect(
+      rowEls(page).map((r) => r.classList.contains('is-selected')),
+    ).toEqual([false, false, false]);
+    expect(page.errors).toEqual([]);
+  });
+});

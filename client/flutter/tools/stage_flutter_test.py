@@ -71,6 +71,23 @@ class StageFlutterTest(unittest.TestCase):
     with contextlib.redirect_stdout(io.StringIO()):
       return fn(*args, **kwargs)
 
+  def test_ios_camera_usage_is_added_once(self) -> None:
+    plist = os.path.join(self.tmp, "Info.plist")
+    _write(
+        plist,
+        '<?xml version="1.0"?>\n<plist version="1.0">\n<dict>\n'
+        "\t<key>CFBundleName</key>\n\t<string>app</string>\n</dict>\n</plist>\n",
+    )
+    self.assertTrue(stage_flutter.ensure_ios_camera_usage(plist))
+    self.assertFalse(stage_flutter.ensure_ios_camera_usage(plist))
+    with open(plist, encoding="utf-8") as f:
+      content = f.read()
+    self.assertEqual(content.count("<key>NSCameraUsageDescription</key>"), 1)
+    self.assertIn("<key>CFBundleName</key>", content)
+    self.assertFalse(
+        stage_flutter.ensure_ios_camera_usage(os.path.join(self.tmp, "none"))
+    )
+
   def test_agent_tools_are_staged_as_dart_descriptors(self) -> None:
     dist = os.path.join(self.tmp, "dist")
     dest = os.path.join(self.tmp, "flutter")
@@ -312,11 +329,20 @@ class StageFlutterTest(unittest.TestCase):
     self.assertNotIn("{{AETHER_FLUTTER_SDK_PATH}}", pubspec)
     self.assertIn('fl_chart: "^0.69.0"', pubspec)
     self.assertIn('path: "/opt/sparkline_helper"', pubspec)
+    self.assertIn('mobile_scanner: "^7.0.0"', pubspec)
+
+    # The system camera stub points at the mobile_scanner implementation.
+    with open(
+        os.path.join(dest_flutter, "lib", "camera", "system_camera.dart"),
+        encoding="utf-8",
+    ) as f:
+      self.assertIn("export 'mobile_scanner_camera.dart';", f.read())
 
     # Verify rewritten OSS SDK imports in staged harness, native views, and
     # host functions.
     for rel_dart in (
         "lib/aether_bundle.dart",
+        "lib/camera/mobile_scanner_camera.dart",
         "lib/host/app_host_functions.dart",
         "lib/native/aether_sparkline/sparkline_view.dart",
         "lib/native/native_views_registry.dart",

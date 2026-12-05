@@ -112,7 +112,7 @@ parameters (`action_message`). `src/ffi.rs` exposes the C ABI
 
 * A surface's data lives under `sandbox.a2ui.<surfaceId>` (override with
   `CompileOptions::state_prefix`). `sandbox.` is the namespace an untrusted
-  route may write and a server response may patch, and it is purged on
+  route may write and a server response may patch, and it's purged on
   navigation.
 * Objects are flattened to dotted leaf keys (`/contact/email` ->
   `sandbox.a2ui.s.contact.email`) so an input that writes a key and a `Text`
@@ -167,9 +167,9 @@ decides order), `pluralize` (exact `zero` / `one` / `two`, else `other`),
   endpoint (`CompileOptions::action_url`). Aether apps post to `/api/a2ui`
   (`ACTION_URL`), wired only when `sandbox.allowed_rpc` admits it
   (`action_url_for`); listing it is the opt-in. With no URL the event is left
-  unwired and `A2UI1021` is reported. The action's `params_expr` carries `__a2ui_route`,
-  `__a2ui_surface`, `__a2ui_event`, `__a2ui_source`, the resolved
-  `userMessage`, the data model when `sendDataModel` is set, and every
+  unwired and `A2UI1021` is reported. The action's `params_expr` carries
+  `__a2ui_route`, `__a2ui_surface`, `__a2ui_event`, `__a2ui_source`, the
+  resolved `userMessage`, the data model when `sendDataModel` is set, and every
   `context` entry (evaluated per row inside a repeater). On success the client
   replace-navigates to the route, fetching the surface the agent answered with.
 * `action.functionCall` `openUrl` -> `COMMAND_TYPE_NAVIGATE`.

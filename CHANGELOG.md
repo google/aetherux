@@ -1,0 +1,50 @@
+<!--
+  Copyright 2026 Google LLC
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+
+# Changelog
+
+All notable changes to Aether are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases follow
+[Semantic Versioning](https://semver.org/). When you push a `v*` tag, the
+release workflow publishes the matching section (for example `## [1.0.0]`) as
+the GitHub Release notes, so rename **Unreleased** to the version before
+tagging.
+
+## [Unreleased]
+
+### Added
+
+*   `@aetherux/mcp`: headless `aether_render`, `aether_validate`, `aether_fit`,
+    `aether_fix`, `aether_sim`, and `aether_inspect` for Jetpack Compose,
+    SwiftUI, React, and Flutter, with no Aether runtime required.
+*   Pure-Rust compilers for Compose, SwiftUI, JSX, Flutter, A2UI, and Markdown.
+*   `AetherHost` untrusted capability sandbox for Android, iOS, Web, Flutter,
+    and React Native.
+*   GitHub Actions CI for the web runtime (type check, specs, invariants, and
+    size ratchets), Python release tooling, Rust crates through the standalone
+    Bazel build, and the Android SDK.
+*   The standalone Bazel build covers the whole repository: Rust, protocol
+    buffers, web bundles, fonts, and Python on Linux; Kotlin libraries and
+    Robolectric tests with the Android SDK; and Swift libraries and Apple tests
+    on macOS.
+*   Release workflow that builds `linux-x64`, `linux-arm64`, and `darwin-arm64`
+    tarballs, smoke-tests each one, and publishes the GitHub Release,
+    `@aetherux/mcp` on npm, and the container image.
+*   Standalone Bazel build with Bzlmod (`MODULE.bazel`).
+*   `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates,
+    `CODEOWNERS`, Dependabot, CodeQL, and OpenSSF Scorecard.
+
+[Unreleased]: https://github.com/google/aetherux/commits/main

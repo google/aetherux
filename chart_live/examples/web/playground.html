@@ -43,7 +43,7 @@ limitations under the License.
   <main>
     <textarea id="source" spellcheck="false" aria-label="Mermaid source"></textarea>
     <section>
-      <mermaid-live id="diagram" pan-zoom></mermaid-live>
+      <mermaid-live id="diagram" pan-zoom edge-hits></mermaid-live>
       <ul id="diagnostics" aria-live="polite"></ul>
     </section>
   </main>
@@ -105,6 +105,7 @@ limitations under the License.
     diagram.addEventListener('render', (e) => show(e.detail.report));
     diagram.addEventListener('error', (e) => show(e.detail.report));
     diagram.addEventListener('node-click', (e) => console.log('node-click', e.detail));
+    diagram.addEventListener('edge-click', (e) => console.log('edge-click', e.detail));
     source.addEventListener('input', () => { diagram.code = source.value; });
     theme.addEventListener('change', () => diagram.setAttribute('theme', theme.value));
     document.getElementById('share').addEventListener('click', async () => {

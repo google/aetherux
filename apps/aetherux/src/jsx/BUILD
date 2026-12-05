@@ -11,12 +11,16 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+load("//build_defs:typescript.bzl", "disable_taze")
+
 licenses(["notice"])
 
 package(
     default_applicable_licenses = ["//:license"],
     default_visibility = ["//visibility:public"],
 )
+
+disable_taze(reason = "AetherUX JSX DSL route sources are compiled by aether_compiler, not ts_library.")
 
 exports_files(glob(["**/*"]))
 

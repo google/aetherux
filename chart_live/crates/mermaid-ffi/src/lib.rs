@@ -46,6 +46,8 @@ pub const THEME_DARK: u32 = 1;
 pub const THEME_CSS_VARS: u32 = 2;
 /// Flag: the source is a streaming prefix.
 pub const FLAG_STREAMING: u32 = 1 << 4;
+/// Report edges as hit targets too (`MERMAID_LIVE_EDGE_HITS`).
+pub const FLAG_EDGE_HITS: u32 = 1 << 5;
 
 /// Outputs [`mermaid_live_result_data`] returns.
 pub const OUTPUT_SVG: u32 = 0;
@@ -95,7 +97,12 @@ pub fn options_from_flags(flags: u32) -> Options {
         THEME_CSS_VARS => Theme::CssVars,
         _ => Theme::Light,
     };
-    Options { theme, streaming: flags & FLAG_STREAMING != 0, ..Options::default() }
+    Options {
+        theme,
+        streaming: flags & FLAG_STREAMING != 0,
+        edge_hits: flags & FLAG_EDGE_HITS != 0,
+        ..Options::default()
+    }
 }
 
 /// Renders UTF-8 `code` (invalid sequences become U+FFFD) with `flags`.
@@ -318,6 +325,8 @@ mod tests {
     fn flags_pick_the_theme_and_streaming() {
         assert_eq!(options_from_flags(THEME_CSS_VARS | FLAG_STREAMING).theme, Theme::CssVars);
         assert!(options_from_flags(FLAG_STREAMING).streaming);
+        assert!(options_from_flags(FLAG_EDGE_HITS).edge_hits);
+        assert!(!options_from_flags(FLAG_STREAMING).edge_hits);
         assert!(!options_from_flags(THEME_DARK).streaming);
         // A streaming prefix draws.
         let r = render_bytes(b"flowchart TD\n  A --> B\n  B --> C[Unfin", FLAG_STREAMING);

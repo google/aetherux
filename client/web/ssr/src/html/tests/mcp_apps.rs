@@ -173,7 +173,7 @@ fn embed_table_lists_expressions_and_actions_as_manifest_ids() {
         "a": {"onToolCall": tool_id},
     }]);
     let tag = format!(
-        "<script type=\"application/json\" data-ae-mcp-apps>{}</script>",
+        "<script type=\"application/json\" ae-mcp-apps>{}</script>",
         crate::js::json_in_script(&expected.to_string())
     );
     assert!(art.shell_root_html.contains(&tag), "{}", art.shell_root_html);
@@ -192,7 +192,7 @@ fn invalid_embeds_are_left_out_of_the_table() {
     let bad_id = static_embed("bad id\"><script>", "ui://x/y");
     let screen = screen_with(vec![], vec![no_uri, bad_id]);
     let art = render(&screen, false);
-    assert!(!art.shell_root_html.contains("data-ae-mcp-apps"), "{}", art.shell_root_html);
+    assert!(!art.shell_root_html.contains("ae-mcp-apps"), "{}", art.shell_root_html);
     assert!(!art.shell_root_html.contains("<script>"), "{}", art.shell_root_html);
 }
 

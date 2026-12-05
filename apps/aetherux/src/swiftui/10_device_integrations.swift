@@ -74,7 +74,7 @@ struct DeviceIntegrationsScreen: View {
               + Text(")."))
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
             FlowLayout(spacing: 8) {
               Button("Vibrate (Web)") {
@@ -119,7 +119,7 @@ struct DeviceIntegrationsScreen: View {
               + Text(", or Aether."))
               .font(.caption)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
             FlowLayout(spacing: 8) {
               ShareLink(
@@ -248,7 +248,7 @@ struct DeviceIntegrationsScreen: View {
             (Text("This declarative in-page overlay renders directly in the component tree."))
               .font(.subheadline)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
             FlowLayout(spacing: 8) {
               Button("Open in-page modal") {
@@ -308,7 +308,7 @@ struct DeviceIntegrationsScreen: View {
                 " compiling to native camera surface on mobile and zero-VDOM video stream on Web."))
               .font(.subheadline)
               .foregroundStyle(AetherTheme.colors.textMuted)
-              .lineSpacing(AetherTheme.leading.relaxed)
+              .lineSpacing(AetherTheme.leading.normal)
 
             FlowLayout(spacing: 8) {
               Button("\(showLiveCamera ? "Hide camera" : "Show live camera")") {

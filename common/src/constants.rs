@@ -281,6 +281,9 @@ pub mod constants {
     pub const ATTR_HIT_TOOLTIP: &str = "data-ae-hit-tooltip";
     /// On a `<polyline>` hit target: its `stroke_slop`.
     pub const ATTR_HIT_SLOP: &str = "data-ae-hit-slop";
+    /// On an edge's hit target: its source and target ids.
+    pub const ATTR_HIT_FROM: &str = "data-ae-hit-from";
+    pub const ATTR_HIT_TO: &str = "data-ae-hit-to";
     /// Declarative transition descriptor (STATE_SEMANTICS.md §17): compact JSON
     /// of the node's transition tracks, read by the runtime's transitions
     /// chunk. Distinct from `ATTR_TRANSITION` (navigation view transitions).

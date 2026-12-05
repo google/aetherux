@@ -19,7 +19,7 @@ import SwiftProtobuf
 import SwiftUI
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 #if canImport(UIKit)
   import UIKit
@@ -129,7 +129,7 @@ func handleProtoAction(
   actionKey: String? = nil,
   scheduler: ActionScheduler? = nil
 ) {
-  aether_client_ios_sdk.handleProtoAction(
+  AetherUXSdk.handleProtoAction(
     ClientAction(action), stateStore: stateStore, navigationListener: navigationListener,
     layoutCache: layoutCache, namespace: namespace, trust: trust,
     actionKey: actionKey, scheduler: scheduler)
@@ -143,7 +143,7 @@ func handleProtoAction(
   namespace: String = "global",
   actionKey: String? = nil
 ) {
-  aether_client_ios_sdk.handleProtoAction(
+  AetherUXSdk.handleProtoAction(
     ClientAction(action), stateStore: stateStore, navigationListener: navigationListener,
     layoutCache: layoutCache, namespace: namespace, actionKey: actionKey)
 }
@@ -158,7 +158,7 @@ func handleProtoCommand(
   depth: Int = 0,
   scheduler: ActionScheduler? = nil
 ) {
-  aether_client_ios_sdk.handleProtoCommand(
+  AetherUXSdk.handleProtoCommand(
     ClientCommand(cmd), stateStore: stateStore, navigationListener: navigationListener,
     layoutCache: layoutCache, namespace: namespace, trust: trust,
     depth: depth, scheduler: scheduler)
@@ -172,26 +172,26 @@ func handleProtoCommand(
   namespace: String = "global",
   depth: Int = 0
 ) {
-  aether_client_ios_sdk.handleProtoCommand(
+  AetherUXSdk.handleProtoCommand(
     ClientCommand(cmd), stateStore: stateStore, navigationListener: navigationListener,
     layoutCache: layoutCache, namespace: namespace, depth: depth)
 }
 
 func typedNavigateTarget(of action: Aetherux_Protocol_Action) -> String? {
-  return aether_client_ios_sdk.typedNavigateTarget(of: ClientAction(action))
+  return AetherUXSdk.typedNavigateTarget(of: ClientAction(action))
 }
 
 func literalValueToStateString(_ value: Aetherux_Protocol_LiteralValue) -> String {
-  return aether_client_ios_sdk.literalValueToStateString(ClientLiteralValue(value))
+  return AetherUXSdk.literalValueToStateString(ClientLiteralValue(value))
 }
 
 @discardableResult
 func reportIfDualEncoded(_ action: Aetherux_Protocol_Action) -> Bool {
-  return aether_client_ios_sdk.reportIfDualEncoded(ClientAction(action))
+  return AetherUXSdk.reportIfDualEncoded(ClientAction(action))
 }
 
 func svgElementNeedsAe2d(_ el: Aetherux_Protocol_SvgElement, isAnimated: Bool) -> Bool {
-  return aether_client_ios_sdk.svgElementNeedsAe2d(ClientSvgElement(el), isAnimated: isAnimated)
+  return AetherUXSdk.svgElementNeedsAe2d(ClientSvgElement(el), isAnimated: isAnimated)
 }
 
 func dispatchNativePluginCall(
@@ -204,18 +204,18 @@ func dispatchNativePluginCall(
   namespace: String = "global",
   scheduler: ActionScheduler? = nil
 ) {
-  aether_client_ios_sdk.dispatchNativePluginCall(
+  AetherUXSdk.dispatchNativePluginCall(
     call: ClientPluginCall(call), engine: engine, trust: trust, stateStore: stateStore,
     navigationListener: navigationListener, layoutCache: layoutCache,
     namespace: namespace, scheduler: scheduler)
 }
 
 func dispatchNativePluginCall(call: Aetherux_Protocol_PluginCall, context: PluginCallContext) {
-  aether_client_ios_sdk.dispatchNativePluginCall(call: ClientPluginCall(call), context: context)
+  AetherUXSdk.dispatchNativePluginCall(call: ClientPluginCall(call), context: context)
 }
 
 func resolvePluginResult(_ context: PluginCallContext, _ result: Aetherux_Protocol_PluginResult) {
-  aether_client_ios_sdk.resolvePluginResult(context, ClientPluginResult(result))
+  AetherUXSdk.resolvePluginResult(context, ClientPluginResult(result))
 }
 
 extension TokenResolver {

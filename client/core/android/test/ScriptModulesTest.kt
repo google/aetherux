@@ -87,7 +87,13 @@ class ScriptModulesTest {
       }
     assertThat(err).hasMessageThat().contains("invalid module name")
     assertThrows(ScriptModules.ScriptModuleException::class.java) {
-      ScriptModules.registerKernelLibrary("@test/k", "libdoes_not_exist.so")
+      ScriptModules.registerKernelLibrary(
+        "@test/k",
+        "libdoes_not_exist.so",
+        tableSymbol = "test_kernels_table",
+        abiSymbol = "test_kernels_abi_version",
+        freeSymbol = "test_kernel_free",
+      )
     }
   }
 

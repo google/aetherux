@@ -34,6 +34,57 @@
       }
     },
     "playback": {"type": "boolean"},
+    "aot": {
+      "type": "object",
+      "description": "The package's ahead-of-time compiler (README.md \u00a78.3): its aot/ crate draws the view at build time.",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "object",
+          "required": ["prop"],
+          "additionalProperties": false,
+          "properties": {
+            "prop": {"type": "string", "description": "The prop carrying the view's source text."},
+            "file_prop": {"type": "string", "description": "The prop naming a checked-in source file inside src/."},
+            "extensions": {"$ref": "#/$defs/strings"}
+          }
+        },
+        "inputs": {"$ref": "#/$defs/strings", "description": "Props folded from static JSX attributes before compiling."},
+        "client_only_props": {"$ref": "#/$defs/strings", "description": "Props that need the client runtime when true."},
+        "client_only_events": {"$ref": "#/$defs/strings", "description": "Events only the client runtime fires."},
+        "hit_events": {
+          "type": "array",
+          "description": "Events hit regions dispatch; the first also takes onTap. A later entry's kind selects it by $event.kind.",
+          "items": {
+            "type": "object",
+            "required": ["event"],
+            "additionalProperties": false,
+            "properties": {"event": {"type": "string"}, "kind": {"type": "string"}}
+          }
+        },
+        "script_handlers": {"enum": ["merge", "client"]},
+        "max_hit_regions": {"type": "integer", "minimum": 1},
+        "source_toggle_prop": {"type": "string"},
+        "client_runtime": {"enum": ["auto", "enabled", "disabled"]},
+        "markdown_fences": {"$ref": "#/$defs/strings", "description": "Markdown fence languages drawn by this compiler (mermaid)."},
+        "route_extensions": {"$ref": "#/$defs/strings", "description": "Extensions of checked-in route files the server draws with this compiler (.d3.js)."},
+        "route_state_input": {"type": "string", "description": "The input a route file's state (its .mock.json and request data) is passed as."}
+      }
+    },
+    "dialects": {
+      "type": "object",
+      "description": "How authors write the view in Compose, SwiftUI and Flutter beyond props and events (README.md \u00a78.4).",
+      "additionalProperties": false,
+      "properties": {
+        "compose": {"$ref": "#/$defs/dialect"},
+        "swiftui": {"$ref": "#/$defs/dialect"},
+        "flutter": {"$ref": "#/$defs/dialect"}
+      }
+    },
+    "media": {
+      "type": "boolean",
+      "description": "The view is a media element: it takes media commands and joins media sessions like <Video> and <Audio> (README.md §6.5)."
+    },
     "android": {
       "type": "object",
       "required": ["sources", "register"],
@@ -44,6 +95,16 @@
         "bazel_deps": {"$ref": "#/$defs/strings"},
         "maven": {"$ref": "#/$defs/strings"},
         "maven_repositories": {"$ref": "#/$defs/strings"},
+        "maven_local": {
+          "type": "object",
+          "description": "Maven modules built from a local engine checkout when local_path_env is set: {group:artifact: project dir under it}.",
+          "required": ["local_path_env", "projects"],
+          "additionalProperties": false,
+          "properties": {
+            "local_path_env": {"type": "string"},
+            "projects": {"type": "object", "additionalProperties": {"type": "string"}}
+          }
+        },
         "jni_libs": {"type": "string"},
         "permissions": {"$ref": "#/$defs/strings"}
       }
@@ -173,6 +234,21 @@
               ]
             }
           },
+          "chunks": {
+            "description": "Named on-demand JS chunks exposed via __aether_host__.getChunkSource(id), staged alongside sources.",
+            "type": "object",
+            "propertyNames": {"pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            "additionalProperties": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  {"type": "string", "minLength": 1},
+                  {"$ref": "#/$defs/strings"}
+                ]
+              }
+            }
+          },
           "limits": {
             "description": "Per-module limits: an object or a JSON file (Aether's form or Three-Live's engine-requirements.json). Capped by the core.",
             "oneOf": [{"type": "string"}, {"type": "object"}]
@@ -199,6 +275,45 @@
     }
   },
   "$defs": {
+    "dialect": {
+      "type": "object",
+      "description": "How authors write the view in one dialect (README.md \u00a78.4).",
+      "additionalProperties": false,
+      "properties": {
+        "standalone_hint": {"type": "string", "description": "aether fix --standalone: the stock idiom to use instead of the view."},
+        "aliases": {"$ref": "#/$defs/strings", "description": "Other names authors write for the component (SwiftUI Map)."},
+        "events": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Dialect handler name -> manifest event (onMarkTap -> onMarkClick)."},
+        "pub_package": {"type": "string", "description": "Flutter: a pub.dev package whose import means this view (its stub mirrors the package's API)."},
+        "literal_strings": {"$ref": "#/$defs/strings", "description": "Flutter: props whose literal number or boolean arguments lower as strings."},
+        "default_args": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Flutter: arguments (Dart source) added when the call omits them."},
+        "constructors": {
+          "type": "object",
+          "description": "Flutter: named constructors (Lottie.network) and how their arguments map to props.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["args"],
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["from", "to"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "from": {"oneOf": [{"type": "string"}, {"type": "integer", "minimum": 0}], "description": "A named argument, or a positional index."},
+                    "to": {"type": "string", "description": "The prop it becomes."},
+                    "values": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Argument source -> prop value (Dart source)."},
+                    "otherwise": {"type": "string", "description": "The prop value when the argument is absent or not in values."},
+                    "arrow_body": {"type": "boolean", "description": "Take the body of an arrow-function argument ((c, e, s) => w)."}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "strings": {"type": "array", "items": {"type": "string"}},
     "globs": {"type": "array", "items": {"type": "string"}, "minItems": 1},
     "prop": {

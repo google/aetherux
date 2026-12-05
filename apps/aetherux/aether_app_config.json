@@ -103,66 +103,67 @@
       "docs_label_key": "docs.label",
       "navigation": [
         {
-          "category": "Getting Started",
-          "key": "docs.nav.getting_started",
+          "category": "Start",
+          "key": "docs.nav.start",
           "items": [
             "index.md",
-            "quickstart.md",
+            "why.md"
+          ]
+        },
+        {
+          "category": "Verify AI-generated UI",
+          "key": "docs.nav.verify_with_mcp",
+          "items": [
             "mcp.md",
-            "ai_codegen.md",
+            "ai_codegen.md"
+          ]
+        },
+        {
+          "category": "Embed AI-generated UI",
+          "key": "docs.nav.embed_in_app",
+          "items": [
+            "quickstart.md",
             "a2ui.md",
-            "cli.md",
-            "recipes.md",
-            "compatibility.md"
-          ]
-        },
-        {
-          "category": "Components",
-          "key": "docs.nav.components",
-          "items": [
-            "primitives.md",
-            "components.md",
-            "media.md",
-            "graphics.md",
-            "webviews.md",
-            "gestures.md",
-            "theming.md",
-            "overlays.md"
-          ]
-        },
-        {
-          "category": "State and Navigation",
-          "key": "docs.nav.state_and_navigation",
-          "items": [
-            "state.md",
-            "i18n.md",
-            "navigation.md",
-            "prefetching.md",
-            "caching.md"
-          ]
-        },
-        {
-          "category": "Client SDKs",
-          "key": "docs.nav.client_sdks",
-          "items": [
-            "device.md",
-            "native_views.md",
-            "host_functions.md",
-            "auth.md",
-            "notifications.md",
             "android.md",
             "ios.md",
             "web.md",
-            "flutter.md"
+            "flutter.md",
+            "react_native.md",
+            "host_functions.md",
+            "native_views.md"
           ]
         },
         {
-          "category": "Backend and Operations",
-          "key": "docs.nav.backend_and_operations",
+          "category": "Deploy to production",
+          "key": "docs.nav.deploy_to_production",
           "items": [
-            "server.md",
             "production.md",
-            "experimentation.md",
+            "server.md",
+            "auth.md",
+            "experimentation.md"
+          ]
+        },
+        {
+          "category": "Build a new app",
+          "key": "docs.nav.build_an_app",
+          "items": [
+            "multiplatform_apps.md",
+            "release_packages.md",
+            "navigation.md",
+            "notifications.md"
+          ]
+        },
+        {
+          "category": "Reference",
+          "key": "docs.nav.reference",
+          "items": [
+            "compatibility.md",
+            "components.md",
+            "state.md",
+            "theming.md",
+            "i18n.md",
+            "device.md",
+            "cli.md",
             "architecture.md",
             "privacy.md"
           ]

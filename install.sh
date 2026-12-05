@@ -16,6 +16,10 @@
 # AetherUX Universal Installer
 # Usage: curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh && sh install.sh
 #    or: sh install.sh [options]
+#
+# --flavor mcp installs only the tools that compile, validate, render, fit and fix SwiftUI, Jetpack
+# Compose, Flutter and React (one binary plus fonts, no Python or build toolchains):
+#   curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh && sh install.sh --flavor mcp
 
 set -e
 
@@ -25,6 +29,7 @@ DEFAULT_VERSION="latest"
 DEFAULT_PROVIDER="github"
 DEFAULT_GITHUB_REPO="google/aetherux"
 DEFAULT_GCS_BUCKET="aether-releases"
+DEFAULT_FLAVOR="full"
 
 INSTALL_DIR="${AETHER_INSTALL_DIR:-$DEFAULT_INSTALL_DIR}"
 VERSION="${AETHER_VERSION:-$DEFAULT_VERSION}"
@@ -32,6 +37,7 @@ PROVIDER="${AETHER_PROVIDER:-$DEFAULT_PROVIDER}"
 BASE_URL="${AETHER_BASE_URL:-}"
 LOCAL_ARCHIVE="${AETHER_LOCAL_ARCHIVE:-}"
 NO_MODIFY_PATH="${AETHER_NO_MODIFY_PATH:-0}"
+FLAVOR="${AETHER_FLAVOR:-$DEFAULT_FLAVOR}"
 DRY_RUN=0
 VERBOSE=0
 
@@ -78,6 +84,10 @@ Usage:
 
 Options:
   --install-dir <path>     Directory to install AetherUX (default: ~/.aether)
+  --flavor <name>          full (default): the whole toolchain (apps, dev server, builds)
+                           mcp: only the MCP server and CLI that compile, validate,
+                           render, fit and fix SwiftUI, Compose, Flutter and React
+                           components (one binary, no Python or build toolchains)
   --version <version>      Version to install (default: latest)
   --provider <name>        Download provider: github (default) or gcs
   --base-url <url>         Custom base URL for release artifacts
@@ -94,10 +104,12 @@ Environment Variables:
   AETHER_BASE_URL          Equivalent to --base-url
   AETHER_LOCAL_ARCHIVE     Equivalent to --local-archive
   AETHER_NO_MODIFY_PATH    Equivalent to --no-modify-path (set to 1)
+  AETHER_FLAVOR            Equivalent to --flavor
 
 Examples:
   curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh && sh install.sh
   sh install.sh --version 1.0.0
+  sh install.sh --flavor mcp
   sh install.sh --local-archive dist/releases/aether-v1.0.0-linux-x64.tar.gz
 EOF
 }
@@ -108,6 +120,14 @@ while [ $# -gt 0 ]; do
         --install-dir)
             INSTALL_DIR="$2"
             shift 2
+            ;;
+        --flavor)
+            FLAVOR="$2"
+            shift 2
+            ;;
+        --flavor=*)
+            FLAVOR="${1#--flavor=}"
+            shift
             ;;
         --version)
             VERSION="$2"
@@ -148,6 +168,14 @@ while [ $# -gt 0 ]; do
             ;;
     esac
 done
+
+case "$FLAVOR" in
+    full|mcp) ;;
+    *)
+        log_error "Unknown flavor: $FLAVOR (use 'full' or 'mcp')."
+        exit 1
+        ;;
+esac
 
 # Architecture & OS Detection
 detect_platform() {
@@ -353,7 +381,11 @@ main() {
         log_info "Using local distribution archive: $ARCHIVE_FILE"
     else
         resolve_latest_version
-        ARCHIVE_NAME="aether-${VERSION_TAG}-${PLATFORM}.tar.gz"
+        if [ "$FLAVOR" = "mcp" ]; then
+            ARCHIVE_NAME="aether-mcp-${VERSION_TAG}-${PLATFORM}.tar.gz"
+        else
+            ARCHIVE_NAME="aether-${VERSION_TAG}-${PLATFORM}.tar.gz"
+        fi
         log_info "Selected version: ${COLOR_BOLD}$VERSION_TAG${COLOR_RESET} ($ARCHIVE_NAME)"
 
         if [ -z "$BASE_URL" ]; then
@@ -431,12 +463,30 @@ main() {
     # Prepare install directory
     mkdir -p "$INSTALL_DIR"
 
+    # Switching flavors (full <-> mcp) replaces the old one's files; installed font packs
+    # in lib/fonts stay.
+    if [ -f "$INSTALL_DIR/version.json" ]; then
+        OLD_FLAVOR="$(sed -n 's/^ *"flavor": *"\([^"]*\)".*/\1/p' "$INSTALL_DIR/version.json" | head -n 1)"
+        NEW_FLAVOR="$(tar -xzOf "$ARCHIVE_FILE" aether/version.json 2>/dev/null | sed -n 's/^ *"flavor": *"\([^"]*\)".*/\1/p' | head -n 1)"
+        if [ "${OLD_FLAVOR:-full}" != "${NEW_FLAVOR:-full}" ]; then
+            log_warn "Replacing the ${OLD_FLAVOR:-full} install in $INSTALL_DIR with ${NEW_FLAVOR:-full}."
+            rm -rf "$INSTALL_DIR/bin" "$INSTALL_DIR/lib/tools" "$INSTALL_DIR/lib/templates" \
+                "$INSTALL_DIR/lib/runtime" "$INSTALL_DIR/lib/skills" "$INSTALL_DIR/lib/assets" \
+                "$INSTALL_DIR/lib/harnesses"
+        fi
+    fi
+
     log_info "Extracting AetherUX binaries and runtime libraries..."
     # The archive top-level directory is 'aether/' -> strip-components=1 unpacks cleanly into $INSTALL_DIR
     tar -xzf "$ARCHIVE_FILE" --strip-components=1 -C "$INSTALL_DIR"
 
     # Ensure executables have correct permissions
     chmod +x "$INSTALL_DIR/bin/"* 2>/dev/null || true
+    # A browser-downloaded archive (--local-archive) passes macOS's quarantine flag to what it
+    # extracts, and Gatekeeper then blocks the binaries.
+    if [ "$(uname -s)" = "Darwin" ] && command -v xattr >/dev/null 2>&1; then
+        xattr -dr com.apple.quarantine "$INSTALL_DIR/bin" 2>/dev/null || true
+    fi
     if [ -d "$INSTALL_DIR/lib/tools" ]; then
         chmod +x "$INSTALL_DIR/lib/tools/"*.py 2>/dev/null || true
     fi
@@ -459,10 +509,20 @@ main() {
     printf "${COLOR_CYAN}To get started immediately in this session, run:${COLOR_RESET}\n"
     printf "  export PATH=\"%s/bin:\$PATH\"\n" "$INSTALL_DIR"
     printf "\n"
-    printf "${COLOR_CYAN}Create and run your first AetherUX app:${COLOR_RESET}\n"
-    printf "  aether init my-app --dialect=jsx\n"
-    printf "  cd my-app\n"
-    printf "  aether dev\n"
+    if [ -f "$INSTALL_DIR/bin/aether_server" ]; then
+        printf "${COLOR_CYAN}Create and run your first AetherUX app:${COLOR_RESET}\n"
+        printf "  aether init my-app --dialect=jsx\n"
+        printf "  cd my-app\n"
+        printf "  aether dev\n"
+    else
+        printf "${COLOR_CYAN}Validate, render, fit and fix a component:${COLOR_RESET}\n"
+        printf "  aether render Card.swift -o card.png --standalone\n"
+        printf "  aether fit --input Card.kt --golden mock.png --standalone\n"
+        printf "  aether doctor        # fonts and the native renderers fit can use\n"
+        printf "\n"
+        printf "${COLOR_CYAN}Use it from a coding agent (MCP):${COLOR_RESET}\n"
+        printf "  {\"mcpServers\": {\"aether\": {\"command\": \"%s/bin/aether\", \"args\": [\"mcp\"]}}}\n" "$INSTALL_DIR"
+    fi
     printf "\n"
     printf "Documentation & guides: ${COLOR_BOLD}https://aetherux.dev${COLOR_RESET}\n"
     printf "\n"

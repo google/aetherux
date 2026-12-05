@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+     http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; connect-src 'none'; font-src 'none'; img-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; form-action 'none';">
+<title>D3-Live Sandbox</title>
+</head>
+<body>
+<script>
+'use strict';
+(function () {
+  // Capture Function before `installSandboxHardening()` locks dynamic code evaluation; the
+  // engine and the chunks the host page sends are evaluated with it. Chart scripts see a
+  // lexical `globalThis` shim and cannot reach it.
+  var CapturedFunction = Function;
+  var expectedNonce = null;
+  var engineReady = false;
+
+  function summarizeResponse(res) {
+    var s = res.scene || null;
+    return {
+      ok: Boolean(res.ok),
+      sceneId: res.sceneId || '',
+      svg: res.svg || '',
+      hit: res.hit || null,
+      mutated: res.mutated !== false,
+      picks: s ? s.picks || [] : [],
+      behaviors: s ? s.behaviors || [] : [],
+      tweens: s ? s.tweens || [] : [],
+      tooltip: s ? s.tooltip || null : null,
+      hasTimers: Boolean(s && s.hasTimers),
+      width: s ? s.width : 0,
+      height: s ? s.height : 0,
+      diagnostics: res.diagnostics || [],
+      emitted: res.emitted || []
+    };
+  }
+
+  window.addEventListener('message', function (ev) {
+    var msg = ev.data;
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'D3_INIT') {
+      if (expectedNonce !== null) return;
+      expectedNonce = String(msg.nonce || '');
+      try {
+        var fn = new CapturedFunction(String(msg.engineSource || ''));
+        fn();
+        if (!globalThis.D3LiveEngine || typeof globalThis.D3LiveEngine.compile !== 'function') {
+          throw new Error('D3LiveEngine failed to initialize in sandbox');
+        }
+        globalThis.D3LiveEngine.installSandboxHardening();
+        engineReady = true;
+        ev.source.postMessage({type: 'D3_READY', nonce: expectedNonce}, '*');
+      } catch (err) {
+        ev.source.postMessage({
+          type: 'D3_INIT_ERROR',
+          nonce: expectedNonce,
+          message: String((err && err.message) || err)
+        }, '*');
+      }
+      return;
+    }
+
+    if (!expectedNonce || msg.nonce !== expectedNonce || !engineReady) return;
+    var reqId = msg.reqId;
+    try {
+      var out;
+      if (msg.type === 'D3_LOAD_CHUNKS') {
+        var engine = globalThis.D3LiveEngine;
+        var chunks = Array.isArray(msg.chunks) ? msg.chunks : [];
+        var missing = [];
+        for (var i = 0; i < chunks.length; i++) {
+          var chunk = chunks[i];
+          if (!chunk || typeof chunk.id !== 'string' || typeof chunk.source !== 'string') continue;
+          if (engine.isChunkLoaded(chunk.id)) continue;
+          new CapturedFunction(chunk.source)();
+          if (!engine.isChunkLoaded(chunk.id)) missing.push(chunk.id);
+        }
+        if (missing.length) throw new Error('D3-Live chunks did not register: ' + missing.join(', '));
+        out = {ok: true, loaded: engine.loadedChunkIds()};
+      } else if (msg.type === 'D3_COMPILE') {
+        out = summarizeResponse(globalThis.D3LiveEngine.compile(Object.assign({}, msg.request, {
+          includeSvg: true,
+          emitAe2d: false
+        })));
+      } else if (msg.type === 'D3_VALIDATE') {
+        // Compiles under a throwaway scene id so the shown chart's session is untouched.
+        var probe = String(msg.request && msg.request.sceneId || 'probe') + '__validate';
+        var res = globalThis.D3LiveEngine.compile(Object.assign({}, msg.request, {
+          sceneId: probe,
+          includeSvg: true,
+          emitAe2d: false
+        }));
+        globalThis.D3LiveEngine.drop(probe);
+        var diags = res.diagnostics || [];
+        out = {
+          ok: Boolean(res.ok) && !diags.some(function (d) { return d.severity === 'error'; }),
+          diagnostics: diags,
+          pickIds: (res.scene && res.scene.picks || []).map(function (p) { return p.id; }),
+          svg: res.svg || ''
+        };
+      } else if (msg.type === 'D3_DISPATCH') {
+        out = summarizeResponse(globalThis.D3LiveEngine.dispatch(
+          msg.sceneId,
+          msg.event,
+          {includeSvg: true, emitAe2d: false}
+        ));
+      } else if (msg.type === 'D3_STEP') {
+        out = summarizeResponse(globalThis.D3LiveEngine.step(
+          msg.sceneId,
+          msg.dtMs,
+          {includeSvg: true, emitAe2d: false}
+        ));
+      } else if (msg.type === 'D3_DROP') {
+        globalThis.D3LiveEngine.drop(msg.sceneId);
+        out = {ok: true};
+      } else {
+        return;
+      }
+      ev.source.postMessage({type: 'D3_RESULT', nonce: expectedNonce, reqId: reqId, payload: out}, '*');
+    } catch (err) {
+      ev.source.postMessage({
+        type: 'D3_ERROR',
+        nonce: expectedNonce,
+        reqId: reqId,
+        message: String((err && err.message) || err)
+      }, '*');
+    }
+  });
+
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({type: 'D3_SANDBOX_LOADED'}, '*');
+  }
+})();
+</script>
+</body>
+</html>

@@ -204,38 +204,12 @@ pub fn is_native_view_supported(name: &str) -> bool {
     false
 }
 
+/// The SSR's one-pass template fill
+/// ([`aether_web_ssr::native_views::substitute_native_view_template`]): an
+/// inserted value is never rescanned, so a prop whose text contains `${...}`
+/// can neither pull in another prop nor substitute itself forever.
 pub fn substitute_native_view_template(template: &str, attrs: &HashMap<String, String>) -> String {
-    let mut result = template.to_string();
-
-    for (k, v) in attrs {
-        result = result.replace(&format!("${{{}}}", k), v);
-        let prefix = format!("${{{}||", k);
-        while let Some(start_idx) = result.find(&prefix) {
-            if let Some(end_rel) = result[start_idx..].find('}') {
-                let full_tag = &result[start_idx..start_idx + end_rel + 1];
-                result = result.replace(full_tag, v);
-            } else {
-                break;
-            }
-        }
-    }
-
-    let token = "${";
-    while let Some(start_idx) = result.find(token) {
-        if let Some(end_rel) = result[start_idx..].find('}') {
-            let tag = &result[start_idx..start_idx + end_rel + 1];
-            if let Some(pipe_idx) = tag.find("||") {
-                let default_val = &tag[pipe_idx + 2..tag.len() - 1];
-                result = result.replace(tag, default_val);
-            } else {
-                result = result.replace(tag, "");
-            }
-        } else {
-            break;
-        }
-    }
-
-    result
+    aether_web_ssr::native_views::substitute_native_view_template(template, attrs)
 }
 
 pub fn render_native_view_def(def: &NativeViewDef, node: &ProtoUINode) -> String {

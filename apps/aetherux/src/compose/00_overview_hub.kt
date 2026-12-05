@@ -53,7 +53,7 @@ fun OverviewHubScreen() {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Row(
-          modifier = Modifier.width("auto").flexShrink(0f).clickable { navigate("/") },
+          modifier = Modifier.width("auto").flexShrink(0f).clickable { navigate("/compose/index") },
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -64,7 +64,7 @@ fun OverviewHubScreen() {
             modifier = Modifier.width(132.dp).height(22.dp).flexShrink(0f),
           )
         }
-        Text(text = "Tutorial overview", modifier = Modifier.tutorialHeaderSubtitle().paragraph())
+        Text(text = "Tutorial overview", modifier = Modifier.tutorialHeaderSubtitle())
       }
     }
 
@@ -83,6 +83,7 @@ fun OverviewHubScreen() {
             "This interactive workspace provides a progressive tutorial suite. Select any card below to load the source code into your editor and preview the layout in the simulators.",
           color = AetherTheme.colors.textMuted,
           fontSize = 14.sp,
+          modifier = Modifier.paragraph(),
         )
       }
 
@@ -107,6 +108,7 @@ fun OverviewHubScreen() {
               "Learn how to use foundational layout primitives: Box, Stack, custom spacing, typography, and static assets.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -123,6 +125,7 @@ fun OverviewHubScreen() {
             text = "Accept text input and trigger state updates using action bindings.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -140,6 +143,7 @@ fun OverviewHubScreen() {
               "Support light and dark themes using semantic design tokens and accessibility labels.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -156,6 +160,7 @@ fun OverviewHubScreen() {
             text = "Embed routing tables with URL-synced client-side navigation transitions.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -172,6 +177,7 @@ fun OverviewHubScreen() {
             text = "Render dynamic scrollable lists from structured array data.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -188,6 +194,7 @@ fun OverviewHubScreen() {
             text = "Handle drag gestures and configure spring or ease animations.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -204,6 +211,7 @@ fun OverviewHubScreen() {
             text = "Draw lines, cubic curves, rectangles, and custom fills with graphics commands.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -220,6 +228,7 @@ fun OverviewHubScreen() {
             text = "Embed Google Maps, video player viewports, and custom sandboxed HTML blocks.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -237,6 +246,7 @@ fun OverviewHubScreen() {
               "Explore a stateful task list tracking additions, completions, filtering, and removals.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -257,6 +267,7 @@ fun OverviewHubScreen() {
               "Test hardware and system integrations across mobile, desktop, and web platforms.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -277,6 +288,7 @@ fun OverviewHubScreen() {
               "Implement smooth scrolling anchors and compile responsive navigation links into native web anchor tags and mobile viewports.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -297,6 +309,7 @@ fun OverviewHubScreen() {
               "Deliver initial shells in the first HTTP chunk while streaming complex subtrees asynchronously.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -314,6 +327,7 @@ fun OverviewHubScreen() {
               "Explore Aether's suite of multiplatform standard components: Switch, Checkbox, RadioGroup, Picker, SegmentedControl, Slider, Pickers, Dialog, and Drawer.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -334,6 +348,7 @@ fun OverviewHubScreen() {
               "Pre-cache layout manifests in IndexedDB during idle time for fast offline navigation and persistence.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -354,6 +369,7 @@ fun OverviewHubScreen() {
               "Fetch remote feeds declaratively with useQuery and dispatch atomic state mutations (append, update, remove).",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -374,6 +390,7 @@ fun OverviewHubScreen() {
               "Zero-copy normalized entity store with direct memory slab mapping, cross-screen reactive sync, and real-network optimistic rollbacks.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
 
@@ -391,6 +408,7 @@ fun OverviewHubScreen() {
               "Translated messages, plural and ordinal rules, locale-aware number and date formatting, right-to-left layout, and localized validation messages.",
             color = AetherTheme.colors.textMuted,
             fontSize = 12.sp,
+            modifier = Modifier.paragraph(),
           )
         }
       }

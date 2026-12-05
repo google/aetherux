@@ -485,9 +485,18 @@ struct Component: View {
             plain.contains("backgroundColor: 'transparent'") && plain.contains("height: 20"),
             "{plain}"
         );
-        // `.roundedBorder` is the platform's own field: no inline box at all.
+        // `.roundedBorder` is the platform's own field: no inline box chrome, only default
+        // SwiftUI flexible width.
         let rounded = line("Rounded");
-        assert!(!rounded.contains("style=") && !rounded.contains("className="), "{rounded}");
+        assert!(
+            !rounded.contains("border:")
+                && !rounded.contains("backgroundColor:")
+                && !rounded.contains("padding:")
+                && !rounded.contains("height:")
+                && !rounded.contains("className=")
+                && rounded.contains("width: '100%'"),
+            "{rounded}"
+        );
         assert!(!tsx.contains("__ae-swiftui"), "internal markers never render: {tsx}");
         // `.aether` is Aether's field on every platform.
         let themed = line("Themed");
@@ -544,7 +553,13 @@ struct Component: View {
                 .unwrap_or_else(|| panic!("no {ph} field in {tsx}"))
                 .to_string()
         };
-        let is_rounded = |l: &str| !l.contains("style=") && !l.contains("className=");
+        let is_rounded = |l: &str| {
+            !l.contains("border:")
+                && !l.contains("backgroundColor:")
+                && !l.contains("padding:")
+                && !l.contains("height:")
+                && !l.contains("className=")
+        };
         let is_plain = |l: &str| l.contains("border: 'none'") && l.contains("height: 20");
         assert!(is_rounded(&line("Inherited")), "{}", line("Inherited"));
         assert!(is_rounded(&line("Nested")), "{}", line("Nested"));
@@ -555,6 +570,90 @@ struct Component: View {
         assert!(!themed.contains("height:") && !themed.contains("border:"), "{themed}");
         assert!(is_plain(&line("Outside")), "the style is scoped: {}", line("Outside"));
         assert!(!tsx.contains("__ae-swiftui"), "internal markers never render: {tsx}");
+    }
+
+    /// SwiftUI text fields (`TextField`, `SecureField`, `TextEditor`) are horizontally flexible:
+    /// they fill remaining space in an `HStack` and full width in a `VStack`, unless constrained.
+    #[test]
+    fn text_fields_fill_available_width_unless_constrained() {
+        let src = r#"
+import SwiftUI
+struct Component: View {
+    @State private var a = ""
+    var body: some View {
+        VStack(alignment: .leading) {
+            HStack(spacing: 8) {
+                TextField("RowField", text: $a).textFieldStyle(.roundedBorder)
+                Button("Go") {}
+            }
+            HStack(spacing: 8) {
+                TextField("PaddedRow", text: $a).textFieldStyle(.roundedBorder).padding(4)
+                Button("Go") {}
+            }
+            HStack {
+                TextField("FixedWidth", text: $a).textFieldStyle(.roundedBorder).frame(width: 120)
+                TextField("FixedSize", text: $a).textFieldStyle(.roundedBorder).fixedSize()
+            }
+            TextField("ColField", text: $a).textFieldStyle(.roundedBorder)
+            SecureField("Secret", text: $a).textFieldStyle(.roundedBorder)
+            TextEditor(text: $a)
+        }
+    }
+}
+"#;
+        let mut sink = SwiftDiagnosticSink::new();
+        let tsx = transpile_swift_str_to_tsx(
+            src,
+            Path::new("Screen.swift"),
+            &SwiftCompileOptions::default(),
+            &mut sink,
+        )
+        .unwrap_or_else(|_| panic!("transpile failed"))
+        .tsx_source;
+        let line = |needle: &str| {
+            tsx.lines()
+                .find(|l| l.contains(needle))
+                .unwrap_or_else(|| panic!("no {needle} in {tsx}"))
+                .to_string()
+        };
+        let row = line("placeholder=\"RowField\"");
+        assert!(row.contains("flex: 1") && row.contains("minWidth: 0"), "{row}");
+
+        let padded_idx = tsx
+            .lines()
+            .position(|l| l.contains("placeholder=\"PaddedRow\""))
+            .unwrap_or_else(|| panic!("no PaddedRow in {tsx}"));
+        let lines_vec: Vec<&str> = tsx.lines().collect();
+        let padded_box = lines_vec[padded_idx - 1];
+        let padded_input = lines_vec[padded_idx];
+        assert!(
+            padded_box.contains("padding: 4")
+                && padded_box.contains("flex: 1")
+                && padded_box.contains("minWidth: 0"),
+            "{padded_box}"
+        );
+        assert!(padded_input.contains("width: '100%'"), "{padded_input}");
+
+        let fixed_w = line("placeholder=\"FixedWidth\"");
+        assert!(
+            fixed_w.contains("width: 120")
+                && !fixed_w.contains("flex: 1")
+                && !fixed_w.contains("width: '100%'"),
+            "{fixed_w}"
+        );
+        let fixed_sz = line("placeholder=\"FixedSize\"");
+        assert!(
+            fixed_sz.contains("flexShrink: 0")
+                && !fixed_sz.contains("flex: 1")
+                && !fixed_sz.contains("width: '100%'"),
+            "{fixed_sz}"
+        );
+        let col = line("placeholder=\"ColField\"");
+        assert!(col.contains("width: '100%'"), "{col}");
+        let secret = line("placeholder=\"Secret\"");
+        assert!(secret.contains("width: '100%'"), "{secret}");
+        let editor = line("<textarea");
+        assert!(editor.contains("width: '100%'"), "{editor}");
     }
 
     #[test]
@@ -1724,6 +1823,28 @@ struct Framed: View {{
     }
 
     #[test]
+    fn fixed_frame_on_text_defaults_to_centered_flex() {
+        let tsx = tsx_and_compile(
+            r#"
+import SwiftUI
+
+struct Badge: View {
+    var body: some View {
+        Text("A")
+            .frame(width: 40, height: 40)
+    }
+}
+"#,
+        );
+        let start = tsx.find("<span").expect("text element");
+        let tag = &tsx[start..start + tsx[start..].find('>').unwrap()];
+        assert!(tag.contains("display: 'flex'"), "{tag}");
+        assert!(tag.contains("justifyContent: 'center'"), "{tag}");
+        assert!(tag.contains("alignItems: 'center'"), "{tag}");
+        assert!(tag.contains("textAlign: 'center'"), "{tag}");
+    }
+
+    #[test]
     fn path_and_custom_shape_fill_proposed_parent_frame_without_overflowing() {
         let tsx = tsx_and_compile(
             r##"
@@ -2188,5 +2309,191 @@ struct DocsScreen: View {
         assert!(!tsx.contains("</Lottie>"), "{tsx}");
         assert!(tsx.contains("Aether.delayed(500"), "{tsx}");
         assert!(tsx.contains("onNotification="), "{tsx}");
+    }
+
+    /// Camera commands on every node of `bytes`.
+    fn scan_commands(src: &str) -> Vec<layout_rust_proto::Command> {
+        let opts =
+            SwiftCompileOptions { profile: SwiftCompilerProfile::Strict, ..Default::default() };
+        let mut sink = SwiftDiagnosticSink::new();
+        let bytes = compile_swift_str(src, Path::new("Scan.swift"), &opts, &mut sink)
+            .unwrap_or_else(|e| panic!("must compile: {e:?} {}", sink.to_text()));
+        let screen = UIScreen::parse(&bytes).expect("valid UIScreen");
+        fn walk(
+            node: layout_rust_proto::UINodeView<'_>,
+            out: &mut Vec<layout_rust_proto::Command>,
+        ) {
+            for action in node.actions().iter() {
+                for cmd in action.commands().iter() {
+                    if cmd.r#type() == layout_rust_proto::CommandType::Camera {
+                        out.push(cmd.to_owned());
+                    }
+                }
+            }
+            for child in node.children().iter() {
+                walk(child, out);
+            }
+        }
+        let mut out = Vec::new();
+        walk(screen.root(), &mut out);
+        out
+    }
+
+    /// A sheet presenting only `CodeScannerView` is the one-shot system scan: setting its
+    /// `isPresented:` state lowers to one typed `SCAN_QR` command whose `on_success` runs the
+    /// `.success` arm (`scan.string` is the payload) and whose `on_error` runs the `.failure`
+    /// arms, never on a dismissal.
+    #[test]
+    fn code_scanner_view_sheet_lowers_to_one_shot_scan() {
+        let src = r#"
+import SwiftUI
+import CodeScanner
+
+struct Scan: View {
+    @State private var isScanning = false
+    @State private var scanned = ""
+    @State private var showCameraFallback = false
+    @State private var denied = false
+
+    var body: some View {
+        VStack {
+            Button("Scan QR code") { isScanning = true }
+            Text(scanned)
+        }
+        .sheet(isPresented: $isScanning) {
+            CodeScannerView(codeTypes: [.qr], simulatedData: "https://example.com/welcome") { result in
+                isScanning = false
+                switch result {
+                case .success(let scan):
+                    scanned = scan.string
+                case .failure(.permissionDenied):
+                    denied = true
+                case .failure:
+                    showCameraFallback = true
+                }
+            }
+        }
+    }
+}
+"#;
+        let tsx = tsx_and_compile(src);
+        assert!(tsx.contains("Aether.camera.scanQrCode().then((scan: string) =>"), "{tsx}");
+        assert!(tsx.contains("setScanned(scan)"), "{tsx}");
+        assert!(tsx.contains("'PermissionDenied'"), "{tsx}");
+        assert!(tsx.contains("!== 'Cancelled'"), "{tsx}");
+        assert!(!tsx.contains("CodeScannerView"), "{tsx}");
+        assert!(!tsx.contains("<BottomSheet"), "the system scanner replaces the sheet: {tsx}");
+        let cmds = scan_commands(src);
+        assert_eq!(cmds.len(), 1, "{cmds:?}");
+        let cp = cmds[0].camera_params();
+        assert_eq!(cp.action(), layout_rust_proto::camera_params::Action::ScanQr);
+        assert!(!cp.on_success().is_empty() && !cp.on_error().is_empty(), "{cmds:?}");
+    }
+
+    /// The VisionKit `DataScannerViewController` wrapper presented in a sheet is the same scan:
+    /// the coordinator's `parent.x = payload` writes become `on_success`, and the `else` of a
+    /// `DataScannerViewController.isSupported && .isAvailable` check runs when no scanner exists.
+    #[test]
+    fn data_scanner_wrapper_sheet_lowers_to_one_shot_scan() {
+        let src = r#"
+import SwiftUI
+import VisionKit
+
+struct DataScannerView: UIViewControllerRepresentable {
+    @Binding var scannedCode: String
+    @Binding var isScanning: Bool
+
+    func makeUIViewController(context: Context) -> DataScannerViewController {
+        let vc = DataScannerViewController(
+            recognizedDataTypes: [.barcode(symbologies: [.qr])],
+            qualityLevel: .balanced,
+            recognizesMultipleItems: false,
+            isHighFrameRateTrackingEnabled: true,
+            isGuidanceEnabled: true,
+            isHighlightingEnabled: true
+        )
+        vc.delegate = context.coordinator
+        return vc
+    }
+
+    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+        let parent: DataScannerView
+        init(parent: DataScannerView) { self.parent = parent }
+
+        func dataScanner(_ scanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems: [RecognizedItem]) {
+            if case .barcode(let barcode) = addedItems.first, let payload = barcode.payloadStringValue {
+                parent.scannedCode = payload
+                parent.isScanning = false
+            }
+        }
+    }
+}
+
+struct Scan: View {
+    @State private var isScanning = false
+    @State private var code = ""
+    @State private var message = ""
+
+    var body: some View {
+        VStack {
+            Button("Scan") {
+                if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+                    isScanning = true
+                } else {
+                    message = "Scanner unavailable"
+                }
+            }
+            Text(code)
+            Text(message)
+        }
+        .sheet(isPresented: $isScanning) {
+            DataScannerView(scannedCode: $code, isScanning: $isScanning)
+        }
+    }
+}
+"#;
+        let tsx = tsx_and_compile(src);
+        assert!(tsx.contains("Aether.camera.scanQrCode().then((__aeScan: string) =>"), "{tsx}");
+        assert!(tsx.contains("setCode(__aeScan)"), "{tsx}");
+        assert!(tsx.contains("'CameraUnavailable'"), "{tsx}");
+        assert!(tsx.contains("Scanner unavailable"), "{tsx}");
+        assert!(!tsx.contains("DataScannerView"), "{tsx}");
+        let cmds = scan_commands(src);
+        assert_eq!(cmds.len(), 1, "{cmds:?}");
+        assert!(!cmds[0].camera_params().on_success().is_empty(), "{cmds:?}");
+    }
+
+    /// A `CodeScannerView` in a layout is a live viewfinder running the success arm per code.
+    #[test]
+    fn code_scanner_view_in_layout_is_a_viewfinder() {
+        let tsx = tsx_and_compile(
+            r#"
+import SwiftUI
+import CodeScanner
+
+struct Scan: View {
+    @State private var scanned = ""
+
+    var body: some View {
+        VStack {
+            CodeScannerView(codeTypes: [.qr], scanMode: .continuous) { result in
+                if case .success(let scan) = result {
+                    scanned = scan.string
+                }
+            }
+            .frame(height: 240)
+            Text(scanned)
+        }
+    }
+}
+"#,
+        );
+        assert!(tsx.contains("<CameraView"), "{tsx}");
+        assert!(tsx.contains("onBarcodeScanned={(scan: any) =>"), "{tsx}");
+        assert!(tsx.contains("setScanned(scan.data)"), "{tsx}");
     }
 }

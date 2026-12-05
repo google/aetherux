@@ -21,14 +21,17 @@
 //! with the goldens, return a similarity percentage), so the same search
 //! serves the eval harness, the `aether_fit` CLI and watch mode.
 //!
-//! The search is a greedy coordinate descent:
-//! - identical values move together first (every `fontSize: 18`), then single values; typography
-//!   before spacing before sizes;
-//! - a `fontSize` may also snap to a calibrated type style's size;
+//! The search is a multi-stage coordinate descent:
+//! - Pass 0 aligns macro layout with coarse steps, moving spacing before typography, sizes and
+//!   radii, and grouping up to four identical values within the same component scope;
+//! - Pass 1+ refines every literal individually with fine steps (including post-spacing typography,
+//!   bar-height and padding relaxation);
+//! - a `fontSize` may also snap to a calibrated type style's size within its scale-proportional
+//!   cap;
 //! - no value moves further than a per-property cap from what was authored, so it corrects
 //!   measurements rather than redesigning;
 //! - it stops once the score clears the target by a margin (going further overfits to pixels),
-//!   after a full pass that finds nothing, or at its render and time budget.
+//!   after a fine pass that finds nothing, or at its render and time budget.
 //!
 //! Structure, text, colours and logic are never touched: a draft whose layout
 //! is wrong plateaus below the target, and the result says so.
@@ -36,8 +39,11 @@
 pub mod native;
 pub mod params;
 pub mod pixel;
+pub mod presets;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub use params::{
@@ -66,6 +72,46 @@ pub struct FitOptions {
     /// sizes tuned to the fast preview's glyph widths. For standalone code scored by Aether's
     /// renderer, whose text metrics only approximate SF Pro / Roboto.
     pub integer_font_sizes: bool,
+    /// Called after every candidate render (MCP `notifications/progress`, CLI status lines).
+    pub progress: Option<ProgressSink>,
+    /// Set to stop the search after the current render ([`Stop::Cancelled`]).
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+/// What a fit reports after each candidate render.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FitProgress {
+    /// Candidate renders so far in this pass.
+    pub renders: usize,
+    /// This pass's render budget.
+    pub max_renders: usize,
+    /// The best score seen so far in this pass.
+    pub best: f64,
+    /// Time spent in this pass.
+    pub elapsed: Duration,
+}
+
+/// A [`FitOptions::progress`] callback.
+#[derive(Clone)]
+pub struct ProgressSink(pub Arc<dyn Fn(&FitProgress) + Send + Sync>);
+
+impl ProgressSink {
+    pub fn new(f: impl Fn(&FitProgress) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for ProgressSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ProgressSink")
+    }
+}
+
+impl FitOptions {
+    /// Whether [`Self::cancel`] is set.
+    pub fn cancelled(&self) -> bool {
+        self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+    }
 }
 
 impl Default for FitOptions {
@@ -79,6 +125,8 @@ impl Default for FitOptions {
             min_gain: 0.05,
             start_score: None,
             integer_font_sizes: false,
+            progress: None,
+            cancel: None,
         }
     }
 }
@@ -105,6 +153,8 @@ pub enum Stop {
     Plateaued,
     /// The render or time budget ran out.
     Budget,
+    /// [`FitOptions::cancel`] was set.
+    Cancelled,
 }
 
 /// The outcome of a fit.
@@ -182,6 +232,8 @@ pub enum FitError {
     /// The scorer could not score the unmodified source (it fails to compile
     /// or render).
     Unscorable,
+    /// [`FitOptions::cancel`] was set before the start score (a render) was known.
+    Cancelled,
 }
 
 impl std::fmt::Display for FitError {
@@ -189,6 +241,7 @@ impl std::fmt::Display for FitError {
         match self {
             FitError::Parse(e) => write!(f, "{e}"),
             FitError::Unscorable => write!(f, "the component does not compile or render"),
+            FitError::Cancelled => write!(f, "cancelled"),
         }
     }
 }
@@ -223,7 +276,19 @@ pub fn fit(
 ) -> Result<FitResult, FitError> {
     let began = Instant::now();
     let params = find_params(src).map_err(FitError::Parse)?;
-    let mut search = Search { scorer, cache: HashMap::new(), renders: 0 };
+    // Cancelled before the start score is known: scoring it would take a render.
+    if opts.cancelled() && opts.start_score.is_none() {
+        return Err(FitError::Cancelled);
+    }
+    let mut search = Search {
+        scorer,
+        cache: HashMap::new(),
+        renders: 0,
+        best_seen: opts.start_score.unwrap_or(f64::NEG_INFINITY),
+        progress: opts.progress.clone(),
+        max_renders: opts.max_renders,
+        began,
+    };
     let start = match opts.start_score {
         Some(s) => s,
         None => search.score(src).ok_or(FitError::Unscorable)?,
@@ -236,16 +301,26 @@ pub fn fit(
     let out_of_budget =
         |renders: usize| renders >= opts.max_renders || began.elapsed() >= opts.max_time;
 
-    let moves = move_order(&params);
+    let coarse_groups = coarse_moves(&params);
+    let fine_groups = single_moves(&params);
     let mut stop = Stop::Reached;
     if best < goal {
         stop = Stop::Plateaued;
+        let mut pass_idx = 0usize;
         let mut improved = true;
-        'passes: while improved {
+        'passes: while improved || pass_idx == 1 {
             improved = false;
-            for group in &moves {
+            let is_coarse = pass_idx == 0;
+            let active_moves = if is_coarse { &coarse_groups } else { &fine_groups };
+            pass_idx += 1;
+
+            for group in active_moves {
                 if best >= goal {
                     stop = Stop::Reached;
+                    break 'passes;
+                }
+                if opts.cancelled() {
+                    stop = Stop::Cancelled;
                     break 'passes;
                 }
                 if out_of_budget(search.renders) {
@@ -253,9 +328,13 @@ pub fn fit(
                     break 'passes;
                 }
                 let lead = &params[group[0]];
-                let mut deltas: Vec<f64> = lead.kind.deltas().to_vec();
+                let current = values[group[0]];
+                let mut deltas: Vec<f64> = if is_coarse {
+                    lead.kind.coarse_deltas(current).to_vec()
+                } else {
+                    lead.kind.deltas().to_vec()
+                };
                 if lead.kind == Kind::FontSize {
-                    let current = values[group[0]];
                     if opts.integer_font_sizes {
                         // Whole-point targets only: `14.5 -> 14 / 15`, `14 -> 13 / 15 / 12 / 16`.
                         deltas.retain(|d| ((current + d) - (current + d).round()).abs() < 1e-9);
@@ -266,14 +345,18 @@ pub fn fit(
                             }
                         }
                     }
+                    let font_cap = lead.kind.cap(lead.value);
                     deltas.extend(
                         opts.snap_font_sizes
                             .iter()
+                            .filter(|s| (**s - lead.value).abs() <= font_cap + 1e-9)
                             .map(|s| s - current)
-                            .filter(|d| d.abs() <= 3.0 && d.abs() > 1e-9),
+                            .filter(|d| d.abs() > 1e-9),
                     );
                 }
-                deltas.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then(a.total_cmp(b)));
+                if !is_coarse {
+                    deltas.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then(a.total_cmp(b)));
+                }
                 deltas.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
                 let mut chosen: Option<(f64, f64)> = None;
@@ -286,7 +369,7 @@ pub fn fit(
                     if let Some(sim) = sim.filter(|s| *s > bar) {
                         chosen = Some((d, sim));
                     }
-                    if out_of_budget(search.renders) {
+                    if out_of_budget(search.renders) || opts.cancelled() {
                         break;
                     }
                 }
@@ -300,7 +383,11 @@ pub fn fit(
             }
             if best >= goal {
                 stop = Stop::Reached;
+                break 'passes;
             }
+        }
+        if opts.cancelled() {
+            stop = Stop::Cancelled;
         }
     }
 
@@ -320,6 +407,464 @@ pub fn fit(
         considered: params.len(),
         stop,
     })
+}
+
+/// Infers a deterministic mock export scale (`px` per `dp`) when the caller omitted `density`.
+///
+/// Uses only the mock filename, pixel dimensions, and any explicit root container width/height
+/// in `params` — never reading external sidecar files — and returns `(density, source_label)`.
+pub fn infer_mock_density(
+    golden_path: &std::path::Path,
+    width_px: u32,
+    height_px: u32,
+    params: &[Param],
+) -> (f32, &'static str) {
+    if let Some(stem) = golden_path.file_stem().and_then(|s| s.to_str()) {
+        let lower = stem.to_ascii_lowercase();
+        for (suffix, scale) in [
+            ("@4x", 4.0_f32),
+            ("_4x", 4.0),
+            ("@3x", 3.0),
+            ("_3x", 3.0),
+            ("@2x", 2.0),
+            ("_2x", 2.0),
+            ("@1.5x", 1.5),
+            ("_1.5x", 1.5),
+            ("@1x", 1.0),
+            ("_1x", 1.0),
+        ] {
+            if lower.ends_with(suffix) {
+                return (scale, "filename_suffix");
+            }
+        }
+    }
+
+    if width_px > 0 && height_px > 0 {
+        let first_w =
+            params.iter().find(|p| p.key == "width" && p.value >= 180.0).map(|p| p.value as f32);
+        let first_h =
+            params.iter().find(|p| p.key == "height" && p.value >= 120.0).map(|p| p.value as f32);
+        if let Some(w_dp) = first_w {
+            let ratio = width_px as f32 / w_dp;
+            for scale in [1.0_f32, 1.5, 2.0, 2.5, 3.0, 4.0] {
+                if (ratio - scale).abs() <= 0.02 {
+                    let h_ok = first_h.is_none_or(|h_dp| {
+                        let hr = height_px as f32 / h_dp;
+                        (hr - scale).abs() <= 0.03 || h_dp < 160.0
+                    });
+                    if h_ok {
+                        return (scale, "source_viewport");
+                    }
+                }
+            }
+        }
+
+        let portrait = height_px > width_px;
+        if portrait && matches!(width_px, 1080 | 1170 | 1179 | 1206 | 1284 | 1290 | 1320) {
+            return (3.0, "device_width");
+        }
+        if portrait && matches!(width_px, 720 | 750 | 780 | 828) {
+            return (2.0, "device_width");
+        }
+        if matches!(width_px, 320 | 360 | 375 | 390 | 393 | 412 | 414 | 428 | 430) {
+            return (1.0, "device_width");
+        }
+    }
+
+    (1.5, "default")
+}
+
+/// Two-stage alignment-guided coordinate descent:
+/// 1. **Stage A (Guidance Alignment, up to 70% of budget):** optimizes the shift- and mass-aware
+///    guidance score (`eval(src).1`) across coarse groups and one fine pass so misplaced
+///    containers, titles, hero numbers and bars move smoothly into the `±2px` pixel basin without
+///    destructive pre-alignment shrinkage.
+/// 2. **Stage B (Strict Pixel Polish, remaining budget):** polishes every individual literal
+///    against the exact strict score (`eval(src).0`), returning the candidate with the highest
+///    strict score seen across the entire run (`best >= start` guaranteed).
+pub fn fit_guided(
+    src: &str,
+    eval: &mut dyn FnMut(&str) -> Option<(f64, f64)>,
+    opts: &FitOptions,
+) -> Result<FitResult, FitError> {
+    let began = Instant::now();
+    let params = find_params(src).map_err(FitError::Parse)?;
+    if opts.cancelled() {
+        return Err(FitError::Cancelled);
+    }
+
+    struct GuidedSearch<'f> {
+        eval: &'f mut dyn FnMut(&str) -> Option<(f64, f64)>,
+        cache: HashMap<String, Option<(f64, f64)>>,
+        renders: usize,
+        best_strict: f64,
+        best_strict_values: Vec<f64>,
+        progress: Option<ProgressSink>,
+        max_renders: usize,
+        began: Instant,
+    }
+
+    impl GuidedSearch<'_> {
+        fn score(&mut self, candidate: &str, cand_vals: Option<&[f64]>) -> Option<(f64, f64)> {
+            if let Some(hit) = self.cache.get(candidate) {
+                return *hit;
+            }
+            let pair = (self.eval)(candidate);
+            self.renders += 1;
+            self.cache.insert(candidate.to_string(), pair);
+            if let Some((s, _)) = pair {
+                if s > self.best_strict + 1e-9 {
+                    self.best_strict = s;
+                    if let Some(cv) = cand_vals {
+                        self.best_strict_values.clear();
+                        self.best_strict_values.extend_from_slice(cv);
+                    }
+                }
+            }
+            if let Some(sink) = &self.progress {
+                (sink.0)(&FitProgress {
+                    renders: self.renders,
+                    max_renders: self.max_renders,
+                    best: self.best_strict,
+                    elapsed: self.began.elapsed(),
+                });
+            }
+            pair
+        }
+    }
+
+    let mut values: Vec<f64> = params.iter().map(|p| p.value).collect();
+    let mut gsearch = GuidedSearch {
+        eval,
+        cache: HashMap::new(),
+        renders: 0,
+        best_strict: f64::NEG_INFINITY,
+        best_strict_values: values.clone(),
+        progress: opts.progress.clone(),
+        max_renders: opts.max_renders,
+        began,
+    };
+
+    let (start_strict, start_guidance) = gsearch.score(src, None).ok_or(FitError::Unscorable)?;
+    gsearch.best_strict = start_strict;
+
+    let goal = opts.target + opts.margin;
+    let out_of_budget = |r: usize| r >= opts.max_renders || began.elapsed() >= opts.max_time;
+    let coarse_render_cap = ((opts.max_renders * 7) / 10).max(1);
+    let guidance_min_gain = (opts.min_gain * 0.4).max(0.015);
+
+    let coarse_groups = coarse_moves(&params);
+    let fine_groups = single_moves(&params);
+    let mut stop = Stop::Reached;
+
+    if gsearch.best_strict < goal {
+        stop = Stop::Plateaued;
+
+        // Stage A: Guidance-scored macro alignment (Pass 0 coarse + Pass 1 fine singles).
+        let mut cur_guidance = start_guidance;
+        let mut cur_strict_at_guidance = start_strict;
+        for stage_a_pass in 0..2usize {
+            let is_coarse = stage_a_pass == 0;
+            let groups = if is_coarse { &coarse_groups } else { &fine_groups };
+            let mut pass_moved = false;
+            for group in groups {
+                if gsearch.best_strict >= goal {
+                    stop = Stop::Reached;
+                    break;
+                }
+                if opts.cancelled() {
+                    stop = Stop::Cancelled;
+                    break;
+                }
+                if out_of_budget(gsearch.renders) || gsearch.renders >= coarse_render_cap {
+                    break;
+                }
+                let lead = &params[group[0]];
+                let current = values[group[0]];
+                let mut deltas: Vec<f64> = if is_coarse {
+                    lead.kind.coarse_deltas(current).to_vec()
+                } else {
+                    lead.kind.deltas().to_vec()
+                };
+                if lead.kind == Kind::FontSize {
+                    if opts.integer_font_sizes {
+                        deltas.retain(|d| ((current + d) - (current + d).round()).abs() < 1e-9);
+                        for target in [current.floor(), current.ceil()] {
+                            let d = target - current;
+                            if d.abs() > 1e-9 {
+                                deltas.push(d);
+                            }
+                        }
+                    }
+                    let font_cap = lead.kind.cap(lead.value);
+                    deltas.extend(
+                        opts.snap_font_sizes
+                            .iter()
+                            .filter(|s| (**s - lead.value).abs() <= font_cap + 1e-9)
+                            .map(|s| s - current)
+                            .filter(|d| d.abs() > 1e-9),
+                    );
+                }
+                if !is_coarse {
+                    deltas.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then(a.total_cmp(b)));
+                }
+                deltas.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+                let mut chosen: Option<(f64, f64, f64)> = None;
+                for d in deltas {
+                    let Some(cand) = shifted(&params, &values, group, d) else {
+                        continue;
+                    };
+                    if let Some((s, g)) = gsearch.score(&rewrite(src, &params, &cand), Some(&cand))
+                    {
+                        let bar = chosen.map_or(cur_guidance, |(_, _, cg)| cg) + guidance_min_gain;
+                        if g > bar {
+                            chosen = Some((d, s, g));
+                        }
+                    }
+                    if out_of_budget(gsearch.renders)
+                        || gsearch.renders >= coarse_render_cap
+                        || opts.cancelled()
+                    {
+                        break;
+                    }
+                }
+                if let Some((d, s, g)) = chosen {
+                    for &i in group {
+                        values[i] += d;
+                    }
+                    cur_guidance = g;
+                    cur_strict_at_guidance = s;
+                    pass_moved = true;
+                }
+            }
+            if gsearch.best_strict >= goal
+                || opts.cancelled()
+                || out_of_budget(gsearch.renders)
+                || gsearch.renders >= coarse_render_cap
+                || !pass_moved
+            {
+                break;
+            }
+        }
+
+        // Seed Stage B from Stage A's aligned state unless it regressed strict similarity markedly
+        // relative to the best strict state seen so far.
+        let mut cur_strict = if cur_strict_at_guidance + 1.5 >= gsearch.best_strict {
+            cur_strict_at_guidance
+        } else {
+            values.clone_from(&gsearch.best_strict_values);
+            gsearch.best_strict
+        };
+
+        // Stage B: Strict pixel polish over all individual parameters.
+        let mut improved = true;
+        'polish: while improved
+            && gsearch.best_strict < goal
+            && !opts.cancelled()
+            && !out_of_budget(gsearch.renders)
+        {
+            improved = false;
+            for group in &fine_groups {
+                if gsearch.best_strict >= goal {
+                    stop = Stop::Reached;
+                    break 'polish;
+                }
+                if opts.cancelled() {
+                    stop = Stop::Cancelled;
+                    break 'polish;
+                }
+                if out_of_budget(gsearch.renders) {
+                    stop = Stop::Budget;
+                    break 'polish;
+                }
+                let lead = &params[group[0]];
+                let current = values[group[0]];
+                let mut deltas: Vec<f64> = lead.kind.deltas().to_vec();
+                if lead.kind == Kind::FontSize {
+                    if opts.integer_font_sizes {
+                        deltas.retain(|d| ((current + d) - (current + d).round()).abs() < 1e-9);
+                        for target in [current.floor(), current.ceil()] {
+                            let d = target - current;
+                            if d.abs() > 1e-9 {
+                                deltas.push(d);
+                            }
+                        }
+                    }
+                    let font_cap = lead.kind.cap(lead.value);
+                    deltas.extend(
+                        opts.snap_font_sizes
+                            .iter()
+                            .filter(|s| (**s - lead.value).abs() <= font_cap + 1e-9)
+                            .map(|s| s - current)
+                            .filter(|d| d.abs() > 1e-9),
+                    );
+                }
+                deltas.sort_by(|a, b| a.abs().total_cmp(&b.abs()).then(a.total_cmp(b)));
+                deltas.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+                let mut chosen: Option<(f64, f64)> = None;
+                for d in deltas {
+                    let Some(cand) = shifted(&params, &values, group, d) else {
+                        continue;
+                    };
+                    if let Some((s, _)) = gsearch.score(&rewrite(src, &params, &cand), Some(&cand))
+                    {
+                        let bar = chosen.map_or(cur_strict, |(_, cs)| cs) + opts.min_gain;
+                        if s > bar {
+                            chosen = Some((d, s));
+                        }
+                    }
+                    if out_of_budget(gsearch.renders) || opts.cancelled() {
+                        break;
+                    }
+                }
+                if let Some((d, s)) = chosen {
+                    for &i in group {
+                        values[i] += d;
+                    }
+                    cur_strict = s;
+                    improved = true;
+                }
+            }
+
+            if !improved
+                && gsearch.best_strict < goal
+                && !opts.cancelled()
+                && !out_of_budget(gsearch.renders)
+            {
+                if let Some((cand, s)) = try_coupled_vertical_move(
+                    src,
+                    &params,
+                    &values,
+                    cur_strict,
+                    opts,
+                    &mut |c, cv| {
+                        let st = gsearch.score(c, Some(cv)).map(|(s, _)| s);
+                        let done = out_of_budget(gsearch.renders) || opts.cancelled();
+                        (st, done)
+                    },
+                ) {
+                    values = cand;
+                    cur_strict = s;
+                    improved = true;
+                }
+            }
+        }
+
+        if gsearch.best_strict >= goal {
+            stop = Stop::Reached;
+        } else if opts.cancelled() {
+            stop = Stop::Cancelled;
+        } else if out_of_budget(gsearch.renders) {
+            stop = Stop::Budget;
+        }
+    }
+
+    let changes = params
+        .iter()
+        .zip(&gsearch.best_strict_values)
+        .filter(|(p, v)| (p.value - **v).abs() > 1e-9)
+        .map(|(p, v)| Change { line: p.line, key: p.key.clone(), old: p.value, new: *v })
+        .collect();
+    Ok(FitResult {
+        source: rewrite(src, &params, &gsearch.best_strict_values),
+        start: start_strict,
+        best: gsearch.best_strict,
+        changes,
+        renders: gsearch.renders,
+        elapsed: began.elapsed(),
+        considered: params.len(),
+        stop,
+    })
+}
+
+/// Unlocks coupled `(child size/fontSize, container vertical spacing)` local optima when
+/// single-parameter coordinate descent plateaus: if Stage A expanded `gap` or vertical padding to
+/// compensate for undersized text or bar heights, growing the text/bar alone pushes siblings below
+/// it out of alignment unless `gap` or vertical padding steps back down simultaneously.
+fn try_coupled_vertical_move(
+    src: &str,
+    params: &[Param],
+    values: &[f64],
+    cur_strict: f64,
+    opts: &FitOptions,
+    score_fn: &mut dyn FnMut(&str, &[f64]) -> (Option<f64>, bool),
+) -> Option<(Vec<f64>, f64)> {
+    let anchors: Vec<usize> = params
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| {
+            matches!(
+                p.key.as_str(),
+                "gap" | "paddingTop" | "paddingBottom" | "paddingVertical" | "padding"
+            )
+        })
+        .map(|(i, _)| i)
+        .take(4)
+        .collect();
+    if anchors.is_empty() {
+        return None;
+    }
+
+    for (p_idx, p) in params.iter().enumerate() {
+        let is_target = (p.kind == Kind::FontSize && p.value >= 14.0) || p.key == "height";
+        if !is_target {
+            continue;
+        }
+        let cur = values[p_idx];
+        let mut deltas: Vec<f64> = vec![2.0, 4.0, -2.0, -4.0, 6.0];
+        if p.kind == Kind::FontSize {
+            let font_cap = p.kind.cap(p.value);
+            deltas.extend(
+                opts.snap_font_sizes
+                    .iter()
+                    .filter(|s| (**s - p.value).abs() <= font_cap + 1e-9)
+                    .map(|s| *s - cur)
+                    .filter(|d| d.abs() >= 1.5),
+            );
+            if opts.integer_font_sizes {
+                deltas.retain(|d| ((cur + d) - (cur + d).round()).abs() < 1e-9);
+            }
+        }
+        deltas.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+
+        for d in deltas {
+            let Some(step1) = shifted(params, values, &[p_idx], d) else {
+                continue;
+            };
+            for &a_idx in &anchors {
+                if a_idx == p_idx {
+                    continue;
+                }
+                let a_key = params[a_idx].key.as_str();
+                let comps: &[f64] = if a_key == "gap" {
+                    if d > 0.0 {
+                        &[-1.0, -2.0]
+                    } else {
+                        &[1.0, 2.0]
+                    }
+                } else if d > 0.0 {
+                    &[-2.0, -4.0]
+                } else {
+                    &[2.0, 4.0]
+                };
+                for &comp in comps {
+                    let Some(cand) = shifted(params, &step1, &[a_idx], comp) else {
+                        continue;
+                    };
+                    let (sim, stop_now) = score_fn(&rewrite(src, params, &cand), &cand);
+                    if let Some(s) = sim.filter(|s| *s > cur_strict + opts.min_gain) {
+                        return Some((cand, s));
+                    }
+                    if stop_now {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 /// A two-speed fit ([`fit_hybrid`]): a coarse pass scored by Aether's fast renderer, then a
@@ -352,11 +897,15 @@ pub fn fit_hybrid(
     };
     let mid = coarse_result.as_ref().map_or(src, |r| r.source.as_str());
     let mut opts = fine_opts.clone();
-    opts.start_score = Some(if coarse_result.as_ref().is_some_and(|r| r.source != src) {
-        fine(mid).ok_or(FitError::Unscorable)?
-    } else {
-        native_start
-    });
+    // Cancelled during the coarse pass: no more native renders (the fine pass then stops at
+    // once, reporting [`Stop::Cancelled`]).
+    let cancelled = fine_opts.cancelled();
+    opts.start_score =
+        Some(if !cancelled && coarse_result.as_ref().is_some_and(|r| r.source != src) {
+            fine(mid).ok_or(FitError::Unscorable)?
+        } else {
+            native_start
+        });
     let fine_result = fit(mid, fine, &opts)?;
     let params_before = find_params(src).map_err(FitError::Parse)?;
     let params_after = find_params(&fine_result.source).map_err(FitError::Parse)?;
@@ -391,6 +940,10 @@ struct Search<'f> {
     scorer: &'f mut dyn FnMut(&str) -> Option<f64>,
     cache: HashMap<String, Option<f64>>,
     renders: usize,
+    best_seen: f64,
+    progress: Option<ProgressSink>,
+    max_renders: usize,
+    began: Instant,
 }
 
 impl Search<'_> {
@@ -401,35 +954,84 @@ impl Search<'_> {
         let s = (self.scorer)(candidate);
         self.renders += 1;
         self.cache.insert(candidate.to_string(), s);
+        if let Some(v) = s {
+            self.best_seen = self.best_seen.max(v);
+        }
+        if let Some(sink) = &self.progress {
+            (sink.0)(&FitProgress {
+                renders: self.renders,
+                max_renders: self.max_renders,
+                best: self.best_seen,
+                elapsed: self.began.elapsed(),
+            });
+        }
         s
     }
 }
 
-/// Moves to try: groups of identical values (same property and value) first,
-/// then each literal alone; within each, by property priority, then the most
-/// shared values, then source order.
-fn move_order(params: &[Param]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<Vec<usize>> = Vec::new();
+/// Maximum size of a coupled shared-value group in the coarse pass: couples
+/// genuinely repeated siblings (2–4 metric tiles or buttons in one component)
+/// without locking 6–8 coincidental body labels across a whole screen together.
+const MAX_COUPLED_GROUP_LEN: usize = 4;
+
+/// Semantic pass ordering for a parameter:
+/// 0. Macro container spacing (`>= 8dp`) aligns outer card padding and section gaps first.
+/// 1. Display/title typography (`fontSize >= 14`) and control/bar sizes (`Size`) claim their
+///    intrinsic row heights before micro chip paddings can steal vertical slack.
+/// 2. Body/caption typography (`fontSize < 14`) and `LineHeight`.
+/// 3. Micro insets/gaps (`< 8dp`).
+/// 4. Corner radii (`Radius`).
+fn param_stage_order(p: &Param) -> u8 {
+    match p.kind {
+        Kind::Spacing | Kind::TailwindSpacing if p.value.abs() >= 8.0 => 0,
+        Kind::FontSize if p.value >= 14.0 => 1,
+        Kind::Size | Kind::TailwindSize => 2,
+        Kind::FontSize | Kind::LineHeight => 3,
+        Kind::Spacing | Kind::TailwindSpacing => 4,
+        Kind::Radius | Kind::TailwindRadius => 5,
+    }
+}
+
+/// Coarse-pass move schedule: orders groups by [`param_stage_order`], moving same-scope
+/// identical values (`2..=4` occurrences) together before singletons of the same tier.
+fn coarse_moves(params: &[Param]) -> Vec<Vec<usize>> {
+    let mut raw_groups: Vec<Vec<usize>> = Vec::new();
     for (i, p) in params.iter().enumerate() {
-        match groups.iter_mut().find(|g| {
+        match raw_groups.iter_mut().find(|g| {
             let q = &params[g[0]];
-            q.key == p.key && (q.value - p.value).abs() < 1e-9
+            q.scope == p.scope && q.key == p.key && (q.value - p.value).abs() < 1e-9
         }) {
             Some(g) => g.push(i),
-            None => groups.push(vec![i]),
+            None => raw_groups.push(vec![i]),
         }
     }
-    let order = |g: &Vec<usize>| (params[g[0]].kind.priority(), usize::MAX - g.len(), g[0]);
-    let mut shared: Vec<Vec<usize>> = groups.into_iter().filter(|g| g.len() > 1).collect();
-    shared.sort_by_key(order);
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for g in raw_groups {
+        if g.len() <= MAX_COUPLED_GROUP_LEN {
+            groups.push(g);
+        } else {
+            // Too many coincidental matches: tune individually instead of coupling all at once.
+            groups.extend(g.into_iter().map(|i| vec![i]));
+        }
+    }
+    groups.sort_by_key(|g| {
+        let lead = &params[g[0]];
+        let is_single = usize::from(g.len() == 1);
+        (param_stage_order(lead), is_single, usize::MAX - g.len(), g[0])
+    });
+    groups
+}
+
+/// Fine-pass move schedule: every literal on its own, ordered by [`param_stage_order`]
+/// then source order.
+fn single_moves(params: &[Param]) -> Vec<Vec<usize>> {
     let mut singles: Vec<Vec<usize>> = (0..params.len()).map(|i| vec![i]).collect();
-    singles.sort_by_key(order);
-    shared.extend(singles);
-    shared
+    singles.sort_by_key(|g| (param_stage_order(&params[g[0]]), g[0]));
+    singles
 }
 
 /// `values` with every literal in `group` moved by `d`, or `None` if that
-/// breaks a cap or flips a value's sign.
+/// breaks a cap, collapses readable text/bars, or flips a value's sign.
 fn shifted(params: &[Param], values: &[f64], group: &[usize], d: f64) -> Option<Vec<f64>> {
     let mut cand = values.to_vec();
     for &i in group {
@@ -439,6 +1041,9 @@ fn shifted(params: &[Param], values: &[f64], group: &[usize], d: f64) -> Option<
             return None;
         }
         match p.kind {
+            Kind::FontSize if p.value >= 8.0 && v < 8.0 => return None,
+            Kind::LineHeight if p.value >= 10.0 && v < 10.0 => return None,
+            Kind::Size | Kind::TailwindSize if p.value >= 3.0 && v < 2.0 => return None,
             Kind::TailwindSpacing | Kind::TailwindSize => {
                 if v > 96.0 || (v - v.round()).abs() > 1e-9 {
                     return None;
@@ -582,24 +1187,96 @@ export default function EvalComponent() {
             synthetic(s)
         };
         let r = fit(SRC, &mut scorer, &unbounded()).expect("fits");
-        // The first candidate after the start moves both `fontSize: 18`s.
-        assert_eq!(value(&calls[1], "fontSize", 0), value(&calls[1], "fontSize", 1));
-        assert_ne!(value(&calls[1], "fontSize", 0), 18.0);
+        // Macro spacing (`padding: 12`) runs before typography; then the first `fontSize`
+        // candidate moves both `fontSize: 18`s together.
+        assert!(
+            value(&calls[1], "padding", 0) != 12.0 || value(&calls[1], "gap", 0) != 6.0,
+            "spacing probes first"
+        );
+        assert_eq!(value(&calls[1], "fontSize", 0), 18.0);
+        let first_fs =
+            calls.iter().find(|c| value(c, "fontSize", 0) != 18.0).expect("probes fontSize");
+        assert_eq!(value(first_fs, "fontSize", 0), value(first_fs, "fontSize", 1));
         assert!(r.renders < 60, "used {} renders", r.renders);
     }
 
     #[test]
     fn respects_caps() {
-        // The optimum is far away; every value stays within its cap.
+        // The optimum is far away; every value stays within its proportional cap.
         let mut scorer = |s: &str| {
             Some(
                 100.0 - (value(s, "fontSize", 0) - 8.0).abs() - (value(s, "width", 0) - 10.0).abs(),
             )
         };
         let r = fit(SRC, &mut scorer, &unbounded()).expect("fits");
-        assert_eq!(value(&r.source, "fontSize", 0), 16.0); // 18 - cap 2
-        assert_eq!(value(&r.source, "width", 0), 85.0); // 100 - 15%
+        assert_eq!(value(&r.source, "fontSize", 0), 12.0); // 18 - cap(18)=6
+        assert_eq!(value(&r.source, "width", 0), 80.0); // 100 - cap(100)=20
         assert_eq!(r.stop, Stop::Plateaued);
+    }
+
+    #[test]
+    fn reports_progress_after_every_render() {
+        use std::sync::Mutex;
+        let seen: Arc<Mutex<Vec<FitProgress>>> = Arc::default();
+        let sink_seen = seen.clone();
+        let opts = FitOptions {
+            progress: Some(ProgressSink::new(move |p| sink_seen.lock().unwrap().push(*p))),
+            ..unbounded()
+        };
+        let mut scorer = synthetic;
+        let r = fit(SRC, &mut scorer, &opts).expect("fits");
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), r.renders, "one report per render");
+        assert!(seen.windows(2).all(|w| w[1].renders == w[0].renders + 1));
+        assert!(seen.windows(2).all(|w| w[1].best >= w[0].best), "best never drops");
+        assert_eq!(seen.last().map(|p| p.best), Some(r.best));
+        assert!(seen.iter().all(|p| p.max_renders == 10_000));
+    }
+
+    #[test]
+    fn cancelling_stops_the_search_and_keeps_the_best_so_far() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let mut calls = 0;
+        let mut scorer = |s: &str| {
+            calls += 1;
+            if calls == 4 {
+                flag.store(true, Ordering::Relaxed);
+            }
+            synthetic(s)
+        };
+        let opts = FitOptions { cancel: Some(cancel.clone()), ..unbounded() };
+        let r = fit(SRC, &mut scorer, &opts).expect("fits");
+        assert_eq!(r.stop, Stop::Cancelled);
+        assert!(r.renders <= 4, "kept rendering after the cancel: {}", r.renders);
+        assert!(r.best >= r.start);
+
+        // Already cancelled: no render at all.
+        let mut never = |_: &str| -> Option<f64> { panic!("rendered after a cancel") };
+        assert_eq!(fit(SRC, &mut never, &opts).unwrap_err(), FitError::Cancelled);
+        let with_start = FitOptions { start_score: Some(50.0), ..opts };
+        let r = fit(SRC, &mut never, &with_start).expect("no render needed");
+        assert_eq!((r.stop, r.renders, r.source.as_str()), (Stop::Cancelled, 0, SRC));
+    }
+
+    #[test]
+    fn a_cancelled_hybrid_fit_skips_the_native_pass() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let mut coarse = |s: &str| {
+            flag.store(true, Ordering::Relaxed);
+            synthetic(s)
+        };
+        let mut native_calls = 0;
+        let mut fine = |s: &str| {
+            native_calls += 1;
+            synthetic(s)
+        };
+        let opts = FitOptions { cancel: Some(cancel), ..unbounded() };
+        let coarse_opts = opts.clone();
+        let r = fit_hybrid(SRC, Some((&mut coarse, &coarse_opts)), &mut fine, &opts).expect("fits");
+        assert_eq!(r.combined.stop, Stop::Cancelled);
+        assert_eq!(native_calls, 1, "only the native start score was rendered");
     }
 
     #[test]
@@ -628,9 +1305,60 @@ export default function EvalComponent() {
         let opts = FitOptions { snap_font_sizes: vec![15.25], ..unbounded() };
         let snapped = fit(&src17, &mut scorer, &opts).expect("fits");
         assert_eq!(value(&snapped.source, "fontSize", 0), 15.25);
-        // Snapping is still bounded by the font cap of 2.
-        let far = fit(SRC, &mut scorer, &opts).expect("fits");
-        assert_eq!(value(&far.source, "fontSize", 0), 16.0);
+        // Snapping reaches across the former 2sp wall (18 -> 15.25), but stays bounded by `cap(26)
+        // = 9` (min 17).
+        let medium = fit(SRC, &mut scorer, &opts).expect("fits");
+        assert_eq!(value(&medium.source, "fontSize", 0), 15.25);
+        let src26 = SRC.replace("fontSize: 18", "fontSize: 26");
+        let far = fit(&src26, &mut scorer, &opts).expect("fits");
+        assert_eq!(value(&far.source, "fontSize", 0), 17.0);
+    }
+
+    #[test]
+    fn aligns_spacing_before_typography_to_avoid_destructive_shrinkage() {
+        // Simulates EV Supercharger: when `padding` is far from 20, shrinking `fontSize` (30 -> 26)
+        // spuriously scores higher because unaligned glyphs clash with the dark card; once
+        // `padding` aligns near 20, the true hero `fontSize: 40` and bar `height: 14` score 100.
+        let card = r#"
+export default function EvCard() {
+  return (
+    <Box style={{ padding: 12, gap: 8 }}>
+      <Text style={{ fontSize: 30 }}>82%</Text>
+      <Box style={{ height: 8 }} />
+    </Box>
+  );
+}
+"#;
+        let mut scorer = |s: &str| {
+            let pad = value(s, "padding", 0);
+            let gap = value(s, "gap", 0);
+            let fs = value(s, "fontSize", 0);
+            let h = value(s, "height", 0);
+            let aligned = (pad - 20.0).abs() <= 2.0 && (gap - 14.0).abs() <= 2.0;
+            if !aligned {
+                // Before alignment: reward moving pad->20 and gap->14, but penalize larger
+                // glyphs/bars!
+                Some(
+                    60.0 - (pad - 20.0).abs() * 1.5
+                        - (gap - 14.0).abs() * 1.5
+                        - (fs - 20.0).max(0.0) * 0.4
+                        - (h - 4.0).max(0.0) * 0.4,
+                )
+            } else {
+                Some(
+                    100.0
+                        - (pad - 20.0).abs() * 2.0
+                        - (gap - 14.0).abs() * 2.0
+                        - (fs - 40.0).abs() * 1.5
+                        - (h - 14.0).abs() * 1.5,
+                )
+            }
+        };
+        let r = fit(card, &mut scorer, &unbounded()).expect("fits");
+        assert_eq!(value(&r.source, "padding", 0), 20.0);
+        assert_eq!(value(&r.source, "gap", 0), 14.0);
+        assert_eq!(value(&r.source, "fontSize", 0), 40.0);
+        assert_eq!(value(&r.source, "height", 0), 14.0);
     }
 
     #[test]
@@ -742,5 +1470,89 @@ export default function EvalComponent() {
     fn parses_calibrated_font_sizes() {
         let md = "## Type Styles\n  - `TS1`: `fontSize: 16`, `fontWeight: 500` (title)\n  - `TS2`: `fontSize: 13.5`?, x\n  - `TS3`: `fontSize: 16`, y\nother `fontSize: 99`\n";
         assert_eq!(calibrated_font_sizes(md), vec![13.5, 16.0]);
+    }
+
+    #[test]
+    fn fit_guided_escapes_flat_strict_basin_and_polishes_strict() {
+        let card = r#"
+export default function Card() {
+  return (
+    <Box style={{ padding: 12 }}>
+      <Text style={{ fontSize: 30 }}>82%</Text>
+    </Box>
+  );
+}
+"#;
+        // Strict similarity is completely flat (50%) when `padding` is >2dp from 20,
+        // while `guidance` slopes smoothly toward `padding = 20, fontSize = 40`.
+        // Strict optimum sits at `fontSize = 39.5` vs guidance `40.0`: Stage B polishes to `39.5`.
+        let mut eval = |s: &str| {
+            let pad = value(s, "padding", 0);
+            let fs = value(s, "fontSize", 0);
+            let strict = if (pad - 20.0).abs() <= 2.0 {
+                100.0 - (pad - 20.0).abs() * 3.0 - (fs - 39.5).abs() * 2.0
+            } else {
+                50.0
+            };
+            let guidance = 95.0 - (pad - 20.0).abs() * 1.5 - (fs - 40.0).abs() * 0.8;
+            Some((strict, guidance))
+        };
+        let r = fit_guided(card, &mut eval, &unbounded()).expect("guided fit");
+        assert_eq!(value(&r.source, "padding", 0), 20.0);
+        assert_eq!(value(&r.source, "fontSize", 0), 39.5);
+        assert!((r.best - 100.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn infers_density_from_suffix_viewport_and_device_width() {
+        use std::path::Path;
+        let params = find_params(
+            "export default function C() { return <Box style={{ width: 380, height: 240 }} />; }",
+        )
+        .unwrap();
+        assert_eq!(
+            infer_mock_density(Path::new("card@2x.png"), 760, 480, &params),
+            (2.0, "filename_suffix")
+        );
+        assert_eq!(
+            infer_mock_density(Path::new("initial.png"), 570, 360, &params),
+            (1.5, "source_viewport")
+        );
+        assert_eq!(
+            infer_mock_density(Path::new("screen.png"), 1170, 2532, &[]),
+            (3.0, "device_width")
+        );
+        assert_eq!(
+            infer_mock_density(Path::new("lesson.png"), 390, 900, &[]),
+            (1.0, "device_width")
+        );
+    }
+
+    #[test]
+    fn fit_guided_unlocks_coupled_size_and_gap_basin() {
+        let card = r#"
+export default function Card() {
+  return (
+    <Box style={{ gap: 16 }}>
+      <Box style={{ height: 10 }} />
+    </Box>
+  );
+}
+"#;
+        // Total vertical budget (`2 * gap + height`) must stay near 42 for bottom alignment,
+        // while the bar height itself wants to be 14 (`gap = 14, height = 14`). Single-param
+        // moves from `(gap=16, height=10)` increase `2*gap + height` away from 42 and lose score;
+        // coupled `(height +4, gap -2)` unlocks `(14, 14)` in one step.
+        let mut eval = |s: &str| {
+            let g = value(s, "gap", 0);
+            let h = value(s, "height", 0);
+            let total_err = (2.0 * g + h - 42.0).abs();
+            let strict = 100.0 - total_err * 4.0 - (h - 14.0).abs() * 1.5;
+            Some((strict, strict))
+        };
+        let r = fit_guided(card, &mut eval, &unbounded()).expect("coupled guided fit");
+        assert_eq!(value(&r.source, "gap", 0), 14.0);
+        assert_eq!(value(&r.source, "height", 0), 14.0);
+        assert!((r.best - 100.0).abs() < 1e-9);
     }
 }

@@ -33,7 +33,7 @@ mod tests {
             ('m', 1796, [9.0, 11.0, 11.0, 25.0, 25.0, 32.0, 36.0, 48.0]),
             ('W', 1817, [9.0, 11.0, 12.0, 25.0, 25.0, 32.0, 36.0, 49.0]),
             ('i', 498, [2.0, 3.0, 3.0, 7.0, 7.0, 9.0, 10.0, 13.0]),
-            ('0', 1151, [6.0, 7.0, 7.0, 16.0, 16.0, 20.0, 23.0, 31.0])
+            ('0', 1151, [6.0, 7.0, 7.0, 16.0, 16.0, 20.0, 23.0, 31.0]),
         ];
         for (ch, units, widths) in GLYPHS {
             for (size, want) in SIZES.into_iter().zip(widths) {
@@ -153,7 +153,7 @@ mod tests {
             ("--lazy-test-fs", 18.0),
             ("--lazy-test-leading", 1.5),
             ("--lazy-test-lh", 20.0),
-            ("--lazy-test-ls", 0.5)
+            ("--lazy-test-ls", 0.5),
         ]);
         let (tree, h) = token_text_tree("--lazy-test-fs", "--lazy-test-leading", "--lazy-test-ls");
         let (lo, hi, _, ls) =
@@ -274,29 +274,11 @@ mod tests {
         mgr.ensure_headless_fonts();
         let root = hermetic_runfiles_root().expect("hermetic fonts");
         let path = |f: &str| root.join(f).to_string_lossy().into_owned();
-        let medium = mgr.register_app_font(
-            &path("third_party/roboto/unhinted/Roboto-Medium.ttf"),
-            1,
-            500,
-            false,
-        );
-        let bold = mgr.register_app_font(
-            &path("third_party/roboto/unhinted/Roboto-Bold.ttf"),
-            1,
-            700,
-            false,
-        );
+        let medium = mgr.register_app_font(&path("Roboto-Medium.ttf"), 1, 500, false);
+        let bold = mgr.register_app_font(&path("Roboto-Bold.ttf"), 1, 700, false);
         assert!(medium >= 0 && bold >= 0, "{medium} {bold}");
         // Deduplicated.
-        assert_eq!(
-            mgr.register_app_font(
-                &path("third_party/roboto/unhinted/Roboto-Medium.ttf"),
-                1,
-                500,
-                false
-            ),
-            medium
-        );
+        assert_eq!(mgr.register_app_font(&path("Roboto-Medium.ttf"), 1, 500, false), medium);
         let pick =
             |m: &FontManager, w: u16, italic: bool| m.select_font(1, w, italic).map(|f| f.font_id);
         // The system Regular face is not drawn while the family has app faces.
@@ -575,7 +557,7 @@ mod tests {
             TextTruncation::End,
             TextTruncation::Start,
             TextTruncation::Middle,
-            TextTruncation::EndAtWord
+            TextTruncation::EndAtWord,
         ]
         .into_iter()
         .enumerate()
@@ -1033,7 +1015,7 @@ mod tests {
         /// `(font_id, glyph_count)` of each positioned run.
         runs: Vec<(i32, i32)>,
         /// `(font_id, glyph_id, x)` of each positioned glyph, in drawing order.
-        glyphs: Vec<(i32, i32, f32)>
+        glyphs: Vec<(i32, i32, f32)>,
     }
 
     /// Measures `text` in a layout of direction `is_rtl`, `width_px` wide (0: its own width).
@@ -1100,7 +1082,7 @@ mod tests {
     /// A color face, or the monochrome Noto Emoji that stands in for one in these tests.
     fn is_emoji_font(id: i32) -> bool {
         font_manager().read().unwrap().font_by_id(id).is_some_and(|f| f.is_color)
-            || resolver_face_path(id).is_some_and(|p| p.contains("/notoemoji/"))
+            || resolver_face_path(id).is_some_and(|p| p.contains("/NotoEmoji["))
     }
 
     #[test]
@@ -1116,7 +1098,7 @@ mod tests {
             "a\u{2067}b\u{2069}",
             "a\u{200F}",
             "a\u{202E}b",
-            "\u{FEFB}"
+            "\u{FEFB}",
         ] {
             assert!(requires_platform_fallback(text, false), "{text:?}");
             assert!(!requires_platform_fallback(text, true), "{text:?}");
@@ -1152,7 +1134,7 @@ mod tests {
             ("Español", false),
             ("日本語", false),
             ("2 − 1 → 1", false),
-            ("العربية", false)
+            ("العربية", false),
         ] {
             key += 1;
             let (packed, runs) = measure_runs(key, text, "");
@@ -1162,7 +1144,7 @@ mod tests {
         }
         let (_, runs) = measure_runs(90, "العربية", "");
         let path = resolver_face_path(runs[0].0).unwrap_or_default();
-        assert!(path.contains("/notonaskharabic/"), "{path}");
+        assert!(path.contains("/NotoNaskhArabic["), "{path}");
     }
 
     /// ZWJ sequences, flags, keycaps and modifiers stay whole in the color emoji face as a single
@@ -1175,7 +1157,7 @@ mod tests {
             (101, "🇯🇵", 1),
             (102, "1\u{FE0F}\u{20E3}", 1),
             (103, "👍\u{1F3FD}", 1),
-            (104, "❤\u{FE0F}", 1)
+            (104, "❤\u{FE0F}", 1),
         ] {
             let (packed, runs) = measure_runs(key, text, "");
             assert!(packed >= 0, "{text:?} fell back");
@@ -1210,8 +1192,8 @@ mod tests {
         assert_ne!(ja_runs[0].0, zh_runs[0].0, "same face for ja and zh");
         let ja_path = resolver_face_path(ja_runs[0].0).unwrap();
         let zh_path = resolver_face_path(zh_runs[0].0).unwrap();
-        assert!(ja_path.contains("/notosansjp/"), "{ja_path}");
-        assert!(zh_path.contains("/notosanssc/"), "{zh_path}");
+        assert!(ja_path.contains("/NotoSansJP["), "{ja_path}");
+        assert!(zh_path.contains("/NotoSansSC["), "{zh_path}");
     }
 
     /// Text the primary face draws is unchanged by font fallback.
@@ -1244,7 +1226,7 @@ mod tests {
                 fg_argb: 0,
                 bg_argb: 0,
                 decoration_flags: 0,
-                grapheme_continuation: false
+                grapheme_continuation: false,
             })
             .collect();
         visual_order(&glyphs, Some(&bidi), None, bidi.paragraph_level_at(0))
@@ -1355,7 +1337,7 @@ mod tests {
         let hebrew = measure_layout(140, "שלום", "", false, 0);
         assert!(hebrew.packed >= 0, "fell back");
         let font = hebrew.glyphs[0].0;
-        assert!(resolver_face_path(font).unwrap_or_default().contains("/notosanshebrew/"));
+        assert!(resolver_face_path(font).unwrap_or_default().contains("/NotoSansHebrew["));
         let x_of = |layout: &MeasuredLayout, gid: i32| {
             layout.glyphs.iter().find(|g| g.1 == gid).map(|g| g.2).expect("glyph")
         };
@@ -1419,12 +1401,12 @@ mod tests {
         use crate::layout_ffi::{layout_solve, HostFailure, LayoutEnv, MeasureBridge};
         use aether_layout_solver::{
             record::{HEADER_LEN, RECORD_LEN},
-            LayoutInput, Size, WireInput
+            LayoutInput, Size, WireInput,
         };
 
         struct PanickingBridge {
             measures: usize,
-            baselines: usize
+            baselines: usize,
         }
         impl MeasureBridge for PanickingBridge {
             fn measure(
@@ -1478,7 +1460,7 @@ mod tests {
             viewport_key: 42,
             density_bits: 2.0f32.to_bits(),
             font_scale_bits: 1.0f32.to_bits(),
-            native_text_parity: false
+            native_text_parity: false,
         });
         let input =
             LayoutInput::from_ffi(360.0, 360.0, 640.0, 640.0, 0, 360.0, 640.0).unwrap().to_wire();
@@ -1550,7 +1532,7 @@ mod tests {
         assert!(packed >= 0);
         let emoji = runs.iter().find(|&&(id, _)| is_emoji_font(id)).expect("an emoji run").0;
         let (path, ttc_index, weight, italic) = font_file_info(emoji).expect("file info");
-        assert!(path.contains("NotoColorEmoji") || path.contains("/notoemoji/"), "{path}");
+        assert!(path.contains("NotoColorEmoji") || path.contains("/NotoEmoji["), "{path}");
         assert_eq!((ttc_index, weight, italic), (0, 400, false));
         let mgr = font_manager().read().unwrap();
         assert!(mgr
@@ -1617,10 +1599,8 @@ mod tests {
     fn static_fallback_font_emits_fake_bold_decoration_flag_for_bold_text() {
         let _on = FontFallbackOn::new();
         let root = hermetic_runfiles_root().expect("hermetic test fonts");
-        let symbols2_path = root
-            .join("third_party/googlefonts/api/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf");
-        let symbols_var_path =
-            root.join("third_party/googlefonts/api/ofl/notosanssymbols/NotoSansSymbols[wght].ttf");
+        let symbols2_path = root.join("NotoSansSymbols2-Regular.ttf");
+        let symbols_var_path = root.join("NotoSansSymbols[wght].ttf");
         let mut mgr = FontManager::new();
         let static_loaded = mgr
             .load_font(&symbols2_path.to_string_lossy(), 0, 10, 0, 700, false, true, true)
@@ -1755,5 +1735,56 @@ mod tests {
             let h_px = (packed as u64 & 0xFFFF_FFFF) as i32;
             assert!(w_px > 20 && h_px > 8, "unexpected dimensions {w_px}x{h_px} for '{label}'");
         }
+    }
+    /// Every fallback face ships either with the primary faces or in exactly one font pack, so a
+    /// release (`tools/package_distribution.py`) never drops a face the renderer looks for.
+    #[test]
+    fn font_packs_partition_the_fallback_faces() {
+        for face in HERMETIC_FALLBACK_FONTS {
+            let primary = HERMETIC_PRIMARY_FONTS.iter().any(|(p, ..)| p == face);
+            let packs = FONT_PACKS.iter().filter(|(_, files)| files.contains(face)).count();
+            assert!(
+                (primary && packs == 0) || (!primary && packs == 1),
+                "{face}: primary={primary}, in {packs} pack(s)"
+            );
+        }
+        for (name, files) in FONT_PACKS {
+            for f in *files {
+                assert!(
+                    HERMETIC_FALLBACK_FONTS.contains(f),
+                    "pack {name}: {f} is not a fallback face"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn missing_clusters_name_the_font_pack_that_draws_them() {
+        let _ = take_missing_font_packs();
+        note_missing_cluster("a");
+        assert!(take_missing_font_packs().is_empty());
+        note_missing_cluster("\u{4F60}");
+        note_missing_cluster("\u{1F600}");
+        note_missing_cluster("\u{05D0}");
+        note_missing_cluster("\u{AC00}");
+        let packs = take_missing_font_packs();
+        for want in ["cjk", "emoji", "rtl"] {
+            assert!(packs.contains(&want), "{want} missing from {packs:?}");
+        }
+    }
+
+    #[test]
+    fn fonts_dir_env_points_at_an_installed_font_tree() {
+        let dir = std::env::temp_dir().join(format!("aether_fonts_env_{}", std::process::id()));
+        let probe = dir.join(HERMETIC_PRIMARY_FONTS[0].0);
+        std::fs::create_dir_all(probe.parent().unwrap()).unwrap();
+        std::fs::write(&probe, b"not a real font").unwrap();
+        let found = fonts_dir_from_env(Some(dir.clone().into_os_string()));
+        let empty = fonts_dir_from_env(Some(std::ffi::OsString::new()));
+        let elsewhere = fonts_dir_from_env(Some(dir.join("nope").into_os_string()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.as_deref(), Some(dir.as_path()));
+        assert_eq!(empty, None);
+        assert_eq!(elsewhere, None);
     }
 }

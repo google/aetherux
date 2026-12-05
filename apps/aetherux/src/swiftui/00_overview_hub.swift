@@ -185,7 +185,7 @@ struct OverviewHubScreen: View {
           .accessibilityLabel("AetherUX")
         }
         .onTapGesture {
-          router.push("/")
+          router.push("/swiftui/index")
         }
 
         Text("Tutorial overview")
@@ -211,7 +211,7 @@ struct OverviewHubScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
           .tutorialCardSurface()
 
@@ -228,7 +228,7 @@ struct OverviewHubScreen: View {
                 Text(lesson.summary)
                   .font(.caption)
                   .foregroundStyle(AetherTheme.colors.textMuted)
-                  .lineSpacing(AetherTheme.leading.relaxed)
+                  .lineSpacing(AetherTheme.leading.normal)
               }
               .frame(maxWidth: .infinity, alignment: .leading)
               .tutorialCardInteractive()

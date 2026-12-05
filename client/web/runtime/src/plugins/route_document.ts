@@ -27,7 +27,7 @@ import {trustedHTML} from '../trusted_types';
 import {
   AetherLayoutPayload,
   SlotFragment,
-  appBasePath,
+  appAssetUrl,
   normalizeRouteKey,
   resolveBasePathTarget,
   trustFromResponse,
@@ -49,7 +49,7 @@ export const ATTR_ROUTE_SCRIPT = 'ae-route-script';
  * route scripts are served (the SSR's `route_script_url`).
  */
 export function routeScriptsUrlPrefix(): string {
-  return `${appBasePath()}${ROUTE_SCRIPTS_URL_PREFIX}`;
+  return appAssetUrl(ROUTE_SCRIPTS_URL_PREFIX);
 }
 
 /**

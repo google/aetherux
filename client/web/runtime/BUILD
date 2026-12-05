@@ -14,7 +14,7 @@
 
 # Bazel target for distributing AetherUX Zero-VDOM Web Client Assets cleanly.
 
-load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//build_defs:rust.bzl", "rust_library")
 
 licenses(["notice"])
 
@@ -127,7 +127,7 @@ $(execpath //client/web/runtime/plan:aether_runtime_builder) build --quiet \\
     --mode @MODE@ \\
     --config $(execpath preview_app_config.json) \\
     --src $$(dirname $(execpath src/aether.ts)) \\
-    --esbuild $(execpath //third_party/golang/esbuild/cmd/esbuild) \\
+    --esbuild $(execpath //deps/web:esbuild) \\
     --out $$tmp \\
     --out-js $@ && \\
 rm -rf $$tmp
@@ -137,7 +137,7 @@ rm -rf $$tmp
     ),
     tools = [
         "//client/web/runtime/plan:aether_runtime_builder",
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
 
@@ -163,10 +163,10 @@ genrule(
     ],
     cmd = """
 mkdir -p $(@D)/dist && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/media_query.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/media_query.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none --target=es2020 --outfile=$@
 """,
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 )
 
@@ -184,10 +184,10 @@ genrule(
     ],
     cmd = """
 mkdir -p $(@D)/dist && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/color_scheme.js) --minify --legal-comments=none --target=es2020 --tsconfig-raw={} --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/color_scheme.js) --minify --legal-comments=none --target=es2020 --tsconfig-raw={} --outfile=$@
 """,
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 )
 
@@ -210,13 +210,13 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/color_scheme
     ],
     cmd = """
 mkdir -p $(@D) && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/sandbox_runner.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/sandbox_runner.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
 """.replace(
         "@FLAGS@",
         mode["flags"],
     ),
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
 
@@ -424,7 +424,7 @@ _ESM_PLUGINS = {
         "",
     ),
     # Lazy chunk for agent tools (`useTool`): WebMCP registration of the
-    # screen's tool table (`data-ae-tools`), loaded only on screens with tools.
+    # screen's tool table (`ae-tools`), loaded only on screens with tools.
     "webmcp": (
         [
             "src/plugins/webmcp.ts",
@@ -445,7 +445,7 @@ _ESM_PLUGINS = {
     ],
     cmd = """
 mkdir -p $(@D) && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath @ENTRY@) --bundle --format=esm --preserve-symlinks --loader:.ts=ts @EXTRA@ --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath @ENTRY@) --bundle --format=esm --preserve-symlinks --loader:.ts=ts @EXTRA@ --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
 """.replace(
         "@ENTRY@",
         plugin_srcs[0],
@@ -454,7 +454,7 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath @ENTRY@) --bundl
         mode["flags"],
     ),
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for plugin, (plugin_srcs, extra) in _ESM_PLUGINS.items() for sfx, mode in _BUILD_MODES.items()]
 
@@ -476,13 +476,13 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath @ENTRY@) --bundl
     cmd = """
 mkdir -p $(@D) && \\
 @RUNNER_TAG_CMD@ && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/plugins/sandbox.ts) --bundle --format=esm --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ "--define:SANDBOX_RUNNER_URL=\\"/_aether/scripts/sandbox_runner.$$RUNNER_TAG.js\\"" --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/plugins/sandbox.ts) --bundle --format=esm --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ "--define:SANDBOX_RUNNER_URL=\\"/_aether/scripts/sandbox_runner.$$RUNNER_TAG.js\\"" --target=es2020 --outfile=$@
 """.replace("@RUNNER_TAG_CMD@", _RUNNER_TAG_CMD).replace("@SFX@", sfx).replace(
         "@FLAGS@",
         mode["flags"],
     ),
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
 
@@ -499,13 +499,13 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/plugins/sand
     ],
     cmd = """
 mkdir -p $(@D) && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/plugins/mcp_app_guest.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/plugins/mcp_app_guest.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
 """.replace(
         "@FLAGS@",
         mode["flags"],
     ),
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
 
@@ -521,13 +521,13 @@ $(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/plugins/mcp_
     ],
     cmd = """
 mkdir -p $(@D) && \\
-$(execpath //third_party/golang/esbuild/cmd/esbuild) $(execpath src/sw.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
+$(execpath //deps/web:esbuild) $(execpath src/sw.ts) --bundle --format=iife --preserve-symlinks --loader:.ts=ts --minify --legal-comments=none @FLAGS@ --target=es2020 --outfile=$@
 """.replace(
         "@FLAGS@",
         mode["flags"],
     ),
     tools = [
-        "//third_party/golang/esbuild/cmd/esbuild",
+        "//deps/web:esbuild",
     ],
 ) for sfx, mode in _BUILD_MODES.items()]
 

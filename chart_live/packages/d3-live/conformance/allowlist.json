@@ -1,0 +1,25 @@
+{
+  "extra_exports": {
+    "version": "the engine's own version string",
+    "sankey": "d3-sankey plugin, bundled because LLMs reach for it",
+    "sankeyCenter": "d3-sankey plugin",
+    "sankeyJustify": "d3-sankey plugin",
+    "sankeyLeft": "d3-sankey plugin",
+    "sankeyLinkHorizontal": "d3-sankey plugin",
+    "sankeyRight": "d3-sankey plugin",
+    "csv": "d3-fetch stand-in: fails with DL301 and a pass-the-data hint (no network in the sandbox)",
+    "dsv": "d3-fetch stand-in (DL301)",
+    "html": "d3-fetch stand-in (DL301)",
+    "image": "d3-fetch stand-in (DL301)",
+    "json": "d3-fetch stand-in (DL301)",
+    "svg": "d3-fetch stand-in (DL301)",
+    "text": "d3-fetch stand-in (DL301)",
+    "tsv": "d3-fetch stand-in (DL301)",
+    "xml": "d3-fetch stand-in (DL301)",
+    "buffer": "d3-fetch stand-in (DL301)",
+    "blob": "d3-fetch stand-in (DL301)"
+  },
+  "exports": {},
+  "methods": {},
+  "cases": {}
+}

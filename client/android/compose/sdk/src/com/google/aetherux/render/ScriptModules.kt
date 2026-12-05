@@ -99,14 +99,16 @@ object ScriptModules {
 
   /**
    * Registers the kernel table a native library exports, under [extension]. Load the library with
-   * `System.loadLibrary` first. The defaults are Three-Live's kernel library symbols.
+   * `System.loadLibrary` first. [tableSymbol], [abiSymbol] and [freeSymbol] name the library's C
+   * ABI v1 exports (`core/src/script_kernels.rs`); the package that ships the library supplies
+   * them.
    */
   fun registerKernelLibrary(
     extension: String,
     library: String,
-    tableSymbol: String = "three_live_kernels_table",
-    abiSymbol: String = "three_live_kernels_abi_version",
-    freeSymbol: String = "three_live_kernel_free",
+    tableSymbol: String,
+    abiSymbol: String,
+    freeSymbol: String,
   ) {
     nativeRegisterKernelLibrary(extension, library, tableSymbol, abiSymbol, freeSymbol)?.let {
       throw ScriptModuleException(it)
@@ -132,6 +134,15 @@ object ScriptModules {
       Array(paths.size) { i -> assets.open(paths[i]).use { it.readBytes().decodeToString() } }
     nativeRegisterIndex(index, contents)?.let { throw ScriptModuleException(it) }
     return true
+  }
+
+  /**
+   * Registers modules from an explicit `aether_script_modules.json` index payload and matching
+   * file contents (in `sources` + sorted `chunks` order).
+   */
+  @WorkerThread
+  fun registerIndex(indexJson: String, contents: List<String>) {
+    nativeRegisterIndex(indexJson, contents.toTypedArray())?.let { throw ScriptModuleException(it) }
   }
 
   private const val BUNDLED_INDEX = "aether_script_modules.json"

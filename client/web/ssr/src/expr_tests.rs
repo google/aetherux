@@ -910,3 +910,52 @@ fn text_slots_split_only_string_joins() {
     // A numeric `+` alone is one segment.
     assert_eq!(segments(&add(ident("level"), int(1))), 1);
 }
+
+#[test]
+fn map_comprehension_parenthesizes_object_literal_arrow_body() {
+    use expr_rust_proto::expr::create_struct::Entry;
+    use expr_rust_proto::expr::{CreateList, CreateStruct};
+
+    let mut spread_obj = ProtoExpr::new();
+    {
+        let mut s = CreateStruct::new();
+        let mut base = Entry::new();
+        base.set_field_key("_ae_base");
+        base.set_value(ident("t"));
+        s.entries_mut().push(base);
+        let mut sel = Entry::new();
+        sel.set_field_key("selected");
+        let mut b = ProtoExpr::new();
+        b.const_expr_mut().set_bool_value(true);
+        sel.set_value(b);
+        s.entries_mut().push(sel);
+        spread_obj.set_struct_expr(s);
+    }
+
+    let mut singleton = ProtoExpr::new();
+    {
+        let mut l = CreateList::new();
+        l.elements_mut().push(spread_obj);
+        singleton.set_list_expr(l);
+    }
+
+    let mut comp = ProtoExpr::new();
+    {
+        let mut c = comp.comprehension_expr_mut();
+        c.set_iter_var("t");
+        c.set_iter_range(ident("state.threads"));
+        c.set_accu_var("__result__");
+        c.set_accu_init(ProtoExpr::new());
+        let mut cond = ProtoExpr::new();
+        cond.const_expr_mut().set_bool_value(true);
+        c.set_loop_condition(cond);
+        c.set_loop_step(call("_+_", None, vec![ident("__result__"), singleton]));
+        c.set_result(ident("__result__"));
+    }
+
+    let emitted = js(&comp);
+    assert!(
+        emitted.contains("__ae_r.map((t) => ({...(t), selected: true}))"),
+        "map arrow returning an object literal must wrap it in parens, got: {emitted}"
+    );
+}

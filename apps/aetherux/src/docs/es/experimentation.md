@@ -12,29 +12,21 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Experimentación y pruebas A/B"
+title: "Ejecutar experimentos"
+sidebar_title: "Ejecutar experimentos"
+description: "Lanza variantes de diseño A/B multiplataforma y evalúa marcas de funciones en Android, iOS, Web y Flutter sin publicar nuevas versiones en las tiendas de apps."
 layout: "default"
 ---
 
-Aether admite pruebas A/B multiplataforma y marcas de funciones (feature flags) en la capa de diseño para que puedas implementar experimentos de interfaz de usuario en Android, iOS y la Web sin publicar nuevos binarios de cliente.
-
-## Arquitectura
-
-Dado que tu backend o CDN sirve diseños compilados de forma dinámica, puedes dirigir a los usuarios hacia variantes de experimentos antes de que se renderice la pantalla:
-
-```text
-Client Request (User ID: 84920)
-       │
-       ▼
-Edge Router / Proxy (Bucketing Rule: 50/50 Variant A / Variant B)
-       │
-       ├─► Variant A (Standard Checkout Flow)
-       └─► Variant B (Simplified 1-Click Checkout Flow)
-```
+Aether evalúa variantes de ruta A/B y marcas de funciones en la capa de
+diseño para que puedas lanzar experimentos de IU en Android, iOS, Web y
+Flutter sin publicar nuevos binarios de cliente.
 
 ## Enrutamiento de variantes basado en encabezados
 
-Los proxies inversos y los nodos perimetrales de CDN pueden seleccionar una variante de diseño estableciendo el encabezado de solicitud `X-Aether-Variant`:
+Los proxies inversos, los nodos de borde de CDN y los enrutadores de
+backend pueden intercambiar el diseño completo de una ruta antes del
+renderizado estableciendo el encabezado de solicitud `X-Aether-Variant`:
 
 ```http
 GET /checkout HTTP/1.1
@@ -42,15 +34,26 @@ Host: sdui.example.com
 X-Aether-Variant: checkout_v2_express
 ```
 
-El servidor de Aether resuelve y entrega el diseño que coincide con el identificador de variante solicitado.
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    Req["Solicitud del cliente (/checkout)"] --> Edge["Enrutador de borde (X-Aether-Variant)"]
+    Edge -->|control| Base["checkout.pb (estándar)"]
+    Edge -->|checkout_v2_express| Exp["checkout_v2_express.pb (1 clic)"]
+```
 
-## Marcas de funciones en rutas
+`aether server` resuelve y sirve el archivo `.pb` compilado o el HTML con
+SSR que coincide con el identificador de variante solicitado, recurriendo a
+la ruta base cuando la variante no está presente.
 
-Puedes evaluar marcas de funciones dentro de expresiones de diseño usando
-`useExperiment` (o `sys.experiments.<flag>`) en JSX, `rememberExperiment` en
-Compose y `Aether.experiment('<flag>')` en Dart:
+## Marcas de funciones dentro de las rutas
 
-\=== "Compose"
+Para experimentos más detallados dentro de una sola pantalla, lee marcas
+booleanas o de texto con `rememberExperiment` en Compose,
+`@AetherExperiment` en SwiftUI, `useExperiment` (o
+`sys.experiments.<flag>`) en JSX, o `@Experiment` en Flutter:
+
+=== "Compose"
 
 <!-- snippet: file
 data class Review(val id: String, val text: String)
@@ -70,7 +73,7 @@ fun ProductReviewSection(reviews: List<Review>) {
 }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 import SwiftUI
@@ -109,7 +112,7 @@ export default function ProductReviewSection({ reviews }) {
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 <!-- snippet: file
 class Review { const Review(); }
@@ -147,14 +150,17 @@ class _ProductReviewSectionState extends State<ProductReviewSection> {
 }
 ```
 
-## Adaptadores de experimentos en el servidor
+## Adaptadores de experimentos del lado del servidor
 
-Cuando se sirven diseños en el mismo proceso desde servicios de backend (como C++, Java, Go o Rust), el motor de Aether resuelve las marcas de funciones a través de los callbacks `AetherConfigHooks` registrados en el host (consulta [FFI nativo en el proceso y adaptadores de host](server#in-process-native-ffi-and-host-adapters)).
-
-Los servicios de host evalúan sistemas de experimentación con ámbito de solicitud (como OpenFeature, LaunchDarkly, Statsig o servicios internos de asignación de grupos) pasando el identificador de contexto de la solicitud a `aether_transcode_screen`:
+Al integrar Aether en proceso dentro de backends en C++, Go, Java o Rust,
+el motor resuelve los valores de las marcas por solicitud mediante tus
+callbacks de `AetherConfigHooks` (consulta [FFI nativo en proceso y
+adaptadores de host](server#in-process-native-ffi-and-host-adapters)). Pasa
+el identificador de contexto con ámbito de solicitud —respaldado por
+OpenFeature, LaunchDarkly, Statsig o un servicio interno de asignación de
+grupos— a `aether_transcode_screen`:
 
 ```cpp
-// Pass the request-scoped experiment context to Aether
 AetherBuffer response = aether_transcode_screen(
     engine,
     "/checkout",
@@ -166,10 +172,10 @@ AetherBuffer response = aether_transcode_screen(
 
 ## Telemetría de exposición
 
-Aether no envía eventos de exposición por sí solo. Para registrar impresiones en
-tu canalización de analíticas, haz que la variante experimental informe su
-exposición mediante una [función del host](host_functions) cuando se renderice y
-registra la llamada en la app host:
+Aether nunca emite llamadas de analítica de terceros por su cuenta.
+Registra las exposiciones de experimentos cuando una variante realmente se
+renderice invocando una [función del host](host_functions) y reenviando la
+llamada a la canalización de telemetría de tu app host:
 
 <!-- snippet: host
 class AnalyticsTracker { fun logEvent(name: String, params: Map<String, String?>) {} }
@@ -177,9 +183,8 @@ val analyticsTracker = AnalyticsTracker()
 -->
 
 ```kotlin
-// The variant reports its exposure when it renders:
+// Triggered from the route when the variant renders:
 //   Aether.host("analytics.exposure", "experiment" to "enableNewReviewCard", "variant" to "on")
-// The host app records it in its analytics pipeline.
 HostFunctionRegistry.register("analytics.exposure") { call ->
   analyticsTracker.logEvent(
     "aether_experiment_exposure",
@@ -191,3 +196,12 @@ HostFunctionRegistry.register("analytics.exposure") { call ->
   null
 }
 ```
+
+## Siguientes pasos
+
+*   [Configurar el servidor](server): Conecta `AetherConfigHooks` para
+    servir mediante FFI en proceso.
+*   [Funciones del host](host_functions): Conecta exposiciones y eventos
+    personalizados con Android, iOS, Web y Flutter.
+*   [Privacidad y tratamiento de datos](privacy): Confirma las garantías
+    del entorno de ejecución sin telemetría de Aether.

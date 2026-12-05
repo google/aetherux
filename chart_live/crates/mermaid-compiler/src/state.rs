@@ -410,6 +410,7 @@ pub(crate) fn compile_state_diagram_into_svg<S: SvgSink>(
                         invisible: false,
                         custom_stroke: None,
                         custom_stroke_width: None,
+                        id: None,
                     });
                     continue;
                 }

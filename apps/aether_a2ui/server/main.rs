@@ -1045,4 +1045,54 @@ mod tests {
             "gRPC ActionResponse must carry tree_patches"
         );
     }
+
+    #[tokio::test]
+    async fn index_landing_page_uses_column_layout_and_has_no_diagnostics() {
+        let app = test_router();
+        let resp = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("GET")
+                    .uri("/")
+                    .header("accept", "text/html")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let html = String::from_utf8_lossy(
+            &axum::body::to_bytes(resp.into_body(), 2 * 1024 * 1024).await.unwrap(),
+        )
+        .into_owned();
+        assert!(
+            !html.contains(r#"class="ae-box""#),
+            "index page must not stack interactive buttons inside an overlay Box"
+        );
+        assert!(html.contains(r#"ae-to="/restaurants""#), "missing /restaurants navigation button");
+        assert!(html.contains(r#"ae-to="/contact""#), "missing /contact navigation button");
+        assert!(
+            html.contains(r#"ae-to="/restaurants/booking""#),
+            "missing /restaurants/booking navigation button"
+        );
+        assert!(
+            html.contains(r#"ae-to="/restaurants/confirmation""#),
+            "missing /restaurants/confirmation navigation button"
+        );
+        assert!(
+            html.contains("@layer theme") && html.contains("button:where(:not(.ae-switch"),
+            "app must bundle src/styles/theme.css and theme.web.css so A2UI buttons are styled"
+        );
+
+        // The bundler omits `index.diagnostics.json` when a route is completely clean.
+        let diag_path = resolve_app_root().join("dist/index.diagnostics.json");
+        if diag_path.exists() {
+            let raw = std::fs::read_to_string(&diag_path).expect("read index.diagnostics.json");
+            let diag: serde_json::Value =
+                serde_json::from_str(&raw).expect("parse index.diagnostics.json");
+            assert_eq!(diag["total_errors"].as_u64(), Some(0), "index errors: {diag}");
+            assert_eq!(diag["total_warnings"].as_u64(), Some(0), "index warnings: {diag}");
+            assert_eq!(diag["total_suggestions"].as_u64(), Some(0), "index suggestions: {diag}");
+        }
+    }
 }

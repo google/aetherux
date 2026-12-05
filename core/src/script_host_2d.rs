@@ -13,15 +13,16 @@
 // limitations under the License.
 
 //! Boa host bindings for retained-scene lowering (`lowerScene`) and the
-//! generic 2D kernels (`pointInPath`, `delaunay`, `contours`, `forceStep`,
-//! `applyAttrs`) exposed on `globalThis.__aether_host__`.
+//! generic 2D kernels (`pointInPath`, `applyAttrs`) exposed on
+//! `globalThis.__aether_host__`. Library-specific kernels come from native
+//! kernel extensions (`script_kernels.rs`), not from here.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
 use boa_engine::builtins::typed_array::TypedArrayKind;
 use boa_engine::object::builtins::{
-    AlignedVec, JsArray, JsArrayBuffer, JsFloat64Array, JsTypedArray, JsUint32Array, JsUint8Array,
+    AlignedVec, JsArrayBuffer, JsTypedArray, JsUint8Array,
 };
 use boa_engine::object::ObjectInitializer;
 use boa_engine::property::Attribute;
@@ -30,10 +31,7 @@ use boa_engine::{js_string, Context, JsNativeError, JsObject, JsResult, JsString
 use crate::canvas2d::{
     parse_css_color_argb, BulkAttrColumn, LoweredSceneReport, RetainedSvgScene, SceneBudget,
 };
-use crate::kernels_2d::{
-    contours, delaunay, force_step, point_in_path, point_in_svg_path, ForceOptions, PathSeg,
-    FORCE_LINK_STRIDE, FORCE_NODE_STRIDE, MAX_CONTOUR_CELLS, MAX_KERNEL_POINTS,
-};
+use crate::kernels_2d::{point_in_path, point_in_svg_path, PathSeg, MAX_KERNEL_POINTS};
 
 const MAX_SCENES_PER_MODULE: usize = 64;
 
@@ -71,24 +69,6 @@ fn make_u8_array(bytes: &[u8], context: &mut Context) -> JsResult<JsValue> {
     aligned.extend_from_slice(bytes);
     let buf = JsArrayBuffer::from_byte_block(aligned, context)?;
     Ok(JsUint8Array::from_array_buffer(buf, context)?.into())
-}
-
-fn make_u32_array(vals: &[u32], context: &mut Context) -> JsResult<JsValue> {
-    let mut aligned = AlignedVec::with_capacity(64, vals.len() * 4);
-    for &v in vals {
-        aligned.extend_from_slice(&v.to_ne_bytes());
-    }
-    let buf = JsArrayBuffer::from_byte_block(aligned, context)?;
-    Ok(JsUint32Array::from_array_buffer(buf, context)?.into())
-}
-
-fn make_f64_array(vals: &[f64], context: &mut Context) -> JsResult<JsValue> {
-    let mut aligned = AlignedVec::with_capacity(64, vals.len() * 8);
-    for &v in vals {
-        aligned.extend_from_slice(&v.to_ne_bytes());
-    }
-    let buf = JsArrayBuffer::from_byte_block(aligned, context)?;
-    Ok(JsFloat64Array::from_array_buffer(buf, context)?.into())
 }
 
 /// Reads a `Vec<f64>` from a `Float64Array`, `Float32Array`, or JS `Array`.
@@ -298,152 +278,6 @@ pub(super) fn host_point_in_path(
     }
     segs.push(PathSeg::ClosePath);
     Ok(JsValue::new(point_in_path(&segs, x, y, evenodd)))
-}
-
-/// `__aether_host__.delaunay(coords)`
-pub(super) fn host_delaunay(
-    _: &JsValue,
-    args: &[JsValue],
-    context: &mut Context,
-) -> JsResult<JsValue> {
-    let first = args.first().ok_or_else(|| js_type_err("delaunay requires coordinates"))?;
-    let coords = extract_f64_vec(first, MAX_KERNEL_POINTS * 2, context)?;
-    let n = (coords.len() / 2).max(1) as u64;
-    let log_n = (64 - n.leading_zeros()).max(1) as u64;
-    charge_work(n.saturating_mul(log_n))?;
-    let res = delaunay(&coords).map_err(js_range_err)?;
-    let tris = make_u32_array(&res.triangles, context)?;
-    let hull = make_u32_array(&res.hull, context)?;
-    Ok(ObjectInitializer::new(context)
-        .property(js_string!("triangles"), tris, Attribute::all())
-        .property(js_string!("hull"), hull, Attribute::all())
-        .build()
-        .into())
-}
-
-/// `__aether_host__.contours(values, width, height, thresholds)`
-pub(super) fn host_contours(
-    _: &JsValue,
-    args: &[JsValue],
-    context: &mut Context,
-) -> JsResult<JsValue> {
-    let vals_arg = args.first().ok_or_else(|| js_type_err("contours requires values"))?;
-    let width = args.get(1).map(|v| v.to_number(context)).transpose()?.unwrap_or(0.0) as usize;
-    let height = args.get(2).map(|v| v.to_number(context)).transpose()?.unwrap_or(0.0) as usize;
-    let thresh_arg = args.get(3).ok_or_else(|| js_type_err("contours requires thresholds"))?;
-    let values = extract_f64_vec(vals_arg, MAX_CONTOUR_CELLS, context)?;
-    let thresholds = extract_f64_vec(thresh_arg, 1024, context)?;
-    let work = (width as u64)
-        .saturating_mul(height as u64)
-        .saturating_mul((thresholds.len() as u64).max(1));
-    charge_work(work.max(1))?;
-    let bands = contours(&values, width, height, &thresholds).map_err(js_range_err)?;
-    let out_arr = JsArray::new(context);
-    for band in bands {
-        let polys = JsArray::new(context);
-        for poly in band.coordinates {
-            let rings = JsArray::new(context);
-            for ring in poly {
-                let pts = JsArray::new(context);
-                for pt in ring {
-                    let pair =
-                        JsArray::from_iter([JsValue::new(pt[0]), JsValue::new(pt[1])], context);
-                    pts.push(pair, context)?;
-                }
-                rings.push(pts, context)?;
-            }
-            polys.push(rings, context)?;
-        }
-        let item = ObjectInitializer::new(context)
-            .property(js_string!("value"), JsValue::new(band.value), Attribute::all())
-            .property(js_string!("coordinates"), polys, Attribute::all())
-            .build();
-        out_arr.push(item, context)?;
-    }
-    Ok(out_arr.into())
-}
-
-/// `__aether_host__.forceStep(nodes, links?, options?)`
-pub(super) fn host_force_step(
-    _: &JsValue,
-    args: &[JsValue],
-    context: &mut Context,
-) -> JsResult<JsValue> {
-    let nodes_arg = args.first().ok_or_else(|| js_type_err("forceStep requires nodes"))?;
-    let mut nodes = extract_f64_vec(nodes_arg, MAX_KERNEL_POINTS * FORCE_NODE_STRIDE, context)?;
-    let links = match args.get(1) {
-        Some(v) if !v.is_null_or_undefined() => {
-            extract_f64_vec(v, MAX_KERNEL_POINTS * 4 * FORCE_LINK_STRIDE, context)?
-        }
-        _ => Vec::new(),
-    };
-    let mut opts = ForceOptions::default();
-    if let Some(opt_obj) = args.get(2).and_then(JsValue::as_object) {
-        if let Some(v) = obj_opt_f64(&opt_obj, "alpha", context)? {
-            opts.alpha = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "alphaMin", context)? {
-            opts.alpha_min = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "alphaDecay", context)? {
-            opts.alpha_decay = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "alphaTarget", context)? {
-            opts.alpha_target = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "velocityDecay", context)? {
-            opts.velocity_decay = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "chargeStrength", context)? {
-            opts.charge_strength = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "theta", context)? {
-            opts.theta = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "distanceMin", context)? {
-            opts.distance_min = v;
-        }
-        if let Some(v) = obj_opt_f64(&opt_obj, "distanceMax", context)? {
-            opts.distance_max = v;
-        }
-        if let (Some(cx), Some(cy)) =
-            (obj_opt_f64(&opt_obj, "centerX", context)?, obj_opt_f64(&opt_obj, "centerY", context)?)
-        {
-            opts.center = Some((cx, cy));
-        }
-        if let Some(px) = obj_opt_f64(&opt_obj, "posX", context)? {
-            let sx = obj_opt_f64(&opt_obj, "posStrengthX", context)?.unwrap_or(0.1);
-            opts.pos_x = Some((px, sx));
-        }
-        if let Some(py) = obj_opt_f64(&opt_obj, "posY", context)? {
-            let sy = obj_opt_f64(&opt_obj, "posStrengthY", context)?.unwrap_or(0.1);
-            opts.pos_y = Some((py, sy));
-        }
-        if let Some(r) = obj_opt_f64(&opt_obj, "collideRadius", context)? {
-            opts.collide_radius = r;
-        }
-        if let Some(s) = obj_opt_f64(&opt_obj, "collideStrength", context)? {
-            opts.collide_strength = s;
-        }
-        if let Some(t) = obj_opt_f64(&opt_obj, "ticks", context)? {
-            if t.is_finite() && t >= 1.0 {
-                opts.ticks = (t as u32).min(crate::kernels_2d::MAX_FORCE_TICKS);
-            }
-        }
-    }
-    let n = (nodes.len() / FORCE_NODE_STRIDE).max(1) as u64;
-    let log_n = (64 - n.leading_zeros()).max(1) as u64;
-    let link_n = (links.len() / FORCE_LINK_STRIDE) as u64;
-    let work = (opts.ticks as u64).saturating_mul(n.saturating_mul(log_n).saturating_add(link_n));
-    charge_work(work.max(1))?;
-
-    let alpha = force_step(&mut nodes, &links, &opts).map_err(js_range_err)?;
-    let out_nodes = make_f64_array(&nodes, context)?;
-    Ok(ObjectInitializer::new(context)
-        .property(js_string!("nodes"), out_nodes, Attribute::all())
-        .property(js_string!("alpha"), JsValue::new(alpha), Attribute::all())
-        .build()
-        .into())
 }
 
 /// `__aether_host__.applyAttrs(spec)`

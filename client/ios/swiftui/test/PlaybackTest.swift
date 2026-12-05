@@ -15,7 +15,7 @@
 import Foundation
 import XCTest
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// `Playback` against `conformance/testdata/playback_corpus.json`, the corpus the core,
 /// web and Android playbacks run too.

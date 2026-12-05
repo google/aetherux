@@ -20,12 +20,12 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 #if canImport(AppKit)
   import AppKit
 
-  /// Targeted unit tests for the macOS / AppKit-specific code paths in `aether_client_ios_sdk`
+  /// Targeted unit tests for the macOS / AppKit-specific code paths in `AetherUXSdk`
   /// (`RichTextNSView`, `FastTextActionNSView`, `ScrollProxyRegistry` on `NSScrollView`,
   /// `FocusRegistry` on `NSTextField`, `AetherAppDelegate` on `NSApplicationDelegate`, and
   /// `NSPasteboard` / `PlatformShim`).

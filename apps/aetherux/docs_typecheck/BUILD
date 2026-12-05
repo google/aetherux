@@ -16,14 +16,12 @@
 # site docs (all locales) against the real SDKs plus the Aether stubs. See
 # `docs_snippets.py` for the hidden `<!-- snippet: ... -->` context comments.
 
-load("//dart:build_defs.bzl", "dart_library", "dart_package")
-load("//javascript/typescript:build_defs.bzl", "disable_taze", "ts_library")
-load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/build_defs/android:rules.bzl", "android_library")
-load("//tools/build_defs/apple:ios.bzl", "ios_build_test")
-load("//tools/build_defs/build_test:build_test.bzl", "build_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:android.bzl", "android_library")
+load("//build_defs:apple.bzl", "ios_build_test", "swift_library")
+load("//build_defs:dart.bzl", "dart_library", "dart_package", "dart_package_uri")
+load("//build_defs:python.bzl", "py_binary", "py_test")
+load("//build_defs:testing.bzl", "build_test")
+load("//build_defs:typescript.bzl", "disable_taze", "ts_library")
 
 licenses(["notice"])
 
@@ -31,6 +29,8 @@ package(
     default_applicable_licenses = ["//:license"],
     default_visibility = ["//visibility:private"],
 )
+
+disable_taze(reason = "Generated snippet typecheck targets resolve against Aether ambient declarations.")
 
 dart_package(sound_null_safety = True)
 
@@ -92,22 +92,22 @@ android_library(
     ],
     deps = [
         "//compilers/compose:aether_stubs",
-        "//third_party/java/androidx/compose/animation",
-        "//third_party/java/androidx/compose/animation/animation_core",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material/icons_core",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/graphics",
-        "//third_party/java/androidx/compose/ui/text",
-        "//third_party/java/androidx/compose/ui/unit",
-        "//third_party/java/androidx/core",
-        "//third_party/java/androidx/navigation/common",
-        "//third_party/java/androidx/navigation/compose",
-        "//third_party/java/androidx/navigation/runtime",
-        "//third_party/java/coil3:coil_compose",
+        "//deps/java:androidx_compose_animation",
+        "//deps/java:androidx_compose_animation_animation_core",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_material_icons_core",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_text",
+        "//deps/java:androidx_compose_ui_unit",
+        "//deps/java:androidx_core",
+        "//deps/java:androidx_navigation_common",
+        "//deps/java:androidx_navigation_compose",
+        "//deps/java:androidx_navigation_runtime",
+        "//deps/java:coil_compose",
     ],
 )
 
@@ -133,14 +133,14 @@ android_library(
     ],
     deps = [
         "//client/android/compose:aether_client_android_sdk",
-        "//third_party/java/androidx/activity",
-        "//third_party/java/androidx/activity/compose",
-        "//third_party/java/androidx/compose/foundation",
-        "//third_party/java/androidx/compose/foundation/layout",
-        "//third_party/java/androidx/compose/material3",
-        "//third_party/java/androidx/compose/runtime",
-        "//third_party/java/androidx/compose/ui",
-        "//third_party/java/androidx/compose/ui/unit",
+        "//deps/java:androidx_activity",
+        "//deps/java:androidx_activity_compose",
+        "//deps/java:androidx_compose_foundation",
+        "//deps/java:androidx_compose_foundation_layout",
+        "//deps/java:androidx_compose_material3",
+        "//deps/java:androidx_compose_runtime",
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_unit",
     ],
 )
 
@@ -159,18 +159,18 @@ swift_library(
     srcs = [
         ":swift_snippets",
         "//apps/aetherux/src/swiftui:global_css_styles_swift",
-        "//compilers/swiftui:lib/AetherSwiftDSL.swift",
+        "//compilers/swiftui:aether_swift_dsl_srcs",
         "//compilers/swiftui:testdata/typecheck/ScreenMetadata.swift",
     ],
     tags = ["manual"],
     deps = [
-        "//third_party/apple_frameworks:AVKit",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:MapKit",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:UniformTypeIdentifiers",
-        "//third_party/apple_frameworks:WebKit",
+        "//deps/apple:AVKit",
+        "//deps/apple:Foundation",
+        "//deps/apple:MapKit",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:UniformTypeIdentifiers",
+        "//deps/apple:WebKit",
     ],
 )
 
@@ -185,20 +185,14 @@ genrule(
 swift_library(
     name = "swift_host_snippets_typecheck",
     srcs = [":swift_host_snippets"],
-    copts = [
-        "-module-alias",
-        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-    ],
     tags = ["manual"],
     deps = [
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/swiftui:aether_client_ios_sdk_lib",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:UserNotifications",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:UserNotifications",
     ],
 )
 
@@ -213,7 +207,7 @@ ios_build_test(
 
 # --- Flutter / Dart ----------------------------------------------------------
 
-_DART_STUB_PKG = "package:aether_ux.compilers.flutter.typecheck"
+_DART_STUB_PKG = dart_package_uri("//compilers/flutter/typecheck")
 
 _DART_SCREEN_IMPORT_MAP = ",".join([
     "package:flutter/material.dart=package:material_ui/material_ui.dart",
@@ -232,7 +226,7 @@ _DART_SCREEN_IMPORT_MAP = ",".join([
 
 _DART_HOST_IMPORT_MAP = ",".join([
     "package:flutter/material.dart=package:material_ui/material_ui.dart",
-    "package:aether_flutter/=package:aether_flutter/",
+    "package:aether_flutter/=" + dart_package_uri("//client/flutter/sdk") + "/",
 ])
 
 genrule(
@@ -250,14 +244,14 @@ dart_library(
     required_libs = ["ui"],
     deps = [
         "//compilers/flutter/typecheck:aether_flutter_stubs",
-        "//third_party/dart/flutter",
-        "//third_party/dart/flutter_svg",
-        "//third_party/dart/http",
-        "//third_party/dart/intl",
-        "//third_party/dart/material_ui",
-        "//third_party/dart/share_plus",
-        "//third_party/dart/url_launcher",
-        "//third_party/dart/webview_flutter:webview_flutter_latest",
+        "//deps/dart:flutter",
+        "//deps/dart:flutter_svg",
+        "//deps/dart:http",
+        "//deps/dart:intl",
+        "//deps/dart:material_ui",
+        "//deps/dart:share_plus",
+        "//deps/dart:url_launcher",
+        "//deps/dart:webview_flutter",
     ],
 )
 
@@ -276,7 +270,7 @@ dart_library(
     required_libs = ["ui"],
     deps = [
         "//client/flutter/sdk:aether_flutter",
-        "//third_party/dart/material_ui",
+        "//deps/dart:material_ui",
     ],
 )
 

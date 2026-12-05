@@ -26,17 +26,22 @@ The generated archive contains:
   │   ├── aether               # Master CLI driver
   │   ├── aether_server        # Stripped Rust HTTP/SSE & Studio server binary
   │   ├── aether_bundler       # Stripped Rust layout compiler & IR bundler
-  │   ├── aether_render        # Stripped Rust headless PNG renderer, simulator & MCP server
+  │   ├── aether_render        # Stripped Rust headless PNG renderer, simulator
+  & MCP server
   │   ├── aether_compiler_cli  # Stripped Rust single-file template compiler
   │   ├── aether_inspect       # Stripped Rust design mockup pixel inspector
   │   ├── aether_fit_cli       # Stripped Rust numeric style literal tuner
   │   ├── aether_fix_cli       # Stripped Rust automated compiler autofix CLI
   │   └── aether_i18n          # Stripped Rust i18n catalog extractor & linter
   ├── lib/
-  │   ├── tools/               # scaffolder, dev_runner, doctor, build_common, etc.
+  │   ├── tools/               # scaffolder, dev_runner, doctor, build_common,
+  etc.
   │   ├── templates/blank/     # Unified blank starter template
-  │   ├── runtime/             # Web runtime sources + canonical .d.ts & tsconfig.json
+  │   ├── runtime/             # Web runtime sources + canonical .d.ts &
+  tsconfig.json
   │   ├── skills/              # Agent skills staged by `aether init`
+  │   ├── fonts/               # Bundled fonts (primary + RTL); `aether fonts
+  install` adds packs
   │   └── assets/              # Studio assets & canonical design tokens
   └── version.json             # Release metadata & checksums
 """
@@ -45,10 +50,12 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import gzip
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import stat
 import subprocess
@@ -63,6 +70,283 @@ SUPPORTED_TARGETS = {
     "linux-x64": "Linux x86_64 (glibc 2.31+, WSL2, Cloudtop, Docker)",
     "linux-arm64": "Linux ARM64 / aarch64 (Graviton, Pi 5, Docker ARM)",
 }
+
+
+# The renderer's font tables (the single source of truth for which faces ship).
+FAST_TEXT_RS = os.path.join(PROJECT_ROOT, "core", "src", "fast_text.rs")
+
+# Font packs every release includes; `aether fonts install` downloads the rest.
+DEFAULT_FONT_PACKS = ("rtl",)
+
+# License files copied next to each face (from its directory or an ancestor).
+# The fonts directory's license texts and the index of which covers each face.
+FONT_LICENSE_NAMES = ("README.md", "LICENSE-Apache.txt", "LICENSE-OFL.txt")
+
+
+def _rust_const_block(source: str, name: str) -> str:
+  """The text of `pub(crate)? const NAME: ... = ...;` in `source`."""
+  match = re.search(
+      r"const\s+" + re.escape(name) + r"\s*:[^=]*=\s*(&\[.*?\n\];)",
+      source,
+      re.S,
+  )
+  if not match:
+    raise ValueError(f"const {name} not found in {FAST_TEXT_RS}")
+  return match.group(1)
+
+
+def read_font_tables(
+    fast_text_rs: str = FAST_TEXT_RS,
+) -> tuple[list[str], dict[str, list[str]]]:
+  """The primary faces and the font packs (name -> faces) the renderer loads.
+
+  Parsed from `core/src/fast_text.rs` (`HERMETIC_PRIMARY_FONTS`, `FONT_PACKS`),
+  so a face added there ships without touching this script.
+
+  Args:
+    fast_text_rs: The renderer source holding the tables.
+
+  Returns:
+    (primary faces, pack name -> faces), as file names in the fonts directory.
+
+  Raises:
+    ValueError: The tables are not in `fast_text_rs`.
+  """
+  with open(fast_text_rs, encoding="utf-8") as f:
+    source = f.read()
+  primary = re.findall(
+      r'"([^"/]+\.ttf)"',
+      _rust_const_block(source, "HERMETIC_PRIMARY_FONTS"),
+  )
+  packs: dict[str, list[str]] = {}
+  block = _rust_const_block(source, "FONT_PACKS")
+  for entry in re.finditer(
+      r'\(\s*"([a-z0-9_-]+)"\s*,\s*&\[(.*?)\]\s*,?\s*\)', block, re.S
+  ):
+    packs[entry.group(1)] = re.findall(r'"([^"/]+\.ttf)"', entry.group(2))
+  if not primary or not packs:
+    raise ValueError(f"no font tables parsed from {fast_text_rs}")
+  return primary, packs
+
+
+def font_root_candidates(
+    render_binary: str | None, explicit: str | None = None
+) -> list[str]:
+  """Directories that may be the fonts directory.
+
+  Args:
+    render_binary: The renderer binary, whose Bazel runfiles hold the fonts.
+    explicit: `--fonts-src`, checked first.
+
+  Returns:
+    In order: `explicit`, the runfiles' `fonts/` (where the runfiles manifest
+    puts it, or under `<binary>.runfiles/<workspace>`), then `bazel-bin/fonts`
+    and `fonts/` in the source tree's ancestors.
+  """
+  candidates: list[str] = []
+  if explicit:
+    candidates.append(explicit)
+  if render_binary:
+    runfiles = render_binary + ".runfiles"
+    manifest = os.path.join(runfiles, "MANIFEST")
+    if os.path.isfile(manifest):
+      with open(manifest, encoding="utf-8") as f:
+        for line in f:
+          key, _, target = line.rstrip("\n").partition(" ")
+          if key.endswith("/fonts/README.md") or key == "fonts/README.md":
+            in_tree = os.path.join(runfiles, key)
+            candidates.append(
+                os.path.dirname(in_tree if os.path.exists(in_tree) else target)
+            )
+            break
+    if os.path.isdir(runfiles):
+      for d in sorted(os.listdir(runfiles)):
+        candidates.append(os.path.join(runfiles, d, "fonts"))
+  curr = PROJECT_ROOT
+  while True:
+    candidates.append(os.path.join(curr, "bazel-bin", "fonts"))
+    candidates.append(os.path.join(curr, "fonts"))
+    parent = os.path.dirname(curr)
+    if parent == curr:
+      break
+    curr = parent
+  return candidates
+
+
+def find_font_root(
+    render_binary: str | None, explicit: str | None = None
+) -> str | None:
+  """The first of [`font_root_candidates`] holding the primary faces."""
+  primary, _ = read_font_tables()
+  for cand in font_root_candidates(render_binary, explicit):
+    if os.path.isfile(os.path.join(cand, primary[0])):
+      return cand
+  return None
+
+
+def _font_licenses(roots: list[str], face: str) -> list[tuple[str, str]]:
+  """The license files that ship with `face`, as (root, name) pairs.
+
+  Every face ships with the fonts directory's license texts and its README,
+  which says which license covers which face.
+
+  Args:
+    roots: The directories to look in, in order.
+    face: The face's file name.
+
+  Returns:
+    (root, name) for each license file found.
+  """
+  del face  # Every face ships with the same license files.
+  found = []
+  for name in FONT_LICENSE_NAMES:
+    root = next(
+        (r for r in roots if os.path.isfile(os.path.join(r, name))), None
+    )
+    if root:
+      found.append((root, name))
+  return found
+
+
+def stage_fonts(
+    font_root: str,
+    faces: list[str],
+    dest_root: str,
+    license_roots: list[str] | None = None,
+) -> int:
+  """Copies `faces` and their license files to `dest_root` (same paths).
+
+  Args:
+    font_root: The directory holding the faces.
+    faces: The faces' root-relative paths.
+    dest_root: The destination (`lib/fonts`, or a font pack's staging).
+    license_roots: More directories to find license files in.
+
+  Returns:
+    The bytes copied.
+
+  Raises:
+    FileNotFoundError: A face, or every license file of a face, is missing.
+  """
+  roots = [font_root] + [r for r in license_roots or [] if r != font_root]
+  total = 0
+  for face in faces:
+    src = os.path.join(font_root, face)
+    if not os.path.isfile(src):
+      raise FileNotFoundError(f"font face {face} not found under {font_root}")
+    licenses = _font_licenses(roots, face)
+    if not licenses:
+      raise FileNotFoundError(
+          f"no license file ({', '.join(FONT_LICENSE_NAMES)}) for {face} under"
+          f" {roots}"
+      )
+    for root, rel in [(font_root, face)] + licenses:
+      dest = os.path.join(dest_root, rel)
+      if not os.path.exists(dest):
+        copy_file(os.path.join(root, rel), dest)
+        total += os.path.getsize(dest)
+  return total
+
+
+def write_deterministic_tarball(
+    src_root: str, tarball_path: str, arc_prefix: str = ""
+) -> None:
+  """Writes `src_root` as a .tar.gz that depends only on contents and modes.
+
+  Font packs are built on every release host; identical bytes keep one checksum
+  per pack.
+
+  Args:
+    src_root: The directory to archive.
+    tarball_path: The .tar.gz to write.
+    arc_prefix: A directory to put the files under in the archive.
+  """
+  entries = []
+  for root, dirs, files in os.walk(src_root):
+    dirs.sort()
+    for name in sorted(files):
+      entries.append(os.path.join(root, name))
+  with open(tarball_path, "wb") as raw:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+      with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path in sorted(entries):
+          rel = os.path.relpath(path, src_root)
+          info = tar.gettarinfo(
+              path, arcname=os.path.join(arc_prefix, rel) if arc_prefix else rel
+          )
+          info.mtime = 0
+          info.uid = info.gid = 0
+          info.uname = info.gname = ""
+          info.mode = 0o755 if os.access(path, os.X_OK) else 0o644
+          with open(path, "rb") as f:
+            tar.addfile(info, f)
+
+
+def build_font_packs(
+    font_root: str,
+    packs: dict[str, list[str]],
+    version: str,
+    output_dir: str,
+    release_base_url: str,
+    license_roots: list[str] | None = None,
+) -> dict[str, dict[str, object]]:
+  """Builds `aether-fonts-<pack>-v<version>.tar.gz` for each pack.
+
+  The packs are the same for every target.
+
+  Args:
+    font_root: The directory holding the faces.
+    packs: Pack name -> its faces' root-relative paths.
+    version: The release version.
+    output_dir: Where to write the packs.
+    release_base_url: The URL the release's files download from.
+    license_roots: More directories to find license files in.
+
+  Returns:
+    `version.json`'s `fonts.packs`: name -> file, url, sha256, bytes, faces.
+  """
+  info: dict[str, dict[str, object]] = {}
+  for name, faces in sorted(packs.items()):
+    staging = os.path.join(output_dir, "staging", f"fonts-{name}")
+    if os.path.exists(staging):
+      shutil.rmtree(staging)
+    stage_fonts(font_root, faces, staging, license_roots)
+    file_name = f"aether-fonts-{name}-v{version}.tar.gz"
+    path = os.path.join(output_dir, file_name)
+    write_deterministic_tarball(staging, path)
+    shutil.rmtree(staging)
+    info[name] = {
+        "file": file_name,
+        "url": f"{release_base_url}/{file_name}",
+        "sha256": sha256_file(path),
+        "bytes": os.path.getsize(path),
+        "faces": faces,
+    }
+  return info
+
+
+def append_checksums(sums_path: str, entries: list[tuple[str, str]]) -> None:
+  """Adds `<sha256>  <file>` lines to SHA256SUMS, replacing older ones.
+
+  Every release host appends its own tarball; the font packs are identical on
+  all of them.
+
+  Args:
+    sums_path: The SHA256SUMS file (created if missing).
+    entries: (sha256, file name) pairs to add or replace.
+  """
+  lines: dict[str, str] = {}
+  if os.path.isfile(sums_path):
+    with open(sums_path, encoding="utf-8") as f:
+      for line in f:
+        parts = line.split()
+        if len(parts) == 2:
+          lines[parts[1]] = parts[0]
+  for sha, name in entries:
+    lines[name] = sha
+  with open(sums_path, "w", encoding="utf-8") as f:
+    for name in sorted(lines):
+      f.write(f"{lines[name]}  {name}\n")
 
 
 def detect_host_target() -> str:
@@ -104,16 +388,63 @@ BINARY_SUBDIRS = {
     "aether_compiler_cli": "compilers/jsx",
 }
 
+# `aether_render` also runs `fit`, `fix`, `inspect`, `doctor`, `fonts`, `mcp`.
 REQUIRED_CLI_BINARIES = (
     "aether_server",
     "aether_bundler",
     "aether_render",
     "aether_compiler_cli",
-    "aether_inspect",
-    "aether_fit_cli",
-    "aether_fix_cli",
     "aether_i18n",
 )
+
+# What each flavor ships: `full` is the whole toolchain (apps, dev server,
+# builds); `mcp` is the MCP server and CLI that compile, validate, render, fit
+# and fix SwiftUI, Compose, Flutter and React components (one binary, its fonts
+# and the native render adapters; no Python or templates).
+FLAVORS = ("full", "mcp")
+FLAVOR_BINARIES = {
+    "full": REQUIRED_CLI_BINARIES,
+    "mcp": ("aether_render",),
+}
+
+# The native render adapters for `aether fit --renderer` (lib/harnesses).
+HARNESS_SRC_DIR = os.path.join(PROJECT_ROOT, "tools", "fit", "harnesses")
+
+# The Aether MCP driver, staged as bin/aether.
+MCP_DRIVER = os.path.join(PROJECT_ROOT, "packaging", "mcp", "aether")
+
+
+# The ELF interpreter of binaries built with a hermetic in-house toolchain,
+# which public Linux machines lack.
+INTERNAL_LOADER_MARKER = b"/usr/grte/"
+
+
+def uses_internal_loader(binary_path: str) -> bool:
+  """Whether the ELF binary's interpreter path is [`INTERNAL_LOADER_MARKER`]."""
+  with open(binary_path, "rb") as f:
+    head = f.read(65536)
+  return head.startswith(b"\x7fELF") and INTERNAL_LOADER_MARKER in head
+
+
+def tarball_name_for(flavor: str, version: str, target: str) -> str:
+  """`aether-v1.0.0-linux-x64.tar.gz`, or `aether-mcp-v1.0.0-...`."""
+  prefix = "aether" if flavor == "full" else f"aether-{flavor}"
+  return f"{prefix}-v{version}-{target}.tar.gz"
+
+
+def stage_harnesses(dest_dir: str) -> list[str]:
+  """Copies the native render adapters (and their README) into `dest_dir`."""
+  staged = []
+  for name in sorted(os.listdir(HARNESS_SRC_DIR)):
+    src = os.path.join(HARNESS_SRC_DIR, name)
+    if os.path.isfile(src) and name.endswith((".sh", ".mjs", ".md")):
+      copy_file(
+          src,
+          os.path.join(dest_dir, name),
+          make_executable=not name.endswith(".md"),
+      )
+      staged.append(name)
+  return staged
 
 
 def locate_binary(
@@ -198,9 +529,11 @@ def locate_binary(
 def copy_file(src: str, dest: str, make_executable: bool = False) -> None:
   os.makedirs(os.path.dirname(dest), exist_ok=True)
   shutil.copy2(src, dest)
+  # Build outputs are read-only; strip and codesign need to rewrite them.
+  mode = os.stat(dest).st_mode | stat.S_IWUSR
   if make_executable:
-    mode = os.stat(dest).st_mode
-    os.chmod(dest, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    mode |= stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+  os.chmod(dest, mode)
 
 
 def copy_dir_filtered(src: str, dest: str, excludes: set[str] | None = None) -> None:
@@ -236,12 +569,31 @@ def copy_dir_filtered(src: str, dest: str, excludes: set[str] | None = None) -> 
 
 
 def strip_binary_if_possible(binary_path: str) -> None:
-  """Runs strip on the binary to strip unneeded debug symbols, reducing size."""
+  """Runs strip on the binary to strip unneeded debug symbols, reducing size.
+
+  On macOS, stripping invalidates the linker's ad-hoc signature, and Apple
+  Silicon kills unsigned binaries on launch, so the binary is re-signed ad-hoc
+  afterwards.
+
+  Args:
+    binary_path: The staged (writable) binary.
+  """
   if shutil.which("strip"):
-    try:
-      subprocess.run(["strip", binary_path], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception:
-      pass
+    res = subprocess.run(
+        ["strip", binary_path], check=False, capture_output=True, text=True
+    )
+    if res.returncode != 0:
+      print(
+          f"   ⚠️  strip {os.path.basename(binary_path)} failed:"
+          f" {res.stderr.strip()}"
+      )
+  if platform.system() == "Darwin" and shutil.which("codesign"):
+    subprocess.run(
+        ["codesign", "--force", "--sign", "-", binary_path],
+        check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
 
 def sha256_file(filepath: str) -> str:
@@ -261,10 +613,16 @@ def package_distribution(
     bucket: str = "aetherux-releases",
     base_url: str | None = None,
     skip_build: bool = False,
+    fonts_src: str | None = None,
+    flavor: str = "full",
+    allow_internal_loader: bool = False,
 ) -> tuple[str, str] | None:
   """Assembles and packages the standalone distribution archive and checksums."""
+  if flavor not in FLAVORS:
+    print(f"❌ Error: unknown flavor {flavor} (use {', '.join(FLAVORS)})")
+    return None
   print("=" * 72)
-  print(f"📦 AetherUX Distribution Packager (v{version})")
+  print(f"📦 AetherUX Distribution Packager (v{version}, {flavor})")
   print("=" * 72)
   print(f"   ➜ Target Platform: {target} ({SUPPORTED_TARGETS.get(target, 'Custom target')})")
   print(f"   ➜ Output Directory: {output_dir}")
@@ -280,34 +638,132 @@ def package_distribution(
     release_base_url = f"https://get.aetherux.dev/releases/v{version}"
   print(f"   ➜ Hosting URL:      {release_base_url}")
 
-  staging_root = os.path.join(output_dir, "staging", f"aether-v{version}-{target}")
+  tarball_name = tarball_name_for(flavor, version, target)
+  staging_root = os.path.join(
+      output_dir, "staging", tarball_name[: -len(".tar.gz")]
+  )
   if os.path.exists(staging_root):
     shutil.rmtree(staging_root)
   os.makedirs(staging_root, exist_ok=True)
 
   # 2. Stage CLI Driver
   print("\n1️⃣  Staging CLI master driver (bin/aether)...")
-  cli_src = os.path.join(PROJECT_ROOT, "bin", "aether")
+  cli_src = (
+      MCP_DRIVER
+      if flavor == "mcp"
+      else os.path.join(PROJECT_ROOT, "bin", "aether")
+  )
   cli_dest = os.path.join(staging_root, "bin", "aether")
   if not os.path.exists(cli_src):
     print(f"❌ Error: Could not locate master CLI at {cli_src}")
     return None
   copy_file(cli_src, cli_dest, make_executable=True)
+  if flavor == "mcp":
+    # The npm package's command name, so instructions work for both installs.
+    os.symlink("aether", os.path.join(staging_root, "bin", "aether-mcp"))
+  copy_file(
+      os.path.join(PROJECT_ROOT, "LICENSE"),
+      os.path.join(staging_root, "LICENSE"),
+  )
 
   # 3. Stage All Prebuilt Rust CLI & Server Binaries
   print("2️⃣  Locating and staging prebuilt Rust CLI binaries...")
-  for bin_name in REQUIRED_CLI_BINARIES:
+  render_src: str | None = None
+  for bin_name in FLAVOR_BINARIES[flavor]:
     bin_src = locate_binary(
         bin_name, build_if_missing=not skip_build, target=target
     )
     if not bin_src:
       print(f"❌ Error: {bin_name} binary could not be found or built.")
       return None
+    if uses_internal_loader(bin_src) and not allow_internal_loader:
+      print(
+          f"❌ Error: {bin_src} loads with a toolchain-specific dynamic loader"
+          f" ({INTERNAL_LOADER_MARKER.decode()}...) that other Linux machines"
+          " lack. Build release binaries with the open-source Bazel or Cargo"
+          " build, or pass --allow-internal-loader for a local test."
+      )
+      return None
+    if bin_name == "aether_render":
+      render_src = bin_src
     bin_dest = os.path.join(staging_root, "bin", bin_name)
     copy_file(bin_src, bin_dest, make_executable=True)
     strip_binary_if_possible(bin_dest)
     bin_size_mb = os.path.getsize(bin_dest) / (1024 * 1024)
     print(f"   ✓ Staged {bin_name} ({bin_size_mb:.1f} MB) from {bin_src}")
+
+  # The renderer reads its fonts from `lib/fonts` (next to `bin/`); without them
+  # render, fit and validate refuse to run, since text would measure with the
+  # wrong font.
+  print("🔤 Staging bundled fonts in lib/fonts/ ...")
+  font_root = find_font_root(render_src, fonts_src)
+  if not font_root:
+    print(
+        "❌ Error: bundled fonts not found (looked in --fonts-src, the"
+        " renderer's runfiles, and the source tree's ancestors)."
+    )
+    return None
+  primary_faces, font_packs = read_font_tables()
+  default_faces = list(primary_faces)
+  for pack in DEFAULT_FONT_PACKS:
+    default_faces.extend(font_packs[pack])
+  license_roots = font_root_candidates(render_src, fonts_src)
+  try:
+    font_bytes = stage_fonts(
+        font_root,
+        default_faces,
+        os.path.join(staging_root, "lib", "fonts"),
+        license_roots,
+    )
+  except FileNotFoundError as e:
+    print(f"❌ Error: {e}")
+    return None
+  print(
+      f"   ✓ Staged {len(default_faces)} faces"
+      f" ({font_bytes / (1024 * 1024):.1f} MB, packs:"
+      f" {', '.join(DEFAULT_FONT_PACKS)}) from {font_root}"
+  )
+  optional_packs = {
+      k: v for k, v in font_packs.items() if k not in DEFAULT_FONT_PACKS
+  }
+  os.makedirs(output_dir, exist_ok=True)
+  try:
+    font_pack_info = build_font_packs(
+        font_root,
+        optional_packs,
+        version,
+        output_dir,
+        release_base_url,
+        license_roots,
+    )
+  except FileNotFoundError as e:
+    print(f"❌ Error: {e}")
+    return None
+  for pack_info in font_pack_info.values():
+    print(
+        f"   ✓ Built font pack {pack_info['file']}"
+        f" ({float(str(pack_info['bytes'])) / (1024 * 1024):.1f} MB)"
+    )
+
+  harnesses = stage_harnesses(os.path.join(staging_root, "lib", "harnesses"))
+  print(
+      f"   ✓ Staged {len(harnesses)} native render adapters in lib/harnesses/"
+  )
+
+  tools_to_copy: list[str] = []
+  if flavor == "mcp":
+    return _finish_tarball(
+        staging_root,
+        tarball_name,
+        version,
+        target,
+        flavor,
+        release_base_url,
+        font_pack_info,
+        tools_to_copy,
+        harnesses,
+        output_dir,
+    )
 
   # 4. Stage Python Developer Tools
   print("3️⃣  Staging developer helper tools...")
@@ -383,16 +839,50 @@ def package_distribution(
     copy_dir_filtered(studio_dist_src, os.path.join(assets_dest_dir, "studio"))
     print("   ✓ Staged prebuilt Aether Studio workbench distribution")
 
+  return _finish_tarball(
+      staging_root,
+      tarball_name,
+      version,
+      target,
+      flavor,
+      release_base_url,
+      font_pack_info,
+      tools_to_copy,
+      harnesses,
+      output_dir,
+  )
+
+
+def _finish_tarball(
+    staging_root: str,
+    tarball_name: str,
+    version: str,
+    target: str,
+    flavor: str,
+    release_base_url: str,
+    font_pack_info: dict[str, dict[str, object]],
+    tools_to_copy: list[str],
+    harnesses: list[str],
+    output_dir: str,
+) -> tuple[str, str]:
+  """Writes version.json, the tarball and its checksums; removes the staging."""
   # 7. Write version.json
-  tarball_name = f"aether-v{version}-{target}.tar.gz"
   version_info = {
       "version": version,
+      "flavor": flavor,
       "target": target,
-      "build_timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+      "build_timestamp": (
+          datetime.datetime.now(datetime.timezone.utc).isoformat()
+      ),
       "tarball": tarball_name,
       "download_url": f"{release_base_url}/{tarball_name}",
-      "binaries": list(REQUIRED_CLI_BINARIES),
+      "binaries": list(FLAVOR_BINARIES[flavor]),
       "tools": tools_to_copy,
+      "harnesses": harnesses,
+      "fonts": {
+          "installed_packs": list(DEFAULT_FONT_PACKS),
+          "packs": font_pack_info,
+      },
   }
   version_file = os.path.join(staging_root, "version.json")
   with open(version_file, "w", encoding="utf-8") as f:
@@ -418,11 +908,20 @@ def package_distribution(
     f.write(f"{sha256_hash}  {tarball_name}\n")
 
   sums_file_path = os.path.join(output_dir, "SHA256SUMS")
-  with open(sums_file_path, "a", encoding="utf-8") as f:
-    f.write(f"{sha256_hash}  {tarball_name}\n")
+  append_checksums(
+      sums_file_path,
+      [(sha256_hash, tarball_name)]
+      + [(str(p["sha256"]), str(p["file"])) for p in font_pack_info.values()],
+  )
 
   # 11. Cleanup Staging Directory
   shutil.rmtree(staging_root)
+  try:
+    os.rmdir(
+        os.path.dirname(staging_root)
+    )  # `staging/`, when nothing else is in it
+  except OSError:
+    pass
 
   print("\n" + "=" * 72)
   print("✨ DISTRIBUTION PACKAGE CREATED SUCCESSFULLY!")
@@ -449,6 +948,32 @@ def main() -> None:
   parser.add_argument("--bucket", default="aetherux-releases", help="GCS bucket name")
   parser.add_argument("--base-url", default=None, help="Explicit download base URL")
   parser.add_argument("--skip-build", action="store_true", help="Skip cargo compilation if binaries exist")
+  parser.add_argument(
+      "--allow-internal-loader",
+      action="store_true",
+      help=(
+          "Package binaries that need a toolchain-specific dynamic loader"
+          " (local tests only: they do not run on other machines)"
+      ),
+  )
+  parser.add_argument(
+      "--flavor",
+      choices=FLAVORS,
+      default="full",
+      help=(
+          "full: the whole toolchain; mcp: the MCP server +"
+          " validate/render/fit/fix (one binary)"
+      ),
+  )
+  parser.add_argument(
+      "--fonts-src",
+      default=None,
+      help=(
+          "Directory holding the bundled fonts (a built fonts/ directory)"
+          " (default: the renderer's runfiles, then the source tree's"
+          " ancestors)"
+      ),
+  )
 
   args = parser.parse_args()
   target = args.target or detect_host_target()
@@ -465,6 +990,9 @@ def main() -> None:
       bucket=args.bucket,
       base_url=args.base_url,
       skip_build=args.skip_build,
+      fonts_src=args.fonts_src,
+      allow_internal_loader=args.allow_internal_loader,
+      flavor=args.flavor,
   )
 
   if not res:

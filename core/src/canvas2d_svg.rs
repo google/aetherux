@@ -2725,10 +2725,23 @@ pub fn svg_hit_region_area_at(
     inside.then_some(if area > 0.0 { area } else { w * h })
 }
 
+/// A hit region's tap rank (STATE_SEMANTICS.md §16.1): 0 for nodes and the
+/// like, 1 for `"edge"`, 2 for `"subgraph"`; lower wins.
+pub fn svg_hit_region_rank(kind: &str) -> u8 {
+    let kind = kind.trim();
+    if kind.eq_ignore_ascii_case("edge") {
+        1
+    } else if kind.eq_ignore_ascii_case("subgraph") {
+        2
+    } else {
+        0
+    }
+}
+
 /// Resolves the hit region index at viewport-local coordinates `(vx, vy)` on
-/// `root` per STATE_SEMANTICS.md §16.1: `kind != "subgraph"` beats
-/// `"subgraph"`, smaller area (of the outline when there is one) beats larger,
-/// and ties break in favor of the later region index.
+/// `root` per STATE_SEMANTICS.md §16.1: nodes beat edges beat subgraphs,
+/// smaller area (of the outline when there is one) beats larger, and ties
+/// break in favor of the later region index.
 pub fn hit_test_svg_element(
     root: SvgElementView<'_>,
     view_w: f32,
@@ -2744,7 +2757,7 @@ pub fn hit_test_svg_element(
     let par = root.preserve_aspect_ratio().to_str().unwrap_or_default();
     let xf = SvgViewBoxTransform::from_view_box(vb, par, view_w, view_h);
     let (sx, sy) = xf.to_svg_point(vx, vy)?;
-    let mut best: Option<(bool, f32, usize)> = None;
+    let mut best: Option<(u8, f32, usize)> = None;
     for (idx, region) in regions.iter().enumerate() {
         let polygon: Vec<f32> = region.polygon().iter().collect();
         let Some(area) = svg_hit_region_area_at(
@@ -2759,20 +2772,19 @@ pub fn hit_test_svg_element(
         ) else {
             continue;
         };
-        let is_subgraph =
-            region.kind().to_str().is_ok_and(|k| k.trim().eq_ignore_ascii_case("subgraph"));
+        let rank = svg_hit_region_rank(region.kind().to_str().unwrap_or(""));
         let wins = match best {
             None => true,
-            Some((best_sub, best_area, _)) => {
-                if is_subgraph != best_sub {
-                    !is_subgraph
+            Some((best_rank, best_area, _)) => {
+                if rank != best_rank {
+                    rank < best_rank
                 } else {
                     area <= best_area
                 }
             }
         };
         if wins {
-            best = Some((is_subgraph, area, idx));
+            best = Some((rank, area, idx));
         }
     }
     best.map(|(_, _, idx)| idx)

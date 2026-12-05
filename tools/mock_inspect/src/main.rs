@@ -181,7 +181,11 @@ fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
+    main_with_args(std::env::args().collect());
+}
+
+/// The CLI with `args` (`args[0]` is the program name): also `aether_render inspect ...`.
+pub(crate) fn main_with_args(args: Vec<String>) {
     if let Err(e) = run(&args) {
         eprintln!("[aether inspect] {e}");
         std::process::exit(1);

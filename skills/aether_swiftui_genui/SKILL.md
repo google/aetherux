@@ -82,7 +82,7 @@ from a functional prompt.
     -   **Icons & Custom Brand SVGs (`AE1102` / `AE1103`)**:
         `Image(systemName: "...")` and `Label("...", systemImage: "...")`
         support the cross-platform SF Symbol catalog (native SF Symbols on iOS,
-        styled Material Symbols on Android, Flutter, and Web) as well as any
+        styled Material Symbols on Android, Web, and Flutter) as well as any
         Material Symbol via `"material:<name>"` (`AE1102` flags typos with
         suggestions). Custom SVGs registered under `icons.custom.entries` in
         `aether_app_config.json` render as scalable vectors via

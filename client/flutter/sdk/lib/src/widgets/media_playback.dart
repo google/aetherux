@@ -910,11 +910,16 @@ typedef MediaPlayerAdapter = Widget Function(
 );
 
 /// Optional host-supplied native camera preview builder for `CAMERA_VIEW`.
+///
+/// When the node has an `onBarcodeScanned` handler, [onBarcodeScanned] is
+/// non-null: the preview calls it with each code's `(data, type)`, the same
+/// data again only after a pause.
 typedef CameraViewAdapter = Widget Function(
   BuildContext context, {
   required CameraFacing facing,
   required String semanticLabel,
   required List<Widget> overlayChildren,
+  void Function(String data, String type)? onBarcodeScanned,
 });
 
 /// Controller driving a mounted `VIDEO` or `AUDIO` element's playback state,
@@ -2020,11 +2025,15 @@ final class CameraView extends StatelessWidget {
     required this.width,
     required this.height,
     required this.overlayChildren,
+    this.onBarcodeScanned,
     super.key,
   });
 
   /// Owning viewport runtime controller.
   final RuntimeController controller;
+
+  /// Runs the node's `onBarcodeScanned` handler; `null` when it has none.
+  final void Function(String data, String type)? onBarcodeScanned;
 
   /// Requested camera lens direction (`front` or `back`).
   final CameraFacing facing;
@@ -2053,6 +2062,7 @@ final class CameraView extends StatelessWidget {
           facing: facing,
           semanticLabel: semanticLabel,
           overlayChildren: overlayChildren,
+          onBarcodeScanned: onBarcodeScanned,
         ),
       );
     }

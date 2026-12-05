@@ -1,0 +1,4 @@
+node_modules/
+ios/vendor/
+example/app/
+*.tgz

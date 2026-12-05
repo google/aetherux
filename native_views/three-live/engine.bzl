@@ -14,18 +14,20 @@
 
 """Where `@aether/three-live` finds the ThreeLive engine (README.md).
 
-The engine is a separate project. This file is the only place in Aether that
-names its Bazel repository, so moving the engine is a change to
-`THREE_LIVE_ROOT` alone. Open-source builds point it at the `@three_live`
-module.
+The engine is a separate project, which deps/three_live.bzl locates (the
+open-source build names its Bazel module).
 """
 
-# The engine's Bazel package root.
-THREE_LIVE_ROOT = "@three_live/"
+load(
+    "//deps:three_live.bzl",
+    _THREE_LIVE_IOS_KERNELS_C_MODULE = "THREE_LIVE_IOS_KERNELS_C_MODULE",
+    _THREE_LIVE_IOS_KERNELS_MODULE = "THREE_LIVE_IOS_KERNELS_MODULE",
+    _THREE_LIVE_IOS_RUNTIME_MODULE = "THREE_LIVE_IOS_RUNTIME_MODULE",
+    _THREE_LIVE_ROOT = "THREE_LIVE_ROOT",
+)
 
-# Swift module names follow the declaring package (rules_swift), so the iOS
-# engine modules are aliased by their derived names.
-THREE_LIVE_IOS_MODULE_PREFIX = "three_live"
+# The engine's Bazel package root.
+THREE_LIVE_ROOT = _THREE_LIVE_ROOT
 
 # Android runtime (pure Kotlin, zero JNI, zero Boa) and Boa-free C-ABI kernels.
 THREE_LIVE_ANDROID_RUNTIME = THREE_LIVE_ROOT + "/mobile:threelive_android_runtime"
@@ -33,19 +35,20 @@ THREE_LIVE_ANDROID_KERNELS = THREE_LIVE_ROOT + "/mobile:threelive_android_kernel
 THREE_LIVE_KERNELS_LIB = THREE_LIVE_ROOT + "/compiler:three_live_kernels"
 THREE_LIVE_KERNELS_SHARED = THREE_LIVE_ROOT + "/compiler:three_live_kernels_shared"
 
-# iOS runtime (Swift, zero Boa) and Boa-free C-ABI kernels, with module aliases.
+# iOS runtime (Swift, zero Boa) and Boa-free C-ABI kernels. Their Swift module
+# names are the engine build's own, so sources import them through aliases.
 THREE_LIVE_IOS_RUNTIME = THREE_LIVE_ROOT + "/mobile:ThreeLiveRuntime"
-THREE_LIVE_IOS_RUNTIME_MODULE = THREE_LIVE_IOS_MODULE_PREFIX + "_mobile_ThreeLiveRuntime"
+THREE_LIVE_IOS_RUNTIME_MODULE = _THREE_LIVE_IOS_RUNTIME_MODULE
 THREE_LIVE_IOS_KERNELS = THREE_LIVE_ROOT + "/mobile:ThreeLiveKernels"
-THREE_LIVE_IOS_KERNELS_MODULE = THREE_LIVE_IOS_MODULE_PREFIX + "_mobile_ThreeLiveKernels"
-THREE_LIVE_IOS_KERNELS_C_MODULE = THREE_LIVE_IOS_MODULE_PREFIX + "_mobile_ThreeLiveKernelsC"
+THREE_LIVE_IOS_KERNELS_MODULE = _THREE_LIVE_IOS_KERNELS_MODULE
+THREE_LIVE_IOS_KERNELS_C_MODULE = _THREE_LIVE_IOS_KERNELS_C_MODULE
 
 # Hosted compiler bundle (`ThreeEngine` IIFE) and engine requirements manifest,
 # evaluated inside Aether's single Boa runtime (`script_modules.rs`).
 THREE_LIVE_COMPILER_BUNDLE = THREE_LIVE_ROOT + "/three-live:compile_three_author_engine"
 THREE_LIVE_ENGINE_REQUIREMENTS = THREE_LIVE_ROOT + "/three-live:engine-requirements.json"
 
-# Standalone native compiler targets used ONLY by parity tests and `tools/script_bench`
+# Standalone native compiler targets used ONLY by parity tests and `three-live/bench`
 # (never linked by `@aether/three-live` or Aether client binaries).
 THREE_LIVE_COMPILER_LIB = THREE_LIVE_ROOT + "/compiler:three_live_compiler"
 THREE_LIVE_AUTHOR_ENGINE_ASSET = THREE_LIVE_ROOT + "/three-live:three_author_engine_asset"
@@ -53,3 +56,15 @@ THREE_LIVE_AUTHOR_ENGINE_ASSET = THREE_LIVE_ROOT + "/three-live:three_author_eng
 # Web bundles, staged as the package's `web.vendor` files.
 THREE_LIVE_WEB = THREE_LIVE_ROOT + "/three-live:compile_three_live_full_min"
 XR_LIVE_WEB = THREE_LIVE_ROOT + "/xr-live:compile_xr_live_full_min"
+
+# A-la-carte domain kit bundles for the web `kits` prop. The script sandbox
+# loads them from next to the engine bundle (`three-live-kit-<name>.min.js`,
+# `three-live-kits.min.js`), so they are staged under these names.
+THREE_LIVE_WEB_KITS = {
+    "three-live-kit-architecture.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_architecture_min",
+    "three-live-kit-electronics.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_electronics_min",
+    "three-live-kit-industrial.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_industrial_min",
+    "three-live-kit-mechanical.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_mechanical_min",
+    "three-live-kit-science.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kit_science_min",
+    "three-live-kits.min.js": THREE_LIVE_ROOT + "/three-live:compile_three_live_kits_min",
+}

@@ -15,7 +15,7 @@
 # Bazel targets for building Aether Studio workbench scripts and assets.
 
 load("//:defs.bzl", "aether_runtime")
-load("@rules_rust//rust:defs.bzl", "rust_library")
+load("//build_defs:rust.bzl", "rust_library")
 
 licenses(["notice"])
 
@@ -74,30 +74,30 @@ mkdir -p $(@D)/dist/scripts && \
 mkdir -p ./studio_src && \
 cp $(execpath src/dev_pill.ts) ./studio_src/dev_pill.ts && \
 cp $(execpath src/host_bridge.ts) ./studio_src/host_bridge.ts && \
-$(execpath //third_party/golang/esbuild/cmd/esbuild:esbuild) ./studio_src/dev_pill.ts --bundle --minify --target=es2020 --outfile=$(execpath dist/scripts/dev_pill.js) && \
-$(execpath //third_party/golang/esbuild/cmd/esbuild:esbuild) ./studio_src/host_bridge.ts --bundle --minify --target=es2020 --outfile=$(execpath dist/scripts/host_bridge.js) && \
+$(execpath //deps/web:esbuild) ./studio_src/dev_pill.ts --bundle --minify --target=es2020 --outfile=$(execpath dist/scripts/dev_pill.js) && \
+$(execpath //deps/web:esbuild) ./studio_src/host_bridge.ts --bundle --minify --target=es2020 --outfile=$(execpath dist/scripts/host_bridge.js) && \
 rm -rf ./studio_src
 """,
-    tools = ["//third_party/golang/esbuild/cmd/esbuild"],
+    tools = ["//deps/web:esbuild"],
 )
 
 genrule(
     name = "compile_studio_vendor",
     srcs = [
-        "//third_party/javascript/codemirror4:lib/codemirror.js",
-        "//third_party/javascript/codemirror4:lib/codemirror.css",
-        "//third_party/javascript/codemirror4:theme/monokai.css",
-        "//third_party/javascript/codemirror4:mode/xml/xml.js",
-        "//third_party/javascript/codemirror4:mode/javascript/javascript.js",
-        "//third_party/javascript/codemirror4:mode/css/css.js",
-        "//third_party/javascript/codemirror4:mode/htmlmixed/htmlmixed.js",
-        "//third_party/javascript/codemirror4:mode/jsx/jsx.js",
-        "//third_party/javascript/codemirror4:mode/clike/clike.js",
-        "//third_party/javascript/codemirror4:mode/swift/swift.js",
-        "//third_party/javascript/codemirror4:mode/dart/dart.js",
-        "//third_party/javascript/codemirror4:addon/mode/overlay.js",
-        "//third_party/javascript/codemirror4:mode/markdown/markdown.js",
-        "//third_party/javascript/codemirror4:mode/gfm/gfm.js",
+        "//deps/web:codemirror/lib/codemirror.js",
+        "//deps/web:codemirror/lib/codemirror.css",
+        "//deps/web:codemirror/theme/monokai.css",
+        "//deps/web:codemirror/mode/xml/xml.js",
+        "//deps/web:codemirror/mode/javascript/javascript.js",
+        "//deps/web:codemirror/mode/css/css.js",
+        "//deps/web:codemirror/mode/htmlmixed/htmlmixed.js",
+        "//deps/web:codemirror/mode/jsx/jsx.js",
+        "//deps/web:codemirror/mode/clike/clike.js",
+        "//deps/web:codemirror/mode/swift/swift.js",
+        "//deps/web:codemirror/mode/dart/dart.js",
+        "//deps/web:codemirror/addon/mode/overlay.js",
+        "//deps/web:codemirror/mode/markdown/markdown.js",
+        "//deps/web:codemirror/mode/gfm/gfm.js",
     ],
     outs = [
         "dist/vendor/codemirror/codemirror.js",
@@ -115,7 +115,7 @@ genrule(
         "dist/vendor/codemirror/markdown.js",
         "dist/vendor/codemirror/gfm.js",
     ],
-    cmd = "mkdir -p $(@D)/dist/vendor/codemirror && cp $(execpath //third_party/javascript/codemirror4:lib/codemirror.js) $(@D)/dist/vendor/codemirror/codemirror.js && cp $(execpath //third_party/javascript/codemirror4:lib/codemirror.css) $(@D)/dist/vendor/codemirror/codemirror.css && cp $(execpath //third_party/javascript/codemirror4:theme/monokai.css) $(@D)/dist/vendor/codemirror/theme.css && cp $(execpath //third_party/javascript/codemirror4:mode/xml/xml.js) $(@D)/dist/vendor/codemirror/xml.js && cp $(execpath //third_party/javascript/codemirror4:mode/javascript/javascript.js) $(@D)/dist/vendor/codemirror/javascript.js && cp $(execpath //third_party/javascript/codemirror4:mode/css/css.js) $(@D)/dist/vendor/codemirror/css.js && cp $(execpath //third_party/javascript/codemirror4:mode/htmlmixed/htmlmixed.js) $(@D)/dist/vendor/codemirror/htmlmixed.js && cp $(execpath //third_party/javascript/codemirror4:mode/jsx/jsx.js) $(@D)/dist/vendor/codemirror/jsx.js && cp $(execpath //third_party/javascript/codemirror4:mode/clike/clike.js) $(@D)/dist/vendor/codemirror/clike.js && cp $(execpath //third_party/javascript/codemirror4:mode/swift/swift.js) $(@D)/dist/vendor/codemirror/swift.js && cp $(execpath //third_party/javascript/codemirror4:mode/dart/dart.js) $(@D)/dist/vendor/codemirror/dart.js && cp $(execpath //third_party/javascript/codemirror4:addon/mode/overlay.js) $(@D)/dist/vendor/codemirror/overlay.js && cp $(execpath //third_party/javascript/codemirror4:mode/markdown/markdown.js) $(@D)/dist/vendor/codemirror/markdown.js && cp $(execpath //third_party/javascript/codemirror4:mode/gfm/gfm.js) $(@D)/dist/vendor/codemirror/gfm.js",
+    cmd = "mkdir -p $(@D)/dist/vendor/codemirror && cp $(execpath //deps/web:codemirror/lib/codemirror.js) $(@D)/dist/vendor/codemirror/codemirror.js && cp $(execpath //deps/web:codemirror/lib/codemirror.css) $(@D)/dist/vendor/codemirror/codemirror.css && cp $(execpath //deps/web:codemirror/theme/monokai.css) $(@D)/dist/vendor/codemirror/theme.css && cp $(execpath //deps/web:codemirror/mode/xml/xml.js) $(@D)/dist/vendor/codemirror/xml.js && cp $(execpath //deps/web:codemirror/mode/javascript/javascript.js) $(@D)/dist/vendor/codemirror/javascript.js && cp $(execpath //deps/web:codemirror/mode/css/css.js) $(@D)/dist/vendor/codemirror/css.js && cp $(execpath //deps/web:codemirror/mode/htmlmixed/htmlmixed.js) $(@D)/dist/vendor/codemirror/htmlmixed.js && cp $(execpath //deps/web:codemirror/mode/jsx/jsx.js) $(@D)/dist/vendor/codemirror/jsx.js && cp $(execpath //deps/web:codemirror/mode/clike/clike.js) $(@D)/dist/vendor/codemirror/clike.js && cp $(execpath //deps/web:codemirror/mode/swift/swift.js) $(@D)/dist/vendor/codemirror/swift.js && cp $(execpath //deps/web:codemirror/mode/dart/dart.js) $(@D)/dist/vendor/codemirror/dart.js && cp $(execpath //deps/web:codemirror/addon/mode/overlay.js) $(@D)/dist/vendor/codemirror/overlay.js && cp $(execpath //deps/web:codemirror/mode/markdown/markdown.js) $(@D)/dist/vendor/codemirror/markdown.js && cp $(execpath //deps/web:codemirror/mode/gfm/gfm.js) $(@D)/dist/vendor/codemirror/gfm.js",
 )
 
 genrule(

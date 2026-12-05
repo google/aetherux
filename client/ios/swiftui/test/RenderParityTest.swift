@@ -19,7 +19,7 @@ import UIKit
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Raster parity of the SwiftUI renderer; the Android counterpart is `RenderParityTest.kt`.
 ///

@@ -140,6 +140,34 @@ class TemplateHygieneTest(unittest.TestCase):
         "missing rather than silently producing an untyped project.",
     )
 
+  def test_every_app_name_placeholder_is_substituted(self):
+    """`aether init` must rewrite every template file that has {{APP_NAME}}."""
+    with open(_SCAFFOLDER, "r", encoding="utf-8") as f:
+      scaffolder_src = f.read()
+    listed = {
+        tuple(re.findall(r'"([^"]+)"', args))
+        for args in re.findall(
+            r"os\.path\.join\(abs_target, ([^)]*)\)", scaffolder_src
+        )
+    }
+    template_root = os.path.join(_TEMPLATES_DIR, "blank")
+    for dirpath, _, filenames in os.walk(template_root):
+      for name in filenames:
+        path = os.path.join(dirpath, name)
+        try:
+          with open(path, "r", encoding="utf-8") as f:
+            if "{{APP_NAME}}" not in f.read():
+              continue
+        except UnicodeDecodeError:
+          continue
+        rel = tuple(os.path.relpath(path, template_root).split(os.sep))
+        self.assertIn(
+            rel,
+            listed,
+            f"{os.path.join(*rel)} has an APP_NAME placeholder, but "
+            "tools/scaffolder.py doesn't list it in text_files_to_replace.",
+        )
+
   def test_blank_template_includes_agents_md_and_skills_exist(self):
     """Blank template must include AGENTS.md and skills/ must exist for staging."""
     agents_md = os.path.join(_TEMPLATES_DIR, "blank", "AGENTS.md")

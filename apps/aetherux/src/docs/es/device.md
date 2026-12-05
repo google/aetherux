@@ -12,457 +12,93 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Capacidades del dispositivo y archivos"
+title: "API del dispositivo"
+sidebar_title: "API del dispositivo"
+description: "API multiplataforma integradas para respuesta háptica, portapapeles, hojas para compartir del sistema, escaneo de cámara y códigos QR, diálogos nativos y enlaces externos."
 layout: "default"
 ---
 
-Aether ofrece APIs de dispositivo integradas para respuesta háptica, acceso al portapapeles, hojas para compartir del sistema, cámara y escaneo de códigos QR, así como diálogos nativos en Android, iOS y la Web sin necesidad de código de puente personalizado para cada plataforma.
+Aether encapsula capacidades comunes del dispositivo —respuesta háptica,
+portapapeles, hojas para compartir del sistema, escaneo con cámara y de
+códigos QR, diálogos nativos de confirmación y enlaces a navegadores
+externos— como comandos tipados en Android, iOS, la web y Flutter sin
+código de puente personalizado. Las variables globales directas del
+navegador (`navigator.clipboard`, `window.alert`) se reducen o emiten
+advertencias (`AE1028`, `AE1035`); las opciones de comando desconocidas
+emiten `AE2105`.
 
-## Descripción general
+## Mapa de API del dispositivo entre dialectos
 
-Las APIs de dispositivo están disponibles como funciones auxiliares de entorno
-en JSX, funciones de acción declarativas en Compose y llamadas de acción
-`Aether.*` en Dart. En la siguiente tabla se resumen las capacidades de
-dispositivo integradas:
+| Capacidad | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Respuesta háptica** (`light`, `medium`, `heavy`, `selection`, `success`, `warning`, `error`) | `LocalHapticFeedback.current.performHapticFeedback(...)` | `haptic(.medium)` | `Aether.haptics("medium")` | `HapticFeedback.mediumImpact()` |
+| **Escritura en el portapapeles** | `LocalClipboardManager.current.setText(AnnotatedString(...))` | `Aether.copyToClipboard("...")` | `Aether.clipboard.writeText("...")` | `Clipboard.setData(ClipboardData(text: '...'))` |
+| **Lectura del portapapeles** | `Aether.clipboard.readText(onResult = { ... })` | `Aether.clipboard.readText { ... }` | `await Aether.clipboard.readText()` | `await Clipboard.getData(Clipboard.kTextPlain)` |
+| **Hoja para compartir del sistema** | `share(title = "...", url = "...")` | `ShareLink("...", item: URL(...)!)` | `Aether.share({ title, url })` | `Share.share('...', subject: '...')` |
+| **Selector de fotos** | `Aether.camera.pickImage(onSuccess = { ... })` | `Aether.camera.pickImage(["targetStateKey": ...])` | `Aether.camera.pickImage({ targetStateKey })` | `Aether.camera.pickImage({'targetStateKey': ...})` |
+| **Diálogo de confirmación del sistema** | `confirm(message, title, onConfirm = { ... })` | `.confirmationDialog(..., isPresented: $show)` | `Aether.dialog.confirm(msg, { title, onConfirm })` | `showDialog(context: ..., builder: ...)` |
+| **Enlace a navegador externo** | `LocalUriHandler.current.openUri("https://...")` | `Link("...", destination: URL(...)!)` | `<Link href="https://..." target="_blank">` | `Link(uri: ..., target: LinkTarget.blank, ...)` |
 
-| API | Propósito | Plataformas |
-| :--- | :--- | :--- |
-| **`haptic`** | Activa patrones táctiles de respuesta háptica | Android, iOS, Web |
-| **`clipboard`** | Lee y escribe texto en el portapapeles del sistema | Android, iOS, Web |
-| **`share`** | Abre la hoja para compartir nativa del sistema | Android, iOS, Web |
-| **`camera`** | Captura fotos, selecciona imágenes y escanea códigos QR | Android, iOS, Web |
-| **`alert` / `confirm`** | Muestra diálogos nativos de alerta y confirmación del sistema | Android, iOS, Web |
-
-## Respuesta háptica
-
-Activa patrones de vibración táctil para interacciones del usuario como toques de botones, confirmaciones o estados de error:
-
-\=== "Compose"
-
-```kotlin
-val haptic = LocalHapticFeedback.current
-
-Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }) {
-  Text("Tap for feedback")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-Button("Tap for feedback") {
-  haptic(.medium)
-}
-```
-
-=== "JSX"
-
-```jsx
-<Button onClick={() => Aether.haptics("medium")}>
-  Tap for feedback
-</Button>
-```
-
-\=== "Flutter"
-
-```dart
-ElevatedButton(
-  onPressed: () => HapticFeedback.mediumImpact(),
-  child: const Text('Tap for feedback'),
-)
-```
-
-Los estilos de respuesta admitidos incluyen `"light"`, `"medium"`, `"heavy"`, `"selection"`, `"success"`, `"warning"` y `"error"`.
-
-## Portapapeles
-
-Lee y escribe texto en el portapapeles del sistema desde los controladores de eventos:
-
-\=== "Compose"
-
-```kotlin
-val clipboard = LocalClipboardManager.current
-var pastedInput by remember { mutableStateOf("") }
-
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-  Button(onClick = { clipboard.setText(AnnotatedString("PromoCode2026")) }) {
-    Text("Copy code")
-  }
-
-  Button(onClick = { Aether.clipboard.readText(onResult = { text -> pastedInput = text }) }) {
-    Text("Paste text")
-  }
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var pastedInput = ""
--->
-
-```swift
-HStack(spacing: 8) {
-  Button("Copy code") {
-    Aether.copyToClipboard("PromoCode2026")
-  }
-
-  Button("Paste text") {
-    Aether.clipboard.readText { text in
-      pastedInput = text
-    }
-  }
-}
-```
-
-=== "JSX"
-
-<!-- snippet: expr
-const [pastedInput, setPastedInput] = useState("");
--->
-
-```jsx
-<HStack style={{ gap: 8 }}>
-  <Button onClick={() => Aether.clipboard.writeText("PromoCode2026")}>
-    Copy code
-  </Button>
-
-  <Button
-    onClick={async () => {
-      const text = await Aether.clipboard.readText();
-      setPastedInput(text);
-    }}
-  >
-    Paste text
-  </Button>
-</HStack>
-```
-
-\=== "Flutter"
-
-<!-- snippet: expr
-String pastedInput = '';
--->
-
-```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () => Clipboard.setData(const ClipboardData(text: 'PromoCode2026')),
-      child: const Text('Copy code'),
-    ),
-    ElevatedButton(
-      onPressed: () async {
-        final data = await Clipboard.getData(Clipboard.kTextPlain);
-        setState(() => pastedInput = data?.text ?? '');
-      },
-      child: const Text('Paste text'),
-    ),
-  ],
-)
-```
-
-## Hoja para compartir del sistema
-
-Invoca la hoja para compartir nativa de la plataforma para compartir URLs y texto:
-
-\=== "Compose"
-
-```kotlin
-Button(
-  onClick = {
-    share(
-      title = "Check out this product",
-      url = "https://example.com/item/42",
-    )
-  }
-) {
-  Text("Share product")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-ShareLink(
-  "Share product",
-  item: URL(string: "https://example.com/item/42")!,
-  subject: Text("Check out this product")
-)
-```
-
-=== "JSX"
-
-```jsx
-<Button
-  onClick={() =>
-    Aether.share({
-      title: "Check out this product",
-      url: "https://example.com/item/42",
-    })
-  }
->
-  Share product
-</Button>
-```
-
-\=== "Flutter"
-
-```dart
-ElevatedButton(
-  onPressed: () => Share.share(
-    'https://example.com/item/42',
-    subject: 'Check out this product',
-  ),
-  child: const Text('Share product'),
-)
-```
+Las rutas no confiables pueden activar respuestas no sensibles con límite
+de frecuencia (como respuesta háptica o enlaces a navegadores externos),
+pero no pueden leer el portapapeles ni acceder a la cámara sin interacción
+del usuario.
 
 ## Cámara y escaneo de códigos QR
 
-Usa las acciones de `camera` para escanear códigos QR, capturar fotos o seleccionar imágenes de la galería del dispositivo y escribir el resultado directamente en el estado reactivo:
+Puedes activar un escaneo único de códigos QR del sistema o integrar un
+visor `CameraView` en vivo mediante `Aether.camera` o la API de escáner
+estándar de cada plataforma (`GmsBarcodeScanning` en Android,
+`CodeScannerView` o `DataScannerViewController` de VisionKit en iOS,
+`MobileScanner` en Flutter y `Aether.camera.scanQrCode()` en JSX):
 
-\=== "Compose"
+<!-- snippet: skip -->
 
-<!-- snippet: expr
-var scannedCode by remember { mutableStateOf("") }
-var scanError by remember { mutableStateOf("") }
-var selectedPhotoUri by remember { mutableStateOf("") }
--->
-
-```kotlin
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-  Button(
-    onClick = {
-      Aether.camera.scanQrCode(
-        onSuccess = { code -> scannedCode = code },
-        onError = { error -> scanError = error.message },
-      )
-    }
-  ) {
-    Text("Scan QR code")
-  }
-
-  Button(
-    onClick = {
-      Aether.camera.pickImage(onSuccess = { uri -> selectedPhotoUri = uri })
-    }
-  ) {
-    Text("Choose photo")
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-HStack(spacing: 8) {
-  Button("Scan QR code") {
-    Aether.camera.scanQr([
-      "targetStateKey": "scannedCode",
-      "errorStateKey": "scanError",
-    ])
-  }
-
-  Button("Choose photo") {
-    Aether.camera.pickImage([
-      "targetStateKey": "selectedPhotoUri",
-    ])
-  }
-}
-```
-
-=== "JSX"
-
-```jsx
-<HStack style={{ gap: 8 }}>
-  <Button
-    onClick={() =>
-      Aether.camera.scanQrCode({
-        targetStateKey: "scannedCode",
-        errorStateKey: "scanError",
-      })
-    }
-  >
-    Scan QR code
-  </Button>
-
-  <Button
-    onClick={() =>
-      Aether.camera.pickImage({
-        targetStateKey: "selectedPhotoUri",
-      })
-    }
-  >
-    Choose photo
-  </Button>
-</HStack>
-```
-
-\=== "Flutter"
-
-```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () => Aether.camera.scanQr({
-        'targetStateKey': 'scannedCode',
-        'errorStateKey': 'scanError',
-      }),
-      child: const Text('Scan QR code'),
-    ),
-    ElevatedButton(
-      onPressed: () => Aether.camera.pickImage({
-        'targetStateKey': 'selectedPhotoUri',
-      }),
-      child: const Text('Choose photo'),
-    ),
-  ],
-)
-```
-
-## Alertas y confirmaciones nativas
-
-Muestra diálogos nativos de alerta y confirmación del sistema con etiquetas de botones y callbacks personalizados:
-
-\=== "Compose"
-
-<!-- snippet: expr
-var items by remember { mutableStateOf(listOf("Draft", "Archive")) }
--->
-
-```kotlin
-Button(
-  onClick = {
-    confirm(
-      message = "Are you sure you want to remove this item?",
-      title = "Confirm deletion",
-      confirmLabel = "Delete",
-      cancelLabel = "Cancel",
-      onConfirm = { items = emptyList() },
-    )
-  }
-) {
-  Text("Delete item")
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var showConfirm = false
-@State private var items = ["Draft", "Archive"]
--->
-
-```swift
-Button("Delete item") {
-  showConfirm = true
-}
-.confirmationDialog("Confirm deletion", isPresented: $showConfirm) {
-  Button("Delete", role: .destructive) {
-    items = []
-  }
-  Button("Cancel", role: .cancel) {}
-} message: {
-  Text("Are you sure you want to remove this item?")
-}
-```
-
-=== "JSX"
-
-<!-- snippet: expr
-const [items, setItems] = useState(["Draft", "Archive"]);
--->
-
-```jsx
+```tsx
 <Button
   onClick={() =>
-    Aether.dialog.confirm("Are you sure you want to remove this item?", {
-      title: "Confirm deletion",
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
-      onConfirm: () => setItems([]),
-    })
+    Aether.camera
+      .scanQrCode()
+      .then((code) => setScannedCode(code))
+      .catch((e) => {
+        if (e?.message !== "Cancelled") setScanError(e.message);
+      })
   }
 >
-  Delete item
+  Scan QR code
 </Button>
 ```
 
-\=== "Flutter"
+| Plataforma | Escaneo único | Visor en vivo (`onBarcodeScanned`) |
+| :--- | :--- | :--- |
+| **Android** | Escáner de códigos de Google (impacto casi nulo en el tamaño del APK; respaldo con CameraX) | CameraX + ML Kit (enlazado automáticamente cuando una ruta usa `onBarcodeScanned`) |
+| **iOS** | `DataScannerViewController` de VisionKit (respaldo con `AVFoundation`) | `AVFoundation` (requiere `NSCameraUsageDescription` en `Info.plist`) |
+| **Web** | Modal `BarcodeDetector` del navegador | Flujo `BarcodeDetector` |
+| **Flutter** | Hoja `mobile_scanner` a pantalla completa | Widget `mobile_scanner` en línea |
 
-<!-- snippet: expr
-List<String> items = ['Draft', 'Archive'];
--->
+Cerrar el escáner no realiza ninguna acción; si se deniega el permiso o
+falta el hardware, se ejecuta el controlador de errores con
+`PermissionDenied` o `CameraUnavailable`.
 
-```dart
-ElevatedButton(
-  onPressed: () => showDialog(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Confirm deletion'),
-      content: const Text('Are you sure you want to remove this item?'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            setState(() => items = []);
-            Navigator.pop(context);
-          },
-          child: const Text('Delete'),
-        ),
-      ],
-    ),
-  ),
-  child: const Text('Delete item'),
-)
-```
+### Configuración del escáner en Android y Safari
 
-## Enlaces externos
+*   **Android sin Servicios de Google Play**: Configura
+    `"android": { "scanner": { "viewfinder": true, "bundled_decoder": true } }`
+    en `aether_app_config.json` para incluir el modelo independiente de
+    códigos de barras de ML Kit (`~2.4 MB` por ABI) en lugar de descargarlo
+    mediante Servicios de Google Play (`~200 kB` sin empaquetar).
+*   **Respaldo en Safari y Firefox (`jsQR`)**: Los navegadores sin
+    `BarcodeDetector` informan `CameraUnavailable` a menos que autoalojes
+    `jsQR.js` en tu origen y configures
+    `"web": { "head": { "qr_decoder": "/vendor/jsQR.js" } }` en
+    `aether_app_config.json`. Chrome, Edge y los clientes móviles omiten el
+    script.
 
-Para navegar entre pantallas dentro de tu aplicación, usa `navigate("/path")` o `<Link href="/path">`. Para abrir un sitio web externo en el navegador del sistema, establece `target="_blank"`:
+## Siguientes pasos
 
-\=== "Compose"
-
-```kotlin
-val uriHandler = LocalUriHandler.current
-
-Text(
-  "Visit website",
-  color = AetherTheme.colors.primary,
-  modifier = Modifier.clickable { uriHandler.openUri("https://example.com") },
-)
-```
-
-\=== "SwiftUI"
-
-```swift
-Link("Visit website", destination: URL(string: "https://example.com")!)
-```
-
-\=== "JSX"
-
-```jsx
-<Link href="https://example.com" target="_blank">
-  Visit website
-</Link>
-```
-
-\=== "Flutter"
-
-```dart
-// package:url_launcher/link.dart
-Link(
-  uri: Uri.parse('https://example.com'),
-  target: LinkTarget.blank,
-  builder: (context, followLink) => TextButton(
-    onPressed: followLink,
-    child: const Text('Visit website'),
-  ),
-)
-```
+*   Administra el inicio de sesión y las credenciales en
+    [Autenticación](auth).
+*   Registra tokens push y dirige los toques en
+    [Notificaciones push](notifications).
+*   Expón API personalizadas de la plataforma en
+    [Funciones del host](host_functions).

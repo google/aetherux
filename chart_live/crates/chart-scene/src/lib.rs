@@ -33,12 +33,14 @@ mod ae2d;
 mod cl2d;
 mod color;
 pub mod hit;
+pub mod lint;
 mod numfmt;
 mod path;
 mod svg;
 
 pub use cl2d::{DecodeError, CL2D_MAGIC, CL2D_VERSION};
 pub use color::Paint;
+pub use lint::{lint_scene, LintDiagnostic, LintOptions, LintSeverity};
 pub use path::{parse_path, Segment};
 
 /// A stroke: color string and width.
@@ -148,6 +150,9 @@ pub struct Hit {
     pub polygon: Vec<f64>,
     /// When positive, `polygon` is an open polyline that hits within this distance.
     pub stroke_slop: f64,
+    /// An edge's source and target node ids (`[*]` for a state diagram's start or end).
+    pub from: Option<String>,
+    pub to: Option<String>,
 }
 
 impl Hit {
@@ -175,6 +180,11 @@ impl Hit {
     pub fn is_group(&self) -> bool {
         self.kind == "subgraph"
     }
+
+    /// Its tap priority (see [`hit::kind_rank`]): nodes beat edges beat groups.
+    pub fn rank(&self) -> u8 {
+        hit::kind_rank(&self.kind)
+    }
 }
 
 /// A 2D vector scene: its size, primitives and hit index.
@@ -197,12 +207,12 @@ impl ChartScene {
         Self::default()
     }
 
-    /// The hit target at `(x, y)` in scene units: the smallest one containing the point (by
-    /// outline area), preferring anything over a group; of equal ones, the last (topmost in
-    /// paint order, as in DOM and canvas hit testing).
+    /// The hit target at `(x, y)` in scene units: nodes beat edges beat groups, then the
+    /// smallest (by outline area), then the last (topmost in paint order, as in DOM and canvas
+    /// hit testing).
     pub fn hit_test(&self, x: f64, y: f64) -> Option<&Hit> {
         self.hits.iter().filter(|h| h.contains(x, y)).fold(None, |best, h| match best {
-            Some(b) if (b.is_group(), b.area()) < (h.is_group(), h.area()) => Some(b),
+            Some(b) if (b.rank(), b.area()) < (h.rank(), h.area()) => Some(b),
             _ => Some(h),
         })
     }
@@ -302,6 +312,29 @@ mod tests {
             ..ChartScene::default()
         };
         assert_eq!(scene.hit_test(5.0, 5.0).map(|h| h.id.as_str()), Some("over"));
+    }
+
+    #[test]
+    fn hit_test_prefers_nodes_over_edges_over_groups() {
+        // A short edge's outline area (4 x 10 x 2 = 80) is smaller than the node's (400), and
+        // the group's box is smaller than the edge's bounds: rank decides first.
+        let edge = Hit {
+            polygon: vec![10.0, 5.0, 14.0, 5.0],
+            stroke_slop: 2.0,
+            ..hit("edge", "e1", 8.0, 3.0, 8.0, 4.0)
+        };
+        let scene = ChartScene {
+            hits: vec![
+                hit("subgraph", "box", 9.0, 4.0, 2.0, 2.0),
+                edge,
+                hit("node", "A", 0.0, 0.0, 20.0, 20.0),
+            ],
+            ..ChartScene::default()
+        };
+        assert_eq!(scene.hit_test(10.0, 5.0).map(|h| h.id.as_str()), Some("A"));
+        let no_node = ChartScene { hits: scene.hits[..2].to_vec(), ..ChartScene::default() };
+        assert_eq!(no_node.hit_test(10.0, 5.0).map(|h| h.id.as_str()), Some("e1"));
+        assert_eq!(hit::kind_rank("slice"), 0);
     }
 
     #[test]

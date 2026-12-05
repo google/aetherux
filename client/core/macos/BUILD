@@ -14,10 +14,11 @@
 
 # macOS-specific compile targets for the core engine Swift wrapper
 
-load("//devtools/rust/uniffi:uniffi.bzl", "uniffi_swift_bindings")
 load("//:defs.bzl", "aether_combined_static_lib")
-load("@rules_rust//rust:defs.bzl", "rust_library")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:apple.bzl", "swift_library")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:rust.bzl", "rust_library")
+load("//build_defs:uniffi.bzl", "uniffi_swift_bindings")
 
 licenses(["notice"])
 
@@ -57,36 +58,36 @@ _MACOS_CORE_COMPILE_DATA = [
 ]
 
 _MACOS_CORE_RUSTC_ENV = {
-    "CARGO_MANIFEST_DIR": "$(GENDIR)/client/core/macos/uniffi_manifest",
+    "CARGO_MANIFEST_DIR": "$(GENDIR)/" + project_path("client/core/macos/uniffi_manifest"),
     "C_NODE_ACCESSORS_RS": "$(execpath //core:src/c_node_accessors.rs)",
     "NODE_SHALLOW_COPY_RS": "$(execpath //core:src/node_shallow_copy.rs)",
 }
 
 _MACOS_CORE_DEPS = [
-    "//devtools/rust/uniffi",
+    "//deps/rust:uniffi",
     "//common:aether_common",
     "//core:aether_build_version",
     "//core/layout_solver:aether_layout_solver",
     "//core/lazy_scroll:aether_lazy_scroll",
     "//core/render_flags:aether_render_flags",
     "//protocol:aether_literal_json",
-    "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+    "//protocol:expr_rust_proto",
     "//protocol:layout_rust_proto",
-    "@protobuf//rust:protobuf",
+    "//protocol:protobuf",
     "//protocol:repository_bundle_rust_proto",
     "//protocol/style_kv:aether_style_kv",
-    "@crate_index//:arc_swap",
-    "@crate_index//:crossbeam_queue",
-    "@crate_index//:lazy_static",
-    "@crate_index//:libc",
-    "@crate_index//:log",
-    "@crate_index//:regex_lite",
-    "@crate_index//:rustybuzz",
-    "@crate_index//:serde",
-    "@crate_index//:serde_json",
-    "@crate_index//:unicode_bidi",
-    "@crate_index//:unicode_properties",
-    "@crate_index//:unicode_segmentation",
+    "//deps/rust:arc-swap",
+    "//deps/rust:crossbeam-queue",
+    "//deps/rust:lazy_static",
+    "//deps/rust:libc",
+    "//deps/rust:log",
+    "//deps/rust:regex-lite",
+    "//deps/rust:rustybuzz",
+    "//deps/rust:serde",
+    "//deps/rust:serde_json",
+    "//deps/rust:unicode-bidi",
+    "//deps/rust:unicode-properties",
+    "//deps/rust:unicode-segmentation",
 ]
 
 rust_library(
@@ -103,7 +104,7 @@ rust_library(
     edition = "2021",
     rustc_env = _MACOS_CORE_RUSTC_ENV,
     deps = _MACOS_CORE_DEPS + [
-        "@crate_index//:boa_engine",
+        "//deps/rust:boa_engine",
     ],
 )
 
@@ -124,7 +125,7 @@ rust_library(
     crate_root = "//core:src/lib.rs",
     edition = "2021",
     rustc_env = _MACOS_CORE_RUSTC_ENV | {
-        "CARGO_MANIFEST_DIR": "$(GENDIR)/client/core/macos/uniffi_manifest_lean",
+        "CARGO_MANIFEST_DIR": "$(GENDIR)/" + project_path("client/core/macos/uniffi_manifest_lean"),
     },
     deps = _MACOS_CORE_DEPS,
 )
@@ -154,14 +155,15 @@ swift_library(
     features = [
         "-swift.layering_check",
     ],
+    module_name = "aether_client_core_shared",
     tags = ["manual"],
     deps = [
         ":aether_client_core_shared",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:_Builtin_stdbool",
-        "//third_party/apple_frameworks:_Builtin_stddef",
-        "//third_party/apple_frameworks:_Builtin_stdint",
-        "//third_party/swift/foundation",
+        "//deps/apple:Foundation",
+        "//deps/apple:_Builtin_stdbool",
+        "//deps/apple:_Builtin_stddef",
+        "//deps/apple:_Builtin_stdint",
+        "//deps/apple:swift_foundation",
     ],
 )
 
@@ -178,13 +180,14 @@ swift_library(
     features = [
         "-swift.layering_check",
     ],
+    module_name = "aether_client_core_shared",
     tags = ["manual"],
     deps = [
         ":aether_client_core_shared_lean",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:_Builtin_stdbool",
-        "//third_party/apple_frameworks:_Builtin_stddef",
-        "//third_party/apple_frameworks:_Builtin_stdint",
-        "//third_party/swift/foundation",
+        "//deps/apple:Foundation",
+        "//deps/apple:_Builtin_stdbool",
+        "//deps/apple:_Builtin_stddef",
+        "//deps/apple:_Builtin_stdint",
+        "//deps/apple:swift_foundation",
     ],
 )

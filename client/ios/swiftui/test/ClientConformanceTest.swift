@@ -18,7 +18,7 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 #if canImport(UIKit)
   import UIKit
@@ -304,7 +304,7 @@ final class ClientConformanceTest: XCTestCase {
 
 /// The pasteboard the runner installs (`pasteboardOverrideForTesting`): `UIPasteboard.general`
 /// hangs in the headless simulator, which has no pasteboard daemon.
-private final class InMemoryPasteboard: aether_client_ios_sdk.Pasteboard {
+private final class InMemoryPasteboard: AetherUXSdk.Pasteboard {
   var string: String? = ""
 }
 

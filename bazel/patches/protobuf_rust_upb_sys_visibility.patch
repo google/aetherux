@@ -1,0 +1,13 @@
+# Makes the upb C API's Rust bindings visible outside protobuf, for crates that
+# link the upb C runtime directly (//deps/proto:upb_rust_sys).
+--- a/rust/upb/sys/BUILD
++++ b/rust/upb/sys/BUILD
+@@ -36,7 +36,7 @@
+     ],
+     edition = "2024",
+     rustc_flags = ["--cfg=bzl"],
+-    visibility = ["//rust/upb:__subpackages__"],
++    visibility = ["//visibility:public"],
+     deps = [":upb_c_api"],
+ )
+ 

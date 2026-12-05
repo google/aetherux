@@ -16,8 +16,24 @@
 //! for Aether `UIScreen` / `LayoutResponse` binaries (`.pb`), Compose (`.kt`),
 //! SwiftUI (`.swift`), JSX/TSX (`.tsx`), and Flutter/Dart (`.dart`) templates.
 
+// `aether_render fit | fix | inspect ...`: the `aether_fit_cli`, `aether_fix_cli` and
+// `aether_inspect` CLIs in this binary, so a release ships one binary instead of four that each
+// embed the compilers and the renderer. Their own targets keep their unit tests.
+#[cfg(not(test))]
+#[allow(dead_code)]
+#[path = "../fit/src/main.rs"]
+mod fit_cli;
+#[cfg(not(test))]
+#[allow(dead_code)]
+#[path = "../fix/src/main.rs"]
+mod fix_cli;
 #[allow(dead_code)]
 mod i18n_cli;
+#[cfg(not(test))]
+#[allow(dead_code)]
+#[path = "../mock_inspect/src/main.rs"]
+mod inspect_cli;
+mod install_cli;
 mod mcp;
 
 use aether_compiler::span_table::CompactSpanTable;
@@ -41,6 +57,7 @@ use std::time::Instant;
 
 const USAGE: &str = "\
 Usage: aether render [options] <input.pb | input.kt | input.swift | input.tsx | input.dart> [-o <output.png> | --audit-only]
+       aether_render <fit | fix | inspect | mcp | doctor | fonts> [options]   (run with --help)
 
 Options:
   -i, --input <path>          Input .pb (UIScreen/LayoutResponse), .kt, .swift, .tsx/.jsx, or .dart file
@@ -1275,12 +1292,8 @@ fn run_cli(args: &[String]) -> Result<(), String> {
     // Without the bundled fonts, text lays out with one system face (no symbols, no bold), so
     // sizes, audits, and pixels silently disagree with every client. Fail instead.
     let fonts_bundled = aether_render_lib::hermetic_fonts_available();
-    if !fonts_bundled && !allow_system_fonts {
-        return Err(
-            "Bundled fonts not found: run aether_render from its build output (it reads fonts \
-             from aether_render.runfiles), or pass --allow-system-fonts."
-                .to_string(),
-        );
+    if !fonts_bundled && !allow_system_fonts && !aether_render_lib::system_fonts_allowed_by_env() {
+        return Err(aether_render_lib::fonts_missing_message("aether render"));
     }
     if !audit_only
         && output_path.is_none()
@@ -1839,9 +1852,48 @@ fn standalone_result(
     }
 }
 
+/// Runs a subcommand that lives in its own CLI module (`fit`, `fix`, `inspect`) with the
+/// subcommand as its program name; `false` when `args[1]` is not one.
+#[cfg(not(test))]
+fn run_bundled_cli(args: &[String]) -> bool {
+    let rest = args.get(1..).map(<[String]>::to_vec).unwrap_or_default();
+    match args.get(1).map(String::as_str) {
+        Some("fit") => fit_cli::main_with_args(rest),
+        Some("fix") => fix_cli::main_with_args(rest),
+        Some("inspect") => inspect_cli::main_with_args(rest),
+        _ => return false,
+    }
+    true
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if let Err(err) = run_cli(&args) {
+    #[cfg(not(test))]
+    if run_bundled_cli(&args) {
+        return;
+    }
+    let installer = match args.get(1).map(String::as_str) {
+        Some("doctor") => Some(install_cli::run_doctor(&args[2..])),
+        Some("fonts") => Some(install_cli::run_fonts(&args[2..])),
+        _ => None,
+    };
+    if let Some(res) = installer {
+        match res {
+            Ok(true) => return,
+            Ok(false) => std::process::exit(1),
+            Err(err) => {
+                eprintln!("aether: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+    let res = run_cli(&args);
+    if let Some(note) =
+        aether_render_lib::missing_font_packs_note(&aether_render_lib::take_missing_font_packs())
+    {
+        eprintln!("{note}");
+    }
+    if let Err(err) = res {
         eprintln!("[AetherRender Error] {err}");
         std::process::exit(1);
     }

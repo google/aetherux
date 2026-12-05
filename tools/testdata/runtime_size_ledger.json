@@ -1,0 +1,303 @@
+{
+  "_doc": [
+    "Pinned runtime binary size ratchets and localized benchmark metrics.",
+    "Verified on every test run by //tools:runtime_size_ratchet_test and on",
+    "release builds by `python3 tools/check_runtime_sizes.py --measure-release`.",
+    "Growth above tolerance or shrink below tolerance fails the test so size",
+    "wins are locked in and localized why.md / react_native.md pages stay in sync.",
+    "Refresh after an intentional change with `python3 tools/check_runtime_sizes.py --update`."
+  ],
+  "source_bundle_ratchets": {
+    "core_rust_sources": {
+      "min_files": 80,
+      "raw_bytes": 6064659,
+      "tolerance_bytes": 49152
+    },
+    "android_sdk_sources": {
+      "min_files": 95,
+      "raw_bytes": 3847057,
+      "tolerance_bytes": 32768
+    },
+    "ios_sdk_sources": {
+      "min_files": 75,
+      "raw_bytes": 3707615,
+      "tolerance_bytes": 32768
+    },
+    "flutter_sdk_sources": {
+      "min_files": 40,
+      "raw_bytes": 1852754,
+      "tolerance_bytes": 24576
+    }
+  },
+  "host_shared_lib_ratchets": {
+    "lean_vs_full_min_savings_gz_bytes": 1200000,
+    "max_gz9_bytes": {
+      "android_jni_lean": 11500000,
+      "android_jni_full": 18500000,
+      "flutter_ffi_lean": 12500000,
+      "flutter_ffi_full": 19500000
+    }
+  },
+  "core_dependency_allowlists": {
+    "android_core_deps": [
+      "aether_build_version",
+      "aether_common",
+      "aether_layout_solver",
+      "aether_lazy_scroll",
+      "aether_literal_json",
+      "aether_render_flags",
+      "aether_style_kv",
+      "android_log_lib",
+      "arc_swap",
+      "crossbeam_queue",
+      "expr_rust_proto",
+      "jni",
+      "layout_rust_proto",
+      "lazy_static",
+      "libc",
+      "log",
+      "protobuf",
+      "regex_lite",
+      "repository_bundle_rust_proto",
+      "rustybuzz",
+      "serde",
+      "serde_json",
+      "unicode_bidi",
+      "unicode_properties",
+      "unicode_segmentation"
+    ],
+    "flutter_core_deps": [
+      "aether_build_version",
+      "aether_common",
+      "aether_layout_solver",
+      "aether_lazy_scroll",
+      "aether_literal_json",
+      "aether_render_flags",
+      "aether_style_kv",
+      "arc_swap",
+      "crossbeam_queue",
+      "expr_rust_proto",
+      "flutter_android_link_lib",
+      "layout_rust_proto",
+      "lazy_static",
+      "libc",
+      "log",
+      "protobuf",
+      "regex_lite",
+      "repository_bundle_rust_proto",
+      "rustybuzz",
+      "serde",
+      "serde_json",
+      "unicode_bidi",
+      "unicode_properties",
+      "unicode_segmentation"
+    ],
+    "ios_core_deps": [
+      "aether_build_version",
+      "aether_common",
+      "aether_layout_solver",
+      "aether_lazy_scroll",
+      "aether_literal_json",
+      "aether_render_flags",
+      "aether_style_kv",
+      "arc_swap",
+      "crossbeam_queue",
+      "expr_rust_proto",
+      "layout_rust_proto",
+      "lazy_static",
+      "libc",
+      "log",
+      "protobuf",
+      "regex_lite",
+      "repository_bundle_rust_proto",
+      "rustybuzz",
+      "serde",
+      "serde_json",
+      "unicode_bidi",
+      "unicode_properties",
+      "unicode_segmentation",
+      "uniffi"
+    ]
+  },
+  "release_arm64_ratchets": {
+    "android_jni_lean": {
+      "raw_bytes": 4816656,
+      "gz9_bytes": 2175367,
+      "raw_tolerance_bytes": 65536,
+      "gz9_tolerance_bytes": 32768,
+      "export_policy": "jni_onload_only"
+    },
+    "android_jni_full": {
+      "raw_bytes": 8412200,
+      "gz9_bytes": 3738116,
+      "raw_tolerance_bytes": 98304,
+      "gz9_tolerance_bytes": 49152,
+      "export_policy": "jni_onload_only"
+    },
+    "flutter_ffi_lean": {
+      "raw_bytes": 4534936,
+      "gz9_bytes": 2034339,
+      "raw_tolerance_bytes": 65536,
+      "gz9_tolerance_bytes": 32768,
+      "export_policy": "c_prefix_only"
+    },
+    "flutter_ffi_full": {
+      "raw_bytes": 8130320,
+      "gz9_bytes": 3594754,
+      "raw_tolerance_bytes": 98304,
+      "gz9_tolerance_bytes": 49152,
+      "export_policy": "c_prefix_only"
+    },
+    "ios_core_archive_lean": {
+      "raw_bytes": 24041784,
+      "raw_tolerance_bytes": 524288
+    },
+    "ios_core_archive_full": {
+      "raw_bytes": 35791248,
+      "raw_tolerance_bytes": 524288
+    }
+  },
+  "published_metrics": {
+    "codegen": {
+      "model": "gemini-3.8-flash",
+      "compose": {
+        "no_guide_pct": 94,
+        "with_guide_pct": 98,
+        "after_repair_pct": 100,
+        "similarity_pct": [
+          95.4,
+          96.3
+        ]
+      },
+      "swiftui": {
+        "no_guide_pct": 100,
+        "with_guide_pct": 100,
+        "after_repair_pct": 100,
+        "similarity_pct": [
+          95.2,
+          96.6
+        ]
+      },
+      "jsx": {
+        "no_guide_pct": 94,
+        "with_guide_pct": 100,
+        "after_repair_pct": 100,
+        "similarity_pct": [
+          95.3,
+          96.7
+        ]
+      },
+      "flutter": {
+        "no_guide_pct": 96,
+        "with_guide_pct": 100,
+        "after_repair_pct": 100,
+        "similarity_pct": [
+          95.3,
+          97.1
+        ]
+      }
+    },
+    "agent_loop": {
+      "compile_ms": [
+        5,
+        38
+      ],
+      "platform_compile_s": [
+        1.1,
+        1.9
+      ],
+      "render_ms": [
+        43,
+        73
+      ],
+      "platform_render_s": [
+        1.2,
+        3.1
+      ],
+      "fix_loop_ms": [
+        37,
+        67
+      ],
+      "platform_fix_s": 3.4,
+      "dialect_compile_ms": [
+        4.9,
+        9.6,
+        21.6,
+        38.3
+      ],
+      "warm_render_ms": [
+        42.5,
+        72.8
+      ],
+      "cold_cli_compile_ms": [
+        18,
+        54
+      ],
+      "cold_cli_render_ms": [
+        270,
+        325
+      ],
+      "counter_fix_loop_ms": [
+        7,
+        10
+      ]
+    },
+    "runtime_cost": {
+      "android": {
+        "lean_mb": 2.6,
+        "full_mb": 4.2,
+        "jni_lean_mb": 2.18,
+        "sdk_dex_gz_bytes": 459970,
+        "sdk_dex_mb": 0.46,
+        "cold_start_ms": [
+          44,
+          60
+        ],
+        "warm_median_ms": 43
+      },
+      "ios": {
+        "lean_mb": 3.3,
+        "full_mb": 4.8,
+        "core_lean_mb": 1.3,
+        "swift_sdk_mb": 2.0,
+        "cold_start_ms": [
+          2,
+          41
+        ]
+      },
+      "web": {
+        "core_only_kb": 7.6,
+        "range_patching_kb": 16.0,
+        "standard_spa_kb": 37.9,
+        "all_plugins_kb": 94.8,
+        "cold_start_ms": [
+          24,
+          80
+        ],
+        "dom_interactive_ms": [
+          11,
+          72
+        ]
+      },
+      "flutter": {
+        "lean_mb": 2.4,
+        "full_mb": 4.0,
+        "ffi_lean_mb": 2.03,
+        "dart_sdk_mb": 0.4,
+        "cold_start_ms": 96,
+        "warm_start_ms": 24,
+        "search_dashboard_warm_ms": 6.9
+      },
+      "boa_savings_mb": [
+        1.5,
+        1.6
+      ],
+      "react_native": {
+        "android_lean_mb": 5.0,
+        "android_full_mb": 6.6,
+        "ios_lean_mb": 3.3,
+        "ios_full_mb": 4.8
+      }
+    }
+  }
+}

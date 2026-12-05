@@ -1,0 +1,348 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Verifies and publishes a release.
+#
+# 1. Push the tag (vX.Y.Z) and run this workflow (Actions > Release > Run
+#    workflow) with it. On each release host (linux-x64, linux-arm64,
+#    darwin-arm64) it builds the distribution tarballs from the tag,
+#
+#      make dist ARGS="--version X.Y.Z"       # aether-vX.Y.Z-<target>.tar.gz
+#      make dist-mcp ARGS="--version X.Y.Z"   # aether-mcp-vX.Y.Z-<target>.tar.gz
+#
+#    and attaches them, with their .sha256 files, to a *draft* GitHub Release
+#    for the tag. (Uncheck "Build" to use tarballs already attached to the
+#    draft, e.g. built by hand with the commands above.)
+# 2. It then checks every checksum, installs each tarball into a scratch HOME
+#    on its own platform and runs tools/testing/dist_smoke.sh, then publishes
+#    the release with the notes from CHANGELOG.md, and only then publishes
+#    @aetherux/mcp to npm, the container image, and the MCP Registry entry.
+#
+# Nothing is published unless every smoke test passes.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag with a draft release and tarballs attached (for example v1.0.0)"
+        required: true
+        type: string
+      build:
+        description: "Build the tarballs from the tag (uncheck to use those attached to the draft)"
+        required: true
+        default: true
+        type: boolean
+      publish:
+        description: "Publish after the smoke tests pass (uncheck for a dry run)"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    if: inputs.build
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-arm64
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: chart_live/packages/d3-live/package.json
+      - name: Build the d3-live JS bundles
+        working-directory: chart_live/packages/d3-live
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+        with:
+          bazelisk-cache: true
+          disk-cache: release-${{ matrix.target }}
+          repository-cache: true
+      - name: Build the tarballs
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          make dist ARGS="--version ${version}"
+          make dist-mcp ARGS="--version ${version}"
+          ls -l dist/releases
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/releases/
+          if-no-files-found: error
+
+  attach:
+    name: Attach the tarballs to the draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            || gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft --verify-tag --notes ""
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber dist/*.tar.gz dist/*.sha256
+
+  prepare:
+    name: Check the draft release
+    needs: attach
+    if: always() && (needs.attach.result == 'success' || needs.attach.result == 'skipped')
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: version
+        name: Validate the tag
+        run: |
+          case "${TAG}" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::Tag must look like vX.Y.Z (got ${TAG})"; exit 1 ;;
+          esac
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Check CHANGELOG.md has notes for this version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          python3 .github/scripts/release_notes.py CHANGELOG.md "${VERSION}" > release-notes.md
+          cat release-notes.md
+      - name: Download and verify assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p assets
+          gh release download "${TAG}" --repo "${GITHUB_REPOSITORY}" --dir assets
+          cd assets
+          for flavor in aether aether-mcp; do
+            for target in linux-x64 linux-arm64 darwin-arm64; do
+              f="${flavor}-v${VERSION}-${target}.tar.gz"
+              test -f "${f}" || { echo "::error::Missing ${f}"; exit 1; }
+              test -f "${f}.sha256" || { echo "::error::Missing ${f}.sha256"; exit 1; }
+              echo "$(cut -d' ' -f1 "${f}.sha256")  ${f}" | sha256sum -c -
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-assets
+          path: |
+            assets/
+            release-notes.md
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke test (${{ matrix.target }}, ${{ matrix.flavor }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64, linux-arm64, darwin-arm64]
+        flavor: [aether, aether-mcp]
+        include:
+          - target: linux-x64
+            os: ubuntu-latest
+          - target: linux-arm64
+            os: ubuntu-24.04-arm
+          - target: darwin-arm64
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+      - name: Install into a scratch HOME and smoke-test
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          TARGET: ${{ matrix.target }}
+          FLAVOR: ${{ matrix.flavor }}
+        run: sh tools/testing/dist_smoke.sh "assets/${FLAVOR}-v${VERSION}-${TARGET}.tar.gz"
+
+  github-release:
+    name: Publish the GitHub Release
+    needs: [prepare, smoke]
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+      - name: Publish with notes from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" \
+            --notes-file release-notes.md --draft=false --latest
+
+  npm:
+    name: Publish @aetherux/mcp
+    needs: [prepare, github-release]
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+      - name: Build the packages
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: python3 tools/package_npm.py --version "${VERSION}" --tarballs assets --out-dir dist/npm
+      # Platform packages first: the main package lists them as optional
+      # dependencies. Uses npm trusted publishing (OIDC); configure it for each
+      # package on npmjs.com, or set the NPM_TOKEN secret.
+      - name: Publish
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          npm install -g npm@latest
+          for dir in dist/npm/aetherux-mcp-*/ dist/npm/aetherux-mcp/; do
+            name="$(node -p "require('./${dir}package.json').name")"
+            if npm view "${name}@${VERSION}" version >/dev/null 2>&1; then
+              echo "::notice::${name}@${VERSION} is already published; skipping."
+              continue
+            fi
+            (cd "${dir}" && npm publish --access public --provenance)
+          done
+
+  container:
+    name: Publish the container image
+    needs: [prepare, github-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ inputs.tag }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }}
+            type=raw,value=latest
+      - id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: AETHER_VERSION=${{ needs.prepare.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  mcp-registry:
+    name: Publish to the MCP Registry
+    needs: [prepare, npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Publish server.json (GitHub OIDC)
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'EOF'
+          import json, os
+          v = os.environ["VERSION"]
+          with open("server.json") as f:
+            data = json.load(f)
+          data["version"] = v
+          for pkg in data.get("packages", []):
+            if pkg.get("registryType") == "npm":
+              pkg["version"] = v
+            elif pkg.get("registryType") == "oci":
+              pkg["identifier"] = f"ghcr.io/google/aetherux:{v}"
+          with open("server.json", "w") as f:
+            json.dump(data, f, indent=2)
+          EOF
+          curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar -xz mcp-publisher
+          ./mcp-publisher validate server.json
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json

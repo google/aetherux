@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 -->
 
-# AGENTS.md — Mermaid-Live for coding agents
+# AGENTS.md — Chart-Live (Mermaid-Live & D3-Live) for coding agents
 
 -   **Writing Mermaid diagrams for Mermaid-Live?** Read
     [`skills/mermaid-live-authoring/SKILL.md`](skills/mermaid-live-authoring/SKILL.md)
@@ -27,21 +27,31 @@ limitations under the License.
 | Path | What |
 | :--- | :--- |
 | `crates/mermaid-compiler/` | Parser, checks (`compile.rs`, `scan.rs`, `diagnostics.rs`), layout and per-family drawing; streams into `SvgSink` |
-| `crates/chart-scene/` | `ChartScene` and its SVG, `CL2D` and `AE2D` writers; shared with D3-Live |
-| `crates/mermaid-live/` | The API every host uses: `render`, `validate`, JSON |
+| `crates/chart-scene/` | `ChartScene` and its SVG, `CL2D` and `AE2D` writers, and the shared layout / accessibility lint (`lint.rs`); shared between Mermaid-Live and D3-Live |
+| `crates/chart-accel/` | Zero-dependency Rust 2D geometry & layout kernels (Delaunay, marching-squares contours, force simulation, path hit-testing) |
+| `crates/mermaid-live/` | The API every Mermaid host uses: `render`, `validate`, JSON |
 | `crates/mermaid-ffi/` | C ABI (`include/mermaid_live.h`), `wasm32` exports, JNI (feature `jni`) |
 | `crates/mermaid-cli/` | The `mermaid-live` CLI and MCP server |
+| `crates/d3-live/` | Standalone Rust `D3Engine` hosting `d3-live` on `boa_engine` + `chart-accel` |
+| `crates/d3-ffi/` | Standalone C ABI (`include/d3_live.h`) and JNI (feature `jni`) for non-Aether hosts |
+| `crates/d3-cli/` | The `d3-live` CLI and MCP server (validate, render, sim, repair, select, edit, from-image, link) |
+| `crates/chart-cli/` | `chart-live`: one CLI and MCP server routing to `mermaid-live` and `d3-live` |
+| `crates/chart-share/` | Playground links and QR codes for both CLIs |
+| `crates/chart-ai/` | Bring-your-own-model AI: editing, talk-to-select, chart from image, voice setup; no network of its own |
 | `packages/mermaid-live/` | The npm package: `<mermaid-live>` and the headless API over the Wasm build |
-| `mobile/` | Compose and SwiftUI `MermaidLive`, the CL2D decoders, `MermaidAIEditor`, samples |
+| `packages/d3-live/` | Clean-room Apache-2.0 TypeScript D3 v7 engine, tree-shakeable ESM modules, `<d3-live>`, the engine-free interaction helpers, and the opt-in `d3-live/ai` bundle |
+| `packages/chart-live/` | `npx chart-live` launcher |
+| `mobile/` | Compose and SwiftUI `MermaidLive` and `D3Live`, the `CL2D` decoders, `MermaidAIEditor`, `D3AIEditor`, samples |
 | `examples/`, `evals/` | Web gallery and playground; the model prompt set and scorer |
 | `tests/firewall_test.py` | Checks the build graph never leaves `chart_live/` except for third-party code |
 <!-- mdformat on -->
 
 ## Invariants
 
-1.  **No host dependencies.** Nothing here depends on Aether or any app. The
-    compiler and the scene have no dependencies at all; only the FFI may use
-    third-party crates (`jni`). The firewall test enforces it.
+1.  **No host dependencies.** Nothing here depends on Aether or any app.
+    `mermaid-compiler`, `chart-scene`, and `chart-accel` have zero external
+    dependencies; `d3-live` uses `boa_engine` + `serde_json` for JS execution,
+    and FFI/CLI crates use `jni` / `resvg` only. The firewall test enforces it.
 2.  **Cargo alone builds and tests it.** Every directory under `crates/` is a
     workspace member, so a new crate needs no `Cargo.toml` edit; add its Bazel
     targets to `CHART_LIVE_TARGETS` and its `oss_sources` to the root `BUILD`.
@@ -69,6 +79,11 @@ limitations under the License.
 10. **One decoder per platform, one format.** The Kotlin and Swift `CL2D`
     decoders follow `chart-scene/src/cl2d.rs`; a format change bumps
     `CL2D_VERSION` and updates all three.
+11. **AI is opt-in and never in the core.** `chart-ai` makes no network calls
+    except through a caller's `Transport`; it links only into the CLIs and
+    `d3-ffi`. The web `d3-live/ai` bundle adds nothing to the engine or element
+    bundles, and its talk-to-select matches the Rust core on
+    `crates/chart-ai/testdata/select_cases.json` (`d3_live_ai_parity_test`).
 
 ## Commands
 

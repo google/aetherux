@@ -18,7 +18,7 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 #if canImport(UIKit)
   import UIKit
@@ -418,9 +418,11 @@ final class FlatNodeActionsTest: XCTestCase {
   func testHostFunctionsRunForTheAppButNeverForASession() {
     let lock = NSLock()
     nonisolated(unsafe) var calls: [[String: String]] = []
+    nonisolated(unsafe) var callStores: [ObjectIdentifier?] = []
     HostFunctionRegistry.shared.register("test.host", allowUntrusted: true) { call in
       lock.lock()
       calls.append(call.args)
+      callStores.append(call.storeID)
       lock.unlock()
       return nil
     }
@@ -443,6 +445,8 @@ final class FlatNodeActionsTest: XCTestCase {
       callHost, stateStore: appStore, navigationListener: nil,
       trust: RouteTrust(isTrusted: true, currentRoute: "/x"))
     XCTAssertEqual(calls, [["name": "opened"]])
+    // The call names the surface that made it.
+    XCTAssertEqual(callStores, [ObjectIdentifier(appStore)])
   }
 
   private func itemField(_ field: String) -> Google_Api_Expr_V1alpha1_Expr {

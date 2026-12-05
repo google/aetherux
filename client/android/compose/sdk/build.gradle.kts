@@ -42,7 +42,9 @@ android {
 
   sourceSets {
     getByName("main") {
-      java.srcDirs("src", "src/main/java")
+      // `scanner/` is the system camera module (AetherScannerModule.kt): Gradle builds only, since it
+      // needs Play services. The SDK loads it by name.
+      java.srcDirs("src", "src/main/java", "scanner")
       jniLibs.srcDirs("libs")
       // The SDK's ART baseline profile lives at AGP's default location, src/main/baseline-prof.txt
       // (also used by Bazel, see BUILD `baseline_profiles`). AGP packages it into the AAR and
@@ -143,6 +145,11 @@ dependencies {
   // (sideload, other stores); Play delivers it at install time as dex metadata instead.
   // Compose UI already pulls it in transitively; named so the dependency is intentional.
   implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+
+  // The system camera module (scanner/): Google's code scanner for one-shot QR scans. Its UI lives
+  // in Play services, so it adds almost nothing to the app. CameraX and ML Kit come with the
+  // optional viewfinder module (../viewfinder/), which the scaffolder stages only where needed.
+  implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }
 
 afterEvaluate {

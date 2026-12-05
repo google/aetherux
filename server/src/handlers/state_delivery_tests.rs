@@ -200,6 +200,7 @@ fn page_state(html: &str) -> serde_json::Value {
 
 #[tokio::test]
 async fn protobuf_layout_carries_route_state_as_typed_state_delta() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_pb";
     cache_screen(route, &[("title", json!("Hello"))], &[]);
     let news = json!([{"id": "a", "n": 1}, {"id": "b", "n": 2}]);
@@ -242,6 +243,7 @@ async fn protobuf_layout_carries_route_state_as_typed_state_delta() {
 
 #[tokio::test]
 async fn json_layout_gets_the_same_state_in_json_and_no_state_delta() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_web";
     cache_screen(route, &[("title", json!("Hello"))], &[]);
     let news = json!([{"id": "a", "n": 1}, {"id": "b", "n": 2}]);
@@ -267,6 +269,7 @@ async fn json_layout_gets_the_same_state_in_json_and_no_state_delta() {
 
 #[tokio::test]
 async fn json_resource_pages_to_the_last_page_without_next_cursor() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_res_json";
     let items: Vec<_> = (0..5).map(|i| json!({"id": i})).collect();
     set_mock_data(route, json!({"feed": items}));
@@ -318,6 +321,7 @@ async fn json_resource_pages_to_the_last_page_without_next_cursor() {
 
 #[tokio::test]
 async fn resource_etag_round_trips_to_304() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_res_etag";
     set_mock_data(route, json!({"feed": [1, 2, 3]}));
     let app = super::build_router(test_state());
@@ -345,6 +349,7 @@ async fn resource_etag_round_trips_to_304() {
 
 #[tokio::test]
 async fn protobuf_resource_body_decodes_to_the_expected_ops() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_res_pb";
     let items = json!([{"id": "a"}, {"id": "b"}, {"id": "c"}]);
     set_mock_data(route, json!({"feed": items}));
@@ -410,6 +415,7 @@ async fn protobuf_resource_body_decodes_to_the_expected_ops() {
 /// out, and ships with no inline styles.
 #[tokio::test]
 async fn protobuf_layouts_reach_native_clients_linked() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let route = "zz_state_delivery_linked";
     let mut state = test_state();
     state.project_root =
@@ -466,6 +472,7 @@ async fn protobuf_layouts_reach_native_clients_linked() {
 
 #[tokio::test]
 async fn a_client_holding_the_layout_gets_304_only_when_the_request_carries_no_dynamic_state() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     // No mock data and no experiments: the client keeps what it holds.
     let plain = "zz_state_delivery_held_plain";
     cache_screen(plain, &[("title", json!("Hello"))], &[]);
@@ -566,6 +573,7 @@ fn cache_auth_screen(route: &str) {
 
 #[tokio::test]
 async fn ssr_authenticator_seeds_signed_in_and_signed_out_state_without_leaking_tokens() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     use crate::auth::{Principal, StaticCredentialsAuthenticator};
 
     let protected_route = "zz_auth_ssr_protected";
@@ -681,6 +689,7 @@ async fn ssr_authenticator_seeds_signed_in_and_signed_out_state_without_leaking_
 
 #[tokio::test]
 async fn authenticator_enforces_403_and_resource_endpoint_auth() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     use crate::auth::{AuthError, Principal, StaticCredentialsAuthenticator};
 
     let route = "zz_auth_res_route";
@@ -742,6 +751,7 @@ async fn authenticator_enforces_403_and_resource_endpoint_auth() {
 /// pages are `Cache-Control: private`.
 #[tokio::test]
 async fn config_driven_authenticator_protects_routes_and_falls_back_to_login() {
+    let _globals = crate::SERVER_GLOBALS_TEST_LOCK.lock().await;
     let protected = "zz_cfg_auth_account";
     let login = "zz_cfg_auth_login";
     cache_auth_screen(protected);

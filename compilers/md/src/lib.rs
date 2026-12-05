@@ -21,8 +21,7 @@
 
 pub mod compiler;
 pub mod doc_shell;
-pub mod mermaid;
+mod native_view_fences;
 
 pub use compiler::*;
 pub use doc_shell::*;
-pub use mermaid::*;

@@ -18,7 +18,7 @@ import SQLite3
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// `StorageProvider` corruption recovery, `RuntimeObserver` endpoint/crash-breadcrumb behaviour
 /// and the bounded `ResourceCacheManager` (audit round 2, P2 hygiene).

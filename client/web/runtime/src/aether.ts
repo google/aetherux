@@ -1078,13 +1078,11 @@ function isSandboxMarker(v: any): v is SandboxMarker {
         if (key === AE.KEY_SYS_THEME) win.Aether._applyTheme?.(String(val));
         if (key === AE.KEY_SYS_OS) win.Aether._applyOs?.(String(val));
         if (rp) {
-          if (Array.isArray(val)) {
-            rp.updateArrayRange?.(rawKey, val, init);
-          } else {
-            if (val === undefined) rp.updateArrayRange?.(rawKey, [], init);
-            rp.refilterRangesForQuery?.(key);
-            rp.updateRangesForStateKey?.(key, val);
+          if (Array.isArray(val) || val === undefined) {
+            rp.updateArrayRange?.(rawKey, Array.isArray(val) ? val : [], init);
           }
+          rp.refilterRangesForQuery?.(key);
+          rp.updateRangesForStateKey?.(key, val);
         }
         (
           slotRegistry.get(key) ??

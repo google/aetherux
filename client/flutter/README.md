@@ -1,18 +1,18 @@
-# AetherUX Flutter Client Runtime
+# Aether Flutter client runtime
 
-This directory contains the open-source Flutter client runtime for AetherUX. It
-takes a layout compiled to the AetherUX protobuf IR (`UIScreen` /
+This directory contains the open-source Flutter client runtime for Aether. It
+takes a layout compiled to the Aether protobuf IR (`UIScreen` /
 `LayoutResponse`, see `protocol/layout.proto`) and renders it as native Flutter
 widgets backed by the shared Rust core.
 
 Like the Android (Jetpack Compose) and iOS (SwiftUI) clients, the Dart layer
-does not parse or own the layout protobufs. Instead, the shared Rust core parses
+doesn't parse or own the layout protobufs. Instead, the shared Rust core parses
 the wire payload into a UPB arena, indexes nodes into a flat 56-byte
 `UpbNodeTree`, evaluates CEL/AST bindings and reactive state updates, solves CSS
 Flexbox layout via `aether_layout_solver`, and exposes a zero-copy C ABI
 consumed via `dart:ffi`.
 
-## Directory Map
+## Directory map
 
 | Path                     | Description                                       |
 | :----------------------- | :------------------------------------------------ |
@@ -77,8 +77,8 @@ consumed via `dart:ffi`.
 
 4.  **Flutter Web Support (`WebViewport`)**
 
-    *   On native mobile and desktop targets (iOS, Android, macOS, Linux,
-        Windows), `aether_flutter` links `libaether_client_core_flutter` via
+    *   On native mobile and desktop targets (Android, iOS, macOS, and Linux),
+        `aether_flutter` links `libaether_client_core_flutter` via
         `dart:ffi` Native Assets (`sdk/hook/build.dart`).
     *   On Flutter Web (`dart.library.js_interop`),
         `package:aether_flutter/aether_web.dart` provides `WebViewport`, which
@@ -89,7 +89,7 @@ consumed via `dart:ffi`.
 
 ### 1. Greenfield Flutter + Web App
 
-Scaffold a new AetherUX application configured for Flutter and Web:
+Scaffold a new Aether application configured for Flutter and Web:
 
 ```bash
 ./bin/aether init my-app --platform=flutter
@@ -109,9 +109,9 @@ This creates:
     (`dist/_aether/styles/tokens.<os>.<hash>.pb`): a Flutter app uses the tokens
     of the OS it runs on.
 
-### 2. Embedding in an Existing Flutter App
+### 2. Embed in an existing Flutter app
 
-Embed an AetherUX screen inside an existing Flutter route or subtree using
+Embed an Aether screen inside an existing Flutter route or subtree using
 `AppScreen` or `AetherHost`, and bridge host state with `StateBridge`:
 
 ```dart
@@ -167,7 +167,7 @@ class _CartHostPageState extends State<CartHostPage> {
 }
 ```
 
-### 3. Authoring Native Views for Flutter
+### 3. Author native views for Flutter
 
 Native view packages under `native_views/<pkg>/` can optionally provide a
 Flutter implementation by adding a `"flutter"` block to `aether-view.json`:

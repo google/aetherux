@@ -16,8 +16,8 @@
 # and provides `aether_ts_typings` for documentation snippet type-checking
 # (`apps/aetherux/docs_typecheck`) using the real TypeScript compiler (`tsc`).
 
-load("//javascript/typescript:build_defs.bzl", "disable_taze", "ts_declaration", "ts_library")
-load("//tools/build_defs/build_test:build_test.bzl", "build_test")
+load("//build_defs:testing.bzl", "build_test")
+load("//build_defs:typescript.bzl", "disable_taze", "ts_declaration", "ts_library")
 
 licenses(["notice"])
 
@@ -25,6 +25,8 @@ package(
     default_applicable_licenses = ["//:license"],
     default_visibility = ["//:__subpackages__"],
 )
+
+disable_taze(reason = "Aether JSX/TS type-check targets resolve modules against ambient Aether declarations.")
 
 filegroup(
     name = "oss_sources",

@@ -181,14 +181,8 @@ fn emit_tsx_from_dart_ast_inner(
                 continue;
             }
         }
-        if imp.uri.contains("three_live") {
-            out.push_str("import {ThreeLive} from '@aether/three-live';\n");
-        } else if imp.uri.contains("mermaid_live") {
-            out.push_str("import { MermaidLive } from '@aether/mermaid-live';\n");
-        } else if imp.uri.contains("native_map_view") {
-            out.push_str("import { NativeMapView } from '@aether/maps';\n");
-        } else if imp.uri.contains("lottie") {
-            out.push_str("import { Lottie } from '@aether/lottie';\n");
+        if let Some(pkg) = crate::signatures::native_view_for_import(&imp.uri) {
+            out.push_str(&format!("import {{ {} }} from '{}';\n", pkg.component(), pkg.name()));
         } else if imp.uri.contains("camera") || imp.uri.contains("mobile_scanner") {
             out.push_str("import {CameraView} from 'expo-camera';\n");
             out.push_str("import * as Clipboard from 'expo-clipboard';\n");
@@ -196,40 +190,24 @@ fn emit_tsx_from_dart_ast_inner(
             out.push_str("import {Alert, Platform} from 'react-native';\n");
         }
     }
-    // A `Lottie(...)` / `Lottie.network(...)` / `Lottie.asset(...)` call in a method body.
-    let uses_lottie = |body: &crate::syntax::DartCode| {
-        let mut hit = false;
-        body.tree().walk(&mut |n| {
-            if let Some((callee, _)) = n.call() {
-                hit |= callee.ident() == Some("Lottie")
-                    || callee.qualified().is_some_and(|(t, _)| t == "Lottie");
-            }
-        });
-        hit
-    };
-    if file.classes.iter().any(|c| c.methods.iter().any(|m| uses_lottie(&m.body_source)))
-        && !out.contains("import { Lottie }")
-    {
-        out.push_str("import { Lottie } from '@aether/lottie';\n");
-    }
-    for (nv, pkg) in [
-        ("NativeMapView", "@aether/maps"),
-        ("MermaidLive", "@aether/mermaid-live"),
-        ("ThreeLive", "@aether/three-live"),
-    ] {
+    // A call of a native view package's component (`Chart(...)`, `Chart.network(...)`) in a
+    // method body.
+    for pkg in aether_native_view_registry::builtin_packages() {
+        let component = pkg.component();
         let uses_nv = |body: &crate::syntax::DartCode| {
             let mut hit = false;
             body.tree().walk(&mut |n| {
                 if let Some((callee, _)) = n.call() {
-                    hit |= callee.ident() == Some(nv);
+                    hit |= callee.ident() == Some(component)
+                        || callee.qualified().is_some_and(|(t, _)| t == component);
                 }
             });
             hit
         };
         if file.classes.iter().any(|c| c.methods.iter().any(|m| uses_nv(&m.body_source)))
-            && !out.contains(pkg)
+            && !out.contains(&format!("from '{}';", pkg.name()))
         {
-            out.push_str(&format!("import {{ {nv} }} from '{pkg}';\n"));
+            out.push_str(&format!("import {{ {component} }} from '{}';\n", pkg.name()));
         }
     }
 

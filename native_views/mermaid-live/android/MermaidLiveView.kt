@@ -101,6 +101,10 @@ data class MermaidHit(
   val polygon: List<Float> = emptyList(),
   /** When positive, [polygon] is an open polyline hit within this distance. */
   val strokeSlop: Float = 0f,
+  /** An edge's source node id (`kind == "edge"`); empty otherwise. */
+  val from: String = "",
+  /** An edge's target node id. */
+  val to: String = "",
 )
 
 /**
@@ -198,9 +202,13 @@ private fun NativeViewScope.MermaidLiveView(modifier: Modifier) {
     }
   val effectiveSource =
     remember(activeSource, rtl) { if (rtl) mirrorMermaidDirection(activeSource) else activeSource }
+  val hasNodeClick = hasAction("onNodeClick")
+  // Edges are hit targets only with an `onEdgeClick` handler.
+  val hasEdgeClick = hasAction("onEdgeClick")
   val flags =
     (if (isDark) MermaidLiveFfi.THEME_DARK else MermaidLiveFfi.THEME_LIGHT) or
-      (if (streaming) MermaidLiveFfi.FLAG_STREAMING else 0)
+      (if (streaming) MermaidLiveFfi.FLAG_STREAMING else 0) or
+      (if (hasEdgeClick) MermaidLiveFfi.FLAG_EDGE_HITS else 0)
 
   val outcome = remember(effectiveSource, flags) { compileNative(effectiveSource, flags) }
   if (outcome.frame != null) {
@@ -318,16 +326,28 @@ private fun NativeViewScope.MermaidLiveView(modifier: Modifier) {
           zoom = (zoom * zoomChange).coerceIn(0.25f, 8f)
           pan += panDelta
         },
-        hasNodeClick = hasAction("onNodeClick"),
+        hasNodeClick = hasNodeClick,
+        hasEdgeClick = hasEdgeClick,
         onHitClick = { hit ->
-          scopeRef.dispatch(
-            "onNodeClick",
-            "id" to hit.id,
-            "kind" to hit.kind,
-            "label" to hit.label,
-            "callback" to hit.callback,
-            "tooltip" to hit.tooltip,
-          )
+          if (hit.kind == "edge") {
+            scopeRef.dispatch(
+              "onEdgeClick",
+              "id" to hit.id,
+              "kind" to hit.kind,
+              "label" to hit.label,
+              "from" to hit.from,
+              "to" to hit.to,
+            )
+          } else {
+            scopeRef.dispatch(
+              "onNodeClick",
+              "id" to hit.id,
+              "kind" to hit.kind,
+              "label" to hit.label,
+              "callback" to hit.callback,
+              "tooltip" to hit.tooltip,
+            )
+          }
         },
       )
     }
@@ -367,6 +387,7 @@ private fun DiagramCanvasBox(
   surfaceColor: Color,
   onTransform: (Offset, Float) -> Unit,
   hasNodeClick: Boolean,
+  hasEdgeClick: Boolean,
   onHitClick: (MermaidHit) -> Unit,
 ) {
   val density = LocalDensity.current
@@ -437,14 +458,21 @@ private fun DiagramCanvasBox(
       }
     }
 
-    if (hasNodeClick) {
+    if (hasNodeClick || hasEdgeClick) {
       for (hit in frame.hits) {
         if (hit.width <= 0f || hit.height <= 0f) continue
+        if (if (hit.kind == "edge") !hasEdgeClick else !hasNodeClick) continue
         val leftDp = with(density) { (tx + hit.x * totalScale).toDp() }
         val topDp = with(density) { (ty + hit.y * totalScale).toDp() }
         val widthDp = with(density) { (hit.width * totalScale).coerceAtLeast(1f).toDp() }
         val heightDp = with(density) { (hit.height * totalScale).coerceAtLeast(1f).toDp() }
-        val desc = hit.tooltip.ifEmpty { hit.label.ifEmpty { hit.id } }
+        val edgeName =
+          if (hit.kind == "edge" && hit.from.isNotEmpty() && hit.to.isNotEmpty()) {
+            "${hit.from} → ${hit.to}"
+          } else {
+            ""
+          }
+        val desc = hit.tooltip.ifEmpty { hit.label.ifEmpty { edgeName.ifEmpty { hit.id } } }
         Box(
           modifier =
             Modifier.absoluteOffset(x = leftDp, y = topDp)
@@ -472,7 +500,13 @@ internal fun hitTestMermaid(hits: List<MermaidHit>, x: Float, y: Float): Mermaid
   for (hit in hits) {
     val area = mermaidHitAreaAt(hit, x, y)
     if (area < 0f) continue
-    val groupRank = if (hit.kind == "subgraph") 1 else 0
+    // Nodes beat edges beat subgraphs.
+    val groupRank =
+      when (hit.kind) {
+        "edge" -> 1
+        "subgraph" -> 2
+        else -> 0
+      }
     if (groupRank < bestGroupRank || (groupRank == bestGroupRank && area <= bestArea)) {
       best = hit
       bestGroupRank = groupRank
@@ -581,6 +615,8 @@ fun compileNative(code: String, flags: Int): CompileOutcome {
               List(a.length()) { k -> a.optDouble(k, 0.0).toFloat() }
             } ?: emptyList(),
           strokeSlop = h.optDouble("strokeSlop", 0.0).toFloat(),
+          from = if (h.isNull("from")) "" else h.optString("from", ""),
+          to = if (h.isNull("to")) "" else h.optString("to", ""),
         )
       )
     }

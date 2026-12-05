@@ -23,8 +23,9 @@ use crate::flowchart::{
 };
 use crate::hit::{HitKind, HitTarget};
 use crate::layout::{
-    compute_orthogonal_edge_routes, estimate_text_display_width, layout_layered_nodes_with_gaps,
-    measure_proportional_text_width, polyline_arc_midpoint, push_edge_label_pill, ParsedEdge,
+    compute_orthogonal_edge_routes, edge_label_anchor, estimate_text_display_width,
+    layout_layered_nodes_with_gaps, measure_proportional_text_width, push_edge_label_pill,
+    record_edge_targets, ParsedEdge,
 };
 use crate::numfmt::{F0, F1};
 use crate::palette::MermaidPalette;
@@ -858,6 +859,7 @@ pub(crate) fn compile_compartment_diagram_into_svg<S: SvgSink>(
                     invisible: false,
                     custom_stroke: None,
                     custom_stroke_width: None,
+                    id: None,
                 });
                 edge_metas.push(CompartmentEdgeMeta::Er {
                     start_card: parse_er_cardinality(l_mark),
@@ -943,6 +945,7 @@ pub(crate) fn compile_compartment_diagram_into_svg<S: SvgSink>(
                         invisible: false,
                         custom_stroke: None,
                         custom_stroke_width: None,
+                        id: None,
                     });
                     edge_metas.push(CompartmentEdgeMeta::Uml {
                         start_marker,
@@ -1199,11 +1202,7 @@ pub(crate) fn compile_compartment_diagram_into_svg<S: SvgSink>(
         }
 
         if !edge.edge_label.is_empty() {
-            let (lbl_x, lbl_y) = if edge.from_idx == edge.to_idx {
-                (r.jog, r.y1 - 7.0)
-            } else {
-                polyline_arc_midpoint(&r.waypoints())
-            };
+            let (lbl_x, lbl_y) = edge_label_anchor(edge, r);
             push_edge_label_pill(root_svg, prefix, idx, lbl_x, lbl_y, &edge.edge_label, palette);
         }
     }
@@ -1454,6 +1453,10 @@ pub(crate) fn compile_compartment_diagram_into_svg<S: SvgSink>(
             }
         }
     }
+
+    // Relationships after classes / entities, so keyboard navigation reaches those first.
+    let node_ids: Vec<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+    record_edge_targets(root_svg, &edges, &routes, &node_ids);
 
     (view_width as f32, view_height as f32)
 }

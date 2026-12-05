@@ -12,376 +12,144 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "AI code generation and design-to-code"
-sidebar_title: "AI codegen"
+title: "Fit UI to a design mock"
+sidebar_title: "Fit UI to a design mock"
+description: "Run Aether's closed-loop design-to-code pipeline (inspect, fix, fit, and simulate) on Compose, SwiftUI, React, and Flutter screens."
 layout: "default"
 ---
 
-Aether is built for AI-assisted UI engineering and live generative UI across
-**Android, iOS, Web, and Flutter**.
+Use Aether's four-stage design-to-code loop to match a screenshot or Figma
+export in Jetpack Compose, SwiftUI, React, or Flutter without burning model
+turns on pixel tweaks. The loop works in any codebase (`--standalone` with
+optional native `--renderer` polish) as well as on Aether surfaces.
 
-Because Aether compiles idiomatic **Compose** (`.kt`), **SwiftUI** (`.swift`),
-zero-import **JSX** (`.tsx`), **Flutter** (`.dart`), and **A2UI** (`.a2ui` and
-`.a2ui.json`) fast, coding agents can validate, auto-repair, pixel-fit, and
-simulate UI surfaces—whether you're embedding live surfaces inside an existing
-app or building a greenfield multiplatform app.
+![Animated four-stage design-to-code loop showing aether_inspect mock bounds, the zero-shot draft at 71.3% match, mechanical aether_fit tuning to 92.3% with zero model tokens, and aether_sim tapping + and SAVE20 to verify state updates](/images/docs/design_to_code_pipeline.gif)
 
-## Choose a generation workflow
+## Before you begin
 
-The following table compares Aether's three AI UI workflows:
+*   Connect `@aetherux/mcp` to your coding agent (see
+    [Verify AI-generated UI](mcp)). From the terminal, run commands via
+    `npx @aetherux/mcp <command>` (or `aether <command>` if you installed the
+    CLI).
+*   Export the target design mock as a PNG (for example,
+    `designs/checkout_mock.png`).
 
-| Workflow         | Input           | Authoring format  | When to use        |
-| :--------------- | :-------------- | :---------------- | :----------------- |
-| **Prompt-to-UI   | Text prompt or  | Compose (`.kt`),  | Generating         |
-: (semantic        : functional spec : SwiftUI           : interactive forms, :
-: GenUI)**         :                 : (`.swift`), JSX   : dashboards, cards, :
-:                  :                 : (`.tsx`), or      : and flows with     :
-:                  :                 : Flutter (`.dart`) : ~36% fewer output  :
-:                  :                 :                   : tokens and         :
-:                  :                 :                   : automatic light    :
-:                  :                 :                   : and dark theme     :
-:                  :                 :                   : adaptation.        :
-| **Design-to-code | Screenshot, PNG | Compose (`.kt`),  | Matching exact     |
-: (mock to UI)**   : mock, or Figma  : SwiftUI           : bounds,            :
-:                  : export          : (`.swift`), JSX   : typography, color  :
-:                  :                 : (`.tsx`), or      : palettes, and      :
-:                  :                 : Flutter (`.dart`) : spacing            :
-:                  :                 :                   : hierarchies across :
-:                  :                 :                   : **Android, iOS,    :
-:                  :                 :                   : Web, and Flutter** :
-:                  :                 :                   : via [`bin/aether   :
-:                  :                 :                   : mcp`](mcp).        :
-| **Live A2UI      | Agent tool      | A2UI (`.a2ui`,    | Streaming          |
-: streaming**      : output or       : `.a2ui.json`,     : declarative UI     :
-:                  : streaming LLM   : `.a2ui.jsonl`)    : cards, forms, and  :
-:                  : response        :                   : modals directly    :
-:                  :                 :                   : from a backend     :
-:                  :                 :                   : agent into         :
-:                  :                 :                   : `AetherHost` :
-:                  :                 :                   : or `<AetherHost>`. :
-:                  :                 :                   : See [A2UI and live :
-:                  :                 :                   : agent              :
-:                  :                 :                   : streaming](a2ui).  :
+## Run the four-stage loop
 
-## Preinstalled agent skills and `llms.txt`
+Separating semantic code generation from deterministic AST repair and numeric
+optimization avoids multi-turn vision retry loops. Run these steps over MCP or
+from the command line:
 
-Every project created with `bin/aether init <app_name>` (and every session
-connected to [`bin/aether mcp`](mcp)) includes:
+### Measure mock bounds and colors
 
-*   **`AGENTS.md`**: Workspace instructions for coding agents.
-*   **`.agents/skills/`**: Task-specific skills matched to your dialect:
-    *   `aether_compose_genui`, `aether_swiftui_genui`, `aether_jsx_genui`, and
-        `aether_flutter_genui`: Semantic prompt-to-UI authoring rules.
-    *   `aether_compose_design_to_code`, `aether_swiftui_design_to_code`,
-        `aether_jsx_design_to_code`, and `aether_flutter_design_to_code`: Mock
-        calibration, layout auditing, and closed-loop numeric style fitting.
-    *   `aether_compose_migrate`, `aether_swiftui_migrate`, and
-        `aether_flutter_migrate`: Guided migration between native frameworks and
-        Aether routes.
-    *   `aether_a2ui`: **A2UI** streaming syntax rules.
-*   **`llms.txt`**: A compact single-file reference at the repository root
-    (`llms.txt`) and `/docs/llms.txt` for pasting into any LLM prompt.
-
-## Prompt-to-UI: semantic authoring
-
-When generating UI from a functional prompt without a pixel mockup, instruct the
-model to compose screens from semantic components—using standard platform
-imports in Compose (`androidx.compose.*`), SwiftUI (`SwiftUI`), and Flutter
-(`package:flutter/material.dart`), and zero-import ambient hooks and tags in
-JSX—instead of verbose inline CSS:
-
-*   **~36% fewer output tokens** and **~46% fewer lines of code** than manually
-    styled layouts.
-*   **Automatic light and dark mode adaptation** across **Android, iOS, Web, and
-    Flutter**.
-*   **Direct native rendering** through platform UI primitives without a virtual
-    DOM.
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-@Composable
-fun ExpenseClaimScreen() {
-  var title by remember { mutableStateOf("") }
-  var amount by remember { mutableStateOf("") }
-  var category by remember { mutableStateOf("Travel") }
-
-  Card(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-      Text(
-        "Submit Expense Claim",
-        fontSize = 20.sp,
-        fontWeight = FontWeight.Bold,
-      )
-      OutlinedTextField(
-        value = title,
-        onValueChange = { title = it },
-        label = { Text("Description") },
-        placeholder = { Text("Client dinner or flight") },
-      )
-      OutlinedTextField(
-        value = amount,
-        onValueChange = { amount = it },
-        label = { Text("Amount (USD)") },
-      )
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Travel", "Meals", "Lodging").forEach { item ->
-          FilterChip(
-            selected = category == item,
-            onClick = { category = item },
-            label = { Text(item) },
-          )
-        }
-      }
-      Button(
-        enabled = title.isNotEmpty() && amount.isNotEmpty(),
-        onClick = { title = ""; amount = "" },
-      ) {
-        Text("Submit Claim")
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct ExpenseClaimScreen: View {
-  @State private var title = ""
-  @State private var amount = ""
-  @State private var category = "Travel"
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Submit Expense Claim")
-        .font(.title2.bold())
-      TextField("Client dinner or flight", text: $title)
-      TextField("Amount (USD)", text: $amount)
-      Picker("Category", selection: $category) {
-        Text("Travel").tag("Travel")
-        Text("Meals").tag("Meals")
-        Text("Lodging").tag("Lodging")
-      }
-      .pickerStyle(.segmented)
-      Button("Submit Claim") {
-        title = ""
-        amount = ""
-      }
-      .buttonStyle(.borderedProminent)
-      .disabled(title.isEmpty || amount.isEmpty)
-    }
-    .padding(16)
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function ExpenseClaimScreen() {
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('Travel');
-
-  return (
-    <fieldset>
-      <legend>Expense Details</legend>
-      <h2>Submit Expense Claim</h2>
-      <label>
-        Description
-        <input
-          placeholder="Client dinner or flight"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          required
-        />
-      </label>
-      <label>
-        Amount (USD)
-        <input
-          type="number"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          required
-        />
-      </label>
-      <label>
-        Category
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="Travel">Travel</option>
-          <option value="Meals">Meals</option>
-          <option value="Lodging">Lodging</option>
-        </select>
-      </label>
-      <button
-        disabled={!title || !amount}
-        onClick={() => {
-          setTitle('');
-          setAmount('');
-        }}
-      >
-        Submit Claim
-      </button>
-    </fieldset>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class ExpenseClaimScreen extends StatefulWidget {
-  const ExpenseClaimScreen({super.key});
-
-  @override
-  State<ExpenseClaimScreen> createState() => _ExpenseClaimScreenState();
-}
-
-class _ExpenseClaimScreenState extends State<ExpenseClaimScreen> {
-  String title = '';
-  String amount = '';
-  String category = 'Travel';
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.all(16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          spacing: 12,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Submit Expense Claim',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-            ),
-            TextField(
-              decoration: const InputDecoration(
-                labelText: 'Description',
-                hintText: 'Client dinner or flight',
-              ),
-              onChanged: (v) => setState(() => title = v),
-            ),
-            TextField(
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Amount (USD)'),
-              onChanged: (v) => setState(() => amount = v),
-            ),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'Travel', label: Text('Travel')),
-                ButtonSegment(value: 'Meals', label: Text('Meals')),
-                ButtonSegment(value: 'Lodging', label: Text('Lodging')),
-              ],
-              selected: {category},
-              onSelectionChanged: (s) => setState(() => category = s.first),
-            ),
-            ElevatedButton(
-              onPressed: (title.isEmpty || amount.isEmpty)
-                  ? null
-                  : () => setState(() {
-                        title = '';
-                        amount = '';
-                      }),
-              child: const Text('Submit Claim'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-```
-
-## Design-to-code: the four-stage closed-loop pipeline
-
-Instead of asking an LLM to guess pixel coordinates across expensive
-vision-model retries, Aether separates **deterministic AST and numeric
-optimization** (zero LLM tokens) from **semantic layout authoring**:
-
-```mermaid
-%%{aether: {mirrorInRtl: true}}%%
-flowchart LR
-    M["1. Inspect mock<br/>(aether inspect)"] --> G["0-shot codegen<br/>(.kt, .swift, .tsx, .dart)"]
-    G --> X["2. AST auto-fix<br/>(aether fix, 0 tokens)"]
-    X --> F["3. Coordinate-descent fit<br/>(aether fit, 0 tokens)"]
-    F --> R["4. Audit + simulate<br/>(aether_render / aether_sim)"]
-```
-
-### Stage 1: Calibrate bounds and colors (`bin/aether inspect`)
-
-Run `bin/aether inspect` on a target PNG or Figma export before generating code:
+Run `inspect` (MCP: `aether_inspect`) on the target PNG before asking a model
+to write code:
 
 ```bash
-bin/aether inspect designs/checkout_mock.png
+npx @aetherux/mcp inspect designs/checkout_mock.png
 ```
 
-By default, the inspector prints a budgeted Markdown layout and color
-calibration table to stdout (`[x, y, width, height]` regions, dominant surface
-and text hex colors, measured padding, and sibling gaps) and writes annotated
-visual overlays (`<frame>.annotated.png` and `<frame>.annotated.layout.png`) to
-`./designs/checkout_mock.png.inspect/`. Pass `--emit md,json,overlay` when you
-also need the raw `MockIR` JSON.
+The inspector prints a token-budgeted Markdown calibration table—region bounds,
+dominant surface and text hex colors, measured padding, and sibling gaps—and
+writes labeled overlays (`<frame>.annotated.png`) to
+`designs/checkout_mock.png.inspect/`. Pass `--emit md,json,overlay` when you
+also need raw `MockIR` JSON.
 
-### Stage 2: Apply zero-token AST auto-fixes (`bin/aether fix`)
+### Generate the screen and apply zero-token fixes
 
-Before spending another LLM turn on a compile error, run `bin/aether fix` (or
-the `aether_fix` MCP tool). It applies deterministic edits across all four
-dialects:
+Prompt your coding agent with the mock image and calibration table to write the
+component in Compose, SwiftUI, React, or Flutter. Before spending another model
+turn on compile findings, run `fix` (MCP: `aether_fix`):
 
-*   **Compose, SwiftUI, and Flutter**: Normalizes non-portable icon variants to
-    cross-platform catalog glyphs (`AE1093`) and removes unused platform-only
-    imports (`AE2002`).
+```bash
+npx @aetherux/mcp fix --input src/CheckoutCard.kt --standalone
+```
+
+`fix` repairs mechanical syntax-tree issues with zero model tokens:
+
+*   **Compose, SwiftUI, and Flutter**: Normalizes icon variants (`AE1093`,
+    Aether routes) and removes unused platform imports (`AE2002`).
 *   **JSX and TSX**: Escapes raw `<`, `>`, `}`, and TeX math braces in JSX text
-    (`AE1001` and `AE1101`), inserts missing local component imports (`AE1047`),
+    (`AE1001`, `AE1101`), inserts missing local component imports (`AE1047`),
     and strips invalid `attr="default"` attributes (`AE1066`).
 
-```bash
-bin/aether fix --input src/CheckoutScreen.kt
-```
+Omit `--standalone` (MCP: `standalone: true`) when authoring an Aether-runtime
+route.
 
-### Stage 3: Pixel-fit numeric style literals (`bin/aether fit`)
+### Pixel-fit numeric style values
 
-LLMs routinely approximate font sizes, padding, gaps, and corner radii by a few
-pixels. `bin/aether fit` (and `aether_fit` in MCP) runs deterministic coordinate
-descent directly over the AST's numeric literals (`fontSize`, `padding`, `gap`,
-`borderRadius`, `width`, and `height`), re-rendering in memory after each
-candidate step to maximize SSIM against the target mock PNG—using **zero LLM
-tokens**:
+Models routinely approximate font sizes, padding, gaps, and corner radii by a
+few pixels. Run `fit` (MCP: `aether_fit`) to tune numeric style literals
+directly in your source file via coordinate descent using zero model tokens:
 
 ```bash
-bin/aether fit --input src/CheckoutScreen.kt --golden designs/checkout_mock.png
+npx @aetherux/mcp fit --input src/CheckoutCard.kt \
+  --golden designs/checkout_mock.png --standalone
 ```
 
-### Stage 4: Run headless layout audits and interactive simulations
+To score final pixels against the platform's own engine after Aether's fast
+coarse pass, add `--renderer` (`playwright`, `swiftui`, `paparazzi`, or
+`flutter`):
 
-Verify layout health and interactive behavior before committing:
+```bash
+npx @aetherux/mcp fit --input src/CheckoutCard.kt \
+  --golden designs/checkout_mock.png \
+  --standalone --renderer paparazzi --native-project android
+```
 
-*   **Visual and layout audits (`AE4001`–`AE4008`)**: `aether_inspect` and
-    `aether_render` detect text clipping, sibling overlap, viewport overflow,
-    tiny tap targets, and low-contrast foreground/background pairs across a
-    two-by-two multi-viewport contact sheet (`320x568`, `390x844`, `768x1024`,
-    and `1280x800`).
-*   **Interactive filmstrips (`aether_sim`)**: Script user actions (`click`,
-    `input`, `submit`, and `navigate`) and inspect the rendered horizontal
-    filmstrip PNG alongside state diffs after every step.
-*   **Benchmark harness (`evals/`)**: Measure your model or prompt across
-    Aether's 50-task multi-dialect benchmark (`0-Shot` → `+ Fix` → `+ Fit` →
-    `+ Repair`) documented in `evals/README.md`.
+With `--audit` enabled (the default) and no `--golden` image, `fit` resolves
+layout overflow, clipping, and overlap violations on its own.
+
+### Audit layout and simulate interactions
+
+Render a multi-viewport check and run scripted user interactions (`aether_sim`
+or `render --steps`) to verify responsive behavior and state changes:
+
+```bash
+npx @aetherux/mcp render --input src/CheckoutCard.kt \
+  --golden designs/checkout_mock.png \
+  --steps designs/checkout.steps.txt \
+  --standalone
+```
+
+The step runner executes `tap`, `drag`, `resize`, `state`, and `capture`
+commands, returning a step filmstrip PNG and state diffs.
+
+## Generate UI without a mock
+
+When generating UI from a functional prompt without a target mockup:
+
+*   Compose screens from semantic controls (`Card`, `Button`,
+    `OutlinedTextField`, `FilterChip`, `<fieldset>`, `<SegmentedControl>`)
+    rather than hardcoded pixel dimensions; semantic code uses ~36% fewer
+    output tokens and adapts to light and dark themes automatically.
+*   Run `aether_fit` with `audit: true` and no `goldenPath` to catch and fix
+    text clipping, horizontal overflow, and cramped tap targets across phone
+    and tablet viewports.
+
+## Troubleshoot
+
+Headless renders report layout, accessibility, and visual-diff audit codes
+directly against your `.kt`, `.swift`, `.tsx`, or `.dart` source lines:
+
+| Code | Meaning | Resolution |
+| :--- | :--- | :--- |
+| `AE6101` | Visible node collapsed to zero size | Set an explicit size or flex weight so the container receives non-zero bounds. |
+| `AE6102` | Horizontal viewport overflow | Replace fixed widths wider than the viewport with flexible sizing or wrapping. |
+| `AE6103` | Child clipped by fixed-size container | Increase container height or padding, or allow content to wrap or scroll. |
+| `AE6104` | Sibling layout overlap | Increase container spacing or fix overlapping `ZStack` and `Box` alignment. |
+| `AE6105` | Text truncates at target viewport | Reduce font size, shorten copy, or allow multi-line wrapping. |
+| `AE6201` | Interactive tap target below 48 dp | Expand button or control touch bounds to at least `48x48` dp. |
+| `AE6202` | Overlapping interactive hit targets | Add spacing between sibling buttons or clickable rows. |
+| `AE6203` | Text contrast below WCAG AA | Adjust foreground text or surface fill to meet WCAG AA contrast ratios. |
+| `AE6204` | Interactive control missing accessible label | Add an accessible label or `contentDescription` to icon-only controls. |
+| `AE6301` through `AE6304` | Golden color, bounds, or layout shift mismatch | Run `fit` to tune numeric style literals or check measured palette hex values from `inspect`. |
+
+## What's next
+
+*   Configure `@aetherux/mcp` and optional font packs in
+    [Verify AI-generated UI](mcp).
+*   Inspect multi-dialect benchmark scores and rerun commands in
+    [Why Aether](why#benchmarks).
+*   Write custom native renderer adapters in
+    [`tools/fit/harnesses/README.md`](https://github.com/google/aetherux/blob/main/tools/fit/harnesses/README.md).

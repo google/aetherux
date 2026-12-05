@@ -345,4 +345,28 @@ class _S extends State<S> {\n\
     assert_eq!(tile.span.line, 6);
     let UiExpr::Widget(seg) = &tile.children_ui[1] else { panic!("{tile:?}") };
     assert_eq!(seg.span.line, 7);
+
+    #[test]
+    fn segmented_button_keeps_labels_that_differ_from_values() {
+        let out = lower(
+            "SegmentedButton<String>(segments: const [ButtonSegment(value: 'jsx', label: Text('JSX')), ButtonSegment(value: 'compose', label: Text('Compose'))], selected: const {'jsx'}, onSelectionChanged: (s) => go(s.first))",
+        );
+        assert!(
+            out.contains(
+                "{'label': 'JSX', 'value': 'jsx'}, {'label': 'Compose', 'value': 'compose'}"
+            ),
+            "{out}"
+        );
+    }
+}
+
+#[test]
+fn segmented_button_preserves_style() {
+    let out = lower(
+        "SegmentedButton<String>(style: const ButtonStyle(visualDensity: VisualDensity.compact), segments: const [ButtonSegment(value: 'a', label: Text('A'))], selected: const {'a'})",
+    );
+    assert!(
+        out.contains("style: const ButtonStyle(visualDensity: VisualDensity.compact)"),
+        "{out}"
+    );
 }

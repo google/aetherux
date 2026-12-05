@@ -85,6 +85,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.google.aetherux.adapter.DeviceHardware
 import com.google.aetherux.adapter.NavigationListener
 import com.google.aetherux.adapter.RenderTelemetry
 import com.google.aetherux.adapter.parseColor
@@ -221,6 +222,7 @@ fun AetherHost(
   // do, but synchronously and with `userInitiated = false`.
   val lifecycleCoroutineScope = rememberCoroutineScope()
   val lifecycleContext = LocalContext.current
+  LaunchedEffect(lifecycleContext) { DeviceHardware.installSystemCamera(lifecycleContext) }
   val lifecycle =
     remember(viewportState, stateStore, engine, layoutCache, navigationListener) {
       LifecycleScopeRunner(
@@ -1676,7 +1678,7 @@ private tailrec fun <T : Any> Context.findOwner(clazz: Class<T>): T? {
   return null
 }
 
-class ViewportComposeView
+class AetherHostView
 @JvmOverloads
 constructor(context: Context, attrs: android.util.AttributeSet? = null, defStyleAttr: Int = 0) :
   FrameLayout(context, attrs, defStyleAttr) {
@@ -1704,8 +1706,33 @@ constructor(context: Context, attrs: android.util.AttributeSet? = null, defStyle
     }
   }
 
-  fun mountLayout(viewportState: AetherHostState, stateStore: StateStore) {
-    composeView.setContent { AetherHost(viewportState, stateStore) }
+  /**
+   * Shows [viewportState] in this view. [navigationListener] receives the surface's navigation
+   * requests (null: the surface keeps its own history), and [onError] its load and render errors.
+   */
+  @JvmOverloads
+  fun mountLayout(
+    viewportState: AetherHostState,
+    stateStore: StateStore,
+    navigationListener: NavigationListener? = null,
+    onError: (ViewportError) -> Unit = {},
+  ) {
+    composeView.setContent {
+      AetherHost(
+        viewportState = viewportState,
+        stateStore = stateStore,
+        navigationListener = navigationListener,
+        onError = onError,
+      )
+    }
+  }
+
+  /**
+   * Disposes the composition now, for a host that drops this view before its lifecycle ends. Call
+   * before closing the [AetherHostState] and [StateStore] it shows.
+   */
+  fun dispose() {
+    composeView.disposeComposition()
   }
 }
 

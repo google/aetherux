@@ -18,10 +18,6 @@ package com.google.aetherux.render
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.ListUpdateCallback
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -45,6 +41,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.ListUpdateCallback
+import androidx.recyclerview.widget.RecyclerView
 import dalvik.annotation.optimization.CriticalNative
 import kotlin.math.roundToInt
 
@@ -69,10 +69,6 @@ import kotlin.math.roundToInt
 // building the scene in `getItemViewType` and keeps it per item handle, valid for one tree revision
 // and environment; bind then uses that scene. Each item's flat mode (`nativeGetSubtreeFlatMode`)
 // is still counted in [FlatListState.modeCounts] when it is bound.
-//
-// The RecyclerView imports use the pre-AndroidX names because that is how the internal build
-// serves the library; the OSS export rewrites them to `androidx.recyclerview.widget` for the Gradle
-// build.
 
 /** `FLAT_MODE_*` in `upb_node_tree.rs`: the whole item can be drawn from a Rust display list. */
 const val FLAT_MODE_PURE = 0

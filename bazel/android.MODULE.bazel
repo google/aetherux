@@ -1,0 +1,146 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Android and Kotlin (included by MODULE.bazel): rules_android with the SDK at
+# ANDROID_HOME (Android targets are skipped without it), rules_kotlin,
+# Robolectric, and the Maven libraries //deps/java maps to. After changing the
+# artifacts, run `REPIN=1 bazel run @maven//:pin` to update maven_install.json.
+
+bazel_dep(name = "rules_android", version = "0.8.2")
+bazel_dep(name = "rules_java", version = "9.3.0")
+bazel_dep(name = "rules_jvm_external", version = "7.2")
+bazel_dep(name = "rules_kotlin", version = "2.4.21")
+bazel_dep(name = "rules_robolectric", version = "4.18.1", repo_name = "robolectric")
+
+remote_android_extensions = use_extension(
+    "@rules_android//bzlmod_extensions:android_extensions.bzl",
+    "remote_android_tools_extensions",
+)
+use_repo(remote_android_extensions, "android_tools")
+
+android_sdk_repository_extension = use_extension(
+    "@rules_android//rules/android_sdk_repository:rule.bzl",
+    "android_sdk_repository_extension",
+)
+use_repo(android_sdk_repository_extension, "androidsdk")
+
+register_toolchains(
+    "@androidsdk//:sdk-toolchain",
+    "@androidsdk//:all",
+    "//build_defs:kotlin_toolchain",
+)
+
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+maven.install(
+    name = "maven",
+    artifacts = [
+        "androidx.activity:activity:1.13.0",
+        "androidx.activity:activity-compose:1.13.0",
+        "androidx.activity:activity-ktx:1.13.0",
+        "androidx.annotation:annotation:1.11.0",
+        "androidx.appcompat:appcompat:1.8.0",
+        "androidx.appfunctions:appfunctions:1.0.0",
+        "androidx.appfunctions:appfunctions-compiler:1.0.0",
+        "androidx.appfunctions:appfunctions-testing:1.0.0",
+        "androidx.camera:camera-camera2:1.7.0",
+        "androidx.camera:camera-core:1.7.0",
+        "androidx.camera:camera-lifecycle:1.7.0",
+        "androidx.camera:camera-view:1.7.0",
+        "androidx.collection:collection:1.6.0",
+        "androidx.collection:collection-jvm:1.6.0",
+        "androidx.compose.animation:animation:1.13.1",
+        "androidx.compose.animation:animation-core:1.13.1",
+        "androidx.compose.foundation:foundation:1.13.1",
+        "androidx.compose.foundation:foundation-layout:1.13.1",
+        "androidx.compose.material3:material3:1.5.0",
+        "androidx.compose.material:material:1.13.1",
+        "androidx.compose.runtime:runtime:1.13.1",
+        "androidx.compose.ui:ui:1.13.1",
+        "androidx.compose.ui:ui-geometry:1.13.1",
+        "androidx.compose.ui:ui-graphics:1.13.1",
+        "androidx.compose.ui:ui-test:1.13.1",
+        "androidx.compose.ui:ui-test-junit4:1.13.1",
+        "androidx.compose.ui:ui-test-manifest:1.13.1",
+        "androidx.compose.ui:ui-text:1.13.1",
+        "androidx.compose.ui:ui-unit:1.13.1",
+        "androidx.core:core:1.19.1",
+        "androidx.core:core-ktx:1.19.1",
+        "androidx.customview:customview:1.2.0",
+        "androidx.emoji2:emoji2:1.7.0",
+        "androidx.fragment:fragment:1.9.1",
+        "androidx.lifecycle:lifecycle-common:2.11.1",
+        "androidx.lifecycle:lifecycle-common-jvm:2.11.1",
+        "androidx.lifecycle:lifecycle-livedata-core:2.11.1",
+        "androidx.lifecycle:lifecycle-runtime:2.11.1",
+        "androidx.lifecycle:lifecycle-runtime-android:2.11.1",
+        "androidx.lifecycle:lifecycle-runtime-ktx:2.11.1",
+        "androidx.lifecycle:lifecycle-runtime-ktx-android:2.11.1",
+        "androidx.lifecycle:lifecycle-viewmodel:2.11.1",
+        "androidx.lifecycle:lifecycle-viewmodel-android:2.11.1",
+        "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1",
+        "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.1",
+        "androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.11.1",
+        "androidx.navigation:navigation-common:2.10.2",
+        "androidx.navigation:navigation-compose:2.10.2",
+        "androidx.navigation:navigation-runtime:2.10.2",
+        "androidx.navigationevent:navigationevent:1.1.2",
+        "androidx.profileinstaller:profileinstaller:1.4.1",
+        "androidx.recyclerview:recyclerview:1.4.0",
+        "androidx.savedstate:savedstate:1.5.0",
+        "androidx.savedstate:savedstate-ktx:1.5.0",
+        "androidx.test.ext:junit:1.3.0",
+        "androidx.test:core:1.7.0",
+        "androidx.test:monitor:1.8.0",
+        "androidx.test:runner:1.7.0",
+        "androidx.tracing:tracing:2.0.0",
+        "androidx.webkit:webkit:1.18.0",
+        "com.airbnb.android:lottie:6.7.1",
+        "com.airbnb.android:lottie-compose:6.7.1",
+        "com.google.guava:guava:33.8.0-android",
+        "com.google.guava:listenablefuture:1.0",
+        "com.google.truth:truth:1.4.5",
+        "io.coil-kt.coil3:coil-compose-android:3.6.3",
+        "junit:junit:4.13.2",
+        "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.4.21",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0",
+        "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0",
+        "org.robolectric:robolectric:4.18.1",
+    ],
+    fail_if_repin_required = True,
+    # protobuf adds its Java runtime's artifacts to the same resolution.
+    known_contributing_modules = ["protobuf"],
+    lock_file = "//:maven_install.json",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    # The listed versions win over the exact versions in AndroidX POMs.
+    version_conflict_policy = "pinned",
+)
+
+# The last Material Icons release pins Compose UI 1.6 exactly; it runs on the
+# newer UI the other libraries use.
+maven.artifact(
+    name = "maven",
+    artifact = "material-icons-core",
+    exclusions = [
+        "androidx.compose.runtime:runtime",
+        "androidx.compose.runtime:runtime-android",
+        "androidx.compose.ui:ui",
+        "androidx.compose.ui:ui-android",
+    ],
+    group = "androidx.compose.material",
+    version = "1.7.8",
+)
+use_repo(maven, "maven")

@@ -1,6 +1,4 @@
-# Build outputs. The same set is `ALWAYS_EXCLUDE_DIRS` in
-# tools/release_to_oss.py, which stages a release without them and copies
-# this file to the release root.
+# Build outputs.
 #
 # Not every version control client reads this file, and some keep whatever is
 # written into the working copy. There, run the builders with an output
@@ -17,3 +15,5 @@ __pycache__/
 *.pyc
 .idea/
 .vscode/
+# Per-user Bazel settings (see .bazelrc).
+user.bazelrc

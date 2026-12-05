@@ -237,6 +237,11 @@ option {
   background-color: var(--color-surface);
   color: var(--color-text);
 }
+.ae-segment-sm {
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: var(--text-xs);
+}
 
 /* 5. Dialogs and drawers: the card's frame. Its surface color is the framework's. */
 .ae-dialog-overlay {

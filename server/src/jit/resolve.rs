@@ -99,8 +99,11 @@ pub fn resolve_layout_three_tier_with_request(
     let mut changed = true;
     while changed {
         changed = false;
+        let route_exts = aether_native_view_registry::route_extensions().iter().map(|(e, _)| *e);
         for ext in
-            &[".html", ".tsx", ".kt", ".swift", ".dart", ".md", ".kts", ".a2ui.json", ".a2ui.jsonl"]
+            [".html", ".tsx", ".kt", ".swift", ".dart", ".md", ".kts", ".a2ui.json", ".a2ui.jsonl"]
+                .into_iter()
+                .chain(route_exts)
         {
             if let Some(stripped) = raw_stem.strip_suffix(ext) {
                 raw_stem = stripped;
@@ -277,6 +280,8 @@ pub fn resolve_layout_three_tier_with_request(
             let rel = rel.to_string_lossy().replace('\\', "/");
             if aether_a2ui_compiler::is_a2ui_source(&rel) {
                 aether_a2ui_compiler::strip_a2ui_extension(&rel).to_string()
+            } else if super::aot_route::is_aot_route_path(std::path::Path::new(&rel)) {
+                super::aot_route::strip_aot_route_extension(&rel).to_string()
             } else {
                 std::path::Path::new(&rel).with_extension("").to_string_lossy().into_owned()
             }
@@ -381,6 +386,25 @@ pub fn resolve_layout_three_tier_with_request(
             &clean_route,
             &target_file_path,
             &source_code,
+            disk_check_io_ms,
+            initial_read_us,
+        );
+    }
+
+    if resolved_extension == super::aot_route::AOT_ROUTE_TAG {
+        return super::aot_route::compile_aot_route(
+            state,
+            route,
+            &clean_route,
+            rel_stem,
+            &resolved_rel_stem,
+            client_cached_lfh,
+            live_user_data_json,
+            &target_file_path,
+            &src_root,
+            &source_code,
+            source_hash,
+            requested_profile,
             disk_check_io_ms,
             initial_read_us,
         );

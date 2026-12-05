@@ -148,6 +148,45 @@ impl CanonicalLayoutArtifacts {
         self.render_shell_root_with_state(state)
     }
 
+    /// `state` without the build-time seeds of script-derived keys
+    /// (`__ae_derived_*`, pre-evaluated by the compiler from the compiled
+    /// state) when `state` overrides any compiled key with another value
+    /// (route data, mock data, a request's state): such a seed was computed
+    /// from inputs this page no longer has, so it renders empty, as it did
+    /// before pre-evaluation, and the client derives the key on load. `sys`
+    /// keys are never inputs of a seed and are not compared.
+    fn without_stale_derived_seeds<'s>(
+        &self,
+        state: &'s serde_json::Value,
+    ) -> std::borrow::Cow<'s, serde_json::Value> {
+        let (Some(compiled), Some(live)) = (self.dynamic_state.as_object(), state.as_object())
+        else {
+            return std::borrow::Cow::Borrowed(state);
+        };
+        let is_seed = |k: &str, v: &serde_json::Value| {
+            k.starts_with("__ae_derived_") && !k.starts_with("__ae_derived_cel_") && !v.is_null()
+        };
+        if !compiled.iter().any(|(k, v)| is_seed(k, v)) {
+            return std::borrow::Cow::Borrowed(state);
+        }
+        let overridden = compiled.iter().any(|(k, v)| {
+            !k.starts_with("__ae_derived_")
+                && k != "sys"
+                && !k.starts_with("sys.")
+                && live.get(k).is_some_and(|now| now != v)
+        });
+        if !overridden {
+            return std::borrow::Cow::Borrowed(state);
+        }
+        let mut owned = live.clone();
+        for (k, v) in compiled {
+            if is_seed(k, v) && owned.get(k).is_none_or(|now| now == v) {
+                owned.insert(k.clone(), serde_json::Value::String(String::new()));
+            }
+        }
+        std::borrow::Cow::Owned(serde_json::Value::Object(owned))
+    }
+
     /// Applies `state` to the preallocated `state_slots` and `repeater_slots`
     /// in `self.shell_root_html` in a single linear pass, returning
     /// `Cow::Borrowed(&self.shell_root_html)` when no slot changes (zero
@@ -156,6 +195,8 @@ impl CanonicalLayoutArtifacts {
         &'a self,
         state: &serde_json::Value,
     ) -> std::borrow::Cow<'a, str> {
+        let state = self.without_stale_derived_seeds(state);
+        let state = state.as_ref();
         if self.state_slots.is_empty() && self.repeater_slots.is_empty() {
             return std::borrow::Cow::Borrowed(&self.shell_root_html);
         }

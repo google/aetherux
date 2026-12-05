@@ -3501,7 +3501,7 @@ function hitTestSvgRegionsAtPoint(
   const sy = (vy - xf.translateY) / xf.scaleY;
   const candidates = svgEl.querySelectorAll(`[${AE.ATTR_HIT_ID}]`);
   let bestEl: Element | null = null;
-  let bestIsSubgraph = true;
+  let bestRank = 3;
   let bestArea = Number.POSITIVE_INFINITY;
   for (let i = 0; i < candidates.length; i++) {
     const el = candidates[i];
@@ -3523,14 +3523,16 @@ function hitTestSvgRegionsAtPoint(
     }
     const area = svgHitOutlineArea(el, rw, rh, sx, sy);
     if (area < 0) continue;
+    // Nodes beat edges beat subgraphs (STATE_SEMANTICS.md §16.1).
     const kind = (el.getAttribute(AE.ATTR_HIT_KIND) ?? '').trim().toLowerCase();
-    const isSubgraph = kind === 'subgraph';
+    const rank = kind === 'edge' ? 1 : kind === 'subgraph' ? 2 : 0;
     const wins =
       bestEl === null ||
-      (isSubgraph !== bestIsSubgraph ? !isSubgraph : area <= bestArea);
+      rank < bestRank ||
+      (rank === bestRank && area <= bestArea);
     if (wins) {
       bestEl = el;
-      bestIsSubgraph = isSubgraph;
+      bestRank = rank;
       bestArea = area;
     }
   }
@@ -3580,6 +3582,8 @@ function dispatchSvgHitRegion(
     label: hitEl.getAttribute(AE.ATTR_HIT_LABEL) ?? '',
     callback: hitEl.getAttribute(AE.ATTR_HIT_CALLBACK) ?? '',
     tooltip: hitEl.getAttribute(AE.ATTR_HIT_TOOLTIP) ?? '',
+    from: hitEl.getAttribute(AE.ATTR_HIT_FROM) ?? '',
+    to: hitEl.getAttribute(AE.ATTR_HIT_TO) ?? '',
     x: relX,
     y: relY,
   };

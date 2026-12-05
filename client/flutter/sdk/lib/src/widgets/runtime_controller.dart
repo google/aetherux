@@ -858,6 +858,10 @@ final class RuntimeController extends ChangeNotifier {
   final Map<String, FocusNode> _focusNodes = <String, FocusNode>{};
   final Map<String, TextEditingController> _textControllers =
       <String, TextEditingController>{};
+
+  /// The last evaluated `text_value` of each text field bound to no state key
+  /// (its `value` is computed), by slot key.
+  final Map<String, String> _unboundFieldValues = <String, String>{};
   final Map<String, GlobalKey<EditableTextState>> _editableTextKeys =
       <String, GlobalKey<EditableTextState>>{};
   final Map<String, ScrollController> _scrollControllers =
@@ -1998,6 +2002,14 @@ final class RuntimeController extends ChangeNotifier {
   }
 
   /// Returns a shared [TextEditingController] for [key], seeded with [initial].
+  /// Whether the evaluated value of the unbound text field [key] changed to
+  /// [value] since the last build (`false` the first time); records it.
+  bool unboundFieldValueChanged(String key, String value) {
+    final previous = _unboundFieldValues[key];
+    _unboundFieldValues[key] = value;
+    return previous != null && previous != value;
+  }
+
   TextEditingController textControllerFor(String key, String initial) =>
       _textControllers.putIfAbsent(
         key,
@@ -3144,6 +3156,7 @@ final class RuntimeController extends ChangeNotifier {
       tc.dispose();
     }
     _textControllers.clear();
+    _unboundFieldValues.clear();
     _editableTextKeys.clear();
     for (final sc in _scrollControllers.values) {
       sc.dispose();

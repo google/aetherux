@@ -94,6 +94,8 @@ data class MermaidReport(
               polygon =
                 (it["polygon"] as? List<*>).orEmpty().map { v -> (v as? Double ?: 0.0).toFloat() },
               strokeSlop = num(it, "strokeSlop").toFloat(),
+              from = it["from"] as? String,
+              to = it["to"] as? String,
             )
           },
       )

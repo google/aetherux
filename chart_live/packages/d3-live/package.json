@@ -1,0 +1,90 @@
+{
+  "name": "d3-live",
+  "version": "0.1.0",
+  "description": "Cross-platform retained 2D D3 v7 chart engine for web, mobile, CLI and server.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/d3-live.min.mjs",
+  "types": "./d3-live.d.ts",
+  "exports": {
+    ".": {
+      "types": "./d3-live.d.ts",
+      "default": "./dist/d3-live.min.mjs"
+    },
+    "./core": {
+      "types": "./d3-live.d.ts",
+      "default": "./dist/d3-live-core.min.mjs"
+    },
+    "./element": {
+      "types": "./element.d.ts",
+      "default": "./dist/d3-live-element.min.mjs"
+    },
+    "./interaction": {
+      "types": "./d3-live.d.ts",
+      "default": "./dist/d3-live-interaction.min.mjs"
+    },
+    "./ai": {
+      "types": "./d3-live.d.ts",
+      "default": "./dist/d3-live-ai.min.mjs"
+    },
+    "./engine": "./dist/d3-live-engine.min.js",
+    "./chunks/geo": "./dist/d3-live-chunk-geo.min.mjs",
+    "./chunks/chromatic": "./dist/d3-live-chunk-chromatic.min.mjs",
+    "./chunks/delaunay": "./dist/d3-live-chunk-delaunay.min.mjs",
+    "./chunks/hierarchy": "./dist/d3-live-chunk-hierarchy.min.mjs",
+    "./chunks/force": "./dist/d3-live-chunk-force.min.mjs",
+    "./chunks/behaviors": "./dist/d3-live-chunk-behaviors.min.mjs",
+    "./chunks/data": "./dist/d3-live-chunk-data.min.mjs",
+    "./chunks/*": "./dist/d3-live-chunk-*.min.mjs",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/*",
+    "src/**/*.ts",
+    "third_party/d3/LICENSE",
+    "tools/build_bundles.mjs",
+    "d3-live.d.ts",
+    "element.d.ts",
+    "engine-requirements.json",
+    "THIRD_PARTY_NOTICES",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./dist/d3-live-element.min.mjs",
+    "./dist/d3-live-chunk-*.min.mjs",
+    "./src/element.ts",
+    "./src/chunks/chunk-*.ts"
+  ],
+  "scripts": {
+    "build": "node tools/build_bundles.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "d3-array": "3.2.4",
+    "d3-chord": "3.0.1",
+    "d3-color": "3.1.0",
+    "d3-contour": "4.0.2",
+    "d3-delaunay": "6.0.4",
+    "d3-dsv": "3.0.1",
+    "d3-ease": "3.0.1",
+    "d3-force": "3.0.0",
+    "d3-format": "3.1.2",
+    "d3-geo": "3.1.1",
+    "d3-hierarchy": "3.1.2",
+    "d3-interpolate": "3.0.1",
+    "d3-path": "3.1.0",
+    "d3-polygon": "3.0.1",
+    "d3-quadtree": "3.0.1",
+    "d3-scale": "4.0.2",
+    "d3-scale-chromatic": "3.1.0",
+    "d3-shape": "3.2.0",
+    "d3-time": "3.1.0",
+    "d3-time-format": "4.1.0",
+    "delaunator": "5.1.0",
+    "esbuild": "0.28.2",
+    "robust-predicates": "3.0.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

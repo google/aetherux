@@ -1,0 +1,173 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Fonts (copied to their project paths by //fonts): downloads at pinned
+# versions (bazel/downloads.bzl), and the files the repository ships because
+# their exact versions aren't published (vendored/, Apache-2.0 and OFL).
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+exports_files(glob(["vendored/*"]))
+
+alias(
+    name = "LICENSE-Apache.txt",
+    actual = "vendored/LICENSE-Apache.txt",
+)
+
+alias(
+    name = "LICENSE-OFL.txt",
+    actual = "vendored/LICENSE-OFL.txt",
+)
+
+alias(
+    name = "MaterialIcons-Extended.ttf",
+    actual = "vendored/MaterialIcons-Extended.ttf",
+)
+
+genrule(
+    name = "MaterialSymbolsOutlined_FILL_GRAD_opsz_wght_ttf_copy",
+    srcs = ["@aether_font_materialsymbolsoutlined//file"],
+    outs = ["MaterialSymbolsOutlined[FILL,GRAD,opsz,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "MaterialSymbolsRounded_FILL_GRAD_opsz_wght_ttf_copy",
+    srcs = ["@aether_font_materialsymbolsrounded//file"],
+    outs = ["MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "MaterialSymbolsSharp_FILL_GRAD_opsz_wght_ttf_copy",
+    srcs = ["@aether_font_materialsymbolssharp//file"],
+    outs = ["MaterialSymbolsSharp[FILL,GRAD,opsz,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoColorEmoji_ttf_copy",
+    srcs = ["@aether_font_notocoloremoji//file"],
+    outs = ["NotoColorEmoji.ttf"],
+    cmd = "cp $< $@",
+)
+
+alias(
+    name = "NotoEmoji[wght].ttf",
+    actual = "vendored/NotoEmoji[wght].ttf",
+)
+
+genrule(
+    name = "NotoNaskhArabic_wght_ttf_copy",
+    srcs = ["@aether_font_notonaskharabic//file"],
+    outs = ["NotoNaskhArabic[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansHebrew_wdth_wght_ttf_copy",
+    srcs = ["@aether_font_notosanshebrew//file"],
+    outs = ["NotoSansHebrew[wdth,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansJP_wght_ttf_copy",
+    srcs = ["@aether_font_notosansjp//file"],
+    outs = ["NotoSansJP[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansKR_wght_ttf_copy",
+    srcs = ["@aether_font_notosanskr//file"],
+    outs = ["NotoSansKR[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansMath_Regular_ttf_copy",
+    srcs = ["@aether_font_notosansmath_regular//file"],
+    outs = ["NotoSansMath-Regular.ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansMono_wdth_wght_ttf_copy",
+    srcs = ["@aether_font_notosansmono//file"],
+    outs = ["NotoSansMono[wdth,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansSC_wght_ttf_copy",
+    srcs = ["@aether_font_notosanssc//file"],
+    outs = ["NotoSansSC[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansSymbols2_Regular_ttf_copy",
+    srcs = ["@aether_font_notosanssymbols2_regular//file"],
+    outs = ["NotoSansSymbols2-Regular.ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansSymbols_wght_ttf_copy",
+    srcs = ["@aether_font_notosanssymbols//file"],
+    outs = ["NotoSansSymbols[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSansTC_wght_ttf_copy",
+    srcs = ["@aether_font_notosanstc//file"],
+    outs = ["NotoSansTC[wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+genrule(
+    name = "NotoSerif_wdth_wght_ttf_copy",
+    srcs = ["@aether_font_notoserif//file"],
+    outs = ["NotoSerif[wdth,wght].ttf"],
+    cmd = "cp $< $@",
+)
+
+alias(
+    name = "Roboto-Bold.ttf",
+    actual = "vendored/Roboto-Bold.ttf",
+)
+
+alias(
+    name = "Roboto-Italic.ttf",
+    actual = "vendored/Roboto-Italic.ttf",
+)
+
+alias(
+    name = "Roboto-Medium.ttf",
+    actual = "vendored/Roboto-Medium.ttf",
+)
+
+alias(
+    name = "Roboto-Regular.ttf",
+    actual = "vendored/Roboto-Regular.ttf",
+)
+
+alias(
+    name = "RobotoStatic-Regular.ttf",
+    actual = "vendored/RobotoStatic-Regular.ttf",
+)

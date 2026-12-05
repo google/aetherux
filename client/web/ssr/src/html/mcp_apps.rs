@@ -21,7 +21,7 @@
 //! lifecycle scopes:
 //!
 //! ```text
-//! <script type="application/json" data-ae-mcp-apps>[{
+//! <script type="application/json" ae-mcp-apps>[{
 //!   "i": embed id,
 //!   "s": server name ("" = routed by the resolver),
 //!   "u": literal `ui://` URI | null,
@@ -51,7 +51,7 @@ use super::actions::manifest_action;
 pub(crate) const ATTR_MCP_APP: &str = "data-ae-mcp-app";
 
 /// The attribute on the JSON table of a screen's embeds.
-pub(crate) const ATTR_MCP_APPS_TABLE: &str = "data-ae-mcp-apps";
+pub(crate) const ATTR_MCP_APPS_TABLE: &str = "ae-mcp-apps";
 
 /// The reserved, runtime-owned state prefix of embed slot state.
 pub(crate) const MCP_APPS_STATE_PREFIX: &str = "mcp_apps.";

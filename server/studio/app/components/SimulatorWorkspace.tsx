@@ -597,12 +597,12 @@ export function SimulatorWorkspace({
                     const nextPath =
                       normalized === '/' ? '/index.tsx' : normalized;
                     const cleanNext = (nextPath === '/' ? '/index' : nextPath)
-                      .replace(/\.(tsx|ts|jsx|js|kt|kts|md|markdown|html)$/, '')
+                      .replace(/\.(tsx|ts|jsx|js|kt|kts|swift|dart|md|markdown|html)$/, '')
                       .replace(/\/index$/, '');
                     const cleanCurr = (
                       sourcePath === '/' ? '/index' : sourcePath
                     )
-                      .replace(/\.(tsx|ts|jsx|js|kt|kts|md|markdown|html)$/, '')
+                      .replace(/\.(tsx|ts|jsx|js|kt|kts|swift|dart|md|markdown|html)$/, '')
                       .replace(/\/index$/, '');
                     if (cleanNext !== cleanCurr) {
                       setSourcePath(nextPath);

@@ -12,11 +12,19 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Mermaid-Live
+# Chart-Live: Mermaid-Live and D3-Live
 
-> Renders Mermaid diagrams natively (no browser engine, no JavaScript, no network): a Rust compiler lays the diagram out into a 2D scene drawn as SVG on the web, on Compose and SwiftUI canvases on Android and iOS, and as Aether's display list in Aether apps. Mermaid-compatible; not affiliated with the Mermaid project.
+> Renders Mermaid diagrams (Mermaid-Live: a Rust compiler) and D3 v7 charts (D3-Live: a clean-room D3 v7 engine) natively, with no browser engine and no network, as SVG on the web, on Compose and SwiftUI canvases on Android and iOS, and as Aether's display list in Aether apps. One CLI and MCP server (`chart-live mcp`) serves `mermaid_live_*` and `d3_*` tools; `mermaid-live` and `d3-live` also ship alone. Mermaid-compatible and D3-compatible; not affiliated with either project.
 
-## Golden rules for LLMs and coding agents
+## Golden rules for D3-Live
+
+- Write the body of `(d3, svg, data, state, width, height, theme, emit) => {...}`: draw into `svg`, read `data` and `state`, color with `theme` (`text`, `muted`, `axis`, `grid`, `accent`, `palette`), report with `emit`.
+- Never fetch (`d3.csv`/`d3.json`, `DL301`), never select page elements (`d3.select("#chart")`, `DL304`), never `.html()` on SVG (`DL302`) or `<foreignObject>`/`<script>` (`DL303`). `d3_repair` fixes these.
+- Give marks stable ids (`.attr("id", d => ...)`, a key field, `aria-label` or `<title>`): hosts select, focus and announce them. Links bound to `{source, target}` become edges with `from`/`to`.
+- Validate until no errors or warnings: `DL4xx` layout (clipping, overlapping labels, empty, NaN, tiny text, no axes, unused data), `DL6xx` accessibility (contrast, unnamed targets, color-only series).
+- Test interactions with `d3_sim` (click by `targetId`, hover, zoom, brush, drag, `step` time) and compare against a target image with `d3_render` `reference`.
+
+## Golden rules for Mermaid-Live
 
 - Start with a supported header: `flowchart TD|LR` (or `graph`), `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`, `pie`, `xychart-beta`. Other types (gantt, mindmap, timeline, ...) are not drawn (`ML301`).
 - Limits (over any: nothing drawn, `ML2xx`): 64 KiB source, 2,000 statements, 500 nodes, 1,000 edges, 64 nesting levels.
@@ -30,7 +38,10 @@
 ## Documentation
 
 - [README](README.md): families, crates, quickstarts, limits, hit index, diagnostics, outputs.
-- [Authoring skill](skills/mermaid-live-authoring/SKILL.md): writing and repairing diagrams.
+- [Mermaid authoring skill](skills/mermaid-live-authoring/SKILL.md): writing and repairing diagrams.
+- [D3 authoring skill](skills/d3-live-authoring/SKILL.md): writing, linting, simulating and repairing D3 charts.
+- [D3-Live guide](docs/d3-live.md): tiers, selection, keyboard, events, CLI, MCP, AI editing.
+- [D3 C API](crates/d3-ffi/include/d3_live.h): `d3_live_render`, outputs SVG / CL2D / AE2D / report JSON.
 - [AGENTS.md](AGENTS.md): invariants for contributors and coding agents.
 - [C API](crates/mermaid-ffi/include/mermaid_live.h): `mermaid_live_render`, outputs SVG / CL2D / AE2D / report JSON.
 - [CL2D format](crates/chart-scene/src/cl2d.rs): the canvas scene format.

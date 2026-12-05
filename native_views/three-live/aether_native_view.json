@@ -1,7 +1,7 @@
 {
   "$schema": "../aether_native_view.schema.json",
   "name": "@aether/three-live",
-  "version": "1.2.2",
+  "version": "1.5.1",
   "contract": "^3",
   "component": "ThreeLive",
   "description": "Interactive 3D / spatial scenes (glTF / ThreeLive scripts) with AR, KHR_interactivity behaviors, XRSpatial plugins, and xr-live-sim simulation plugins.",
@@ -11,6 +11,7 @@
     "iosSrc": {"type": "string", "format": "url", "platforms": ["ios"]},
     "scriptSrc": {"type": "string", "format": "url"},
     "code": {"type": "string", "doc": "Inline scene script (requires scripts capability)"},
+    "kits": {"type": "string", "doc": "Domain kits for the scene script on web: architecture, mechanical, industrial, science, electronics, or all (comma- or space-separated; requires scripts capability). Native views always include every kit.", "platforms": ["web"]},
     "sandbox": {"type": "enum", "values": ["worker", "iframe", "none"], "default": "worker"},
     "poster": {"type": "image"},
     "scale": {"type": "string"},
@@ -20,6 +21,7 @@
     "minCameraOrbit": {"type": "string"},
     "maxCameraOrbit": {"type": "string"},
     "fieldOfView": {"type": "string"},
+    "cameraFitFill": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Viewport-fill target (e.g. \"0.72\", \"72%\", or \"auto\") for perspective AABB auto-framing when cameraOrbit has no explicit radius."},
     "selectedMesh": {"type": "string", "reactive": true},
     "ar": {"type": "boolean", "default": false},
     "arModes": {"type": "string", "default": "webxr scene-viewer quick-look"},
@@ -30,6 +32,8 @@
     "skyboxImage": {"type": "string", "format": "url"},
     "shadowIntensity": {"type": "number", "default": 0},
     "shadowSoftness": {"type": "number", "default": 0.5},
+    "shadowMaps": {"type": "enum", "values": ["auto", "pcf", "off"], "reactive": true, "platforms": ["web"], "doc": "Real-time multi-light depth shadow maps (auto, pcf, or off); unset leaves the engine default."},
+    "renderer": {"type": "enum", "values": ["auto", "webgpu", "webgl2"], "reactive": true, "platforms": ["web"], "doc": "Scene rendering backend (auto, webgpu, or webgl2); unset leaves the engine default."},
     "toneMapping": {"type": "enum", "values": ["neutral", "aces", "agx", "reinhard", "none"], "default": "neutral", "reactive": true, "doc": "PBR tone mapping curve (neutral, aces, agx, reinhard, or none)."},
     "bloom": {"type": "number", "default": 0, "reactive": true, "doc": "Dual-Kawase HDR emissive bloom strength (0 disables; > 0 enables viewport bloom)."},
     "bloomThreshold": {"type": "number", "default": 0.62, "reactive": true, "doc": "Soft-knee luminance threshold for HDR bloom extraction (default 0.62)."},
@@ -41,6 +45,8 @@
     "animationName": {"type": "string", "reactive": true},
     "variantName": {"type": "string", "default": "", "reactive": true, "doc": "Active KHR_materials_variants material variant name (empty or \"default\" restores the base look)."},
     "autoRotate": {"type": "boolean", "default": false},
+    "autoRotateDelay": {"type": "number", "reactive": true, "platforms": ["web"], "doc": "Milliseconds before auto-rotation resumes after the user interacts (default 3000)."},
+    "rotationPerSecond": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Turntable auto-rotation rate (e.g. \"30deg\", \"0.5rad\", \"100%\"; default \"30deg\")."},
     "plugins": {"type": "string"},
     "environmentIntensity": {"type": "number", "doc": "Alias of exposure"},
     "xrMode": {"type": "enum", "values": ["none", "ar", "vr", "inline", "auto"], "default": "none", "doc": "Spatial session mode; any value other than none uses <xr-live> and shows the enter-XR button.", "platforms": ["web"]},
@@ -71,6 +77,10 @@
     "explodeMode": {"type": "enum", "values": ["radial", "axial-x", "axial-y", "axial-z", "hierarchical"], "default": "radial", "reactive": true, "doc": "Explosion layout trajectory mode."},
     "explodeScale": {"type": "number", "default": 1.5, "reactive": true, "doc": "Multiplier (0..10) applied to exploded part travel distances."},
     "sectionPlane": {"type": "string", "reactive": true, "doc": "Cross-section cut plane specification (e.g. \"none\", \"x:0.2\", \"y:0.0\", \"-z:0.1\", \"interactive\")."},
+    "sectionGizmo": {"type": "enum", "values": ["auto", "always", "none"], "reactive": true, "platforms": ["web"], "doc": "Visibility of the section-plane drag gizmo on <xr-live> while sectionPlane is active (auto, always, or none); unset or auto leaves the engine default."},
+    "sectionCap": {"type": "enum", "values": ["none", "solid"], "reactive": true, "platforms": ["web"], "doc": "Cross-section cap fill mode when sectionPlane is active: \"solid\" fills closed mesh cuts with flat poche caps, \"none\" (engine default) leaves them open."},
+    "sectionCapColor": {"type": "string", "reactive": true, "platforms": ["web"], "doc": "Matte poche #rrggbb / #rgb color for back-faces a sectionPlane exposes."},
+    "cutaway": {"type": "enum", "values": ["auto", "off"], "reactive": true, "platforms": ["web"], "doc": "Dollhouse cutaway for meshes with a userData.xr.cutaway trait: hidden while the camera is on their outward side (auto, the engine default) or always drawn (off)."},
     "persistentAnchors": {"type": "string", "reactive": true, "doc": "Persistence namespace for saving and restoring manipulated object poses across reloads."},
     "persistUrlHash": {"type": "boolean", "default": false, "doc": "Sync persisted anchor poses into the URL #xr-state= hash.", "platforms": ["web"]},
     "locomotion": {"type": "string", "reactive": true, "doc": "Room-scale teleportation and snap-turn mode (e.g. \"none\", \"teleport\", \"snap-turn\", \"smooth\", \"teleport snap-turn\")."},
@@ -134,22 +144,45 @@
     "onScoreChange": {"score": "number", "delta": "number", "attemptsLeft": "integer", "timeRemaining": "number"},
     "onScenarioEnd": {"outcome": "string", "finalScore": "number", "elapsedSec": "number"}
   },
+  "dialects": {
+    "compose": {
+      "standalone_hint": "Embed your 3D view with `AndroidView` (SceneView, Filament)."
+    },
+    "swiftui": {
+      "standalone_hint": "Use RealityKit `RealityView` or SceneKit `SceneView`."
+    },
+    "flutter": {
+      "standalone_hint": "Embed your 3D view with a platform view or a 3D package.",
+      "literal_strings": [
+        "autoRotate"
+      ]
+    }
+  },
   "android": {
     "sources": ["android/*.kt"],
     "register": "com.google.aetherux.views.threelive.registerThreeLive",
     "maven": [
-      "com.github.google.three-live:runtime:v1.4.0",
-      "com.github.google.three-live:filament:v1.4.0",
-      "com.github.google.three-live:kernels:v1.4.0"
+      "com.github.google.three-live:runtime:v1.5.1",
+      "com.github.google.three-live:filament:v1.5.1",
+      "com.github.google.three-live:kernels:v1.5.1"
     ],
-    "maven_repositories": ["https://jitpack.io"]
+    "maven_repositories": ["https://jitpack.io"],
+    "maven_local": {
+      "local_path_env": "THREE_LIVE_ANDROID_DIR",
+      "projects": {
+        "com.github.google.three-live:compiler": "android",
+        "com.github.google.three-live:filament": "android-filament",
+        "com.github.google.three-live:kernels": "android-kernels",
+        "com.github.google.three-live:runtime": "android-runtime"
+      }
+    }
   },
   "ios": {
     "sources": ["ios/*.swift"],
     "register": "registerThreeLive",
     "spm": [
-      {"url": "https://github.com/google/three-live.git", "from": "1.4.0", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
-      {"url": "https://github.com/google/three-live.git", "from": "1.4.0", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
+      {"url": "https://github.com/google/three-live.git", "from": "1.5.1", "product": "ThreeLiveRuntime", "local_path_env": "THREE_LIVE_IOS_DIR"},
+      {"url": "https://github.com/google/three-live.git", "from": "1.5.1", "product": "ThreeLiveKernels", "local_path_env": "THREE_LIVE_IOS_DIR"}
     ]
   },
   "script_modules": [
@@ -183,11 +216,17 @@
     "csp": {"connect-src": ["wss:"]},
     "vendor": {
       "three-live-full.js": ["node_modules/three-live/dist/three-live-full.js"],
-      "xr-live-full.js": ["node_modules/xr-live/dist/xr-live-full.js"]
+      "xr-live-full.js": ["node_modules/xr-live/dist/xr-live-full.js"],
+      "three-live-kit-architecture.min.js": ["node_modules/three-live/dist/three-live-kit-architecture.min.js"],
+      "three-live-kit-electronics.min.js": ["node_modules/three-live/dist/three-live-kit-electronics.min.js"],
+      "three-live-kit-industrial.min.js": ["node_modules/three-live/dist/three-live-kit-industrial.min.js"],
+      "three-live-kit-mechanical.min.js": ["node_modules/three-live/dist/three-live-kit-mechanical.min.js"],
+      "three-live-kit-science.min.js": ["node_modules/three-live/dist/three-live-kit-science.min.js"],
+      "three-live-kits.min.js": ["node_modules/three-live/dist/three-live-kits.min.js"]
     }
   },
   "capabilities": {
-    "scripts": {"props": ["code", "scriptSrc"]},
+    "scripts": {"props": ["code", "scriptSrc", "kits"]},
     "network": {
       "schemes": ["https", "wss"],
       "props": ["geminiLiveUrl", "sharedRoom"],

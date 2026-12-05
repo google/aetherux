@@ -138,6 +138,7 @@ impl aether_compiler::FileResolver for HybridFileResolver {
 use std::sync::{OnceLock, RwLock};
 
 pub mod a2ui;
+pub mod aot_route;
 mod debug_screen;
 mod lfh;
 mod resolve;
@@ -147,6 +148,7 @@ mod screen_cache;
 mod tests;
 
 pub use a2ui::is_a2ui_path;
+pub use aot_route::is_aot_route_path;
 pub use debug_screen::*;
 pub use lfh::*;
 pub use resolve::*;

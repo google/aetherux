@@ -21,7 +21,7 @@ startCommand:
   commandFunction:
     |-
     (config) => ({
-      command: 'mermaid-live',
+      command: 'chart-live',
       args: ['mcp']
     })
   exampleConfig: {}

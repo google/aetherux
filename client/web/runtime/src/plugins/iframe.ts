@@ -39,7 +39,7 @@ import {trustedAttrValue} from '../trusted_types';
  * as an empty `<iframe sandbox="allow-scripts" data-ae-mcp-app="<id>">` shell
  * and the screen's embeds as a JSON table inside the root:
  *
- *   <script type="application/json" data-ae-mcp-apps>[{"i": id, "s": server,
+ *   <script type="application/json" ae-mcp-apps>[{"i": id, "s": server,
  *     "u": uri | null, "ue": uri expr id | null, "in": input expr id | null,
  *     "re": result expr id | null, "tr": tool-call result expr id | null,
  *     "dm": display mode, "a": {trigger: action id}}]</script>
@@ -79,7 +79,7 @@ import {trustedAttrValue} from '../trusted_types';
 /** The frame attribute naming the embed it renders. */
 export const ATTR_MCP_APP = 'data-ae-mcp-app';
 /** The attribute of the JSON table of a screen's embeds. */
-export const ATTR_MCP_APPS_TABLE = 'data-ae-mcp-apps';
+export const ATTR_MCP_APPS_TABLE = 'ae-mcp-apps';
 /** The runtime-owned state prefix of the slot state. */
 export const MCP_APPS_STATE_PREFIX = 'mcp_apps.';
 /** The SEP-1865 protocol version the host speaks. */

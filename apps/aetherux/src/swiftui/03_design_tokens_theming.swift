@@ -53,7 +53,7 @@ struct DesignTokensThemingScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             TutorialCard(spacing: 16) {
               VStack(alignment: .leading, spacing: 8) {
@@ -66,7 +66,7 @@ struct DesignTokensThemingScreen: View {
                 )
                 .font(.caption)
                 .foregroundStyle(AetherTheme.colors.textMuted)
-                .lineSpacing(AetherTheme.leading.relaxed)
+                .lineSpacing(AetherTheme.leading.normal)
 
                 FlowLayout(spacing: 8) {
                   Button("Primary") {
@@ -173,7 +173,7 @@ struct DesignTokensThemingScreen: View {
               Text("Elevation tokens define layered depth via ambient and key shadows.")
                 .font(.subheadline)
                 .foregroundStyle(AetherTheme.colors.textMuted)
-                .lineSpacing(AetherTheme.leading.relaxed)
+                .lineSpacing(AetherTheme.leading.normal)
 
               FlowLayout(spacing: 12) {
                 VStack {

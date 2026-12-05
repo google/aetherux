@@ -12,8 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//build_defs:config.bzl", "project_path")
+load("//build_defs:python.bzl", "py_test")
+load("//build_defs:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -36,7 +37,7 @@ filegroup(
         "docs/**/*.md",
         "docs/**/*.txt",
         "lib/**/*.dart",
-    ]),
+    ]) + ["//native_views:flutter_dialect_stubs"],
 )
 
 filegroup(
@@ -55,24 +56,29 @@ filegroup(
     ]),
 )
 
+# Every native view package's Flutter stub (`native_views/<pkg>/dialects/`), in one file.
+_DIALECT_STUBS = "//native_views:flutter_dialect_stubs_bundle"
+
 rust_library(
     name = "aether_flutter_compiler",
     srcs = glob(["src/**/*.rs"]),
     compile_data = glob([
         "lib/**/*.dart",
         "testdata/stock_apis/*.dart",
-    ]),
+    ]) + [_DIALECT_STUBS],
     crate_root = "src/lib.rs",
     edition = "2021",
+    rustc_env = {"AETHER_FLUTTER_DIALECT_STUBS": "$(execpath " + _DIALECT_STUBS + ")"},
     deps = [
         "//common:aether_common",
         "//common/material_icons:aether_material_icons",
         "//compilers/jsx:aether_compiler",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//native_views/registry:aether_native_view_registry",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol/wire:aether_wire",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
     ],
 )
 
@@ -83,7 +89,7 @@ rust_binary(
     deps = [
         ":aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -99,9 +105,9 @@ rust_test(
     deps = [
         ":aether_flutter_compiler",
         "//common:aether_common",
+        "//deps/rust:serde_json",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
-        "@crate_index//:serde_json",
+        "//protocol:protobuf",
     ],
 )
 
@@ -111,7 +117,7 @@ rust_test(
     data = ["//apps/aetherux:corpus_sources"],
     edition = "2021",
     env = {
-        "AETHER_APP_ROOT": "apps/aetherux",
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
     },
     deps = [":aether_flutter_compiler"],
 )
@@ -133,17 +139,17 @@ rust_test(
     ],
     edition = "2021",
     env = {
-        "AETHER_ROOT": "aether_ux",
-        "AETHER_APP_ROOT": "apps/aetherux",
-        "AETHER_DART_GOLDEN_DIR": "compilers/flutter/testdata/golden",
-        "AETHER_JSX_GOLDEN_DIR": "compilers/jsx/testdata/golden",
-        "AETHER_TEMPLATE_ROOT": "apps/templates/blank",
+        "AETHER_ROOT": project_path(),
+        "AETHER_APP_ROOT": project_path("apps/aetherux"),
+        "AETHER_DART_GOLDEN_DIR": project_path("compilers/flutter/testdata/golden"),
+        "AETHER_JSX_GOLDEN_DIR": project_path("compilers/jsx/testdata/golden"),
+        "AETHER_TEMPLATE_ROOT": project_path("apps/templates/blank"),
     },
     deps = [
         ":aether_flutter_compiler",
         "//compilers/jsx:aether_compiler",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
     ],
 )
 
@@ -165,9 +171,19 @@ py_test(
         "//native_views:manifests",
     ],
     main = "tests/verify_dart_parity.py",
+    type_checking = True,
     deps = [
         "//compilers/tests:ui_parity",
+        "//deps/proto:protobuf_python",
         "//protocol:layout_py_pb2",
-        "//net/proto2/python/public",
     ],
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob([
+        "lib/**/*.dart",
+        "src/**/*.rs",
+    ]),
 )

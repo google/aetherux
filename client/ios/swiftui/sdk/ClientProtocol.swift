@@ -1800,6 +1800,17 @@ public struct ClientSvgHitRegion: Hashable, Sendable {
   public var polygon: [Float] = []
   /// When positive, `polygon` is an open polyline hit within this distance.
   public var strokeSlop: Float = 0
+  /// An edge's source id (`kind == "edge"`); empty otherwise.
+  public var fromId: String = ""
+  /// An edge's target id.
+  public var toId: String = ""
+
+  /// The accessible name (§16.1): the label, else `from → to` for an edge, else the id.
+  public var a11yName: String {
+    if !label.isEmpty { return label }
+    if kind == "edge" && !fromId.isEmpty && !toId.isEmpty { return "\(fromId) → \(toId)" }
+    return id
+  }
 
   public init() {}
 
@@ -1815,6 +1826,8 @@ public struct ClientSvgHitRegion: Hashable, Sendable {
     tooltip = c.str()
     strokeSlop = c.f32()
     polygon = c.list { $0.f32() }
+    fromId = c.str()
+    toId = c.str()
   }
 }
 

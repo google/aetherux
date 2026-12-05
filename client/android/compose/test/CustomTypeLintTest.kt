@@ -194,10 +194,35 @@ class CustomTypeLintTest {
     }
   }
 
+  /**
+   * The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in the runfiles
+   * manifest.
+   */
+  private fun manifestRunfile(rel: String): File? {
+    val srcDir = System.getenv("TEST_SRCDIR")
+    val manifest =
+      listOfNotNull(System.getenv("RUNFILES_DIR"), srcDir)
+        .map { File(it, "MANIFEST") }
+        .firstOrNull { it.isFile } ?: return null
+    manifest.useLines { lines ->
+      for (line in lines) {
+        val fields = line.split(' ', limit = 2)
+        if (fields[0] == rel || fields[0].endsWith("/$rel")) {
+          val linked = srcDir?.let { File(it, fields[0]) }
+          return linked?.takeIf { it.exists() } ?: fields.getOrNull(1)?.let(::File) ?: linked
+        }
+      }
+    }
+    return null
+  }
+
   private fun sdkSourceRoot(): File {
     for (prefix in listOf("", "../", "../../", "../../../")) {
-      val f = File(prefix + "$SDK_MARKER")
+      val f = File(prefix + SDK_MARKER)
       if (f.exists()) return f.absoluteFile.parentFile!!.parentFile!!.parentFile!!
+    }
+    manifestRunfile(SDK_MARKER)?.let {
+      if (it.exists()) return it.absoluteFile.parentFile!!.parentFile!!.parentFile!!
     }
     val srcDir = checkNotNull(System.getenv("TEST_SRCDIR"))
     val marker =

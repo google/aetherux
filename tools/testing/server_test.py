@@ -96,47 +96,6 @@ def find_rust_server():
   return None
 
 
-def find_kotlin_compilation_assets():
-  """Locates the Kotlin compiler jar library directory and coroutines jar in the workspace."""
-  if not BAZEL_WORKSPACE_ROOT or not os.path.exists(BAZEL_WORKSPACE_ROOT):
-    return None, None
-
-  # Find Kotlin compiler lib dir
-  kotlin_lib_dir = None
-  for version in ("v2_4_0", "v2_3_0"):
-    candidate_dir = os.path.join(
-        BAZEL_WORKSPACE_ROOT, f    )
-    if os.path.exists(candidate_dir) and os.path.exists(
-        os.path.join(candidate_dir, "kotlin-compiler.jar")
-    ):
-      kotlin_lib_dir = candidate_dir
-      break
-
-  # Find coroutines jar
-  coroutines_jar = None
-  android_tools_lib = os.path.join(
-      BAZEL_WORKSPACE_ROOT,  )
-  if os.path.exists(android_tools_lib):
-    for f in os.listdir(android_tools_lib):
-      if f.startswith("kotlinx-coroutines-core-jvm-") and f.endswith(".jar"):
-        coroutines_jar = os.path.join(android_tools_lib, f)
-        break
-
-  if not coroutines_jar:
-    jb_plugins_dir = os.path.join(
-        BAZEL_WORKSPACE_ROOT,    )
-    if os.path.exists(jb_plugins_dir):
-      for parent, dirs, files in os.walk(jb_plugins_dir):
-        for f in files:
-          if f == "kotlinx-coroutines-core-jvm.jar":
-            coroutines_jar = os.path.join(parent, f)
-            break
-        if coroutines_jar:
-          break
-
-  return kotlin_lib_dir, coroutines_jar
-
-
 def fetch_json(url, headers=None, timeout=5):
   """GETs a genuine JSON API (not a route; routes only serve HTML/protobuf)."""
   try:
@@ -333,7 +292,7 @@ def parse_page(body, headers=None):
       "etag": etag,
       "headers": headers,
       "content_type": headers.get("content-type", ""),
-      "body": body
+      "body": body,
   }
 
 
@@ -453,7 +412,7 @@ def run_integration_tests(
             "--port",
             str(port),
             "--layouts",
-            LAYOUTS_DIR
+            LAYOUTS_DIR,
         ],
         stdout=server_log_file,
         stderr=subprocess.STDOUT,
@@ -654,7 +613,7 @@ def run_integration_tests(
 
       smoke_routes = [
           ("jsx/00_overview_hub", "JSX Overview Hub"),
-          ("compose/00_overview_hub", "Kotlin Compose Overview Hub")
+          ("compose/00_overview_hub", "Kotlin Compose Overview Hub"),
       ]
       for route_rel, label in smoke_routes:
         t0 = time.time()
@@ -1148,7 +1107,7 @@ def run_integration_tests(
 
       doc_urls = [
           (f"{app_url}/docs/quickstart", "Extension-less route"),
-          (f"{app_url}/docs/quickstart.md", "Standard .md route")
+          (f"{app_url}/docs/quickstart.md", "Standard .md route"),
       ]
 
       for doc_url, label in doc_urls:

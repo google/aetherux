@@ -1,0 +1,346 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Rust crates, from crates.io at the versions MODULE.bazel pins (`crate.spec`):
+# `@crate_index`, with older major versions some packages still use from
+# `@crate_index_legacy` and ICU4X from `@crate_index_icu`.
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+alias(
+    name = "aes-gcm",
+    actual = "@crate_index//:aes-gcm",
+)
+
+alias(
+    name = "arc-swap",
+    actual = "@crate_index//:arc-swap",
+)
+
+alias(
+    name = "async-trait",
+    actual = "@crate_index//:async-trait",
+)
+
+alias(
+    name = "axum",
+    actual = "@crate_index//:axum",
+)
+
+alias(
+    name = "base64",
+    actual = "@crate_index//:base64",
+)
+
+alias(
+    name = "base64_v0_22",
+    actual = "@crate_index_legacy//:base64",
+)
+
+alias(
+    name = "boa_engine",
+    actual = "@crate_index//:boa_engine",
+)
+
+alias(
+    name = "brotli",
+    actual = "@crate_index//:brotli",
+)
+
+alias(
+    name = "brotli-decompressor",
+    actual = "@crate_index//:brotli-decompressor",
+)
+
+alias(
+    name = "crossbeam-queue",
+    actual = "@crate_index//:crossbeam-queue",
+)
+
+alias(
+    name = "flate2",
+    actual = "@crate_index//:flate2",
+)
+
+alias(
+    name = "hyper",
+    actual = "@crate_index//:hyper",
+)
+
+alias(
+    name = "hyper-util",
+    actual = "@crate_index//:hyper-util",
+)
+
+alias(
+    name = "icu_locale",
+    actual = "@crate_index_icu//:icu_locale",
+)
+
+alias(
+    name = "icu_plurals",
+    actual = "@crate_index_icu//:icu_plurals",
+)
+
+alias(
+    name = "image",
+    actual = "@crate_index//:image",
+)
+
+alias(
+    name = "jni",
+    actual = "@crate_index//:jni",
+)
+
+alias(
+    name = "jni_v0_21",
+    actual = "@crate_index_legacy//:jni",
+)
+
+alias(
+    name = "jpeg-decoder",
+    actual = "@crate_index//:jpeg-decoder",
+)
+
+alias(
+    name = "kurbo",
+    actual = "@crate_index//:kurbo",
+)
+
+alias(
+    name = "lazy_static",
+    actual = "@crate_index//:lazy_static",
+)
+
+alias(
+    name = "libc",
+    actual = "@crate_index//:libc",
+)
+
+alias(
+    name = "log",
+    actual = "@crate_index//:log",
+)
+
+alias(
+    name = "miniz_oxide",
+    actual = "@crate_index//:miniz_oxide",
+)
+
+alias(
+    name = "notify",
+    actual = "@crate_index//:notify",
+)
+
+alias(
+    name = "oxc_allocator",
+    actual = "@crate_index//:oxc_allocator",
+)
+
+alias(
+    name = "oxc_ast",
+    actual = "@crate_index//:oxc_ast",
+)
+
+alias(
+    name = "oxc_ast_visit",
+    actual = "@crate_index//:oxc_ast_visit",
+)
+
+alias(
+    name = "oxc_codegen",
+    actual = "@crate_index//:oxc_codegen",
+)
+
+alias(
+    name = "oxc_diagnostics",
+    actual = "@crate_index//:oxc_diagnostics",
+)
+
+alias(
+    name = "oxc_parser",
+    actual = "@crate_index//:oxc_parser",
+)
+
+alias(
+    name = "oxc_semantic",
+    actual = "@crate_index//:oxc_semantic",
+)
+
+alias(
+    name = "oxc_span",
+    actual = "@crate_index//:oxc_span",
+)
+
+alias(
+    name = "oxc_syntax",
+    actual = "@crate_index//:oxc_syntax",
+)
+
+alias(
+    name = "p256",
+    actual = "@crate_index//:p256",
+)
+
+alias(
+    name = "percent-encoding",
+    actual = "@crate_index//:percent-encoding",
+)
+
+alias(
+    name = "pulldown-cmark",
+    actual = "@crate_index//:pulldown-cmark",
+)
+
+alias(
+    name = "pulldown-cmark_v0_9",
+    actual = "@crate_index_legacy//:pulldown-cmark",
+)
+
+alias(
+    name = "rand",
+    actual = "@crate_index//:rand",
+)
+
+alias(
+    name = "rand_v0_8",
+    actual = "@crate_index_legacy//:rand",
+)
+
+alias(
+    name = "rayon",
+    actual = "@crate_index//:rayon",
+)
+
+alias(
+    name = "regex",
+    actual = "@crate_index//:regex",
+)
+
+alias(
+    name = "regex-lite",
+    actual = "@crate_index//:regex-lite",
+)
+
+alias(
+    name = "resvg",
+    actual = "@crate_index//:resvg",
+)
+
+alias(
+    name = "roxmltree",
+    actual = "@crate_index//:roxmltree",
+)
+
+alias(
+    name = "rustybuzz",
+    actual = "@crate_index//:rustybuzz",
+)
+
+alias(
+    name = "serde",
+    actual = "@crate_index//:serde",
+)
+
+alias(
+    name = "serde_json",
+    actual = "@crate_index//:serde_json",
+)
+
+alias(
+    name = "sha2",
+    actual = "@crate_index//:sha2",
+)
+
+alias(
+    name = "sha2_v0_10",
+    actual = "@crate_index_legacy//:sha2",
+)
+
+alias(
+    name = "skrifa",
+    actual = "@crate_index//:skrifa",
+)
+
+alias(
+    name = "sleipnir",
+    actual = "@crate_index//:sleipnir",
+)
+
+alias(
+    name = "tempfile",
+    actual = "@crate_index//:tempfile",
+)
+
+alias(
+    name = "tiny-skia",
+    actual = "@crate_index//:tiny-skia",
+)
+
+alias(
+    name = "tokio",
+    actual = "@crate_index//:tokio",
+)
+
+alias(
+    name = "tokio-stream",
+    actual = "@crate_index//:tokio-stream",
+)
+
+alias(
+    name = "tower",
+    actual = "@crate_index//:tower",
+)
+
+alias(
+    name = "ttf-parser",
+    actual = "@crate_index//:ttf-parser",
+)
+
+alias(
+    name = "unicode-bidi",
+    actual = "@crate_index//:unicode-bidi",
+)
+
+alias(
+    name = "unicode-properties",
+    actual = "@crate_index//:unicode-properties",
+)
+
+alias(
+    name = "unicode-segmentation",
+    actual = "@crate_index//:unicode-segmentation",
+)
+
+alias(
+    name = "uniffi",
+    actual = "@crate_index//:uniffi",
+)
+
+alias(
+    name = "ureq",
+    actual = "@crate_index//:ureq",
+)
+
+alias(
+    name = "usvg",
+    actual = "@crate_index//:usvg",
+)
+
+alias(
+    name = "zopfli",
+    actual = "@crate_index//:zopfli",
+)

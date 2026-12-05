@@ -14,22 +14,8 @@
 
 import Foundation
 
-/// One chat turn sent to a model.
-public struct AIChatMessage: Equatable, Sendable {
-  public var role: String
-  public var content: String
-
-  public init(role: String, content: String) {
-    self.role = role
-    self.content = content
-  }
-}
-
-/// The model behind `MermaidAIEditor`: any provider (Gemini, an on-device model, a test fake). The
-/// library makes no network calls of its own.
-public protocol MermaidModelProvider: Sendable {
-  func complete(_ messages: [AIChatMessage]) async throws -> String
-}
+/// The model behind `MermaidAIEditor` (see `ChartModelProvider`).
+public typealias MermaidModelProvider = ChartModelProvider
 
 /// The outcome of an edit: the new source (or the old one, unchanged) and why.
 public struct MermaidEditResult: Sendable {

@@ -1762,9 +1762,59 @@ private struct VideoFullscreenModifier: ViewModifier {
 #if canImport(UIKit)
   public struct CameraViewfinder: UIViewRepresentable {
     public let facingCode: Int32
+    /// Called on the main thread with `(payload, type)` for each code the preview recognizes;
+    /// the same payload is reported again only after `BarcodeRelay.repeatInterval`.
+    public let onBarcode: ((String, String) -> Void)?
 
-    public init(facingCode: Int32) {
+    public init(facingCode: Int32, onBarcode: ((String, String) -> Void)? = nil) {
       self.facingCode = facingCode
+      self.onBarcode = onBarcode
+    }
+
+    /// The `AVCaptureMetadataOutput` delegate: turns recognized codes into `onBarcode` calls.
+    public final class BarcodeRelay: NSObject, AVCaptureMetadataOutputObjectsDelegate,
+      @unchecked Sendable
+    {
+      static let repeatInterval: TimeInterval = 1.5
+      var onBarcode: ((String, String) -> Void)?
+      private var last: (payload: String, at: Date)?
+
+      public func metadataOutput(
+        _ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+      ) {
+        guard let onBarcode else { return }
+        for case let code as AVMetadataMachineReadableCodeObject in metadataObjects {
+          guard let payload = code.stringValue, !payload.isEmpty else { continue }
+          let now = Date()
+          if let last, last.payload == payload, now.timeIntervalSince(last.at) < Self.repeatInterval {
+            return
+          }
+          last = (payload, now)
+          onBarcode(payload, Self.typeName(code.type))
+          return
+        }
+      }
+
+      /// The web runtime's (`BarcodeDetector`) names for the formats the preview recognizes.
+      static func typeName(_ type: AVMetadataObject.ObjectType) -> String {
+        switch type {
+        case .qr: return "qr_code"
+        case .ean13: return "ean_13"
+        case .ean8: return "ean_8"
+        case .code128: return "code_128"
+        case .code39: return "code_39"
+        case .upce: return "upc_e"
+        case .pdf417: return "pdf417"
+        case .aztec: return "aztec"
+        case .dataMatrix: return "data_matrix"
+        default: return type.rawValue
+        }
+      }
+    }
+
+    public func makeCoordinator() -> BarcodeRelay {
+      BarcodeRelay()
     }
 
     /// A `UIView` whose backing layer *is* the preview layer, so the preview
@@ -1788,23 +1838,26 @@ private struct VideoFullscreenModifier: ViewModifier {
       let view = PreviewView()
       view.backgroundColor = .black
       view.previewLayer.videoGravity = .resizeAspectFill
-      configure(view)
+      context.coordinator.onBarcode = onBarcode
+      configure(view, relay: context.coordinator)
       return view
     }
 
     public func updateUIView(_ uiView: PreviewView, context: Context) {
+      context.coordinator.onBarcode = onBarcode
       guard uiView.facingCode != facingCode else { return }
-      configure(uiView)
+      configure(uiView, relay: context.coordinator)
     }
 
-    public static func dismantleUIView(_ uiView: PreviewView, coordinator: ()) {
+    public static func dismantleUIView(_ uiView: PreviewView, coordinator: BarcodeRelay) {
+      coordinator.onBarcode = nil
       uiView.session?.stopRunning()
       uiView.session = nil
       uiView.photoOutput = nil
       uiView.metadataOutput = nil
     }
 
-    private func configure(_ view: PreviewView) {
+    private func configure(_ view: PreviewView, relay: BarcodeRelay) {
       view.session?.stopRunning()
       view.session = nil
       view.photoOutput = nil
@@ -1841,6 +1894,7 @@ private struct VideoFullscreenModifier: ViewModifier {
           .qr, .ean13, .ean8, .code128, .code39, .upce, .pdf417, .aztec, .dataMatrix,
         ]
         metadataOutput.metadataObjectTypes = desiredTypes.filter { supportedTypes.contains($0) }
+        metadataOutput.setMetadataObjectsDelegate(relay, queue: .main)
         view.metadataOutput = metadataOutput
       }
 
@@ -2246,8 +2300,44 @@ extension ComponentRegistry {
     register(nodeType: .cameraView) { node, context in
       let vp = context.vp
       let overlay = node.children(vp: vp)
+      #if canImport(UIKit)
+        let onBarcode: ((String, String) -> Void)?
+        if node.protoAction(forTrigger: "onBarcodeScanned", vp: vp) != nil {
+          let nodeId = node.id(vp: vp)
+          let stateStore = context.stateStore
+          let navigationListener = context.navigationListener
+          let layoutCache = context.layoutCache
+          let activeNamespace = context.activeNamespace
+          let resolvedTrust = context.resolvedTrust
+          let scheduler = context.scheduler
+          onBarcode = { payload, type in
+            let liveVp = resolveViewportPtr(handle: node.handle)
+            guard liveVp != 0,
+              let action = node.protoAction(forTrigger: "onBarcodeScanned", vp: liveVp)
+            else { return }
+            handleProtoAction(
+              action,
+              stateStore: stateStore,
+              navigationListener: navigationListener,
+              layoutCache: layoutCache,
+              namespace: activeNamespace,
+              trust: resolvedTrust,
+              actionKey: "\(nodeId):onBarcodeScanned",
+              scheduler: scheduler,
+              userInitiated: false,
+              event: InteractionEvent([("data", .string(payload)), ("type", .string(type))])
+            )
+            StateChangeDrain.drainAfterUserInteraction(on: stateStore)
+          }
+        } else {
+          onBarcode = nil
+        }
+        let viewfinder = CameraViewfinder(facingCode: node.cameraFacing(vp: vp), onBarcode: onBarcode)
+      #else
+        let viewfinder = CameraViewfinder(facingCode: node.cameraFacing(vp: vp))
+      #endif
       return AnyView(
-        CameraViewfinder(facingCode: node.cameraFacing(vp: vp))
+        viewfinder
           .accessibilityLabel("Camera viewfinder")
           .overlay(alignment: .topLeading) {
             if !overlay.isEmpty {
@@ -3281,6 +3371,15 @@ internal func svgHitRegionArea(_ region: ClientSvgHitRegion, _ sx: Float, _ sy: 
   return area > 0 ? area : rw * rh
 }
 
+/// A hit region's tap rank (§16.1): nodes and the like 0, `edge` 1, `subgraph` 2; lower wins.
+internal func svgHitRegionRank(_ kind: String) -> Int {
+  switch kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+  case "edge": return 1
+  case "subgraph": return 2
+  default: return 0
+  }
+}
+
 internal func hitTestSvgRegions(
   _ regions: [ClientSvgHitRegion],
   viewBox: String,
@@ -3295,23 +3394,14 @@ internal func hitTestSvgRegions(
   let sx = Float(svgPt.x)
   let sy = Float(svgPt.y)
   var best: ClientSvgHitRegion?
-  var bestIsSubgraph = true
+  var bestRank = Int.max
   var bestArea = Float.infinity
   for region in regions {
     guard let area = svgHitRegionArea(region, sx, sy) else { continue }
-    let isSubgraph =
-      region.kind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "subgraph"
-    let wins: Bool
-    if best == nil {
-      wins = true
-    } else if isSubgraph != bestIsSubgraph {
-      wins = !isSubgraph
-    } else {
-      wins = area <= bestArea
-    }
-    if wins {
+    let rank = svgHitRegionRank(region.kind)
+    if best == nil || rank < bestRank || (rank == bestRank && area <= bestArea) {
       best = region
-      bestIsSubgraph = isSubgraph
+      bestRank = rank
       bestArea = area
     }
   }
@@ -3346,6 +3436,8 @@ private struct SvgHitRegionsContainer: View {
       ("label", .string(hit.label)),
       ("callback", .string(hit.callback)),
       ("tooltip", .string(hit.tooltip)),
+      ("from", .string(hit.fromId)),
+      ("to", .string(hit.toId)),
       ("x", .number(Double(location.x))),
       ("y", .number(Double(location.y))),
     ])
@@ -3449,7 +3541,7 @@ private struct SvgHitRegionsContainer: View {
                 x: hit.x, y: hit.y, width: hit.width, height: hit.height)
               let vw = max(rect.width, 1)
               let vh = max(rect.height, 1)
-              let a11yName = hit.label.isEmpty ? hit.id : hit.label
+              let a11yName = hit.a11yName
               let baseA11y =
                 Color.clear
                 .frame(width: vw, height: vh)

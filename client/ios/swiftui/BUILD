@@ -14,10 +14,8 @@
 
 # SwiftUI library targets for the AetherUX iOS client.
 
-load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/build_defs/apple:ios.bzl", "ios_unit_test")
-load("//tools/build_defs/apple:macos.bzl", "macos_unit_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:apple.bzl", "ios_unit_test", "macos_unit_test", "swift_library")
+load("//build_defs:python.bzl", "py_test")
 
 licenses(["notice"])
 
@@ -27,6 +25,7 @@ package(
 )
 
 exports_files([
+    "BUILD",
     "README.md",
     "cast/MediaCast.swift",
     # Read by //...:core:generate_node_accessors for hand-written symbol parity.
@@ -46,6 +45,13 @@ filegroup(
         "test/**/*.py",
         "test/**/*.swift",
     ]),
+)
+
+# The SDK's Swift sources, generated ones included. The React Native pod compiles them into one
+# module with the core's bindings (bindings/react_native:stage_native_sdk_test checks they merge).
+filegroup(
+    name = "sdk_swift_sources",
+    srcs = glob(["sdk/*.swift"]) + [":generate_swift_node_accessors"],
 )
 
 # Generates the Swift C ABI bridge and typed UpbNode struct from layout.proto
@@ -163,6 +169,7 @@ swift_library(
         "sdk/StorageProvider.swift",
         "sdk/StyleResolver.swift",
         "sdk/Suspense.swift",
+        "sdk/SystemCameraAdapter.swift",
         "sdk/TextComponents.swift",
         "sdk/Theme.swift",
         "sdk/TokenResolver.swift",
@@ -179,61 +186,55 @@ swift_library(
         "sdk/Visibility.swift",
         "sdk/VisualModifiers.swift",
     ],
-    copts = select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
+    module_name = "AetherUXSdk",
     tags = ["manual"],
     deps = [
-        "//third_party/apple_frameworks:AVFoundation",
-        "//third_party/apple_frameworks:AVKit",
-        "//third_party/apple_frameworks:Combine",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:CoreHaptics",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:AVKit",
+        "//deps/apple:Combine",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:CoreHaptics",
         # Glyph shaping for the AE2D canvas renderer (Canvas2DView).
-        "//third_party/apple_frameworks:CoreText",
+        "//deps/apple:CoreText",
         # SHA-256 for the image disk cache keys and OTA bundle verification.
-        "//third_party/apple_frameworks:CryptoKit",
+        "//deps/apple:CryptoKit",
         # `backtrace(3)` and signal handling in RuntimeObserver.swift.
-        "//third_party/apple_frameworks:Darwin",
-        "//third_party/apple_frameworks:Foundation",
+        "//deps/apple:Darwin",
+        "//deps/apple:Foundation",
         # NWPathMonitor: the offline action queue drains when the network returns.
-        "//third_party/apple_frameworks:Network",
-        "//third_party/apple_frameworks:ImageIO",
+        "//deps/apple:Network",
+        "//deps/apple:ImageIO",
         # Biometric prompt behind the `biometrics.authenticate` plugin.
-        "//third_party/apple_frameworks:LocalAuthentication",
-        "//third_party/apple_frameworks:MapKit",
-        "//third_party/apple_frameworks:MediaPlayer",
+        "//deps/apple:LocalAuthentication",
+        "//deps/apple:MapKit",
+        "//deps/apple:MediaPlayer",
         # CADisplayLink driving 120Hz canvas/SVG ticks.
-        "//third_party/apple_frameworks:QuartzCore",
-        "//third_party/apple_frameworks:os",
-        "//third_party/apple_frameworks:SQLite3",
-        "//third_party/apple_frameworks:SceneKit",
-        "//third_party/apple_frameworks:SwiftUI",
+        "//deps/apple:QuartzCore",
+        "//deps/apple:os",
+        "//deps/apple:SQLite3",
+        "//deps/apple:SceneKit",
+        "//deps/apple:SwiftUI",
         # UTType, for mapping script-supplied MIME types onto document picker filters.
-        "//third_party/apple_frameworks:UniformTypeIdentifiers",
-        "//third_party/apple_frameworks:UserNotifications",
-        "//third_party/apple_frameworks:WebKit",
+        "//deps/apple:UniformTypeIdentifiers",
+        "//deps/apple:UserNotifications",
+        "//deps/apple:WebKit",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:AppKit",
+            "//deps/apple:AppKit",
         ],
         "//conditions:default": [
             # Point cleanly to the isolated, conflict-free Swift module package!
             "//client/core/ios:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:UIKit",
+            "//deps/apple:UIKit",
+            # DataScannerViewController behind the system QR scanner (SystemCameraAdapter.swift).
+            "//deps/apple:VisionKit",
         ],
     }),
 )
@@ -260,20 +261,18 @@ swift_library(
     srcs = [
         "cast/MediaCast.swift",
     ],
-    copts = [
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
+    module_name = "MediaCast",
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
-        "//third_party/apple_frameworks:AVFoundation",
-        "//third_party/apple_frameworks:Foundation",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:Foundation",
     ],
 )
 
@@ -323,22 +322,11 @@ swift_library(
         "test/TransitionsTest.swift",
         "test/WindowedRepeaterTest.swift",
     ],
-    copts = [
-        "-module-alias",
-        "MediaCast=aether_ux_client_ios_swiftui_MediaCast",
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
@@ -347,22 +335,22 @@ swift_library(
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:AVFoundation",
-        "//third_party/apple_frameworks:Combine",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:MediaPlayer",
-        "//third_party/apple_frameworks:QuartzCore",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:Combine",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:MediaPlayer",
+        "//deps/apple:QuartzCore",
         # SQLite result codes for the StorageProvider corruption-recovery tests.
-        "//third_party/apple_frameworks:SQLite3",
-        "//third_party/apple_frameworks:SwiftUI",
+        "//deps/apple:SQLite3",
+        "//deps/apple:SwiftUI",
         # Hosting controllers and scroll views for the rendered LazyScroll tests.
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:UserNotifications",
+        "//deps/apple:UIKit",
+        "//deps/apple:UserNotifications",
         # WKWebView configuration checks in McpAppHostTest.
-        "//third_party/apple_frameworks:WebKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
+        "//deps/apple:WebKit",
+        "//deps/apple:XCTest",
+        "//deps/apple:SwiftProtobuf",
     ],
 )
 
@@ -385,7 +373,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_client_ios_test_lib",
@@ -413,7 +401,7 @@ ios_unit_test(
         "AETHER_FAST_TEXT": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_client_ios_test_lib",
@@ -466,22 +454,11 @@ swift_library(
         "test/TransitionsTest.swift",
         "test/WindowedRepeaterTest.swift",
     ],
-    copts = [
-        "-module-alias",
-        "MediaCast=aether_ux_client_ios_swiftui_MediaCast",
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
@@ -490,20 +467,20 @@ swift_library(
         "//client/core/macos:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:AVFoundation",
-        "//third_party/apple_frameworks:AppKit",
-        "//third_party/apple_frameworks:Combine",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:MediaPlayer",
-        "//third_party/apple_frameworks:QuartzCore",
-        "//third_party/apple_frameworks:SQLite3",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UserNotifications",
+        "//deps/apple:AVFoundation",
+        "//deps/apple:AppKit",
+        "//deps/apple:Combine",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:MediaPlayer",
+        "//deps/apple:QuartzCore",
+        "//deps/apple:SQLite3",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UserNotifications",
         # WKWebView configuration checks in McpAppHostTest.
-        "//third_party/apple_frameworks:WebKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
+        "//deps/apple:WebKit",
+        "//deps/apple:XCTest",
+        "//deps/apple:SwiftProtobuf",
     ],
 )
 
@@ -545,45 +522,29 @@ swift_library(
         "test/TestLinker.swift",
         "test/UpbBridgeLinkTest.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ] + select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:CoreText",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:CoreText",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:AppKit",
+            "//deps/apple:AppKit",
         ],
         "//conditions:default": [
             "//client/core/ios:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:UIKit",
+            "//deps/apple:UIKit",
         ],
     }),
 )
@@ -598,7 +559,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_upb_bridge_link_test_lib",
@@ -633,46 +594,30 @@ swift_library(
         "test/TestLinker.swift",
         "test/UpbSliceTest.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ] + select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:AppKit",
+            "//deps/apple:AppKit",
         ],
         "//conditions:default": [
             "//client/core/ios:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:UIKit",
+            "//deps/apple:UIKit",
         ],
     }),
 )
@@ -687,7 +632,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_upb_slice_test_lib",
@@ -723,32 +668,23 @@ swift_library(
         "test/GoldenRouteHarness.swift",
         "test/TestLinker.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ],
 )
 
@@ -764,7 +700,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_client_render_benchmark_test_lib",
@@ -782,38 +718,33 @@ swift_library(
         "test/RenderParityTest.swift",
         "test/TestLinker.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ],
 )
 
 ios_unit_test(
     name = "aether_render_parity_test",
+    # Rasterizes every golden route and zoo case several times on the simulator, waiting up to a
+    # second per render for image loads: about 320s, past the default 300s timeout.
+    size = "large",
+    timeout = "long",
     data = [
         "testdata/raster_fingerprints.json",
         "testdata/visual_style_zoo_ios_allowlist.json",
@@ -830,11 +761,10 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
-    # Rasterizes every golden route and zoo case several times on the simulator, waiting up to a
-    # second per render for image loads: about 320s, past the default 300s timeout.
-    size = "large",
-    timeout = "long",
+    # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
+    # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
+    requires_booted_simulator = True,
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_render_parity_test_lib",
@@ -852,32 +782,23 @@ swift_library(
         "test/GoldenRouteHarness.swift",
         "test/TestLinker.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ],
 )
 
@@ -892,7 +813,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_a11y_conformance_test_lib",
@@ -907,33 +828,24 @@ swift_library(
         "test/GoldenRouteHarness.swift",
         "test/TestLinker.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ],
 )
 
@@ -955,7 +867,10 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    # Its error-boundary and doc-shell cases mount the routes in a key window, which needs
+    # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
+    requires_booted_simulator = True,
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":flex_layout_bounds_test_lib",
@@ -970,33 +885,24 @@ swift_library(
         "test/LessonInteractionTest.swift",
         "test/TestLinker.swift",
     ],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        "-module-alias",
-        "aether_client_ios_sdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ],
     features = [
         "-layering_check",
         "-swift.layering_check",
         "swift.enable_v6",
+        "swift.opt_uses_osize",
     ],
     tags = ["manual"],
     deps = [
         ":aether_client_ios_sdk_lib",
         "//client/core/ios:aether_client_core_swift_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
+        "//deps/apple:CoreGraphics",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UIKit",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:CoreGraphics",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UIKit",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ],
 )
 
@@ -1014,7 +920,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
         ":aether_lesson_interaction_test_lib",
@@ -1039,5 +945,5 @@ py_test(
     name = "custom_type_lint_test",
     srcs = ["test/custom_type_lint_test.py"],
     data = glob(["sdk/**/*.swift"]),
-    deps = ["//third_party/py/absl/testing:absltest"],
+    deps = ["//deps/python:absltest"],
 )

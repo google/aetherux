@@ -24,10 +24,33 @@ enum CameraFacing { front, back }
 
 enum DetectionSpeed { noDuplicates, normal, unrestricted }
 
+enum BarcodeFormat {
+  unknown,
+  all,
+  code128,
+  code39,
+  code93,
+  codabar,
+  dataMatrix,
+  ean13,
+  ean8,
+  itf,
+  qrCode,
+  upcA,
+  upcE,
+  pdf417,
+  aztec,
+}
+
 class Barcode {
   final String? rawValue;
   final String? displayValue;
-  const Barcode({this.rawValue, this.displayValue});
+  final BarcodeFormat format;
+  const Barcode({
+    this.rawValue,
+    this.displayValue,
+    this.format = BarcodeFormat.unknown,
+  });
 }
 
 class BarcodeCapture {
@@ -35,17 +58,52 @@ class BarcodeCapture {
   const BarcodeCapture({this.barcodes = const <Barcode>[]});
 }
 
+enum MobileScannerErrorCode {
+  controllerAlreadyInitialized,
+  controllerDisposed,
+  controllerInitializing,
+  controllerNotAttached,
+  controllerUninitialized,
+  genericError,
+  permissionDenied,
+  unsupported,
+}
+
+class MobileScannerErrorDetails {
+  final String? code;
+  final String? message;
+  const MobileScannerErrorDetails({this.code, this.message});
+}
+
+class MobileScannerException implements Exception {
+  final MobileScannerErrorCode errorCode;
+  final MobileScannerErrorDetails? errorDetails;
+  const MobileScannerException({required this.errorCode, this.errorDetails});
+}
+
 class MobileScannerController {
+  final bool autoStart;
   final CameraFacing facing;
   final bool torchEnabled;
   final DetectionSpeed detectionSpeed;
+  final int detectionTimeoutMs;
+  final List<BarcodeFormat> formats;
+  final bool returnImage;
+  final bool autoZoom;
 
   MobileScannerController({
+    this.autoStart = true,
     this.facing = CameraFacing.back,
     this.torchEnabled = false,
     this.detectionSpeed = DetectionSpeed.normal,
+    this.detectionTimeoutMs = 250,
+    this.formats = const <BarcodeFormat>[],
+    this.returnImage = false,
+    this.autoZoom = false,
   });
 
+  Future<void> start() async {}
+  Future<void> stop() async {}
   Future<void> switchCamera() async {}
   Future<void> toggleTorch() async {}
   void dispose() {}
@@ -54,12 +112,19 @@ class MobileScannerController {
 class MobileScanner extends Widget {
   final MobileScannerController? controller;
   final void Function(BarcodeCapture capture)? onDetect;
+  final void Function(Object error, StackTrace stackTrace)? onDetectError;
   final BoxFit fit;
+  final Widget Function(BuildContext context, MobileScannerException error)?
+  errorBuilder;
+  final Widget Function(BuildContext context)? placeholderBuilder;
 
   const MobileScanner({
     super.key,
     this.controller,
     this.onDetect,
+    this.onDetectError,
     this.fit = BoxFit.cover,
+    this.errorBuilder,
+    this.placeholderBuilder,
   });
 }

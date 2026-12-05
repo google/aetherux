@@ -1461,7 +1461,29 @@ impl<'a> Lowerer<'a> {
         {
             if let Some(JSXAttributeValue::ExpressionContainer(c)) = val_opt {
                 if let Some(expr) = c.expression.as_expression() {
-                    match self.two_way_binding_key(expr, canonical_name) {
+                    let binding = self.two_way_binding_key(expr, canonical_name);
+                    // A `value` that is not the state the handler writes
+                    // (`value={editorValue}` falling back to a template
+                    // while `onChange` writes `customText`) is a one-way
+                    // value: binding the control to the handler's key would
+                    // render that key instead. The value lowers as the
+                    // control's `value` binding and the handler as an
+                    // ordinary action -- on every edit, as React's text
+                    // `onChange` runs (the clients' `onChange` trigger is the
+                    // commit: blur or Enter), so it lowers as `onInput`.
+                    let declined = matches!(
+                        &binding,
+                        Some(TwoWayBinding::Whole(key) | TwoWayBinding::Leading(key))
+                            if self.walk.control_value.is_some_and(|value| {
+                                !self.control_value_reads_key(value, key, tag_name)
+                            })
+                    );
+                    if declined && canonical_name == "onChange" {
+                        return self
+                            .apply_attribute(node, tag_name, "onInput", val_opt, span_start);
+                    }
+                    let binding = if declined { None } else { binding };
+                    match binding {
                         Some(TwoWayBinding::Whole(state_key)) => {
                             if node.input_state_key().is_empty() {
                                 node.set_input_state_key(&state_key);

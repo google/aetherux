@@ -14,6 +14,7 @@
 
 import AVKit
 import SwiftUI
+import VisionKit
 import WebKit
 
 /// Every family of Aether-only SwiftUI API, written the way `docs/authoring_swiftui.md` and
@@ -189,4 +190,87 @@ struct AetherApiSample: View {
 struct SampleTodo: Codable, Identifiable {
   let id: String
   var done: Bool
+}
+
+/// The system scanner, both ways the docs teach it: the CodeScanner package's `CodeScannerView`
+/// and a VisionKit `DataScannerViewController` representable, each presented from a sheet.
+struct CodeScannerSample: View {
+  @State private var isShowingScanner = false
+  @State private var isShowingDataScanner = false
+  @State private var code = ""
+  @State private var message = ""
+
+  var body: some View {
+    VStack {
+      Button("Scan") { isShowingScanner = true }
+      Button("Scan with VisionKit") {
+        if DataScannerViewController.isSupported && DataScannerViewController.isAvailable {
+          isShowingDataScanner = true
+        } else {
+          message = "Scanner unavailable"
+        }
+      }
+      Text(code)
+      Text(message)
+      CodeScannerView(codeTypes: [.qr], scanMode: .continuous) { result in
+        if case .success(let scan) = result { code = scan.string }
+      }
+    }
+    .sheet(isPresented: $isShowingScanner) {
+      CodeScannerView(codeTypes: [.qr], simulatedData: "https://example.com") { result in
+        isShowingScanner = false
+        switch result {
+        case .success(let scan):
+          code = scan.string
+        case .failure(.permissionDenied):
+          message = "Camera access denied"
+        case .failure(let error):
+          message = "Scan failed: \(error)"
+        }
+      }
+    }
+    .sheet(isPresented: $isShowingDataScanner) {
+      SampleDataScanner(scannedCode: $code, isPresented: $isShowingDataScanner)
+    }
+  }
+}
+
+struct SampleDataScanner: UIViewControllerRepresentable {
+  @Binding var scannedCode: String
+  @Binding var isPresented: Bool
+
+  func makeUIViewController(context: Context) -> DataScannerViewController {
+    let scanner = DataScannerViewController(
+      recognizedDataTypes: [.barcode(symbologies: [.qr])],
+      qualityLevel: .balanced,
+      recognizesMultipleItems: false,
+      isHighFrameRateTrackingEnabled: false,
+      isPinchToZoomEnabled: true,
+      isGuidanceEnabled: true,
+      isHighlightingEnabled: true
+    )
+    scanner.delegate = context.coordinator
+    try? scanner.startScanning()
+    return scanner
+  }
+
+  func updateUIViewController(_ scanner: DataScannerViewController, context: Context) {}
+
+  func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+  final class Coordinator: NSObject, DataScannerViewControllerDelegate {
+    let parent: SampleDataScanner
+    init(parent: SampleDataScanner) { self.parent = parent }
+
+    func dataScanner(
+      _ dataScanner: DataScannerViewController,
+      didAdd addedItems: [RecognizedItem],
+      allItems: [RecognizedItem]
+    ) {
+      if case .barcode(let barcode) = addedItems.first, let payload = barcode.payloadStringValue {
+        parent.scannedCode = payload
+        parent.isPresented = false
+      }
+    }
+  }
 }

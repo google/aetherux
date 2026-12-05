@@ -18,7 +18,7 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 // Server action responses, gRPC server actions, SseClient validation, the ImageCache disk
 // cache and per-node segment gating.

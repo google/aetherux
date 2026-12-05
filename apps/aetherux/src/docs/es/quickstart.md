@@ -12,107 +12,98 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Guía de inicio rápido"
+title: "Integrar IU generada por IA"
+sidebar_title: "Integrar IU generada por IA"
+description: "Compila IU en Compose, SwiftUI, JSX o Flutter generada por un LLM en tiempo de solicitud y renderízala dentro de un sandbox de capacidades no confiable en Android, iOS, Web, Flutter y React Native."
 layout: "default"
 ---
 
-Puedes adoptar Aether para agregar IU generativa y actualizaciones controladas
-por el servidor a una aplicación existente, o para desarrollar una nueva
-aplicación multiplataforma:
+Renderiza IU generada por un LLM o un servicio de backend en tiempo de
+solicitud dentro de tu app existente de Android, iOS, Web, Flutter o React
+Native, sin `eval`, ejecución arbitraria de JavaScript ni un `WebView`.
 
-*   **[Integra superficies en vivo en una aplicación existente](#embed-live-surfaces-in-an-existing-app)**:
-    monta un `AetherHost` dentro de una aplicación existente
-    en **Android, iOS, Web y Flutter** para transmitir IU de agentes con
-    [A2UI](a2ui) o entregar superficies inalámbricas controladas por el
-    servidor.
-*   **[Genera la estructura de una aplicación multiplataforma greenfield](#scaffold-a-greenfield-multiplatform-app)**:
-    escribe pantallas compartidas una sola vez y previsualízalas en todas las
-    plataformas con recarga en caliente en vivo y vista previa en teléfono.
+Tu servidor compila código generado por el modelo en Compose (`.kt`),
+SwiftUI (`.swift`), JSX (`.tsx`) o Flutter (`.dart`) en `5 a 38 ms` a una
+carga útil de Protocol Buffer de solo datos (`.pb`), y `AetherHost` la monta
+dentro de un **sandbox de capacidades no confiable** usando controles reales
+de la plataforma (`60/120 fps`, modo oscuro del sistema y Dynamic Type).
+Para transmitir token por token con el protocolo A2UI, consulta
+[Transmitir superficies A2UI en vivo](a2ui).
 
-En cualquiera de los dos flujos de trabajo, conecta [`aether mcp`](mcp) a un
-agente de programación para obtener una verificación rápida sin interfaz
-gráfica.
+![Canalización de IU con IA en tiempo de solicitud que muestra un agente de backend generando IU .kt o .tsx, el compilador en Rust produciendo un Protocol Buffer de solo datos y un AST de CEL en 5 a 38 ms, y AetherHost montando una superficie nativa no confiable mientras bloquea el acceso a la autenticación del host, el almacenamiento y los endpoints no autorizados](/images/docs/embed_sandbox_flow.png)
 
-## Instala la CLI de Aether
+## Cómo protege el sandbox no confiable a tu app host
 
-Instala los binarios precompilados de la CLI y del entorno de ejecución de
-AetherUX directamente desde GitHub:
+Montar una ruta generada por un agente como **no confiable** aplica cinco
+límites estrictos en tiempo de ejecución en todas las plataformas:
+
+*   **Carga útil de red de solo datos**: Los diseños declarativos, enlaces y
+    actualizaciones de estado se compilan en nodos de Protocol Buffer y AST
+    de CEL acotados. Con `"scripting": "disabled"`, las compilaciones
+    móviles no incluyen ningún motor de JavaScript.
+*   **Confinamiento de estado en `sandbox.*`**: Las superficies no
+    confiables solo pueden leer y escribir claves efímeras `sandbox.*` (que
+    se purgan automáticamente al navegar), nunca `session.*` del host,
+    `storage.*` persistente ni credenciales `sys.auth.*`.
+*   **RPC en lista de permitidos (`sandbox.allowed_rpc`)**: Los formularios
+    y las acciones del servidor solo pueden enviar solicitudes a rutas
+    relativas que autorices explícitamente; las URL no incluidas fallan.
+*   **Puentes del host opcionales (`allowUntrusted`)**: Las funciones del
+    host, las vistas nativas personalizadas y las lecturas del portapapeles
+    se bloquean a menos que se registren explícitamente con
+    `allowUntrusted = true`. Las herramientas marcadas con
+    `consequential: true` requieren confirmación humana mediante formulario
+    (`AE1099`).
+*   **Ejecución acotada**: Los controladores de eventos tienen un límite de
+    8 comandos declarativos (`AE1040`), las llamadas modales
+    `alert`/`confirm` se degradan a avisos no bloqueantes dentro de la
+    superficie y los scripts web (cuando están habilitados) se ejecutan
+    dentro de un `<iframe>` aislado con origen `null`.
+
+## Compila IU en tiempo de solicitud en tu backend
+
+Cuando tu backend o agente genera un componente en tiempo de solicitud (por
+ejemplo, una tarjeta interactiva de aprobación de viaje en Compose o JSX),
+compílalo en el mismo proceso en `5 a 38 ms` con la CLI del compilador en
+Rust o mediante [FFI C-ABI](server#in-process-native-ffi-and-host-adapters)
+y devuelve los bytes `.pb`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/google/aetherux/main/install.sh
-sh install.sh
+aether compile response_card.kt --scripting=disabled -o response_card.pb
 ```
 
-Si prefieres compilar desde el código fuente, clona el repositorio y ejecuta
-`make doctor` y `make setup`:
+## Monta una superficie no confiable en tu app host
 
-```bash
-git clone https://github.com/google/aetherux.git
-cd aetherux
-make doctor
-make setup
-```
+SDK mínimos de plataforma: Android 8.0 (API 26, Compose 1.5), iOS 16.0
+(Swift 5.9), Chrome 90 / Safari 14 / Firefox 88, Flutter 3.24 o React Native
+0.76 (New Architecture).
 
-El comando `make doctor` comprueba las siguientes herramientas locales:
+=== "Android"
 
-*   **Python 3.9+**: empaquetado de recursos y orquestación de la CLI.
-*   **Rust y Cargo 1.75+**: compiladores en Rust puro, renderizador sin interfaz
-    gráfica y servidor HTTP/2.
-*   **Node.js 18+ o `esbuild`**: empaquetado de TypeScript y del entorno de
-    ejecución web.
-*   **JDK de Java 17+, Android SDK, Swift 5.9+ y Flutter SDK** *(opcional)*:
-    solo se necesitan al compilar binarios host nativos; las pantallas de
-    Compose, SwiftUI, JSX y Flutter se compilan en Rust puro.
-
-### Conecta `aether mcp` a tu agente de programación (opcional)
-
-Agrega `aether mcp` a la configuración MCP de tu agente de programación (por
-ejemplo, `.mcp.json` o `~/.gemini/settings.json`) para que tu agente pueda
-validar, corregir automáticamente (`aether fix`), ajustar al píxel
-(`aether fit`) y simular pantallas de Aether:
-
-```json
-{
-  "mcpServers": {
-    "aether": {
-      "command": "aether",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-Consulta [Servidor MCP y verificación por CLI](mcp) para ver la referencia
-completa de herramientas.
-
-## Integra superficies en vivo en una aplicación existente {#embed-live-surfaces-in-an-existing-app}
-
-Monta una superficie host de Aether dentro de cualquier pantalla, tarjeta u hoja
-inferior existente para renderizar IU inalámbrica controlada por el servidor o
-transmitir respuestas en vivo de agentes con [A2UI](a2ui):
-
-\=== "Android"
+Agrega `com.google.aetherux:aether-compose`, mantén
+`viewport.isTrusted = false` (el valor predeterminado) con una lista
+`allowedRpc` explícita y aplica los bytes `.pb`:
 
 <!-- snippet: host -->
 
 ```kotlin
-import androidx.compose.runtime.*
-import com.google.aetherux.render.LayoutCache
-import com.google.aetherux.render.RouteResolver
-import com.google.aetherux.render.StateStore
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import com.google.aetherux.render.AetherHost
 import com.google.aetherux.render.AetherHostState
-import com.google.aetherux.render.applyResolvedRoute
+import com.google.aetherux.render.StateStore
+import com.google.aetherux.render.applySerializedLayout
 
 @Composable
-fun PromoCardSlot(layoutCache: LayoutCache) {
+fun AgentResponseSlot(layoutBytes: ByteArray) {
   val viewport = remember { AetherHostState() }
   val stateStore = remember { StateStore() }
 
-  DisposableEffect(Unit) {
-    RouteResolver.resolveLocal("/promo_card", layoutCache)?.let { route ->
-      applyResolvedRoute(route, viewport, stateStore, layoutCache)
-    }
+  DisposableEffect(layoutBytes) {
+    viewport.isTrusted = false
+    viewport.allowedRpc = listOf("/api/agent/action")
+    applySerializedLayout(layoutBytes, viewport, stateStore)
     onDispose {
       viewport.close()
       stateStore.close()
@@ -122,21 +113,26 @@ fun PromoCardSlot(layoutCache: LayoutCache) {
   AetherHost(
     viewportState = viewport,
     stateStore = stateStore,
-    layoutCache = layoutCache,
   )
 }
 ```
 
-\=== "iOS"
+=== "iOS"
+
+Agrega el paquete Swift `AetherSwiftUI` (`AetherUXSdk`) y pasa
+`trust: .untrusted(route:allowedRpc:)` a `AetherHost`:
 
 <!-- snippet: host -->
 
 ```swift
 import AetherUXSdk
+import Foundation
 import SwiftUI
 import aether_client_core_shared
 
-struct PromoCardSlot: View {
+struct AgentResponseSlot: View {
+  let layoutBytes: Data
+
   @State private var viewport = AetherHostState()
   @State private var stateStore = StateStore()
 
@@ -144,271 +140,109 @@ struct PromoCardSlot: View {
     AetherHost(
       viewportState: viewport,
       stateStore: stateStore,
-      trust: .hostOwned
+      trust: .untrusted(
+        route: "/agent/card",
+        allowedRpc: ["/api/agent/action"]
+      )
     )
+    .onAppear {
+      try? applySerializedLayout(
+        bytes: layoutBytes,
+        viewportState: viewport,
+        stateStore: stateStore
+      )
+    }
   }
 }
 ```
 
-\=== "Web"
+=== "Web"
+
+Instala `@aetherux/react` (o usa `<aether-host>` en HTML estándar).
+Cualquier ruta omitida de `sandbox.trusted_routes` en
+`aether_app_config.json` se ejecuta como no confiable:
 
 <!-- snippet: host -->
 
 ```tsx
 import { AetherHost } from '@aetherux/react';
 
-export function PromoCardSlot() {
-  return <AetherHost serverUrl="https://ui.example.com" route="/promo_card" />;
+export function AgentResponseSlot() {
+  return <AetherHost serverUrl="https://ui.example.com" route="/agent/card" />;
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
+
+Agrega `aether_flutter` en `pubspec.yaml`, carga los bytes `.pb` compilados
+en un `RuntimeController` y monta `AetherHost`:
 
 <!-- snippet: host -->
 
 ```dart
+import 'dart:typed_data';
 import 'package:aether_flutter/aether_flutter.dart';
 import 'package:flutter/material.dart';
 
-class PromoCardSlot extends StatelessWidget {
-  const PromoCardSlot({super.key, required this.controller});
-  final RuntimeController controller;
+class AgentResponseSlot extends StatefulWidget {
+  const AgentResponseSlot({super.key, required this.layoutBytes});
+  final Uint8List layoutBytes;
+
+  @override
+  State<AgentResponseSlot> createState() => _AgentResponseSlotState();
+}
+
+class _AgentResponseSlotState extends State<AgentResponseSlot> {
+  late final RuntimeController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = RuntimeController()..loadLayoutBytes(widget.layoutBytes);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return AetherHost(controller: controller);
+    return AetherHost(controller: _controller);
   }
 }
 ```
 
-Consulta las guías completas de integración para [Android](android), [iOS](ios),
-[Web](web) y [Flutter](flutter) a fin de conectar el estado bidireccional del
-host (`StateStore` y `StateBridge`), las devoluciones de llamada de
-`HostFunctionRegistry` y las vistas nativas.
+=== "React Native"
 
-## Genera la estructura de una aplicación multiplataforma greenfield {#scaffold-a-greenfield-multiplatform-app}
+Instala `@aetherux/react-native` y pasa `trust="untrusted"`:
 
-Usa `bin/aether init` para generar la estructura de una aplicación
-multiplataforma greenfield —o un entorno local de creación para rutas que sirvas
-dentro de una aplicación host existente— con `--dialect=compose`,
-`--dialect=swiftui`, `--dialect=jsx` o `--dialect=flutter`:
-
-```bash
-bin/aether init my-app --dialect=compose
-cd my-app
-bin/aether dev
-```
-
-Este comando crea la siguiente estructura de proyecto:
-
-```text
-my-app/
-├── aether_app_config.json   # Application configuration and route mappings
-├── AGENTS.md                # Preconfigured AI agent rules and .agents/skills/
-├── src/
-│   ├── index.kt             # Landing screen (.kt, .swift, .tsx, or .dart)
-│   ├── components/          # Reusable UI components
-│   └── styles/              # Design tokens (tokens.json, tokens.map.json)
-└── dist/                    # Compiled routes, CSS, and client bundles
-```
-
-Abre `http://localhost:8080/_aether` en tu navegador para iniciar **Aether
-Studio**, que ofrece vistas previas lado a lado para **Android, iOS, Web y
-Flutter**, un editor Monaco en vivo, un inspector de tokens de diseño y una
-línea de tiempo de red. Para previsualizar en un teléfono físico sin Android
-Studio ni Xcode, escanea el código QR de la terminal con la aplicación
-complementaria **AetherUX** en Android o iOS.
-
-## Edita tu primera pantalla
-
-Abre `src/index.kt` (o `src/index.swift`, `src/index.tsx` o `src/index.dart`)
-para crear una pantalla con un contador interactivo. Compose, SwiftUI y Flutter
-usan importaciones estándar de la plataforma, mientras que JSX usa `useState`
-ambiental sin importaciones:
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-@Composable
-fun HomeScreen() {
-  var likes by remember { mutableStateOf(0) }
-
-  Box(
-    modifier = Modifier
-      .background(Color(0xFFF8FAFC))
-      .padding(24.dp)
-      .fillMaxHeight()
-  ) {
-    Column(
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-      Text(
-        "Hello Aether!",
-        fontSize = 24.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color(0xFF0F172A),
-      )
-      Text(
-        "Likes: $likes",
-        fontSize = 16.sp,
-        color = Color(0xFF64748B),
-      )
-      Button(onClick = { likes += 1 }) {
-        Text("Like Screen")
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct HomeScreen: View {
-  @State private var likes = 0
-
-  var body: some View {
-    VStack(spacing: 16) {
-      Text("Hello Aether!")
-        .font(.system(size: 24, weight: .bold))
-        .foregroundStyle(Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255))
-      Text("Likes: \(likes)")
-        .font(.system(size: 16))
-        .foregroundStyle(Color(red: 100 / 255, green: 116 / 255, blue: 139 / 255))
-      Button("Like Screen") {
-        likes += 1
-      }
-      .buttonStyle(.borderedProminent)
-    }
-    .padding(24)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color(red: 248 / 255, green: 250 / 255, blue: 252 / 255))
-  }
-}
-```
-
-\=== "JSX"
+<!-- snippet: skip -->
 
 ```tsx
-export default function HomeScreen() {
-  const [likes, setLikes] = useState(0);
+import { AetherHost } from '@aetherux/react-native';
 
+export function AgentResponseSlot({ tripId }: { tripId: string }) {
   return (
-    <div style={{ backgroundColor: '#F8FAFC', padding: 24, minHeight: '100%' }}>
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          gap: 16,
-        }}
-      >
-        <h1 style={{ fontSize: 24, fontWeight: 'bold', color: '#0F172A', margin: 0 }}>
-          Hello Aether!
-        </h1>
-        <p style={{ fontSize: 16, color: '#64748B', margin: 0 }}>
-          Likes: {likes}
-        </p>
-        <button onClick={() => setLikes((n) => n + 1)}>Like Screen</button>
-      </div>
-    </div>
+    <AetherHost
+      source="https://ui.example.com/agent/card"
+      trust="untrusted"
+      state={{ 'sandbox.trip_id': tripId }}
+      style={{ height: 260 }}
+    />
   );
 }
 ```
 
-\=== "Flutter"
+## Próximos pasos
 
-```dart
-import 'package:flutter/material.dart';
-
-class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
-
-  @override
-  State<HomeScreen> createState() => _HomeScreenState();
-}
-
-class _HomeScreenState extends State<HomeScreen> {
-  int likes = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      color: const Color(0xFFF8FAFC),
-      child: Column(
-        spacing: 16,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          const Text(
-            'Hello Aether!',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
-              color: Color(0xFF0F172A),
-            ),
-          ),
-          Text(
-            'Likes: $likes',
-            style: const TextStyle(fontSize: 16, color: Color(0xFF64748B)),
-          ),
-          ElevatedButton(
-            onPressed: () => setState(() => likes += 1),
-            child: const Text('Like Screen'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-```
-
-Guarda el archivo para recargar en caliente tus cambios en Aether Studio, la
-aplicación móvil complementaria y los simuladores conectados.
-
-## Compila paquetes greenfield independientes
-
-Ejecuta los siguientes comandos para compilar e iniciar paquetes greenfield
-independientes:
-
-=== "Android"
-
-```bash
-make build-android
-make run-android
-```
-
-=== "iOS"
-
-```bash
-make build-ios
-make run-ios
-```
-
-\=== "Web"
-
-```bash
-bin/aether build --platform=web
-make server
-```
-
-\=== "Flutter"
-
-```bash
-bin/aether build --platform=flutter
-cd flutter && flutter run
-```
+*   Transmite fragmentos incrementales de A2UI mediante SSE a medida que
+    llegan los tokens en [Transmitir superficies A2UI en vivo](a2ui).
+*   Configura la sincronización de estado, la liberación del ciclo de vida y
+    las compilaciones ligeras para [Android](android), [iOS](ios),
+    [Web](web), [Flutter](flutter) o [React Native](react_native).
+*   Expón callbacks aprobados explícitamente y widgets personalizados en
+    [Funciones del host](host_functions) y [Vistas nativas](native_views).
+*   Sirve diseños en tiempo de solicitud en el mismo proceso o mediante
+    HTTP/2 en [Configurar el servidor](server) y [Autenticación](auth).

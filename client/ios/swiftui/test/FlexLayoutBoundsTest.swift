@@ -19,16 +19,17 @@ import UIKit
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Cross-platform Flexbox & Box-Model Bounding-Box Conformance Suite (iOS SwiftUI vs Web CSS ground
 /// truth, and iOS vs Android).
 ///
 /// Evaluates:
-/// - **Tier A (69 Synthetic Fixed-Leaf Flexbox Cases)**: Isolates container layout math (`flex_grow`,
-///   `flex_shrink`, `min/max` clamping, `justify_content`, `align_items`, `align_self`, `gap`,
-///   `padding`/`margin` border-box, `flex_wrap`, `%` sizing, `aspect_ratio`, 3-level nested
-///   dashboard) using explicitly-sized leaf boxes so font metrics cannot mask container bugs.
+/// - **Tier A (69 Synthetic Fixed-Leaf Flexbox Cases)**: Isolates container layout math
+///   (`flex_grow`, `flex_shrink`, `min/max` clamping, `justify_content`, `align_items`,
+///   `align_self`, `gap`, `padding`/`margin` border-box, `flex_wrap`, `%` sizing, `aspect_ratio`,
+///   3-level nested dashboard) using explicitly-sized leaf boxes so font metrics cannot mask
+///   container bugs.
 /// - **Tier B (18 Golden Routes)**: Measures real-world bounding-box agreement across all 18 golden
 ///   routes at a `360x640` logical viewport, separating structural containers (`STACK`, `BOX`,
 ///   `SCROLL_VIEW`, `SCREEN`, `ROUTER`, `ROUTE`) from leaf/control nodes (`TEXT`, `BUTTON`, etc.).
@@ -36,30 +37,29 @@ import aether_client_core_shared
 ///
 /// Each tier runs in two `RenderMode`s: the standard native tree (`captureLayoutBounds`, which
 /// gives every node a view), and the production fast path (`leanComposeNode`, `flattenBoxStack`,
-/// `lazyScrollByDefault`, `flatCanvasLists`, `fastText`) measured through
-/// `LayoutBoundsProbe`, which records bounds without changing the render path and reports the
-/// nodes a flat canvas draws (`collectFlatNodeBounds(in:)`). The fast path must place every node it
-/// renders where the standard tree does.
+/// `lazyScrollByDefault`, `flatCanvasLists`, `fastText`) measured through `LayoutBoundsProbe`,
+/// which records bounds without changing the render path and reports the nodes a flat canvas draws
+/// (`collectFlatNodeBounds(in:)`). The fast path must place every node it renders where the
+/// standard tree does.
 ///
 /// **Fonts.** Comparisons across platforms (against the web reference and Android) draw all text
 /// with the same bundled test fonts (`conformance/testdata/test_fonts.css`, loaded as the app's
 /// fonts through `compilers/jsx/native/testfonts/tokens.ios.pb`; the web reference inlines the same
-/// faces): text width differences between system fonts are expected, not layout bugs. The fast
-/// path vs standard comparison stays on the system fonts a shipped app draws with by default, so
-/// native font rendering keeps a gate of its own.
+/// faces): text width differences between system fonts are expected, not layout bugs. The fast path
+/// vs standard comparison stays on the system fonts a shipped app draws with by default, so native
+/// font rendering keeps a gate of its own.
 ///
 /// **iOS vs Android** (`conformance/testdata/mobile_layout_bounds_golden.json`): the standard-mode
-/// bounds of every structural container of the golden routes, as each platform measures them.
-/// This test checks that iOS still measures its own section (so the golden is current) and that
-/// iOS's live bounds agree with the Android section within 1pt on X/width and 2pt on Y/height
+/// bounds of every structural container of the golden routes, as each platform measures them. This
+/// test checks that iOS still measures its own section (so the golden is current) and that iOS's
+/// live bounds agree with the Android section within 1pt on X/width and 2pt on Y/height
 /// (`mobileXWTolerance`, `mobileYHTolerance`). The Android `FlexLayoutBoundsTest.kt` does the same
 /// from its side. Known divergences are listed, with a reason, in
 /// `mobile_layout_bounds_allowlist.json`; an entry that no longer diverges fails the test.
 ///
 /// Regenerating the iOS section (only when a layout change is intended): run
-/// `bazel test //client/ios/swiftui:flex_layout_bounds_test
-/// --test_env=AETHER_UPDATE_MOBILE_BOUNDS_GOLDEN=1`. The test writes
-/// `mobile_layout_bounds_golden.ios.json` to the undeclared outputs and prints one
+/// `bazel test //client/ios/swiftui:flex_layout_bounds_test --test_env=AETHER_UPDATE_MOBILE_BOUNDS_GOLDEN=1`.
+/// The test writes `mobile_layout_bounds_golden.ios.json` to the undeclared outputs and prints one
 /// `MOBILE_BOUNDS_GOLDEN_IOS <route> <json>` line per route (also whenever the section is stale);
 /// splice them into the golden's `ios` section.
 @MainActor
@@ -83,7 +83,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     case test = "compilers/jsx/native/testfonts/tokens.ios.pb"
   }
 
-  /// The runfile of each test font `src` (relative to the workspace root), looked up once.
+  /// The runfile of each test font `src` (relative to the runfiles root), looked up once.
   nonisolated(unsafe) private static var fontFiles: [String: URL] = [:]
 
   /// The font mode last loaded: loading a golden route (`TestLinker.goldenRoute`) loads the route

@@ -18,7 +18,7 @@ import Foundation
 import MediaPlayer
 import XCTest
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// `MediaSessionArbiter` against `conformance/testdata/media_session_corpus.json`, plus
 /// `MediaAppPolicy.clamp` and `MediaSessions` now-playing and remote-command routing.

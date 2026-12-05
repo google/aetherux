@@ -17,7 +17,7 @@
 use super::*;
 
 /// `UIScreen.lifecycle_scopes` (STATE_SEMANTICS.md §11.1) ride inside the
-/// root as a `data-ae-scopes` JSON table: each scope's guard is an `e_`
+/// root as a `ae-scopes` JSON table: each scope's guard is an `e_`
 /// manifest closure and its actions are handler ids, with the script-only
 /// unmount actions listed again as the teardowns run when the screen
 /// leaves.
@@ -82,7 +82,7 @@ fn lifecycle_scopes_ship_as_a_table_inside_the_root() {
         "t": [teardown_id],
     }]);
     let tag = format!(
-        "<script type=\"application/json\" data-ae-scopes>{}</script>",
+        "<script type=\"application/json\" ae-scopes>{}</script>",
         crate::js::json_in_script(&expected.to_string())
     );
     assert!(art.shell_root_html.contains(&tag), "{}", art.shell_root_html);
@@ -90,6 +90,54 @@ fn lifecycle_scopes_ship_as_a_table_inside_the_root() {
     for id in [&guard_id, &mount_id, &teardown_id, &reset_id] {
         assert!(manifest.contains(&format!("{id:?}: ")), "{id} missing from:\n{manifest}");
     }
+}
+
+/// When the screen's root node is a `Screen` (which emits `<main>...</main>` directly),
+/// `ae-scopes` must still land inside `<main id="ae-root">...</main>` so SPA
+/// navigations (which extract `root.outerHTML`) preserve lifecycle scopes and watchers.
+#[test]
+fn lifecycle_scopes_stay_inside_main_root_for_screen_nodes() {
+    let mut screen = layout_rust_proto::UIScreen::new();
+    screen.set_screen_id("main_scopes");
+    let mut root = layout_rust_proto::UINode::new();
+    root.set_id("root");
+    root.set_type(layout_rust_proto::NodeType::Screen);
+    screen.set_root(root);
+
+    let mut scope = layout_rust_proto::LifecycleScope::new();
+    scope.set_id("screen");
+    scope.set_depth(0);
+    let mut mount = layout_rust_proto::Action::new();
+    let mut cmd = layout_rust_proto::Command::new();
+    cmd.set_type(layout_rust_proto::CommandType::ToggleState);
+    cmd.toggle_state_params_mut().set_key("mounted");
+    mount.commands_mut().push(cmd);
+    scope.on_mount_mut().push(mount);
+    screen.lifecycle_scopes_mut().push(scope);
+
+    let frozen =
+        crate::css::AtomicStyleRegistry::new(crate::css::CompilationMode::Development).freeze();
+    let art = transcode_upb_screen_direct_with_trust(
+        &screen,
+        "/main_scopes",
+        "/_aether/styles/aether.css",
+        "hash",
+        "{}",
+        true,
+        &frozen,
+        true,
+    )
+    .unwrap();
+    let scopes_pos = art
+        .shell_root_html
+        .find("<script type=\"application/json\" ae-scopes>")
+        .expect("ae-scopes script emitted");
+    let main_close_pos = art.shell_root_html.rfind("</main>").expect("closing </main> tag emitted");
+    assert!(
+        scopes_pos < main_close_pos,
+        "expected ae-scopes inside </main>, got:\n{}",
+        art.shell_root_html
+    );
 }
 
 /// What a route ships, by trust. Handler ids name their kind (`a_`:

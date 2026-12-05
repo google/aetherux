@@ -13,86 +13,65 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "دوال المضيف"
+sidebar_title: "دوال المضيف"
+description: "استدعِ دوال المضيف الراجعة الأصلية المكتوبة بلغات Kotlin وSwift وTypeScript وDart من تخطيطات Aether باستخدام Aether.host وHostFunctionRegistry."
 layout: "default"
 ---
 
-**دالة المضيف** هي شيفرة تابعة للتطبيق تعمل على الجهاز (أو داخل الصفحة على
-الويب) وتستدعيها تخطيطاتك بالاسم. استخدمها عندما يحتاج التخطيط إلى سلوك لا
-توفّره واجهات الجهاز المدمجة: مثل فتح شاشة إعدادات تطبيقك، أو تمرير حدث إلى حزمة
-تحليلاتك (SDK)، أو قراءة قيمة لا تعرفها سوى شيفرتك الأصلية.
+استدعِ التعليمات البرمجية الأصلية أو الخاصة بصفحة التطبيق المضيف من أي
+تخطيط بالاسم باستخدام `Aether.host(id, args?)`. استخدم دالة مضيف عندما
+تحتاج الشاشة إلى منطق خاص بالتطبيق يتجاوز
+[واجهات برمجة تطبيقات الجهاز](device) المدمجة—مثل فتح لوحات الدفع
+الأصلية، أو تشغيل حزم SDK للتحليلات، أو قراءة حالة خاصة بالمضيف فقط.
 
-يستدعي التخطيط دالة المضيف عبر `Aether.host(id, args?)`:
+## استدعاء دالة مضيف من تخطيط
 
-\=== "Compose"
+مرّر قيمة نصية ثابتة للمعرّف `id` (استخدم بادئة نطاق الاسم الخاصة بك مثل
+`acme.*`؛ لأن النطاق `aether.*` محجوز) ومعاملات تفاعلية اختيارية:
+
+=== "Compose"
 
 ```kotlin
 Button(onClick = { Aether.host("acme.openSettings") }) { Text("Settings") }
 Button(onClick = { Aether.host("acme.logEvent", "name" to "opened") }) { Text("Log") }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 HStack(spacing: 8) {
-  Button("Settings") {
-    Aether.host("acme.openSettings")
-  }
-  Button("Log") {
-    Aether.host("acme.logEvent", ["name": "opened"])
-  }
+  Button("Settings") { Aether.host("acme.openSettings") }
+  Button("Log") { Aether.host("acme.logEvent", ["name": "opened"]) }
 }
 ```
 
-\=== "JSX"
+=== "JSX"
 
 ```tsx
-<Button onClick={() => Aether.host('acme.openSettings')}>Settings</Button>
-<Button onClick={() => Aether.host('acme.logEvent', {name: 'opened'})}>Log</Button>
+<Button onClick={() => Aether.host("acme.openSettings")}>Settings</Button>
+<Button onClick={() => Aether.host("acme.logEvent", { name: "opened" })}>Log</Button>
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 ```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () =>
-          const MethodChannel('aether/host').invokeMethod('acme.openSettings'),
-      child: const Text('Settings'),
-    ),
-    ElevatedButton(
-      onPressed: () => const MethodChannel('aether/host')
-          .invokeMethod('acme.logEvent', {'name': 'opened'}),
-      child: const Text('Log'),
-    ),
-  ],
+ElevatedButton(
+  onPressed: () => const MethodChannel('aether/host')
+      .invokeMethod('acme.logEvent', {'name': 'opened'}),
+  child: const Text('Log'),
 )
 ```
 
-يجب أن يكون المعرّف قيمة نصية حرفية، بحيث تكون كل دالة يمكن للتخطيط الوصول إليها
-مرئية صراحةً في مصدره. ويمكن لقيم الوسائط قراءة الحالة، إذ يجري تقييمها عند
-تنفيذ الأمر.
+يُترجم كل استدعاء إلى أمر `INVOKE_HOST_FUNCTION`. وإذا لم تسجّل المنصة
+معالجاً للمعرّف `id`، فإنها تسجّل الاستدعاء في السجلات وتتخطاه بأمان.
 
-تُحوّل جميع المترجمات الأربعة كل استدعاء إلى أمر `INVOKE_HOST_FUNCTION` مضمّن في
-المعالج تمامًا مثل `router.push`. وتشغّل كل منصة ما تم تسجيله تحت ذلك المعرّف.
-أمّا المنصة التي لم يُسجَّل فيها شيء فتدوّن الاستدعاء في السجل وتتخطّاه، مما
-يتيح لتخطيط واحد العمل على كل منصة.
+## تسجيل المعالجات في `src/host_functions/`
 
-## الطريقة البسيطة: `src/host_functions/`
+في تطبيقات Aether المستقلة، ضع ملفات المعالجات الاختيارية في المجلد
+`src/host_functions/` (`android.kt` و`ios.swift` و`web.ts`). يربط الأمر
+`aether build` هذه الملفات بكل هدف تلقائياً.
 
-ضع ما يصل إلى ثلاثة ملفات في تطبيقك، ملفًا لكل منصة تحتاج إليها. يقوم الأمر
-`bin/aether build` بتضمينها في التطبيقات المولّدة وفي بناء الويب، وتسجّلها كل
-منصة تلقائيًا عند بدء التشغيل دون الحاجة إلى فتح مشروع Android أو iOS.
-
-```text
-src/host_functions/
-├── android.kt   # optional
-├── ios.swift    # optional
-└── web.ts       # optional
-```
-
-### Android: `android.kt`
+=== "Android (`src/host_functions/android.kt`)"
 
 <!-- snippet: host -->
 
@@ -105,18 +84,14 @@ import com.google.aetherux.render.HostFunctionRegistry
 object AppHostFunctions {
   fun registerAll(app: Context) {
     HostFunctionRegistry.register("acme.openSettings") { call ->
-      // call.args, call.payload and call.event; return a StateDelta's bytes, or null.
+      // Read call.args, call.payload, and call.event; return StateDelta bytes or null.
       null
     }
   }
 }
 ```
 
-ينسخ البناء هذا الملف إلى تطبيق Android في المسار
-`com/google/aetherux/app/host/AppHostFunctions.kt`، ويستدعي التطبيق
-`AppHostFunctions.registerAll(applicationContext)` مرة واحدة قبل عرض أول تخطيط.
-
-### iOS: `ios.swift`
+=== "iOS (`src/host_functions/ios.swift`)"
 
 <!-- snippet: host -->
 
@@ -126,91 +101,64 @@ import AetherUXSdk
 enum AppHostFunctions {
   static func registerAll() {
     HostFunctionRegistry.shared.register("acme.openSettings") { call in
-      nil  // or a serialized StateDelta
+      nil  // Or return serialized StateDelta bytes
     }
   }
 }
 ```
 
-ينسخ البناء الملف إلى المجلد `Sources/Host/` في تطبيق iOS، ويستدعي التطبيق
-`AppHostFunctions.registerAll()` عند بدء التشغيل.
-
-وإذا لم يكن لمنصةٍ ما ملف، يولّد البناء دالة `registerAll` فارغة.
-
-### الويب: `web.ts`
+=== "الويب (`src/host_functions/web.ts`)"
 
 ```ts
-import type {HostFunctions} from 'aether/host';
-
-function track(name: string) {
-  console.log('event', name);
-}
+import type { HostFunctions } from "aether/host";
 
 export default {
-  'acme.openSettings': {run: () => { location.assign('/settings'); }},
-  'acme.logEvent': {allowUntrusted: true, run: ({args}) => track(String(args['name']))},
+  "acme.openSettings": {
+    run: () => {
+      location.assign("/settings");
+    },
+  },
+  "acme.logEvent": {
+    allowUntrusted: true,
+    run: ({ args }) => console.log("event", String(args["name"])),
+  },
 } satisfies HostFunctions;
 ```
 
-يربط التصدير الافتراضي كل معرّف بدالته `run(call, event?)`. ويمكن للدالة إرجاع
-تعديل حالة (state delta) لتطبيقه أو وعد (Promise) به.
+يُشحن الملف `web.ts` كوحدة مستقلة على المسار
+`/_aether/scripts/host_functions.<hash>.js`: احتفظ بالدوال المساعدة في
+الملف نفسه واستورد الأنواع فقط (يرفض محزّم الوحدات استيراد القيم وصيغ
+TypeScript الخاصة بوقت التشغيل مثل `enum`).
 
-يزيل الحازم أنواع TypeScript ويكتب الملف في المسار
-`/_aether/scripts/host_functions.<hash>.js`. تحمّله الصفحات الكاملة بعد بيئة
-التشغيل، ويسجّل كل مدخل قبل إقلاع الصفحة. يُشحَن هذا الملف منفردًا دون حزم وحدات
-خارجية: فيجوز له استيراد الأنواع فقط دون غيرها، لذا أبقِ الدوال المساعدة داخله.
-ويُفشل الحازم عملية البناء عند وجود استيراد لقيمة، أو تصدير ثانٍ، أو صياغة
-TypeScript لها أثر وقت التشغيل مثل `enum`؛ فمن دون هذا الفحص قد تختفي دالة بصمت
-ولا تفشل إلا عند نقر المستخدم.
+## التسجيل مباشرةً في تطبيق مضيف
 
-تعمل المسارات غير الموثوقة داخل إطار معزول لا يحمّل هذا السكربت أبدًا.
+عند تضمين `AetherHost` داخل تطبيق حالي، سجّل المعالجات مباشرةً في سجل
+حزمة SDK:
 
-## الطريقة اليدوية: التسجيل في شيفرتك الخاصة
+| المنصة | واجهة برمجة تطبيقات التسجيل |
+| :--- | :--- |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
+| **الويب** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **React Native** | `hostFunctions={['acme.logEvent']}` و`onHostCall={(name, args) => ...}` على `<AetherHost>` |
 
-إذا كان تطبيقك يضمّن حزمة SDK أو يخصّص إطار التشغيل المولّد، فاستدعِ السجلات
-مباشرةً أينما شئت. لا تحتاج إلى المجلد في هذه الحالة، كما يمكنك الجمع بين
-الطريقتين معًا.
+## قواعد الثقة
 
-| المنصة  | الاستدعاء                                 |
-| ------- | ----------------------------------------- |
-| Android | `HostFunctionRegistry.register(id,        |
-:         : allowUntrusted) { call -> … }`            :
-| iOS     | `HostFunctionRegistry.shared.register(id, |
-:         : allowUntrusted\:) { call in … }`          :
-| الويب   | `Aether.host.register(id, (call, event)   |
-:         : => …, {allowUntrusted})`                  :
-| Windows | `HostFunctionRegistry.Shared.Register(id, |
-:         : call => …, allowUntrusted)`               :
-| Flutter | `HostFunctionRegistry.register(id,        |
-:         : (instanceId, args, payload, type) async   :
-:         : => …, allowUntrusted\: …)`                :
+*   **المسارات الموثوقة فقط افتراضياً**: لا يمكن للمسارات غير الموثوقة
+    استدعاء دالة مضيف ما لم تضبط تلك الدالة الخيار
+    `allowUntrusted = true` صراحةً.
+*   **عزل مضيف التطوير عبر المصادر**: حتى مع ضبط
+    `allowUntrusted = true`، لا يمكن أبداً لمصدر خارجي مفتوح داخل مضيف
+    تطوير (`"app_kind": "dev_host"`) استدعاء دوال التطبيق المضيف. وتعمل
+    الدالة المدمجة `aether.devHost.resetOrigins` على شاشات مضيف التطوير
+    نفسه فقط.
+*   **التحقق من صحة المدخلات**: تعامل مع `call.args` باعتبارها مدخلات
+    مستخدم غير موثوقة.
 
-## الثقة والأمان
+## الخطوات التالية
 
-*   **للمسارات الموثوقة فقط بشكل افتراضي.** تشغّل دالة المضيف شيفرة التطبيق
-    بصلاحيات التطبيق نفسه، لذلك لا يستطيع مسار لا يثق به العميل استدعاءها.
-*   **`allowUntrusted` يفعّل الوصول لكل دالة على حدة.** الراية هي نفسها عبر
-    المنصات، ولا يوجد ملف منفصل للدوال غير الموثوقة، بحيث يعرض ملف واحد كل ما
-    يمكن لتخطيطاتك الوصول إليه.
-*   **لا يُسمح به أبدًا من جلسة مضيف المطورين.** تغطّي `allowUntrusted` المسارات
-    غير الموثوقة التابعة *لتطبيقك أنت*. أمّا تطبيق من مصدر آخر مفتوح داخل جلسة
-    مضيف المطورين فلا يمكنه أبدًا استدعاء دوال المضيف مهما كانت درجة ثقته؛ إذ
-    يرفض Android وiOS الاستدعاء، بينما لا يحتوي الويب على جلسات مضيف.
-*   **المعرّفات البادئة بـ `aether.*` محجوزة** للدوال التي توفّرها التطبيقات
-    المولّدة نفسها. امنح دوالك بادئة خاصة بك مثل `acme.*`.
-*   **الوسائط هي بيانات قادمة من التخطيط.** تحقّق من صحتها كما تتحقّق من أي
-    مدخلات خارجية.
-
-## دوال المضيف المدمجة
-
-| المعرّف                       | أين تتوفّر          | الوظيفة                |
-| ----------------------------- | ------------------- | ---------------------- |
-| `aether.devHost.resetOrigins` | مضيفات المطورين على | يمسح جميع خيارات       |
-:                               : Android وiOS        : «الفتح كموثوق / غير    :
-:                               : (`"app_kind"\:      : موثوق» المحفوظة وجميع  :
-:                               : "dev_host"`)        : إجابات الأذونات، ويغلق :
-:                               :                     : أي جلسة مفتوحة.        :
-
-يستدعي زر **Clear** ضمن قسم **Recent layouts** في مشغّل AetherUX الدالة
-`aether.devHost.resetOrigins` بعد مسح قائمة التطبيقات الأخيرة. وعلى الويب لا
-يوجد شيء مسجّل تحت هذا المعرّف، لذا لا يفعل الاستدعاء شيئًا.
+*   غلّف عناصر المنصة المخصّصة في [العروض الأصلية](native_views).
+*   ضمّن `AetherHost` في [Android](android)، أو [iOS](ios)، أو
+    [الويب](web)، أو [Flutter](flutter)، أو
+    [React Native](react_native).

@@ -277,6 +277,7 @@ fn would_clobber_or_conflict_with_child(folded: &FoldedWrapperProps, child: &Wid
             | "AnimatedContainer"
             | "SizedBox"
             | "SizedBox.square"
+            | "ConstrainedBox"
             | "DecoratedBox"
             | "ColoredBox"
     ) {
@@ -286,6 +287,8 @@ fn would_clobber_or_conflict_with_child(folded: &FoldedWrapperProps, child: &Wid
         child.named_args.contains_key("width") || child.named_args.contains_key("dimension");
     let child_has_h =
         child.named_args.contains_key("height") || child.named_args.contains_key("dimension");
+    let child_has_constraints =
+        child.widget_type == "ConstrainedBox" || child.named_args.contains_key("constraints");
     let child_has_bg = child.named_args.contains_key("color")
         || child
             .named_args
@@ -326,7 +329,11 @@ fn would_clobber_or_conflict_with_child(folded: &FoldedWrapperProps, child: &Wid
     let folded_has_alignment =
         folded.get_style("alignItems").is_some() || folded.get_style("justifyContent").is_some();
     if folded_has_alignment
-        && (child_has_w || child_has_h || child_has_bg || child_has_border_or_radius)
+        && (child_has_w
+            || child_has_h
+            || child_has_constraints
+            || child_has_bg
+            || child_has_border_or_radius)
     {
         return true;
     }
@@ -1272,5 +1279,23 @@ Transform.flip(
             folded.get_style("transform"),
             Some("`${(upsideDown) ? 'scaleY(-1)' : 'scaleY(1)'}`")
         );
+    }
+
+    #[test]
+    fn center_does_not_fold_into_constrained_box() {
+        let src = r#"
+Center(
+  child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 640),
+    child: Column(children: [Text('hi')]),
+  ),
+)
+"#;
+        let root = parse_widget(&DartCode::authored(src)).expect("parsed widget");
+        let (inner, folded) = fold_wrapper_chain(&root);
+        assert_eq!(inner.widget_type, "Center");
+        assert_eq!(folded.get_style("alignItems"), Some("'center'"));
+        assert_eq!(folded.get_style("justifyContent"), Some("'center'"));
+        assert_eq!(folded.get_style("maxWidth"), None);
     }
 }

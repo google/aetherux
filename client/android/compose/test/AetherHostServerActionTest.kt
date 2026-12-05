@@ -1040,8 +1040,10 @@ class AetherHostServerActionTest : AetherHostTestBase() {
   @Test
   fun hostFunctionsRunForTheAppButNeverForASession() {
     val calls = mutableListOf<Map<String, String>>()
+    val callStores = mutableListOf<StateStore?>()
     HostFunctionRegistry.register("test.host", allowUntrusted = true) { call ->
       calls.add(call.args)
+      callStores.add(call.stateStore)
       null
     }
     val host =
@@ -1073,6 +1075,8 @@ class AetherHostServerActionTest : AetherHostTestBase() {
       val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job())
       handleProtoAction(protoAction("onTap", host), appStore, app, scope)
       assertThat(calls).containsExactly(mapOf("name" to "opened"))
+      // The call names the surface that made it.
+      assertThat(callStores).containsExactly(appStore)
 
       handleProtoAction(protoAction("onTap", host), sessionStore, session, scope)
       assertThat(calls).hasSize(1)

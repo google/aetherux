@@ -15,8 +15,9 @@
 """chart_live depends on nothing outside chart_live/ but third-party code.
 
 chart_live will move to its own repository. Every target the build graph
-reaches from it must be in chart_live/ itself, in third_party/, or a toolchain
-or license target, so the move needs no dependency changes.
+reaches from it must be in chart_live/ itself, an external dependency (the
+project's //deps aliases and what they resolve to), or a toolchain or license
+target, so the move needs no dependency changes.
 """
 
 import os
@@ -42,9 +43,14 @@ class FirewallTest(unittest.TestCase):
 
   def test_query_saw_the_compiler(self):
     package = os.environ["CHART_LIVE_PACKAGE"]
+    labels = _labels()
     self.assertIn(
         f"//{package}/crates/mermaid-compiler:mermaid_live_compiler",
-        _labels(),
+        labels,
+    )
+    self.assertIn(
+        f"//{package}/crates/d3-live:d3_live",
+        labels,
     )
 
   def test_chart_live_depends_only_on_itself_and_third_party(self):

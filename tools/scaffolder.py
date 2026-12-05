@@ -62,6 +62,23 @@ MACOS_CORE_LIBS: dict[bool, str] = {
     False: "libaether_client_core_shared_lean.a",
 }
 
+# Pre-compressed web sidecars that must never be staged into native mobile
+# assets or resource trees (Android AAPT2 rejects `.xml.gz` files in `res/`).
+_PRECOMPRESSED_SUFFIXES = (".gz", ".br")
+
+
+def _purge_precompressed_files(directory: str) -> None:
+  """Removes stale .gz/.br sidecar files left inside a native resource tree."""
+  if not os.path.isdir(directory):
+    return
+  for root, _, files in os.walk(directory):
+    for fname in files:
+      if fname.endswith(_PRECOMPRESSED_SUFFIXES):
+        try:
+          os.remove(os.path.join(root, fname))
+        except OSError:
+          pass
+
 
 def _ensure_writable(path: str) -> None:
   """Ensures `path` is user-writable before overwriting, or unlinks it if read-only."""
@@ -78,6 +95,26 @@ def _ensure_writable(path: str) -> None:
       os.unlink(path)
     except OSError:
       pass
+
+
+# The quote character and other characters that must be escaped where the
+# `{{APP_NAME}}` placeholder sits inside a string literal, by file extension.
+_APP_NAME_ESCAPES = {
+    ".json": '\\"',
+    "": '\\"',  # BUILD
+    ".kt": '\\"$',
+    ".swift": '\\"',
+    ".tsx": "\\'",
+    ".dart": "\\'$",
+}
+
+
+def _escape_app_name(app_name: str, file_path: str) -> str:
+  """`app_name` escaped for the string literal its placeholder sits in."""
+  specials = _APP_NAME_ESCAPES.get(os.path.splitext(file_path)[1])
+  if not specials:
+    return app_name
+  return "".join("\\" + c if c in specials else c for c in app_name)
 
 
 def _copy_writable(src: str, dst: str) -> None:
@@ -287,6 +324,7 @@ def scaffold_app(
       os.path.join(abs_target, "src", "index.kt"),
       os.path.join(abs_target, "src", "index.swift"),
       os.path.join(abs_target, "src", "index.tsx"),
+      os.path.join(abs_target, "src", "login.tsx"),
       os.path.join(abs_target, "src", "index.dart"),
       os.path.join(abs_target, "BUILD"),
   ]
@@ -296,7 +334,9 @@ def scaffold_app(
       try:
         with open(file_path, "r", encoding="utf-8") as f:
           content = f.read()
-        content = content.replace("{{APP_NAME}}", app_name)
+        content = content.replace(
+            "{{APP_NAME}}", _escape_app_name(app_name, file_path)
+        )
         with open(file_path, "w", encoding="utf-8") as f:
           f.write(content)
       except Exception as e:
@@ -612,6 +652,14 @@ def stage_native_views_and_registry(
       encoding="utf-8",
   ) as f:
     f.write(native_view_packages.gradle_repositories(packages))
+  # Maven modules built from a local engine checkout instead
+  # (`android.maven_local`), also read by settings.gradle.kts.
+  with open(
+      os.path.join(dest_android, "app", "native_views.substitutions"),
+      "w",
+      encoding="utf-8",
+  ) as f:
+    f.write(native_view_packages.gradle_substitutions(packages))
 
 
 # Where each platform's `src/host_functions/` file lands in its staged harness, and the default
@@ -823,7 +871,7 @@ def stage_mobile_assets(abs_app_dir: str, dest_android: str, dist_dir: str = "")
         target_dir = os.path.join(dest_aether, rel_path) if rel_path != "." else dest_aether
         os.makedirs(target_dir, exist_ok=True)
         for f in files:
-          if f.endswith(".gz") or any(
+          if f.endswith(_PRECOMPRESSED_SUFFIXES) or any(
               tag in f for tag in (".ios.", ".web.", ".global.", ".flutter.")
           ):
             continue
@@ -835,11 +883,12 @@ def stage_mobile_assets(abs_app_dir: str, dest_android: str, dist_dir: str = "")
             pass
 
     # Copy static images and route .pb layouts from dist/ into assets/
+    _purge_precompressed_files(os.path.join(assets_dir, "images"))
     for root, dirs, files in os.walk(dist_dir):
       dirs[:] = [d for d in dirs if d != "_aether"]
       rel_path = os.path.relpath(root, dist_dir)
       for f in files:
-        if f.endswith(".gz"):
+        if f.endswith(_PRECOMPRESSED_SUFFIXES):
           continue
         is_route_pb = f.endswith(".pb")
         is_image_asset = rel_path == "images" or rel_path.startswith("images" + os.sep)
@@ -876,9 +925,10 @@ def stage_mobile_assets(abs_app_dir: str, dest_android: str, dist_dir: str = "")
     if os.path.exists(icons_pb):
       _copy_writable(icons_pb, os.path.join(assets_dir, "aether_icons.pb"))
 
+    dest_res = os.path.join(dest_android, "app", "src", "main", "res")
+    _purge_precompressed_files(dest_res)
     dist_android_res = os.path.join(dist_dir, "android", "res")
     if os.path.isdir(dist_android_res):
-      dest_res = os.path.join(dest_android, "app", "src", "main", "res")
       for root, _, files in os.walk(dist_android_res):
         rel_res = os.path.relpath(root, dist_android_res)
         target_res_dir = (
@@ -886,6 +936,8 @@ def stage_mobile_assets(abs_app_dir: str, dest_android: str, dist_dir: str = "")
         )
         os.makedirs(target_res_dir, exist_ok=True)
         for fname in files:
+          if fname.endswith(_PRECOMPRESSED_SUFFIXES):
+            continue
           _copy_writable(
               os.path.join(root, fname), os.path.join(target_res_dir, fname)
           )
@@ -2933,6 +2985,160 @@ def stage_android_media(
         )
 
 
+_GRADLE_VIEWFINDER_BEGIN = "// aether:viewfinder"
+_GRADLE_VIEWFINDER_END = "// /aether:viewfinder"
+_VIEWFINDER_MANIFEST_BEGIN = "<!-- aether:viewfinder -->"
+_VIEWFINDER_MANIFEST_END = "<!-- /aether:viewfinder -->"
+_VIEWFINDER_TRIGGER = b"onBarcodeScanned"
+# ML Kit's barcode decoder: unbundled (about 200 KB; the model comes from Play
+# services) unless `android.scanner.bundled_decoder` asks for the bundled one
+# (about 2.4 MB per ABI; works without Play services).
+_MLKIT_UNBUNDLED = "com.google.android.gms:play-services-mlkit-barcode-scanning:18.3.1"
+_MLKIT_BUNDLED = "com.google.mlkit:barcode-scanning:17.3.0"
+_CAMERAX_VERSION = "1.3.4"
+
+
+def _bundle_reads_barcodes(mobile_dist: str) -> bool:
+  """Whether a compiled screen in `mobile_dist` has an `onBarcodeScanned` handler."""
+  if not mobile_dist or not os.path.isdir(mobile_dist):
+    return False
+  for root, _, files in os.walk(mobile_dist):
+    for name in files:
+      if not name.endswith(".pb"):
+        continue
+      try:
+        with open(os.path.join(root, name), "rb") as f:
+          if _VIEWFINDER_TRIGGER in f.read():
+            return True
+      except OSError:
+        continue
+  return False
+
+
+def stage_android_viewfinder(
+    dest_android: str, config: dict, mobile_dist: str = ""
+) -> bool:
+  """Stages the optional viewfinder module (CameraX + ML Kit) when the app needs it.
+
+  It is staged when a screen reads barcodes from a `CAMERA_VIEW`
+  (`onBarcodeScanned`), or when `android.scanner.viewfinder` is `true`;
+  `android.scanner.viewfinder: false` never stages it. One-shot scans use
+  Google's code scanner, which is in every app and adds almost nothing.
+
+  Args:
+    dest_android: The staged Android project.
+    config: The app's `aether_app_config.json`.
+    mobile_dist: The compiled mobile bundle, scanned for `onBarcodeScanned`.
+
+  Returns:
+    Whether the module was staged.
+  """
+  module_dir = os.path.join(
+      dest_android,
+      "app",
+      "src",
+      "main",
+      "java",
+      "com",
+      "google",
+      "aetherux",
+      "viewfinder",
+  )
+  if os.path.exists(module_dir):
+    shutil.rmtree(module_dir)
+  gradle_file = os.path.join(dest_android, "app", "native_views.gradle.kts")
+  if os.path.isfile(gradle_file):
+    with open(gradle_file, "r", encoding="utf-8") as f:
+      gradle_text = _strip_block(
+          f.read(), _GRADLE_VIEWFINDER_BEGIN, _GRADLE_VIEWFINDER_END
+      )
+    gradle_text = (gradle_text.rstrip() + "\n") if gradle_text.strip() else ""
+    with open(gradle_file, "w", encoding="utf-8") as f:
+      f.write(gradle_text)
+  manifest = os.path.join(
+      dest_android, "app", "src", "main", "AndroidManifest.xml"
+  )
+  manifest_text = ""
+  if os.path.isfile(manifest):
+    with open(manifest, "r", encoding="utf-8") as f:
+      manifest_text = _strip_block(
+          f.read(), _VIEWFINDER_MANIFEST_BEGIN, _VIEWFINDER_MANIFEST_END
+      )
+
+  android_cfg = config.get("android")
+  scanner = android_cfg.get("scanner") if isinstance(android_cfg, dict) else None
+  scanner = scanner if isinstance(scanner, dict) else {}
+  requested = scanner.get("viewfinder")
+  stage = (
+      bool(requested)
+      if isinstance(requested, bool)
+      else _bundle_reads_barcodes(mobile_dist)
+  )
+  bundled = bool(scanner.get("bundled_decoder", False))
+
+  if stage and manifest_text:
+    block = (
+        f"    {_VIEWFINDER_MANIFEST_BEGIN}\n"
+        '    <uses-permission android:name="android.permission.CAMERA" />\n'
+        '    <uses-feature android:name="android.hardware.camera.any"'
+        ' android:required="false" />\n'
+        f"    {_VIEWFINDER_MANIFEST_END}\n"
+    )
+    if not bundled:
+      # Download the unbundled model at install rather than on first scan.
+      meta = (
+          f"        {_VIEWFINDER_MANIFEST_BEGIN}\n"
+          "        <meta-data\n"
+          '            android:name="com.google.mlkit.vision.DEPENDENCIES"\n'
+          '            android:value="barcode" />\n'
+          f"        {_VIEWFINDER_MANIFEST_END}\n"
+          "    </application>"
+      )
+      manifest_text = manifest_text.replace("    </application>", meta, 1)
+    idx = manifest_text.find("    <application")
+    if idx >= 0:
+      manifest_text = manifest_text[:idx] + block + manifest_text[idx:]
+  if os.path.isfile(manifest):
+    with open(manifest, "w", encoding="utf-8") as f:
+      f.write(manifest_text)
+  if not stage:
+    return False
+
+  project_root = find_project_root()
+  src = os.path.join(
+      project_root,
+      "client",
+      "android",
+      "compose",
+      "viewfinder",
+      "src",
+      "com",
+      "google",
+      "aetherux",
+      "viewfinder",
+      "AetherViewfinderModule.kt",
+  )
+  if os.path.isfile(src):
+    os.makedirs(module_dir, exist_ok=True)
+    shutil.copyfile(src, os.path.join(module_dir, "AetherViewfinderModule.kt"))
+  with open(gradle_file, "a", encoding="utf-8") as f:
+    f.write(
+        f"\n{_GRADLE_VIEWFINDER_BEGIN}\n"
+        "dependencies {\n"
+        f'    implementation("{_MLKIT_BUNDLED if bundled else _MLKIT_UNBUNDLED}")\n'
+        f'    implementation("androidx.camera:camera-camera2:{_CAMERAX_VERSION}")\n'
+        f'    implementation("androidx.camera:camera-lifecycle:{_CAMERAX_VERSION}")\n'
+        f'    implementation("androidx.camera:camera-view:{_CAMERAX_VERSION}")\n'
+        "}\n"
+        f"{_GRADLE_VIEWFINDER_END}\n"
+    )
+  print(
+      "  ✓ Staged the Android viewfinder module"
+      f" ({'bundled' if bundled else 'unbundled'} ML Kit decoder)"
+  )
+  return True
+
+
 def stage_ios_media(
     dest_ios: str, config: dict, remote_playback_used: bool | None = None
 ) -> None:
@@ -3225,7 +3431,7 @@ def stage_ios_mobile_assets(abs_app_dir: str, dest_ios: str, dist_dir: str = "")
         target_dir = os.path.join(dest_aether, rel_path) if rel_path != "." else dest_aether
         for f in files:
           if (
-              f.endswith(".gz")
+              f.endswith(_PRECOMPRESSED_SUFFIXES)
               or ".android." in f
               or ".macos." in f
               or ".web." in f
@@ -3243,11 +3449,12 @@ def stage_ios_mobile_assets(abs_app_dir: str, dest_ios: str, dist_dir: str = "")
             pass
 
     # Copy static images and route .pb layouts from dist/ into Resources/
+    _purge_precompressed_files(os.path.join(resources_dir, "images"))
     for root, dirs, files in os.walk(dist_dir):
       dirs[:] = [d for d in dirs if d != "_aether"]
       rel_path = os.path.relpath(root, dist_dir)
       for f in files:
-        if f.endswith(".gz"):
+        if f.endswith(_PRECOMPRESSED_SUFFIXES):
           continue
         is_route_pb = f.endswith(".pb")
         is_image_asset = rel_path == "images" or rel_path.startswith(
@@ -3316,15 +3523,18 @@ def stage_ios_mobile_assets(abs_app_dir: str, dest_ios: str, dist_dir: str = "")
     if os.path.exists(icons_pb):
       _copy_writable(icons_pb, os.path.join(resources_dir, "AetherIcons.pb"))
 
+    dest_appicon = os.path.join(
+        dest_ios, "Assets.xcassets", "AppIcon.appiconset"
+    )
+    _purge_precompressed_files(dest_appicon)
     dist_appicon = os.path.join(
         dist_dir, "ios", "Assets.xcassets", "AppIcon.appiconset"
     )
     if os.path.isdir(dist_appicon):
-      dest_appicon = os.path.join(
-          dest_ios, "Assets.xcassets", "AppIcon.appiconset"
-      )
       os.makedirs(dest_appicon, exist_ok=True)
       for fname in os.listdir(dist_appicon):
+        if fname.endswith(_PRECOMPRESSED_SUFFIXES):
+          continue
         src_icon_f = os.path.join(dist_appicon, fname)
         if os.path.isfile(src_icon_f):
           _copy_writable(src_icon_f, os.path.join(dest_appicon, fname))
@@ -3360,7 +3570,7 @@ def stage_macos_mobile_assets(
         )
         for f in files:
           if (
-              f.endswith(".gz")
+              f.endswith(_PRECOMPRESSED_SUFFIXES)
               or ".android." in f
               or ".ios." in f
               or ".web." in f
@@ -3377,11 +3587,12 @@ def stage_macos_mobile_assets(
           except OSError:
             pass
 
+    _purge_precompressed_files(os.path.join(resources_dir, "images"))
     for root, dirs, files in os.walk(dist_dir):
       dirs[:] = [d for d in dirs if d != "_aether"]
       rel_path = os.path.relpath(root, dist_dir)
       for f in files:
-        if f.endswith(".gz"):
+        if f.endswith(_PRECOMPRESSED_SUFFIXES):
           continue
         is_route_pb = f.endswith(".pb")
         is_image_asset = rel_path == "images" or rel_path.startswith(
@@ -3503,7 +3714,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
   if packages is None:
     return False
   try:
-    staged_packages = native_view_packages.filter_client_compiler_packages(
+    staged_packages = native_view_packages.filter_client_runtime_packages(
         packages,
         [
             resolve_mobile_dist_dir(abs_app_dir, out_app_dir),
@@ -3619,6 +3830,7 @@ def prebuild_app(app_target: str, clean: bool = False) -> bool:
       stage_android_media(
           dest_android, config, remote_playback_used=remote_used
       )
+      stage_android_viewfinder(dest_android, config, mobile_dist)
       stage_android_notifications(dest_android, config)
       stage_android_app_functions(dest_android, mobile_dist, config)
       staged_bundle = os.path.join(
@@ -4019,29 +4231,26 @@ def main():
       default=None,
   )
   parser.add_argument(
-      "--three-live-android-dir",
+      "--native-view-env",
+      action="append",
+      default=[],
+      metavar="NAME=PATH",
       help=(
-          "A local ThreeLive engine checkout's mobile/ directory, used instead"
-          " of the published artifacts"
+          "Sets a native view package's local-checkout variable (its"
+          " manifest's `android.maven_local.local_path_env` or an `spm`"
+          " entry's `local_path_env`) so the harnesses build the package's"
+          " engine from PATH instead of its published artifacts. Repeatable."
       ),
-      default=None,
-  )
-  parser.add_argument(
-      "--three-live-ios-dir",
-      help=(
-          "A local ThreeLive engine checkout (its Package.swift), used instead"
-          " of the published package"
-      ),
-      default=None,
   )
 
   args = parser.parse_args()
   if args.mode:
     os.environ["AETHER_MODE"] = args.mode
-  if args.three_live_android_dir:
-    os.environ["THREE_LIVE_ANDROID_DIR"] = os.path.abspath(args.three_live_android_dir)
-  if args.three_live_ios_dir:
-    os.environ["THREE_LIVE_IOS_DIR"] = os.path.abspath(args.three_live_ios_dir)
+  for assignment in args.native_view_env:
+    env_name, sep, env_path = assignment.partition("=")
+    if not sep or not env_name or not env_path:
+      parser.error(f"--native-view-env expects NAME=PATH, got {assignment!r}")
+    os.environ[env_name] = os.path.abspath(env_path)
 
   target = args.app or args.target_dir
 

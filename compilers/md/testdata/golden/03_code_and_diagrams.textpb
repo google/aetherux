@@ -3049,12 +3049,12 @@ root {
             a11y_label: "graph diagram"
             a11y_role: "img"
             svg_element {
-              id: "mm_acb9a524_svg"
+              id: "mm_762b1ece_svg"
               type: SVG_ELEMENT_TYPE_SVG
               view_box: "0 0 580 384"
               preserve_aspect_ratio: "xMidYMid meet"
               children {
-                id: "mm_acb9a524_bg"
+                id: "mm_762b1ece_bg"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3083,7 +3083,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_line_0"
+                id: "mm_762b1ece_edge_line_0"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3107,7 +3107,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_arr_0"
+                id: "mm_762b1ece_edge_arr_0"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3122,7 +3122,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_edge_line_1"
+                id: "mm_762b1ece_edge_line_1"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3146,7 +3146,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_arr_1"
+                id: "mm_762b1ece_edge_arr_1"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3161,7 +3161,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_edge_lbl_bg_1"
+                id: "mm_762b1ece_edge_lbl_bg_1"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3210,7 +3210,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_lbl_1"
+                id: "mm_762b1ece_edge_lbl_1"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3259,7 +3259,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_line_2"
+                id: "mm_762b1ece_edge_line_2"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3283,7 +3283,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_arr_2"
+                id: "mm_762b1ece_edge_arr_2"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3298,7 +3298,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_edge_lbl_bg_2"
+                id: "mm_762b1ece_edge_lbl_bg_2"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3347,7 +3347,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_lbl_2"
+                id: "mm_762b1ece_edge_lbl_2"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3396,7 +3396,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_line_3"
+                id: "mm_762b1ece_edge_line_3"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3420,7 +3420,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_arr_3"
+                id: "mm_762b1ece_edge_arr_3"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3435,7 +3435,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_edge_line_4"
+                id: "mm_762b1ece_edge_line_4"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3459,7 +3459,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_edge_arr_4"
+                id: "mm_762b1ece_edge_arr_4"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3474,7 +3474,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_node_shape_0"
+                id: "mm_762b1ece_node_shape_0"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3513,7 +3513,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_txt_0_0"
+                id: "mm_762b1ece_node_txt_0_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3562,7 +3562,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_shape_1"
+                id: "mm_762b1ece_node_shape_1"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -3587,7 +3587,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_acb9a524_node_txt_1_0"
+                id: "mm_762b1ece_node_txt_1_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3636,7 +3636,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_shape_2"
+                id: "mm_762b1ece_node_shape_2"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3675,7 +3675,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_txt_2_0"
+                id: "mm_762b1ece_node_txt_2_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3724,7 +3724,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_shape_3"
+                id: "mm_762b1ece_node_shape_3"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3763,7 +3763,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_txt_3_0"
+                id: "mm_762b1ece_node_txt_3_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3812,7 +3812,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_shape_4"
+                id: "mm_762b1ece_node_shape_4"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -3851,7 +3851,7 @@ root {
                 }
               }
               children {
-                id: "mm_acb9a524_node_txt_4_0"
+                id: "mm_762b1ece_node_txt_4_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -3904,14 +3904,12 @@ root {
               width {
                 dp: 580.0
               }
-              height {
-                dp: 383.6
-              }
               max_width {
                 percentage: 1.0
               }
+              aspect_ratio: 1.5119916
             }
-            class_selectors: "ae-mermaid-svg"
+            class_selectors: "ae-nv-svg"
           }
           children {
             id: "n_lhfpwT"
@@ -3997,7 +3995,7 @@ root {
               direction: STACK_DIRECTION_VERTICAL
             }
           }
-          tracking_type: "MermaidDiagram"
+          tracking_type: "MermaidLive"
           layout_style {
             gap {
               dp: 10.0
@@ -4726,12 +4724,12 @@ root {
             a11y_label: "sequenceDiagram diagram"
             a11y_role: "img"
             svg_element {
-              id: "mm_f53bdfa0_svg"
+              id: "mm_abd41062_svg"
               type: SVG_ELEMENT_TYPE_SVG
               view_box: "0 0 424 248"
               preserve_aspect_ratio: "xMidYMid meet"
               children {
-                id: "mm_f53bdfa0_bg"
+                id: "mm_abd41062_bg"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -4760,7 +4758,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_life_0"
+                id: "mm_abd41062_life_0"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -4800,7 +4798,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_life_1"
+                id: "mm_abd41062_life_1"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -4840,7 +4838,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_life_2"
+                id: "mm_abd41062_life_2"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -4880,7 +4878,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_part_box_0"
+                id: "mm_abd41062_part_box_0"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -4929,7 +4927,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_part_txt_0"
+                id: "mm_abd41062_part_txt_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -4978,7 +4976,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_part_box_1"
+                id: "mm_abd41062_part_box_1"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -5027,7 +5025,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_part_txt_1"
+                id: "mm_abd41062_part_txt_1"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -5076,7 +5074,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_part_box_2"
+                id: "mm_abd41062_part_box_2"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -5125,7 +5123,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_part_txt_2"
+                id: "mm_abd41062_part_txt_2"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -5174,7 +5172,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_line_0"
+                id: "mm_abd41062_msg_line_0"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -5209,7 +5207,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_arr_0"
+                id: "mm_abd41062_msg_arr_0"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -5224,7 +5222,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_bg_0"
+                id: "mm_abd41062_msg_lbl_bg_0"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -5263,7 +5261,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_0"
+                id: "mm_abd41062_msg_lbl_0"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -5312,7 +5310,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_line_1"
+                id: "mm_abd41062_msg_line_1"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -5347,7 +5345,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_arr_1"
+                id: "mm_abd41062_msg_arr_1"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -5362,7 +5360,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_bg_1"
+                id: "mm_abd41062_msg_lbl_bg_1"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -5401,7 +5399,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_1"
+                id: "mm_abd41062_msg_lbl_1"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -5450,7 +5448,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_line_2"
+                id: "mm_abd41062_msg_line_2"
                 type: SVG_ELEMENT_TYPE_LINE
                 x1 {
                   const_expr {
@@ -5490,7 +5488,7 @@ root {
                 stroke_linecap: SVG_STROKE_LINECAP_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_arr_2"
+                id: "mm_abd41062_msg_arr_2"
                 type: SVG_ELEMENT_TYPE_PATH
                 d {
                   const_expr {
@@ -5505,7 +5503,7 @@ root {
                 stroke_linejoin: SVG_STROKE_LINEJOIN_ROUND
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_bg_2"
+                id: "mm_abd41062_msg_lbl_bg_2"
                 type: SVG_ELEMENT_TYPE_RECT
                 x {
                   const_expr {
@@ -5544,7 +5542,7 @@ root {
                 }
               }
               children {
-                id: "mm_f53bdfa0_msg_lbl_2"
+                id: "mm_abd41062_msg_lbl_2"
                 type: SVG_ELEMENT_TYPE_TEXT
                 x {
                   const_expr {
@@ -5597,14 +5595,12 @@ root {
               width {
                 dp: 424.1087
               }
-              height {
-                dp: 248.0
-              }
               max_width {
                 percentage: 1.0
               }
+              aspect_ratio: 1.7101158
             }
-            class_selectors: "ae-mermaid-svg"
+            class_selectors: "ae-nv-svg"
           }
           children {
             id: "n_i3OZsW"
@@ -5690,7 +5686,7 @@ root {
               direction: STACK_DIRECTION_VERTICAL
             }
           }
-          tracking_type: "MermaidDiagram"
+          tracking_type: "MermaidLive"
           layout_style {
             gap {
               dp: 10.0
@@ -6418,7 +6414,7 @@ root {
               }
               field: BINDING_FIELD_CONDITIONAL_RENDER
             }
-            a11y_label: "Mermaid diagram source"
+            a11y_label: "MermaidLive source"
             layout_style {
               max_width {
                 percentage: 1.0
@@ -6428,7 +6424,7 @@ root {
                 font_family: "monospace"
               }
             }
-            class_selectors: "ae-mermaid-source"
+            class_selectors: "ae-nv-source"
           }
           children {
             id: "n_FvBx77"
@@ -6514,7 +6510,7 @@ root {
               direction: STACK_DIRECTION_VERTICAL
             }
           }
-          tracking_type: "MermaidDiagram"
+          tracking_type: "MermaidLive"
           layout_style {
             gap {
               dp: 10.0

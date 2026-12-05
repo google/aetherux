@@ -2048,5 +2048,66 @@ describe('§8 command_key delta operations', () => {
         }
       }
     });
+
+    it('never nests state proxies across repeated read-modify-write cycles (AG-017/AG-019)', async () => {
+      interface ThreadRow {
+        id: string;
+        subject: string;
+        selected: boolean;
+        labels: string[];
+        meta: {unread: boolean};
+      }
+      interface ProxyMarked {
+        __isProxy?: boolean;
+      }
+      const initialThreads: ThreadRow[] = Array.from({length: 50}, (_, i) => ({
+        id: `t_${i}`,
+        subject: `Subject ${i}`,
+        selected: false,
+        labels: ['inbox', `l_${i % 3}`],
+        meta: {unread: i % 2 === 0},
+      }));
+      resetState(page, {threads: initialThreads, selectedThreadIds: []});
+
+      // Repeated reads of the same object/array reuse a single proxy.
+      expect(page.Aether.state.threads).toBe(page.Aether.state.threads);
+      expect(page.Aether.state.threads[0]).toBe(page.Aether.state.threads[0]);
+
+      // Simulate selecting individual rows and repeatedly toggling select-all.
+      for (let cycle = 0; cycle < 25; cycle++) {
+        const targetId = `t_${cycle % 10}`;
+        const currentThreads = page.Aether.state.threads as ThreadRow[];
+        page.Aether.state.threads = currentThreads.map((t) =>
+          t.id === targetId ? {...t, selected: !t.selected} : t,
+        );
+        const allSelected = cycle % 2 === 0;
+        const updatedThreads = page.Aether.state.threads as ThreadRow[];
+        page.Aether.state.threads = updatedThreads.map((t) => ({
+          ...t,
+          selected: allSelected,
+        }));
+        page.Aether.state.selectedThreadIds = allSelected
+          ? (page.Aether.state.threads as ThreadRow[]).map((t) => t.id)
+          : [];
+      }
+      await page.settle();
+
+      // Stored live state must stay 100% proxy-free at every level.
+      const storedThreads = page.Aether._liveState.threads as ThreadRow[] &
+        ProxyMarked;
+      expect(storedThreads.__isProxy).toBeUndefined();
+      expect(storedThreads.length).toBe(50);
+      for (const item of storedThreads) {
+        expect((item as unknown as ProxyMarked).__isProxy).toBeUndefined();
+        expect(
+          (item.labels as unknown as ProxyMarked).__isProxy,
+        ).toBeUndefined();
+        expect((item.meta as unknown as ProxyMarked).__isProxy).toBeUndefined();
+      }
+      expect(
+        (page.Aether._liveState.selectedThreadIds as ProxyMarked).__isProxy,
+      ).toBeUndefined();
+      expect(page.errors).toEqual([]);
+    });
   });
 });

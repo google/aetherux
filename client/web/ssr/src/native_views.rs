@@ -18,43 +18,32 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+/// Fills a native view's `web.html` template in one pass over the template:
+/// each `${key}` or `${key||default}` becomes the key's value, or its
+/// default (else nothing) when the key is absent. Inserted values are never
+/// scanned again, so a value that itself contains `${...}` (a prop bound to
+/// user text) is emitted as written: it cannot pull in another prop's value
+/// (the unescaped `fallback` markup included) or substitute itself forever.
 pub fn substitute_native_view_template(template: &str, attrs: &HashMap<String, String>) -> String {
-    let mut result = template.to_string();
-
-    // Substitution is textual, so when one value contains another key's
-    // `${...}` placeholder the outcome depends on which key is substituted
-    // first. Key order makes that outcome the same in every process.
-    let mut ordered: Vec<(&String, &String)> = attrs.iter().collect();
-    ordered.sort_by(|(a, _), (b, _)| a.cmp(b));
-    for (k, v) in ordered {
-        result = result.replace(&format!("${{{}}}", k), v);
-        let prefix = format!("${{{}||", k);
-        while let Some(start_idx) = result.find(&prefix) {
-            if let Some(end_rel) = result[start_idx..].find('}') {
-                let full_tag = &result[start_idx..start_idx + end_rel + 1];
-                result = result.replace(full_tag, v);
-            } else {
-                break;
-            }
-        }
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("${") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let Some(end) = after.find('}') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        let tag = &after[..end];
+        let (key, default) = match tag.find("||") {
+            Some(pipe) => (&tag[..pipe], &tag[pipe + 2..]),
+            None => (tag, ""),
+        };
+        out.push_str(attrs.get(key).map_or(default, String::as_str));
+        rest = &after[end + 1..];
     }
-
-    let token = "${";
-    while let Some(start_idx) = result.find(token) {
-        if let Some(end_rel) = result[start_idx..].find('}') {
-            let tag = &result[start_idx..start_idx + end_rel + 1];
-            if let Some(pipe_idx) = tag.find("||") {
-                let default_val = &tag[pipe_idx + 2..tag.len() - 1];
-                result = result.replace(tag, default_val);
-            } else {
-                result = result.replace(tag, "");
-            }
-        } else {
-            break;
-        }
-    }
-
-    result
+    out.push_str(rest);
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -138,39 +127,20 @@ pub fn set_native_view_templates(templates: HashMap<String, NativeViewTemplate>)
 }
 
 /// The manifest of the first-party native view package exporting `component`
-/// (`native_views/<package>/aether_native_view.json`, native_views/README.md).
-fn first_party_manifest(
-    aether_root: &std::path::Path,
-    component: &str,
-) -> Option<serde_json::Value> {
-    first_party_package(aether_root, component).map(|(_, m)| m)
-}
-
-fn first_party_package(
-    aether_root: &std::path::Path,
-    component: &str,
-) -> Option<(PathBuf, serde_json::Value)> {
-    let dir = aether_root.join("native_views");
-    for entry in std::fs::read_dir(&dir).ok()?.flatten() {
-        let manifest_path = entry.path().join("aether_native_view.json");
-        let Ok(text) = std::fs::read_to_string(&manifest_path) else { continue };
-        let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-        if manifest.get("component").and_then(|c| c.as_str()) == Some(component) {
-            return Some((entry.path(), manifest));
-        }
-    }
-    None
+/// (embedded from `native_views/<package>/aether_native_view.json`, native_views/README.md).
+fn first_party_manifest(component: &str) -> Option<serde_json::Value> {
+    aether_native_view_registry::by_component(component).map(|p| p.manifest().clone())
 }
 
 /// The web template of the first-party native view package exporting
 /// `component`, for SSR without a staged `dist/native_views/`.
 fn first_party_web_template(aether_root: &std::path::Path, component: &str) -> Option<PathBuf> {
-    let (dir, manifest) = first_party_package(aether_root, component)?;
-    let entry_rel = manifest.pointer("/web/entry").and_then(|e| e.as_str())?;
+    let package = aether_native_view_registry::by_component(component)?;
+    let entry_rel = package.manifest().pointer("/web/entry").and_then(|e| e.as_str())?;
     if !entry_rel.ends_with(".html") {
         return None;
     }
-    Some(dir.join(entry_rel))
+    Some(aether_root.join("native_views").join(package.dir()).join(entry_rel))
 }
 
 /// A native view prop's declared type (manifest `props`, native_views/README.md §2),
@@ -198,6 +168,9 @@ pub struct NativeViewSchema {
     /// `playback`, native_views/README.md §6.4): pages that render it load the
     /// runtime's `playback` plugin.
     pub playback: bool,
+    /// Whether the view is a media element (manifest `media`, native_views/README.md
+    /// §6.5): it takes media commands and joins media sessions like `<Video>`.
+    pub media: bool,
 }
 
 impl NativeViewSchema {
@@ -231,7 +204,8 @@ impl NativeViewSchema {
             .unwrap_or_default();
         events.sort();
         let playback = manifest.get("playback").and_then(|p| p.as_bool()).unwrap_or(false);
-        Some(Self { package, props, events, playback })
+        let media = manifest.get("media").and_then(|p| p.as_bool()).unwrap_or(false);
+        Some(Self { package, props, events, playback, media })
     }
 }
 
@@ -261,15 +235,13 @@ pub fn native_view_schema(component: &str) -> Option<std::sync::Arc<NativeViewSc
     let aether_root = std::env::var("AETHER_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    let manifest = first_party_manifest(&aether_root, component)
-        .or_else(|| {
-            ["src/native_views", "apps/aetherux/src/native_views"].iter().find_map(|dir| {
-                let path = aether_root.join(dir).join(component).join("aether_native_view.json");
-                let text = std::fs::read_to_string(path).ok()?;
-                serde_json::from_str::<serde_json::Value>(&text).ok()
-            })
+    let manifest = first_party_manifest(component).or_else(|| {
+        ["src/native_views", "apps/aetherux/src/native_views"].iter().find_map(|dir| {
+            let path = aether_root.join(dir).join(component).join("aether_native_view.json");
+            let text = std::fs::read_to_string(path).ok()?;
+            serde_json::from_str::<serde_json::Value>(&text).ok()
         })
-        .or_else(|| builtin_fallback_manifest(component));
+    });
     let schema =
         manifest.as_ref().and_then(NativeViewSchema::from_manifest).map(std::sync::Arc::new);
     if let Ok(mut lock) = SCHEMA_CACHE.write() {
@@ -910,16 +882,13 @@ pub fn default_native_view_capability_policy(
         NativeViewCapabilityPolicy::from_stamp_entry(component, component, entry)
     });
     let policy = from_stamp.or_else(|| {
-        let manifest = first_party_manifest(&aether_root, component)
-            .or_else(|| {
-                ["src/native_views", "apps/aetherux/src/native_views"].iter().find_map(|dir| {
-                    let path =
-                        aether_root.join(dir).join(component).join("aether_native_view.json");
-                    let text = std::fs::read_to_string(path).ok()?;
-                    serde_json::from_str::<serde_json::Value>(&text).ok()
-                })
+        let manifest = first_party_manifest(component).or_else(|| {
+            ["src/native_views", "apps/aetherux/src/native_views"].iter().find_map(|dir| {
+                let path = aether_root.join(dir).join(component).join("aether_native_view.json");
+                let text = std::fs::read_to_string(path).ok()?;
+                serde_json::from_str::<serde_json::Value>(&text).ok()
             })
-            .or_else(|| builtin_fallback_manifest(component))?;
+        })?;
         let mut p = NativeViewCapabilityPolicy::from_manifest(&manifest)?;
         if let Some(ref s) = stamp {
             if let Some(blocked_arr) = s.get("untrusted_blocked").and_then(|v| v.as_array()) {
@@ -972,51 +941,9 @@ pub fn blocks_untrusted_routes(component: &str) -> bool {
     blocked
 }
 
-/// Built-in first-party native view packages (`native_views/<dir>/aether_native_view.json`),
-/// mapping `(package_name, exported_component)`.
-pub const FIRST_PARTY_NATIVE_VIEW_PACKAGES: &[(&str, &str)] = &[
-    ("@aether/lottie", "Lottie"),
-    ("@aether/maps", "NativeMapView"),
-    ("@aether/media-player", "MediaPlayer"),
-    ("@aether/mermaid-live", "MermaidLive"),
-    ("@aether/three-live", "ThreeLive"),
-];
-
-fn builtin_fallback_manifest(component: &str) -> Option<serde_json::Value> {
-    match component {
-        "MermaidLive" => serde_json::from_str(
-            r#"{
-              "name": "@aether/mermaid-live",
-              "version": "1.0.0",
-              "contract": "^3",
-              "component": "MermaidLive",
-              "props": {
-                "code": {"type": "string", "reactive": true},
-                "src": {"type": "string"},
-                "theme": {"type": "enum", "values": ["auto", "light", "dark", "css-vars"], "default": "auto", "reactive": true},
-                "editable": {"type": "boolean", "default": false},
-                "streaming": {"type": "boolean", "default": false, "reactive": true},
-                "panZoom": {"type": "boolean", "default": false},
-                "showSource": {"type": "boolean", "default": false},
-                "rtl": {"type": "boolean", "default": false}
-              },
-              "events": {
-                "onNodeClick": {"id": "string", "kind": "string", "label": "string", "callback": "string", "tooltip": "string"},
-                "onRender": {"width": "number", "height": "number"},
-                "onError": {"code": "string", "line": "integer", "message": "string", "suggestedFix": "string"}
-              },
-              "capabilities": {"diagrams": {"props": ["code"]}},
-              "security": {"untrusted": {"allow": ["diagrams"]}}
-            }"#,
-        )
-        .ok(),
-        _ => None,
-    }
-}
-
 /// Returns the native view component name exported by `package` when `package`
 /// is a registered first-party or schema/lockfile-registered native view
-/// package (for example `"@aether/maps"` -> `Some("NativeMapView")`).
+/// package (`"@scope/charts"` -> `Some("Chart")`).
 pub fn native_view_component_for_package(package: &str) -> Option<String> {
     if package.is_empty() || package.starts_with("local/") {
         return None;
@@ -1030,26 +957,12 @@ pub fn native_view_component_for_package(package: &str) -> Option<String> {
             }
         }
     }
-    if let Some((_, comp)) =
-        FIRST_PARTY_NATIVE_VIEW_PACKAGES.iter().find(|(pkg, _)| *pkg == package)
-    {
-        return Some((*comp).to_string());
+    if let Some(builtin) = aether_native_view_registry::by_name(package) {
+        return Some(builtin.component().to_string());
     }
     let aether_root = std::env::var("AETHER_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| std::path::PathBuf::from("."));
-    if let Ok(entries) = std::fs::read_dir(aether_root.join("native_views")) {
-        for entry in entries.flatten() {
-            let manifest_path = entry.path().join("aether_native_view.json");
-            let Ok(text) = std::fs::read_to_string(&manifest_path) else { continue };
-            let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
-            if manifest.get("name").and_then(|n| n.as_str()) == Some(package) {
-                if let Some(comp) = manifest.get("component").and_then(|c| c.as_str()) {
-                    return Some(comp.to_string());
-                }
-            }
-        }
-    }
     for lock_rel in ["aether.lock.json", "dist/native_views/aether.lock.json"] {
         if let Ok(text) = std::fs::read_to_string(aether_root.join(lock_rel)) {
             if let Ok(lock) = serde_json::from_str::<serde_json::Value>(&text) {
@@ -1077,7 +990,7 @@ pub fn is_registered_native_view(name: &str) -> bool {
     if name.is_empty() || name.as_bytes()[0].is_ascii_lowercase() {
         return false;
     }
-    if name == "CustomCard" || FIRST_PARTY_NATIVE_VIEW_PACKAGES.iter().any(|(_, c)| *c == name) {
+    if aether_native_view_registry::by_component(name).is_some() {
         return true;
     }
     if let Ok(guard) = NATIVE_VIEW_TEMPLATES.read() {
@@ -1217,6 +1130,29 @@ pub fn try_render_native_view(node_type: &str, attrs: &HashMap<String, String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_template_is_filled_in_one_pass() {
+        let attrs: HashMap<String, String> = [
+            ("cutaway", "${cutaway||}"),
+            ("autoRotateDelay", "${fallback}"),
+            ("fallback", "<b class=\"x\">hi</b>"),
+            ("src", "a.glb"),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let template = r#"<v src="${src}" c="${cutaway||}" d="${autoRotateDelay||}" t="${toneMapping||neutral}" x="${missing}">${fallback}</v>"#;
+        assert_eq!(
+            substitute_native_view_template(template, &attrs),
+            r#"<v src="a.glb" c="${cutaway||}" d="${fallback}" t="neutral" x=""><b class="x">hi</b></v>"#
+        );
+        // A value that would have grown on every rescan is emitted once.
+        let attrs: HashMap<String, String> =
+            [("k".to_string(), "${k||x}${k||".to_string())].into_iter().collect();
+        assert_eq!(substitute_native_view_template("[${k||}]", &attrs), "[${k||x}${k||]");
+        assert_eq!(substitute_native_view_template("tail ${open", &attrs), "tail ${open");
+    }
 
     #[test]
     fn a_templates_leading_comments_are_not_rendered() {

@@ -12,190 +12,75 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "نظرة عامة"
-sidebar_title: "نظرة عامة"
+title: "نظرة عامة على Aether"
+sidebar_title: "نظرة عامة على Aether"
+description: "تحقّق من واجهات المستخدم المولّدة بالذكاء الاصطناعي وأصلحها وضمّنها بأمان في Jetpack Compose وSwiftUI والويب وFlutter وReact Native، سواء دون اتصال أو مباشرةً وقت الطلب."
 layout: "default"
 ---
 
-Aether هو إطار عمل لواجهات المستخدم الأصلية يضع الذكاء الاصطناعي أولاً، ويجمع
-بين مترجم، ومحرك تحقق بلا واجهة رسومية (headless)، وبيئة تشغيل للعرض متعدد
-المنصات لأنظمة **Android وiOS والويب وFlutter**.
+**تحقّق من واجهة المستخدم المولّدة بالذكاء الاصطناعي وأصلحها وضمّنها
+بصورة أصلية.**
 
-## طريقتان لاعتماد Aether
+يُصرّف Aether كلاً من Jetpack Compose وSwiftUI وReact (JSX) وFlutter
+وA2UI بلغة Rust الخالصة لتوفير حلقة تحقق تقل مدتها عن 100 ms. استخدمه
+دون واجهة رسومية لعرض واجهة المستخدم المولّدة بالذكاء الاصطناعي وتدقيق
+إمكانية الوصول ومطابقتها على مستوى البكسل—سواء مسبقًا في بيئة التطوير
+المتكاملة (IDE) أو مباشرةً وقت الطلب—أو ضمّن واجهة مستخدم حية يولّدها
+الخادم داخل بيئة معزولة قائمة على الصلاحيات للمحتوى غير الموثوق، وذلك
+باستخدام عناصر تحكم أصلية حقيقية على Android وiOS والويب وFlutter
+وReact Native.
 
-يمكنك اعتماد Aether لإضافة واجهات مستخدم توليدية وتحديثات يقودها الخادم إلى
-تطبيق قائم، أو لتطوير تطبيق جديد متعدد المنصات:
+![تدرّج متحرك لبطاقة شحن مركبة كهربائية بـ Jetpack Compose بدءًا من مسودة أولية للوكيل (تطابق بكسل دقيق بنسبة 64.3%)، مرورًا بالضبط الآلي عبر aether_fix وaether_fit دون استهلاك أي رموز من النموذج (تطابق دقيق بنسبة 88.3%، وضبط بنسبة 93.5%)، وصولاً إلى واجهة المستخدم النهائية المتحقَّق منها (تطابق محاذى بنسبة 99.0%)](/images/docs/hero_mcp_fit.gif)
 
-*   **تضمين أسطح مباشرة في تطبيق قائم**: ركِّب `AetherHost` (أو العنصر المخصص
-    `<aether-host>`) داخل أي شاشة أو بطاقة أو لوحة سفلية قائمة على
-    [Android](android) أو [iOS](ios) أو [الويب](web) أو [Flutter](flutter). ابثّ
-    استجابات وكلاء [A2UI](a2ui) المباشرة أو أطلِق أسطحًا يقودها الخادم عبر
-    الهواء—معروضة بعناصر Jetpack Compose وSwiftUI وHTML الدلالي وعناصر Flutter
-    الأصلية بدلاً من `WebView` أو لوحة رسم بكسل بتقنية Wasm.
-*   **[بناء تطبيق متعدد المنصات جديد بالكامل (greenfield)](quickstart)**: ألِّف
-    الشاشات المشتركة مرة واحدة بصيغ Compose أو SwiftUI أو JSX أو Flutter وأطلِق
-    تطبيقات أصلية عبر **Android وiOS والويب وFlutter** مع حِزم تعمل دون اتصال،
-    ودعم التوطين، وتحديثات مباشرة عبر الأحداث المرسلة من الخادم (SSE).
+## ما يمكنك إنجازه باستخدام Aether
 
-وفي كلا مسارَي العمل، يمنح [`bin/aether mcp`](mcp) وكلاء البرمجة حلقة تحقق سريعة
-بلا واجهة رسومية (`inspect` ← `validate` ← `fix` ← `fit` ← `render` ← `sim`) دون
-الحاجة إلى تشغيل Xcode أو Gradle أو متصفح.
+*   **[التحقق من واجهة المستخدم المولّدة بالذكاء الاصطناعي](mcp)**
+    *(لا يتطلب وقت تشغيل Aether)*: اربط `npx -y @aetherux/mcp`—أو شغّل
+    Aether مباشرةً على خادمك—لتصريف مكونات Compose أو SwiftUI أو React
+    أو Flutter وعرضها وتدقيق إمكانية الوصول (تباين WCAG AA، وأهداف
+    اللمس بحجم `48x48 dp`، وتسميات قارئ الشاشة، وتكبير النص بمقدار
+    `2x`، ودعم RTL) ومطابقتها على مستوى البكسل دون استهلاك أي رموز من
+    النموذج في الإصلاحات الآلية.
+*   **[تضمين واجهة مستخدم مولّدة بالذكاء الاصطناعي](quickstart)**
+    *(`2.4 to 3.3 MB` على الجوال، و`7.6 kB` على الويب)*: صرّف واجهة
+    المستخدم المولّدة عبر نماذج اللغة الكبيرة وقت الطلب **بأي تنسيق
+    تأليف**—Compose أو SwiftUI أو JSX أو Flutter أو [A2UI](a2ui)—إلى
+    حمولات `.pb` مقتصرة على البيانات (`no WebView, no eval`) ومعزولة
+    داخل بيئة صلاحيات للمحتوى غير الموثوق في تطبيقك على Android أو iOS
+    أو الويب أو Flutter أو React Native.
+*   **[إنشاء تطبيق ومعاينته](multiplatform_apps)**: أنشئ الشاشات مرة
+    واحدة بصيغة Compose أو SwiftUI أو JSX أو Flutter (`aether init`)،
+    وعاينها عبر المنصات في Aether Studio وعلى هاتفك، وأصدر نسخًا أصلية
+    تتضمن حزم العمل دون اتصال والتجارب والتحديثات المباشرة عبر SSE.
 
-## البنية الأساسية
+## المنصات المدعومة
 
-*   **أربع صيغ تأليف**: تُترجَم كل من **Compose** (`--dialect=compose`)،
-    و**SwiftUI** (`--dialect=swiftui`)، و**JSX** من دون عبارات استيراد
-    (`--dialect=jsx`)، و**Flutter** (`--dialect=flutter`) بسرعة ودون أي عبء من
-    JVM أو خدمة Xcode إلى التمثيل نفسه تمامًا متعدد المنصات.
-*   **شجرة تخطيط واجهة المستخدم**: تُترجَم الشاشات إلى شجرة تخطيط حتمية لواجهة
-    المستخدم مع ارتباطات بيانات تفاعلية، ورموز تصميم W3C، وتحديثات تزايدية
-    لواجهة المستخدم.
-*   **عرض أصلي على كل منصة**:
-    *   **Android**: عرض Jetpack Compose أصلي (`AetherHost`) مع دعم كامل
-        لإمكانية الوصول عبر TalkBack.
-    *   **iOS**: عرض SwiftUI أصلي (`AetherHost`) مع دعم كامل لإمكانية
-        الوصول عبر VoiceOver.
-    *   **الويب**: عناصر HTML دلالية معروضة من جانب الخادم (SSR) مع بيئة تشغيل
-        JavaScript خفيفة تعمل مباشرةً على DOM ودعم كامل لإمكانية الوصول.
-    *   **Flutter**: عناصر Flutter أصلية (`AetherHost`) عبر Dart FFI مع
-        دعم كامل لإمكانية الوصول.
-*   **تفاعل قابل للتوسعة مع المضيف**: سجِّل [دوال المضيف](host_functions) ذات
-    الأنواع المحددة، أو اعرض إجراءات الشاشة لوكلاء الذكاء الاصطناعي باستخدام
-    `useTool`، أو ضمِّن [تطبيقات MCP](mcp)، أو ركِّب
-    [عروضًا أصلية](native_views) خاصة بالمنصة (مثل الخرائط أو رسوم Lottie
-    المتحركة أو المشاهد ثلاثية الأبعاد) مع عرض احتياطي تلقائي والتحكم حسب
-    الإصدار.
+يعرض Aether الواجهات باستخدام عناصر التحكم الأصلية لكل منصة بدلاً من
+`WebView` أو لوحة رسم مخصصة. تتطلب كل منصة مستهدفة الحد الأدنى التالي
+من إصدارات حزم تطوير البرمجيات (SDK):
 
-## المنصات المستهدفة
+| المنصة | عارض الواجهة الأصلي | الحد الأدنى للإصدار |
+| :--- | :--- | :--- |
+| **Android** | Jetpack Compose | Android 8.0 (API 26)، وCompose 1.5 |
+| **iOS** | SwiftUI | iOS 16.0 |
+| **الويب** | HTML الدلالي وJavaScript المباشر لـ DOM | Chrome 90، وSafari 14، وFirefox 88، وEdge 90 |
+| **Flutter** | ودجات Flutter عبر Rust FFI | Flutter 3.24، وDart 3.6 |
+| **React Native** | مضيفا Compose على Android وSwiftUI على iOS | React Native 0.76 (New Architecture) |
 
-يوضّح الجدول التالي المنصات المدعومة وأدوات العرض الأساسية والحد الأدنى لإصدارات
-بيئة التشغيل:
+## الدروس التفاعلية
 
-| المنصة      | أداة العرض الأساسية          | الحد الأدنى للإصدار             |
-| :---------- | :--------------------------- | :------------------------------ |
-| **Android** | Jetpack Compose              | Android 8.0+ (API 26+), Compose |
-:             :                              : 1.5+                            :
-| **iOS**     | SwiftUI                      | iOS 15.0+                       |
-| **الويب**   | HTML وJavaScript المباشر على | Chrome 90+, Safari 14+, Firefox |
-:             : DOM                          : 88+, Edge 90+                   :
-| **Flutter** | عناصر Flutter وRust FFI      | Flutter 3.19+, Dart 3.3+        |
+افتح مجموعة الدروس التفاعلية المباشرة لاستعراض شاشات قابلة للتشغيل تغطي
+التخطيط والحالة والنماذج والسمات والتدويل بالصيغة التي تفضّلها:
 
-## التأليف بصيغتك المفضّلة
-
-تُترجَم جميع صيغ **Compose**، و**SwiftUI**، و**JSX**، و**Flutter**،
-و**Markdown**، و**A2UI** إلى التمثيل الوسيط نفسه، ويُحفَظ تبويب الكود الذي
-تختاره عبر صفحات التوثيق. وتستخدم صيغ Compose وSwiftUI وFlutter استيرادات
-المنصات القياسية، بينما توفّر JSX خطافات وعناصر أساسية محيطة جاهزة للاستخدام دون
-عبارات استيراد.
-
-يعرض المثال التالي مكوّن عدّاد تفاعلي:
-
-\=== "Compose"
-
-```kotlin
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-
-@Composable
-fun Counter() {
-  var count by remember { mutableStateOf(0) }
-
-  Row(
-    horizontalArrangement = Arrangement.spacedBy(8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Text("Count: $count", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    Button(onClick = { count += 1 }) {
-      Text("Increment")
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-struct Counter: View {
-  @State private var count = 0
-
-  var body: some View {
-    HStack(spacing: 8) {
-      Text("Count: \(count)")
-        .font(.system(size: 18, weight: .bold))
-      Button("Increment") {
-        count += 1
-      }
-    }
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export function Counter() {
-  const [count, setCount] = useState(0);
-
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-      <span style={{ fontSize: 18, fontWeight: 'bold' }}>Count: {count}</span>
-      <button onClick={() => setCount((c) => c + 1)}>Increment</button>
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class Counter extends StatefulWidget {
-  const Counter({super.key});
-
-  @override
-  State<Counter> createState() => _CounterState();
-}
-
-class _CounterState extends State<Counter> {
-  int count = 0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      spacing: 8,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Text(
-          'Count: $count',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        ElevatedButton(
-          onPressed: () => setState(() => count += 1),
-          child: const Text('Increment'),
-        ),
-      ],
-    );
-  }
-}
-```
+*   [دروس Compose التفاعلية](/compose/00_overview_hub)
+*   [دروس SwiftUI التفاعلية](/swiftui/00_overview_hub)
+*   [دروس JSX التفاعلية](/jsx/00_overview_hub)
+*   [دروس Flutter التفاعلية](/flutter/00_overview_hub)
 
 ## الخطوات التالية
 
-*   **[البدء السريع](quickstart)**: ضمِّن سطحًا مباشرًا في تطبيق قائم، أو اربط
-    `aether mcp`، أو أنشئ هيكل تطبيق متعدد المنصات جديد بالكامل (greenfield).
-*   **[خادم MCP والتحقق عبر CLI](mcp)**: اربط أدوات التحقق في Aether بوكيل
-    برمجة.
-*   **[توليد الكود بالذكاء الاصطناعي](ai_codegen)**: أنشئ شاشات باستخدام العناصر
-    الدلالية الأساسية أو طابق نماذج التصميم باستخدام `inspect` و`fix` و`fit`.
-*   **[A2UI والبث المباشر للوكلاء](a2ui)**: ابثّ أسطح وكلاء **A2UI** في الوقت
-    الفعلي عبر **Android وiOS والويب وFlutter**.
-*   **[حِزم SDK للعملاء](android)**: ضمِّن مضيف `AetherHost` في تطبيقات
-    **Android وiOS والويب وFlutter** القائمة.
+*   قارن Aether ببيئات `WebView` المعزولة وحلقات MCP المعتمدة على
+    المحاكي وعوارض A2UI وأطر العمل متعددة المنصات، واطّلع على اختبارات
+    الأداء المعيارية الكاملة في [لماذا Aether](why).
+*   راجع تراكيب اللغات المدعومة وإصدارات الجوال الخفيفة في
+    [فروق الصيغ والوضع الخفيف](compatibility).

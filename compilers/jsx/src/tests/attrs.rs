@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Attributes end to end: `title`/a11y hints, global attributes and `hidden`, animation classes, experiment and visual-element attributes, telemetry spellings, drag and drop, the web-only and deprecated findings under `strict`.
+//! Attributes end to end: `title`/a11y hints, global attributes and `hidden`, animation classes,
+//! experiment and visual-element attributes, telemetry spellings, drag and drop, the web-only and
+//! deprecated findings under `strict`.
 //!
 //! Split out of `lib.rs`'s tests (Stage 2.2); a child of `crate::tests`, so
 //! `use super::*` sees the crate root and the shared SSR helpers.
@@ -35,8 +37,8 @@ fn test_jsx_attribute_lowering_and_title_a11y_hint() {
         "#;
     let pb_bytes = lower::compile_tsx_to_protobuf_with_profile(tsx, CompilerProfile::Permissive)
         .expect("Compilation failed");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     assert_eq!(screen.title(), ""); // screen.title is not clobbered by node title attribute!
     let root = screen.root();
@@ -90,8 +92,8 @@ fn test_global_attributes_and_non_destructive_hidden() {
     let pb_bytes = lower::compile_tsx_to_protobuf_with_profile(tsx, CompilerProfile::Permissive)
         .expect("Compilation failed");
 
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let root = screen.root();
     assert_eq!(root.id(), "test-box");
 
@@ -269,8 +271,8 @@ fn test_animation_lowering() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Failed to compile TSX with animations");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     let root = screen.root();
     assert_eq!(root.children().len(), 4);
@@ -327,7 +329,8 @@ fn test_drag_and_drop_lowering_and_strict_mode() {
             }
         "#;
 
-    // In Strict Mode (CompilerProfile::Strict), draggable is a first-class citizen and must compile with 0 errors!
+    // In Strict Mode (CompilerProfile::Strict), draggable is a first-class citizen and must compile
+    // with 0 errors!
     let pb_bytes = lower::compile_tsx_to_protobuf_with_profile(tsx, CompilerProfile::Strict)
         .expect("Drag and drop compilation should succeed in strict mode");
 
@@ -370,8 +373,8 @@ fn test_use_experiment_and_strict_ve_attributes() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Compilation failed");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
 
     // Verify initial_state contains sys.experiments
     let exp1 = screen
@@ -421,8 +424,8 @@ fn test_telemetry_normalization_variants() {
         "#;
 
     let pb_bytes = compile_str(tsx).expect("Compilation failed");
-    let screen = aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes)
-        .expect("Failed to parse UIScreen");
+    let screen =
+        aether_web_ssr::parse_upb_screen_from_bytes(&pb_bytes).expect("Failed to parse UIScreen");
     let root = screen.root();
     assert_eq!(root.children().len(), 3);
 
@@ -455,4 +458,54 @@ fn test_telemetry_normalization_variants() {
     assert!(html.contains("data-track-id=\"id3\""));
     assert!(html.contains("data-track-type=\"card\""));
     assert!(html.contains("data-track-desc=\"desc3\""));
+}
+
+/// An editor whose `value` falls back to a template while its draft is empty
+/// (`onChange` writes the draft): the server-rendered `<textarea>` and
+/// `<input>` show the template, carry no two-way `ae-bind` to the draft
+/// (which rendered them blank), and re-render from the expression through
+/// `ae-vd` comments on every key it reads. A control whose `value` is the
+/// state its handler writes keeps its `ae-bind`.
+#[test]
+fn computed_control_value_renders_on_first_paint_without_a_two_way_bind() {
+    let tsx = r#"
+            const TEMPLATE = "kind: plan2d";
+            export default function Editor() {
+                const [customText, setCustomText] = useState("");
+                const [q, setQ] = useState("hello");
+                const editorValue = useMemo(() => (customText === "" ? TEMPLATE : customText), [customText]);
+                return (
+                    <Box id="root">
+                        <textarea id="editor" value={editorValue} onChange={(e) => setCustomText(e.target.value)} />
+                        <input id="line" value={editorValue} onChange={(e) => setCustomText(e.target.value)} />
+                        <input id="query" value={q} onChange={(e) => setQ(e.target.value)} />
+                    </Box>
+                );
+            }
+        "#;
+    let pb_bytes = compile_str(tsx).expect("compile");
+    let artifacts = ssr_artifacts(&pb_bytes, "/editor");
+    let html = artifacts.render_shell_root_with_state(&artifacts.dynamic_state);
+    // The control's opening tag, and a textarea's body after it.
+    let tag = |id: &str| -> String {
+        let at = html.find(&format!("id=\"{id}\"")).unwrap_or_else(|| panic!("no #{id}: {html}"));
+        let start = html[..at].rfind('<').unwrap_or(0);
+        let close = if html[start..].starts_with("<textarea") { "</textarea>" } else { ">" };
+        let end = at + html[at..].find(close).unwrap_or(0) + 1;
+        html[start..end].to_string()
+    };
+    let editor = tag("editor");
+    assert!(editor.ends_with(">kind: plan2d<"), "the textarea shows the template: {editor}");
+    let line = tag("line");
+    assert!(line.contains("value=\"kind: plan2d\""), "the input shows the template: {line}");
+    for control in [&editor, &line] {
+        assert!(!control.contains("ae-bind"), "no two-way bind to the draft: {control}");
+        assert!(control.contains("ae-input="), "the handler runs on every edit: {control}");
+    }
+    assert!(html.contains("<!--ae-vd:editor:"), "the textarea re-renders from its value: {html}");
+    assert!(html.contains("<!--ae-vd:line:"), "the input re-renders from its value: {html}");
+    assert!(html.contains(":customText-->"), "keyed on the draft: {html}");
+    let query = tag("query");
+    assert!(query.contains("ae-bind=\"q\""), "{query}");
+    assert!(query.contains("value=\"hello\""), "{query}");
 }

@@ -91,8 +91,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("--fonts-css") => {
                 let css_file = args.get(5).ok_or("--fonts-css needs a file")?;
                 let css = fs::read_to_string(css_file)?;
+                // `url()`s are relative to the stylesheet; face paths, to the working directory.
                 let cwd = std::env::current_dir()?;
-                let faces: Vec<FontFace> = font_faces_from_css(&css, &cwd, &cwd, css_file)
+                let css_dir = cwd.join(Path::new(css_file).parent().unwrap_or(Path::new("")));
+                let faces: Vec<FontFace> = font_faces_from_css(&css, &css_dir, &cwd, css_file)
                     .into_iter()
                     .map(|f| f.proto)
                     .collect();

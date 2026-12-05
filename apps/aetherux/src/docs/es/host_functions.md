@@ -12,91 +12,68 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "Funciones de host"
+title: "Funciones del host"
+sidebar_title: "Funciones del host"
+description: "Invoca callbacks nativos del host en Kotlin, Swift, TypeScript y Dart desde diseños de Aether usando Aether.host y HostFunctionRegistry."
 layout: "default"
 ---
 
-Una **función de host** es código de la aplicación que se ejecuta en el
-dispositivo (o en la página, en la web) y al que tus diseños llaman por nombre.
-Úsala cuando un diseño necesite algo que las APIs integradas del dispositivo no
-ofrecen: abrir la pantalla de ajustes de tu aplicación, enviar un evento a tu
-SDK de analíticas o leer un valor que solo tu código nativo conoce.
+Llama a código nativo o de la página host desde cualquier diseño por su
+nombre mediante `Aether.host(id, args?)`. Usa una función del host cuando
+una pantalla necesite lógica específica de la app más allá de las
+[API del dispositivo](device) integradas, como abrir hojas de pago nativas,
+activar SDK de analíticas o leer estado exclusivo del host.
 
-Un diseño llama a una función de host con `Aether.host(id, args?)`:
+## Invoca una función del host desde un diseño
 
-\=== "Compose"
+Pasa un literal de cadena estático `id` (usa tu propio prefijo de espacio
+de nombres como `acme.*`; `aether.*` está reservado) y argumentos reactivos
+opcionales:
+
+=== "Compose"
 
 ```kotlin
 Button(onClick = { Aether.host("acme.openSettings") }) { Text("Settings") }
 Button(onClick = { Aether.host("acme.logEvent", "name" to "opened") }) { Text("Log") }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 HStack(spacing: 8) {
-  Button("Settings") {
-    Aether.host("acme.openSettings")
-  }
-  Button("Log") {
-    Aether.host("acme.logEvent", ["name": "opened"])
-  }
+  Button("Settings") { Aether.host("acme.openSettings") }
+  Button("Log") { Aether.host("acme.logEvent", ["name": "opened"]) }
 }
 ```
 
-\=== "JSX"
+=== "JSX"
 
 ```tsx
-<Button onClick={() => Aether.host('acme.openSettings')}>Settings</Button>
-<Button onClick={() => Aether.host('acme.logEvent', {name: 'opened'})}>Log</Button>
+<Button onClick={() => Aether.host("acme.openSettings")}>Settings</Button>
+<Button onClick={() => Aether.host("acme.logEvent", { name: "opened" })}>Log</Button>
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 ```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () =>
-          const MethodChannel('aether/host').invokeMethod('acme.openSettings'),
-      child: const Text('Settings'),
-    ),
-    ElevatedButton(
-      onPressed: () => const MethodChannel('aether/host')
-          .invokeMethod('acme.logEvent', {'name': 'opened'}),
-      child: const Text('Log'),
-    ),
-  ],
+ElevatedButton(
+  onPressed: () => const MethodChannel('aether/host')
+      .invokeMethod('acme.logEvent', {'name': 'opened'}),
+  child: const Text('Log'),
 )
 ```
 
-El identificador debe ser un literal de cadena, de modo que todas las funciones
-a las que un diseño puede acceder sean visibles en su código fuente. Los valores
-de los argumentos pueden leer el estado y se evalúan cuando se ejecuta el
-comando.
+Cada llamada se compila en un comando `INVOKE_HOST_FUNCTION`. Si una
+plataforma no registró un controlador para `id`, registra la llamada y la
+omite de forma segura.
 
-Los cuatro compiladores reducen cada llamada a un comando `INVOKE_HOST_FUNCTION`
-integrado en el controlador, igual que `router.push`. Cada plataforma ejecuta lo
-que haya registrado bajo ese identificador. Si una plataforma no tiene nada
-registrado, registra la llamada en el log y la omite, por lo que un mismo diseño
-funciona en todas las plataformas.
+## Registra controladores en `src/host_functions/`
 
-## La vía sencilla: `src/host_functions/`
+En apps independientes de Aether, coloca archivos opcionales de
+controladores en `src/host_functions/` (`android.kt`, `ios.swift`,
+`web.ts`). `aether build` los conecta en cada destino automáticamente.
 
-Coloca hasta tres archivos en tu aplicación, uno por cada plataforma que
-necesites. `bin/aether build` los incorpora en las aplicaciones generadas y en
-la compilación web, y cada plataforma los registra al iniciar. No necesitas
-abrir un proyecto de Android ni de iOS.
-
-```text
-src/host_functions/
-├── android.kt   # optional
-├── ios.swift    # optional
-└── web.ts       # optional
-```
-
-### Android: `android.kt`
+=== "Android (`src/host_functions/android.kt`)"
 
 <!-- snippet: host -->
 
@@ -109,19 +86,14 @@ import com.google.aetherux.render.HostFunctionRegistry
 object AppHostFunctions {
   fun registerAll(app: Context) {
     HostFunctionRegistry.register("acme.openSettings") { call ->
-      // call.args, call.payload and call.event; return a StateDelta's bytes, or null.
+      // Read call.args, call.payload, and call.event; return StateDelta bytes or null.
       null
     }
   }
 }
 ```
 
-La compilación copia el archivo en la aplicación de Android como
-`com/google/aetherux/app/host/AppHostFunctions.kt`. La aplicación llama a
-`AppHostFunctions.registerAll(applicationContext)` una sola vez, antes del
-primer diseño.
-
-### iOS: `ios.swift`
+=== "iOS (`src/host_functions/ios.swift`)"
 
 <!-- snippet: host -->
 
@@ -131,105 +103,65 @@ import AetherUXSdk
 enum AppHostFunctions {
   static func registerAll() {
     HostFunctionRegistry.shared.register("acme.openSettings") { call in
-      nil  // or a serialized StateDelta
+      nil  // Or return serialized StateDelta bytes
     }
   }
 }
 ```
 
-La compilación copia el archivo en `Sources/Host/` dentro de la aplicación de
-iOS, y la aplicación llama a `AppHostFunctions.registerAll()` al iniciar.
-
-Si una plataforma no tiene archivo, la compilación genera un `registerAll`
-vacío.
-
-### Web: `web.ts`
+=== "Web (`src/host_functions/web.ts`)"
 
 ```ts
-import type {HostFunctions} from 'aether/host';
-
-function track(name: string) {
-  console.log('event', name);
-}
+import type { HostFunctions } from "aether/host";
 
 export default {
-  'acme.openSettings': {run: () => { location.assign('/settings'); }},
-  'acme.logEvent': {allowUntrusted: true, run: ({args}) => track(String(args['name']))},
+  "acme.openSettings": {
+    run: () => {
+      location.assign("/settings");
+    },
+  },
+  "acme.logEvent": {
+    allowUntrusted: true,
+    run: ({ args }) => console.log("event", String(args["name"])),
+  },
 } satisfies HostFunctions;
 ```
 
-La exportación predeterminada asocia cada identificador con su función
-`run(call, event?)`. Una función puede devolver un delta de estado para aplicar,
-o una promesa de uno.
+`web.ts` se distribuye como un módulo independiente en
+`/_aether/scripts/host_functions.<hash>.js`: mantén las funciones
+auxiliares en el mismo archivo e importa solo tipos (el empaquetador
+rechaza las importaciones de valores y la sintaxis de TypeScript en tiempo
+de ejecución como `enum`).
 
-El empaquetador elimina los tipos de TypeScript y escribe el archivo como
-`/_aether/scripts/host_functions.<hash>.js`. Las páginas completas lo cargan
-después del entorno de ejecución, y registra cada entrada antes de que arranque
-la página. El archivo se publica de forma independiente, sin empaquetado de
-módulos: puede importar tipos, pero nada más. Mantén sus funciones auxiliares en
-el mismo archivo. El empaquetador detiene la compilación si encuentra una
-importación de valores, una segunda exportación o construcciones de TypeScript
-con semántica en tiempo de ejecución, como `enum`. Sin esa comprobación, una
-función desaparecería silenciosamente y fallaría recién cuando alguien pulse un
-botón.
+## Registra directamente en una app host integradora
 
-Las rutas no confiables se ejecutan en un marco aislado que nunca carga este
-script.
+Al integrar `AetherHost` dentro de una app existente, registra los
+controladores directamente en el registro del SDK:
 
-## La vía manual: registrar en tu propio código
+| Plataforma | API de registro |
+| :--- | :--- |
+| **Android** | `HostFunctionRegistry.register(id, allowUntrusted) { call -> ... }` |
+| **iOS** | `HostFunctionRegistry.shared.register(id, allowUntrusted:) { call in ... }` |
+| **Web** | `Aether.host.register(id, (call, event) => ..., { allowUntrusted })` |
+| **Flutter** | `StateBridge.registerHostFunction(id, (instanceId, args, payload, type) async => ...)` |
+| **React Native** | `hostFunctions={['acme.logEvent']}` y `onHostCall={(name, args) => ...}` en `<AetherHost>` |
 
-Si tu aplicación integra el SDK o personaliza el arnés generado, llama
-directamente a los registros donde prefieras. No necesitas la carpeta para esto,
-y puedes combinar ambos enfoques.
+## Reglas de confianza
 
-| Plataforma | Llamada                                   |
-| ---------- | ----------------------------------------- |
-| Android    | `HostFunctionRegistry.register(id,        |
-:            : allowUntrusted) { call -> … }`            :
-| iOS        | `HostFunctionRegistry.shared.register(id, |
-:            : allowUntrusted\:) { call in … }`          :
-| Web        | `Aether.host.register(id, (call, event)   |
-:            : => …, {allowUntrusted})`                  :
-| Windows    | `HostFunctionRegistry.Shared.Register(id, |
-:            : call => …, allowUntrusted)`               :
-| Flutter    | `HostFunctionRegistry.register(id,        |
-:            : (instanceId, args, payload, type) async   :
-:            : => …, allowUntrusted\: …)`                :
+*   **Solo rutas confiables de forma predeterminada**: Las rutas no
+    confiables no pueden invocar una función del host a menos que esa
+    función establezca explícitamente `allowUntrusted = true`.
+*   **Aislamiento entre orígenes en el host de desarrollo**: Incluso con
+    `allowUntrusted = true`, un origen externo abierto dentro de un host de
+    desarrollo (`"app_kind": "dev_host"`) nunca puede invocar las funciones
+    de la app host. La función integrada `aether.devHost.resetOrigins` se
+    ejecuta únicamente en las pantallas propias del host de desarrollo.
+*   **Valida las entradas**: Trata `call.args` como entrada del usuario no
+    confiable.
 
-## Confianza
+## Siguientes pasos
 
-*   **Solo rutas confiables de forma predeterminada.** Una función de host
-    ejecuta código de la aplicación con los privilegios de esta, por lo que una
-    ruta que el cliente no pueda avalar no tiene acceso a ella.
-*   **`allowUntrusted` habilita el acceso función por función.** El indicador es
-    el mismo en las plataformas compatibles. No hay un archivo separado para
-    funciones no confiables, de modo que un único archivo enumera todo lo que
-    tus diseños pueden invocar.
-*   **Nunca desde la sesión de un host para desarrolladores.** `allowUntrusted`
-    abarca las rutas no confiables de *tu propia* aplicación. Una aplicación de
-    otro origen abierta en la sesión de un host para desarrolladores nunca puede
-    llamar a las funciones del host, sea cual sea su nivel de confianza. Android
-    e iOS rechazan la llamada; la web no utiliza sesiones de host.
-*   **Los identificadores `aether.*` están reservados** para funciones que las
-    aplicaciones generadas proporcionan por sí mismas. Usa tu propio prefijo,
-    como `acme.*`.
-*   **Los argumentos son datos del diseño.** Valídalos igual que cualquier otra
-    entrada externa.
-
-## Funciones de host integradas
-
-| Identificador                 | Dónde              | Qué hace                |
-| ----------------------------- | ------------------ | ----------------------- |
-| `aether.devHost.resetOrigins` | Hosts para         | Olvida todas las        |
-:                               : desarrolladores en : elecciones recordadas   :
-:                               : Android e iOS      : de «abrir como          :
-:                               : (`"app_kind"\:     : confiable / no          :
-:                               : "dev_host"`)       : confiable» y todas las  :
-:                               :                    : respuestas de permisos, :
-:                               :                    : y cierra cualquier      :
-:                               :                    : sesión abierta.         :
-
-El botón **Clear** bajo **Recent layouts** en el lanzador de AetherUX llama a
-`aether.devHost.resetOrigins` después de borrar la lista de aplicaciones
-recientes. En la web no hay nada registrado con ese identificador, por lo que la
-llamada no tiene efecto.
+*   Encapsula widgets personalizados de la plataforma en
+    [Vistas nativas](native_views).
+*   Integra `AetherHost` en [Android](android), [iOS](ios), [Web](web),
+    [Flutter](flutter) o [React Native](react_native).

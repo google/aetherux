@@ -13,9 +13,9 @@
 # limitations under the License.
 
 # Android-specific compile targets for the core engine JNI wrapper
-load("@rules_cc//cc:defs.bzl", "cc_library")
-load("@rules_rust//rust:defs.bzl", "rust_shared_library", "rust_test")
-load("//tools/build_defs/android:rules.bzl", "android_library", "android_local_test")
+load("//build_defs:android.bzl", "android_library", "android_local_test")
+load("//build_defs:cc.bzl", "cc_library")
+load("//build_defs:rust.bzl", "rust_shared_library", "rust_test")
 
 licenses(["notice"])
 
@@ -33,16 +33,20 @@ exports_files([
 
 cc_library(
     name = "android_log_lib",
-    linkopts = select({
-        "@platforms//os:android": [
-            "-llog",
-            "-Wl,--version-script=$(execpath //mobile/build:jni.lds)",
-            "-Wl,--strip-all",
-        ],
+    additional_linker_inputs = select({
+        "//build_defs:android": ["//deps/platform:jni.lds"],
         "//conditions:default": [],
     }),
-    deps = select({
-        "@platforms//os:android": ["//mobile/build:jni.lds"],
+    linkopts = select({
+        "//build_defs:android": [
+            "-llog",
+            "-Wl,--version-script=$(execpath //deps/platform:jni.lds)",
+            "-Wl,--gc-sections",
+            "-Wl,--icf=all",
+            "-Wl,--exclude-libs,ALL",
+            "-Wl,--no-eh-frame-hdr",
+            "-Wl,--strip-all",
+        ],
         "//conditions:default": [],
     }),
 )
@@ -58,7 +62,7 @@ config_setting(
 cc_library(
     name = "android_atrace_lib",
     linkopts = select({
-        "@platforms//os:android": ["-landroid"],
+        "//build_defs:android": ["-landroid"],
         "//conditions:default": [],
     }),
 )
@@ -85,7 +89,10 @@ _ANDROID_CORE_RUSTC_FLAGS = [
     "-Cstrip=symbols",
     "--cfg=jni",
 ] + select({
-    "@platforms//os:android": ["-Cpanic=abort"],
+    "//build_defs:android": [
+        "-Cpanic=abort",
+        "-Cforce-unwind-tables=no",
+    ],
     "//conditions:default": ["-Cpanic=unwind"],
 })
 
@@ -97,24 +104,24 @@ _ANDROID_CORE_DEPS = [
     "//core/lazy_scroll:aether_lazy_scroll",
     "//core/render_flags:aether_render_flags",
     "//protocol:aether_literal_json",
-    "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+    "//protocol:expr_rust_proto",
     "//protocol:layout_rust_proto",
-    "@protobuf//rust:protobuf",
+    "//protocol:protobuf",
     "//protocol:repository_bundle_rust_proto",
     "//protocol/style_kv:aether_style_kv",
-    "@crate_index//:arc_swap",
-    "@crate_index//:crossbeam_queue",
-    "@crate_index//:jni",
-    "@crate_index//:lazy_static",
-    "@crate_index//:libc",
-    "@crate_index//:log",
-    "@crate_index//:regex_lite",
-    "@crate_index//:rustybuzz",
-    "@crate_index//:serde",
-    "@crate_index//:serde_json",
-    "@crate_index//:unicode_bidi",
-    "@crate_index//:unicode_properties",
-    "@crate_index//:unicode_segmentation",
+    "//deps/rust:arc-swap",
+    "//deps/rust:crossbeam-queue",
+    "//deps/rust:jni_v0_21",
+    "//deps/rust:lazy_static",
+    "//deps/rust:libc",
+    "//deps/rust:log",
+    "//deps/rust:regex-lite",
+    "//deps/rust:rustybuzz",
+    "//deps/rust:serde",
+    "//deps/rust:serde_json",
+    "//deps/rust:unicode-bidi",
+    "//deps/rust:unicode-properties",
+    "//deps/rust:unicode-segmentation",
 ] + select({
     ":tracing_enabled": [":android_atrace_lib"],
     "//conditions:default": [],
@@ -135,11 +142,11 @@ rust_shared_library(
     }),
     crate_root = "//core:src/lib.rs",
     edition = "2021",
-    malloc = "//base:system_malloc",
+    malloc = "//deps/platform:system_malloc",
     rustc_env = _ANDROID_CORE_RUSTC_ENV,
     rustc_flags = _ANDROID_CORE_RUSTC_FLAGS,
     deps = _ANDROID_CORE_DEPS + [
-        "@crate_index//:boa_engine",
+        "//deps/rust:boa_engine",
     ],
 )
 
@@ -157,7 +164,7 @@ rust_shared_library(
     }),
     crate_root = "//core:src/lib.rs",
     edition = "2021",
-    malloc = "//base:system_malloc",
+    malloc = "//deps/platform:system_malloc",
     rustc_env = _ANDROID_CORE_RUSTC_ENV,
     rustc_flags = _ANDROID_CORE_RUSTC_FLAGS,
     deps = _ANDROID_CORE_DEPS,
@@ -171,10 +178,10 @@ android_library(
     manifest = "AndroidManifest.xml",
     deps = [
         "//client/android/compose:aether_client_android_sdk",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
         "//protocol/wire:upb_kotlin_proto",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
     ],
 )
 
@@ -200,7 +207,7 @@ android_local_test(
         ":aether_client_core_shared",
     ],
     jvm_flags = [
-        "-Djava.library.path=client/core/android",
+        "-Djava.library.path=" + package_name(),
     ],
     manifest = "AndroidManifest.xml",
     test_class = "com.google.aetherux.render.StateStoreTest",
@@ -217,9 +224,9 @@ android_library(
     manifest = "AndroidManifest.xml",
     deps = [
         "//client/android/compose:aether_client_android_sdk",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -231,7 +238,7 @@ android_local_test(
         ":aether_client_core_shared",
     ],
     jvm_flags = [
-        "-Djava.library.path=client/core/android",
+        "-Djava.library.path=" + package_name(),
     ],
     manifest = "AndroidManifest.xml",
     test_class = "com.google.aetherux.render.UpbNodeBridgeRegistrationTest",
@@ -248,9 +255,9 @@ android_library(
     manifest = "AndroidManifest.xml",
     deps = [
         "//client/android/compose:aether_client_android_sdk",
-        "//third_party/java/junit:junit-android",
-        "//third_party/java/robolectric",
-        "//third_party/java/truth:truth-android",
+        "//deps/java:junit",
+        "//deps/java:robolectric",
+        "//deps/java:truth",
     ],
 )
 
@@ -261,7 +268,7 @@ android_local_test(
         ":aether_client_core_shared",
     ],
     jvm_flags = [
-        "-Djava.library.path=client/core/android",
+        "-Djava.library.path=" + package_name(),
     ],
     manifest = "AndroidManifest.xml",
     test_class = "com.google.aetherux.render.ScriptModulesTest",
@@ -311,6 +318,10 @@ rust_test(
         "//tools:testing/testdata/expression_test_cases.json",
     ],
     edition = "2021",
+    # Tests share the core's process-wide state (the token resolver and style
+    # table, the entity arena, the script worker), which most of them write, so
+    # they run one at a time.
+    env = {"RUST_TEST_THREADS": "1"},
     rustc_env = {
         "AGENT_TOOLS_CORPUS_JSON": "$(execpath //conformance:testdata/agent_tools_corpus.json)",
         "AUTH_ACCOUNT_RESET_CORPUS_JSON": "$(execpath //conformance:testdata/auth_account_reset_corpus.json)",
@@ -337,27 +348,27 @@ rust_test(
         "//core/layout_solver:aether_layout_solver",
         "//core/lazy_scroll:aether_lazy_scroll",
         "//core/render_flags:aether_render_flags",
+        "//deps/rust:arc-swap",
+        "//deps/rust:boa_engine",
+        "//deps/rust:crossbeam-queue",
+        "//deps/rust:jni_v0_21",
+        "//deps/rust:lazy_static",
+        "//deps/rust:libc",
+        "//deps/rust:log",
+        "//deps/rust:regex-lite",
+        "//deps/rust:rustybuzz",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
+        "//deps/rust:tempfile",
+        "//deps/rust:unicode-bidi",
+        "//deps/rust:unicode-properties",
+        "//deps/rust:unicode-segmentation",
         "//protocol:aether_literal_json",
-        "@googleapis//google/api/expr/v1alpha1:expr_rust_proto",
+        "//protocol:expr_rust_proto",
         "//protocol:layout_rust_proto",
-        "@protobuf//rust:protobuf",
+        "//protocol:protobuf",
         "//protocol:repository_bundle_rust_proto",
         "//protocol/style_kv:aether_style_kv",
-        "@crate_index//:arc_swap",
-        "@crate_index//:boa_engine",
-        "@crate_index//:crossbeam_queue",
-        "@crate_index//:jni",
-        "@crate_index//:lazy_static",
-        "@crate_index//:libc",
-        "@crate_index//:log",
-        "@crate_index//:regex_lite",
-        "@crate_index//:rustybuzz",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
-        "@crate_index//:tempfile",
-        "@crate_index//:unicode_bidi",
-        "@crate_index//:unicode_properties",
-        "@crate_index//:unicode_segmentation",
     ],
 )
 
@@ -387,7 +398,6 @@ rust_test(
     crate_features = [
         "boa_scripting",
         "jit_resolver",
-        "google3",
         "uniffi_bindings",
     ],
     data = [
@@ -402,6 +412,10 @@ rust_test(
         "//conformance:testdata/lazy_scroll_plans.json",
         "//core:test/search_dashboard.pb",
     ],
+    # Tests share the core's process-wide state (the token resolver and style
+    # table, the entity arena, the script worker), which most of them write, so
+    # they run one at a time.
+    env = {"RUST_TEST_THREADS": "1"},
     rustc_env = {
         "AGENT_TOOLS_CORPUS_JSON": "$(execpath //conformance:testdata/agent_tools_corpus.json)",
         "AUTH_ACCOUNT_RESET_CORPUS_JSON": "$(execpath //conformance:testdata/auth_account_reset_corpus.json)",
@@ -422,8 +436,8 @@ rust_test(
         "//common:aether_common",
         "//compilers/jsx:aether_compiler",
         "//compilers/styles:aether_styles",
-        "@crate_index//:serde",
-        "@crate_index//:tempfile",
+        "//deps/rust:serde",
+        "//deps/rust:tempfile",
     ],
 )
 

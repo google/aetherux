@@ -81,6 +81,11 @@ class AetherMediaPlayerElement extends HTMLElement {
   }
 
   connectedCallback() {
+    // Marks this element as a media host for the runtime's media plugin
+    // (`"media": true` in the manifest).
+    if (!this.hasAttribute('data-aether-media')) {
+      this.setAttribute('data-aether-media', '');
+    }
     if (!this._video) {
       this._setupDom();
     }

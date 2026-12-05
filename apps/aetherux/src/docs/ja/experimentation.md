@@ -12,29 +12,22 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "実験と A/B テスト"
+title: "実験を実行する"
+sidebar_title: "実験を実行する"
+description: "新しいアプリストアリリースを行わずに、Android、iOS、ウェブ、Flutter 全体でマルチプラットフォームの A/B レイアウトバリアントを配信し、フィーチャーフラグを評価します。"
 layout: "default"
 ---
 
-Aether はレイアウト層でマルチプラットフォームの A/B テストと機能フラグをサポートしているため、新しいクライアント バイナリをリリースすることなく、Android、iOS、ウェブ全体に UI 実験を展開できます。
+Aether はレイアウト層で A/B ルートバリアントと
+フィーチャーフラグを評価するため、新しいクライアントバイナリを
+公開することなく、Android、iOS、ウェブ、Flutter 全体で
+UI の実験を配信できます。
 
-## アーキテクチャ
+## ヘッダーベースのバリアントルーティング
 
-バックエンドや CDN がコンパイル済みレイアウトを動的に配信するため、画面がレンダリングされる前にユーザーを実験バリアントにルーティングできます。
-
-```text
-Client Request (User ID: 84920)
-       │
-       ▼
-Edge Router / Proxy (Bucketing Rule: 50/50 Variant A / Variant B)
-       │
-       ├─► Variant A (Standard Checkout Flow)
-       └─► Variant B (Simplified 1-Click Checkout Flow)
-```
-
-## ヘッダーベースのバリアント ルーティング
-
-リバース プロキシや CDN エッジは、`X-Aether-Variant` リクエスト ヘッダーを設定することでレイアウト バリアントを選択できます。
+リバースプロキシ、CDN エッジ、バックエンドルーターは、
+`X-Aether-Variant` リクエストヘッダーを設定することで、
+レンダリング前にルートレイアウト全体を切り替えることができます。
 
 ```http
 GET /checkout HTTP/1.1
@@ -42,15 +35,30 @@ Host: sdui.example.com
 X-Aether-Variant: checkout_v2_express
 ```
 
-Aether サーバーは、リクエストされたバリアント識別子に一致するレイアウトを解決して配信します。
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    Req["クライアントリクエスト (/checkout)"] --> Edge["エッジルーター (X-Aether-Variant)"]
+    Edge -->|control| Base["checkout.pb (標準)"]
+    Edge -->|checkout_v2_express| Exp["checkout_v2_express.pb (1 クリック)"]
+```
 
-## ルート内の機能フラグ
+`aether server` は、リクエストされたバリアント識別子に
+一致するコンパイル済みの `.pb` または SSR HTML を解決して
+配信し、該当するバリアントが存在しない場合はベースルートに
+フォールバックします。
 
-JSX では `useExperiment`（または `sys.experiments.<flag>`）、Compose では
-`rememberExperiment`、Dart では `Aether.experiment('<flag>')`
-を使用して、レイアウト式内で機能フラグを評価できます。
+## ルート内のフィーチャーフラグ
 
-\=== "Compose"
+単一の画面内でよりきめ細かい実験を行うには、Compose では
+`rememberExperiment`、SwiftUI では
+`@AetherExperiment`、JSX では
+`useExperiment`（または
+`sys.experiments.<flag>`）、Flutter では
+`@Experiment` を使用して、真偽値または文字列のフラグを
+読み取ります。
+
+=== "Compose"
 
 <!-- snippet: file
 data class Review(val id: String, val text: String)
@@ -70,7 +78,7 @@ fun ProductReviewSection(reviews: List<Review>) {
 }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 import SwiftUI
@@ -109,7 +117,7 @@ export default function ProductReviewSection({ reviews }) {
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 <!-- snippet: file
 class Review { const Review(); }
@@ -147,14 +155,19 @@ class _ProductReviewSectionState extends State<ProductReviewSection> {
 }
 ```
 
-## サーバーサイドの実験アダプタ
+## サーバーサイドの実験アダプター
 
-バックエンド サービス（C++、Java、Go、Rust など）からインプロセスでレイアウトを配信する場合、Aether エンジンはホストに登録された `AetherConfigHooks` コールバックを通じて機能フラグを解決します（[インプロセス ネイティブ FFI とホスト アダプタ](server#in-process-native-ffi-and-host-adapters)を参照）。
-
-ホストサービスは、リクエスト コンテキスト ハンドルを `aether_transcode_screen` に渡すことで、リクエスト スコープの実験システム（OpenFeature、LaunchDarkly、Statsig、社内バケッティング サービスなど）を評価します。
+C++、Go、Java、または Rust バックエンド内に Aether を
+インプロセスで埋め込む場合、エンジンは `AetherConfigHooks`
+コールバックを通じてリクエストごとにフラグ値を解決します
+（[インプロセスネイティブ FFI とホスト
+アダプター](server#in-process-native-ffi-and-host-adapters)
+を参照）。OpenFeature、LaunchDarkly、Statsig、
+または社内のバケッティングサービスと連携したリクエスト
+スコープのコンテキストハンドルを
+`aether_transcode_screen` に渡します。
 
 ```cpp
-// Pass the request-scoped experiment context to Aether
 AetherBuffer response = aether_transcode_screen(
     engine,
     "/checkout",
@@ -164,10 +177,13 @@ AetherBuffer response = aether_transcode_screen(
     &status);
 ```
 
-## エクスポージャー テレメトリー
+## エクスポージャーのテレメトリー
 
-Aether がエクスポージャー
-イベントを自動で送信することはありません。分析パイプラインにインプレッションを記録するには、試験運用バリアントがレンダリングされたときに[ホスト関数](host_functions)を通じてエクスポージャーを報告させ、ホストアプリでその呼び出しを記録します。
+Aether が単独でサードパーティのアナリティクス呼び出しを
+送信することはありません。バリアントが実際に描画された際に
+[ホスト関数](host_functions)を呼び出し、その呼び出しを
+ホストアプリのテレメトリーパイプラインに転送することで、
+実験のエクスポージャーを記録します。
 
 <!-- snippet: host
 class AnalyticsTracker { fun logEvent(name: String, params: Map<String, String?>) {} }
@@ -175,9 +191,8 @@ val analyticsTracker = AnalyticsTracker()
 -->
 
 ```kotlin
-// The variant reports its exposure when it renders:
+// Triggered from the route when the variant renders:
 //   Aether.host("analytics.exposure", "experiment" to "enableNewReviewCard", "variant" to "on")
-// The host app records it in its analytics pipeline.
 HostFunctionRegistry.register("analytics.exposure") { call ->
   analyticsTracker.logEvent(
     "aether_experiment_exposure",
@@ -189,3 +204,13 @@ HostFunctionRegistry.register("analytics.exposure") { call ->
   null
 }
 ```
+
+## 次のステップ
+
+*   [サーバーを設定する](server): インプロセス FFI
+    配信向けに `AetherConfigHooks` を接続します。
+*   [ホスト関数](host_functions): エクスポージャーや
+    カスタムイベントを Android、iOS、ウェブ、
+    Flutter にブリッジします。
+*   [プライバシーとデータの取り扱い](privacy):
+    Aether のゼロテレメトリーランタイム保証を確認します。

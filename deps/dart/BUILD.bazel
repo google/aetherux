@@ -1,0 +1,49 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Dart and Flutter packages, which `flutter pub get` resolves; the open-source
+# build analyzes and tests Dart with the Flutter SDK (.github/workflows/ci.yml),
+# so these only collect sources.
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+filegroup(name = "ffi")
+
+filegroup(name = "flutter")
+
+filegroup(name = "flutter_cupertino")
+
+filegroup(name = "flutter_material")
+
+filegroup(name = "flutter_svg")
+
+filegroup(name = "flutter_test")
+
+filegroup(name = "http")
+
+filegroup(name = "intl")
+
+filegroup(name = "material_ui")
+
+filegroup(name = "share_plus")
+
+filegroup(name = "test")
+
+filegroup(name = "url_launcher")
+
+filegroup(name = "video_player")
+
+filegroup(name = "webview_flutter")

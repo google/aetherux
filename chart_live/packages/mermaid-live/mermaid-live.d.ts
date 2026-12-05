@@ -23,6 +23,11 @@ export interface RenderOptions {
   theme?: Theme;
   /** Treat `code` as a prefix of a diagram still arriving. */
   streaming?: boolean;
+  /**
+   * Also report flowchart edges, state transitions and class / ER relationships
+   * as hit targets (`kind: 'edge'`, with `from` and `to`).
+   */
+  edgeHits?: boolean;
 }
 
 /** One compiler finding. */
@@ -40,9 +45,9 @@ export interface Diagnostic {
 
 /** A tappable region of the diagram, in diagram units. */
 export interface HitTarget {
-  /** `node`, `subgraph`, `participant`, `message`, `state`, `class`, `entity`, `slice`, `bar`, `point`. */
+  /** `node`, `subgraph`, `participant`, `message`, `state`, `class`, `entity`, `slice`, `bar`, `point`, `edge`. */
   kind: string;
-  /** The id the author wrote (`Client`), `message-N`, a slice label or `{series}:{category}`. */
+  /** The id the author wrote (`Client`, `e1` in `A e1@--> B`), `message-N`, a slice label, `{series}:{category}` or `edge-N`. */
   id: string;
   label: string;
   x: number;
@@ -61,6 +66,10 @@ export interface HitTarget {
   polygon?: number[];
   /** When positive, `polygon` is an open polyline that hits within this distance. */
   strokeSlop?: number;
+  /** An edge's source node id (`[*]` for a state diagram's start or end). */
+  from?: string;
+  /** An edge's target node id. */
+  to?: string;
 }
 
 /** What the compiler found: kind, size, counts, diagnostics and hit targets. */
@@ -100,9 +109,11 @@ export function renderScene(
 ): Promise<{cl2d: Uint8Array; ae2d: Uint8Array; report: Report}>;
 /** Whether `(x, y)` hits `hit`: inside its bounds, then inside its outline if it has one. */
 export function hitContains(hit: HitTarget, x: number, y: number): boolean;
+/** `hit`'s tap priority: nodes 0, edges 1, groups (subgraphs) 2; lower wins. */
+export function hitRank(hit: HitTarget): number;
 /** `hit`'s size for choosing among overlapping targets: outline area, else `width * height`. */
 export function hitArea(hit: HitTarget): number;
-/** The target at `(x, y)` in diagram units: the smallest, preferring anything over a subgraph. */
+/** The target at `(x, y)` in diagram units: nodes beat edges beat subgraphs, then the smallest. */
 export function hitTest(
   hits: HitTarget[],
   x: number,

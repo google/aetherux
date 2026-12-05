@@ -203,17 +203,38 @@ def is_scripting_enabled(project_root: str, app_target: str | None = None) -> bo
   return scripting_setting_enabled(config.get("scripting", True))
 
 
+# Native mobile icon/resource trees staged inside dist/ for harness prebuild;
+# they are never served as HTTP assets and must not get .gz/.br sidecars
+# (Android AAPT2 rejects `.xml.gz` files under `res/`).
+_NATIVE_ASSET_SUBDIRS = frozenset({
+    "android/res",
+    "ios/Assets.xcassets",
+})
+
+
+def _prune_native_asset_dirs(
+    walk_root: str, dist_dir: str, dirs: list[str]
+) -> None:
+  """Removes native mobile resource trees from an os.walk dirs list."""
+  rel_root = os.path.relpath(walk_root, dist_dir).replace("\\", "/")
+  prefix = "" if rel_root == "." else f"{rel_root}/"
+  dirs[:] = [
+      name for name in dirs if f"{prefix}{name}" not in _NATIVE_ASSET_SUBDIRS
+  ]
+
+
 def generate_static_manifest(dist_dir: str) -> dict[str, Any]:
   """Generates a static_manifest.json in dist_dir indexing all distribution assets."""
   manifest_files = {}
   if not os.path.exists(dist_dir):
     return manifest_files
 
-  for root, _, files in os.walk(dist_dir):
+  for walk_root, dirs, files in os.walk(dist_dir):
+    _prune_native_asset_dirs(walk_root, dist_dir, dirs)
     for f in sorted(files):
       if f.endswith((".gz", ".br", ".tmp")) or f in ("static_manifest.json", ".aether_build_cache.json"):
         continue
-      full_path = os.path.join(root, f)
+      full_path = os.path.join(walk_root, f)
       rel_path = os.path.relpath(full_path, dist_dir).replace("\\", "/")
       try:
         f_size = os.path.getsize(full_path)
@@ -261,11 +282,12 @@ def precompress_dist(dist_dir: str) -> dict[str, int]:
   if not os.path.exists(dist_dir):
     return stats
 
-  for root, _, files in os.walk(dist_dir):
+  for walk_root, dirs, files in os.walk(dist_dir):
+    _prune_native_asset_dirs(walk_root, dist_dir, dirs)
     for f in sorted(files):
       ext = os.path.splitext(f)[1].lower()
       if ext in compressible_exts and not f.endswith((".gz", ".br")):
-        full_path = os.path.join(root, f)
+        full_path = os.path.join(walk_root, f)
         try:
           data = open(full_path, "rb").read()
           if len(data) < 128:

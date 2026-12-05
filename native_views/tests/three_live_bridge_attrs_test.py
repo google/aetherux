@@ -1,0 +1,176 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""`@aether/three-live` on the web forwards every element attribute it offers.
+
+The web view is three files that must agree: the manifest
+(`aether_native_view.json`) declares the props, the SSR template (`web.html`)
+renders each as an attribute of the `<ae-three-live>` placeholder, and the
+bridge (`three_live_view.js`) strips unset ones and maps each reactive prop's
+lowercased name (`sectiongizmo`) to the element attribute (`section-gizmo`).
+`<three-live>`'s own observed attributes are listed here too, so a new one is
+either forwarded or excluded on purpose.
+"""
+
+import json
+import os
+import re
+import unittest
+
+_PKG = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "three-live"
+)
+
+# `ThreeLiveElement.observedAttributes` of the Three-Live engine this package
+# targets (`three-live/src/three-live-element.ts`).
+_ELEMENT_OBSERVED = (
+    "src ios-src script-src sandbox capabilities allow-client-scripts poster"
+    " camera-controls camera-orbit camera-target min-camera-orbit"
+    " max-camera-orbit field-of-view camera-fit-fill selected-mesh ar ar-modes"
+    " ar-scale ar-placement exposure shadow-intensity shadow-softness"
+    " tone-mapping bloom bloom-threshold bloom-radius outline outline-selected"
+    " outline-color environment-image skybox-image autoplay animation-name"
+    " variant-name auto-rotate auto-rotate-delay rotation-per-second renderer"
+    " shadow-maps section-plane section-gizmo section-cap section-cap-color"
+    " cutaway"
+).split()
+
+# Element attributes the view sets itself rather than forwarding a prop.
+_OWNED_BY_THE_VIEW = {
+    # Granted from the route's trust and `data-ae-capabilities` (bootOne).
+    "capabilities": "the capability gate",
+    # Set only when the `scripts` capability is granted and `code` is present.
+    "allow-client-scripts": "the capability gate",
+}
+
+
+def _read(*parts):
+  with open(os.path.join(_PKG, *parts), encoding="utf-8") as f:
+    return f.read()
+
+
+def _js_list(js, name):
+  body = re.search(r"const %s = \[(.*?)\];" % name, js, re.S).group(1)
+  return set(re.findall(r"'([^']+)'", body))
+
+
+def _js_map(js, name):
+  body = re.search(r"const %s = \{(.*?)\};" % name, js, re.S).group(1)
+  return dict(re.findall(r"^\s*'?([\w-]+)'?:\s*'([^']+)'", body, re.M))
+
+
+class ThreeLiveBridgeTest(unittest.TestCase):
+
+  @classmethod
+  def setUpClass(cls):
+    super().setUpClass()
+    cls.manifest = json.loads(_read("aether_native_view.json"))
+    cls.template = _read("web", "web.html")
+    cls.js = _read("web", "three_live_view.js")
+    cls.template_attrs = dict(
+        re.findall(r'\s([\w-]+)="\$\{(\w+)(?:\|\|[^}]*)?\}"', cls.template)
+    )
+    cls.reactive = _js_map(cls.js, "REACTIVE_ATTRS")
+    cls.optional = _js_list(cls.js, "OPTIONAL_ATTRS")
+
+  def test_every_element_attribute_is_forwarded_or_owned_by_the_view(self):
+    missing = [
+        a
+        for a in _ELEMENT_OBSERVED
+        if a not in self.template_attrs and a not in _OWNED_BY_THE_VIEW
+    ]
+    self.assertEqual(missing, [], "web.html renders no attribute for these")
+
+  def test_newer_attributes_are_web_props_that_update_live(self):
+    props = self.manifest["props"]
+    for prop, attr, values in [
+        ("sectionGizmo", "section-gizmo", ["auto", "always", "none"]),
+        ("sectionCap", "section-cap", ["none", "solid"]),
+        ("sectionCapColor", "section-cap-color", None),
+        ("cameraFitFill", "camera-fit-fill", None),
+        ("cutaway", "cutaway", ["auto", "off"]),
+        ("shadowMaps", "shadow-maps", ["auto", "pcf", "off"]),
+        ("renderer", "renderer", ["auto", "webgpu", "webgl2"]),
+        ("autoRotateDelay", "auto-rotate-delay", None),
+        ("rotationPerSecond", "rotation-per-second", None),
+        (
+            "toneMapping",
+            "tone-mapping",
+            ["neutral", "aces", "agx", "reinhard", "none"],
+        ),
+    ]:
+      with self.subTest(prop=prop):
+        spec = props[prop]
+        self.assertTrue(spec.get("reactive"), spec)
+        if values:
+          self.assertEqual(spec.get("values"), values)
+        self.assertEqual(self.template_attrs.get(attr), prop)
+        self.assertEqual(self.reactive.get(prop.lower()), attr)
+
+  def test_a_binding_back_at_the_engine_default_drops_the_attribute(self):
+    # The runtime never writes an empty value back, so "auto" (which the
+    # engine reads as no attribute) must remove the attribute.
+    off = _js_map(self.js, "OFF_VALUES")
+    for attr, default in [
+        ("section-gizmo", "auto"),
+        ("section-cap", "none"),
+        ("camera-fit-fill", "auto"),
+        ("cutaway", "auto"),
+        ("shadow-maps", "auto"),
+        ("renderer", "auto"),
+    ]:
+      with self.subTest(attr=attr):
+        self.assertEqual(off.get(attr), default)
+
+  def test_reactive_props_reach_their_attribute(self):
+    for prop, spec in self.manifest["props"].items():
+      if not spec.get("reactive") or "web" not in spec.get(
+          "platforms", ["web"]
+      ):
+        continue
+      if prop == "detections":
+        continue  # Re-applied by its own observer (wireDetections).
+      with self.subTest(prop=prop):
+        attr = self.reactive.get(prop.lower())
+        self.assertIsNotNone(attr, "no REACTIVE_ATTRS entry")
+        self.assertIn(
+            attr, self.template_attrs, "web.html renders no %s" % attr
+        )
+
+  def test_unset_props_with_no_default_are_stripped(self):
+    # An attribute rendered as "" when its prop is unset must be removed, so
+    # the element keeps its own default instead of parsing "".
+    stripped = (
+        self.optional
+        | _js_list(self.js, "BOOL_ATTRS")
+        | set(_js_map(self.js, "OFF_VALUES"))
+    )
+    for attr in re.findall(r'\s([\w-]+)="\$\{\w+\|\|\}"', self.template):
+      if attr in ("class",) or attr.startswith("ae-on-"):
+        continue
+      with self.subTest(attr=attr):
+        self.assertIn(attr, stripped)
+
+  def test_template_props_are_declared(self):
+    props = set(self.manifest["props"]) | set(self.manifest.get("events", {}))
+    for attr, prop in self.template_attrs.items():
+      # `capabilities` is the framework's per-view grant, not a package prop.
+      if prop in ("id", "class", "fallback", "capabilities"):
+        continue
+      with self.subTest(attr=attr):
+        self.assertIn(prop, props)
+
+
+if __name__ == "__main__":
+  unittest.main()

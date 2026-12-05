@@ -2185,16 +2185,12 @@ fn try_find_runfile(suffix: &str) -> Result<PathBuf, Vec<PathBuf>> {
         PathBuf::from(format!("../{suffix}")),
         PathBuf::from(format!("../../{suffix}")),
         PathBuf::from(format!("../../../{suffix}")),
-        PathBuf::from(format!("{suffix}")),
     ];
     if let Ok(srcdir) = std::env::var("TEST_SRCDIR") {
         let base = Path::new(&srcdir);
         if let Ok(ws) = std::env::var("TEST_WORKSPACE") {
-            candidates
-                .push(base.join(&ws).join("aether_ux").join(suffix));
             candidates.push(base.join(&ws).join(suffix));
         }
-        candidates.push(base.join("aether_ux").join(suffix));
         candidates.push(base.join(suffix));
     }
     for c in &candidates {
@@ -2202,7 +2198,64 @@ fn try_find_runfile(suffix: &str) -> Result<PathBuf, Vec<PathBuf>> {
             return Ok(c.clone());
         }
     }
-    Err(candidates)
+    runfile_by_suffix(suffix).filter(|p| p.is_file()).ok_or(candidates)
+}
+
+/// The runfile for the project-relative `suffix`, wherever the project sits in the workspace:
+/// under the project's runfiles directory, else the runfiles manifest entry whose path is `suffix`
+/// or ends in `/{suffix}` (in the runfiles tree when that exists, else the entry's target). A
+/// directory `suffix` resolves through any manifest entry under it.
+fn runfile_by_suffix(suffix: &str) -> Option<PathBuf> {
+    let srcdir = std::env::var_os("TEST_SRCDIR").map(PathBuf::from);
+    // `file!()` is this source's path from the workspace root; less its project-relative path, it
+    // locates the project in the runfiles tree.
+    let project =
+        file!().strip_suffix("conformance/flex_layout_conformance_test.rs").unwrap_or_default();
+    if let (Some(dir), Ok(ws)) = (&srcdir, std::env::var("TEST_WORKSPACE")) {
+        let path = dir.join(ws).join(project).join(suffix);
+        if path.exists() {
+            return Some(path);
+        }
+    }
+    let manifest = [
+        std::env::var_os("RUNFILES_DIR").map(|d| PathBuf::from(d).join("MANIFEST")),
+        srcdir.as_ref().map(|d| d.join("MANIFEST")),
+        std::env::current_exe()
+            .ok()
+            .map(|exe| PathBuf::from(format!("{}.runfiles/MANIFEST", exe.display()))),
+    ]
+    .into_iter()
+    .flatten()
+    .find_map(|p| std::fs::read_to_string(p).ok())?;
+    let resolve = |key: &str| srcdir.as_ref().map(|d| d.join(key));
+    let (file_suffix, dir_infix) = (format!("/{suffix}"), format!("/{suffix}/"));
+    manifest.lines().find_map(|line| {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        if key == suffix || key.ends_with(&file_suffix) {
+            let target = (!value.is_empty()).then(|| PathBuf::from(value));
+            return resolve(key).filter(|p| p.exists()).or(target);
+        }
+        let (dir_key, rest) = key.split_at(format!("/{key}").find(&dir_infix)? + suffix.len());
+        resolve(dir_key)
+            .filter(|d| d.is_dir())
+            .or_else(|| value.strip_suffix(rest).filter(|v| !v.is_empty()).map(PathBuf::from))
+    })
+}
+
+/// The project-relative path of `url`, a stylesheet-relative URL in the directory `dir`, with any
+/// `..` segments resolved.
+fn stylesheet_relative(dir: &str, url: &str) -> String {
+    let mut parts: Vec<&str> = dir.split('/').collect();
+    for segment in url.split('/') {
+        match segment {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            _ => parts.push(segment),
+        }
+    }
+    parts.join("/")
 }
 
 /// Overlays `over` onto `base`, object by object (the app's tokens win).
@@ -2251,7 +2304,7 @@ fn app_tokens_css() -> String {
     css
 }
 
-/// [`TEST_FONTS_CSS`] with each font `url(...)` (relative to the workspace root) inlined as a
+/// [`TEST_FONTS_CSS`] with each font `url(...)` (relative to the stylesheet) inlined as a
 /// `data:` URL, so the srcdoc iframes load the files with no file access; its `:root` sets the
 /// `--font-sans` / `--font-mono` defaults.
 fn test_fonts_css() -> String {
@@ -2263,7 +2316,7 @@ fn test_fonts_css() -> String {
             out.push_str(&rest[..i]);
             let after = &rest[i + 5..];
             let end = after.find("\")").expect("url(\"...\") closes");
-            let path = find_runfile(&after[..end]);
+            let path = find_runfile(&stylesheet_relative("conformance/testdata", &after[..end]));
             let bytes = std::fs::read(&path).expect("read test font");
             out.push_str(&format!("url(\"data:font/ttf;base64,{}\")", base64_encode(&bytes)));
             rest = &after[end + 2..];

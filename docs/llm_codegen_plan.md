@@ -14,16 +14,16 @@
   limitations under the License.
 -->
 
-# AetherUX LLM Codegen, Design-to-Code, and Generative UI Architecture
+# Aether LLM codegen, design-to-code, and generative UI architecture
 
 This document outlines the architecture, authoring workflows, and developer
-tooling that make AetherUX optimal for both **human + coding agent workflows**
+tooling that make Aether optimal for both **human + coding agent workflows**
 (scaffolding and building apps with AI coding assistants) and **live
 generative UI workflows** (streaming UI from an LLM at request time).
 
-## 1. Three AI Codegen Workflows
+## 1. Three AI codegen workflows
 
-AetherUX supports three distinct AI UI generation modes, each with dedicated
+Aether supports three distinct AI UI generation modes, each with dedicated
 skills, compiler diagnostics, and documentation:
 
 | Workflow       | Goal        | Primary        | Key Tools & Skills                               |
@@ -44,15 +44,13 @@ skills, compiler diagnostics, and documentation:
 : (Mock /        : mockup or   : (`.tsx`),      : `skills/aether_jsx_design_to_code/SKILL.md`,     :
 : Screenshot to  : Figma       : Kotlin Compose : `skills/aether_compose_design_to_code/SKILL.md`, :
 : UI)**          : screenshot  : DSL (`.kt`),   : `skills/aether_flutter_design_to_code/SKILL.md`, :
-:                : with high   : or Flutter /   : `skills/aether_swiftui_design_to_code/SKILL.md`  :
-:                : with high   : or Flutter /   :                                                  :
-:                : pixel and   : Dart (`.dart`) :                                                  :
-:                : structural  :                :                                                  :
-:                : fidelity    :                :                                                  :
-:                : across Web, :                :                                                  :
+:                : with high   : SwiftUI        : `skills/aether_swiftui_design_to_code/SKILL.md`  :
+:                : pixel and   : (`.swift`), or :                                                  :
+:                : structural  : Flutter / Dart :                                                  :
+:                : fidelity    : (`.dart`)      :                                                  :
+:                : across      :                :                                                  :
 :                : Android,    :                :                                                  :
-:                : iOS,        :                :                                                  :
-:                : Windows,    :                :                                                  :
+:                : iOS, Web,   :                :                                                  :
 :                : and         :                :                                                  :
 :                : Flutter.    :                :                                                  :
 | **3. Live A2UI | Stream      | A2UI Express   | `aether_a2ui_compiler`,                          |
@@ -64,11 +62,11 @@ skills, compiler diagnostics, and documentation:
 :                : SSE or      :                :                                                  :
 :                : WebSockets. :                :                                                  :
 
-## 2. Prompt-to-UI: Zero-CSS Semantic Authoring
+## 2. Prompt-to-UI: Zero-CSS semantic authoring
 
-When generating UI from a functional prompt without a pixel mockup, LLMs
-should emit **zero inline CSS** (`style={{...}}` or `className="..."`) and
-rely on Aether's semantic components and layout primitives:
+When generating UI from a functional prompt without a pixel mockup, we
+recommend emitting **zero inline CSS** (`style={{...}}` or `className="..."`)
+and relying on Aether's semantic components and layout primitives:
 
 -   **Layout containers**: `<Screen title="...">`, `<VStack>`, `<HStack>`,
     `<Stack>`, `<ZStack>`, `<Box>`, `<ScrollView>`, `<AppBar>`, `<section>`,
@@ -96,10 +94,10 @@ Because `core/styles/aether-components.css` and the native
 Compose/SwiftUI/Flutter token resolvers automatically style these semantic
 primitives using `tokens.json`, zero-CSS Aether JSX achieves: - **~36% fewer
 output tokens** and **~46% fewer lines of code** than manually styled JSX. -
-**Full multi-platform parity** across Web, Android, iOS, and Flutter with
+**Full multi-platform parity** across Android, iOS, Web, and Flutter with
 automatic light/dark mode support.
 
-## 3. Design-to-Code: Visual Grounding and Closed-Loop Fitting
+## 3. Design-to-code: Visual grounding and closed-loop fitting
 
 When translating a screenshot or mock into Aether code: 1. **Extract layout &
 color measurements**: Run `bin/aether inspect <mock.png>` to emit a budgeted
@@ -113,7 +111,7 @@ design tokens**: Put shared palette colors and typography scales into
 `bin/aether logs --format=ai` for runtime error triage, and `aether_render` /
 `aether_fit` to optimize numeric spacing literals against the target image.
 
-## 4. App Template and Scaffolder Integration
+## 4. App template and scaffolder integration
 
 Every app scaffolded via `bin/aether init <app_name>` includes: -
 **`AGENTS.md`**: Workspace instructions for AI coding assistants covering

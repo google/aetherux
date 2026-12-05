@@ -109,66 +109,6 @@ pub(super) fn url_launcher_link(call: &Call) -> Lowered {
     Lowered::Replace(Call::new("Link", args).render())
 }
 
-fn quote_num(t: &str) -> String {
-    let t = t.trim();
-    if t.starts_with('\'') || t.starts_with('"') {
-        t.to_string()
-    } else {
-        format!("'{t}'")
-    }
-}
-
-/// `NativeMapView(latitude: 37.4, longitude: -122.1, zoom: 12)` -> string attributes, sized to
-/// fill its box unless it has a `width:`.
-pub(super) fn native_map_view(call: &Call) -> Lowered {
-    if call.ctor.is_some() {
-        return Lowered::Keep;
-    }
-    let mut args = Vec::new();
-    let mut changed = false;
-    for a in &call.args {
-        match a.name.as_deref() {
-            Some(n @ ("latitude" | "longitude" | "zoom")) => {
-                let q = quote_num(a.value.text());
-                changed |= q != a.value.text();
-                args.push(Arg::named(n, q));
-            }
-            _ => args.push(a.clone()),
-        }
-    }
-    if call.named("width").is_none() {
-        changed = true;
-        let at =
-            args.iter().position(|a| a.name.as_deref() == Some("fallback")).unwrap_or(args.len());
-        args.insert(at, Arg::named("width", "'100%'"));
-        args.insert(at + 1, Arg::named("height", "'100%'"));
-    }
-    if !changed {
-        return Lowered::Keep;
-    }
-    Lowered::Replace(Call::new("NativeMapView", args).render())
-}
-
-/// `ThreeLive(autoRotate: true)` -> `autoRotate: 'true'`.
-pub(super) fn three_live(call: &Call) -> Lowered {
-    if call.ctor.is_some() {
-        return Lowered::Keep;
-    }
-    let mut out = call.clone();
-    let mut changed = false;
-    for a in &mut out.args {
-        if a.name.as_deref() == Some("autoRotate") && matches!(a.value.text(), "true" | "false") {
-            let quoted = format!("'{}'", a.value.text());
-            *a = Arg::named("autoRotate", quoted);
-            changed = true;
-        }
-    }
-    if !changed {
-        return Lowered::Keep;
-    }
-    Lowered::Replace(out.render())
-}
-
 /// `MediaMetadata(title: t, artist: a, album: b, artUri: Uri.parse(u))` -> the
 /// `mediaSession` map `{'title': t, 'artist': a, 'album': b, 'artwork': u}`.
 fn media_metadata_map(e: &Ex) -> Option<String> {
@@ -234,33 +174,6 @@ pub(super) fn media_view(call: &Call) -> Lowered {
         }
     }
     Lowered::Replace(Call::new(to, args).render())
-}
-
-/// `Lottie.network(url, repeat: r, animate: a, errorBuilder: (c, e, s) => fallback)` ->
-/// `Lottie(url:, playbackState:, loop:, fallback:)`.
-pub(super) fn lottie(call: &Call) -> Lowered {
-    let Some(ctor) = call.ctor.as_deref() else { return Lowered::Keep };
-    if !matches!(ctor, "network" | "asset") {
-        return Lowered::unsupported(format!(
-            "`Lottie.{ctor}` cannot be lowered; use `Lottie.network` or `Lottie.asset`"
-        ));
-    }
-    let Some(url) = call.positional() else {
-        return Lowered::unsupported(format!("`Lottie.{ctor}(...)` needs the animation's URL"));
-    };
-    let mut args = vec![Arg::named("url", url.text())];
-    let animate = call.named("animate").map(|a| a.text() != "false").unwrap_or(true);
-    args.push(Arg::named(
-        "playbackState",
-        format!("'{}'", if animate { "playing" } else { "paused" }),
-    ));
-    if let Some(r) = call.named("repeat") {
-        args.push(Arg::named("loop", r.text()));
-    }
-    if let Some(fallback) = call.named("errorBuilder").and_then(Ex::arrow_body) {
-        args.push(Arg::named("fallback", fallback.text()));
-    }
-    Lowered::Replace(Call::new("Lottie", args).render())
 }
 
 /// `WebViewWidget(controller: WebViewController()..loadHtmlString(html))` -> the sandboxed

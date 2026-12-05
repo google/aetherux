@@ -95,9 +95,9 @@ diagnostic_codes! {
     ForbiddenGlobalReference => "AE1003", "Forbidden Global Reference", "compatibility";
     ForbiddenModuleImport => "AE1004", "Invalid / Forbidden Module Import", "compatibility";
     MissingDefaultScreenExport => "AE1005", "Missing Default Screen Export", "compatibility";
-    StringEventHandler => "AE1011", "String-Based Event Handler", "gestures";
-    TextChildContentConvention => "AE1012", "Direct Text Prop on <Text>", "primitives";
-    DesktopOnlyPointerEvent => "AE1014", "Desktop-Only Pointer Event Ignored on Mobile", "gestures";
+    StringEventHandler => "AE1011", "String-Based Event Handler", "components";
+    TextChildContentConvention => "AE1012", "Direct Text Prop on <Text>", "components";
+    DesktopOnlyPointerEvent => "AE1014", "Desktop-Only Pointer Event Ignored on Mobile", "components";
     InvalidHtmlChild => "AE1015", "Invalid <Html> Child Element", "web";
     MultipleDynamicHtmlChildren => "AE1016", "Multiple Dynamic <Html> Children", "web";
     NonStandardElementLowered => "AE1019", "Non-standard Element Lowered", "compatibility";
@@ -112,7 +112,7 @@ diagnostic_codes! {
     // returning `void`) and already lower to the same Tier-2 `Navigate`
     // command without a runtime closure. The number is not reused.
     RedundantAmbientImport => "AE1032", "Redundant Ambient Global Import", "compatibility";
-    PreferSemanticLayout => "AE1033", "Prefer Semantic Layout Component", "primitives";
+    PreferSemanticLayout => "AE1033", "Prefer Semantic Layout Component", "components";
     SalvagedWebGlobal => "AE1034", "Salvaged Web Global Converted", "compatibility";
     WebClipboardEventConverted => "AE1035", "Web Clipboard Event Converted", "device";
     DeprecatedWebAttributeConverted => "AE1036", "Deprecated Web Attribute Auto-Converted", "compatibility";
@@ -124,7 +124,7 @@ diagnostic_codes! {
     // reused.
     PreferUseRouter => "AE1039", "Prefer useRouter Over useNavigate", "navigation";
     ActionBatchLimitExceeded => "AE1040", "Action Batch Limit Exceeded", "compatibility";
-    PreferSemanticPrimitive => "AE1041", "Prefer Aether Semantic Primitive", "primitives";
+    PreferSemanticPrimitive => "AE1041", "Prefer Aether Semantic Primitive", "components";
     ChoiceListReadAsOneChoice => "AE1042", "Choice List Read as Single Choice", "state";
     ChoiceListWrittenAsString => "AE1043", "Choice List Written as String", "state";
     ListFilterNotCarried => "AE1044", "Unsupported List Filter", "state";
@@ -170,10 +170,14 @@ diagnostic_codes! {
     // "0 auto"` without its `auto` edges, `clamp()` as its middle value,
     // `row-reverse` as `row`). Web renders the declaration as written.
     StyleValueApproximated => "AE1068", "Style Value Approximated on Mobile", "theming";
-    // A string initial value that is JSON text (`useState("[1,2]")`). The
-    // wire carries lists and objects as their JSON in the string arm of
-    // `LiteralValue` and every client re-parses such a string, so the value
-    // cannot be held as a string anywhere. Refused; null ships in its place.
+    // A string seed that is JSON text (`useStorage("[1,2]")`) where a client
+    // also reads the value back from untyped text and decodes it by its
+    // spelling: `useStorage` (persisted as text on Android, iOS and Flutter),
+    // an experiment default, and the state of an instance rendered under a
+    // condition (reset on unmount by a `SET_STATE` literal, which Android,
+    // iOS and Flutter write through their untyped string API). Refused; null
+    // ships in its place. Compiled `initial_state` itself is typed, so a
+    // plain `useState('{"a": 1}')` is a string and is not reported.
     JsonTextInitialValue => "AE1069", "Initial Value Is JSON Text", "state";
     // A `{...x}` on an element or a component, or a `...rest` in a
     // component's props pattern, that the compiler does not expand: props
@@ -229,13 +233,13 @@ diagnostic_codes! {
     // distribution has no free space to move on any platform; the children
     // are aligned with `justifyItems` / `alignItems` (or `placeItems`)
     // instead. `.ae-center` sets both, so it is not reported.
-    BoxContentDistributionIgnored => "AE1080", "Content Distribution Ignored on Box", "primitives";
+    BoxContentDistributionIgnored => "AE1080", "Content Distribution Ignored on Box", "components";
     // A ScrollView `itemHeight` (`scroll_item_height`) is a fixed row size
     // along the scroll axis on every platform, but a direct child (or a
     // repeated template's root) that authors its own height -- its width on
     // a horizontal ScrollView -- keeps it, as in the CSS cascade. The row
     // size is ignored for that child; it still renders.
-    ScrollItemSizeOverridden => "AE1081", "Scroll Item Size Overridden by Row", "primitives";
+    ScrollItemSizeOverridden => "AE1081", "Scroll Item Size Overridden by Row", "components";
     // `useEntitySet` normalizes its rows under `entityType:<id>`, and no
     // runtime infers a type, so the option is required: a string literal
     // naming the type, without ':'.
@@ -272,7 +276,7 @@ diagnostic_codes! {
     // `once`, `visibilityGroup`; STATE_SEMANTICS.md §11) whose value is not
     // static. The options are fields of the compiled action, not bindings,
     // so the prop is ignored.
-    DynamicVisibilityOption => "AE1088", "Dynamic Visibility Option", "primitives";
+    DynamicVisibilityOption => "AE1088", "Dynamic Visibility Option", "components";
     // Two routes declare the same resource id (`useResource`,
     // `useEntitySet`) with different cache options: URL, `staleTimeMs`,
     // `revalidateOnFocus`, tags, paging keys, retries, persistence or entity
@@ -296,29 +300,29 @@ diagnostic_codes! {
     // An `<Icon fill=…>` (JSX) or `Icon(fill = …)` (Kotlin) whose value is not a
     // literal `outline` / `filled`. `UINode.icon_fill` is a compiled field; it
     // cannot be bound. The icon draws with the platform's default fill.
-    IconFillNotStatic => "AE1092", "Icon Fill Is Not Static", "primitives";
+    IconFillNotStatic => "AE1092", "Icon Fill Is Not Static", "components";
     // An icon name that is neither an Aether semantic icon name, one of its
     // aliases, nor a glyph name in `core/styles/icons.json`. It passes through
     // as written, so only a platform whose glyph set happens to know it draws
     // anything. A warning.
-    UnknownIconName => "AE1093", "Unknown Icon Name", "primitives";
+    UnknownIconName => "AE1093", "Unknown Icon Name", "components";
     // A Compose `Icons.Rounded.*` / `Icons.Sharp.*` / `Icons.TwoTone.*` icon.
     // Corner style is app-wide in Aether (the `icon-style.family` design
     // token), not per icon; the icon draws in the app's style. A warning.
-    IconCornerStylePerIcon => "AE1094", "Icon Corner Style Is App-Wide", "primitives";
+    IconCornerStylePerIcon => "AE1094", "Icon Corner Style Is App-Wide", "components";
     // An icon drawn from an image resource (`painterResource(R.drawable.x)`,
     // `bitmap = …`). Icons are named glyphs; an image belongs in `Image`.
-    IconFromImageResource => "AE1095", "Icon From An Image Resource", "primitives";
+    IconFromImageResource => "AE1095", "Icon From An Image Resource", "components";
     // An icon reference the compiler cannot turn into a name (not an
     // `Icons.*` property, a string, or a binding of either).
-    IconReferenceUnsupported => "AE1096", "Unsupported Icon Reference", "primitives";
+    IconReferenceUnsupported => "AE1096", "Unsupported Icon Reference", "components";
     // A media node's `background` / `pip` / `remotePlayback` whose value is
     // not known at compile time, or a `mediaSession` that is not an object
     // literal. They compile to typed fields (`media_background`, `media_pip`,
     // `media_remote_playback`, `media_session`) the bundler and clients clamp
     // to the app's `media` policy; they cannot be bound as a whole (each
     // `mediaSession` field can). The attribute is ignored.
-    MediaAttributeNotStatic => "AE1097", "Media Attribute Is Not Static", "media";
+    MediaAttributeNotStatic => "AE1097", "Media Attribute Is Not Static", "components";
     // A `useTool` name, parameter name or description over the budget Chrome
     // recommends for WebMCP tools (names 30, tool descriptions 500, parameter
     // descriptions 150 characters), or an empty description. The spec has no
@@ -342,17 +346,23 @@ diagnostic_codes! {
     // A `material:<name>` literal (or Material `Icons.*` identifier) that does
     // not exist in the Material Symbols variable font. An error suggesting close
     // matches by edit distance (`material:rocket_lanch` -> `rocket_launch`).
-    UnknownMaterialSymbol => "AE1102", "Unknown Material Symbol", "primitives";
+    UnknownMaterialSymbol => "AE1102", "Unknown Material Symbol", "components";
     // An `Icon` node whose name expression has unbounded non-literal runtime
     // branches while `icons.material.include` is empty. Always a warning
     // (non-blocking in `permissive`/`parity`, blocking in `strict`).
-    DynamicIconNotBounded => "AE1103", "Dynamic Icon Name Not Bounded", "primitives";
+    DynamicIconNotBounded => "AE1103", "Dynamic Icon Name Not Bounded", "components";
     // Children passed to a native view (`<Lottie>...</Lottie>`, a trailing
     // content lambda or closure). A native view takes its content through
     // props and its per-instance fallback through `fallback` (native view
     // contract 3): its package cannot interpret Aether nodes. The children
     // are dropped.
     NativeViewChildren => "AE1104", "Native View Takes No Children", "native_views";
+    // A text control whose `value={a}` reads one state while its change
+    // handler writes another (`onChange={(e) => setB(e.target.value)}`). The
+    // control stays bound two-way to the handler's state `b`, as before, and
+    // `value` is ignored. A computed value (`b === '' ? template : b`) is not
+    // reported: it is the control's one-way value.
+    ControlValueReadsOtherState => "AE1105", "Control Value Reads Other State", "state";
 
     // 2xxx: scripting, actions, helpers and the Kotlin FIR compiler.
     KotlinCompilerError => "AE2001", "Kotlin Compiler Error", "android";
@@ -392,17 +402,17 @@ diagnostic_codes! {
     // its element (debounced, throttled or script-bearing, so it could not
     // merge into the first). Clients dispatch only the first action for a
     // trigger, so this one never runs. A warning.
-    UnmergedDragEndHandler => "AE2114", "Drag-End Handler Not Merged", "gestures";
+    UnmergedDragEndHandler => "AE2114", "Drag-End Handler Not Merged", "components";
     // A baseline `<Video>` uses an adaptive streaming manifest (`.mpd`,
     // `.m3u8`, `.ism`) or `<track>` subtitle children, which zero-dependency
-    // baseline OS primitives do not support across all platforms. Use
-    // `<MediaPlayer>` from `@aether/media-player` instead.
-    AdaptiveMediaOnBaselineVideo => "AE2115", "Adaptive Media Requires @aether/media-player", "media";
+    // baseline OS primitives do not support across all platforms. Use the
+    // media native view package (manifest `media`) instead.
+    AdaptiveMediaOnBaselineVideo => "AE2115", "Adaptive Media Requires a Media Player Package", "components";
     // A media node asks for background audio, picture-in-picture or remote
     // playback that `media` in `aether_app_config.json` does not enable, so
     // every client ignores it (STATE_SEMANTICS.md §23). A warning naming the
     // config key.
-    MediaCapabilityNotEnabled => "AE2116", "Media Capability Not Enabled in App Config", "media";
+    MediaCapabilityNotEnabled => "AE2116", "Media Capability Not Enabled in App Config", "components";
     // `Aether.auth.*` (or `auth.*`) is used in a route while
     // `aether_app_config.json` declares no `auth` policy and no endpoint
     // enables `auth`. A warning.
@@ -420,8 +430,8 @@ diagnostic_codes! {
 
     // 3xxx: Markdown and documentation compiler.
     MarkdownFrontmatterError => "AE3001", "Markdown Frontmatter Error", "compatibility";
-    MarkdownMermaidSyntaxError => "AE3002", "Mermaid Diagram Syntax Error", "compatibility";
-    UnsupportedMermaidDiagramType => "AE3003", "Unsupported Mermaid Diagram Type", "compatibility";
+    NativeViewSourceError => "AE3002", "Native View Source Error", "compatibility";
+    UnsupportedNativeViewFeature => "AE3003", "Unsupported Native View Feature", "compatibility";
 
     // 4xxx: HTML compiler.
     HtmlParserError => "AE4001", "HTML Parser Error", "web";
@@ -453,19 +463,19 @@ diagnostic_codes! {
     ExcessiveHybridIslands => "AE6003", "Excessive Hybrid Islands on Screen", "architecture";
     ExcessiveNodeCount => "AE6004", "Excessive UI Node Count", "architecture";
     ExcessiveLayoutDepth => "AE6005", "Excessive UI Layout Tree Depth", "architecture";
-    ZeroSizeVisibleNode => "AE6101", "Visible Node Collapsed to Zero Size", "primitives";
-    HorizontalViewportOverflow => "AE6102", "Unintended Horizontal Viewport Overflow", "primitives";
-    ClippedChildOverflow => "AE6103", "Child Clipped by Fixed-Size Container", "primitives";
-    SiblingLayoutOverlap => "AE6104", "Unintended Sibling Layout Overlap", "primitives";
-    UnintendedTextTruncation => "AE6105", "Text Truncates at Target Viewport", "primitives";
-    TouchTargetTooSmall => "AE6201", "Interactive Touch Target Below 48dp Minimum", "gestures";
-    OverlappingHitTargets => "AE6202", "Overlapping Interactive Hit Targets", "gestures";
+    ZeroSizeVisibleNode => "AE6101", "Visible Node Collapsed to Zero Size", "ai_codegen";
+    HorizontalViewportOverflow => "AE6102", "Unintended Horizontal Viewport Overflow", "ai_codegen";
+    ClippedChildOverflow => "AE6103", "Child Clipped by Fixed-Size Container", "ai_codegen";
+    SiblingLayoutOverlap => "AE6104", "Unintended Sibling Layout Overlap", "ai_codegen";
+    UnintendedTextTruncation => "AE6105", "Text Truncates at Target Viewport", "ai_codegen";
+    TouchTargetTooSmall => "AE6201", "Interactive Touch Target Below 48dp Minimum", "ai_codegen";
+    OverlappingHitTargets => "AE6202", "Overlapping Interactive Hit Targets", "ai_codegen";
     InsufficientColorContrast => "AE6203", "Insufficient Text Color Contrast (WCAG AA)", "theming";
-    MissingAccessibleLabel => "AE6204", "Interactive Control Missing Accessible Label", "primitives";
+    MissingAccessibleLabel => "AE6204", "Interactive Control Missing Accessible Label", "ai_codegen";
     GoldenBackgroundColorMismatch => "AE6301", "Background Color Mismatch vs. Golden", "theming";
     GoldenForegroundColorMismatch => "AE6302", "Foreground / Text Color Mismatch vs. Golden", "theming";
-    GoldenNodeBoundsMismatch => "AE6303", "Element Size or Position Mismatch vs. Golden", "primitives";
-    GoldenVerticalOrHorizontalDrift => "AE6304", "Cumulative Layout Shift vs. Golden", "primitives";
+    GoldenNodeBoundsMismatch => "AE6303", "Element Size or Position Mismatch vs. Golden", "ai_codegen";
+    GoldenVerticalOrHorizontalDrift => "AE6304", "Cumulative Layout Shift vs. Golden", "ai_codegen";
 }
 
 impl DiagnosticCode {

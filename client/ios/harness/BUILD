@@ -12,9 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("//tools/build_defs/apple:ios.bzl", "ios_unit_test")
-load("//tools/build_defs/apple:macos.bzl", "macos_unit_test")
-load("//tools/build_defs/swift:swift_library.bzl", "swift_library")
+load("//build_defs:apple.bzl", "ios_unit_test", "macos_unit_test", "swift_library")
 
 licenses(["notice"])
 
@@ -55,19 +53,6 @@ swift_library(
         ":empty_app_host_functions",
         ":empty_native_views_registry",
     ],
-    copts = [
-        "-module-alias",
-        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-    ] + select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
@@ -76,18 +61,18 @@ swift_library(
     tags = ["manual"],
     deps = [
         "//client/ios/swiftui:aether_client_ios_sdk_lib",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UserNotifications",
-        "//third_party/apple_frameworks:os",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UserNotifications",
+        "//deps/apple:os",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:AppKit",
+            "//deps/apple:AppKit",
         ],
         "//conditions:default": [
             "//client/core/ios:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:UIKit",
+            "//deps/apple:UIKit",
         ],
     }),
 )
@@ -103,39 +88,27 @@ swift_library(
         ":empty_app_host_functions",
         ":empty_native_views_registry",
     ],
-    copts = [
-        "-module-alias",
-        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-    ] + select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
         "-swift.enable_v6",
     ],
+    module_name = "AetherUXHarness",
     tags = ["manual"],
     deps = [
         "//client/ios/swiftui:aether_client_ios_sdk_lib",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:SwiftUI",
-        "//third_party/apple_frameworks:UserNotifications",
-        "//third_party/apple_frameworks:os",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftUI",
+        "//deps/apple:UserNotifications",
+        "//deps/apple:os",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:AppKit",
+            "//deps/apple:AppKit",
         ],
         "//conditions:default": [
             "//client/core/ios:aether_client_core_swift_lib",
-            "//third_party/apple_frameworks:UIKit",
+            "//deps/apple:UIKit",
         ],
     }),
 )
@@ -144,25 +117,6 @@ swift_library(
     name = "aetherux_harness_test_lib",
     testonly = 1,
     srcs = ["test/HarnessSessionTest.swift"],
-    copts = [
-        "-module-alias",
-        "AetherProtocol=aether_ux_protocol_AetherProtocol",
-        "-module-alias",
-        "AetherUXHarness=aether_ux_client_ios_harness_aetherux_harness_lib",
-        "-module-alias",
-        "AetherUXSdk=aether_ux_client_ios_swiftui_aether_client_ios_sdk_lib",
-        "-module-alias",
-        "aether_devtools=aether_ux_client_ios_devtools_aether_devtools_swift_lib",
-    ] + select({
-        "@platforms//os:macos": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_macos_aether_client_core_swift_lib",
-        ],
-        "//conditions:default": [
-            "-module-alias",
-            "aether_client_core_shared=aether_ux_client_core_ios_aether_client_core_swift_lib",
-        ],
-    }),
     features = [
         "-layering_check",
         "-swift.layering_check",
@@ -173,12 +127,12 @@ swift_library(
         ":aetherux_harness_lib",
         "//client/ios/devtools:aether_devtools_swift_lib",
         "//client/ios/swiftui:aether_client_ios_sdk_lib",
+        "//deps/apple:Foundation",
+        "//deps/apple:SwiftProtobuf",
+        "//deps/apple:XCTest",
         "//protocol:AetherProtocol",
-        "//third_party/apple_frameworks:Foundation",
-        "//third_party/apple_frameworks:XCTest",
-        "//third_party/swift/swift_protobuf:SwiftProtobuf",
     ] + select({
-        "@platforms//os:macos": [
+        "//build_defs:macos": [
             "//client/core/macos:aether_client_core_swift_lib",
         ],
         "//conditions:default": [
@@ -194,7 +148,7 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
-    runner = "//testing/utp/ios:IOS_LATEST",
+    runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [":aetherux_harness_test_lib"],
 )

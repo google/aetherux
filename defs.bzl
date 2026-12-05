@@ -14,9 +14,42 @@
 
 """Starlark build rules for AetherUX applications."""
 
+load("//build_defs:cc.bzl", "CcInfo", "find_cc_toolchain", "use_cc_toolchain")
+load("//build_defs:config.bzl", "OPEN_SOURCE")
 load("//native_views:providers.bzl", "AetherNativeViewVendorInfo")
-load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cc_toolchain", "use_cc_toolchain")
-load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+
+# Build-time CLI crates transitively attached to UniFFI (//deps/rust:uniffi) via its
+# `bindgen`/`cli`/`tokio` features; never referenced by `uniffi::setup_scaffolding!`
+# at runtime, so omitting them keeps ~15 MB of dead host-CLI objects out of the
+# shipped `.a` archives.
+_BUILD_TIME_ARCHIVE_PREFIXES = (
+    "libuniffi_bindgen-",
+    "libuniffi_pipeline-",
+    "libuniffi_meta-",
+    "libuniffi_testing-",
+    "libuniffi_udl-",
+    "libweedle-",
+    "libgoblin-",
+    "libclap-",
+    "libclap_builder-",
+    "libclap_lex-",
+    "libanstyle-",
+    "libcamino-",
+    "libfs_err-",
+    "libaskama",
+    "libtoml-",
+    "libtoml_",
+    "libcargo_metadata-",
+    "libtokio-",
+    "libmio-",
+    "libtest-",
+)
+
+def _is_build_time_only_archive(basename):
+    for prefix in _BUILD_TIME_ARCHIVE_PREFIXES:
+        if basename.startswith(prefix):
+            return True
+    return False
 
 def _aether_combined_static_lib_impl(ctx):
     cc_toolchain = find_cc_toolchain(ctx)
@@ -29,7 +62,7 @@ def _aether_combined_static_lib_impl(ctx):
         for li in target[CcInfo].linking_context.linker_inputs.to_list():
             for lib in li.libraries:
                 archive = lib.pic_static_library or lib.static_library
-                if archive and archive.path not in seen:
+                if archive and archive.path not in seen and not _is_build_time_only_archive(archive.basename):
                     seen[archive.path] = True
                     static_libs.append(archive)
 
@@ -207,7 +240,7 @@ AETHER_RUNTIME_ATTRS = {
         cfg = "exec",
     ),
     "_esbuild": attr.label(
-        default = Label("//third_party/golang/esbuild/cmd/esbuild"),
+        default = Label("//deps/web:esbuild"),
         executable = True,
         cfg = "exec",
     ),
@@ -285,10 +318,10 @@ def _aether_app_dist_impl(ctx):
     env = {}
     vendor_map = {}
     for target in ctx.attr.native_view_vendor:
-        info = target[AetherNativeViewVendorInfo]
-        for staged, f in info.files.items():
-            vendor_map.setdefault(info.package, {})[staged] = f.path
-            all_inputs.append(f)
+        for package, files in target[AetherNativeViewVendorInfo].packages.items():
+            for staged, f in files.items():
+                vendor_map.setdefault(package, {})[staged] = f.path
+                all_inputs.append(f)
     if vendor_map:
         vendor_json = ctx.actions.declare_file(ctx.attr.name + "_native_view_vendor.json")
         ctx.actions.write(vendor_json, json.encode_indent(vendor_map))
@@ -307,6 +340,18 @@ def _aether_app_dist_impl(ctx):
     args.add("--runtime-dir", runtime_dir.path)
     all_inputs.append(runtime_dir)
     env["AETHER_MODE"] = mode
+
+    # The bundled fonts are build outputs (//fonts), so name their directory
+    # rather than leaving the bundler to look for them under the source tree.
+    for f in ctx.files._icon_fonts:
+        if f.basename == "MaterialIcons-Extended.ttf":
+            env["AETHER_MATERIAL_ICONS_TTF"] = f.path
+        elif f.basename.startswith("MaterialSymbols"):
+            env["AETHER_MATERIAL_SYMBOLS_DIR"] = f.dirname
+    for f in ctx.files._hermetic_fonts:
+        if (f.basename == "Roboto-Regular.ttf" and f.dirname.endswith("/fonts") and
+            not f.dirname.endswith("/testdata/fonts")):
+            env.setdefault("AETHER_FONTS_DIR", f.dirname)
 
     ctx.actions.run(
         inputs = all_inputs,
@@ -348,10 +393,15 @@ aether_app_dist = rule(
         ),
         "native_view_vendor": attr.label_list(
             providers = [AetherNativeViewVendorInfo],
-            default = [],
+            # Open-source apps take engines' web files from npm (the manifests'
+            # `web.vendor` candidates) instead.
+            default = [] if OPEN_SOURCE else [
+                Label("//native_views:all_web_vendor"),
+            ],
             doc = "Native view packages' Bazel-built `web.vendor` files (`:<name>_web_vendor` " +
-                  "targets). Defaults to the first-party packages'; a package the app doesn't " +
-                  "use is not staged.",
+                  "targets or `aether_native_view_vendor_set`s). Defaults to every first-party " +
+                  "package's (`native_views:all_web_vendor`), or none in the open-source " +
+                  "build; a package the app doesn't use is not staged.",
         ),
         "_native_view_stager": attr.label(
             default = Label("//tools:native_view_stager"),

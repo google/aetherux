@@ -1655,4 +1655,28 @@ class AetherHostPlatformTest : AetherHostTestBase() {
     viewportState.close()
     stateStore.close()
   }
+
+  /**
+   * The system camera module ships with Gradle builds only: without it the SDK still links, and a
+   * scan with no host adapter reports `CameraUnavailable`, which is not a dismissal.
+   */
+  @Test
+  fun scanWithoutHostAdapterOrSystemCameraModuleReportsUnavailable() {
+    val hardware = com.google.aetherux.adapter.DeviceHardware
+    hardware.cameraAdapter = null
+    hardware.installSystemCamera(
+      androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+    )
+    assertThat(hardware.systemCameraModule).isNull()
+    assertThat(hardware.viewfinderModule).isNull()
+    assertThat(hardware.cameraAdapter).isNull()
+    var result: com.google.aetherux.adapter.CameraResult? = null
+    hardware.cameraRequest("scan_qr", com.google.aetherux.adapter.CameraOptions()) { result = it }
+    assertThat(result)
+      .isEqualTo(
+        com.google.aetherux.adapter.CameraResult.Failure(
+          com.google.aetherux.adapter.CameraResult.UNAVAILABLE
+        )
+      )
+  }
 }

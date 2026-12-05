@@ -1050,6 +1050,87 @@ impl<'a> Lowerer<'a> {
         })
     }
 
+    /// Whether a text control whose change handler writes state `key` stays
+    /// bound to `key` two-way: its `value` is a plain read of `key`, or one
+    /// with a constant fallback for a missing value (`key ?? ''`, `key ||
+    /// ''`, and the `key ?? init` a conditionally mounted instance's state
+    /// reads as). A plain read of a *different* state keeps the binding too,
+    /// as before, and is reported (`AE1105`): it is likely a mistake. Any
+    /// other value -- computed (`key === '' ? template : key`, a memo), or a
+    /// read of something that is not state -- is the control's own one-way
+    /// value, and the answer is `false`.
+    pub(super) fn control_value_reads_key(
+        &mut self,
+        value: &'a Expression<'a>,
+        key: &str,
+        tag_name: &str,
+    ) -> bool {
+        let Ok(cel) = self.try_to_proto_cel(value) else {
+            // Not lowerable: keep the binding the handler implies, as before.
+            return true;
+        };
+        let clean = |k: &str| k.strip_prefix("state.").unwrap_or(k).to_owned();
+        let key = clean(key);
+        let mount_default = self.state.mount_defaults.get(&key).cloned();
+        // A state key read as itself (the handler's own, or any other the
+        // screen declares); a derived key (`__ae_derived_*`, a memo
+        // materialized) or any other name is not a state read.
+        let initial = &self.state.initial;
+        let plain_key = |e: &expr_rust_proto::ExprView<'_>| -> Option<String> {
+            let name = clean(e.ident_expr().name().to_str().unwrap_or(""));
+            (e.has_ident_expr()
+                && !name.starts_with("__ae_derived_")
+                && (name == key || initial.contains_key(&name)))
+            .then_some(name)
+        };
+        let view = cel.as_view();
+        let read = plain_key(&view).or_else(|| {
+            if !view.has_call_expr() {
+                return None;
+            }
+            let call = view.call_expr();
+            let args = call.args();
+            let (Some(lhs), Some(rhs), 2) = (args.get(0), args.get(1), args.len()) else {
+                return None;
+            };
+            let empty_text = rhs.has_const_expr()
+                && rhs.const_expr().has_string_value()
+                && rhs.const_expr().string_value().is_empty();
+            let fallback_ok = match call.function().to_str().unwrap_or("") {
+                "??" => {
+                    rhs.has_const_expr()
+                        || mount_default.as_ref().is_some_and(|init| {
+                            ::protobuf::Serialize::serialize(init).ok()
+                                == ::protobuf::Serialize::serialize(&rhs.to_owned()).ok()
+                        })
+                }
+                "_||_" => empty_text,
+                _ => false,
+            };
+            if fallback_ok {
+                plain_key(&lhs)
+            } else {
+                None
+            }
+        });
+        match read {
+            Some(read) if read == key => true,
+            Some(read) => {
+                self.warning_at(
+                    DiagnosticCode::ControlValueReadsOtherState,
+                    format!(
+                        "`<{tag_name}>` reads state `{read}` as its `value`, but its change handler writes state `{key}`; the control is bound to `{key}`, and `value` is ignored."
+                    ),
+                    value.span(),
+                    "A control's change handler that stores the edited value binds the control to that state two-way, and the control shows that state. A `value` that reads another state is not shown.",
+                    "Bind both to the same state (`value={...}` reading the state the handler sets), or compute the value from that state.",
+                );
+                true
+            }
+            None => false,
+        }
+    }
+
     /// A handler of several units whose later units read `keys` after an
     /// earlier setter call wrote them (`setA(b); setB(a)`,
     /// `setN(n + 1); setN(n + 1)`). React reads every state value of a

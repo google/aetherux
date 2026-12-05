@@ -13,9 +13,10 @@
 // limitations under the License.
 
 // @expect: AE1069
-// A string initial value that is JSON text is read back as a list by every client, so it is refused.
+// A `useStorage` seed that is JSON text is refused: Android, iOS and Flutter persist storage as
+// untyped text and read it back as the list it spells. (A `useState` seed like it is a string.)
 export default function App() {
-  const [items, setItems] = useState('[1,2]');
+  const [items] = useStorage('[1,2]');
   return (
     <Box id="root">
       <Text id="t">{items}</Text>

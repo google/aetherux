@@ -196,6 +196,8 @@ pub fn resolve_target_route_file(
             (dart_path, "dart")
         } else if let Some(a2ui_path) = super::a2ui::find_a2ui_source(src_root, rel_stem) {
             (a2ui_path, super::a2ui::A2UI_EXTENSION_TAG)
+        } else if let Some(path) = super::aot_route::find_aot_route_source(src_root, rel_stem) {
+            (path, super::aot_route::AOT_ROUTE_TAG)
         } else {
             (tsx_path, "tsx")
         }
@@ -244,6 +246,9 @@ pub fn scan_and_index_src_routes(state: &ServerState) {
                     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
                     let resolved_ext = match ext {
                         _ if super::a2ui::is_a2ui_path(&p) => super::a2ui::A2UI_EXTENSION_TAG,
+                        _ if super::aot_route::is_aot_route_path(&p) => {
+                            super::aot_route::AOT_ROUTE_TAG
+                        }
                         "tsx" | "jsx" => "tsx",
                         "kt" | "kts" => "kt",
                         "swift" => "swift",
@@ -282,8 +287,10 @@ pub fn scan_and_index_src_routes(state: &ServerState) {
                     }
                     if let Ok(rel) = p.strip_prefix(src_root) {
                         let rel_str = rel.to_string_lossy().replace('\\', "/");
-                        let mut stem =
-                            aether_a2ui_compiler::strip_a2ui_extension(&rel_str).to_string();
+                        let mut stem = super::aot_route::strip_aot_route_extension(
+                            aether_a2ui_compiler::strip_a2ui_extension(&rel_str),
+                        )
+                        .to_string();
                         for e in &[".tsx", ".jsx", ".kt", ".kts", ".swift", ".dart", ".md"] {
                             if let Some(stripped) = stem.strip_suffix(e) {
                                 stem = stripped.to_string();
@@ -685,7 +692,10 @@ pub(crate) fn newest_source_mtime(src_root: &Path) -> Option<std::time::SystemTi
 /// `swiftui/home`. Every route source extension must be stripped here, or editing that
 /// kind of file leaves its compiled screen in `SCREEN_CACHE` (stale hot reload).
 pub(crate) fn route_stem_for_source(rel_src: &str) -> String {
-    let mut stem = aether_a2ui_compiler::strip_a2ui_extension(rel_src).to_string();
+    let mut stem = super::aot_route::strip_aot_route_extension(
+        aether_a2ui_compiler::strip_a2ui_extension(rel_src),
+    )
+    .to_string();
     for ext in &[
         ".tsx", ".ts", ".jsx", ".js", ".kt", ".kts", ".swift", ".dart", ".pb", ".json", ".html",
         ".md",
@@ -769,6 +779,9 @@ pub fn invalidate_layout_cache_for_path(path: &Path, project_root: &Path, src_di
                 let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 let resolved_ext = match ext {
                     _ if super::a2ui::is_a2ui_path(path) => super::a2ui::A2UI_EXTENSION_TAG,
+                    _ if super::aot_route::is_aot_route_path(path) => {
+                        super::aot_route::AOT_ROUTE_TAG
+                    }
                     "tsx" | "jsx" => "tsx",
                     "kt" | "kts" => "kt",
                     "swift" => "swift",

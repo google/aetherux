@@ -1378,11 +1378,12 @@ fn parse_hook_reads_every_hook_off_its_declaration() {
 }
 
 /// The seed folding is one path for every hook that has a seed: a JSON-text
-/// string is `AE1069` and ships as null whether it is a state's initial
-/// value, an experiment's default or the default theme; a value that does
-/// not fold is `AE1059` for each of them, and the experiment keeps its
-/// `false`. `useOptimistic` starts from another state's value by design and
-/// is not reported.
+/// string is a string where the seed only reaches the clients typed (a
+/// state's initial value) and `AE1069`, shipping as null, where a client
+/// also reads it back from untyped text (an experiment's default); a value
+/// that does not fold is `AE1059` for each of them, and the experiment
+/// keeps its `false`. `useOptimistic` starts from another state's value by
+/// design and is not reported.
 #[test]
 fn seed_folding_is_one_path_for_every_hook() {
     use aether_web_ssr::DiagnosticSeverity;
@@ -1413,7 +1414,7 @@ fn seed_folding_is_one_path_for_every_hook() {
         let v = get(k);
         !v.has_int_value() && !v.has_string_value() && !v.has_double_value() && !v.has_bool_value()
     };
-    assert!(is_null("rows"), "{:?}", get("rows"));
+    assert_eq!(get("rows").string_value(), "[1,2]", "{:?}", get("rows"));
     assert!(is_null("sys.experiments.beta"), "{:?}", get("sys.experiments.beta"));
     assert!(is_null("_opt_shown"), "{:?}", get("_opt_shown"));
     assert!(!get("sys.experiments.slow").bool_value(), "{:?}", get("sys.experiments.slow"));
@@ -1430,7 +1431,6 @@ fn seed_folding_is_one_path_for_every_hook() {
     let expected = [
         ("AE1059", "const slow = useExperiment(\"slow\", Date.now());"),
         ("AE1059", "const t = useTheme(pickTheme());"),
-        ("AE1069", "const [rows, setRows] = useState(\"[1,2]\");"),
         ("AE1069", "const flag = useExperiment(\"beta\", \"{}\");"),
     ];
     assert_eq!(
@@ -1445,6 +1445,78 @@ fn seed_folding_is_one_path_for_every_hook() {
             "AE1059" => assert_eq!(d.severity, DiagnosticSeverity::Warning, "{d:?}"),
             _ => {}
         }
+    }
+}
+
+/// A string seed that looks like JSON ships as that string wherever the seed
+/// only reaches the clients through the typed `initial_state` (`useState`,
+/// `useSession`): the code editor seeded with a JSON document needs no
+/// trailing-newline workaround. It stays `AE1069` where a client also reads
+/// it back from untyped text, each naming why: `useStorage` (persisted as
+/// text on the native clients) and the state of an instance rendered under
+/// a condition (reset by a `SET_STATE` literal on unmount).
+#[test]
+fn json_text_string_seeds_ship_as_strings_unless_read_back_untyped() {
+    use aether_web_ssr::DiagnosticSeverity;
+    let tsx = r#"
+            function Draft() {
+                const [draft, setDraft] = useState("[\"a\"]");
+                return <Text>{draft}</Text>;
+            }
+            export default function App() {
+                const [code, setCode] = useState('{\n  "kind": "plan2d",\n  "walls": []\n}');
+                const [rows, setRows] = useSession("[1,2]");
+                const [saved, setSaved] = useStorage("{}");
+                const [show, setShow] = useState(false);
+                return (
+                    <Box>
+                        <textarea id="editor" value={code} onChange={(e) => setCode(e.target.value)} />
+                        <Text>{rows}</Text>
+                        <Text>{saved}</Text>
+                        {show && <Draft />}
+                    </Box>
+                );
+            }
+        "#;
+    let mut sink = aether_web_ssr::DiagnosticSink::new();
+    let pb = compile_tsx_with_sink_and_profile(
+        tsx,
+        Path::new("json_seeds.tsx"),
+        &mut sink,
+        CompilerProfile::Permissive,
+    )
+    .expect("Compilation failed");
+    let screen = UIScreen::parse(&pb).expect("Protobuf parse failed");
+    let state = screen.initial_state();
+    let string_of = |k: &str| {
+        state
+            .get(k)
+            .filter(|v| v.has_string_value())
+            .map(|v| v.string_value().to_string())
+            .unwrap_or_else(|| panic!("no string initial state `{k}`: {state:?}"))
+    };
+    assert_eq!(string_of("code"), "{\n  \"kind\": \"plan2d\",\n  \"walls\": []\n}");
+    assert_eq!(string_of("session.rows"), "[1,2]");
+    let refused: Vec<(String, bool)> = state
+        .iter()
+        .filter(|(k, _)| k.to_str().is_ok_and(|k| k == "storage.saved" || k.ends_with("__draft")))
+        .map(|(k, v)| (k.to_str().unwrap_or_default().to_string(), v.has_string_value()))
+        .collect();
+    assert_eq!(refused.len(), 2, "{state:?}");
+    for (key, shipped_string) in refused {
+        assert!(!shipped_string, "`{key}` must ship as null: {state:?}");
+    }
+
+    let findings: Vec<String> = sink
+        .diagnostics()
+        .iter()
+        .filter(|d| d.code == "AE1069")
+        .inspect(|d| assert_eq!(d.severity, DiagnosticSeverity::Error, "{d:?}"))
+        .map(|d| d.message.clone())
+        .collect();
+    assert_eq!(findings.len(), 2, "{:?}", sink.diagnostics());
+    for reason in ["`useStorage` values persist as untyped text", "renders under a condition"] {
+        assert!(findings.iter().any(|m| m.contains(reason)), "{reason:?} in {findings:?}");
     }
 }
 
@@ -2467,6 +2539,7 @@ fn test_media_player_native_view_lowers_media_session_pip_and_remote_playback() 
         "MediaPlayer",
         &serde_json::json!({
             "name": "@aether/media-player",
+            "media": true,
             "props": {
                 "src": {"type": "string"},
                 "pip": {"type": "enum", "values": ["none", "manual", "auto"]},

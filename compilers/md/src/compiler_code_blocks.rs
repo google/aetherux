@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Callouts, fence info, and Mermaid and code cards.
+//! Callouts, fence info, and code cards (and cards for fences a native view package draws).
 
 use super::*;
 
@@ -344,63 +344,15 @@ pub(crate) fn ensure_all_node_ids(
     }
 }
 
-/// True when a Mermaid block opts into RTL mirroring with
-/// `%%{aether: {mirrorInRtl: true}}%%` (whitespace-insensitive).
-pub(super) fn mermaid_wants_rtl_mirror(code: &str) -> bool {
-    code.lines().any(|line| {
-        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-        compact.starts_with("%%{aether:") && compact.contains("mirrorInRtl:true")
-    })
-}
-
-/// Swaps `LR`↔`RL` on the diagram header (`flowchart LR`, `graph LR`) and on
-/// `direction LR` statements so a left-to-right flow reads right-to-left.
-/// Vertical directions (`TB`/`TD`/`BT`) are left alone.
-pub(super) fn mirror_mermaid_direction(code: &str) -> String {
-    fn swap(word: &str) -> Option<&'static str> {
-        match word {
-            "LR" => Some("RL"),
-            "RL" => Some("LR"),
-            _ => None,
-        }
-    }
-    let mut out = String::with_capacity(code.len());
-    let mut seen_header = false;
-    for line in code.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        let indent = &line[..line.len() - trimmed.len()];
-        let body = trimmed.trim_end_matches(['\n', '\r']);
-        let eol = &trimmed[body.len()..];
-        let mut words = body.split_whitespace();
-        let first = words.next().unwrap_or("");
-        let second = words.next().unwrap_or("");
-        let is_header = !seen_header
-            && !body.is_empty()
-            && !body.starts_with("%%")
-            && matches!(first, "flowchart" | "graph" | "flowchart-elk");
-        let is_direction_stmt = first == "direction";
-        if !body.is_empty() && !body.starts_with("%%") {
-            seen_header = true;
-        }
-        if is_header || is_direction_stmt {
-            if let Some(swapped) = swap(second.trim_end_matches(';')) {
-                let rest_start = body.find(second).unwrap_or(body.len());
-                out.push_str(indent);
-                out.push_str(&body[..rest_start]);
-                out.push_str(swapped);
-                out.push_str(&body[rest_start + 2..]);
-                out.push_str(eol);
-                continue;
-            }
-        }
-        out.push_str(line);
-    }
-    out
-}
-
-/// Initializes a ```` ```mermaid ```` card directly in-place on `mermaid_card`'s arena (`P-1`).
-pub(super) fn init_mermaid_card(
-    mermaid_card: &mut UINodeMut<'_>,
+/// Initializes a card for a fence a native view package draws (```` ```mermaid ````,
+/// `aot.markdown_fences`) directly in-place on `card`'s arena (`P-1`): a [ Diagram | Source ]
+/// switcher over the package's drawing and the block's source.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn init_native_view_fence_card(
+    card: &mut UINodeMut<'_>,
+    package: &'static aether_native_view_registry::BuiltinPackage,
+    compiler: &'static dyn aether_native_view_aot_registry::NativeViewAot,
+    lang: &str,
     code_str: &str,
     file_path: &str,
     node_id_seq: &mut NodeIdSeq<'_>,
@@ -408,28 +360,23 @@ pub(super) fn init_mermaid_card(
     sink: &mut DiagnosticSink,
 ) {
     let diagram_id = format!("diag_{:08x}", aether_common::fnv1a_64(code_str.as_bytes()) as u32);
-    let mirrored_src;
-    let diagram_src = if crate::doc_shell::is_rtl_doc(meta) && mermaid_wants_rtl_mirror(code_str) {
-        mirrored_src = mirror_mermaid_direction(code_str);
-        mirrored_src.as_str()
-    } else {
-        code_str
-    };
+    let rtl =
+        crate::doc_shell::is_rtl_doc(meta) && crate::native_view_fences::wants_rtl_mirror(code_str);
     let tab_key = format!("tab_{diagram_id}");
     meta.initial_state.push((tab_key.clone(), "diagram".to_string()));
 
     next_md_id(node_id_seq, |id| {
-        init_node(mermaid_card, id, NodeType::Stack, &["ae-doc-card", "ae-doc-card-secondary"]);
+        init_node(card, id, NodeType::Stack, &["ae-doc-card", "ae-doc-card-secondary"]);
     });
-    mermaid_card.set_tracking_type("MermaidDiagram");
+    card.set_tracking_type(package.component());
     {
-        let mut ls = mermaid_card.layout_style_mut();
+        let mut ls = card.layout_style_mut();
         ls.set_direction(layout_rust_proto::StackDirection::Vertical);
         ls.set_gap(dp(10.0));
         set_card_surface_style(&mut ls);
     }
 
-    let mut card_children = mermaid_card.children_mut();
+    let mut card_children = card.children_mut();
 
     // Header bar: Segmented tab switcher [ Diagram | Source ] + Copy button
     {
@@ -474,12 +421,7 @@ pub(super) fn init_mermaid_card(
             {
                 let mut tab_src_btn = seg_children.push_default();
                 next_md_id(node_id_seq, |id| {
-                    init_button_base(
-                        &mut tab_src_btn,
-                        id,
-                        "📄 Source",
-                        ComponentVariant::Ghost,
-                    );
+                    init_button_base(&mut tab_src_btn, id, "📄 Source", ComponentVariant::Ghost);
                 });
                 tab_src_btn.class_selectors_mut().push("ae-doc-tab-btn");
                 tab_src_btn.set_a11y_role("tab");
@@ -502,11 +444,14 @@ pub(super) fn init_mermaid_card(
     {
         let mut svg_node = card_children.push_default();
         next_md_id(node_id_seq, |id| {
-            crate::mermaid::validate_and_compile_mermaid_into_node(
+            crate::native_view_fences::compile_fence_into_node(
                 &mut svg_node,
                 id,
-                diagram_src,
-                "default",
+                package,
+                compiler,
+                lang,
+                code_str,
+                rtl,
                 file_path,
                 sink,
             );
@@ -514,7 +459,7 @@ pub(super) fn init_mermaid_card(
         push_state_eq_binding(&mut svg_node, "conditional_render", &tab_key, "diagram", true);
     }
 
-    // Tab 2: Original Mermaid source code (`SemanticTag::Details`)
+    // Tab 2: The block's source (`SemanticTag::Details`)
     {
         let mut source_details = card_children.push_default();
         next_md_id(node_id_seq, |id| {
@@ -547,7 +492,7 @@ pub(super) fn init_mermaid_card(
                     id,
                     code_str,
                     SemanticTag::Pre,
-                    &["ae-doc-pre", "language-mermaid"],
+                    &["ae-doc-pre", &format!("language-{lang}")],
                 );
             });
             let mut pre_ls = pre_code.layout_style_mut();

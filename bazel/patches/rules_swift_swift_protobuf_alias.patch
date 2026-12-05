@@ -1,0 +1,15 @@
+# Exposes the SwiftProtobuf runtime rules_swift fetches, for libraries that use
+# it directly (//deps/apple:SwiftProtobuf).
+--- a/proto/compilers/BUILD
++++ b/proto/compilers/BUILD
+@@ -53,3 +53,10 @@
+         "@bazel_skylib//lib:dicts",
+     ],
+ )
++
++# The SwiftProtobuf runtime the generated code links, for direct dependents.
++alias(
++    name = "SwiftProtobuf",
++    actual = "@com_github_apple_swift_protobuf//:SwiftProtobuf",
++    visibility = ["//visibility:public"],
++)

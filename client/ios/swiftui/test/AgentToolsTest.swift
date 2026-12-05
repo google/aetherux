@@ -17,7 +17,7 @@ import Foundation
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Agent tools on iOS (`Intents.swift` over `core/src/agent_tools.rs`).
 @MainActor

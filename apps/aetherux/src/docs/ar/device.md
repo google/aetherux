@@ -12,456 +12,90 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "إمكانات الجهاز والملفات"
+title: "واجهات برمجة تطبيقات الجهاز"
+sidebar_title: "واجهات برمجة تطبيقات الجهاز"
+description: "واجهات برمجة تطبيقات مدمجة متعددة المنصات للاهتزاز اللمسي، والحافظة، ولوحات المشاركة في النظام، والكاميرا ومسح رموز QR، ومربعات الحوار الأصلية، والروابط الخارجية."
 layout: "default"
 ---
 
-يوفّر Aether واجهات برمجة تطبيقات (APIs) مدمجة للجهاز لدعم الاستجابة اللمسية، والوصول إلى الحافظة، ولوحات المشاركة الخاصة بالنظام، والكاميرا ومسح رموز QR، ومربعات الحوار الأصلية عبر Android وiOS والويب دون الحاجة إلى كتابة كود ربط مخصّص لكل منصة.
+يغلّف Aether إمكانات الجهاز الشائعة—الاهتزاز اللمسي (haptics)، والحافظة،
+ولوحات المشاركة في النظام، والكاميرا ومسح رموز QR، ومربعات حوار التأكيد
+الأصلية، وروابط المتصفح الخارجية—في صورة أوامر محددة الأنواع عبر Android
+وiOS والويب وFlutter دون الحاجة إلى كتابة تعليمات جسر مخصّصة. وتُخفَّض
+الكائنات العامة المباشرة للمتصفح (`navigator.clipboard` و`window.alert`)
+تلقائياً أو تُصدر تحذيرات (`AE1028` و`AE1035`)؛ بينما تُصدر خيارات
+الأوامر غير المعروفة الرمز `AE2105`.
 
-## نظرة عامة
+## خريطة واجهات برمجة تطبيقات الجهاز عبر الصيغ
 
-تتوفر واجهات برمجة تطبيقات الجهاز كأدوات مساعدة محيطة في JSX ودوال إجراءات
-تصريحية في Compose واستدعاءات `Aether.*` في Dart. يلخّص الجدول التالي إمكانات
-الجهاز المدمجة:
+| الإمكانية | Compose (`.kt`) | SwiftUI (`.swift`) | JSX (`.tsx`) | Flutter (`.dart`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **الاهتزاز اللمسي** (`light`، `medium`، `heavy`، `selection`، `success`، `warning`، `error`) | `LocalHapticFeedback.current.performHapticFeedback(...)` | `haptic(.medium)` | `Aether.haptics("medium")` | `HapticFeedback.mediumImpact()` |
+| **الكتابة في الحافظة** | `LocalClipboardManager.current.setText(AnnotatedString(...))` | `Aether.copyToClipboard("...")` | `Aether.clipboard.writeText("...")` | `Clipboard.setData(ClipboardData(text: '...'))` |
+| **القراءة من الحافظة** | `Aether.clipboard.readText(onResult = { ... })` | `Aether.clipboard.readText { ... }` | `await Aether.clipboard.readText()` | `await Clipboard.getData(Clipboard.kTextPlain)` |
+| **لوحة المشاركة في النظام** | `share(title = "...", url = "...")` | `ShareLink("...", item: URL(...)!)` | `Aether.share({ title, url })` | `Share.share('...', subject: '...')` |
+| **منتقي الصور** | `Aether.camera.pickImage(onSuccess = { ... })` | `Aether.camera.pickImage(["targetStateKey": ...])` | `Aether.camera.pickImage({ targetStateKey })` | `Aether.camera.pickImage({'targetStateKey': ...})` |
+| **مربع حوار التأكيد في النظام** | `confirm(message, title, onConfirm = { ... })` | `.confirmationDialog(..., isPresented: $show)` | `Aether.dialog.confirm(msg, { title, onConfirm })` | `showDialog(context: ..., builder: ...)` |
+| **رابط متصفح خارجي** | `LocalUriHandler.current.openUri("https://...")` | `Link("...", destination: URL(...)!)` | `<Link href="https://..." target="_blank">` | `Link(uri: ..., target: LinkTarget.blank, ...)` |
 
-| واجهة API | الغرض | المنصات |
-| :--- | :--- | :--- |
-| **`haptic`** | تشغيل أنماط الاستجابة اللمسية الاهتزازية | Android وiOS والويب |
-| **`clipboard`** | قراءة النصوص وكتابتها في حافظة النظام | Android وiOS والويب |
-| **`share`** | فتح لوحة المشاركة الأصلية في النظام | Android وiOS والويب |
-| **`camera`** | التقاط الصور واختيارها ومسح رموز QR | Android وiOS والويب |
-| **`alert` / `confirm`** | عرض مربعات حوار التنبيه والتأكيد الأصلية في النظام | Android وiOS والويب |
-
-## الاستجابة اللمسية
-
-شغّل أنماط اهتزاز لمسية لتفاعلات المستخدم مثل النقرات على الأزرار أو التأكيدات أو حالات الخطأ:
-
-\=== "Compose"
-
-```kotlin
-val haptic = LocalHapticFeedback.current
-
-Button(onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }) {
-  Text("Tap for feedback")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-Button("Tap for feedback") {
-  haptic(.medium)
-}
-```
-
-=== "JSX"
-
-```jsx
-<Button onClick={() => Aether.haptics("medium")}>
-  Tap for feedback
-</Button>
-```
-
-\=== "Flutter"
-
-```dart
-ElevatedButton(
-  onPressed: () => HapticFeedback.mediumImpact(),
-  child: const Text('Tap for feedback'),
-)
-```
-
-تشمل أنماط الاستجابة المدعومة `"light"` و`"medium"` و`"heavy"` و`"selection"` و`"success"` و`"warning"` و`"error"`.
-
-## الحافظة
-
-اقرأ النصوص واكتبها في حافظة النظام من معالجات الأحداث:
-
-\=== "Compose"
-
-```kotlin
-val clipboard = LocalClipboardManager.current
-var pastedInput by remember { mutableStateOf("") }
-
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-  Button(onClick = { clipboard.setText(AnnotatedString("PromoCode2026")) }) {
-    Text("Copy code")
-  }
-
-  Button(onClick = { Aether.clipboard.readText(onResult = { text -> pastedInput = text }) }) {
-    Text("Paste text")
-  }
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var pastedInput = ""
--->
-
-```swift
-HStack(spacing: 8) {
-  Button("Copy code") {
-    Aether.copyToClipboard("PromoCode2026")
-  }
-
-  Button("Paste text") {
-    Aether.clipboard.readText { text in
-      pastedInput = text
-    }
-  }
-}
-```
-
-=== "JSX"
-
-<!-- snippet: expr
-const [pastedInput, setPastedInput] = useState("");
--->
-
-```jsx
-<HStack style={{ gap: 8 }}>
-  <Button onClick={() => Aether.clipboard.writeText("PromoCode2026")}>
-    Copy code
-  </Button>
-
-  <Button
-    onClick={async () => {
-      const text = await Aether.clipboard.readText();
-      setPastedInput(text);
-    }}
-  >
-    Paste text
-  </Button>
-</HStack>
-```
-
-\=== "Flutter"
-
-<!-- snippet: expr
-String pastedInput = '';
--->
-
-```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () => Clipboard.setData(const ClipboardData(text: 'PromoCode2026')),
-      child: const Text('Copy code'),
-    ),
-    ElevatedButton(
-      onPressed: () async {
-        final data = await Clipboard.getData(Clipboard.kTextPlain);
-        setState(() => pastedInput = data?.text ?? '');
-      },
-      child: const Text('Paste text'),
-    ),
-  ],
-)
-```
-
-## لوحة المشاركة في النظام
-
-استدعِ لوحة المشاركة الأصلية للمنصة لمشاركة عناوين URL والنصوص:
-
-\=== "Compose"
-
-```kotlin
-Button(
-  onClick = {
-    share(
-      title = "Check out this product",
-      url = "https://example.com/item/42",
-    )
-  }
-) {
-  Text("Share product")
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-ShareLink(
-  "Share product",
-  item: URL(string: "https://example.com/item/42")!,
-  subject: Text("Check out this product")
-)
-```
-
-=== "JSX"
-
-```jsx
-<Button
-  onClick={() =>
-    Aether.share({
-      title: "Check out this product",
-      url: "https://example.com/item/42",
-    })
-  }
->
-  Share product
-</Button>
-```
-
-\=== "Flutter"
-
-```dart
-ElevatedButton(
-  onPressed: () => Share.share(
-    'https://example.com/item/42',
-    subject: 'Check out this product',
-  ),
-  child: const Text('Share product'),
-)
-```
+يمكن للمسارات غير الموثوقة تشغيل استجابات غير حساسة ومحددة المعدل (مثل
+الاهتزاز اللمسي أو روابط المتصفح الخارجية)، لكن لا يمكنها قراءة الحافظة
+أو الوصول إلى الكاميرا دون تفاعل من المستخدم.
 
 ## الكاميرا ومسح رموز QR
 
-استخدم إجراءات `camera` لمسح رموز QR أو التقاط الصور أو اختيار صور من مكتبة الجهاز وكتابة النتيجة مباشرةً في الحالة التفاعلية:
+يمكنك تشغيل مسح لمرة واحدة لرمز QR عبر النظام أو تضمين محدد منظر مباشر
+`CameraView` باستخدام `Aether.camera` أو واجهة الماسح القياسية لكل منصة
+(`GmsBarcodeScanning` على Android، و`CodeScannerView` أو
+`DataScannerViewController` من VisionKit على iOS، و`MobileScanner` على
+Flutter، و`Aether.camera.scanQrCode()` في JSX):
 
-\=== "Compose"
+<!-- snippet: skip -->
 
-<!-- snippet: expr
-var scannedCode by remember { mutableStateOf("") }
-var scanError by remember { mutableStateOf("") }
-var selectedPhotoUri by remember { mutableStateOf("") }
--->
-
-```kotlin
-Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-  Button(
-    onClick = {
-      Aether.camera.scanQrCode(
-        onSuccess = { code -> scannedCode = code },
-        onError = { error -> scanError = error.message },
-      )
-    }
-  ) {
-    Text("Scan QR code")
-  }
-
-  Button(
-    onClick = {
-      Aether.camera.pickImage(onSuccess = { uri -> selectedPhotoUri = uri })
-    }
-  ) {
-    Text("Choose photo")
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-HStack(spacing: 8) {
-  Button("Scan QR code") {
-    Aether.camera.scanQr([
-      "targetStateKey": "scannedCode",
-      "errorStateKey": "scanError",
-    ])
-  }
-
-  Button("Choose photo") {
-    Aether.camera.pickImage([
-      "targetStateKey": "selectedPhotoUri",
-    ])
-  }
-}
-```
-
-=== "JSX"
-
-```jsx
-<HStack style={{ gap: 8 }}>
-  <Button
-    onClick={() =>
-      Aether.camera.scanQrCode({
-        targetStateKey: "scannedCode",
-        errorStateKey: "scanError",
-      })
-    }
-  >
-    Scan QR code
-  </Button>
-
-  <Button
-    onClick={() =>
-      Aether.camera.pickImage({
-        targetStateKey: "selectedPhotoUri",
-      })
-    }
-  >
-    Choose photo
-  </Button>
-</HStack>
-```
-
-\=== "Flutter"
-
-```dart
-Row(
-  spacing: 8,
-  children: [
-    ElevatedButton(
-      onPressed: () => Aether.camera.scanQr({
-        'targetStateKey': 'scannedCode',
-        'errorStateKey': 'scanError',
-      }),
-      child: const Text('Scan QR code'),
-    ),
-    ElevatedButton(
-      onPressed: () => Aether.camera.pickImage({
-        'targetStateKey': 'selectedPhotoUri',
-      }),
-      child: const Text('Choose photo'),
-    ),
-  ],
-)
-```
-
-## التنبيهات والتأكيدات الأصلية
-
-اعرض مربعات حوار التنبيه والتأكيد الأصلية في النظام مع تسميات أزرار ودوال رد نداء (callbacks) مخصّصة:
-
-\=== "Compose"
-
-<!-- snippet: expr
-var items by remember { mutableStateOf(listOf("Draft", "Archive")) }
--->
-
-```kotlin
-Button(
-  onClick = {
-    confirm(
-      message = "Are you sure you want to remove this item?",
-      title = "Confirm deletion",
-      confirmLabel = "Delete",
-      cancelLabel = "Cancel",
-      onConfirm = { items = emptyList() },
-    )
-  }
-) {
-  Text("Delete item")
-}
-```
-
-\=== "SwiftUI"
-
-<!-- snippet: expr
-@State private var showConfirm = false
-@State private var items = ["Draft", "Archive"]
--->
-
-```swift
-Button("Delete item") {
-  showConfirm = true
-}
-.confirmationDialog("Confirm deletion", isPresented: $showConfirm) {
-  Button("Delete", role: .destructive) {
-    items = []
-  }
-  Button("Cancel", role: .cancel) {}
-} message: {
-  Text("Are you sure you want to remove this item?")
-}
-```
-
-=== "JSX"
-
-<!-- snippet: expr
-const [items, setItems] = useState(["Draft", "Archive"]);
--->
-
-```jsx
+```tsx
 <Button
   onClick={() =>
-    Aether.dialog.confirm("Are you sure you want to remove this item?", {
-      title: "Confirm deletion",
-      confirmLabel: "Delete",
-      cancelLabel: "Cancel",
-      onConfirm: () => setItems([]),
-    })
+    Aether.camera
+      .scanQrCode()
+      .then((code) => setScannedCode(code))
+      .catch((e) => {
+        if (e?.message !== "Cancelled") setScanError(e.message);
+      })
   }
 >
-  Delete item
+  Scan QR code
 </Button>
 ```
 
-\=== "Flutter"
+| المنصة | المسح لمرة واحدة | محدد المنظر المباشر (`onBarcodeScanned`) |
+| :--- | :--- | :--- |
+| **Android** | ماسح الرموز من Google (حجم APK شبه صفري؛ مع الرجوع التلقائي إلى CameraX) | CameraX + ML Kit (يُربط تلقائياً عندما يستخدم المسار `onBarcodeScanned`) |
+| **iOS** | `DataScannerViewController` من VisionKit (مع الرجوع التلقائي إلى `AVFoundation`) | `AVFoundation` (يلزم إضافة `NSCameraUsageDescription` في الملف `Info.plist`) |
+| **الويب** | نافذة المتصفح المنبثقة `BarcodeDetector` | بث `BarcodeDetector` |
+| **Flutter** | لوحة `mobile_scanner` بملء الشاشة | عنصر `mobile_scanner` مضمّن |
 
-<!-- snippet: expr
-List<String> items = ['Draft', 'Archive'];
--->
+لا يؤدي إغلاق الماسح إلى أي إجراء (no-op)؛ أما رفض الإذن أو عدم توفر
+العتاد فيشغّل معالج الأخطاء مع الرمز `PermissionDenied` أو
+`CameraUnavailable`.
 
-```dart
-ElevatedButton(
-  onPressed: () => showDialog(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Confirm deletion'),
-      content: const Text('Are you sure you want to remove this item?'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            setState(() => items = []);
-            Navigator.pop(context);
-          },
-          child: const Text('Delete'),
-        ),
-      ],
-    ),
-  ),
-  child: const Text('Delete item'),
-)
-```
+### إعداد الماسح على Android وSafari
 
-## الروابط الخارجية
+*   **نظام Android بدون خدمات Google Play**: اضبط الخيار
+    `"android": { "scanner": { "viewfinder": true, "bundled_decoder": true } }`
+    في الملف `aether_app_config.json` لتضمين نموذج الباركود المستقل من
+    ML Kit (`~2.4 MB` لكل معمارية ABI) بدلاً من جلبه عبر خدمات Google
+    Play (`~200 kB` عند عدم التضمين).
+*   **البديل في متصفحي Safari وFirefox (`jsQR`)**: تُبلّغ المتصفحات التي
+    لا تدعم `BarcodeDetector` عن الخطأ `CameraUnavailable` ما لم تستضف
+    الملف `jsQR.js` ذاتياً على مصدرك وتضبط الخيار
+    `"web": { "head": { "qr_decoder": "/vendor/jsQR.js" } }` في الملف
+    `aether_app_config.json`. ويتخطى متصفحا Chrome وEdge وعملاء الهواتف
+    هذا النص البرمجي.
 
-للتنقل بين الشاشات داخل تطبيقك، استخدم `navigate("/path")` أو `<Link href="/path">`. لفتح موقع ويب خارجي في متصفح النظام، اضبط `target="_blank"`:
+## الخطوات التالية
 
-\=== "Compose"
-
-```kotlin
-val uriHandler = LocalUriHandler.current
-
-Text(
-  "Visit website",
-  color = AetherTheme.colors.primary,
-  modifier = Modifier.clickable { uriHandler.openUri("https://example.com") },
-)
-```
-
-\=== "SwiftUI"
-
-```swift
-Link("Visit website", destination: URL(string: "https://example.com")!)
-```
-
-\=== "JSX"
-
-```jsx
-<Link href="https://example.com" target="_blank">
-  Visit website
-</Link>
-```
-
-\=== "Flutter"
-
-```dart
-// package:url_launcher/link.dart
-Link(
-  uri: Uri.parse('https://example.com'),
-  target: LinkTarget.blank,
-  builder: (context, followLink) => TextButton(
-    onPressed: followLink,
-    child: const Text('Visit website'),
-  ),
-)
-```
+*   أدِر تسجيل الدخول وبيانات الاعتماد في [المصادقة](auth).
+*   سجّل رموز الإشعارات الفورية ووجّه النقرات في
+    [الإشعارات الفورية](notifications).
+*   أتِح واجهات برمجة التطبيقات المخصّصة للمنصة في
+    [دوال المضيف](host_functions).

@@ -128,6 +128,11 @@ pub struct ExprLowerContext {
     pub self_type: Option<String>,
     /// App vector icon configuration (`icons` in `aether_app_config.json`).
     pub icons_config: aether_common::icons_config::IconsConfig,
+    /// One-shot QR scanner sheets in the `View` being lowered, keyed by the state their
+    /// `isPresented:` binding writes (`lower/code_scanner.rs`).
+    pub code_scanner_sheets: BTreeMap<String, crate::lower::code_scanner::ScannerSheet>,
+    /// `UIViewControllerRepresentable`s wrapping VisionKit's `DataScannerViewController`.
+    pub data_scanner_wrappers: BTreeMap<String, crate::lower::code_scanner::DataScannerWrapper>,
 }
 
 impl ExprLowerContext {

@@ -13,56 +13,32 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "Push notifications"
+sidebar_title: "Push notifications"
+description: "Configure FCM, APNs, and Web Push registration, read sys.notifications state, handle foreground alerts, and route notification taps."
 layout: "default"
 ---
 
-Aether provides a unified push notification contract across Android (Firebase
-Cloud Messaging), iOS (Apple Push Notification service), Web (W3C Push API
-with VAPID and a runtime-served Service Worker), Windows (Windows Push
-Notification Services / `AppNotificationManager`), and Flutter. Layouts read
-permission and registration state through `useNotifications()` or
-`rememberNotifications()`, prompt for permission or register device tokens
-through `Aether.notifications.*`, handle foreground arrivals with
-`onNotification`, and route notification taps directly into the app's
-navigation stack.
+Aether unifies push notification permission, token registration, foreground
+handling, and tap deep-linking across Android (Firebase Cloud Messaging), iOS
+(APNs), Web (W3C Push API with VAPID and `/_aether/sw.js`), and Flutter. Using
+notification APIs without enabling `"notifications"` in `aether_app_config.json`
+emits warning `AE2118`.
 
-## Configuring push notifications (`aether_app_config.json`)
+## Configure `notifications`
 
-By convention, setting `"notifications": true` enables push notifications using
-Aether's built-in versioned endpoints:
-
--   `register_endpoint`: `"/_aether/api/v1/push/register"`
--   `unregister_endpoint`: `"/_aether/api/v1/push/unregister"`
+Set `"notifications": true` in `aether_app_config.json` to use the built-in
+`/_aether/api/v1/push/{register,unregister}` endpoints, or pass an object to
+configure Android channels, Web Push VAPID keys, and foreground behavior:
 
 ```json
 {
-  "notifications": true
-}
-```
-
-When you need Android notification channels, a Web Push VAPID public key,
-foreground action routing, or custom external registration endpoints, pass a
-configuration object:
-
-```json
-{
-  "auth": {
-    "mode": "bearer"
-  },
   "notifications": {
     "enabled": true,
-    "register_endpoint": "/_aether/api/v1/push/register",
-    "unregister_endpoint": "/_aether/api/v1/push/unregister",
     "foreground": "banner",
     "android": {
       "transport": "fcm",
       "channels": [
-        {
-          "id": "uploads",
-          "name": "New uploads",
-          "importance": "high",
-          "description": "Notifications when a followed creator posts new media"
-        }
+        { "id": "uploads", "name": "New uploads", "importance": "high" }
       ]
     },
     "web": {
@@ -72,307 +48,61 @@ configuration object:
 }
 ```
 
-### Configuration rules (`STATE_SEMANTICS.md` §25)
+Custom `https://` `register_endpoint` and `unregister_endpoint` origins are
+automatically added to `auth.origins` when `auth.mode` is set so registration
+requests include user credentials.
 
-1.  **Convention over configuration:** Omitting `register_endpoint` or
-    `unregister_endpoint` defaults them to `"/_aether/api/v1/push/register"` and
-    `"/_aether/api/v1/push/unregister"`. Unversioned `/_aether/` push URLs
-    outside `/_aether/api/v1/` are rejected.
-2.  **Custom endpoints and credential attachment:** Either endpoint may be
-    overridden with a `/` path or an `https://` origin URL
-    (`http://localhost[:port]` in local development). When `auth.mode` is
-    enabled, custom `https://` push endpoint origins are automatically added to
-    `AuthPolicy.origins` so registration and unregistration requests carry the
-    user's credentials.
-3.  **Diagnostic `AE2118`:** Using `useNotifications()`,
-    `rememberNotifications()`, `Aether.notifications.*`, or `onNotification`
-    when `"notifications"` is not enabled in `aether_app_config.json` emits
-    compiler warning `AE2118`.
+## Read permission state and register in layouts
 
-## Reading notification state and registering in layouts
+| Dialect | State (`permission`, `registered`) | Actions and foreground handler |
+| :--- | :--- | :--- |
+| **Compose** | `val (permission, registered) = rememberNotifications()` | `Aether.notifications.requestPermission(...)`, `register()`, `unregister()`, `Modifier.onNotification { ... }` |
+| **SwiftUI** | `@Environment(\.aetherNotifications) private var n` | `n.requestPermission()`, `n.unregister()`, `.onNotification { ... }` |
+| **JSX** | `const { permission, registered, requestPermission, register, unregister } = useNotifications()` | `requestPermission().then(() => register())`, `onNotification={(e) => ...}` |
+| **Flutter** | `final n = useNotifications()` | `n.requestPermission()`, `n.register()`, `n.unregister()` |
 
-Layouts read `sys.notifications.*` and dispatch `COMMAND_TYPE_NOTIFICATIONS`
-operations (`request_permission`, `register`, `unregister`) through
-`rememberNotifications()` in Compose, `@Environment(\.aetherNotifications)` in
-SwiftUI, `useNotifications()` in JSX, or `useNotifications()` /
-`Aether.notifications.*` in Flutter:
+*   **Read-only keys**: `sys.notifications.permission` (`"default"`,
+    `"granted"`, `"denied"`, or `"provisional"`) and
+    `sys.notifications.registered` (`boolean`). Calling `register()` before
+    permission is `"granted"` or `"provisional"` rejects locally with
+    `"permission_not_granted"`.
+*   **Token rotation and account switches**: Clients post
+    `{ appVersion, locale, platform, token, transport }` to `register_endpoint`,
+    re-post automatically on OS token rotation, and unregister + re-register
+    automatically whenever `sys.auth.account.id` changes.
 
-\=== "Compose"
+## Payload format and tap routing
 
-```kotlin
-package app.screens
-
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-
-@Composable
-fun NotificationSettingsScreen() {
-  var statusMessage by remember { mutableStateOf("") }
-  val (permission, registered) = rememberNotifications()
-
-  Column(
-    modifier =
-      Modifier.padding(16.dp).onNotification { event ->
-        statusMessage = "New alert: ${event.title} (${event.route})"
-      },
-    verticalArrangement = Arrangement.spacedBy(12.dp),
-  ) {
-    Text(text = "Permission: $permission")
-    if (permission == "default") {
-      Button(
-        onClick = {
-          Aether.notifications.requestPermission(
-            onSuccess = { Aether.notifications.register() },
-            onError = { err -> statusMessage = err.message },
-          )
-        }
-      ) {
-        Text("Enable notifications")
-      }
-    }
-    if (registered) {
-      Button(onClick = { Aether.notifications.unregister() }) {
-        Text("Mute this device")
-      }
-    }
-  }
-}
-```
-
-\=== "SwiftUI"
-
-```swift
-import SwiftUI
-
-@Screen(title: "Notification Settings")
-struct NotificationSettingsScreen: View {
-  @State private var statusMessage = ""
-  @Environment(\.aetherNotifications) private var notifications
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("Permission: \(notifications.permission)")
-      if notifications.permission == "default" {
-        Button("Enable notifications") {
-          notifications.requestPermission()
-        }
-      }
-      if notifications.registered {
-        Button("Mute this device") {
-          notifications.unregister()
-        }
-      }
-      if !statusMessage.isEmpty {
-        Text(statusMessage)
-      }
-    }
-    .padding(16)
-    .onNotification { event in
-      statusMessage = "New alert: \(event.title) (\(event.route))"
-    }
-  }
-}
-```
-
-\=== "JSX"
-
-```tsx
-export default function NotificationSettingsScreen() {
-  const { permission, registered, requestPermission, register, unregister } = useNotifications();
-  const [statusMessage, setStatusMessage] = useState("");
-
-  return (
-    <div
-      style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16 }}
-      onNotification={(e) => {
-        setStatusMessage(`New alert: ${e.title} (${e.route})`);
-      }}
-    >
-      <p>Permission: {permission}</p>
-      <p>Registered: {registered ? "yes" : "no"}</p>
-      <div style={{ display: "flex", gap: 8 }}>
-        {permission === "default" && (
-          <button
-            onClick={() =>
-              requestPermission()
-                .then(() => register())
-                .catch((err) => setStatusMessage(err.error))
-            }
-          >
-            Enable notifications
-          </button>
-        )}
-        {permission === "granted" && !registered && (
-          <button onClick={() => register().catch((err) => setStatusMessage(err.error))}>
-            Register device
-          </button>
-        )}
-        {registered && (
-          <button onClick={() => unregister()}>
-            Mute this device
-          </button>
-        )}
-      </div>
-      {statusMessage !== "" && <p>{statusMessage}</p>}
-    </div>
-  );
-}
-```
-
-\=== "Flutter"
-
-```dart
-import 'package:flutter/material.dart';
-
-class NotificationSettingsScreen extends StatefulWidget {
-  const NotificationSettingsScreen({super.key});
-
-  @override
-  State<NotificationSettingsScreen> createState() =>
-      _NotificationSettingsScreenState();
-}
-
-class _NotificationSettingsScreenState
-    extends State<NotificationSettingsScreen> {
-  String statusMessage = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final notifications = useNotifications();
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        spacing: 12,
-        children: [
-          Text('Permission: ${notifications.permission}'),
-          if (notifications.permission == 'default')
-            ElevatedButton(
-              onPressed: () => notifications.requestPermission(),
-              child: const Text('Enable notifications'),
-            ),
-          if (notifications.registered)
-            ElevatedButton(
-              onPressed: () => notifications.unregister(),
-              child: const Text('Mute this device'),
-            ),
-          if (statusMessage.isNotEmpty) Text(statusMessage),
-        ],
-      ),
-    );
-  }
-}
-```
-
-### Read-only state keys
-
-| Key                            | Type      | Value                          |
-| :----------------------------- | :-------- | :----------------------------- |
-| `sys.notifications.permission` | `string`  | `"default"`, `"granted"`,      |
-:                                :           : `"denied"`, or `"provisional"` :
-| `sys.notifications.registered` | `boolean` | `true` after a `2xx`           |
-:                                :           : registration response,         :
-:                                :           : otherwise `false`              :
-
-Direct writes to `sys.notifications` or `sys.notifications.*` from layout
-commands, scripts, or server state deltas are rejected by the state store.
-
-### Registration and account-switch lifecycle
-
--   **Permission prerequisite:** `register()` requires
-    `sys.notifications.permission` to be `"granted"` or `"provisional"`. If
-    permission is `"default"` or `"denied"`, `register()` rejects with
-    `$event.error = "permission_not_granted"` without making a network request.
--   **Unified registration body:** Every platform posts JSON to
-    `<register_endpoint>` and `<unregister_endpoint>`:
-
-    ```json
-    {
-      "appVersion": "1.2.0",
-      "locale": "en-US",
-      "platform": "android",
-      "token": "<device_token_or_web_push_subscription_json>",
-      "transport": "fcm"
-    }
-    ```
-
--   **Token rotation:** When the OS push transport rotates its device token
-    while `sys.notifications.registered` is `true`, the client automatically
-    posts the updated token to `<register_endpoint>`.
-
--   **Account change:** Whenever `sys.auth.account.id` changes, the client
-    unregisters the previous account's binding, resets
-    `sys.notifications.registered` to `false`, and when transitioning to a new
-    signed-in account with granted permission, automatically registers the
-    device token under the new account's credentials.
-
-## Notification payload and tap routing
-
-Push notifications carry an `aether` envelope alongside platform display fields:
+Include an `aether` envelope alongside platform display fields:
 
 ```json
 {
   "aether": {
     "id": "notif_42",
     "route": "/watch",
-    "params": {
-      "v": "abc123"
-    },
+    "params": { "v": "abc123" },
     "channel": "uploads"
   }
 }
 ```
 
-### Tap routing rules (`STATE_SEMANTICS.md` §25 rule 3)
+*   **Cold and warm taps**: Cold-start taps boot directly onto the target route
+    (`/watch?v=abc123`) instead of `default_route`; warm taps push onto the
+    active router stack. Targets must start with `/`, omit `//` and `#`, and
+    match a known app route; duplicate `aether.id` taps are ignored.
+*   **Foreground mode**: `"banner"` (default) shows the OS banner while open;
+    `"action"` suppresses the banner and dispatches `onNotification` on the
+    active screen with `$event = { id, route, params, title, body }`.
 
-1.  **Cold start:** Tapping a notification when the app is not running boots the
-    app directly onto the resolved notification route (for example,
-    `/watch?v=abc123`) instead of `default_route`.
-2.  **Warm tap:** Tapping a notification while the app is running navigates the
-    active router stack to the resolved route.
-3.  **Route allowlist validation:** The target `route` must start with `/`, must
-    not start with `//` or contain `#`, and must match a route in the app's
-    route table. External URLs or unknown routes are ignored.
-4.  **Deduplication:** Repeated taps carrying the same non-empty `aether.id` are
-    deduplicated so a single notification is never routed twice.
-5.  **Foreground mode:** When `"foreground": "banner"` (the default), the OS
-    displays the system banner even while the app is open. When
-    `"foreground": "action"`, the system banner is suppressed while the app is
-    in the foreground and the active screen's `onNotification` handler runs with
-    `$event = { id, route, params, title, body }`.
+## Platform transports and dispatch
 
-## Platform transports
-
-### Android (FCM)
-
-When `"android": { "transport": "fcm" }` is enabled (the default when
-`"notifications"` is enabled), `aether scaffold` and `build_platform` generate:
-
--   `android.permission.POST_NOTIFICATIONS` and default channel metadata in
-    `AndroidManifest.xml`;
--   `AetherFcmMessagingService` and the `aether_push_fcm` adapter
-    (`AetherPushFcm`), which `AetherNotifications.configure` installs
-    automatically.
-
-Host `Activity` classes forward launch and `onNewIntent` intents through
-`AetherNotifications.handleLaunchIntent(intent)` (or
-`AetherIntents.extractNotificationPayload(intent)`). Apps using an alternative
-Android push provider can assign a custom `PushTransport` to
-`AetherNotifications.transport`.
-
-### iOS (APNs)
-
-The iOS SDK includes a zero-dependency `ApnsPushTransport` backed by
-`UNUserNotificationCenter` and `UIApplication.registerForRemoteNotifications()`,
-and `aether scaffold` stages `AetherApp.entitlements` with `aps-environment`.
-Forward APNs callbacks in your `UIApplicationDelegate` (or attach
-`@UIApplicationDelegateAdaptor(AetherAppDelegate.self)` directly in a SwiftUI
-`App`):
+*   **Android (FCM)**: Scaffolding generates `POST_NOTIFICATIONS`, channel
+    metadata, and `AetherFcmMessagingService`. Custom host `Activity` classes
+    forward intents to `AetherNotifications.handleLaunchIntent(intent)` (or set
+    a custom `AetherNotifications.transport`).
+*   **iOS (APNs)**: Attach
+    `@UIApplicationDelegateAdaptor(AetherAppDelegate.self)` or forward callbacks
+    in your `UIApplicationDelegate`:
 
 <!-- snippet: host -->
 
@@ -407,49 +137,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 }
 ```
 
-### Web (W3C Push API & Service Worker)
-
-On the web, the Aether server and static builds serve `/_aether/sw.js` with the
-`Service-Worker-Allowed: /` header. When `web.vapid_public_key` is configured,
-the lazy `notifications` plugin registers `/_aether/sw.js`, subscribes via
-`PushManager.subscribe({ userVisibleOnly: true, applicationServerKey })`, and
-sends the serialized `PushSubscription` JSON as `token` with
-`transport: "web_push"`.
-
-## Server endpoints and push dispatch
-
-The Aether server mounts `POST /_aether/api/v1/push/register`,
-`POST /_aether/api/v1/push/unregister`, and `GET /_aether/sw.js` out of the box,
-managing token registration across platforms.
-
-To send notifications to subscribed clients, dispatch an HTTP request to the push API
-or use the CLI:
+*   **Web Push**: The server serves `/_aether/sw.js` with
+    `Service-Worker-Allowed: /` and subscribes via `PushManager.subscribe` using
+    `web.vapid_public_key`.
+*   **Send a push notification**: Call `POST /_aether/api/v1/push/send` with
+    `Authorization: Bearer <secret>` or run:
 
 ```bash
-bin/aether push \
-  --principal="user_123" \
-  --title="New upload" \
-  --body="Ada posted a new video" \
-  --route="/watch" \
-  --param="v=abc123"
+aether push --principal="user_123" --title="New upload" \
+  --body="Ada posted a video" --route="/watch" --param="v=abc123"
 ```
 
-Or invoke the HTTP endpoint directly:
+## What's next
 
-```http
-POST /_aether/api/v1/push/send HTTP/1.1
-Host: app.example.com
-Authorization: Bearer <push_server_secret>
-Content-Type: application/json
-
-{
-  "principal": "user_123",
-  "title": "New upload",
-  "body": "Ada posted a new video",
-  "route": "/watch",
-  "params": {
-    "v": "abc123"
-  },
-  "channel": "uploads"
-}
-```
+*   Bind user accounts in [Authentication](auth).
+*   Configure server endpoints in [Configure the server](server).

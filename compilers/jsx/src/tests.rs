@@ -69,3 +69,4 @@ mod fix;
 mod forms;
 mod hooks;
 mod libraries;
+mod prerender;

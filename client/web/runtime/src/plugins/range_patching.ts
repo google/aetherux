@@ -2254,7 +2254,11 @@ function rebindRowElement(
   ctx: BindingContext,
   sharedRowProps: Record<string, any>,
 ): void {
-  const itemData = (rowEl as any)[AE.EXPANDO_ITEM_DATA];
+  const rowRec = rowEl as unknown as Record<string, unknown>;
+  if (rowRec[AE.EXPANDO_ITEM_DATA] === undefined) {
+    seedHydratedItem(rowEl);
+  }
+  const itemData = rowRec[AE.EXPANDO_ITEM_DATA];
   const seededIdx = (rowEl as any).__aeItemIndex;
   const itemIndex =
     typeof seededIdx === 'number' ? seededIdx : ssrItemIndex(rowEl) || 0;

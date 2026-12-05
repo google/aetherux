@@ -763,6 +763,17 @@ pub fn proto_ast_to_js_body_internal(
             !comp.has_loop_condition() || is_bool_const(&comp.loop_condition(), true);
         let has_trivial_result = !comp.has_result() || is_ident(&comp.result(), accu_var);
 
+        let wrap_arrow_body = |js: &str| {
+            // Concise arrow bodies starting with `{` are parsed as block
+            // statements in JS, so object literals (`{...t, selected: ...}`)
+            // must be parenthesized.
+            if js.starts_with('{') {
+                format!("({js})")
+            } else {
+                js.to_string()
+            }
+        };
+
         if loop_step.has_call_expr() && has_trivial_result {
             let call = loop_step.call_expr();
             let func = call.function().to_str().unwrap_or("");
@@ -776,7 +787,9 @@ pub fn proto_ast_to_js_body_internal(
                         proto_ast_to_js_body_internal(&a0, fallback_override, &sub_locals);
                     return format!(
                         "((__ae_r) => Array.isArray(__ae_r) ? __ae_r.filter(({}) => {}) : [])({})",
-                        iter_var, pred_js, iter_range
+                        iter_var,
+                        wrap_arrow_body(&pred_js),
+                        iter_range
                     );
                 }
                 if comp.accu_init().has_const_expr() {
@@ -790,7 +803,10 @@ pub fn proto_ast_to_js_body_internal(
                         let method_js = if has_trivial_cond { "findLast" } else { "find" };
                         return format!(
                             "((__ae_r) => Array.isArray(__ae_r) ? (__ae_r.{}(({}) => {}) ?? null) : null)({})",
-                            method_js, iter_var, pred_js, iter_range
+                            method_js,
+                            iter_var,
+                            wrap_arrow_body(&pred_js),
+                            iter_range
                         );
                     }
                     if init_const.has_bool_value()
@@ -802,7 +818,9 @@ pub fn proto_ast_to_js_body_internal(
                             proto_ast_to_js_body_internal(&a0, fallback_override, &sub_locals);
                         return format!(
                             "((__ae_r) => Array.isArray(__ae_r) ? __ae_r.some(({}) => {}) : false)({})",
-                            iter_var, pred_js, iter_range
+                            iter_var,
+                            wrap_arrow_body(&pred_js),
+                            iter_range
                         );
                     }
                     if init_const.has_bool_value()
@@ -814,7 +832,9 @@ pub fn proto_ast_to_js_body_internal(
                             proto_ast_to_js_body_internal(&a0, fallback_override, &sub_locals);
                         return format!(
                             "((__ae_r) => Array.isArray(__ae_r) ? __ae_r.every(({}) => {}) : true)({})",
-                            iter_var, pred_js, iter_range
+                            iter_var,
+                            wrap_arrow_body(&pred_js),
+                            iter_range
                         );
                     }
                 }
@@ -843,7 +863,9 @@ pub fn proto_ast_to_js_body_internal(
                             );
                             return format!(
                                 "((__ae_r) => Array.isArray(__ae_r) ? __ae_r.map(({}) => {}) : [])({})",
-                                iter_var, transform_js, iter_range
+                                iter_var,
+                                wrap_arrow_body(&transform_js),
+                                iter_range
                             );
                         }
                     }

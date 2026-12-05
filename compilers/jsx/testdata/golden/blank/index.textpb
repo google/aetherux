@@ -13,41 +13,7 @@ root {
     children {
       id: "n_FGGPve"
       type: NODE_TYPE_TEXT
-      state_bindings {
-        ast {
-          call_expr {
-            function: "_+_"
-            args {
-              call_expr {
-                function: "_+_"
-                args {
-                  const_expr {
-                    string_value: "Welcome to "
-                  }
-                }
-                args {
-                  struct_expr {
-                    entries {
-                      field_key: "APP_NAME"
-                      value {
-                        ident_expr {
-                          name: "APP_NAME"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-            args {
-              const_expr {
-                string_value: "! 🚀"
-              }
-            }
-          }
-        }
-        field: BINDING_FIELD_VALUE
-      }
+      text_value: "Welcome to {{APP_NAME}}! 🚀"
       component_props {
         key: "color"
         value {
@@ -70,7 +36,7 @@ root {
     children {
       id: "n_jwo5zH"
       type: NODE_TYPE_TEXT
-      text_value: "Your clean, cross-platform AetherUX application is ready."
+      text_value: "Your clean, cross-platform Aether application is ready."
       component_props {
         key: "color"
         value {

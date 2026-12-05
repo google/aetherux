@@ -1,0 +1,329 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Android, Kotlin, and Java libraries: Maven artifacts (MODULE.bazel and
+# bazel/android.MODULE.bazel `maven.install`), under the names BUILD files use.
+# Aliases (and `android_library` for several artifacts), not `java_library`
+# wrappers, so the Android resources in AARs reach the apps and tests.
+
+load("@rules_java//java:defs.bzl", "java_library")
+load("//build_defs:android.bzl", "android_library")
+
+package(default_visibility = ["//visibility:public"])
+
+licenses(["notice"])
+
+android_library(
+    name = "androidx_activity",
+    exports = [
+        "@maven//:androidx_activity_activity",
+        "@maven//:androidx_activity_activity_ktx",
+    ],
+)
+
+alias(
+    name = "androidx_activity_compose",
+    actual = "@maven//:androidx_activity_activity_compose",
+)
+
+alias(
+    name = "androidx_annotation",
+    actual = "@maven//:androidx_annotation_annotation",
+)
+
+alias(
+    name = "androidx_appcompat",
+    actual = "@maven//:androidx_appcompat_appcompat",
+)
+
+alias(
+    name = "androidx_appfunctions",
+    actual = "@maven//:androidx_appfunctions_appfunctions",
+)
+
+# Marks the libraries the AppFunctions code generator runs over
+# (build_defs/android.bzl adds its KSP plugin to libraries that
+# depend on this).
+
+java_library(name = "androidx_appfunctions_compiler")
+
+alias(
+    name = "androidx_appfunctions_testing",
+    actual = "@maven//:androidx_appfunctions_appfunctions_testing",
+)
+
+alias(
+    name = "androidx_camera_camera2",
+    actual = "@maven//:androidx_camera_camera_camera2",
+)
+
+alias(
+    name = "androidx_camera_core",
+    actual = "@maven//:androidx_camera_camera_core",
+)
+
+alias(
+    name = "androidx_camera_lifecycle",
+    actual = "@maven//:androidx_camera_camera_lifecycle",
+)
+
+alias(
+    name = "androidx_camera_view",
+    actual = "@maven//:androidx_camera_camera_view",
+)
+
+alias(
+    name = "androidx_compose_animation",
+    actual = "@maven//:androidx_compose_animation_animation",
+)
+
+alias(
+    name = "androidx_compose_animation_animation_core",
+    actual = "@maven//:androidx_compose_animation_animation_core",
+)
+
+alias(
+    name = "androidx_compose_foundation",
+    actual = "@maven//:androidx_compose_foundation_foundation",
+)
+
+alias(
+    name = "androidx_compose_foundation_layout",
+    actual = "@maven//:androidx_compose_foundation_foundation_layout",
+)
+
+alias(
+    name = "androidx_compose_material",
+    actual = "@maven//:androidx_compose_material_material",
+)
+
+alias(
+    name = "androidx_compose_material3",
+    actual = "@maven//:androidx_compose_material3_material3",
+)
+
+alias(
+    name = "androidx_compose_material_icons_core",
+    actual = "@maven//:androidx_compose_material_material_icons_core",
+)
+
+alias(
+    name = "androidx_compose_runtime",
+    actual = "@maven//:androidx_compose_runtime_runtime",
+)
+
+alias(
+    name = "androidx_compose_ui",
+    actual = "@maven//:androidx_compose_ui_ui",
+)
+
+alias(
+    name = "androidx_compose_ui_geometry",
+    actual = "@maven//:androidx_compose_ui_ui_geometry",
+)
+
+alias(
+    name = "androidx_compose_ui_graphics",
+    actual = "@maven//:androidx_compose_ui_ui_graphics",
+)
+
+alias(
+    name = "androidx_compose_ui_test",
+    actual = "@maven//:androidx_compose_ui_ui_test",
+)
+
+alias(
+    name = "androidx_compose_ui_test_junit4",
+    actual = "@maven//:androidx_compose_ui_ui_test_junit4",
+)
+
+alias(
+    name = "androidx_compose_ui_test_manifest",
+    actual = "@maven//:androidx_compose_ui_ui_test_manifest",
+)
+
+alias(
+    name = "androidx_compose_ui_text",
+    actual = "@maven//:androidx_compose_ui_ui_text",
+)
+
+alias(
+    name = "androidx_compose_ui_unit",
+    actual = "@maven//:androidx_compose_ui_ui_unit",
+)
+
+android_library(
+    name = "androidx_core",
+    exports = [
+        "@maven//:androidx_core_core",
+        "@maven//:androidx_core_core_ktx",
+    ],
+)
+
+alias(
+    name = "androidx_customview",
+    actual = "@maven//:androidx_customview_customview",
+)
+
+alias(
+    name = "androidx_lifecycle_common",
+    actual = "@maven//:androidx_lifecycle_lifecycle_common",
+)
+
+android_library(
+    name = "androidx_lifecycle_runtime",
+    exports = [
+        "@maven//:androidx_lifecycle_lifecycle_runtime",
+        "@maven//:androidx_lifecycle_lifecycle_runtime_ktx",
+    ],
+)
+
+android_library(
+    name = "androidx_lifecycle_viewmodel",
+    exports = [
+        "@maven//:androidx_lifecycle_lifecycle_viewmodel",
+        "@maven//:androidx_lifecycle_lifecycle_viewmodel_ktx",
+    ],
+)
+
+alias(
+    name = "androidx_navigation_common",
+    actual = "@maven//:androidx_navigation_navigation_common",
+)
+
+alias(
+    name = "androidx_navigation_compose",
+    actual = "@maven//:androidx_navigation_navigation_compose",
+)
+
+alias(
+    name = "androidx_navigation_runtime",
+    actual = "@maven//:androidx_navigation_navigation_runtime",
+)
+
+alias(
+    name = "androidx_profileinstaller",
+    actual = "@maven//:androidx_profileinstaller_profileinstaller",
+)
+
+alias(
+    name = "androidx_recyclerview",
+    actual = "@maven//:androidx_recyclerview_recyclerview",
+)
+
+android_library(
+    name = "androidx_savedstate",
+    exports = [
+        "@maven//:androidx_savedstate_savedstate",
+        "@maven//:androidx_savedstate_savedstate_ktx",
+    ],
+)
+
+alias(
+    name = "androidx_test_core",
+    actual = "@maven//:androidx_test_core",
+)
+
+alias(
+    name = "androidx_test_ext_junit",
+    actual = "@maven//:androidx_test_ext_junit",
+)
+
+alias(
+    name = "androidx_test_monitor",
+    actual = "@maven//:androidx_test_monitor",
+)
+
+alias(
+    name = "androidx_test_runner",
+    actual = "@maven//:androidx_test_runner",
+)
+
+alias(
+    name = "androidx_webkit",
+    actual = "@maven//:androidx_webkit_webkit",
+)
+
+alias(
+    name = "coil_compose",
+    actual = "@maven//:io_coil_kt_coil3_coil_compose_android",
+)
+
+alias(
+    name = "junit",
+    actual = "@maven//:junit_junit",
+)
+
+java_library(
+    name = "kotlinx_coroutines",
+    exports = [
+        "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
+        "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core_jvm",
+    ],
+)
+
+alias(
+    name = "kotlinx_coroutines_jvm",
+    actual = "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_core_jvm",
+)
+
+alias(
+    name = "listenablefuture",
+    actual = "@maven//:com_google_guava_listenablefuture",
+)
+
+alias(
+    name = "lottie",
+    actual = "@maven//:com_airbnb_android_lottie",
+)
+
+alias(
+    name = "lottie_compose",
+    actual = "@maven//:com_airbnb_android_lottie_compose",
+)
+
+java_library(
+    name = "robolectric",
+    exports = [
+        "@maven//:androidx_test_core",
+        "@maven//:androidx_test_ext_junit",
+        "@maven//:org_robolectric_robolectric",
+    ],
+)
+
+alias(
+    name = "truth",
+    actual = "@maven//:com_google_truth_truth",
+)
+
+# Bitmap capture of Compose nodes in Robolectric tests.
+android_library(
+    name = "screendiffing_compose",
+    testonly = True,
+    srcs = [
+        "screendiffing/ScreenCapture.kt",
+        "screendiffing/SemanticsNodeCapture.kt",
+    ],
+    deps = [
+        "//deps/java:androidx_compose_ui",
+        "//deps/java:androidx_compose_ui_graphics",
+        "//deps/java:androidx_compose_ui_test",
+    ],
+)
+
+alias(
+    name = "screendiffing_espresso",
+    testonly = True,
+    actual = ":screendiffing_compose",
+)

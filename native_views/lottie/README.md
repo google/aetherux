@@ -26,8 +26,7 @@ Android, iOS and the web, and the same as Aether's SVG animations.
 | Android  | lottie-compose                                               |
 | iOS      | Swift Lottie                                                 |
 | Web      | lottie-web light, SVG renderer only and no expression engine |
-:          : (staged from `third_party/javascript/lottie` or              :
-:          : `node_modules/lottie-web`)                                   :
+:          : (built by Bazel or staged from `node_modules/lottie-web`)    :
 
 ## Use
 
@@ -49,7 +48,7 @@ animation loads, if it fails to load, on untrusted routes where a `url` isn't
 
 ## Security
 
-*   Payloads over 4 MiB are not parsed.
+*   Payloads over 4 MiB aren't parsed.
 *   On untrusted routes only `https` URLs are fetched.
 *   Lottie expressions never run (lottie-web light has no expression engine, and
-    the native players are not given any).
+    the native players aren't given any).

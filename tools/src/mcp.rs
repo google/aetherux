@@ -19,19 +19,24 @@
 //! runtime telemetry surface over JSON-RPC 2.0 stdio transport (supporting both
 //! MCP newline-delimited JSON and `Content-Length` framed streams).
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use aether_compiler::{
     compile_screen, fix_source, preload_dependencies, CompileOptions, CompilerProfile,
     DiagnosticSink, FixOptions, MemoryFileResolver, Source, Trust,
 };
-use aether_fit::{calibrated_font_sizes, fit, pixel, FitOptions, Stop};
+use aether_fit::{
+    calibrated_font_sizes, find_params, fit, fit_guided, infer_mock_density, pixel, FitOptions,
+    FitProgress, ProgressSink, Stop,
+};
 use aether_i18n_catalog::CatalogBundle;
 use aether_render_lib::{
     audit_layout_penalty, audit_pb_bytes, audit_session, compare_pixmap_to_golden_with_diff,
@@ -94,23 +99,202 @@ pub fn run_mcp_cli(args: &[String]) -> Result<(), String> {
             return Ok(());
         }
     }
-    let stdin = std::io::stdin();
-    let stdout = std::io::stdout();
-    let mut reader = BufReader::new(stdin.lock());
-    let mut writer = stdout.lock();
+    let mut reader = BufReader::new(std::io::stdin());
+    let mut writer = std::io::stdout();
     serve_stdio(&mut reader, &mut writer)
 }
 
-/// Runs the MCP JSON-RPC 2.0 stdio loop until EOF.
-pub fn serve_stdio<R: BufRead, W: Write>(reader: &mut R, writer: &mut W) -> Result<(), String> {
-    let mut default_framing = WireFraming::NewlineDelimited;
-    while let Some((msg, framing)) = read_rpc_message(reader, default_framing)? {
-        default_framing = framing;
-        if let Some(resp) = handle_incoming_payload(&msg) {
-            write_rpc_message(writer, &resp, framing)?;
-        }
+/// What the tool call running on this thread may use (see [`serve_stdio`]).
+#[derive(Clone)]
+struct CallContext {
+    /// The request's `_meta.progressToken`, when the client asked for progress.
+    progress_token: Option<Value>,
+    /// Where notifications go (the writer thread), in the request's framing.
+    notify: mpsc::Sender<(Value, WireFraming)>,
+    framing: WireFraming,
+    /// Set by a `notifications/cancelled` for this request.
+    cancel: Arc<AtomicBool>,
+}
+
+thread_local! {
+    static CALL: RefCell<Option<CallContext>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with `ctx` as the current call's context.
+fn with_call_context<T>(ctx: CallContext, f: impl FnOnce() -> T) -> T {
+    let previous = CALL.with(|c| c.replace(Some(ctx)));
+    let out = f();
+    CALL.with(|c| *c.borrow_mut() = previous);
+    out
+}
+
+/// The current call's cancel flag (none outside [`serve_stdio`], as in unit tests).
+fn current_cancel() -> Option<Arc<AtomicBool>> {
+    CALL.with(|c| c.borrow().as_ref().map(|ctx| ctx.cancel.clone()))
+}
+
+/// Sends `notifications/progress` for the current call, when its client asked for progress.
+#[derive(Clone)]
+struct ProgressReporter {
+    token: Value,
+    notify: mpsc::Sender<(Value, WireFraming)>,
+    framing: WireFraming,
+    /// The last `progress` value sent: MCP requires it to increase with every notification.
+    sent: Arc<AtomicU64>,
+    last_at: Arc<Mutex<Option<Instant>>>,
+}
+
+impl ProgressReporter {
+    /// The current call's reporter, if its request carried a progress token.
+    fn current() -> Option<Self> {
+        CALL.with(|c| {
+            let ctx = c.borrow();
+            let ctx = ctx.as_ref()?;
+            Some(Self {
+                token: ctx.progress_token.clone()?,
+                notify: ctx.notify.clone(),
+                framing: ctx.framing,
+                sent: Arc::new(AtomicU64::new(0)),
+                last_at: Arc::new(Mutex::new(None)),
+            })
+        })
     }
-    Ok(())
+
+    /// Sends `message`, unless the last notification went out less than `every` ago.
+    fn report(&self, message: String, every: Duration) {
+        if let Ok(mut last) = self.last_at.lock() {
+            if last.is_some_and(|t| t.elapsed() < every) {
+                return;
+            }
+            *last = Some(Instant::now());
+        }
+        let progress = self.sent.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.notify.send((
+            json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": { "progressToken": self.token, "progress": progress, "message": message },
+            }),
+            self.framing,
+        ));
+    }
+
+    /// A [`ProgressSink`] reporting one fit pass as `label: n/max renders, best x%`.
+    fn fit_sink(&self, label: &'static str, every: Duration) -> ProgressSink {
+        let reporter = self.clone();
+        ProgressSink::new(move |p: &FitProgress| {
+            let best =
+                if p.best.is_finite() { format!(", best {:.1}%", p.best) } else { String::new() };
+            reporter
+                .report(format!("{label}: {}/{} renders{best}", p.renders, p.max_renders), every);
+        })
+    }
+}
+
+/// A request's id as a map key (`1` and `"1"` differ, as in JSON-RPC).
+fn request_key(msg: &Value) -> Option<String> {
+    let id = msg.get("id")?;
+    msg.get("method")?;
+    serde_json::to_string(id).ok()
+}
+
+/// The request a `notifications/cancelled` names.
+fn cancelled_request_key(msg: &Value) -> Option<String> {
+    if msg.get("method").and_then(Value::as_str) != Some("notifications/cancelled") {
+        return None;
+    }
+    serde_json::to_string(msg.get("params")?.get("requestId")?).ok()
+}
+
+/// Runs the MCP JSON-RPC 2.0 stdio loop until EOF.
+///
+/// Three threads: one reads `reader` (and acts on `notifications/cancelled` and answers `ping`
+/// at once, even while a tool runs), this one handles requests in order, and one writes
+/// responses and the `notifications/progress` a running tool sends (`aether_fit`) to `writer`.
+pub fn serve_stdio<R: BufRead + Send, W: Write + Send>(
+    reader: &mut R,
+    writer: &mut W,
+) -> Result<(), String> {
+    let inflight: Mutex<HashMap<String, Arc<AtomicBool>>> = Mutex::new(HashMap::new());
+    let (out_tx, out_rx) = mpsc::channel::<(Value, WireFraming)>();
+    let (req_tx, req_rx) = mpsc::channel::<(Value, WireFraming)>();
+    std::thread::scope(|scope| {
+        let writer_thread = scope.spawn(move || -> Result<(), String> {
+            for (msg, framing) in out_rx {
+                write_rpc_message(writer, &msg, framing)?;
+            }
+            Ok(())
+        });
+        let inflight_ref = &inflight;
+        let ping_tx = out_tx.clone();
+        let reader_thread = scope.spawn(move || -> Result<(), String> {
+            let mut default_framing = WireFraming::NewlineDelimited;
+            while let Some((msg, framing)) = read_rpc_message(reader, default_framing)? {
+                default_framing = framing;
+                // Answered here, so a client's liveness ping is not stuck behind a long fit.
+                if msg.get("method").and_then(Value::as_str) == Some("ping") {
+                    if let Some(id) = msg.get("id") {
+                        let _ = ping_tx.send((rpc_ok(id.clone(), json!({})), framing));
+                        continue;
+                    }
+                }
+                if let Some(key) = cancelled_request_key(&msg) {
+                    if let Some(flag) = inflight_ref.lock().ok().and_then(|m| m.get(&key).cloned())
+                    {
+                        flag.store(true, Ordering::Relaxed);
+                    }
+                    continue;
+                }
+                // Registered before queueing: a cancel may arrive before the request starts.
+                if let Some(key) = request_key(&msg) {
+                    if let Ok(mut m) = inflight_ref.lock() {
+                        m.insert(key, Arc::new(AtomicBool::new(false)));
+                    }
+                }
+                if req_tx.send((msg, framing)).is_err() {
+                    break;
+                }
+            }
+            Ok(())
+        });
+        for (msg, framing) in req_rx {
+            let key = request_key(&msg);
+            let cancel = key
+                .as_ref()
+                .and_then(|k| inflight.lock().ok().and_then(|m| m.get(k).cloned()))
+                .unwrap_or_default();
+            let forget = |key: &Option<String>| {
+                // Only this request's own entry: a client may reuse an id once it has answered.
+                if let (Some(k), Ok(mut m)) = (key, inflight.lock()) {
+                    if m.get(k).is_some_and(|f| Arc::ptr_eq(f, &cancel)) {
+                        m.remove(k);
+                    }
+                }
+            };
+            // Cancelled while queued: never started, so no response (as MCP asks).
+            if cancel.load(Ordering::Relaxed) {
+                forget(&key);
+                continue;
+            }
+            let ctx = CallContext {
+                progress_token: msg.pointer("/params/_meta/progressToken").cloned(),
+                notify: out_tx.clone(),
+                framing,
+                cancel: cancel.clone(),
+            };
+            let resp = with_call_context(ctx, || handle_incoming_payload(&msg));
+            forget(&key);
+            if let Some(resp) = resp {
+                if out_tx.send((resp, framing)).is_err() {
+                    break;
+                }
+            }
+        }
+        drop(out_tx);
+        let read = reader_thread.join().map_err(|_| "MCP reader thread panicked".to_string())?;
+        let wrote = writer_thread.join().map_err(|_| "MCP writer thread panicked".to_string())?;
+        read.and(wrote)
+    })
 }
 
 /// Reads a single JSON-RPC message from `reader`, auto-detecting `Content-Length`
@@ -232,7 +416,7 @@ pub fn handle_single_request(req: &Value) -> Option<Value> {
                         "name": SERVER_NAME,
                         "version": SERVER_VERSION
                     },
-                    "instructions": "Aether UX MCP Server. Use `aether_validate` to compile and audit screens across 4 viewports, `aether_render` (mode='single' or 'quad') to inspect rendered PNGs, `aether_sim` to test interactive taps/drags and view keyframe filmstrips, `aether_fix` to apply the compiler's machine-applicable fixes when a screen fails to compile, `aether_inspect` + `aether_fit` for pixel-accurate design-to-code, and `aether_i18n` for localization."
+                    "instructions": "Aether UX MCP Server. Use `aether_validate` to compile and audit screens across 4 viewports, `aether_render` (mode='single' or 'quad') to inspect rendered PNGs, `aether_sim` to test interactive taps/drags and view keyframe filmstrips, `aether_fix` to apply the compiler's machine-applicable fixes when a screen fails to compile, `aether_inspect` + `aether_fit` for pixel-accurate design-to-code (with `renderer` to score on the platform's own renderer; `aether_doctor` lists which are available), and `aether_i18n` for localization. For code in apps that do not use the Aether runtime (stock SwiftUI, Compose, Flutter, React), pass `standalone: true`."
                 }),
             ))
         }
@@ -448,8 +632,18 @@ fn prompt_definitions() -> Vec<Value> {
                     "required": false
                 },
                 {
+                    "name": "renderer",
+                    "description": "Optional native renderer for aether_fit: playwright, swiftui, paparazzi, or flutter (call aether_doctor to see which are available).",
+                    "required": false
+                },
+                {
+                    "name": "nativeProject",
+                    "description": "The Gradle root (paparazzi) or Flutter package (flutter) the native renderer runs in.",
+                    "required": false
+                },
+                {
                     "name": "renderCommand",
-                    "description": "Optional native render command for aether_fit (see tools/fit/harnesses/).",
+                    "description": "Optional custom native render command for aether_fit (instead of `renderer`).",
                     "required": false
                 }
             ]
@@ -511,9 +705,20 @@ fn build_prompt_response(name: &str, args: &Value) -> Result<Value, String> {
                 "flutter" | "dart" => ("Flutter", "`flutter analyze`"),
                 _ => ("Jetpack Compose", "a Gradle build (`./gradlew compileDebugKotlin`)"),
             };
-            let fit_step = match args.get("renderCommand").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) {
-                Some(cmd) => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, `standalone: true`, and `renderCommand: {cmd:?}`: a coarse pass on Aether's renderer, then the native renderer polishes typography and control metrics."),
-                None => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, and `standalone: true` (whole-point font sizes, 90% target: Aether's text metrics only approximate the platform's)."),
+            let renderer =
+                args.get("renderer").and_then(Value::as_str).filter(|c| !c.trim().is_empty());
+            let native_project = args
+                .get("nativeProject")
+                .and_then(Value::as_str)
+                .filter(|c| !c.trim().is_empty())
+                .map(|p| format!(", `nativeProject: {p:?}`"))
+                .unwrap_or_default();
+            let render_command =
+                args.get("renderCommand").and_then(Value::as_str).filter(|c| !c.trim().is_empty());
+            let fit_step = match (renderer, render_command) {
+                (Some(r), _) => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, `standalone: true`, and `renderer: {r:?}`{native_project}: a coarse pass on Aether's renderer, then the platform's own renderer polishes typography and control metrics. If it reports the renderer unavailable, call `aether_doctor` for the fix."),
+                (None, Some(cmd)) => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, `standalone: true`, and `renderCommand: {cmd:?}`: a coarse pass on Aether's renderer, then the native renderer polishes typography and control metrics."),
+                (None, None) => format!("Call `aether_fit` with `sourcePath: \"{out_path}\"`, `goldenPath: \"{mock_path}\"`, and `standalone: true` (whole-point font sizes, 90% target: Aether's text metrics only approximate the platform's)."),
             };
             Ok(json!({
                 "description": "Convert a design mockup PNG into a stock platform component",
@@ -672,7 +877,7 @@ pub fn tool_definitions() -> Vec<Value> {
         }),
         json!({
             "name": "aether_fit",
-            "description": "Coordinate-descent numeric style literal tuner (`aether_fit`). Tunes font sizes, line heights, padding, margins, gaps, sizes, and corner radii in `.kt`, `.swift`, `.tsx`, or `.dart` components to maximize shift-tolerant pixel similarity against mockup PNGs and/or eliminate layout overflow, clipping, and overlap (`AE6101`–`AE6104`, `AE6202`).",
+            "description": "Coordinate-descent numeric style literal tuner (`aether_fit`). Tunes font sizes, line heights, padding, margins, gaps, sizes, and corner radii in `.kt`, `.swift`, `.tsx`, or `.dart` components to maximize shift-tolerant pixel similarity against mockup PNGs and/or eliminate layout overflow, clipping, and overlap (`AE6101`–`AE6104`, `AE6202`). Send a `progressToken` in `_meta` to get `notifications/progress` after renders (every native render), and `notifications/cancelled` to stop a fit; a cancelled fit leaves the file unchanged.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -692,8 +897,12 @@ pub fn tool_definitions() -> Vec<Value> {
                     },
                     "audit": { "type": "boolean", "description": "Score and penalize layout violations (`AE6101`–`AE6104`, `AE6202`) alongside or without golden PNGs (default: true)." },
                     "viewport": { "type": "string", "description": "Viewport `<width>x<height>` in dp for layout audit when `goldenPath` is omitted (default: '390x844')." },
-                    "renderCommand": { "type": "string", "description": "Optional shell command that renders a candidate with the real platform renderer (Playwright, SwiftUI ImageRenderer, Paparazzi, flutter test; see tools/fit/harnesses/). Placeholders: {source_file} (the candidate, same file name), {original_file}, {out_png} (write the PNG here), {width_px}, {height_px}, {width_dp}, {height_dp}, {density}. A coarse pass on Aether's renderer runs first when the source compiles; requires `goldenPath`." },
-                    "nativeOnly": { "type": "boolean", "description": "With `renderCommand`, skip the coarse Aether pass (also works on sources Aether cannot compile; default: false)." },
+                    "renderer": { "type": "string", "enum": ["playwright", "swiftui", "paparazzi", "flutter"], "description": "Score candidates with the platform's own renderer after a coarse pass on Aether's: playwright (React in headless Chromium), swiftui (ImageRenderer; macOS with Xcode), paparazzi (Compose on the JVM; needs `nativeProject`), flutter (flutter test; needs `nativeProject`). Requires `goldenPath`. Call `aether_doctor` to see which are available." },
+                    "nativeProject": { "type": "string", "description": "With `renderer`: the Gradle root (paparazzi) or Flutter package (flutter) to render in." },
+                    "nativeModule": { "type": "string", "description": "With `renderer: paparazzi`: the Gradle module that applies the Paparazzi plugin (default: app)." },
+                    "nativeEntry": { "type": "string", "description": "With `renderer`: the view, composable, or widget to render when it is not the file's first." },
+                    "renderCommand": { "type": "string", "description": "Instead of `renderer`, your own shell command that renders a candidate to a PNG. Placeholders: {source_file} (the candidate, same file name), {original_file}, {out_png} (write the PNG here), {width_px}, {height_px}, {width_dp}, {height_dp}, {density}. A coarse pass on Aether's renderer runs first when the source compiles; requires `goldenPath`." },
+                    "nativeOnly": { "type": "boolean", "description": "With `renderer` or `renderCommand`, skip the coarse Aether pass (also works on sources Aether cannot compile; default: false)." },
                     "nativeMaxRenders": { "type": "integer", "description": "Render budget for the native pass (default: 25)." },
                     "renderTimeoutMs": { "type": "integer", "description": "Longest one native render may take (default: 120000)." },
                     "density": { "type": "number", "description": "Display density scale factor for golden dimensions (default: 1.0)." },
@@ -800,6 +1009,16 @@ pub fn tool_definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "aether_doctor",
+            "description": "Reports what this install can do: whether the bundled fonts are present (render, fit, and validate need them), which optional font packs (cjk, emoji) are installed, and which native renderers `aether_fit` can use here (`renderer`: playwright, swiftui, paparazzi, flutter), with what each one is missing. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "nativeProject": { "type": "string", "description": "Optional Gradle root (paparazzi) or Flutter package (flutter) to check." }
+                }
+            }
+        }),
+        json!({
             "name": "aether_server",
             "description": "Queries status or starts/stops/restarts the background Aether HTTP & Studio server (`bin/aether server`).",
             "inputSchema": {
@@ -814,7 +1033,30 @@ pub fn tool_definitions() -> Vec<Value> {
     ]
 }
 
+/// The tools that lay out text, so they need the bundled fonts.
+const FONT_BACKED_TOOLS: &[&str] =
+    &["aether_validate", "aether_render", "aether_sim", "aether_fit"];
+
 fn dispatch_tool_call(name: &str, args: &Value) -> Value {
+    if FONT_BACKED_TOOLS.contains(&name)
+        && !aether_render_lib::hermetic_fonts_available()
+        && !aether_render_lib::system_fonts_allowed_by_env()
+    {
+        return tool_error_result(aether_render_lib::fonts_missing_message(&format!("`{name}`")));
+    }
+    let _ = aether_render_lib::take_missing_font_packs();
+    let mut result = dispatch_tool_call_inner(name, args);
+    if let Some(note) =
+        aether_render_lib::missing_font_packs_note(&aether_render_lib::take_missing_font_packs())
+    {
+        if let Some(content) = result.get_mut("content").and_then(Value::as_array_mut) {
+            content.push(json!({ "type": "text", "text": note }));
+        }
+    }
+    result
+}
+
+fn dispatch_tool_call_inner(name: &str, args: &Value) -> Value {
     let res = match name {
         "aether_validate" => handle_validate(args),
         "aether_render" => handle_render(args),
@@ -827,12 +1069,32 @@ fn dispatch_tool_call(name: &str, args: &Value) -> Value {
         "aether_logs" => handle_logs(args),
         "aether_build" => handle_build(args),
         "aether_server" => handle_server(args),
+        "aether_doctor" => handle_doctor(args),
         other => Err(format!("Unknown tool `{other}`")),
     };
     match res {
         Ok(val) => val,
         Err(err) => tool_error_result(err),
     }
+}
+
+/// `aether_doctor`: fonts, font packs, and native renderers (see `install_cli`).
+fn handle_doctor(args: &Value) -> Result<Value, String> {
+    let native = aether_fit::presets::PresetOptions {
+        project: args
+            .get("nativeProject")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(PathBuf::from),
+        ..Default::default()
+    };
+    let report = crate::install_cli::doctor_report(&native);
+    Ok(json!({
+        "content": [
+            { "type": "text", "text": crate::install_cli::doctor_text(&report) },
+            { "type": "text", "text": serde_json::to_string_pretty(&report).unwrap_or_default() }
+        ]
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1904,7 +2166,19 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         goldens.push(img);
     }
 
-    let density = args.get("density").and_then(Value::as_f64).unwrap_or(1.0).max(0.1) as f32;
+    let (density, density_source) = match args.get("density").and_then(Value::as_f64) {
+        Some(d) => (d.max(0.1) as f32, "explicit"),
+        None if !goldens.is_empty() => {
+            let parsed_params = find_params(&original_src).unwrap_or_default();
+            infer_mock_density(
+                &golden_paths[0],
+                goldens[0].width(),
+                goldens[0].height(),
+                &parsed_params,
+            )
+        }
+        None => (1.0, "default"),
+    };
     let ext =
         source_path.extension().and_then(|e| e.to_str()).unwrap_or("tsx").to_ascii_lowercase();
     if !matches!(ext.as_str(), "tsx" | "jsx" | "kt" | "kts" | "swift" | "dart") {
@@ -1958,9 +2232,12 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         fit_opts.target = AUDIT_CLEAN_SCORE;
         fit_opts.margin = 0.0;
     } else if standalone {
-        // Aether's text metrics only approximate SF Pro / Roboto: stop short of overfitting.
+        // Keep the 90% warning threshold and whole-point font sizes, while leaving polish
+        // headroom so dark/solid-background mocks do not stop before Stage B refines typography.
         fit_opts.target = STANDALONE_FIT_TARGET;
-        fit_opts.margin = 0.0;
+        fit_opts.margin = 5.5;
+    } else if args.get("targetSimilarity").is_none() {
+        fit_opts.margin = 4.5;
     }
     fit_opts.integer_font_sizes = standalone;
     if let Some(target) = args.get("targetSimilarity").and_then(Value::as_f64) {
@@ -2040,31 +2317,60 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         }
     };
 
-    let score_pb = |pb_bytes: &[u8]| -> Option<(f64, Vec<(String, String)>)> {
-        let mut worst = if goldens.is_empty() { AUDIT_CLEAN_SCORE } else { 100.0_f64 };
-        for golden in &goldens {
-            let (w_px, h_px) = golden.dimensions();
-            let (w_dp, h_dp) = (w_px as f32 / density, h_px as f32 / density);
-            let r_opts = RenderOptions {
-                width_dp: w_dp,
-                height_dp: h_dp,
-                density,
-                font_scale: 1.0,
-                is_rtl: false,
-                dark: false,
-                background_argb: Some(0xFFFF_FFFF),
-                assets_dir: assets_dir.clone(),
-                initial_state_json: state_json.clone(),
-                platform,
-                icon_set,
-                placeholder_unknown_icons: standalone,
-            };
-            let session = RenderSession::from_pb_bytes(pb_bytes, r_opts).ok()?;
-            let pm = session.render_pixmap().ok()?;
-            let rendered_rgba =
-                composite_over_white(pm.width(), pm.height(), pm.data(), w_px, h_px);
-            worst = worst.min(pixel::similarity_pct(&rendered_rgba, golden));
-        }
+    let score_pb = |pb_bytes: &[u8]| -> Option<(f64, f64, Vec<(String, String)>)> {
+        let (mut strict, mut guidance) = if goldens.is_empty() {
+            (AUDIT_CLEAN_SCORE, AUDIT_CLEAN_SCORE)
+        } else {
+            let mut buckets: Vec<Vec<&RgbaImage>> = Vec::new();
+            for g in &goldens {
+                let dims = g.dimensions();
+                if let Some(b) = buckets.iter_mut().find(|b| b[0].dimensions() == dims) {
+                    b.push(g);
+                } else {
+                    buckets.push(vec![g]);
+                }
+            }
+            let mut strict_worst = 100.0_f64;
+            let mut strict_sum = 0.0_f64;
+            let mut guide_worst = 100.0_f64;
+            let mut guide_sum = 0.0_f64;
+            for bucket in &buckets {
+                let (w_px, h_px) = bucket[0].dimensions();
+                let (w_dp, h_dp) = (w_px as f32 / density, h_px as f32 / density);
+                let r_opts = RenderOptions {
+                    width_dp: w_dp,
+                    height_dp: h_dp,
+                    density,
+                    font_scale: 1.0,
+                    is_rtl: false,
+                    dark: false,
+                    background_argb: Some(0xFFFF_FFFF),
+                    assets_dir: assets_dir.clone(),
+                    initial_state_json: state_json.clone(),
+                    platform,
+                    icon_set,
+                    placeholder_unknown_icons: standalone,
+                };
+                let session = RenderSession::from_pb_bytes(pb_bytes, r_opts).ok()?;
+                let pm = session.render_pixmap().ok()?;
+                let rendered_rgba =
+                    composite_over_white(pm.width(), pm.height(), pm.data(), w_px, h_px);
+                let bs = bucket
+                    .iter()
+                    .map(|g| pixel::similarity_pct(&rendered_rgba, g))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                let bg = bucket
+                    .iter()
+                    .map(|g| pixel::alignment_guidance_pct(&rendered_rgba, g))
+                    .fold(f64::NEG_INFINITY, f64::max);
+                strict_worst = strict_worst.min(bs);
+                strict_sum += bs;
+                guide_worst = guide_worst.min(bg);
+                guide_sum += bg;
+            }
+            let n = buckets.len() as f64;
+            (0.5 * strict_worst + 0.5 * (strict_sum / n), 0.5 * guide_worst + 0.5 * (guide_sum / n))
+        };
         let mut findings = Vec::new();
         if let Some(vp) = &audit_viewport {
             findings = gated_layout_findings(
@@ -2076,31 +2382,68 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
                 icon_set,
             )
             .ok()?;
-            // Without mocks the layout is the whole score; with them a violation weighs about
-            // as much as a few points of similarity (same weights as `aether fit --audit`).
-            worst -= if goldens.is_empty() {
+            let penalty = if goldens.is_empty() {
                 audit_layout_penalty(&findings, 10.0, 0.25)
             } else {
                 audit_layout_penalty(&findings, 3.0, 0.05)
             };
+            strict -= penalty;
+            guidance -= penalty;
         }
-        Some((worst, findings))
+        Some((strict, guidance, findings))
     };
 
-    let render_command = args
-        .get("renderCommand")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|template| aether_fit::native::RenderCommand {
-            timeout: Duration::from_millis(
-                args.get("renderTimeoutMs").and_then(Value::as_u64).unwrap_or(120_000).max(100),
-            ),
-            cwd: resolve_dir.clone().filter(|d| d.is_dir()),
+    // A `notifications/cancelled` stops the search after the current render (and kills a
+    // running native render); with a progress token, every pass reports as it goes.
+    let cancel = current_cancel();
+    fit_opts.cancel = cancel.clone();
+    let reporter = ProgressReporter::current();
+    if let Some(r) = &reporter {
+        fit_opts.progress = Some(r.fit_sink("fit (Aether renderer)", Duration::from_secs(1)));
+    }
+    let render_timeout = Duration::from_millis(
+        args.get("renderTimeoutMs").and_then(Value::as_u64).unwrap_or(120_000).max(100),
+    );
+    let render_cwd = resolve_dir.clone().filter(|d| d.is_dir());
+    let str_arg =
+        |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let custom_command = str_arg("renderCommand");
+    let render_command = match str_arg("renderer") {
+        Some(_) if custom_command.is_some() => {
+            return Err("use `renderer` or `renderCommand`, not both".to_string());
+        }
+        Some(name) => {
+            let preset = aether_fit::presets::find_preset(name).ok_or_else(|| {
+                format!("unknown renderer `{name}` (use {})", aether_fit::presets::preset_names())
+            })?;
+            aether_fit::presets::preflight(preset)?;
+            let opts = aether_fit::presets::PresetOptions {
+                project: str_arg("nativeProject").map(PathBuf::from),
+                module: str_arg("nativeModule").map(str::to_string),
+                entry: str_arg("nativeEntry").map(str::to_string),
+            };
+            let cmd = aether_fit::presets::preset_command(
+                preset,
+                aether_fit::presets::harness_dir().as_deref(),
+                &ext,
+                &opts,
+            )?;
+            Some(aether_fit::native::RenderCommand {
+                timeout: render_timeout,
+                cwd: render_cwd,
+                cancel: cancel.clone(),
+                ..cmd
+            })
+        }
+        None => custom_command.map(|template| aether_fit::native::RenderCommand {
+            timeout: render_timeout,
+            cwd: render_cwd,
+            cancel: cancel.clone(),
             ..aether_fit::native::RenderCommand::new(template)
-        });
+        }),
+    };
     if render_command.is_some() && goldens.is_empty() {
-        return Err("`renderCommand` needs `goldenPath` to compare with".to_string());
+        return Err("`renderer` / `renderCommand` needs `goldenPath` to compare with".to_string());
     }
     let native_only = args.get("nativeOnly").and_then(Value::as_bool).unwrap_or(false);
 
@@ -2112,11 +2455,11 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
             source_path.display()
         ));
     }
-    let start_findings = start_scored.as_ref().map(|(_, f)| f.clone()).unwrap_or_default();
+    let start_findings = start_scored.as_ref().map(|(_, _, f)| f.clone()).unwrap_or_default();
 
     let mut aether_scorer = |candidate_src: &str| -> Option<f64> {
         let pb = compile_candidate(candidate_src)?;
-        score_pb(&pb).map(|(s, _)| s)
+        score_pb(&pb).map(|(s, _, _)| s)
     };
     let mut native_note: Option<String> = None;
     let (result, coarse_summary) = if let Some(cmd) = &render_command {
@@ -2159,13 +2502,19 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         coarse_opts.target = (fit_opts.target - 2.0).max(0.0);
         coarse_opts.margin = 0.0;
         coarse_opts.integer_font_sizes = true;
-        coarse_opts.start_score = start_scored.as_ref().map(|(s, _)| *s);
+        coarse_opts.start_score = start_scored.as_ref().map(|(s, _, _)| *s);
         let mut fine_opts = fit_opts.clone();
         fine_opts.max_renders = args
             .get("nativeMaxRenders")
             .and_then(Value::as_u64)
             .map_or(25, |n| (n as usize).max(1));
         fine_opts.integer_font_sizes = false;
+        if let Some(r) = &reporter {
+            coarse_opts.progress =
+                Some(r.fit_sink("coarse pass (Aether renderer)", Duration::from_secs(1)));
+            fine_opts.progress = Some(r.fit_sink("native pass", Duration::ZERO));
+            r.report("native renderer: scoring the starting source".to_string(), Duration::ZERO);
+        }
         let coarse_arg: Option<(&mut dyn FnMut(&str) -> Option<f64>, &FitOptions)> =
             if !native_only && start_scored.is_some() {
                 Some((&mut aether_scorer, &coarse_opts))
@@ -2175,6 +2524,7 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         let hybrid =
             aether_fit::fit_hybrid(&original_src, coarse_arg, &mut native_scorer, &fine_opts)
                 .map_err(|e| match &native_failure {
+                    _ if is_cancelled(&cancel) => cancelled_message(&source_path),
                     Some(why) => format!("aether_fit error: {e}: {why}"),
                     None => format!("aether_fit error: {e}"),
                 })?;
@@ -2193,18 +2543,46 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
             })
         });
         (hybrid.combined, coarse_summary)
+    } else if goldens.is_empty() {
+        fit_opts.start_score = start_scored.as_ref().map(|(s, _, _)| *s);
+        let r = fit(&original_src, &mut aether_scorer, &fit_opts).map_err(|e| {
+            if is_cancelled(&cancel) {
+                cancelled_message(&source_path)
+            } else {
+                format!("aether_fit error: {e}")
+            }
+        })?;
+        (r, None)
     } else {
-        fit_opts.start_score = start_scored.as_ref().map(|(s, _)| *s);
-        let r = fit(&original_src, &mut aether_scorer, &fit_opts)
-            .map_err(|e| format!("aether_fit error: {e}"))?;
+        let mut aether_pair = |candidate_src: &str| -> Option<(f64, f64)> {
+            let pb = compile_candidate(candidate_src)?;
+            score_pb(&pb).map(|(s, g, _)| (s, g))
+        };
+        let r = fit_guided(&original_src, &mut aether_pair, &fit_opts).map_err(|e| {
+            if is_cancelled(&cancel) {
+                cancelled_message(&source_path)
+            } else {
+                format!("aether_fit error: {e}")
+            }
+        })?;
         (r, None)
     };
+    // Cancelled: the client no longer wants the result, so leave the file as it was.
+    if result.stop == Stop::Cancelled || is_cancelled(&cancel) {
+        return Err(format!(
+            "{} ({} candidate renders, best {:.1}% from {:.1}%).",
+            cancelled_message(&source_path),
+            result.renders,
+            result.best,
+            result.start
+        ));
+    }
     let final_findings = if result.changes.is_empty() {
         start_findings.clone()
     } else {
         compile_candidate(&result.source)
             .and_then(|pb| score_pb(&pb))
-            .map(|(_, f)| f)
+            .map(|(_, _, f)| f)
             .unwrap_or_default()
     };
 
@@ -2221,6 +2599,7 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         Stop::Reached => "target_reached",
         Stop::Plateaued => "plateaued",
         Stop::Budget => "budget_exhausted",
+        Stop::Cancelled => "cancelled",
     };
     let findings_json = |fs: &[(String, String)]| -> Vec<Value> {
         fs.iter().map(|(code, message)| json!({ "code": code, "message": message })).collect()
@@ -2229,6 +2608,8 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
         "status": "ok",
         "source_path": source_path.to_string_lossy(),
         "platform": platform.as_str(),
+        "density": density,
+        "density_source": density_source,
         "standalone": standalone,
         "standalone_violations": standalone_violations,
         "wrote_file": wrote_file,
@@ -2276,6 +2657,14 @@ fn handle_fit(args: &Value) -> Result<Value, String> {
     Ok(json!({
         "content": [text_block(serde_json::to_string_pretty(&summary).unwrap_or_default())]
     }))
+}
+
+fn is_cancelled(cancel: &Option<Arc<AtomicBool>>) -> bool {
+    cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed))
+}
+
+fn cancelled_message(source_path: &Path) -> String {
+    format!("aether_fit cancelled; `{}` was left unchanged", source_path.display())
 }
 
 // ---------------------------------------------------------------------------
@@ -2996,7 +3385,7 @@ mod tests {
         });
         let list_resp = handle_single_request(&list_req).expect("tools/list response");
         let tools = list_resp["result"]["tools"].as_array().expect("tools array");
-        assert_eq!(tools.len(), 11);
+        assert_eq!(tools.len(), 12);
         let names: Vec<&str> =
             tools.iter().filter_map(|t| t.get("name").and_then(Value::as_str)).collect();
         assert_eq!(
@@ -3012,6 +3401,7 @@ mod tests {
                 "aether_i18n",
                 "aether_logs",
                 "aether_build",
+                "aether_doctor",
                 "aether_server",
             ]
         );
@@ -3036,6 +3426,154 @@ mod tests {
             .expect("some 2");
         assert_eq!(f2, WireFraming::NewlineDelimited);
         assert_eq!(msg2["id"], 10);
+    }
+
+    /// Runs `requests` (newline-delimited) through [`serve_stdio`] and returns what it wrote.
+    fn serve_lines(requests: &[Value]) -> Vec<Value> {
+        let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
+        let mut reader = Cursor::new(input.into_bytes());
+        let mut out = Vec::new();
+        serve_stdio(&mut reader, &mut out).expect("serve");
+        String::from_utf8(out)
+            .expect("utf-8")
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("json line"))
+            .collect()
+    }
+
+    #[test]
+    fn mcp_fit_sends_progress_before_its_result() {
+        let tsx = "export default function Wide() {\n  return (\n    <div style={{ display: 'flex', flexDirection: 'column', padding: 16 }}>\n      <div style={{ width: 400, height: 40, backgroundColor: '#1E293B' }} />\n    </div>\n  );\n}\n";
+        let out = serve_lines(&[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }),
+            json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "aether_fit",
+                    "arguments": { "source": tsx, "dialect": "tsx", "viewport": "390x844" },
+                    "_meta": { "progressToken": "fit-1" }
+                }
+            }),
+            // Without a token: no progress.
+            json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {
+                    "name": "aether_fit",
+                    "arguments": { "source": tsx, "dialect": "tsx", "viewport": "390x844" }
+                }
+            }),
+        ]);
+        let pos = |pred: &dyn Fn(&Value) -> bool| out.iter().position(pred);
+        let progress: Vec<&Value> =
+            out.iter().filter(|m| m["method"] == "notifications/progress").collect();
+        assert!(!progress.is_empty(), "{out:?}");
+        assert!(progress.iter().all(|m| m["params"]["progressToken"] == "fit-1"), "{out:?}");
+        let values: Vec<u64> =
+            progress.iter().filter_map(|m| m["params"]["progress"].as_u64()).collect();
+        assert!(values.windows(2).all(|w| w[1] > w[0]), "progress must increase: {values:?}");
+        assert!(progress[0]["params"]["message"].as_str().is_some_and(|m| m.contains("renders")));
+        let first_progress = pos(&|m| m["method"] == "notifications/progress").unwrap();
+        let fit_result = pos(&|m| m["id"] == 2).expect("fit result");
+        let untracked = pos(&|m| m["id"] == 3).expect("second fit result");
+        assert!(pos(&|m| m["id"] == 1).unwrap() < first_progress);
+        assert!(first_progress < fit_result, "{out:?}");
+        assert!(out[fit_result..untracked].iter().all(|m| m["method"] != "notifications/progress"));
+        assert_ne!(out[fit_result]["result"]["isError"], json!(true), "{out:?}");
+    }
+
+    /// A reader that hands out `parts` in turn, pausing before each later one, like a client
+    /// that sends more messages while a tool runs.
+    struct PacedReader {
+        parts: std::collections::VecDeque<Vec<u8>>,
+        current: Cursor<Vec<u8>>,
+        pause: Duration,
+    }
+
+    impl Read for PacedReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            loop {
+                let n = self.current.read(buf)?;
+                if n > 0 {
+                    return Ok(n);
+                }
+                let Some(next) = self.parts.pop_front() else {
+                    return Ok(0);
+                };
+                std::thread::sleep(self.pause);
+                self.current = Cursor::new(next);
+            }
+        }
+    }
+
+    #[test]
+    fn mcp_cancel_stops_a_native_fit_answers_pings_and_skips_queued_calls() {
+        let dir = std::env::temp_dir().join(format!("aether_mcp_cancel_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let mock = dir.join("mock.png");
+        RgbaImage::from_pixel(20, 10, Rgba([0, 0, 0, 255])).save(&mock).expect("save mock");
+        let src = dir.join("Box.tsx");
+        let tsx = "export default function Box() {\n  return <div style={{ width: 96, height: 10 }} />;\n}\n";
+        std::fs::write(&src, tsx).expect("write source");
+        // A slow stand-in native renderer, still running when the cancel arrives.
+        let cmd = format!("sleep 20; cp '{}' {{out_png}}", mock.display());
+        let fit_call = |id: &str| {
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {
+                    "name": "aether_fit",
+                    "arguments": {
+                        "sourcePath": src.display().to_string(),
+                        "goldenPath": mock.display().to_string(),
+                        "renderCommand": cmd,
+                        "nativeOnly": true,
+                    }
+                }
+            })
+        };
+        let cancel = |id: &str| {
+            json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/cancelled",
+                "params": { "requestId": id, "reason": "user" }
+            })
+        };
+        let lines = |msgs: &[Value]| -> Vec<u8> {
+            msgs.iter().map(|m| format!("{m}\n")).collect::<String>().into_bytes()
+        };
+        let mut reader = std::io::BufReader::new(PacedReader {
+            parts: [lines(&[
+                json!({ "jsonrpc": "2.0", "id": "p", "method": "ping" }),
+                cancel("b"),
+                cancel("a"),
+            ])]
+            .into(),
+            current: Cursor::new(lines(&[fit_call("a"), fit_call("b")])),
+            pause: Duration::from_millis(500),
+        });
+        let mut out = Vec::new();
+        let began = Instant::now();
+        serve_stdio(&mut reader, &mut out).expect("serve");
+        assert!(began.elapsed() < Duration::from_secs(15), "the render was not killed");
+        let out: Vec<Value> = String::from_utf8(out)
+            .expect("utf-8")
+            .lines()
+            .map(|l| serde_json::from_str(l).expect("json line"))
+            .collect();
+        let pos = |id: &str| out.iter().position(|m| m["id"] == id);
+        let (ping, a) = (pos("p").expect("ping answered"), pos("a").expect("a answered"));
+        assert!(ping < a, "the ping waited for the fit: {out:?}");
+        assert_eq!(pos("b"), None, "a call cancelled while queued must not run: {out:?}");
+        assert_eq!(out[a]["result"]["isError"], json!(true), "{out:?}");
+        let text = out[a]["result"]["content"][0]["text"].as_str().unwrap_or("");
+        assert!(text.contains("cancelled"), "{text}");
+        assert_eq!(std::fs::read_to_string(&src).expect("read"), tsx, "the file changed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -3382,6 +3920,45 @@ export default function CounterScreen() {
         );
         assert_eq!(missing_golden.get("isError"), Some(&Value::Bool(true)), "{missing_golden}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mcp_fit_renderer_presets_explain_misuse_and_doctor_reports() {
+        let tsx = "export default function Box() { return <div style={{ width: 96 }} />; }\n";
+        let mock =
+            std::env::temp_dir().join(format!("aether_mcp_presets_{}.png", std::process::id()));
+        RgbaImage::from_pixel(8, 8, Rgba([255, 255, 255, 255])).save(&mock).expect("save mock");
+        let golden = mock.display().to_string();
+        let call = |extra: Value| {
+            let mut args = json!({ "source": tsx, "dialect": "tsx", "goldenPath": golden });
+            args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            dispatch_tool_call("aether_fit", &args)
+        };
+        let text = |v: &Value| v["content"][0]["text"].as_str().unwrap_or("").to_string();
+        let both = call(json!({ "renderer": "playwright", "renderCommand": "true" }));
+        assert_eq!(both.get("isError"), Some(&Value::Bool(true)), "{both}");
+        let unknown = call(json!({ "renderer": "unity" }));
+        assert!(text(&unknown).contains("unknown renderer"), "{unknown}");
+
+        let doctor = dispatch_tool_call("aether_doctor", &json!({}));
+        assert_ne!(doctor.get("isError"), Some(&Value::Bool(true)), "{doctor}");
+        let report: Value =
+            serde_json::from_str(doctor["content"][1]["text"].as_str().unwrap_or(""))
+                .expect("json");
+        assert_eq!(report["fonts"]["bundled"], json!(true), "{report}");
+        assert_eq!(report["renderers"].as_array().map(Vec::len), Some(4), "{report}");
+
+        let prompt = build_prompt_response(
+            "match_design_mock_standalone",
+            &json!({ "mockPath": "m.png", "outputPath": "Card.kt", "renderer": "paparazzi", "nativeProject": "android" }),
+        )
+        .expect("prompt");
+        let body = prompt["messages"][0]["content"]["text"].as_str().unwrap_or("");
+        assert!(
+            body.contains("renderer: \"paparazzi\"") && body.contains("nativeProject"),
+            "{body}"
+        );
+        let _ = std::fs::remove_file(&mock);
     }
 
     #[test]

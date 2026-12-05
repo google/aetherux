@@ -84,7 +84,7 @@ root {
             id: "n_Bw0YI5"
             type: NODE_TYPE_TEXT
             semantic_tag: SEMANTIC_TAG_P
-            text_value: "AI-First Native UI"
+            text_value: "Native UI. Built for Agents."
             layout_style {
               margin {
                 top {
@@ -268,30 +268,59 @@ root {
           children {
             id: "n_rFgOuF"
             type: NODE_TYPE_SEGMENTED_CONTROL
-            state_bindings {
-              ast {
-                ident_expr {
-                  name: "storage.tutorialLanguage"
-                }
-              }
-              field: BINDING_FIELD_VALUE
-            }
             actions {
               trigger: "onChange"
               commands {
-                set_state_params {
-                  key: "storage.tutorialLanguage"
-                  value_expr {
-                    ident_expr {
-                      name: "$event.value"
+                type: COMMAND_TYPE_CONDITIONAL
+                conditional_params {
+                  condition {
+                    call_expr {
+                      function: "_!=_"
+                      args {
+                        ident_expr {
+                          name: "$event.value"
+                        }
+                      }
+                      args {
+                        const_expr {
+                          string_value: "jsx"
+                        }
+                      }
+                    }
+                  }
+                  then_commands {
+                    type: COMMAND_TYPE_NAVIGATE
+                    navigate_params {
+                      screen_id_expr {
+                        call_expr {
+                          function: "_+_"
+                          args {
+                            call_expr {
+                              function: "_+_"
+                              args {
+                                const_expr {
+                                  string_value: "/"
+                                }
+                              }
+                              args {
+                                ident_expr {
+                                  name: "$event.value"
+                                }
+                              }
+                            }
+                          }
+                          args {
+                            const_expr {
+                              string_value: "/index"
+                            }
+                          }
+                        }
+                      }
+                      replace: true
                     }
                   }
                 }
               }
-            }
-            select_options {
-              label: "JSX"
-              value: "jsx"
             }
             select_options {
               label: "Compose"
@@ -302,10 +331,20 @@ root {
               value: "swiftui"
             }
             select_options {
+              label: "JSX"
+              value: "jsx"
+            }
+            select_options {
               label: "Flutter"
               value: "flutter"
             }
             a11y_label: "Tutorial authoring language"
+            component_props {
+              key: "value"
+              value {
+                string_value: "jsx"
+              }
+            }
             class_selectors: "tutorial-lang-segment"
           }
           children {
@@ -321,51 +360,11 @@ root {
               commands {
                 type: COMMAND_TYPE_NAVIGATE
                 navigate_params {
-                  screen_id_expr {
-                    call_expr {
-                      function: "_+_"
-                      args {
-                        call_expr {
-                          function: "_+_"
-                          args {
-                            const_expr {
-                              string_value: "/"
-                            }
-                          }
-                          args {
-                            call_expr {
-                              function: "_?_:_"
-                              args {
-                                ident_expr {
-                                  name: "storage.tutorialLanguage"
-                                }
-                              }
-                              args {
-                                ident_expr {
-                                  name: "storage.tutorialLanguage"
-                                }
-                              }
-                              args {
-                                const_expr {
-                                  string_value: "jsx"
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                      args {
-                        const_expr {
-                          string_value: "/00_overview_hub"
-                        }
-                      }
-                    }
-                  }
+                  screen_id: "/jsx/00_overview_hub"
                 }
               }
             }
             variant: COMPONENT_VARIANT_PRIMARY
-            size: COMPONENT_SIZE_MD
             a11y_role: "button"
             layout_style {
               align_self: CSS_ALIGN_FLEX_START
@@ -450,14 +449,8 @@ root {
               }
             }
             variant: COMPONENT_VARIANT_SECONDARY
-            size: COMPONENT_SIZE_MD
             a11y_role: "button"
             layout_style {
-              margin {
-                top {
-                  dp: 4.0
-                }
-              }
               align_self: CSS_ALIGN_FLEX_START
             }
           }
@@ -1109,7 +1102,6 @@ root {
                   text_value: "Launch ➔"
                 }
                 variant: COMPONENT_VARIANT_SECONDARY
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
                 button_type: BUTTON_TYPE_SUBMIT
               }
@@ -1945,7 +1937,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_PRIMARY
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
                 layout_style {
                   flex_grow: 1.0
@@ -1971,7 +1962,6 @@ root {
                   }
                 }
                 variant: COMPONENT_VARIANT_SECONDARY
-                size: COMPONENT_SIZE_MD
                 a11y_role: "button"
                 layout_style {
                   flex_grow: 1.0
@@ -2154,16 +2144,10 @@ initial_state {
   }
 }
 initial_state {
-  key: "storage.tutorialLanguage"
-  value {
-    string_value: "jsx"
-  }
-}
-initial_state {
   key: "targetUrl"
   value {
     string_value: ""
   }
 }
 app_version: "1.0.0"
-description: "AI-First Native UI. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations."
+description: "Native UI. Built for Agents. Explore interactive lessons covering layout fundamentals, reactive states, design tokens, gestures, and native integrations."

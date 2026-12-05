@@ -12,29 +12,20 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-title: "التجارب واختبارات A/B"
+title: "تشغيل التجارب"
+sidebar_title: "تشغيل التجارب"
+description: "أطلق متغيرات تخطيطات A/B متعددة المنصات وقيّم رايات الميزات عبر Android وiOS والويب وFlutter دون نشر إصدارات جديدة في متاجر التطبيقات."
 layout: "default"
 ---
 
-يدعم Aether اختبارات A/B متعددة المنصات وعلامات الميزات (feature flags) على مستوى طبقة التخطيط، مما يتيح لك إطلاق تجارب واجهة المستخدم عبر Android وiOS والويب دون الحاجة إلى شحن حِزم ثنائية جديدة للعملاء.
-
-## البنية
-
-نظرًا لأن الخادم الخلفي أو شبكة CDN يقدّمان التخطيطات المترجمة بشكل ديناميكي، يمكنك توجيه المستخدمين إلى متغيرات التجربة قبل عرض الشاشة:
-
-```text
-Client Request (User ID: 84920)
-       │
-       ▼
-Edge Router / Proxy (Bucketing Rule: 50/50 Variant A / Variant B)
-       │
-       ├─► Variant A (Standard Checkout Flow)
-       └─► Variant B (Simplified 1-Click Checkout Flow)
-```
+يقيّم Aether متغيرات مسارات A/B ورايات الميزات على مستوى طبقة التخطيط،
+لتتمكن من إطلاق تجارب واجهة المستخدم عبر Android وiOS والويب وFlutter
+دون نشر ملفات ثنائية جديدة للعملاء.
 
 ## توجيه المتغيرات المستند إلى الترويسات
 
-يمكن للوكلاء العكسيين (reverse proxies) وخوادم الحافة في CDN اختيار متغير تخطيط عن طريق ضبط ترويسة الطلب `X-Aether-Variant`:
+يمكن للوكلاء العكسيين وحواف شبكات CDN وموجّهات الخادم الخلفي تبديل
+تخطيط مسار بالكامل قبل التصيير عبر ضبط ترويسة الطلب `X-Aether-Variant`:
 
 ```http
 GET /checkout HTTP/1.1
@@ -42,15 +33,26 @@ Host: sdui.example.com
 X-Aether-Variant: checkout_v2_express
 ```
 
-يحلّ خادم Aether التخطيط المطابق لمعرّف المتغير المطلوب ويقدّمه.
+```mermaid
+%%{aether: {mirrorInRtl: true}}%%
+flowchart LR
+    Req["طلب العميل (/checkout)"] --> Edge["موجّه الحافة (X-Aether-Variant)"]
+    Edge -->|control| Base["checkout.pb (القياسي)"]
+    Edge -->|checkout_v2_express| Exp["checkout_v2_express.pb (بنقرة واحدة)"]
+```
 
-## علامات الميزات في المسارات
+يحلّ `aether server` ملف `.pb` المُصرّف أو صفحة SSR HTML المطابقة
+لمعرّف المتغير المطلوب ويقدّمه، ويرجع تلقائيًا إلى المسار الأساسي عند
+غياب المتغير.
 
-يمكنك تقييم علامات الميزات داخل تعبيرات التخطيط باستخدام `useExperiment` (أو
-`sys.experiments.<flag>`) في JSX و`rememberExperiment` في Compose
-و`Aether.experiment('<flag>')` في Dart:
+## رايات الميزات داخل المسارات
 
-\=== "Compose"
+لإجراء تجارب أدق داخل شاشة واحدة، اقرأ رايات الميزات المنطقية أو النصية
+باستخدام `rememberExperiment` في Compose، أو `@AetherExperiment` في
+SwiftUI، أو `useExperiment` (أو `sys.experiments.<flag>`) في JSX، أو
+`@Experiment` في Flutter:
+
+=== "Compose"
 
 <!-- snippet: file
 data class Review(val id: String, val text: String)
@@ -70,7 +72,7 @@ fun ProductReviewSection(reviews: List<Review>) {
 }
 ```
 
-\=== "SwiftUI"
+=== "SwiftUI"
 
 ```swift
 import SwiftUI
@@ -109,7 +111,7 @@ export default function ProductReviewSection({ reviews }) {
 }
 ```
 
-\=== "Flutter"
+=== "Flutter"
 
 <!-- snippet: file
 class Review { const Review(); }
@@ -147,14 +149,17 @@ class _ProductReviewSectionState extends State<ProductReviewSection> {
 }
 ```
 
-## محوّلات التجارب من جانب الخادم
+## محوّلات التجارب على جانب الخادم
 
-عند تقديم التخطيطات داخل نفس العملية (in-process) من خدمات الخلفية (مثل C++ أو Java أو Go أو Rust)، يحلّ محرك Aether علامات الميزات من خلال دوال رد النداء `AetherConfigHooks` المسجّلة لدى المضيف (راجع [واجهة FFI الأصلية داخل العملية ومحوّلات المضيف](server#in-process-native-ffi-and-host-adapters)).
-
-تقيّم خدمات المضيف أنظمة التجارب المرتبطة بنطاق الطلب (مثل OpenFeature أو LaunchDarkly أو Statsig أو خدمات التقسيم الداخلية) عن طريق تمرير مقبض سياق الطلب إلى `aether_transcode_screen`:
+عند تضمين Aether داخل العملية في الخوادم الخلفية المكتوبة بلغة C++ أو
+Go أو Java أو Rust، يحلّ المحرك قيم الرايات لكل طلب عبر دوال رد النداء
+`AetherConfigHooks` الخاصة بك (راجع [واجهة FFI الأصلية داخل العملية
+ومحوّلات المضيف](server#in-process-native-ffi-and-host-adapters)).
+مرّر مقبض السياق المحدد بنطاق الطلب، والمدعوم بمنصة OpenFeature أو
+LaunchDarkly أو Statsig أو خدمة تقسيم شرائح داخلية، إلى الدالة
+`aether_transcode_screen`:
 
 ```cpp
-// Pass the request-scoped experiment context to Aether
 AetherBuffer response = aether_transcode_screen(
     engine,
     "/checkout",
@@ -164,11 +169,12 @@ AetherBuffer response = aether_transcode_screen(
     &status);
 ```
 
-## القياس عن بُعد للتعرّض
+## قياس التعرّض للتجارب عن بُعد
 
-لا يُرسل Aether أحداث التعرّض من تلقاء نفسه. لتسجيل مرات الظهور في مسار
-التحليلات الخاص بك، اجعل المتغير التجريبي يُبلغ عن تعرّضه عبر
-[دالة مضيف](host_functions) عند عرضه، وسجّل الاستدعاء في التطبيق المضيف:
+لا يُصدر Aether أي استدعاءات تحليلات لجهات خارجية من تلقاء نفسه أبدًا.
+سجّل حالات التعرّض للتجربة عند تصيير المتغير فعليًا عبر استدعاء [دالة
+مضيف](host_functions) وتمرير الاستدعاء إلى مسار القياس عن بُعد في
+تطبيقك المضيف:
 
 <!-- snippet: host
 class AnalyticsTracker { fun logEvent(name: String, params: Map<String, String?>) {} }
@@ -176,9 +182,8 @@ val analyticsTracker = AnalyticsTracker()
 -->
 
 ```kotlin
-// The variant reports its exposure when it renders:
+// Triggered from the route when the variant renders:
 //   Aether.host("analytics.exposure", "experiment" to "enableNewReviewCard", "variant" to "on")
-// The host app records it in its analytics pipeline.
 HostFunctionRegistry.register("analytics.exposure") { call ->
   analyticsTracker.logEvent(
     "aether_experiment_exposure",
@@ -190,3 +195,12 @@ HostFunctionRegistry.register("analytics.exposure") { call ->
   null
 }
 ```
+
+## الخطوات التالية
+
+*   [إعداد الخادم](server): اربط `AetherConfigHooks` للتقديم عبر واجهة
+    FFI داخل العملية.
+*   [دوال المضيف](host_functions): مرّر أحداث التعرّض للتجارب والأحداث
+    المخصصة إلى Android وiOS والويب وFlutter.
+*   [الخصوصية والتعامل مع البيانات](privacy): تحقّق من ضمانات وقت
+    التشغيل في Aether بعدم إرسال أي بيانات قياس عن بُعد.

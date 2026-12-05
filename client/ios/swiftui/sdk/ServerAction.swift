@@ -71,7 +71,7 @@ func serverActionSession(trust: RouteTrust, isMcpGuest: Bool = false) -> URLSess
 
 /// Where a state key that is about to be written came from. Defined in the shared Rust core
 /// (`aether_client_core_shared.StateWriteSource`) and re-exported here so callers importing
-/// `aether_client_ios_sdk` can reference it directly.
+/// `AetherUXSdk` can reference it directly.
 public typealias StateWriteSource = aether_client_core_shared.StateWriteSource
 
 /// The key a route under `trust` may actually write for `key`, or `nil` when the write must be

@@ -1,0 +1,811 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Standalone Bazel (Bzlmod) build for the open-source Aether repository.
+
+Rust crates are pinned to the exact versions the project is developed and
+tested against. To add or bump a crate, edit its `crate.spec` below; BUILD
+files depend on crates as `//deps/rust:<crate>` (deps/rust/BUILD.bazel), which
+maps them to these hubs.
+"""
+
+module(
+    name = "aether_ux",
+    version = "0.0.0",
+)
+
+bazel_dep(name = "abseil-py", version = "2.1.0")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_cc", version = "0.2.29")
+bazel_dep(name = "rules_license", version = "1.0.0")
+bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_shell", version = "0.10.0")
+bazel_dep(name = "rules_rust", version = "0.75.0")
+bazel_dep(name = "protobuf", version = "37.0-rc3")
+bazel_dep(name = "apple_support", version = "2.13.0")
+bazel_dep(name = "rules_apple", version = "5.4.0")
+bazel_dep(name = "rules_swift", version = "4.3.0")
+
+# Rust protobufs use the upb kernel, as the native clients do, and the upb Rust
+# runtime's C bindings are visible outside protobuf, for crates that link the
+# upb C runtime directly (`//deps/proto:upb_rust_sys`). The upb encoder takes
+# the monorepo's nesting limit (100 messages, not 99).
+single_version_override(
+    module_name = "protobuf",
+    patch_strip = 1,
+    patches = [
+        "//bazel/patches:protobuf_rust_cpp_kernel_manual.patch",
+        "//bazel/patches:protobuf_rust_upb_kernel_default.patch",
+        "//bazel/patches:protobuf_rust_upb_sys_visibility.patch",
+        "//bazel/patches:protobuf_upb_encode_depth_limit.patch",
+    ],
+    version = "37.0-rc3",
+)
+
+# protobuf's Rust aspect passes crate aliases rules_rust 0.75 doesn't expect,
+# and generated `compile_data` leaves crate sources in place.
+single_version_override(
+    module_name = "rules_rust",
+    patch_strip = 1,
+    patches = [
+        "//bazel/patches:rules_rust_alias_struct_keys.patch",
+        "//bazel/patches:rules_rust_generated_compile_data.patch",
+    ],
+    version = "0.75.0",
+)
+
+# SwiftProtobuf, which rules_swift fetches, is visible for direct dependents.
+single_version_override(
+    module_name = "rules_swift",
+    patch_strip = 1,
+    patches = ["//bazel/patches:rules_swift_swift_protobuf_alias.patch"],
+    version = "4.3.0",
+)
+
+# Python toolchain for py_binary / py_test (tools/, compilers/tests/).
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.toolchain(
+    is_default = True,
+    python_version = "3.12",
+)
+
+# Rust toolchain (a version rules_rust has checksums for).
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
+rust.toolchain(
+    edition = "2021",
+    # Optimized fastbuild crates, as the monorepo builds them: the scripting
+    # engines' tests run against wall-clock budgets.
+    opt_level = {
+        "dbg": "0",
+        "fastbuild": "2",
+        "opt": "3",
+    },
+    strip_level = {
+        "dbg": "none",
+        "fastbuild": "debuginfo",
+        "opt": "debuginfo",
+    },
+    versions = ["1.99.1"],
+)
+use_repo(rust, "rust_toolchains")
+
+register_toolchains("@rust_toolchains//:all")
+
+# Fonts, esbuild, CodeMirror, and Lottie at pinned versions
+# (bazel/downloads.bzl), for the `//deps` packages that expose them, and a
+# stand-in for the Three-Live engine.
+downloads = use_extension("//bazel:downloads.bzl", "downloads")
+use_repo(
+    downloads,
+    "aether_codemirror",
+    "aether_esbuild_darwin_arm64",
+    "aether_esbuild_darwin_x64",
+    "aether_esbuild_linux_arm64",
+    "aether_esbuild_linux_x64",
+    "aether_font_materialsymbolsoutlined",
+    "aether_font_materialsymbolsrounded",
+    "aether_font_materialsymbolssharp",
+    "aether_font_notocoloremoji",
+    "aether_font_notonaskharabic",
+    "aether_font_notosanshebrew",
+    "aether_font_notosansjp",
+    "aether_font_notosanskr",
+    "aether_font_notosansmath_regular",
+    "aether_font_notosansmono",
+    "aether_font_notosanssc",
+    "aether_font_notosanssymbols",
+    "aether_font_notosanssymbols2_regular",
+    "aether_font_notosanstc",
+    "aether_font_notoserif",
+    "aether_lottie_ios",
+    "three_live",
+)
+
+# Android and Kotlin toolchains and libraries.
+include("//bazel:android.MODULE.bazel")
+
+crate = use_extension("@rules_rust//crate_universe:extensions.bzl", "crate")
+
+# Crates referenced as `@crate_index//:<crate>` from BUILD files.
+crate.spec(
+    package = "aes-gcm",
+    version = "=0.11.1",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "getrandom",
+        "zeroize",
+    ],
+)
+crate.spec(
+    package = "arc-swap",
+    version = "=1.9.2",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "async-trait",
+    version = "=0.1.92",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "axum",
+    version = "=0.8.9",
+    repositories = ["crate_index"],
+    features = [
+        "form",
+        "http1",
+        "json",
+        "matched-path",
+        "original-uri",
+        "query",
+        "tokio",
+        "tower-log",
+        "tracing",
+    ],
+)
+crate.spec(
+    package = "base64",
+    version = "=0.23.1",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "simd-unsafe",
+        "std",
+    ],
+)
+crate.spec(
+    package = "boa_engine",
+    version = "=0.21.1",
+    repositories = ["crate_index"],
+    features = [
+        "float16",
+        "xsum",
+    ],
+)
+crate.spec(
+    package = "brotli-decompressor",
+    version = "=5.0.3",
+    repositories = ["crate_index"],
+    features = [
+        "std",
+    ],
+)
+crate.spec(
+    package = "brotli",
+    version = "=8.0.4",
+    repositories = ["crate_index"],
+    features = [
+        "std",
+    ],
+)
+crate.spec(
+    package = "crossbeam-queue",
+    version = "=0.3.14",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "std",
+    ],
+)
+crate.spec(
+    package = "flate2",
+    version = "=1.1.10",
+    repositories = ["crate_index"],
+    features = [
+        "any_impl",
+        "any_zlib",
+        "miniz_oxide",
+        "runtime_detection",
+        "rust_backend",
+        "zlib-rs",
+    ],
+)
+crate.spec(
+    package = "hyper-util",
+    version = "=0.1.21",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "client",
+        "client-legacy",
+        "client-proxy",
+        "http1",
+        "http2",
+        "server",
+        "server-auto",
+        "server-graceful",
+        "service",
+        "tokio",
+    ],
+)
+crate.spec(
+    package = "hyper",
+    version = "=1.12.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "client",
+        "http1",
+        "http2",
+        "server",
+    ],
+)
+crate.spec(
+    package = "image",
+    version = "=0.25.10",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "bmp",
+        "exr",
+        "gif",
+        "hdr",
+        "ico",
+        "jpeg",
+        "png",
+        "tiff",
+        "webp",
+    ],
+)
+crate.spec(
+    package = "jni",
+    version = "=0.22.4",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "jpeg-decoder",
+    version = "=0.3.2",
+    repositories = ["crate_index"],
+    default_features = False,
+)
+crate.spec(
+    package = "kurbo",
+    version = "=0.13.1",
+    repositories = ["crate_index"],
+    features = [
+        "serde",
+        "std",
+    ],
+)
+crate.spec(
+    package = "lazy_static",
+    version = "=1.5.1",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "spin_no_std",
+    ],
+)
+crate.spec(
+    package = "libc",
+    version = "=0.2.191",
+    repositories = ["crate_index"],
+    features = [
+        "extra_traits",
+        "std",
+    ],
+)
+crate.spec(
+    package = "log",
+    version = "=0.4.35",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "alloc",
+        "kv",
+        "std",
+    ],
+)
+crate.spec(
+    package = "miniz_oxide",
+    version = "=0.8.9",
+    repositories = ["crate_index"],
+    features = [
+        "simd",
+        "std",
+        "with-alloc",
+    ],
+)
+crate.spec(
+    package = "notify",
+    version = "=8.2.0",
+    repositories = ["crate_index"],
+    features = [
+        "macos_fsevent",
+    ],
+)
+crate.spec(
+    package = "oxc_allocator",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "bitset",
+        "serialize",
+    ],
+)
+crate.spec(
+    package = "oxc_ast",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "serialize",
+    ],
+)
+crate.spec(
+    package = "oxc_ast_visit",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "serialize",
+    ],
+)
+crate.spec(
+    package = "oxc_codegen",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    features = [
+        "sourcemap",
+    ],
+)
+crate.spec(
+    package = "oxc_diagnostics",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "oxc_parser",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    features = [
+        "mutate_tokens",
+        "regular_expression",
+    ],
+)
+crate.spec(
+    package = "oxc_semantic",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "serialize",
+    ],
+)
+crate.spec(
+    package = "oxc_span",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "serialize",
+    ],
+)
+crate.spec(
+    package = "oxc_syntax",
+    version = "=0.144.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "serialize",
+        "to_js_string",
+    ],
+)
+crate.spec(
+    package = "p256",
+    version = "=0.14.0",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "alloc",
+        "arithmetic",
+        "digest",
+        "ecdh",
+        "ecdsa",
+        "getrandom",
+        "group-digest",
+        "hash2curve",
+        "pem",
+        "pkcs8",
+        "precomputed-tables",
+        "sha256",
+        "std",
+    ],
+)
+crate.spec(
+    package = "percent-encoding",
+    version = "=2.3.2",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "std",
+    ],
+)
+crate.spec(
+    package = "pulldown-cmark",
+    version = "=0.11.3",
+    repositories = ["crate_index"],
+    features = [
+        "html",
+    ],
+)
+crate.spec(
+    package = "rand",
+    version = "=0.10.4",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "std",
+        "std_rng",
+        "sys_rng",
+        "thread_rng",
+    ],
+)
+crate.spec(
+    package = "rayon",
+    version = "=1.12.0",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "regex-lite",
+    version = "=0.1.9",
+    repositories = ["crate_index"],
+    features = [
+        "std",
+        "string",
+    ],
+)
+crate.spec(
+    package = "regex",
+    version = "=1.13.1",
+    repositories = ["crate_index"],
+    features = [
+        "perf",
+        "perf-backtrack",
+        "perf-cache",
+        "perf-dfa",
+        "perf-inline",
+        "perf-literal",
+        "perf-onepass",
+        "std",
+        "unicode",
+        "unicode-age",
+        "unicode-bool",
+        "unicode-case",
+        "unicode-gencat",
+        "unicode-perl",
+        "unicode-script",
+        "unicode-segment",
+    ],
+)
+crate.spec(
+    package = "resvg",
+    version = "=0.48.1",
+    repositories = ["crate_index"],
+    features = [
+        "memmap-fonts",
+        "raster-images",
+        "svgz",
+        "system-fonts",
+        "text",
+    ],
+)
+crate.spec(
+    package = "roxmltree",
+    version = "=0.21.2",
+    repositories = ["crate_index"],
+    features = [
+        "positions",
+        "std",
+    ],
+)
+crate.spec(
+    package = "rustybuzz",
+    version = "=0.20.1",
+    repositories = ["crate_index"],
+    features = [
+        "std",
+    ],
+)
+crate.spec(
+    package = "serde_json",
+    version = "=1.0.154",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "preserve_order",
+        "raw_value",
+        "std",
+        "unbounded_depth",
+    ],
+)
+crate.spec(
+    package = "serde",
+    version = "=1.0.229",
+    repositories = ["crate_index"],
+    features = [
+        "derive",
+        "rc",
+    ],
+)
+crate.spec(
+    package = "sha2",
+    version = "=0.11.0",
+    repositories = ["crate_index"],
+    features = [
+        "alloc",
+        "oid",
+    ],
+)
+crate.spec(
+    package = "skrifa",
+    version = "=0.46.2",
+    repositories = ["crate_index"],
+    features = [
+        "autohint_shaping",
+        "std",
+        "traversal",
+    ],
+)
+crate.spec(
+    package = "sleipnir",
+    version = "=0.4.0",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "tempfile",
+    version = "=3.27.0",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "tiny-skia",
+    version = "=0.12.0",
+    repositories = ["crate_index"],
+    features = [
+        "png-format",
+        "simd",
+        "std",
+    ],
+)
+crate.spec(
+    package = "tokio-stream",
+    version = "=0.1.19",
+    repositories = ["crate_index"],
+    features = [
+        "fs",
+        "io-util",
+        "net",
+        "signal",
+        "sync",
+        "time",
+    ],
+)
+crate.spec(
+    package = "tokio",
+    version = "=1.54.1",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "fs",
+        "full",
+        "io-std",
+        "io-util",
+        "macros",
+        "net",
+        "process",
+        "rt",
+        "rt-multi-thread",
+        "signal",
+        "sync",
+        "test-util",
+        "time",
+    ],
+)
+crate.spec(
+    package = "tower",
+    version = "=0.5.3",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "balance",
+        "buffer",
+        "discover",
+        "limit",
+        "load",
+        "load-shed",
+        "log",
+        "make",
+        "ready-cache",
+        "retry",
+        "timeout",
+        "util",
+    ],
+)
+crate.spec(
+    package = "ttf-parser",
+    version = "=0.25.1",
+    repositories = ["crate_index"],
+    features = [
+        "apple-layout",
+        "glyph-names",
+        "gvar-alloc",
+        "no-std-float",
+        "opentype-layout",
+        "std",
+        "variable-fonts",
+    ],
+)
+crate.spec(
+    package = "unicode-bidi",
+    version = "=0.3.18",
+    repositories = ["crate_index"],
+    features = [
+        "hardcoded-data",
+        "std",
+    ],
+)
+crate.spec(
+    package = "unicode-properties",
+    version = "=0.1.5",
+    repositories = ["crate_index"],
+    features = [
+        "emoji",
+        "general-category",
+    ],
+)
+crate.spec(
+    package = "unicode-segmentation",
+    version = "=1.13.3",
+    repositories = ["crate_index"],
+)
+crate.spec(
+    package = "ureq",
+    version = "=2.12.1",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "brotli",
+        "gzip",
+        "json",
+    ],
+)
+crate.spec(
+    package = "usvg",
+    version = "=0.48.1",
+    repositories = ["crate_index"],
+    features = [
+        "memmap-fonts",
+        "svgz",
+        "system-fonts",
+        "text",
+        "writer",
+    ],
+)
+crate.spec(
+    package = "zopfli",
+    version = "=0.8.4",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "gzip",
+        "std",
+        "zlib",
+    ],
+)
+
+# A few packages still build against an older major version of a crate that
+# the rest of the tree has moved past. They resolve from a separate hub so both
+# versions can coexist: `@crate_index_legacy//:<crate>`.
+crate.spec(
+    package = "base64",
+    version = "=0.22.1",
+    repositories = ["crate_index_legacy"],
+    features = [
+        "alloc",
+        "std",
+    ],
+)
+crate.spec(
+    package = "jni",
+    version = "=0.21.1",
+    repositories = ["crate_index_legacy"],
+)
+crate.spec(
+    package = "pulldown-cmark",
+    version = "=0.9.6",
+    repositories = ["crate_index_legacy"],
+)
+crate.spec(
+    package = "rand",
+    version = "=0.8.8",
+    repositories = ["crate_index_legacy"],
+    features = [
+        "alloc",
+        "getrandom",
+        "small_rng",
+        "std",
+        "std_rng",
+    ],
+)
+crate.spec(
+    package = "sha2",
+    version = "=0.10.9",
+    repositories = ["crate_index_legacy"],
+    features = [
+        "compress",
+        "oid",
+        "std",
+    ],
+)
+
+# ICU4X 2.4 resolves on its own: boa_engine 0.21 pins its internal ICU4X
+# dependencies to 2.0, which Cargo can't unify with 2.4 in one resolution.
+# Default features include `compiled_data`, which the `new_*` constructors use.
+crate.spec(
+    package = "icu_locale",
+    version = "=2.4.0",
+    repositories = ["crate_index_icu"],
+    features = [
+        "datagen",
+        "serde",
+    ],
+)
+crate.spec(
+    package = "icu_plurals",
+    version = "=2.4.0",
+    repositories = ["crate_index_icu"],
+    features = [
+        "datagen",
+        "serde",
+    ],
+)
+
+crate.spec(
+    package = "uniffi",
+    version = "=0.32.2",
+    repositories = ["crate_index"],
+    default_features = False,
+    features = [
+        "bindgen",
+        "cli",
+        "tokio",
+    ],
+)
+
+crate.from_specs(name = "crate_index")
+crate.from_specs(name = "crate_index_icu")
+crate.from_specs(name = "crate_index_legacy")
+use_repo(crate, "crate_index", "crate_index_icu", "crate_index_legacy")

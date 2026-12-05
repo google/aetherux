@@ -392,16 +392,12 @@ fn is_builtin_swiftui_call_name(name: &str) -> bool {
                 | "Animate"
                 | "AetherTrans"
                 | "AnimateTransform"
-                | "ThreeLive"
-                | "Lottie"
-                | "MermaidLive"
-                | "NativeMapView"
-                | "Map"
                 | "CameraView"
                 | "LazyView"
                 | "Suspense"
                 | "ErrorBoundary"
         )
+        || aether_native_view_registry::by_dialect_name("swiftui", name).is_some()
 }
 
 fn collect_referenced_calls_in_file(ast: &SwiftFile, out: &mut HashSet<String>) {

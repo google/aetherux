@@ -63,7 +63,7 @@ struct OfflineResilienceScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           TutorialCard(spacing: 12, backgroundColor: AetherTheme.colors.surfaceSubtle) {
@@ -77,7 +77,7 @@ struct OfflineResilienceScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
           }
 
           VStack(alignment: .leading, spacing: 12) {
@@ -107,7 +107,7 @@ struct OfflineResilienceScreen: View {
                 Text(item.title)
                   .font(.subheadline.bold())
                   .foregroundStyle(AetherTheme.colors.text)
-                  .lineSpacing(AetherTheme.leading.relaxed)
+                  .lineSpacing(AetherTheme.leading.normal)
               }
               .padding(12)
               .frame(maxWidth: .infinity, alignment: .leading)

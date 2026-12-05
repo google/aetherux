@@ -2275,6 +2275,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
         }
     }
 
+    let mut scaffold_body_index = None;
     if widget_type == "Scaffold"
         && (scaffold_app_bar_ui.is_some()
             || scaffold_bottom_nav_ui.is_some()
@@ -2285,6 +2286,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
             combined.push(ab);
         }
         if let Some(body) = child_ui.take() {
+            scaffold_body_index = Some(combined.len());
             combined.push(*body);
         }
         if let Some(fab) = scaffold_fab_ui {
@@ -2339,6 +2341,7 @@ fn parse_widget_node_from_syntax(raw_node: &Node, file: &Arc<SourceFile>) -> Opt
         named_ui_args,
         child_ui,
         children_ui,
+        scaffold_body_index,
         raw_source,
         span,
     })

@@ -104,6 +104,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.google.aetherux.adapter.DeviceHardware
 import com.google.aetherux.adapter.PlatformAdapterRegistry
 import com.google.aetherux.adapter.resolveContentScale
 import kotlinx.coroutines.Dispatchers
@@ -1464,12 +1465,53 @@ internal fun ComponentRegistry.registerMediaComponents() {
   val cameraViewBuilder: ComposeComponentBuilder = { node, layoutModifier, context ->
     val vp = LocalViewportHandle.current
     val isFront = node.cameraFacing(vp) == 2
+    val module = DeviceHardware.viewfinderModule
+    val scope = rememberCoroutineScope()
+    val namespace = LocalActiveNamespace.current
+    val androidContext = LocalContext.current
+    val onStateChanged = LocalOnStateStoreChanged.current
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val scans = node.findProtoAction(vp, "onBarcodeScanned", viewportState = context.viewportState)
+    val onBarcode: ((String, String) -> Unit)? =
+      scans?.let {
+        { payload, type ->
+          val action =
+            node.findProtoAction(vp, "onBarcodeScanned", viewportState = context.viewportState)
+          if (action != null) {
+            scope.launch {
+              handleProtoAction(
+                action = action,
+                stateStore = context.stateStore,
+                viewportState = context.viewportState,
+                scope = scope,
+                navigationListener = context.navigationListener,
+                layoutCache = context.layoutCache,
+                namespace = namespace,
+                context = androidContext,
+                onStateChanged = onStateChanged,
+                actionKey = "${node.id}:onBarcodeScanned",
+                userInitiated = false,
+                event = InteractionEvent.of("data" to payload, "type" to type),
+              )
+            }
+          }
+        }
+      }
     Box(
       modifier =
         layoutModifier.background(Color.Black).semantics {
           contentDescription = if (isFront) "Front camera viewfinder" else "Camera viewfinder"
         }
     ) {
+      if (module != null) {
+        key(isFront, onBarcode != null) {
+          AndroidView(
+            factory = { ctx -> module.createViewfinder(ctx, lifecycleOwner, isFront, onBarcode) },
+            modifier = Modifier.matchParentSize(),
+            onRelease = { view -> module.releaseViewfinder(view) },
+          )
+        }
+      }
       val overlay = node.children
       if (overlay.isNotEmpty()) {
         Column(modifier = Modifier.matchParentSize()) {
@@ -3415,6 +3457,16 @@ internal fun svgHitRegionAreaAt(region: ClientSvgHitRegion, sx: Float, sy: Float
   return if (area > 0f) area else rw * rh
 }
 
+/** A hit region's tap rank (§16.1): nodes and the like 0, `edge` 1, `subgraph` 2; lower wins. */
+internal fun svgHitRegionRank(kind: String): Int {
+  val k = kind.trim()
+  return when {
+    k.equals("edge", ignoreCase = true) -> 1
+    k.equals("subgraph", ignoreCase = true) -> 2
+    else -> 0
+  }
+}
+
 internal fun hitTestSvgRegions(
   regions: List<ClientSvgHitRegion>,
   viewBox: String,
@@ -3428,23 +3480,16 @@ internal fun hitTestSvgRegions(
   val xf = computeSvgViewBoxTransform(viewBox, preserveAspectRatio, viewW, viewH)
   val (sx, sy) = xf.toSvgPoint(vx, vy) ?: return null
   var best: ClientSvgHitRegion? = null
-  var bestIsSubgraph = true
+  var bestRank = Int.MAX_VALUE
   var bestArea = Float.POSITIVE_INFINITY
   for (region in regions) {
     val area = svgHitRegionAreaAt(region, sx, sy)
     if (area < 0f) continue
-    val isSubgraph = region.kind.trim().equals("subgraph", ignoreCase = true)
-    val wins =
-      if (best == null) {
-        true
-      } else if (isSubgraph != bestIsSubgraph) {
-        !isSubgraph
-      } else {
-        area <= bestArea
-      }
+    val rank = svgHitRegionRank(region.kind)
+    val wins = best == null || rank < bestRank || (rank == bestRank && area <= bestArea)
     if (wins) {
       best = region
-      bestIsSubgraph = isSubgraph
+      bestRank = rank
       bestArea = area
     }
   }
@@ -3503,6 +3548,8 @@ private fun SvgHitRegionsBox(
           "label" to hit.label,
           "callback" to hit.callback,
           "tooltip" to hit.tooltip,
+          "from" to hit.fromId,
+          "to" to hit.toId,
           "x" to tapXDp.toDouble(),
           "y" to tapYDp.toDouble(),
         ),
@@ -3562,7 +3609,7 @@ private fun SvgHitRegionsBox(
       val vy = rect[1]
       val vw = rect[2].coerceAtLeast(1f)
       val vh = rect[3].coerceAtLeast(1f)
-      val a11yName = hit.label.ifEmpty { hit.id }
+      val a11yName = hit.a11yName
       Box(
         modifier =
           Modifier.absoluteOffset(x = vx.dp, y = vy.dp)

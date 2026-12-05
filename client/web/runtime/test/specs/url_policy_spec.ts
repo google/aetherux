@@ -200,6 +200,11 @@ describeDom('attribute bindings on a booted page', () => {
 
   it('writes a safe URL through, verbatim', async () => {
     const {Aether, document} = page;
+    // AG-020: anchor starts without `href` during SSR when URL state is empty,
+    // then gains `href` when state hydrates after mount.
+    expect(document.getElementById('spec_link').hasAttribute('href')).toBe(
+      false,
+    );
     Aether.state.userName = '/dashboard?tab=1';
     await page.settle();
     expect(document.getElementById('spec_link').getAttribute('href')).toBe(

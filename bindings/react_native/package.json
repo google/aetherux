@@ -1,0 +1,73 @@
+{
+  "name": "@aetherux/react-native",
+  "version": "0.1.0",
+  "description": "Show natively rendered Aether surfaces in React Native apps on Android and iOS.",
+  "license": "Apache-2.0",
+  "homepage": "https://aetherux.dev/docs/react_native",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google/aetherux.git",
+    "directory": "bindings/react_native"
+  },
+  "keywords": [
+    "react-native",
+    "aether",
+    "server-driven-ui",
+    "jetpack-compose",
+    "swiftui",
+    "fabric"
+  ],
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "react-native": "src/index.ts",
+  "files": [
+    "src",
+    "android/build.gradle",
+    "android/src",
+    "ios/AetherHostBridge.swift",
+    "ios/AetherHostComponentView.h",
+    "ios/AetherHostComponentView.mm",
+    "ios/vendor",
+    "AetherReactNative.podspec",
+    "react-native.config.js",
+    "README.md",
+    "!**/*.test.ts"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "stage-native-sdk": "python3 scripts/stage_native_sdk.py"
+  },
+  "peerDependencies": {
+    "react": "*",
+    "react-native": ">=0.76.0"
+  },
+  "devDependencies": {
+    "@react-native/babel-preset": "^0.81.0",
+    "@types/jest": "^29.5.14",
+    "@types/react": "^19.1.0",
+    "jest": "^29.7.0",
+    "react": "^19.1.4",
+    "react-native": "0.81.6",
+    "typescript": "^5.8.3"
+  },
+  "jest": {
+    "preset": "react-native",
+    "testMatch": [
+      "<rootDir>/src/**/*.test.ts"
+    ]
+  },
+  "codegenConfig": {
+    "name": "AetherReactNativeSpec",
+    "type": "components",
+    "jsSrcsDir": "src",
+    "android": {
+      "javaPackageName": "com.google.aetherux.reactnative"
+    },
+    "ios": {
+      "componentProvider": {
+        "AetherHost": "AetherHostComponentView"
+      }
+    }
+  }
+}

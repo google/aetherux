@@ -67,7 +67,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 ROUTE_RE = re.compile(r"^\d\d_.*\.tsx$")
-TYPESCRIPT_CANDIDATES = (
+TYPESCRIPT_JS = os.path.join(
+    "node_modules", "typescript", "lib", "typescript.js"
 )
 
 
@@ -111,7 +112,7 @@ def find_binary(explicit, relative_to_project, cargo_name):
       os.path.join(out_root, relative_to_project),
       os.path.join(ws_root, "bazel-out", "k8-opt", "bin", rel),
       os.path.join(ws_root, "bazel-bin", rel),
-      os.path.join(PROJECT_ROOT, "target", "release", cargo_name)
+      os.path.join(PROJECT_ROOT, "target", "release", cargo_name),
   ]
   for candidate in candidates:
     if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -129,17 +130,16 @@ def is_optimized(binary):
 
 
 def find_typescript(explicit):
+  """--typescript, else $AETHER_TYPESCRIPT, else an installed node_modules."""
+  explicit = explicit or os.environ.get("AETHER_TYPESCRIPT")
   if explicit:
     if not os.path.isfile(explicit):
       sys.exit(f"{explicit} does not exist")
     return explicit
   ws_root, _ = workspace_root_and_prefix()
-  candidates = [os.path.join(ws_root, c) for c in TYPESCRIPT_CANDIDATES]
-  candidates.append(
-      os.path.join(
-          PROJECT_ROOT, "node_modules", "typescript", "lib", "typescript.js"
-      )
-  )
+  candidates = [os.path.join(PROJECT_ROOT, TYPESCRIPT_JS)]
+  if ws_root != PROJECT_ROOT:
+    candidates.append(os.path.join(ws_root, TYPESCRIPT_JS))
   for candidate in candidates:
     if os.path.isfile(candidate):
       return candidate
@@ -192,7 +192,7 @@ def cold_rust(cli, routes, src, runs, workdir):
         "--profile",
         "parity",
         "--scripting",
-        "enabled"
+        "enabled",
     ]
     mock = route[: -len(".tsx")] + ".mock.json"
     if os.path.isfile(mock):
@@ -206,7 +206,7 @@ def cold_rust(cli, routes, src, runs, workdir):
     results[os.path.basename(route)[: -len(".tsx")]] = {
         "wall_median_us": median(walls),
         "compile_median_us": median(compiles),
-        "runs": runs
+        "runs": runs,
     }
   return results
 
@@ -223,7 +223,7 @@ def cold_node(node, script, typescript, routes, runs):
     results[os.path.basename(route)[: -len(".tsx")]] = {
         "wall_median_us": median(walls),
         "transpile_median_us": median(transpiles),
-        "runs": runs
+        "runs": runs,
     }
   return results
 
@@ -280,7 +280,7 @@ def render_markdown(report):
         name,
         f"{r['source_bytes'] / 1024:.1f} KB",
         f"{ms(r['median_us'])} ms",
-        f"{ms(r['p95_us'])} ms"
+        f"{ms(r['p95_us'])} ms",
     ]
     if node_warm:
       t = ts_rows[name]
@@ -288,7 +288,7 @@ def render_markdown(report):
       row += [
           f"{ms(t['median_us'])} ms",
           f"{ms(t['p95_us'])} ms",
-          f"{ratio:.1f}×"
+          f"{ratio:.1f}×",
       ]
     c = cold_r[name]
     row += [f"{ms(c['wall_median_us'])} / {ms(c['compile_median_us'])} ms"]
@@ -303,7 +303,7 @@ def render_markdown(report):
       f"**all {len(rust)} routes, one round**",
       f"{total_src / 1024:.1f} KB",
       f"**{ms(all_r['median_us'])} ms**",
-      f"{ms(all_r['p95_us'])} ms"
+      f"{ms(all_r['p95_us'])} ms",
   ]
   if node_warm:
     all_t = node_warm["all_routes"]
@@ -311,7 +311,7 @@ def render_markdown(report):
     row += [
         f"**{ms(all_t['median_us'])} ms**",
         f"{ms(all_t['p95_us'])} ms",
-        f"**{ratio:.1f}×**"
+        f"**{ratio:.1f}×**",
     ]
   row += [
       f"{ms(sum(c['wall_median_us'] for c in cold_r.values()))} / "
@@ -338,7 +338,7 @@ PHASES = [
     "script",
     "finish",
     "serialize",
-    "thread"
+    "thread",
 ]
 
 
@@ -362,7 +362,7 @@ def render_phases(rust_warm):
           " allocations = Rust heap allocations of one compile (count, KB"
           " requested), exact:"
       ),
-      ""
+      "",
   ]
   with_allocs = "allocations" in rust_warm["all_routes"]
   head = (
@@ -390,7 +390,7 @@ def render_phases(rust_warm):
       + " | ".join(
           [
               f"**all {len(rust_warm['routes'])} routes, one round**",
-              f"**{a['median_us']}**"
+              f"**{a['median_us']}**",
           ]
           + [str(p[k]) for k in PHASES]
           + allocation_cells(a)
@@ -429,7 +429,12 @@ def main():
   )
   parser.add_argument("--node", default="node")
   parser.add_argument(
-      "--typescript", default=None, help="path to typescript.js"
+      "--typescript",
+      default=None,
+      help=(
+          "path to typescript.js (default: $AETHER_TYPESCRIPT, else"
+          " node_modules/typescript in the project or its workspace)"
+      ),
   )
   parser.add_argument(
       "--skip-node", action="store_true", help="measure the Rust side only"
@@ -514,7 +519,7 @@ def main():
       "--iterations",
       str(args.iterations),
       "--warmup",
-      str(args.warmup)
+      str(args.warmup),
   ]
   if args.filter:
     rust_warm_cmd += ["--filter", args.filter]
@@ -540,7 +545,7 @@ def main():
         "--iterations",
         str(args.iterations),
         "--warmup",
-        str(args.warmup)
+        str(args.warmup),
     ]
     if args.filter:
       node_warm_cmd += ["--filter", args.filter]
@@ -566,7 +571,7 @@ def main():
           "node_version": node_warm["node_version"] if node_warm else None,
           "typescript_version": (
               node_warm["typescript_version"] if node_warm else None
-          )
+          ),
       },
       "iterations": args.iterations,
       "warmup": args.warmup,
@@ -574,7 +579,7 @@ def main():
       "rust_warm": rust_warm,
       "rust_cold": rust_cold,
       "node_warm": node_warm,
-      "node_cold": node_cold
+      "node_cold": node_cold,
   }
   markdown = render_markdown(report)
   sys.stdout.write(markdown)

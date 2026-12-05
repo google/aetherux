@@ -1,0 +1,13 @@
+# The C++-kernel target each rust_proto_library also declares stays out of
+# `//...`; the upb kernel is the one built.
+--- a/rust/defs.bzl
++++ b/rust/defs.bzl
+@@ -59,7 +59,7 @@
+             "//rust/test:__subpackages__",
+             native.package_relative_label(":__pkg__"),
+         ],
+-        tags = tags,
++        tags = (tags or []) + ["manual"],
+         **kwargs
+     )
+ 

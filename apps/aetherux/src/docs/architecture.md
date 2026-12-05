@@ -13,160 +13,148 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 title: "System architecture"
+sidebar_title: "System architecture"
+description: "How Aether compiles Compose, SwiftUI, JSX, Flutter, Markdown, and A2UI in pure Rust into Protocol Buffer layouts, CEL ASTs, and sandboxed native views."
 layout: "default"
 ---
 
-Aether compiles declarative UI source code into a platform-agnostic intermediate
-representation (IR) based on Protocol Buffers, which Android, iOS, Web, Windows,
-and Flutter clients render natively.
+Aether compiles declarative UI source files in pure Rust (`5 to 38 ms` warm
+compile) into compact Protocol Buffer layouts (`.pb`) and pre-rendered HTML that
+Android, iOS, Web, and Flutter runtimes render as native views—without shipping
+a WebView or requiring a JavaScript VM for declarative screens.
 
-## Authoring dialects
+## In-process Rust compilers
 
-*   **Compose (`--dialect=compose`)**: Compiled directly in-process by
-    `compilers/compose` (`aether_compose_compiler`) in Rust with zero JVM daemon
-    dependency.
-*   **SwiftUI (`--dialect=swiftui`)**: Compiled directly in-process by
-    `compilers/swiftui` (`aether_swift_compiler`) in Rust with zero Xcode or
-    `swiftc` toolchain dependency.
-*   **JSX (`--dialect=jsx`)**: Compiled directly in-process by the Rust
-    OXC-based compiler (`compilers/jsx`).
-*   **Flutter (`--dialect=flutter`)**: Compiled directly in-process by
-    `compilers/flutter` (`aether_flutter_compiler`) for `StatelessWidget` and
-    `StatefulWidget` screens with zero Dart VM overhead.
-*   **Markdown (`.md`) and A2UI (`.a2ui`)**: Built-in Rust compilers
-    (`compilers/md` and `compilers/a2ui`) for documentation portals and live
-    agent UI streaming.
+Every authoring format compiles directly inside the Rust toolchain with zero
+external SDK daemons:
 
-## Execution pipeline
+*   **Compose (`compilers/compose`)**: Compiles `.kt` `@Composable` screens
+    without a JVM or Gradle daemon.
+*   **SwiftUI (`compilers/swiftui`)**: Compiles `.swift` `View` structs without
+    Xcode or `swiftc`.
+*   **JSX (`compilers/jsx`)**: Compiles `.tsx` / `.jsx` routes via OXC without
+    Node.js or Webpack.
+*   **Flutter (`compilers/flutter`)**: Compiles `.dart` `StatelessWidget` and
+    `StatefulWidget` classes without the Dart VM.
+*   **Markdown and A2UI (`compilers/md`, `compilers/a2ui`)**: Compiles `.md`
+    documentation mounts and live `.a2ui` / `.a2ui.json` / `.a2ui.jsonl` agent
+    streams into the same `.pb` IR.
 
-The following diagram shows how source files flow through the Aether compiler toolchain to native client runtimes:
+## Compilation and runtime pipeline
 
 ```mermaid
 flowchart TD
     subgraph Authoring["1. Declarative Source"]
-        KT["Compose Routes (src/**/*.kt)"]
-        SWIFT["SwiftUI Routes (src/**/*.swift)"]
-        JSX["JSX and TSX Routes (src/**/*.tsx)"]
-        DART["Flutter Routes (src/**/*.dart)"]
-        MD["Markdown Routes (src/**/*.md)"]
-        NV["Native View Packages (src/native_views/)"]
-        Versions["Client Version Manifest (client_versions.json)"]
+        UI["UI Routes (.kt, .swift, .tsx, .dart)"]
+        MD["Docs & Agent Streams (.md, .a2ui)"]
+        NV["Native Views (src/native_views/)"]
     end
 
-    subgraph Toolchain["2. Build and Scaffolder Toolchain"]
-        Transcoder["In-Process Rust Compilers (Compose, SwiftUI, JSX, Flutter, Markdown, A2UI)"]
-        Scaffolder["Scaffolder and Registry Generator"]
+    subgraph Toolchain["2. Pure-Rust Toolchain"]
+        Transcoder["In-Process Compilers + Token Transcoder"]
+        Scaffolder["Registry & Host Scaffolder"]
     end
 
-    subgraph IR["3. Structured Layout IR and Bundles"]
-        PB["Binary Protocol Buffers (.pb) and SSR HTML"]
-        TOK["Design Tokens and Stylesheets"]
-        NET["Network Config and Bundled Assets"]
+    subgraph IR["3. Portable Layout IR"]
+        PB["Protocol Buffers (.pb) + CEL ASTs + SSR HTML"]
+        TOK["Platform Design Tokens & Scoped CSS"]
     end
 
     subgraph Runtimes["4. Native Client Runtimes"]
-        AND["Android App (Jetpack Compose + AetherHost)"]
-        IOS["iOS App (SwiftUI + AetherHost)"]
-        WEB["Web Browser (SSR HTML + JS Runtime)"]
-        FLT["Flutter App (Flutter Widgets + AetherHost)"]
+        AND["Android (Compose)"]
+        IOS["iOS (SwiftUI)"]
+        WEB["Web (HTML + DOM)"]
+        FLT["Flutter (FFI)"]
     end
 
-    subgraph Persistence["5. Local Storage and Caching"]
-        AND_DB["Android SQLite Provider"]
-        IOS_DB["AppleStorageProvider (SQLite)"]
-        WEB_DB["localStorage and Cache Storage"]
-        FLT_DB["Flutter SQLite Provider"]
+    subgraph Persistence["5. Local Cache & Durable State"]
+        SQL["SQLite (Android, iOS, Flutter)"]
+        DOM_DB["localStorage + Cache Storage (Web)"]
     end
 
-    KT --> Transcoder
-    SWIFT --> Transcoder
-    JSX --> Transcoder
-    DART --> Transcoder
-    MD --> Transcoder
+    UI & MD --> Transcoder
     NV --> Scaffolder
-    Versions --> Scaffolder
-
-    Transcoder --> PB
-    Transcoder --> TOK
-    Scaffolder --> NET
-
-    PB --> AND
-    PB --> IOS
-    PB --> WEB
-    PB --> FLT
-    TOK --> AND
-    TOK --> IOS
-    TOK --> WEB
-    TOK --> FLT
-
-    AND <--> AND_DB
-    IOS <--> IOS_DB
-    WEB <--> WEB_DB
-    FLT <--> FLT_DB
+    Transcoder --> PB & TOK
+    Scaffolder --> PB
+    PB & TOK --> AND & IOS & WEB & FLT
+    AND & IOS & FLT <--> SQL
+    WEB <--> DOM_DB
 ```
 
-## Styling and compilation
+## Native styling per platform
 
-Aether compiles style properties and design tokens into native styling models for each target platform:
+Style properties and [W3C design tokens](theming) compile ahead of time into
+each platform's native styling primitives:
 
-* **Android**: Translates style attributes into Jetpack Compose `Modifier` chains and typed `MaterialTheme` tokens without runtime CSS parsing.
-* **iOS**: Maps style attributes to SwiftUI view modifiers and dynamic `Color` assets without requiring a webview.
-* **Web**: Compiles styles and design tokens into scoped CSS classes and CSS custom properties (`var(--...)`).
-*   **Flutter**: Maps style attributes and tokens into `RenderFlexLayout` box
-    constraints and Flutter `ThemeData` / `TextStyle` objects.
-
-For details on token files and mapping rules, see [Design tokens and theming](theming).
+*   **Android**: Jetpack Compose `Modifier` chains and `MaterialTheme` tokens
+    with zero runtime CSS parsing.
+*   **iOS**: SwiftUI view modifiers and dynamic light/dark `Color` assets.
+*   **Web**: Scoped CSS classes and custom properties (`var(--...)`) hydrated by
+    the `9.6 KB` gzipped Direct-DOM runtime.
+*   **Flutter**: `RenderFlexLayout` box constraints and `ThemeData` /
+    `TextStyle` objects.
 
 ## Expression evaluation and sandboxing
 
-Aether evaluates reactive state bindings and event handlers through a tiered execution model:
+Aether separates declarative UI reactivity from arbitrary code execution:
 
-* **Declarative ASTs (CEL) and actions**: Reactive state expressions, conditional visibility checks, formatting calls, and state mutations compile into Common Expression Language (CEL) ASTs (`google.api.expr.v1alpha1.Expr`) and declarative `Command` messages embedded in the Protocol Buffer layout. Client runtimes evaluate them directly on the main thread without invoking a JavaScript engine.
-* **Embedded Boa engine on native clients (optional)**: When scripting is enabled, complex JavaScript closures and helper functions run inside a memory-bounded Boa engine compiled into the Rust client core crate, isolated from host OS and filesystem APIs.
-* **Lean native targets**: When scripting is disabled (`"scripting": false`), native client builds link against the lean core library, removing the JavaScript engine from the compiled app binary.
-* **Web iframe sandbox**: On the web, untrusted route scripts run inside an isolated `null`-origin `<iframe>` (`sandbox="allow-scripts"`), communicating with the host page through structured `postMessage` shims.
-* **Trusted routes**: `sandbox.trusted_routes` in `aether_app_config.json` lists routes owned by the application. Trusted route scripts run in the host context, whereas untrusted route scripts run only inside the sandbox (and are limited to at most 8 commands per event trigger, enforced by diagnostic `AE1040`).
-*   **Routes from other origins**: `sandbox.external_routes` decides whether an
-    app opens URLs from origins it does not own in-app. By default
-    (`"allow": []`) every foreign URL opens in the system browser. Origins
-    listed in `allow` open in-app and run untrusted (`"trust": "untrusted"`).
-    Only a developer host (`"app_kind": "dev_host"`, such as the AetherUX app,
-    which opens your apps from a QR code or URL the way Expo Go does) may set
-    `"trust": "per_origin"`: each origin's own server then decides its routes'
-    trust, and the host shows each origin in a session of its own, with its own
-    state and persisted storage, its own network identity (cookies, credentials
-    and caches; never the host's, nor the host's gRPC channel), no access to the
-    host's routes or data, and a prompt before it uses the camera, clipboard
-    reads or location. Opening an origin for the first time always asks, even
-    from a QR code; the QR code's `?_aether_token=` binds the origin to the dev
-    server that printed it. That identity is stable per project and machine, so
-    restarting `aether dev` asks nothing, while another server answering at the
-    same address is asked about again and inherits nothing, storage included.
-    The identity is not a secret and does not authenticate the server. A
-    developer host opens apps under development, not deployed ones: an origin it
-    admits through `"*"`, `"local_network"` or a host wildcard must answer as an
-    `aether dev` server (with its `X-Aether-Token`), or the session is refused
-    and nothing of it is remembered. Loopback and origins `allow` names one by
-    one are exempt. An open link the system hands the app (a QR code scanned
-    with the phone's camera) opens only an origin `allow` admits.
-    `"local_network"` in `allow` admits this device and the local network on any
-    port: loopback, private IPv4 ranges, the `100.64.0.0/10` range
-    Tailscale-style VPNs use, link-local, IPv6 unique-local and `.local` names.
-    A developer host distributed through an app store should narrow `allow` to
-    `["local_network"]` plus the origins it names: set
-    `"store": { "allow": [...] }` inside `external_routes`, and build the store
-    release with `bin/aether build --distribution store`, which stamps that list
-    into the bundle instead of `allow`. A store build of a developer host that
-    still allows `"*"` fails, and a store build never falls back to prebuilt
-    bundles. The bundler rejects `per_origin` in any other app, and rejects a
-    developer host that declares an authenticated backend (`auth`). Clients read
-    this policy only from the bundle the app ships, never from a server.
-* **Source root confinement**: Relative imports (`./Card`, `../components/Card`, `../data.json`) resolve within the application's `src/` directory. Any import path that resolves outside the source root is rejected at compile time with diagnostic `AE1061`.
+*   **Declarative CEL ASTs and commands**: Bindings, conditionals, formatting,
+    and state mutations compile into Common Expression Language ASTs
+    (`google.api.expr.v1alpha1.Expr`) and typed `Command` messages inside the
+    `.pb` payload, evaluated directly on the main thread without a JS engine.
+*   **Optional Boa engine vs. lean mode**: When `"scripting": "enabled"`,
+    imperative closures run inside a memory-bounded Boa engine in the Rust core
+    crate with no OS or filesystem access. Setting `"scripting": "disabled"`
+    links the lean native core (`~380 KB` vs `~1.9 MB` compressed) and rejects
+    imperative scripts at compile time (`AE1087`).
+*   **Trusted vs. untrusted routes**: `sandbox.trusted_routes` in
+    `aether_app_config.json` names first-party routes that run in the host
+    context. Untrusted routes run inside a `null`-origin `<iframe>`
+    (`sandbox="allow-scripts"`) on Web and cap event triggers at 8 declarative
+    commands (`AE1040`).
+*   **Source root confinement**: Relative imports (`./Card`, `../data.json`)
+    must stay inside `src/`; path traversal outside the source root fails at
+    compile time (`AE1061`).
 
-## Runtime and caching
+### Multi-origin isolation (`sandbox.external_routes`)
 
-Aether combines offline asset bundling with incremental server updates:
+`sandbox.external_routes` controls whether an app opens routes from external
+origins in-app, enforced strictly from the client-bundled config (never
+overridden by a remote server):
 
-1. **Offline cold start**: Native apps bundle compiled Protocol Buffer layouts in their application assets so the initial screen renders locally on first launch before any network requests complete.
-2. **Local persistence**: Client runtimes cache layouts and durable state locally using SQLite on Android, iOS, Windows, and Flutter, and `localStorage` and Cache Storage on the web.
-3. **Incremental updates and live streaming**: During both development and production serving, clients can subscribe to Server-Sent Events (SSE) channels and apply incremental state deltas or subtree layout updates in place.
+*   **Standard apps (`"allow": []` default)**: Unlisted external URLs open in
+    the system browser. Origins explicitly listed in `allow` open in-app with
+    `"trust": "untrusted"`.
+*   **Developer hosts (`"app_kind": "dev_host"`, `"trust": "per_origin"`)**:
+    Companion preview apps (like AetherUX) isolate each origin in its own
+    session with separate state, SQLite/`localStorage`, cookies, credentials,
+    and network channels—never sharing the host's routes, gRPC channel, or auth
+    (`dev_host` apps cannot declare `auth`). First-time origins prompt the user
+    even from a QR code, bind to the dev server's per-project `X-Aether-Token`
+    (`?_aether_token=`), and prompt before camera, clipboard, or location reads.
+*   **Wildcard vs. store builds**: Origins matched via `"*"`, `"local_network"`
+    (loopback, RFC1918 LAN, `100.64.0.0/10` VPNs, link-local, IPv6 ULA, and
+    `.local`), or host wildcards must answer as an `aether dev` server. For app
+    store releases, declare `external_routes.store.allow` and build with `aether
+    build --distribution store`; store builds reject `"*"` wildcards and never
+    fall back to prebuilt bundles (`AE6001`–`AE6005`).
+
+## Offline cold start and live streaming
+
+1.  **Offline cold start**: Native apps ship `bundle.bin` in app assets so the
+    first screen renders immediately on launch before the network responds.
+2.  **Local persistence**: Runtimes persist cached `.pb` routes and `storage.*`
+    keys in SQLite (Android, iOS, Flutter) or `localStorage` and Cache Storage
+    (Web).
+3.  **Incremental SSE streaming**: Clients subscribe to Server-Sent Events
+    channels to apply live state deltas, hot reloads, or streamed [A2UI](a2ui)
+    subtrees in place.
+
+## What's next
+
+*   [Dialect differences and lean mode](compatibility): Compare `parity` vs.
+    `lean` compilation and CEL lowering.
+*   [Design tokens and themes](theming): Configure W3C tokens and light/dark
+    palettes.
+*   [Privacy and data handling](privacy): Review storage scopes and sandbox
+    boundaries.

@@ -65,7 +65,7 @@ fun ScrollRepeatingFeedsScreen(newsFeed: List<Map<String, Any?>> = emptyList()) 
         Text(
           text =
             "Learn how to render dynamic lists using the repeat_items layout loop. Type in the field below to filter list items in real time.",
-          modifier = Modifier.tutorialBodyMedium().paragraph(),
+          modifier = Modifier.tutorialBodyMedium(),
         )
       }
 
@@ -119,6 +119,7 @@ fun ScrollRepeatingFeedsScreen(newsFeed: List<Map<String, Any?>> = emptyList()) 
                   color = AetherTheme.colors.text,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
+                  modifier = Modifier.paragraph(),
                 )
               }
             }
@@ -192,6 +193,7 @@ fun ScrollRepeatingFeedsScreen(newsFeed: List<Map<String, Any?>> = emptyList()) 
                   color = AetherTheme.colors.text,
                   fontSize = 14.sp,
                   fontWeight = FontWeight.Bold,
+                  modifier = Modifier.paragraph(),
                 )
                 Box(modifier = Modifier.height(100.dp).clip(RoundedCornerShape(6.dp))) {
                   AsyncImage(

@@ -992,12 +992,11 @@ impl<'a> Lowerer<'a> {
                             )
                             .with_target(tag_name, node_id)
                             .with_span(span)
-                            .with_explanation(
-                                "Baseline <Video> uses zero-dependency OS media primitives (Android VideoView, iOS AVPlayer, Web <video>) intended for progressive streams (.mp4, .webm). Adaptive manifests (.mpd, .m3u8, .ism) require @aether/media-player.",
-                            )
-                            .with_suggested_fix(
-                                "Import and use <MediaPlayer> from \"@aether/media-player\" instead of <Video>.",
-                            ),
+                            .with_explanation(format!(
+                                "Baseline <Video> uses zero-dependency OS media primitives (Android VideoView, iOS AVPlayer, Web <video>) intended for progressive streams (.mp4, .webm). Adaptive manifests (.mpd, .m3u8, .ism) require {}.",
+                                media_package_advice("").0
+                            ))
+                            .with_suggested_fix(media_package_advice("").1),
                         );
                     }
                 }
@@ -1029,12 +1028,11 @@ impl<'a> Lowerer<'a> {
                             )
                             .with_target(tag_name, node_id)
                             .with_span(span)
-                            .with_explanation(
-                                "Baseline <Video> uses zero-dependency OS media primitives that do not parse child <track> elements on Android or iOS. Subtitle/caption tracks require @aether/media-player.",
-                            )
-                            .with_suggested_fix(
-                                "Import and use <MediaPlayer tracks={[...]} /> from \"@aether/media-player\" instead of <Video>.",
-                            ),
+                            .with_explanation(format!(
+                                "Baseline <Video> uses zero-dependency OS media primitives that do not parse child <track> elements on Android or iOS. Subtitle/caption tracks require {}.",
+                                media_package_advice(" tracks={[...]} /").0
+                            ))
+                            .with_suggested_fix(media_package_advice(" tracks={[...]} /").1),
                         );
                     }
                 }
@@ -2763,5 +2761,25 @@ fn collect_rows_sizing_themselves(
     let id = node.id().to_str().unwrap_or("").to_owned();
     if !rows.contains(&id) {
         rows.push(id);
+    }
+}
+
+/// AE2115's advice: `(package, fix)` naming the first-party media native view
+/// package (manifest `media`), or a generic phrase when none is built in.
+/// `attrs` is spliced into the suggested tag (`" tracks={[...]} /"`).
+fn media_package_advice(attrs: &str) -> (String, String) {
+    match aether_native_view_registry::builtin_packages().iter().find(|p| p.is_media()) {
+        Some(p) => (
+            p.name().to_string(),
+            format!(
+                "Import and use <{}{attrs}> from \"{}\" instead of <Video>.",
+                p.component(),
+                p.name()
+            ),
+        ),
+        None => (
+            "a media native view package".to_string(),
+            "Use a media native view package (manifest `media`) instead of <Video>.".to_string(),
+        ),
     }
 }

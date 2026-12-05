@@ -17,10 +17,13 @@
 ///
 /// Everything else a screen uses is stock SwiftUI, AVKit and WebKit. Nothing here shadows a stock
 /// type: each Aether view has its own name (`Video`, `ScriptCanvas`, `DataTable`, ...), so a stock
-/// `VideoPlayer`, `Canvas` or `Table` always means Apple's.
-/// `compilers/swiftui:aether_swift_dsl_build_test` and
+/// `VideoPlayer`, `Canvas` or `Table` always means Apple's. Each native view package's own views
+/// live in its folder (`native_views/<pkg>/dialects/<Component>.swift`) and compile alongside this
+/// file. `compilers/swiftui:aether_swift_dsl_build_test` and
 /// `apps/aetherux/src/swiftui:showcase_typecheck_test` compile this file against the real iOS SDK.
+import AVKit
 import SwiftUI
+import UIKit
 
 // MARK: - Screen metadata
 
@@ -1066,128 +1069,64 @@ public struct CameraView<Content: View>: View {
   public var body: some View { ZStack { content } }
 }
 
-/// A native map centered on a coordinate (`native_views/maps`); `fallback` renders where the
-/// platform has no implementation.
-public struct NativeMapView<Fallback: View>: View {
+// MARK: - Code scanner (the CodeScanner package API)
+
+/// What `scanMode` a `CodeScannerView` scans in.
+public enum ScanMode: Equatable {
+  /// Scan one code, then stop.
+  case once
+  /// Scan each distinct code once.
+  case oncePerCode
+  /// Keep scanning, reporting a code again after `scanInterval`.
+  case continuous
+  /// Keep scanning, never reporting the codes in `ignoredList`.
+  case continuousExcept(ignoredList: Set<String>)
+  /// Scan only when the user taps the shutter.
+  case manual
+}
+
+/// A code `CodeScannerView` recognized.
+public struct ScanResult {
+  /// The decoded payload.
+  public let string: String
+  /// The symbology, e.g. `.qr`.
+  public let type: AVMetadataObject.ObjectType
+  /// The captured frame, when `requiresPhotoOutput` is set.
+  public let image: UIImage?
+  /// The code's corners in the frame.
+  public let corners: [CGPoint]
+}
+
+/// Why `CodeScannerView` could not scan. Dismissing the scanner reports nothing.
+public enum ScanError: Error {
+  /// No camera is available.
+  case badInput
+  /// The camera cannot recognize codes.
+  case badOutput
+  /// The capture session failed to start.
+  case initError(_ error: Error)
+  /// The user denied camera access.
+  case permissionDenied
+}
+
+/// A camera scanner for QR and other codes. Presented from `.sheet` / `.fullScreenCover`, it
+/// opens the platform's system scanner; placed in a layout, it is a live viewfinder.
+public struct CodeScannerView: View {
   public init(
-    latitude: String,
-    longitude: String,
-    zoom: String = "14",
-    markerTitle: String? = nil,
-    width: String? = nil,
-    height: String? = nil,
-    @ViewBuilder fallback: () -> Fallback = { EmptyView() }
+    codeTypes: [AVMetadataObject.ObjectType],
+    scanMode: ScanMode = .once,
+    manualSelect: Bool = false,
+    scanInterval: Double = 2.0,
+    showViewfinder: Bool = false,
+    requiresPhotoOutput: Bool = true,
+    simulatedData: String = "",
+    shouldVibrateOnSuccess: Bool = true,
+    isTorchOn: Bool = false,
+    isPaused: Bool = false,
+    isGalleryPresented: Binding<Bool> = .constant(false),
+    videoCaptureDevice: AVCaptureDevice? = AVCaptureDevice.default(for: .video),
+    completion: @escaping (Result<ScanResult, ScanError>) -> Void
   ) {}
 
-  public var body: some View { Color.clear }
-}
-
-/// A Bodymovin / dotLottie vector animation (`@aether/lottie`), with `fallback` rendered where the
-/// client does not bundle the native Lottie package.
-public struct Lottie<Fallback: View>: View {
-  let fallback: Fallback
-
-  public init(
-    url: String,
-    playbackState: String = "playing",
-    loop: Bool = true,
-    @ViewBuilder fallback: () -> Fallback = { EmptyView() }
-  ) {
-    self.fallback = fallback()
-  }
-
-  public var body: some View { fallback }
-}
-
-/// A Three.js / glTF scene with camera controls, AR / XR, and Gemini Live
-/// (`native_views/three-live`). Swift arguments go in declaration order.
-public struct ThreeLive: View {
-  public init(
-    src: String = "",
-    sceneSrc: String = "",
-    iosSrc: String = "",
-    poster: String = "",
-    autoRotate: String = "",
-    cameraControls: String = "",
-    cameraOrbit: String = "",
-    ar: String = "",
-    arModes: String = "",
-    environmentImage: String = "",
-    exposure: String = "",
-    autoplay: String = "",
-    animationName: String = "",
-    scriptSrc: String = "",
-    code: String = "",
-    sandbox: String = ""
-  ) {}
-
-  public var body: some View { Color.clear }
-}
-
-/// Event payload delivered to `MermaidLive`'s `onNodeClick` handler.
-public struct MermaidNodeClickEvent {
-  public let id: String
-  public let kind: String
-  public let label: String
-  public let callback: String
-  public let tooltip: String
-}
-
-/// Event payload delivered to `MermaidLive`'s `onRender` handler.
-public struct MermaidRenderEvent {
-  public let width: Double
-  public let height: Double
-}
-
-/// Event payload delivered to `MermaidLive`'s `onError` handler.
-public struct MermaidErrorEvent {
-  public let code: String
-  public let line: Int
-  public let message: String
-  public let suggestedFix: String
-}
-
-/// A Mermaid diagram (`@aether/mermaid-live`), compiled at build time when static or on device when
-/// client-editable or pan-zoomable.
-public struct MermaidLive<Fallback: View>: View {
-  let fallback: Fallback
-
-  public init(
-    id: String? = nil,
-    code: String? = nil,
-    src: String? = nil,
-    theme: String = "auto",
-    editable: Bool = false,
-    streaming: Bool = false,
-    panZoom: Bool = false,
-    showSource: Bool = false,
-    rtl: Bool = false,
-    onNodeClick: ((MermaidNodeClickEvent) -> Void)? = nil,
-    onRender: ((MermaidRenderEvent) -> Void)? = nil,
-    onError: ((MermaidErrorEvent) -> Void)? = nil,
-    @ViewBuilder fallback: () -> Fallback
-  ) {
-    self.fallback = fallback()
-  }
-
-  public var body: some View { fallback }
-}
-
-extension MermaidLive where Fallback == EmptyView {
-  public init(
-    id: String? = nil,
-    code: String? = nil,
-    src: String? = nil,
-    theme: String = "auto",
-    editable: Bool = false,
-    streaming: Bool = false,
-    panZoom: Bool = false,
-    showSource: Bool = false,
-    rtl: Bool = false,
-    onNodeClick: ((MermaidNodeClickEvent) -> Void)? = nil,
-    onRender: ((MermaidRenderEvent) -> Void)? = nil,
-    onError: ((MermaidErrorEvent) -> Void)? = nil
-  ) {
-    self.fallback = EmptyView()
-  }
+  public var body: some View { Color.black }
 }

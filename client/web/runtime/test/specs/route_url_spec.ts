@@ -26,6 +26,7 @@ import {
 import {
   isRouteScriptUrl,
   routeDocumentUrl,
+  routeScriptsUrlPrefix,
 } from '../../src/plugins/route_document';
 import {
   assetUrl,
@@ -185,6 +186,20 @@ describeDom('navigation URLs under sys.base_path / sys.url_style', () => {
     );
     expect(resolveBasePathTarget('/')).toBe('/_aether/index');
     expect(resolveBasePathTarget('/_aether/studio')).toBe('/_aether/studio');
+    expect(routeScriptsUrlPrefix()).toBe('/_aether/scripts/routes/');
+    expect(isRouteScriptUrl('/_aether/scripts/routes/docs.ab.js')).toBeTrue();
+  });
+
+  it('does not double-prefix route script URLs when base_path is /_aether', () => {
+    page('https://aetherux.example/_aether/index', {basePath: '/_aether'});
+    expect(appBasePath()).toBe('/_aether');
+    expect(routeScriptsUrlPrefix()).toBe('/_aether/scripts/routes/');
+    expect(
+      isRouteScriptUrl('/_aether/scripts/routes/docs.b82464a6.js'),
+    ).toBeTrue();
+    expect(
+      isRouteScriptUrl('/_aether/_aether/scripts/routes/docs.b82464a6.js'),
+    ).toBeFalse();
   });
 
   it('leaves a root-hosted clean app unchanged', () => {

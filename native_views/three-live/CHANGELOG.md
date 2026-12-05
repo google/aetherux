@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+*   Bumped `@aether/three-live` package version and native engine coordinates to
+    Three-Live `v1.5.1` (Android JitPack
+    `com.github.google.three-live:{runtime,filament,kernels}:v1.5.1`, which
+    publishes `:runtime` and `:kernels` and rewrites `:filament`'s `:runtime`
+    dependency, and SwiftPM `from: "1.5.1"`).
+*   Web: `kits` prop (`"architecture"`, `"mechanical"`, `"industrial"`,
+    `"science"`, `"electronics"`, or `"all"`; comma- or space-separated) loads
+    Three-Live domain kits inside the script sandbox before the scene script
+    runs. Like `code`, it needs the `scripts` capability and is dropped
+    without it. The kit bundles are staged next to the engine bundle
+    (`three-live-kit-<name>.min.js`, `three-live-kits.min.js`). Native views
+    already include every kit. Needs a Three-Live engine with the `kits`
+    attribute (after `v1.5.0`).
+*   Web: forwards the newer `<three-live>` attributes, each reactive and passed
+    through only when set (unset leaves the engine default): `sectionGizmo`
+    (`auto` | `always` | `none`), `sectionCap` (`none` | `solid`),
+    `sectionCapColor`, `cameraFitFill` (fraction `0.1`–`0.98`, percentage, or
+    `auto`), `cutaway` (`auto` | `off`), `shadowMaps` (`auto` | `pcf` | `off`),
+    `renderer` (`auto` | `webgpu` | `webgl2`), `autoRotateDelay` and
+    `rotationPerSecond`. `toneMapping` was already forwarded and reactive. A
+    binding that returns to its engine default (`"auto"`, or `"none"` for
+    `sectionCap`) drops the attribute. `capabilities` and `allow-client-scripts`
+    stay owned by the view's capability gate.
+*   Web SSR: a native view template is filled in one pass, so a prop value
+    containing `${...}` is rendered as written instead of pulling in another
+    prop (or substituting itself forever).
+
+## 1.5.0
+
+*   Aligned `@aether/three-live` package version and native engine coordinates
+    to Three-Live `v1.5.0` (Android JitPack
+    `com.github.google.three-live:{runtime,filament,kernels}:v1.5.0` and SwiftPM
+    `from: "1.5.0"` for `ThreeLiveRuntime` and `ThreeLiveKernels`).
 *   Native view contract 3: `"contract": "^3"`. The per-instance fallback is the
     `fallback={…}` prop (the web template's `${fallback}`); the view takes no
     children.
@@ -20,19 +53,19 @@
 *   Aligned `@aether/three-live` package version and Android Maven dependencies
     to `com.google.threelive:compiler:1.2.2` and
     `com.google.threelive:filament:1.2.2`.
-*   Added post-processing and tone mapping props across Web, Android, and iOS:
+*   Added post-processing and tone mapping props across Android, iOS, and Web:
     *   `toneMapping` (reactive, enum `neutral` | `aces` | `agx` | `reinhard` |
         `none`), `bloom`, `bloomThreshold`, `bloomRadius`, `outline`,
         `outlineSelected`, and `outlineColor`.
 *   Added `KHR_materials_variants` support:
     *   Reactive `variantName` prop and `onVariantApplied` event
-        (`{variantName}`) across Web, Android
-        (`XRLiveRuntimeSession.selectVariant`), and iOS / visionOS
-        (`XRLiveRealityKitSession`).
+        (`{variantName}`) across Android
+        (`XRLiveRuntimeSession.selectVariant`), iOS / visionOS
+        (`XRLiveRealityKitSession`), and Web.
 *   Added WebRTC spatial voice chat support for `shared-room`:
     *   `sharedRoomVoice` prop and `onPeerRtcSignal` event (`{peerId,
         targetPeerId, signalType, sdp, candidate, sdpMid, sdpMLineIndex}`)
-        across Web, Android, and iOS.
+        across Android, iOS, and Web.
 *   Sync `selectedMesh` into native `XRSpatialFeatures.selectedNodeIndex` /
     `XRSpatialRealityKitFeatures.selectedNodeIndex` for
     `dimensions.showOnSelect`.

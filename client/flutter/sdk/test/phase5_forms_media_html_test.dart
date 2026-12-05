@@ -23,14 +23,73 @@ import 'package:flutter/material.dart' show Icon, Icons;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// The runfile whose runfiles path is [rel] or ends with `/[rel]`, looked up in
+/// the runfiles manifest.
+String? _manifestRunfile(String rel) {
+  final env = Platform.environment;
+  final srcDir = env['TEST_SRCDIR'];
+  for (final dir in <String?>[env['RUNFILES_DIR'], srcDir]) {
+    if (dir == null || dir.isEmpty) {
+      continue;
+    }
+    final manifest = File('$dir/MANIFEST');
+    if (!manifest.existsSync()) {
+      continue;
+    }
+    for (final line in manifest.readAsLinesSync()) {
+      final space = line.indexOf(' ');
+      final key = space < 0 ? line : line.substring(0, space);
+      if (key == rel || key.endsWith('/$rel')) {
+        if (srcDir != null && File('$srcDir/$key').existsSync()) {
+          return '$srcDir/$key';
+        }
+        return space < 0 ? null : line.substring(space + 1);
+      }
+    }
+    return null;
+  }
+  return null;
+}
+
+/// [rel] under the nearest ancestor of the test's package (`$TEST_TARGET`) that
+/// has it, for runfiles trees without a manifest (e.g. remote execution).
+String? _testPackageRunfile(String rel) {
+  final env = Platform.environment;
+  final srcDir = env['TEST_SRCDIR'];
+  final target = env['TEST_TARGET'];
+  if (srcDir == null || srcDir.isEmpty || target == null) {
+    return null;
+  }
+  final workspace = env['TEST_WORKSPACE'] ?? '';
+  final package = target.replaceFirst(RegExp('^/+'), '').split(':').first;
+  final parts = package.isEmpty ? <String>[] : package.split('/');
+  for (var i = parts.length; i > 0; i--) {
+    final path = [
+      srcDir,
+      workspace,
+      ...parts.take(i),
+      rel,
+    ].where((p) => p.isNotEmpty).join('/');
+    if (FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound) {
+      return path;
+    }
+  }
+  return null;
+}
+
 File _resolveTestDataFile(String relativePath) {
   final srcDir = Platform.environment['TEST_SRCDIR'];
+  final workspace = Platform.environment['TEST_WORKSPACE'];
+  final fromManifest =
+      _manifestRunfile(relativePath) ?? _testPackageRunfile(relativePath);
   final candidates = <String>[
     relativePath,
     if (srcDir != null && srcDir.isNotEmpty) ...<String>[
-      '$srcDir/_main/$relativePath',
+      if (workspace != null && workspace.isNotEmpty)
+        '$srcDir/$workspace/$relativePath',
       '$srcDir/_main/$relativePath',
     ],
+    if (fromManifest != null) fromManifest,
   ];
   for (final p in candidates) {
     final f = File(p);

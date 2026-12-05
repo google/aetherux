@@ -47,6 +47,9 @@ extern "C" {
 #define MERMAID_LIVE_THEME_CSS_VARS 2u
 /* The source is a prefix of a diagram still arriving (from a model, say). */
 #define MERMAID_LIVE_STREAMING (1u << 4)
+/* Also report flowchart edges, state transitions and class / ER relationships
+ * as "edge" hit targets (with "from" and "to"). */
+#define MERMAID_LIVE_EDGE_HITS (1u << 5)
 
 /* Outputs of mermaid_live_result_data. */
 #define MERMAID_LIVE_OUTPUT_SVG 0u

@@ -44,6 +44,19 @@ button:where(:not(.ae-switch, .ae-segment-btn)) {
   border-radius: calc(var(--radius-md) - 2px);
 }
 
+.ae-segment-sm {
+  max-width: 100%;
+}
+
+.ae-segment-sm .ae-segment-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: var(--text-xs);
+}
+
 .ae-segment-btn[aria-checked="true"],
 .ae-segment-btn[data-selected="true"] {
   background-color: var(--color-surface);

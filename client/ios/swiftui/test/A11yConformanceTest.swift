@@ -18,7 +18,7 @@ import UIKit
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 /// Cross-platform accessibility-tree conformance, iOS side
 /// (`conformance/testdata/a11y_conformance_corpus.json`; the Android side is

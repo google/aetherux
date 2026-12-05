@@ -20,7 +20,7 @@ exactly. The decision changes how much is mounted, never what renders.
     2.  The scroll is vertical (`Horizontal`).
     3.  If the ScrollView is nested in an unbounded vertical scroll, it bounds
         its own height (`NestedUnbounded`).
-    4.  The author has not opted out with `virtualized={false}` (`OptedOut`).
+    4.  The author hasn't opted out with `virtualized={false}` (`OptedOut`).
     5.  `plan_lazy_scroll_items` produces a plan.
     6.  The plan has at least `min_items` items (default 8, `BelowMinItems`).
         This check is skipped when the list is author-virtualized or already
@@ -41,7 +41,7 @@ exactly. The decision changes how much is mounted, never what renders.
     content padding. "Plain enough" means:
     *   its flags fall within `HOISTABLE_WRAPPER_FLAGS`;
     *   it has no aspect ratio, and its only size is `width: 100%`;
-    *   it is a vertical column that does not wrap;
+    *   it is a vertical column that doesn't wrap;
     *   it has start `justify_content`, leading `align_items`, and no
         percentage gap;
     *   the ScrollView stretches it.
@@ -64,7 +64,7 @@ exactly. The decision changes how much is mounted, never what renders.
     *   a column child that would get a `weight` (flex-grow, flex-shrink, or
         an unsized nested scroll);
     *   a percentage padding edge;
-    *   a ScrollView `align_items` that does not stretch.
+    *   a ScrollView `align_items` that doesn't stretch.
 *   **Gaps.** Each item carries the gap the eager column would leave above it.
     A host applies the gap only when the item renders a non-empty box.
 
@@ -89,6 +89,6 @@ exactly. The decision changes how much is mounted, never what renders.
 :         : (Phases 2 : and no-JS requests still get the full list.                      :
 :         : and 3)    :                                                                  :
 
-The crate cannot depend on the core, so it keeps its own copy of the render
+The crate can't depend on the core, so it keeps its own copy of the render
 flags it reads. The `planner_flag_constants_match_the_core` test in
 `core/src/lazy_scroll_host.rs` checks that copy against the core's values.

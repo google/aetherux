@@ -74,6 +74,7 @@ impl<'a> SinglePassVisitor<'a> {
             kind,
             node_id,
             &resolved_base,
+            nav_target.is_some(),
             &mut dynamic_style_comments,
             &bound_aria_states,
             emit_attr_comments,
@@ -1408,6 +1409,7 @@ impl<'a> SinglePassVisitor<'a> {
         kind: Kind<'a>,
         node_id: &str,
         resolved_base: &layout_rust_proto::LayoutStyle,
+        has_nav_target: bool,
         dynamic_style_comments: &mut Vec<String>,
         bound_aria_states: &[(&'static str, bool)],
         emit_attr_comments: bool,
@@ -1416,6 +1418,12 @@ impl<'a> SinglePassVisitor<'a> {
         let mut a11y_label_ast_opt: Option<ProtoExprView<'_>> = None;
         let mut a11y_hint_ast_opt: Option<ProtoExprView<'_>> = None;
         let mut title_ast_opt: Option<ProtoExprView<'_>> = None;
+        let mut href_ast_opt: Option<ProtoExprView<'_>> = None;
+        let can_bind_href = !has_nav_target
+            && node.url().is_empty()
+            && (matches!(kind, Kind::Box | Kind::Stack)
+                || (kind == Kind::Text
+                    && node.semantic_tag() == layout_rust_proto::SemanticTag::A));
         for b in node.state_bindings().iter() {
             match aether_style_kv::effective_binding_field(b) {
                 Some(layout_rust_proto::BindingField::A11YLabel) => {
@@ -1436,7 +1444,19 @@ impl<'a> SinglePassVisitor<'a> {
                         title_ast_opt = Some(b.ast());
                     }
                 }
-                _ => {}
+                Some(layout_rust_proto::BindingField::Url) => {
+                    if can_bind_href && href_ast_opt.is_none() {
+                        href_ast_opt = Some(b.ast());
+                    }
+                }
+                _ => {
+                    if can_bind_href
+                        && href_ast_opt.is_none()
+                        && aether_style_kv::effective_binding_key(b) == "to"
+                    {
+                        href_ast_opt = Some(b.ast());
+                    }
+                }
             }
         }
 
@@ -1581,6 +1601,28 @@ impl<'a> SinglePassVisitor<'a> {
                             dep_key.trim_start_matches("state.").trim_start_matches("props.");
                         dynamic_style_comments.push(html_comment(&format!(
                             "{}{}:{}:title:{}",
+                            ATTR_ATTR_PREFIX, node_id, clean_key, hash_key
+                        )));
+                    }
+                }
+            }
+        }
+
+        if let Some(ref ast) = href_ast_opt {
+            if crate::expr::is_proto_ast_reactive(ast) {
+                let expr_str = crate::expr::proto_ast_to_expr_string(ast);
+                let hash_key = crate::expr::compute_expression_hash(&expr_str);
+                self.ensure_manifest_entry(&hash_key, ast);
+                let mut dep_keys = crate::expr::find_all_proto_input_binding_keys(ast);
+                if dep_keys.is_empty() {
+                    dep_keys.push("href".to_string());
+                }
+                if !self.in_repeater_item && emit_attr_comments {
+                    for dep_key in dep_keys {
+                        let clean_key =
+                            dep_key.trim_start_matches("state.").trim_start_matches("props.");
+                        dynamic_style_comments.push(html_comment(&format!(
+                            "{}{}:{}:href:{}",
                             ATTR_ATTR_PREFIX, node_id, clean_key, hash_key
                         )));
                     }

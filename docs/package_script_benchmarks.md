@@ -26,7 +26,7 @@ modules (`core/src/script_modules.rs`).
 Workstation:
 
 ```shell
-bazel run -c opt //tools/script_bench:script_bench -- 5
+bazel run -c opt //native_views/three-live/bench:script_bench -- 5
 ```
 
 Device (Android 14 on Pixel 8a, Tensor G3):

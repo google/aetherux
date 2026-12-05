@@ -164,6 +164,7 @@ impl<'a> Lowerer<'a> {
         let mount_names = std::mem::take(&mut self.helpers.mount_names);
         let state_init_statements = std::mem::take(&mut self.helpers.state_init_statements);
         let derivation_statements = std::mem::take(&mut self.helpers.derivation_statements);
+        let derives = !derivation_statements.is_empty();
         let mut fold = Fold::new(self, ScriptKind::Module, ModuleId::ROUTE, View::default());
         let sh = fold.sh;
 
@@ -330,6 +331,12 @@ impl<'a> Lowerer<'a> {
 
         let (fallbacks, overflow, nodes) = fold.into_findings();
         self.record_script_findings(fallbacks, overflow, nodes);
+        if derives && self.opts.trusted {
+            // First paint: the derived keys this module computes for certain
+            // from the compiled state are seeded with their values. Only a
+            // trusted route's code is ever run by the compiler.
+            crate::prerender::seed_derived_state(&text, &mut self.state.initial);
+        }
         text
     }
 

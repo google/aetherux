@@ -1,8 +1,16 @@
 {
   "mcpServers": {
-    "mermaid-live": {
+    "chart-live": {
       "command": "cargo",
-      "args": ["run", "--quiet", "--release", "-p", "mermaid-live-cli", "--", "mcp"]
+      "args": [
+        "run",
+        "--quiet",
+        "--release",
+        "-p",
+        "chart-live-cli",
+        "--",
+        "mcp"
+      ]
     }
   }
 }

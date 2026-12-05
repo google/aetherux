@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//build_defs:rust.bzl", "rust_library", "rust_test")
 
 licenses(["notice"])
 
@@ -45,11 +45,11 @@ rust_library(
     edition = "2021",
     deps = [
         "//common:aether_common",
-        "@crate_index//:icu_locale",
-        "@crate_index//:icu_plurals",
-        "@crate_index//:roxmltree",
-        "@crate_index//:serde",
-        "@crate_index//:serde_json",
+        "//deps/rust:icu_locale",
+        "//deps/rust:icu_plurals",
+        "//deps/rust:roxmltree",
+        "//deps/rust:serde",
+        "//deps/rust:serde_json",
     ],
 )
 
@@ -68,6 +68,12 @@ rust_test(
     deps = [
         ":aether_i18n_catalog",
         "//common:aether_common",
-        "@crate_index//:serde_json",
+        "//deps/rust:serde_json",
     ],
+)
+
+# Read by //conformance:native_view_names_lint_test.
+filegroup(
+    name = "lint_sources",
+    srcs = ["BUILD"] + glob(["src/**/*.rs"]),
 )

@@ -18,7 +18,7 @@ import SwiftUI
 import XCTest
 import aether_client_core_shared
 
-@testable import aether_client_ios_sdk
+@testable import AetherUXSdk
 
 #if canImport(UIKit)
   import UIKit
@@ -633,6 +633,27 @@ extension AetherHostTests {
     XCTAssertEqual(opts.quality, 0.75, accuracy: 0.001)
     XCTAssertFalse(opts.allowEditing)
     XCTAssertEqual(stateStore.getState(key: "photo_uri"), "file:///tmp/captured_ios.jpg")
+  }
+
+  /// Without a host adapter, iOS falls back to the system scanner, which reports
+  /// `CameraUnavailable` (not a dismissal) where there is no camera, as on the Simulator.
+  func testSystemCameraAdapterIsTheDefaultAndReportsUnavailableWithoutACamera() {
+    DeviceHardware.shared.cameraAdapter = nil
+    XCTAssertTrue(DeviceHardware.shared.cameraAdapter is SystemCameraAdapter)
+    #if targetEnvironment(simulator)
+      let done = expectation(description: "scan settles")
+      DeviceHardware.shared.cameraRequest(action: "scan_qr") { result in
+        XCTAssertEqual(result, .failure(CameraResult.unavailable))
+        done.fulfill()
+      }
+      wait(for: [done], timeout: 2)
+    #endif
+  }
+
+  /// The viewfinder names recognized symbologies the way the web runtime does.
+  func testViewfinderBarcodeTypeNames() {
+    XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.qr), "qr_code")
+    XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.ean13), "ean_13")
   }
 
   /// `SHARE` constructs a `UIActivityViewController` on the main queue and presents it on the key

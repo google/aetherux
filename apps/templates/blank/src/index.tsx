@@ -14,6 +14,9 @@
 
 import { GreetingCard } from './components/GreetingCard';
 
+// `aether init` replaces the placeholder with your app's name.
+const APP_NAME = '{{APP_NAME}}';
+
 export default function App() {
   const [count, setCount] = useState(0);
   const [userName, setUserName] = useState('Aether Explorer');
@@ -22,10 +25,10 @@ export default function App() {
     <Box padding="32px" gap="24px" background="var(--color-background)" minHeight="100vh">
       <Stack gap="8px">
         <Text fontSize="28px" fontWeight="700" color="var(--color-text)">
-          Welcome to {{APP_NAME}}! 🚀
+          Welcome to {APP_NAME}! 🚀
         </Text>
         <Text fontSize="16px" color="var(--color-text-muted)">
-          Your clean, cross-platform AetherUX application is ready.
+          Your clean, cross-platform Aether application is ready.
         </Text>
       </Stack>
 

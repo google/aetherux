@@ -373,10 +373,15 @@ pub(super) fn lower_markdown_into_container(
                     with_target_container(article_root, &mut deferred, &open_path, |parent| {
                         let mut children = parent.children_mut();
                         let mut card = children.push_default();
-                        if fence.lang == "mermaid" {
+                        if let Some((package, compiler)) =
+                            crate::native_view_fences::fence_compiler(&fence.lang)
+                        {
                             let prev_diag_len = sink.diagnostics.len();
-                            init_mermaid_card(
+                            init_native_view_fence_card(
                                 &mut card,
+                                package,
+                                compiler,
+                                &fence.lang,
                                 code_str,
                                 file_path,
                                 &mut node_id_seq,

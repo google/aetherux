@@ -24,13 +24,40 @@
 
 use super::*;
 
+/// How a hook's seed reaches the clients, which decides whether a string
+/// seed that is JSON text (`useState('{"a": 1}')`) can ship as a string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JsonTextSeed {
+    /// Only through the typed `UIScreen.initial_state`: a JSON-looking
+    /// string is a string like any other on every client.
+    Typed,
+    /// Also as untyped text that a client decodes by its spelling, for the
+    /// reason given: such a seed is `AE1069`, and ships as null.
+    Untyped(&'static str),
+}
+
+/// `useStorage`: Android, iOS and Flutter persist `storage.*` values as
+/// untyped text and decode it by its spelling when the app starts again.
+const UNTYPED_PERSISTED_STORAGE: &str = "`useStorage` values persist as untyped text on Android, iOS and Flutter, decoded by their spelling when the app starts again";
+
+/// `useExperiment`: the default stands in for a flag value that, synced
+/// from the device, arrives as untyped text decoded by its spelling.
+const UNTYPED_EXPERIMENT_FLAG: &str = "the same flag synced from the device arrives as untyped text, decoded by its spelling, so the default and the synced value would differ in type";
+
+/// The state of a conditionally rendered instance is reset to its seed by a
+/// `SET_STATE` literal on unmount, which Android, iOS and Flutter store
+/// through their untyped string write.
+const UNTYPED_UNMOUNT_RESET: &str = "this instance renders under a condition, and the `SET_STATE` command that resets its state on unmount is stored by its spelling on Android, iOS and Flutter";
+
 /// `true` when a string carried in a `LiteralValue` spells a JSON list or
 /// object. Lists and objects themselves travel natively (`list_value` /
 /// `struct_value`, via [`json_to_literal_value`]), and a `string_value` is
-/// always a string on the wire (`conformance/STATE_SEMANTICS.md`); but the
-/// runtimes used to re-parse any string that is bracketed JSON, so a seed
-/// like `useState("[1,2]")` is still refused (`AE1069`) rather than shipped
-/// as text an older client would misread. The rule here is theirs, verbatim.
+/// always a string on the wire (`conformance/STATE_SEMANTICS.md`), which is
+/// how every client ingests `UIScreen.initial_state`. The clients' untyped
+/// text paths (`decode_state_value` in the core, which Android, iOS and
+/// Flutter share) still re-parse any string that is bracketed JSON; the rule
+/// here is theirs, verbatim, and decides the seeds that also reach a client
+/// through one of those paths ([`JsonTextSeed::Untyped`]).
 pub(super) fn string_reads_back_as_json(s: &str) -> bool {
     ((s.starts_with('{') && s.ends_with('}')) || (s.starts_with('[') && s.ends_with(']')))
         && serde_json::from_str::<serde_json::Value>(s).is_ok()
@@ -842,19 +869,23 @@ impl<'a> Lowerer<'a> {
     }
 
     /// D5, in one place: the JSON a hook's seed goes on the wire as. `expr`
-    /// is folded by [`Self::initial_state_json`]; a string that is JSON text
-    /// is `AE1069` -- an error, since every client reads it back as the list
-    /// or object it spells -- and null ships in its place; a value the
-    /// compiler cannot fold is `AE1059` (a warning, unless `unfoldable` is
-    /// `Silent`) and `None`, for the caller's own default -- unless, given
-    /// the `state_key` of a `useState`, it is computed at run time instead:
-    /// on mount when CEL expresses it, else by a script, and null ships.
+    /// is folded by [`Self::initial_state_json`]. A string that is JSON text
+    /// ships as that string when the seed only reaches the clients typed
+    /// (`json_text` is [`JsonTextSeed::Typed`]); when it is also read back
+    /// from untyped text it is `AE1069` -- an error, since that client would
+    /// read it as the list or object it spells -- and null ships in its
+    /// place. A value the compiler cannot fold is `AE1059` (a warning,
+    /// unless `unfoldable` is `Silent`) and `None`, for the caller's own
+    /// default -- unless, given the `state_key` of a `useState`, it is
+    /// computed at run time instead: on mount when CEL expresses it, else by
+    /// a script, and null ships.
     fn seed_value(
         &mut self,
         what: &str,
         expr: &'a Expression<'a>,
         unfoldable: Unfoldable,
         state_key: Option<&str>,
+        json_text: JsonTextSeed,
     ) -> Option<serde_json::Value> {
         let Some(value) = self.initial_state_json(expr) else {
             if unfoldable == Unfoldable::Report {
@@ -869,21 +900,23 @@ impl<'a> Lowerer<'a> {
             }
             return None;
         };
-        if let serde_json::Value::String(text) = &value {
+        if let (serde_json::Value::String(text), JsonTextSeed::Untyped(reason)) =
+            (&value, json_text)
+        {
             if string_reads_back_as_json(text) {
                 let shape = if text.starts_with('[') { "a list" } else { "an object" };
                 let span = expr.span();
                 let file = self.walk.file_path.to_string_lossy().to_string();
                 let diag = AetherDiagnostic::error_code(
                     DiagnosticCode::JsonTextInitialValue,
-                    format!("The initial value of {what} is the string {text:?}, which every client reads back as {shape}; the wire cannot carry it as a string."),
+                    format!("The initial value of {what} is the string {text:?}, which reads back as {shape}: {reason}."),
                     file,
                 )
                 .with_explanation(
-                    "Initial state uses string literals to encode serialized JSON arrays and objects on the wire, and client runtimes automatically parse strings enclosed in `[...]` or `{...}` as JSON.",
+                    "Compiled initial state is typed, so a string seed that looks like JSON stays a string on every client. This seed is also read back from untyped text, where a string enclosed in `[...]` or `{...}` is parsed as JSON.",
                 )
                 .with_suggested_fix(
-                    "Pass the array or object directly instead of a JSON string, or avoid bracketed JSON text as an initial string value.",
+                    "Pass the array or object directly instead of a JSON string, or keep the text in a `useState` rendered unconditionally, whose string seed stays a string.",
                 )
                 .with_span(self.resolve_source_span(span.start as usize, span.end.saturating_sub(span.start) as usize));
                 self.sink.push(diag);
@@ -1857,9 +1890,14 @@ impl<'a> Lowerer<'a> {
         let unfoldable =
             if store == StateStore::Optimistic { Unfoldable::Silent } else { Unfoldable::Report };
         let boot_key = (store == StateStore::State).then_some(key.as_str());
+        let json_text = if store == StateStore::Storage {
+            JsonTextSeed::Untyped(UNTYPED_PERSISTED_STORAGE)
+        } else {
+            JsonTextSeed::Typed
+        };
         let seed = match initial {
             Some(arg) => self
-                .seed_value(&format!("state `{key}`"), arg, unfoldable, boot_key)
+                .seed_value(&format!("state `{key}`"), arg, unfoldable, boot_key, json_text)
                 .unwrap_or(serde_json::Value::Null),
             None => serde_json::Value::Null,
         };
@@ -1891,7 +1929,13 @@ impl<'a> Lowerer<'a> {
             self.state.initial.insert(key, serde_json::Value::Null);
             return;
         };
-        if let Some(seed) = self.seed_value(&what, arg, Unfoldable::Silent, None) {
+        if let Some(seed) = self.seed_value(
+            &what,
+            arg,
+            Unfoldable::Silent,
+            None,
+            JsonTextSeed::Untyped(UNTYPED_UNMOUNT_RESET),
+        ) {
             let literal = json_to_literal_value(&seed);
             if let Some(scope) = self.current_scope() {
                 scope.unmount_commands.push(reset(literal));
@@ -2038,7 +2082,15 @@ impl<'a> Lowerer<'a> {
     ) {
         let what = format!("the default of experiment `{flag}`");
         let seed = default
-            .and_then(|arg| self.seed_value(&what, arg, Unfoldable::Report, None))
+            .and_then(|arg| {
+                self.seed_value(
+                    &what,
+                    arg,
+                    Unfoldable::Report,
+                    None,
+                    JsonTextSeed::Untyped(UNTYPED_EXPERIMENT_FLAG),
+                )
+            })
             .unwrap_or(serde_json::Value::Bool(false));
         let key = format!("sys.experiments.{flag}");
         self.state.initial.insert(key.clone(), seed);
@@ -2207,8 +2259,13 @@ impl<'a> Lowerer<'a> {
     fn record_theme(&mut self, decl: ThemeDecl<'a>) {
         let ThemeDecl { default, whole, values, setters } = decl;
         if let Some(arg) = default {
-            if let Some(theme) = self.seed_value("the default theme", arg, Unfoldable::Report, None)
-            {
+            if let Some(theme) = self.seed_value(
+                "the default theme",
+                arg,
+                Unfoldable::Report,
+                None,
+                JsonTextSeed::Typed,
+            ) {
                 self.set_default_theme(theme);
             }
         }

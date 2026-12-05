@@ -167,45 +167,119 @@ use serde_json;
 use std::fs;
 use std::path::Path;
 
+/// Queues `path` for gzip and Brotli recompression next to it (`.gz`, `.br`).
+///
+/// One background worker drains the queue, so a burst of changes (an eager
+/// sync copies every companion asset) compresses one file at a time instead of
+/// spawning a thread per file. A path already waiting is not queued twice.
 pub fn async_recompress_asset_on_disk(path: std::path::PathBuf) {
+    if !is_recompressible_asset(&path) {
+        return;
+    }
+    let queue = recompress_queue();
+    let mut state = queue.state.lock().unwrap_or_else(|e| e.into_inner());
+    if state.pending.insert(path.clone()) {
+        state.order.push_back(path);
+        queue.ready.notify_one();
+    }
+}
+
+fn is_recompressible_asset(path: &Path) -> bool {
     let p_str = path.to_string_lossy();
     if p_str.ends_with(".br")
         || p_str.ends_with(".gz")
         || p_str.ends_with(".tmp")
         || p_str.ends_with("static_manifest.json")
     {
-        return;
+        return false;
     }
     let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    if !matches!(ext, "js" | "mjs" | "css" | "html" | "htm" | "json" | "svg" | "wasm") {
+    matches!(ext, "js" | "mjs" | "css" | "html" | "htm" | "json" | "svg" | "wasm")
+}
+
+#[derive(Default)]
+struct RecompressState {
+    order: std::collections::VecDeque<std::path::PathBuf>,
+    pending: std::collections::HashSet<std::path::PathBuf>,
+}
+
+#[derive(Default)]
+struct RecompressQueue {
+    state: std::sync::Mutex<RecompressState>,
+    ready: std::sync::Condvar,
+}
+
+fn recompress_queue() -> &'static RecompressQueue {
+    static QUEUE: std::sync::OnceLock<RecompressQueue> = std::sync::OnceLock::new();
+    static WORKER: std::sync::Once = std::sync::Once::new();
+    let queue = QUEUE.get_or_init(RecompressQueue::default);
+    WORKER.call_once(|| {
+        let spawned = std::thread::Builder::new()
+            .name("watcher-asset-compressor".to_string())
+            .spawn(move || loop {
+                let path = {
+                    let mut state = queue.state.lock().unwrap_or_else(|e| e.into_inner());
+                    loop {
+                        if let Some(path) = state.order.pop_front() {
+                            state.pending.remove(&path);
+                            break path;
+                        }
+                        state = queue.ready.wait(state).unwrap_or_else(|e| e.into_inner());
+                    }
+                };
+                // A failure in one file (including a panic inside a compression
+                // library) must not stop the worker or take the server down.
+                if std::panic::catch_unwind(|| recompress_asset_now(&path)).is_err() {
+                    eprintln!(
+                        "⚠️ [File Watcher] Recompressing {} failed; serving it uncompressed.",
+                        path.display()
+                    );
+                }
+            });
+        if let Err(e) = spawned {
+            eprintln!("⚠️ [File Watcher] Could not start the asset compressor: {e}");
+        }
+    });
+    queue
+}
+
+/// Writes `path.gz` and `path.br` for `path`, then refreshes its static cache
+/// entry.
+fn recompress_asset_now(path: &Path) {
+    let Ok(data) = std::fs::read(path) else {
+        return;
+    };
+    if data.len() < 128 {
         return;
     }
-    std::thread::Builder::new()
-        .name("watcher-asset-compressor".to_string())
-        .spawn(move || {
-            let Ok(data) = std::fs::read(&path) else {
-                return;
-            };
-            if data.len() < 128 {
-                return;
-            }
+    let p_str = path.to_string_lossy();
+    // Fast dev compression: Gzip Level 6 + Brotli Quality 4 (~1ms)
+    if let Ok(gz_bytes) = crate::compression::compress_gzip(&data) {
+        write_atomically(Path::new(&format!("{p_str}.gz")), &gz_bytes);
+    }
+    if let Ok(br_bytes) = crate::compression::compress_brotli(&data) {
+        write_atomically(Path::new(&format!("{p_str}.br")), &br_bytes);
+    }
+    crate::static_cache::reload_static_file(path, true);
+}
 
-            let p_str = path.to_string_lossy();
-            let gz_path = std::path::PathBuf::from(format!("{}.gz", p_str));
-            let br_path = std::path::PathBuf::from(format!("{}.br", p_str));
+/// Writes `bytes` to a sibling temporary file and renames it over `path`, so a
+/// reader never sees a partly written file.
+fn write_atomically(path: &Path, bytes: &[u8]) {
+    let tmp = std::path::PathBuf::from(format!("{}.tmp", path.to_string_lossy()));
+    if std::fs::write(&tmp, bytes).is_ok() && std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+}
 
-            // Fast dev compression: Gzip Level 6 + Brotli Quality 4 (~1ms)
-            if let Ok(gz_bytes) = crate::compression::compress_gzip(&data) {
-                let _ = std::fs::write(&gz_path, gz_bytes);
-            }
-            if let Ok(br_bytes) = crate::compression::compress_brotli(&data) {
-                let _ = std::fs::write(&br_path, br_bytes);
-            }
-
-            // Once written to disk, reload static cache entry with the new disk variants
-            crate::static_cache::reload_static_file(&path, true);
-        })
-        .ok();
+/// Whether `target` already holds exactly the bytes of `source`.
+fn same_file_contents(source: &Path, target: &Path) -> bool {
+    match (fs::metadata(source), fs::metadata(target)) {
+        (Ok(s), Ok(t)) if s.len() == t.len() => {
+            matches!((fs::read(source), fs::read(target)), (Ok(a), Ok(b)) if a == b)
+        }
+        _ => false,
+    }
 }
 
 /// Loads a pre-compiled binary bundle from disk and registers it in the host resolver.
@@ -290,8 +364,10 @@ pub fn eager_sync_src_to_dist(project_root: &Path, dist_dir: &str, src_dir_rel: 
                 let p = entry_res.path();
                 if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("css") {
                     let dest = styles_dist.join(p.file_name().unwrap());
-                    let _ = fs::copy(&p, &dest);
-                    async_recompress_asset_on_disk(dest.clone());
+                    if !same_file_contents(&p, &dest) {
+                        let _ = fs::copy(&p, &dest);
+                        async_recompress_asset_on_disk(dest.clone());
+                    }
                 }
             }
         }
@@ -355,6 +431,12 @@ fn sync_dir_recursive(src: &Path, dist: &Path) {
                             | "wasm"
                     ) {
                         let target_file = dist.join(&name);
+                        // Every source change runs this sync; copying and
+                        // recompressing assets that didn't change is wasted
+                        // work.
+                        if same_file_contents(&path, &target_file) {
+                            continue;
+                        }
                         if let Some(parent) = target_file.parent() {
                             let _ = fs::create_dir_all(parent);
                         }
@@ -964,6 +1046,50 @@ mod tests {
         assert!(entry.gz_bytes.is_some());
         assert!(entry.br_bytes.is_some());
 
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn recompression_queues_a_path_once_and_skips_other_files() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("aether_watcher_queue_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let script = temp_dir.join("burst.js");
+        std::fs::write(&script, b"let burst = 'compressible content';\n".repeat(20)).unwrap();
+        assert!(is_recompressible_asset(&script));
+        assert!(!is_recompressible_asset(&temp_dir.join("burst.js.gz")));
+        assert!(!is_recompressible_asset(&temp_dir.join("burst.js.br.tmp")));
+        assert!(!is_recompressible_asset(&temp_dir.join("notes.md")));
+
+        // A burst of events for one file compresses it, without a thread each.
+        for _ in 0..50 {
+            async_recompress_asset_on_disk(script.clone());
+        }
+        let gz = temp_dir.join("burst.js.gz");
+        let br = temp_dir.join("burst.js.br");
+        let start = std::time::Instant::now();
+        while (!gz.exists() || !br.exists()) && start.elapsed().as_secs() < 5 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(gz.exists() && br.exists());
+        assert!(!temp_dir.join("burst.js.gz.tmp").exists());
+        assert!(!temp_dir.join("burst.js.br.tmp").exists());
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn same_file_contents_compares_bytes() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("aether_watcher_same_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&temp_dir);
+        let a = temp_dir.join("a.json");
+        let b = temp_dir.join("b.json");
+        std::fs::write(&a, b"{\"x\":1}").unwrap();
+        assert!(!same_file_contents(&a, &b), "a missing target differs");
+        std::fs::write(&b, b"{\"x\":1}").unwrap();
+        assert!(same_file_contents(&a, &b));
+        std::fs::write(&b, b"{\"x\":2}").unwrap();
+        assert!(!same_file_contents(&a, &b), "same length, different bytes");
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

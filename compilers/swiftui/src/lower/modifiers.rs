@@ -1596,6 +1596,13 @@ fn apply_single_modifier_step(
             if let (Some(pres_expr), Some(tc)) =
                 (find_arg(args, "isPresented", Some(0)), step.trailing_closure)
             {
+                // A one-shot QR scanner sheet is the system scanner, presented by its trigger.
+                if step.name != "popover"
+                    && crate::lower::code_scanner::sheet_scanner(&tc.body, &ctx.data_scanner_wrappers)
+                        .is_some()
+                {
+                    return;
+                }
                 let open_js = ctx.lower_expr(pres_expr);
                 let kind = if step.name == "sheet" {
                     PresentedKind::SheetDrawer

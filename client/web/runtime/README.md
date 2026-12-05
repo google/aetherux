@@ -145,7 +145,7 @@ client/web/runtime/
 │       ├── sse.ts               # Server-Sent Events (SSE) live state & range patch stream consumer
 │       ├── images.ts            # Progressive image loading, fallback handling, and lightbox triggers
 │       ├── device.ts            # Web device capability bridge (vibration/haptics, share, network status, geolocation)
-│       ├── hooks.ts             # React hook shims and component lifecycle scopes (`data-ae-scopes`, STATE_SEMANTICS.md §11.1)
+│       ├── hooks.ts             # React hook shims and component lifecycle scopes (`ae-scopes`, STATE_SEMANTICS.md §11.1)
 │       ├── error_boundary.ts    # Global runtime error boundary and dev diagnostic overlay integration
 │       ├── sandbox.ts           # [Lazy] Host-side IframeSandbox controller and CALL_HANDLER / Host RPC bridge
 │       ├── gestures.ts          # [Lazy] Pointer gesture recognizers (swipe, pan, pinch, long-press)
@@ -440,7 +440,7 @@ Route modules run once per frame (and, on trusted routes, once per document)
 and publish `__ae_derive` on the shared `Aether.helpers`. Both the frame and
 the page (`runRouteScripts`) keep each route's derive function by its route
 script URL and run only the active route's, so after a navigation the previous
-route's derivation never runs on a page that does not show its keys, and a
+route's derivation never runs on a page that doesn't show its keys, and a
 revisited route runs its own.
 
 ### Key Security Properties
@@ -485,7 +485,7 @@ revisited route runs its own.
         and removing the frame ends the worker. A sandboxed canvas tick still
         outstanding at `SECURITY_SANDBOX_TIMEOUT_MS` also tears the frame
         down (the canvas stays paused as `stalled`), so a looping draw function
-        does not burn a core until the page closes.
+        doesn't burn a core until the page closes.
     *   The page needs `worker-src 'self' blob:` (SSR's policy has it). If no
         worker can start -- no module-worker support, a policy without it, or
         no ready signal within `SANDBOX_WORKER_START_MS` -- the frame runs the
@@ -497,10 +497,11 @@ revisited route runs its own.
 ## Where code goes
 
 The kernel ([`src/aether.ts`](src/aether.ts) and the leaf modules it imports,
-[`src/attr_spec.ts`](src/attr_spec.ts) and [`src/constants.ts`](src/constants.ts))
-is loaded by every page before any plugin, and every plugin builds on its
-contract. It stays small and takes no new dependencies. A new capability goes
-in a plugin, almost always without touching the kernel:
+[`src/attr_spec.ts`](src/attr_spec.ts) and
+[`src/constants.ts`](src/constants.ts)) is loaded by every page before any
+plugin, and every plugin builds on its contract. It stays small and takes no new
+dependencies. A new capability goes in a plugin, almost always without touching
+the kernel:
 
 | You need to…                                   | Use                                                                  |
 | ---------------------------------------------- | -------------------------------------------------------------------- |
@@ -512,13 +513,13 @@ in a plugin, almost always without touching the kernel:
 
 Change the kernel only for a contract every plugin needs, and say why in the
 commit message. [`plugins/range_patching.ts`](src/plugins/range_patching.ts) is
-a plugin, but every page with a list loads it, so it is held to the same rule.
+a plugin, but every page with a list loads it, so it's held to the same rule.
 
 `test_web_runtime_kernel_footprint` in
 [`tools/testing/run_web_runtime_test.py`](../../../tools/testing/run_web_runtime_test.py)
-enforces this: each of those files may import only its listed modules, and has
-a ceiling on its code lines (comments are free). The ceilings are a ratchet:
-lower one when a file shrinks; raising one needs the owner's sign-off.
+enforces this: each of those files may import only its listed modules, and has a
+ceiling on its code lines (comments are free). The ceilings are a ratchet: lower
+one when a file shrinks; raising one needs the owner's sign-off.
 
 ## Core vs. Lazy Plugins
 
@@ -625,7 +626,7 @@ every plugin, and that every `AetherPlugins.<name>` a plugin reads is in its
 | `sse`             | [`src/plugins/sse.ts`](src/plugins/sse.ts)                         | Live `EventSource` stream listener applying pushed    |
 :                   :                                                                    : state deltas and range patches.                       :
 | `hooks`           | [`src/plugins/hooks.ts`](src/plugins/hooks.ts)                     | React hook shims and ambient singletons, and          |
-:                   :                                                                    : component lifecycle scopes (`data-ae-scopes`,         :
+:                   :                                                                    : component lifecycle scopes (`ae-scopes`,         :
 :                   :                                                                    : STATE_SEMANTICS.md §11.1): mounts and unmounts each   :
 :                   :                                                                    : scope as its guard changes, inside the state          :
 :                   :                                                                    : transaction, and runs teardowns when the screen       :
@@ -658,7 +659,7 @@ constant as a member of `export const enum AE`, so esbuild inlines each
 `AE.NAME` use as a literal and no constants object reaches any bundle. Only
 values that must exist at runtime (the security regexes,
 `isForbiddenStateKey`, and `SANDBOX_NODE_METHODS`) remain ordinary exports, and
-are tree-shaken from bundles that do not use them.
+are tree-shaken from bundles that don't use them.
 
 ### Debug logging
 
@@ -684,7 +685,7 @@ grows, or shrinks without the ledger being lowered, and prints the ledger to
 check in.
 
 `compile_preview_runtime` (from `preview_app_config.json`) is the full runtime
-compiled into the SSR, the server and the tools for pages that are not an app's
+compiled into the SSR, the server and the tools for pages that aren't an app's
 own build: previews, `aether_render`, MCP App resources and tests. No app
 ships it.
 
@@ -737,7 +738,7 @@ which `initAllPlugins()` dynamically `import()`s on boot or SPA transition:
 | `webmcp`       | `:compile_webmcp_plugin`       | Screen declares agent      |
 :                :                                : tools (`useTool`, a        :
 
-\: : : `data-ae-tools` table): : : : : WebMCP registration. : | `experiments` |
+\: : : `ae-tools` table): : : : : WebMCP registration. : | `experiments` |
 `:compile_experiments_plugin` | Not preloaded by SSR yet; | : : : served for
 apps that : : : : import it on demand. :
 

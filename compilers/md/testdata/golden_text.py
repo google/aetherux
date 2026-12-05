@@ -87,8 +87,9 @@ PACKAGE = f"{_PREFIX}compilers/md"
 # would otherwise turn this test into a no-op that passes.
 MIN_GOLDENS = 5
 
+# The schema by its path from the project's root, the same in every checkout.
 HEADER = (
-    f"# proto-file: {_PREFIX}protocol/layout.proto\n"
+    "# proto-file: protocol/layout.proto\n"
     "# proto-message: aetherux.protocol.UIScreen\n"
     "#\n"
     "# The .pb next to this file, decoded by testdata/golden_text.py. "

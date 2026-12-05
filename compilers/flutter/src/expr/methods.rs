@@ -684,6 +684,18 @@ pub fn lower_method_call_node(node: &Node, file: &SourceFile) -> Option<String> 
         return Some(format!("{recv}{dot}pop()"));
     }
 
+    // `Iterable.take(n)` -> `.slice(0, n)`, `Iterable.skip(n)` -> `.slice(n)` (a trailing
+    // `.toList()` is dropped separately).
+    if matches!(name.as_str(), "take" | "skip") && args.len() == 1 {
+        let recv = crate::expr::lower_dart_node(recv_node, file);
+        let n = crate::expr::lower_dart_node(&args[0], file);
+        return Some(if name == "take" {
+            format!("{recv}{dot}slice(0, {n})")
+        } else {
+            format!("{recv}{dot}slice({n})")
+        });
+    }
+
     // Direct method name renames
     let renamed = match name.as_str() {
         "contains" => Some("includes"),
@@ -830,5 +842,11 @@ mod tests {
             lower_dart_methods("items.asMap().entries.map((e) => e.key + e.value).toList()"),
             "items.map((__val_e, __idx_e) => __idx_e + __val_e)"
         );
+    }
+
+    #[test]
+    fn lowers_take_and_skip_to_slice() {
+        assert_eq!(lower_dart_methods("recent.take(4).toList()"), "recent.slice(0, 4)");
+        assert_eq!(lower_dart_methods("items.skip(1).toList()"), "items.slice(1)");
     }
 }

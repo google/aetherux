@@ -18,6 +18,9 @@
 // for loads in its place. It must stay in `sandbox.trusted_routes`: sign-in
 // commands run only on trusted routes.
 
+// `aether init` replaces the placeholder with your app's name.
+const APP_NAME = '{{APP_NAME}}';
+
 export default function Login() {
   const {status, account, signIn, signOut} = useAuth();
   const [message, setMessage] = useState('');
@@ -39,7 +42,7 @@ export default function Login() {
         maxWidth="420px"
         width="100%">
         <Text fontSize="24px" fontWeight="700" color="var(--color-text)">
-          Sign in to {{APP_NAME}}
+          Sign in to {APP_NAME}
         </Text>
 
         {status === 'unknown' && (

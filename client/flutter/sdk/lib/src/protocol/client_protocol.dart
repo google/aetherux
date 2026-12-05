@@ -1724,6 +1724,8 @@ final class ClientSvgHitRegion {
     required this.tooltip,
     this.polygon = const <double>[],
     this.strokeSlop = 0,
+    this.fromId = '',
+    this.toId = '',
   });
 
   factory ClientSvgHitRegion.read(UpbBinaryCursor c) {
@@ -1741,6 +1743,8 @@ final class ClientSvgHitRegion {
     final polygon = count <= 0
         ? const <double>[]
         : List<double>.generate(count, (_) => c.readFloat32(), growable: false);
+    final fromId = c.readString();
+    final toId = c.readString();
     return ClientSvgHitRegion(
       id: id,
       kind: kind,
@@ -1753,6 +1757,8 @@ final class ClientSvgHitRegion {
       tooltip: tooltip,
       polygon: polygon,
       strokeSlop: strokeSlop,
+      fromId: fromId,
+      toId: toId,
     );
   }
 
@@ -1771,6 +1777,22 @@ final class ClientSvgHitRegion {
 
   /// When positive, [polygon] is an open polyline hit within this distance.
   final double strokeSlop;
+
+  /// An edge's source id (`kind == 'edge'`); empty otherwise.
+  final String fromId;
+
+  /// An edge's target id.
+  final String toId;
+
+  /// The accessible name (§16.1): the label, else `from → to` for an edge,
+  /// else the id.
+  String get a11yName {
+    if (label.isNotEmpty) return label;
+    if (kind == 'edge' && fromId.isNotEmpty && toId.isNotEmpty) {
+      return '$fromId → $toId';
+    }
+    return id;
+  }
 }
 
 /// Static SVG element decoded from `proto_cursor::write_static_svg_element`.

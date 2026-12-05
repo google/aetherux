@@ -282,7 +282,7 @@ struct GlobalEntitiesScreen: View {
             )
             .font(.subheadline)
             .foregroundStyle(AetherTheme.colors.textMuted)
-            .lineSpacing(AetherTheme.leading.relaxed)
+            .lineSpacing(AetherTheme.leading.normal)
 
             HStack {
               Button("Open Lesson 15 →") {
