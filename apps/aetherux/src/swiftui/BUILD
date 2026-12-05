@@ -221,7 +221,7 @@ genrule(
     outs = ["generated/GlobalCssStyles.swift"],
     cmd = "(printf 'import SwiftUI\\n\\nextension View {\\n'; " +
           "sed -E 's:/\\*([^*]|\\*+[^*/])*\\*+/::g' $< | grep -oE '\\.[a-z][a-z0-9-]*[a-z0-9]' | sort -u | " +
-          "sed -E 's/^\\.//; s/-([a-z0-9])/\\U\\1\\E/g; s/^(.*)$$/  func \\1() -> some View { self }/'; " +
+          "awk '{ r = substr($$0, 2); while (match(r, /-[a-z0-9]/)) r = substr(r, 1, RSTART - 1) toupper(substr(r, RSTART + 1, 1)) substr(r, RSTART + 2); printf \"  func %s() -> some View { self }\\n\", r }'; " +
           "printf '}\\n') > $@",
 )
 

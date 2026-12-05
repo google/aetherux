@@ -1,0 +1,39 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Every directory under `crates/` is a member, so adding a crate never edits this file.
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/google/aetherux"
+
+[profile.release]
+# Must be "unwind": the FFI crate ships as a `cdylib`/`staticlib` inside host apps, and every
+# entry point wraps its body in `catch_unwind` so a panic becomes an error, not a crash.
+panic = "unwind"
+opt-level = 3
+lto = true
+codegen-units = 1
+
+# The web build favours size over speed (`cargo build --profile wasm`). `wasm32-unknown-unknown`
+# cannot unwind, so `catch_unwind` guards nothing there: abort, and drop the unwinding code.
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = true

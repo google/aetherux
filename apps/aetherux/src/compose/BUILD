@@ -231,7 +231,7 @@ genrule(
     outs = ["generated/GlobalCssStyles.kt"],
     cmd = "(printf 'package com.google.aetherux.styles\\n\\nimport androidx.compose.ui.Modifier\\nimport com.google.aetherux.className\\n\\n'; " +
           "sed -E 's:/\\*([^*]|\\*+[^*/])*\\*+/::g' $< | grep -oE '\\.[a-z][a-z0-9-]*[a-z0-9]' | sort -u | " +
-          "sed -E 's/^\\.//; h; s/-([a-z0-9])/\\U\\1\\E/g; G; s/^(.*)\\n(.*)$$/fun Modifier.\\1(): Modifier = this.className(\"\\2\")\\n/') > $@",
+          "awk '{ s = substr($$0, 2); r = s; while (match(r, /-[a-z0-9]/)) r = substr(r, 1, RSTART - 1) toupper(substr(r, RSTART + 1, 1)) substr(r, RSTART + 2); printf \"fun Modifier.%s(): Modifier = this.className(\\\"%s\\\")\\n\\n\", r, s }') > $@",
 )
 
 android_library(

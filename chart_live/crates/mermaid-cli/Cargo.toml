@@ -1,0 +1,45 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "mermaid-live-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The mermaid-live command line and MCP server: validate, render (SVG, PNG, ASCII), repair and share Mermaid diagrams."
+keywords = ["mermaid", "diagram", "cli", "mcp", "svg"]
+categories = ["command-line-utilities", "visualization"]
+
+[lib]
+name = "mermaid_live_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "mermaid-live"
+path = "src/main.rs"
+
+[features]
+default = ["png"]
+# PNG output (`resvg`): pure Rust, no browser.
+png = ["dep:resvg"]
+# Build in the font at the path in MERMAID_LIVE_FONT instead of using system fonts.
+embedded-font = ["png"]
+
+[dependencies]
+chart-live-scene = { path = "../chart-scene", version = "0.1.0" }
+chart-live-share = { path = "../chart-share", version = "0.1.0" }
+mermaid-live = { path = "../mermaid-live", version = "0.1.0" }
+resvg = { version = "0.48", optional = true }
+serde_json = "1"

@@ -1,0 +1,43 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "d3-live"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Cross-platform D3 v7 engine on Boa producing deterministic D3Scene, SVG, CL2D and AE2D outputs."
+keywords = ["d3", "chart", "svg", "canvas", "visualization"]
+categories = ["rendering", "visualization"]
+# The JavaScript bundles ship in `assets/`, which the release fills from
+# `packages/d3-live/dist/` (build.rs).
+include = ["src/**/*.rs", "assets/*.min.js", "build.rs", "Cargo.toml"]
+
+[lib]
+name = "d3_live"
+path = "src/lib.rs"
+
+[features]
+default = []
+embedded-bundle = []
+
+[dependencies]
+boa_engine = "0.21"
+chart-live-accel = { path = "../chart-accel", version = "0.1.0" }
+chart-live-scene = { path = "../chart-scene", version = "0.1.0" }
+serde_json = "1"
+
+[dev-dependencies]
+miniz_oxide = "0.8"

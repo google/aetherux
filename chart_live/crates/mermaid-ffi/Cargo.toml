@@ -1,0 +1,38 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "mermaid-live-ffi"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "C ABI, JNI and wasm32 exports for Mermaid-Live (include/mermaid_live.h)."
+keywords = ["mermaid", "ffi", "jni", "wasm"]
+categories = ["visualization", "external-ffi-bindings"]
+
+[lib]
+name = "mermaid_live_ffi"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+# Android: the `MermaidLiveNative` JNI entry points.
+jni = ["dep:jni"]
+# Web SVG-only builds: omit `CL2D` and `AE2D` scene encoders so LTO eliminates `chart-live-scene`.
+svg-only = []
+
+[dependencies]
+jni = { version = "0.22", optional = true }
+mermaid-live = { path = "../mermaid-live", version = "0.1.0" }

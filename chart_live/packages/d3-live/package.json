@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Cross-platform retained 2D D3 v7 chart engine for web, mobile, CLI and server.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google/aetherux.git",
+    "directory": "chart_live/packages/d3-live"
+  },
+  "homepage": "https://github.com/google/aetherux/tree/main/chart_live/packages/d3-live",
+  "bugs": {
+    "url": "https://github.com/google/aetherux/issues"
+  },
   "type": "module",
   "main": "./dist/d3-live.min.mjs",
   "types": "./d3-live.d.ts",

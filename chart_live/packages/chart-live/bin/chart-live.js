@@ -50,7 +50,8 @@ function platformInfo(platform = process.platform, arch = process.arch) {
     cacheDir,
     cached: path.join(cacheDir, artifact),
     candidates,
-    url: `https://github.com/google/chart-live/releases/download/v${pkg.version}/${artifact}`,
+    url: `https://github.com/google/aetherux/releases/download/v${
+        pkg.version}/${artifact}`,
   };
 }
 

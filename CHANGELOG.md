@@ -25,6 +25,8 @@ tagging.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-05
+
 ### Added
 
 *   `@aetherux/mcp`: headless `aether_render`, `aether_validate`, `aether_fit`,
@@ -41,10 +43,14 @@ tagging.
     Robolectric tests with the Android SDK; and Swift libraries and Apple tests
     on macOS.
 *   Release workflow that builds `linux-x64`, `linux-arm64`, and `darwin-arm64`
-    tarballs, smoke-tests each one, and publishes the GitHub Release,
-    `@aetherux/mcp` on npm, and the container image.
+    tarballs and `chart-live` binaries, smoke-tests each tarball, and publishes
+    the GitHub Release and the container image.
+*   Chart-Live on npm (`mermaid-live`, `d3-live`, `chart-live`) and crates.io
+    (`mermaid-live`, `d3-live`, `chart-live-cli`, and their supporting crates),
+    published with `@aetherux/mcp` by `tools/publish_packages.py`.
 *   Standalone Bazel build with Bzlmod (`MODULE.bazel`).
 *   `SECURITY.md`, `CODE_OF_CONDUCT.md`, issue and pull request templates,
     `CODEOWNERS`, Dependabot, CodeQL, and OpenSSF Scorecard.
 
-[Unreleased]: https://github.com/google/aetherux/commits/main
+[Unreleased]: https://github.com/google/aetherux/compare/v0.1.0...main
+[0.1.0]: https://github.com/google/aetherux/releases/tag/v0.1.0

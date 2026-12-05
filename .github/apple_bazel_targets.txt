@@ -1,0 +1,44 @@
+# Apple Bazel test targets CI runs on macOS (.github/workflows/ci.yml, job
+# `apple`). One target per line; `#` starts a comment.
+#
+# These 28 targets need macOS or Xcode and are skipped by the Linux `bazel` job.
+
+# Showcase, docs, and SwiftUI dialect type-checks.
+//apps/aetherux/docs_typecheck:docs_swift_snippets_typecheck_test
+//apps/aetherux/src/swiftui:showcase_typecheck_test
+//compilers/swiftui:aether_swift_dsl_build_test
+
+# React Native iOS host bridge.
+//bindings/react_native:aether_host_bridge_build_test
+
+# Chart-Live iOS libraries and tests.
+//chart_live/mobile:d3_live_ios_build_test
+//chart_live/mobile:d3_live_ios_test
+//chart_live/mobile:mermaid_live_ios_build_test
+//chart_live/mobile:mermaid_live_ios_test
+
+# iOS and macOS host harness tests.
+//client/ios/harness:aetherux_harness_macos_test
+//client/ios/harness:aetherux_harness_test
+
+# iOS and macOS SwiftUI client SDK tests.
+//client/ios/swiftui:aether_a11y_conformance_test
+//client/ios/swiftui:aether_client_ios_flat_canvas_test
+//client/ios/swiftui:aether_client_ios_test
+//client/ios/swiftui:aether_client_macos_test
+//client/ios/swiftui:aether_client_render_benchmark_test
+//client/ios/swiftui:aether_lesson_interaction_test
+//client/ios/swiftui:aether_render_parity_test
+//client/ios/swiftui:aether_upb_bridge_link_macos_test
+//client/ios/swiftui:aether_upb_bridge_link_test
+//client/ios/swiftui:aether_upb_slice_macos_test
+//client/ios/swiftui:aether_upb_slice_test
+//client/ios/swiftui:flex_layout_bounds_test
+
+# First-party native view iOS build tests.
+//native_views:d3_live_ios_build_test
+//native_views:lottie_ios_build_test
+//native_views:maps_ios_build_test
+//native_views:media_player_ios_build_test
+//native_views:mermaid_live_ios_build_test
+//native_views:three_live_ios_build_test

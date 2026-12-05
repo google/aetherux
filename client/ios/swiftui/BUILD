@@ -373,6 +373,9 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
+    # Renders SwiftUI hierarchies in a key UIWindow (`makeKeyAndVisible`) and queries LaunchServices
+    # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -401,6 +404,9 @@ ios_unit_test(
         "AETHER_FAST_TEXT": "1",
     },
     minimum_os_version = "16.0",
+    # Renders SwiftUI hierarchies in a key UIWindow (`makeKeyAndVisible`) and queries LaunchServices
+    # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -632,6 +638,9 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
+    # Hosts the SwiftUI vertical slice in a key UIWindow (`makeKeyAndVisible`), which needs
+    # backboardd: standalone (`simctl spawn -s`) mode crashes in BackBoardServices.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -700,6 +709,9 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
+    # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
+    # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -813,6 +825,9 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
+    # GoldenRouteHarness hosts each render in a key window (`makeKeyAndVisible`), which needs
+    # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [
@@ -920,6 +935,9 @@ ios_unit_test(
         "AETHER_BYPASS_VERSION_CHECK": "1",
     },
     minimum_os_version = "16.0",
+    # LessonInteractionTest hosts each lesson in a key window (`makeKeyAndVisible`), which needs
+    # backboardd: in standalone (`simctl spawn -s`) mode the test crashes in BackBoardServices.
+    requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
     tags = ["ios"],
     deps = [

@@ -112,17 +112,17 @@ THREE_LIVE_AARS = {
     "runtime": ("v1.5.1", "96dfb91c8b31189d2adef5d970122aade72089c26f3ae56172f7d62a34091293"),
 }
 
+# The engine's iOS Swift/C sources, from its pinned GitHub release archive:
+# (version, SHA-256 of the `.tar.gz`).
+THREE_LIVE_IOS = ("1.5.1", "68c0e61810a164988c0f90076602bf6d88712afde3fcf6d0fd79899779765853")
+
 # Targets native_views/three-live/engine.bzl names in the engine: package ->
-# {target: file in that npm package's dist/, or None}. The web bundles come from
-# npm. Targets built from the crate or the AARs above are in _THREE_LIVE_BUILDS;
-# the Apple libraries (None) don't build here yet, so they are incompatible and
-# the targets that need them are skipped.
+# {target: file in that npm package's dist/}. The web bundles come from npm;
+# targets built from the crate, AARs, and iOS sources above are in
+# _THREE_LIVE_BUILDS.
 THREE_LIVE_TARGETS = {
     "compiler": {},
-    "mobile": {
-        "ThreeLiveKernels": None,
-        "ThreeLiveRuntime": None,
-    },
+    "mobile": {},
     "three-live": {
         "compile_three_author_engine": "three-author-engine.js",
         "compile_three_live_full_min": "three-live-full.min.js",
@@ -214,7 +214,12 @@ rust_shared_library(
 )
 """.replace("KERNELS_SRCS", _KERNELS_SRCS),
     "mobile": """
+load("@platforms//host:constraints.bzl", "HOST_CONSTRAINTS")
 load("@rules_android//rules:rules.bzl", "aar_import")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
+load("@rules_swift//swift:swift_library.bzl", "swift_library")
+
+_APPLE_ONLY = [] if "@platforms//os:osx" in HOST_CONSTRAINTS else ["@platforms//:incompatible"]
 
 aar_import(
     name = "threelive_android_kernels",
@@ -225,6 +230,55 @@ aar_import(
     name = "threelive_android_runtime",
     aar = "runtime.aar",
     deps = ["@//deps/java:kotlinx_coroutines"],
+)
+
+swift_library(
+    name = "ThreeLiveRuntime",
+    srcs = glob(["ios/Sources/ThreeLiveRuntime/**/*.swift"]),
+    module_name = "three_live_mobile_ThreeLiveRuntime",
+    target_compatible_with = _APPLE_ONLY,
+    deps = [
+        "@//deps/apple:ARKit",
+        "@//deps/apple:AVFoundation",
+        "@//deps/apple:Combine",
+        "@//deps/apple:Compression",
+        "@//deps/apple:CoreGraphics",
+        "@//deps/apple:CoreImage",
+        "@//deps/apple:Dispatch",
+        "@//deps/apple:Foundation",
+        "@//deps/apple:Metal",
+        "@//deps/apple:QuickLook",
+        "@//deps/apple:RealityKit",
+        "@//deps/apple:RoomPlan",
+        "@//deps/apple:Speech",
+        "@//deps/apple:UIKit",
+        "@//deps/apple:Vision",
+        "@//deps/apple:simd",
+    ],
+)
+
+objc_library(
+    name = "ThreeLiveKernelsC",
+    hdrs = ["ios/Sources/ThreeLiveKernelsC/include/ThreeLiveKernels.h"],
+    includes = ["ios/Sources/ThreeLiveKernelsC/include"],
+    module_name = "three_live_mobile_ThreeLiveKernelsC",
+    target_compatible_with = _APPLE_ONLY,
+    deps = ["//compiler:three_live_kernels"],
+)
+
+swift_library(
+    name = "ThreeLiveKernels",
+    srcs = glob(["ios/Sources/ThreeLiveKernels/**/*.swift"]),
+    copts = [
+        "-module-alias",
+        "ThreeLiveKernelsC=three_live_mobile_ThreeLiveKernelsC",
+    ],
+    module_name = "three_live_mobile_ThreeLiveKernels",
+    target_compatible_with = _APPLE_ONLY,
+    deps = [
+        ":ThreeLiveKernelsC",
+        "@//deps/apple:Foundation",
+    ],
 )
 """,
     "three-live": """
@@ -273,6 +327,13 @@ def _three_live_impl(repository_ctx):
             sha256 = sha256,
             output = "mobile/{l}.aar".format(l = library),
         )
+    ios_version, ios_sha256 = THREE_LIVE_IOS
+    repository_ctx.download_and_extract(
+        url = "https://github.com/google/three-live/archive/refs/tags/v{v}.tar.gz".format(v = ios_version),
+        sha256 = ios_sha256,
+        stripPrefix = "three-live-{v}/mobile/ios".format(v = ios_version),
+        output = "mobile/ios",
+    )
     repository_ctx.file("MODULE.bazel", 'module(name = "three_live")\n')
     repository_ctx.file("BUILD.bazel", "")
     for package, targets in THREE_LIVE_TARGETS.items():
@@ -280,9 +341,6 @@ def _three_live_impl(repository_ctx):
         rules = [line + "\n" for line in build if line.startswith("load(")]
         rules.append('package(default_visibility = ["//visibility:public"])\n')
         for target, dist_file in targets.items():
-            if dist_file == None:
-                rules.append('filegroup(name = "%s", target_compatible_with = ["@platforms//:incompatible"])\n' % target)
-                continue
             npm_package = "xr-live" if package == "xr-live" else "three-live"
             repository_ctx.symlink("npm/%s/dist/%s" % (npm_package, dist_file), package + "/" + dist_file)
             if target == dist_file:
@@ -293,9 +351,8 @@ def _three_live_impl(repository_ctx):
         repository_ctx.file(package + "/BUILD.bazel", "".join(rules))
 
 # The Three-Live engine: its web bundles from npm, its compiler and kernels
-# from crates.io, its Android libraries from JitPack, and incompatible
-# stand-ins for the Apple libraries. Point `three_live` at a Bazel build of the
-# engine with `override_repo` to build those too.
+# from crates.io, its Android libraries from JitPack, and its Boa-free iOS
+# Swift/C libraries from its pinned GitHub release archive.
 _three_live = repository_rule(implementation = _three_live_impl)
 
 def _downloads_impl(module_ctx):

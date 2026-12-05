@@ -32,12 +32,14 @@ licenses(["notice"])
         target_compatible_with = APPLE_ONLY,
     )
     for framework in [
+        "ARKit",
         "AVFoundation",
         "AVKit",
         "AppKit",
         "Combine",
         "CoreGraphics",
         "CoreHaptics",
+        "CoreImage",
         "CoreText",
         "CryptoKit",
         "Foundation",
@@ -45,14 +47,19 @@ licenses(["notice"])
         "LocalAuthentication",
         "MapKit",
         "MediaPlayer",
+        "Metal",
         "Network",
         "QuartzCore",
+        "QuickLook",
         "RealityKit",
+        "RoomPlan",
         "SceneKit",
+        "Speech",
         "SwiftUI",
         "UIKit",
         "UniformTypeIdentifiers",
         "UserNotifications",
+        "Vision",
         "VisionKit",
         "WebKit",
         "XCTest",
@@ -67,12 +74,20 @@ licenses(["notice"])
     )
     for module in [
         "Darwin",
+        "Dispatch",
         "_Builtin_stdbool",
         "_Builtin_stddef",
         "_Builtin_stdint",
         "os",
+        "simd",
     ]
 ]
+
+cc_library(
+    name = "Compression",
+    linkopts = ["-lcompression"],
+    target_compatible_with = APPLE_ONLY,
+)
 
 cc_library(
     name = "SQLite3",

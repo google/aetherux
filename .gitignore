@@ -17,3 +17,6 @@ __pycache__/
 .vscode/
 # Per-user Bazel settings (see .bazelrc).
 user.bazelrc
+
+# d3-live crate bundles, staged for `cargo publish` (chart_live/crates/d3-live/build.rs).
+chart_live/crates/d3-live/assets/

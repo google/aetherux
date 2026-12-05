@@ -27,7 +27,16 @@
 # 2. It then checks every checksum, installs each tarball into a scratch HOME
 #    on its own platform and runs tools/testing/dist_smoke.sh, then publishes
 #    the release with the notes from CHANGELOG.md, and only then publishes
-#    @aetherux/mcp to npm, the container image, and the MCP Registry entry.
+#    the container image.
+# 3. With "Publish to npm and crates.io" checked, it also publishes the npm
+#    packages (@aetherux/mcp, d3-live, mermaid-live, chart-live) and the
+#    chart-live crates with the NPM_TOKEN and CRATES_IO_TOKEN secrets, then the
+#    MCP Registry entry. Unchecked, a maintainer publishes them with their own
+#    tokens, from a checkout of the tag:
+#
+#      gh release download vX.Y.Z --pattern 'aether-mcp-*' --dir assets
+#      NPM_TOKEN=... python3 tools/publish_packages.py npm --version X.Y.Z --tarballs assets
+#      CARGO_REGISTRY_TOKEN=... python3 tools/publish_packages.py crates
 #
 # Nothing is published unless every smoke test passes.
 name: Release
@@ -48,6 +57,11 @@ on:
         description: "Publish after the smoke tests pass (uncheck for a dry run)"
         required: true
         default: true
+        type: boolean
+      registries:
+        description: "Publish to npm and crates.io (needs the NPM_TOKEN and CRATES_IO_TOKEN secrets)"
+        required: true
+        default: false
         type: boolean
 
 permissions:
@@ -102,6 +116,21 @@ jobs:
           make dist ARGS="--version ${version}"
           make dist-mcp ARGS="--version ${version}"
           ls -l dist/releases
+      - name: Build the chart-live binary
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path chart_live/Cargo.toml -p chart-live-cli
+          case "${TARGET}" in
+            linux-x64) artifact=chart-live-linux-x86_64 ;;
+            linux-arm64) artifact=chart-live-linux-aarch64 ;;
+            darwin-arm64) artifact=chart-live-macos-arm64 ;;
+          esac
+          # The name `npx chart-live` downloads (chart_live/packages/chart-live).
+          cp chart_live/target/release/chart-live "dist/releases/${artifact}"
+          (cd dist/releases && sha256sum "${artifact}" > "${artifact}.sha256" 2>/dev/null \
+            || shasum -a 256 "${artifact}" > "${artifact}.sha256")
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-${{ matrix.target }}
@@ -127,7 +156,8 @@ jobs:
           set -euo pipefail
           gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
             || gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --draft --verify-tag --notes ""
-          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber dist/*.tar.gz dist/*.sha256
+          gh release upload "${TAG}" --repo "${GITHUB_REPOSITORY}" --clobber \
+            dist/*.tar.gz dist/chart-live-* dist/*.sha256
 
   prepare:
     name: Check the draft release
@@ -228,8 +258,9 @@ jobs:
             --notes-file release-notes.md --draft=false --latest
 
   npm:
-    name: Publish @aetherux/mcp
+    name: Publish to npm
     needs: [prepare, github-release]
+    if: inputs.registries
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -243,31 +274,39 @@ jobs:
         with:
           node-version: "22"
           registry-url: https://registry.npmjs.org
+      - name: Add the wasm32 Rust target (mermaid-live's wasm)
+        run: rustup target add wasm32-unknown-unknown
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets
-      - name: Build the packages
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: python3 tools/package_npm.py --version "${VERSION}" --tarballs assets --out-dir dist/npm
-      # Platform packages first: the main package lists them as optional
-      # dependencies. Uses npm trusted publishing (OIDC); configure it for each
-      # package on npmjs.com, or set the NPM_TOKEN secret.
       - name: Publish
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           npm install -g npm@latest
-          for dir in dist/npm/aetherux-mcp-*/ dist/npm/aetherux-mcp/; do
-            name="$(node -p "require('./${dir}package.json').name")"
-            if npm view "${name}@${VERSION}" version >/dev/null 2>&1; then
-              echo "::notice::${name}@${VERSION} is already published; skipping."
-              continue
-            fi
-            (cd "${dir}" && npm publish --access public --provenance)
-          done
+          python3 tools/publish_packages.py npm --version "${VERSION}" --tarballs assets
+
+  crates:
+    name: Publish to crates.io
+    needs: [prepare, github-release]
+    if: inputs.registries
+    runs-on: ubuntu-latest
+    environment: crates
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: python3 tools/publish_packages.py crates
 
   container:
     name: Publish the container image

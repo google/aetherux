@@ -1,0 +1,36 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "chart-live-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "chart-live: one command line and MCP server for Mermaid-Live and D3-Live."
+keywords = ["mermaid", "d3", "chart", "cli", "mcp"]
+categories = ["command-line-utilities", "visualization"]
+
+[lib]
+name = "chart_live_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "chart-live"
+path = "src/main.rs"
+
+[dependencies]
+d3-live-cli = { path = "../d3-cli", version = "0.1.0" }
+mermaid-live-cli = { path = "../mermaid-cli", version = "0.1.0" }
+serde_json = "1"

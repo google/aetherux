@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Zero-install launcher for the chart-live CLI and MCP server (Mermaid-Live and D3-Live): npx chart-live mcp.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google/aetherux.git",
+    "directory": "chart_live/packages/chart-live"
+  },
+  "homepage": "https://github.com/google/aetherux/tree/main/chart_live/packages/chart-live",
+  "bugs": {
+    "url": "https://github.com/google/aetherux/issues"
+  },
   "bin": {
     "chart-live": "bin/chart-live.js"
   },

@@ -81,10 +81,24 @@ python.toolchain(
     python_version = "3.12",
 )
 
-# Rust toolchain (a version rules_rust has checksums for).
+# Rust toolchain (a version rules_rust has checksums for). Includes the iOS
+# device and simulator triples so Apple targets cross-compile Rust cores on
+# macOS hosts.
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2021",
+    extra_target_triples = [
+        "aarch64-apple-darwin",
+        "aarch64-apple-ios",
+        "aarch64-apple-ios-sim",
+        "aarch64-unknown-linux-gnu",
+        "wasm32-unknown-unknown",
+        "wasm32-wasip1",
+        "wasm32-wasip2",
+        "x86_64-apple-darwin",
+        "x86_64-apple-ios",
+        "x86_64-unknown-linux-gnu",
+    ],
     # Optimized fastbuild crates, as the monorepo builds them: the scripting
     # engines' tests run against wall-clock budgets.
     opt_level = {
@@ -103,9 +117,8 @@ use_repo(rust, "rust_toolchains")
 
 register_toolchains("@rust_toolchains//:all")
 
-# Fonts, esbuild, CodeMirror, and Lottie at pinned versions
-# (bazel/downloads.bzl), for the `//deps` packages that expose them, and a
-# stand-in for the Three-Live engine.
+# Fonts, esbuild, CodeMirror, Lottie, and the Three-Live engine at pinned
+# versions (bazel/downloads.bzl), for the `//deps` packages that expose them.
 downloads = use_extension("//bazel:downloads.bzl", "downloads")
 use_repo(
     downloads,
@@ -805,7 +818,33 @@ crate.spec(
     ],
 )
 
-crate.from_specs(name = "crate_index")
-crate.from_specs(name = "crate_index_icu")
-crate.from_specs(name = "crate_index_legacy")
+# Platform triples crate_universe resolves dependencies for. Extends rules_rust's
+# defaults with Intel macOS and the iOS device/simulator triples so Rust cores
+# build under iOS and macOS Apple transitions.
+_RUST_PLATFORM_TRIPLES = [
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-unknown-linux-gnu",
+    "wasm32-unknown-unknown",
+    "wasm32-wasip1",
+    "x86_64-apple-darwin",
+    "x86_64-apple-ios",
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-unknown-nixos-gnu",
+]
+
+crate.from_specs(
+    name = "crate_index",
+    supported_platform_triples = _RUST_PLATFORM_TRIPLES,
+)
+crate.from_specs(
+    name = "crate_index_icu",
+    supported_platform_triples = _RUST_PLATFORM_TRIPLES,
+)
+crate.from_specs(
+    name = "crate_index_legacy",
+    supported_platform_triples = _RUST_PLATFORM_TRIPLES,
+)
 use_repo(crate, "crate_index", "crate_index_icu", "crate_index_legacy")

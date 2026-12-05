@@ -35,6 +35,13 @@ py_library(
     type_checking = True,
 )
 
+# Publishes a release's npm packages and crates (.github/workflows/release.yml).
+py_library(
+    name = "publish_packages",
+    srcs = ["publish_packages.py"],
+    type_checking = True,
+)
+
 py_library(
     name = "developer_sync",
     srcs = ["developer_sync.py"],

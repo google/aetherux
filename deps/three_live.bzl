@@ -16,7 +16,8 @@
 
 The engine is a separate project (github.com/google/three-live), the Bazel
 module `three_live`. bazel/downloads.bzl builds it from its published
-packages (npm, crates.io, JitPack) until it builds with Bazel itself.
+packages (npm, crates.io, JitPack, and GitHub release archives) until it builds
+with Bazel itself.
 """
 
 # The engine's Bazel package root.

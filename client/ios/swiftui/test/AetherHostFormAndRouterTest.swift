@@ -635,26 +635,30 @@ extension AetherHostTests {
     XCTAssertEqual(stateStore.getState(key: "photo_uri"), "file:///tmp/captured_ios.jpg")
   }
 
-  /// Without a host adapter, iOS falls back to the system scanner, which reports
-  /// `CameraUnavailable` (not a dismissal) where there is no camera, as on the Simulator.
-  func testSystemCameraAdapterIsTheDefaultAndReportsUnavailableWithoutACamera() {
-    DeviceHardware.shared.cameraAdapter = nil
-    XCTAssertTrue(DeviceHardware.shared.cameraAdapter is SystemCameraAdapter)
-    #if targetEnvironment(simulator)
-      let done = expectation(description: "scan settles")
-      DeviceHardware.shared.cameraRequest(action: "scan_qr") { result in
-        XCTAssertEqual(result, .failure(CameraResult.unavailable))
-        done.fulfill()
-      }
-      wait(for: [done], timeout: 2)
-    #endif
-  }
+  #if os(iOS)
+    /// Without a host adapter, iOS falls back to the system scanner, which reports
+    /// `CameraUnavailable` (not a dismissal) where there is no camera, as on the Simulator.
+    func testSystemCameraAdapterIsTheDefaultAndReportsUnavailableWithoutACamera() {
+      DeviceHardware.shared.cameraAdapter = nil
+      XCTAssertTrue(DeviceHardware.shared.cameraAdapter is SystemCameraAdapter)
+      #if targetEnvironment(simulator)
+        let done = expectation(description: "scan settles")
+        DeviceHardware.shared.cameraRequest(action: "scan_qr") { result in
+          XCTAssertEqual(result, .failure(CameraResult.unavailable))
+          done.fulfill()
+        }
+        wait(for: [done], timeout: 2)
+      #endif
+    }
+  #endif
 
-  /// The viewfinder names recognized symbologies the way the web runtime does.
-  func testViewfinderBarcodeTypeNames() {
-    XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.qr), "qr_code")
-    XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.ean13), "ean_13")
-  }
+  #if canImport(UIKit)
+    /// The viewfinder names recognized symbologies the way the web runtime does.
+    func testViewfinderBarcodeTypeNames() {
+      XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.qr), "qr_code")
+      XCTAssertEqual(CameraViewfinder.BarcodeRelay.typeName(.ean13), "ean_13")
+    }
+  #endif
 
   /// `SHARE` constructs a `UIActivityViewController` on the main queue and presents it on the key
   /// window scene when available. In the headless unit-test simulator no `UIWindowScene` is

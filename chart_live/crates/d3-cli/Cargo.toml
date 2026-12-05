@@ -1,0 +1,44 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "d3-live-cli"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The d3-live command line and MCP server: validate, lint, render, simulate, repair and share D3 v7 charts."
+keywords = ["d3", "chart", "cli", "mcp", "svg"]
+categories = ["command-line-utilities", "visualization"]
+
+[lib]
+name = "d3_live_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "d3-live"
+path = "src/main.rs"
+
+[features]
+default = ["png"]
+png = ["dep:resvg"]
+embedded-font = ["png"]
+
+[dependencies]
+chart-live-ai = { path = "../chart-ai", version = "0.1.0" }
+chart-live-scene = { path = "../chart-scene", version = "0.1.0" }
+chart-live-share = { path = "../chart-share", version = "0.1.0" }
+d3-live = { path = "../d3-live", version = "0.1.0" }
+resvg = { version = "0.48", optional = true }
+serde_json = "1"

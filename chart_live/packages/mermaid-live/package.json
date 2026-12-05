@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Mermaid diagrams drawn by one small Rust compiler (WebAssembly): a <mermaid-live> element and a headless render/validate API. Mermaid-compatible; not affiliated with the Mermaid project.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google/aetherux.git",
+    "directory": "chart_live/packages/mermaid-live"
+  },
+  "homepage": "https://github.com/google/aetherux/tree/main/chart_live/packages/mermaid-live",
+  "bugs": {
+    "url": "https://github.com/google/aetherux/issues"
+  },
   "type": "module",
   "main": "./src/index.js",
   "types": "./mermaid-live.d.ts",

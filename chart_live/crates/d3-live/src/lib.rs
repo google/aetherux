@@ -44,7 +44,12 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 #[cfg(feature = "embedded-bundle")]
 pub const ENGINE_BUNDLE_JS: &str = include_str!(env!("D3_LIVE_ENGINE_BUNDLE"));
 
-#[cfg(not(feature = "embedded-bundle"))]
+// A crates.io package carries the bundles in `assets/` (build.rs sets
+// `d3_live_packaged`); a checkout reads them from the d3-live npm package.
+#[cfg(all(not(feature = "embedded-bundle"), d3_live_packaged))]
+pub const ENGINE_BUNDLE_JS: &str = include_str!("../assets/d3-live-engine.min.js");
+
+#[cfg(all(not(feature = "embedded-bundle"), not(d3_live_packaged)))]
 pub const ENGINE_BUNDLE_JS: &str =
     include_str!("../../../packages/d3-live/dist/d3-live-engine.min.js");
 
@@ -60,7 +65,18 @@ pub const ENGINE_CHUNKS: &[(&str, &str)] = &[
     ("data", include_str!(env!("D3_LIVE_CHUNK_DATA"))),
 ];
 
-#[cfg(not(feature = "embedded-bundle"))]
+#[cfg(all(not(feature = "embedded-bundle"), d3_live_packaged))]
+pub const ENGINE_CHUNKS: &[(&str, &str)] = &[
+    ("geo", include_str!("../assets/d3-live-chunk-geo.min.js")),
+    ("chromatic", include_str!("../assets/d3-live-chunk-chromatic.min.js")),
+    ("delaunay", include_str!("../assets/d3-live-chunk-delaunay.min.js")),
+    ("hierarchy", include_str!("../assets/d3-live-chunk-hierarchy.min.js")),
+    ("force", include_str!("../assets/d3-live-chunk-force.min.js")),
+    ("behaviors", include_str!("../assets/d3-live-chunk-behaviors.min.js")),
+    ("data", include_str!("../assets/d3-live-chunk-data.min.js")),
+];
+
+#[cfg(all(not(feature = "embedded-bundle"), not(d3_live_packaged)))]
 pub const ENGINE_CHUNKS: &[(&str, &str)] = &[
     ("geo", include_str!("../../../packages/d3-live/dist/d3-live-chunk-geo.min.js")),
     ("chromatic", include_str!("../../../packages/d3-live/dist/d3-live-chunk-chromatic.min.js")),
@@ -228,7 +244,8 @@ impl D3Engine {
     /// a top-level script of its own. Chunk code never runs inside an author script's frame (Boa
     /// cannot evaluate nested scripts there safely) and never counts against its budgets.
     fn ensure_chunks_for_code(&mut self, code: &str) -> Result<(), Diagnostic> {
-        let needed_val = self.call_engine_json("requiredChunks", &[Value::String(code.to_string())])?;
+        let needed_val =
+            self.call_engine_json("requiredChunks", &[Value::String(code.to_string())])?;
         let needed: Vec<String> = needed_val
             .as_array()
             .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
@@ -247,7 +264,8 @@ impl D3Engine {
         let mut load_err: Option<Diagnostic> = None;
         for id in &to_load {
             let Some((_, chunk_js)) = ENGINE_CHUNKS.iter().find(|(k, _)| k == id) else {
-                load_err = Some(Diagnostic::error("DL100", format!("unknown D3-Live chunk '{id}'")));
+                load_err =
+                    Some(Diagnostic::error("DL100", format!("unknown D3-Live chunk '{id}'")));
                 break;
             };
             if let Err((msg, _)) =
@@ -605,15 +623,24 @@ mod tests {
         engine.run(&req).expect("runs");
         let names = |p: &D3Patch| p.emitted.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
         let moved = engine
-            .dispatch_json(&req.scene_id, &serde_json::json!({"type": "pointermove", "x": 10, "y": 10}))
+            .dispatch_json(
+                &req.scene_id,
+                &serde_json::json!({"type": "pointermove", "x": 10, "y": 10}),
+            )
             .expect("move");
         assert_eq!(names(&moved), ["over"]);
         let again = engine
-            .dispatch_json(&req.scene_id, &serde_json::json!({"type": "pointermove", "x": 12, "y": 12}))
+            .dispatch_json(
+                &req.scene_id,
+                &serde_json::json!({"type": "pointermove", "x": 12, "y": 12}),
+            )
             .expect("move");
         assert!(names(&again).is_empty(), "no second mouseover while inside");
         let left = engine
-            .dispatch_json(&req.scene_id, &serde_json::json!({"type": "pointerleave", "x": 200, "y": 200}))
+            .dispatch_json(
+                &req.scene_id,
+                &serde_json::json!({"type": "pointerleave", "x": 200, "y": 200}),
+            )
             .expect("leave");
         assert_eq!(names(&left), ["out"]);
     }
