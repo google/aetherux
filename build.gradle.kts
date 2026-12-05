@@ -17,7 +17,7 @@ plugins {
   // Standard Kotlin Multiplatform & Android plugin versions for KMP shared structures
   kotlin("multiplatform") version "1.9.22" apply false
   kotlin("plugin.serialization") version "1.9.22" apply false
-  id("com.android.library") version "8.5.2" apply false
+  id("com.android.library") version "9.5.3" apply false
   id("com.android.application") version "8.5.2" apply false
 }
 
