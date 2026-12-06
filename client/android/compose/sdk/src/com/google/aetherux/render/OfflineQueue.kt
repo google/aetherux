@@ -200,6 +200,9 @@ object OfflineQueue {
 
   /** Whether an auth snapshot has resolved [currentAccount] in this process. */
   @Volatile private var accountResolved = false
+
+  /** Entries in the stored queue as of the last read or write under [fileLock]. */
+  @Volatile private var storedCount = 0
   private val drainMutex = Mutex()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -230,7 +233,7 @@ object OfflineQueue {
       dropEntries { it.account != account }
     }
     val pending = readEntries().size
-    if (policy.enabled || pending > 0) publishPending(stateStore, pending)
+    if (policy.enabled || pending > 0) publishPending(stateStore)
     registerNetworkCallback(app)
     flushAsync()
   }
@@ -382,7 +385,7 @@ object OfflineQueue {
       }
       return false
     }
-    withContext(Dispatchers.Main) { publishPending(stateStore, count) }
+    withContext(Dispatchers.Main) { publishPending(stateStore) }
     Log.i("Offline: queued a $method action for replay")
     return true
   }
@@ -412,8 +415,7 @@ object OfflineQueue {
           else -> updateEntries { list -> list.filter { it.id != entry.id } }
         }
       }
-      val left = readEntries().size
-      withContext(Dispatchers.Main) { publishPending(store, left) }
+      withContext(Dispatchers.Main) { publishPending(store) }
     }
   }
 
@@ -554,14 +556,21 @@ object OfflineQueue {
     } finally {
       store.commitBatch()
     }
-    publishPending(store, readEntries().size)
+    publishPending(store)
   }
 
   /** How many actions wait in the queue. */
   fun pendingCount(): Int = readEntries().size
 
-  private fun publishPending(store: StateStore, count: Int) {
-    store.setState(KEY_PENDING, count.toString())
+  /**
+   * Writes the queue's size *as it is now* to `sys.offline.pending`. Writers publish after they
+   * leave [fileLock] (most of them by hopping to the main thread), so a count computed before the
+   * hop could land after a newer one: a drain that read an empty queue while an action was being
+   * queued published 0 after the enqueue published 1, and the key stayed at 0 with an action
+   * waiting. Reading the size at publish time makes the last publish carry the last write.
+   */
+  private fun publishPending(store: StateStore) {
+    store.setState(KEY_PENDING, storedCount.toString())
   }
 
   internal fun readEntries(): List<OfflineQueuedAction> =
@@ -572,9 +581,9 @@ object OfflineQueue {
   }
 
   private fun readEntriesLocked(): MutableList<OfflineQueuedAction> {
-    val dir = storageDir ?: return mutableListOf()
+    val dir = storageDir ?: return mutableListOf<OfflineQueuedAction>().also { storedCount = 0 }
     val file = File(dir, FILE_NAME)
-    if (!file.exists()) return mutableListOf()
+    if (!file.exists()) return mutableListOf<OfflineQueuedAction>().also { storedCount = 0 }
     return runCatching {
         val list = Json.parse(file.readText(Charsets.UTF_8)).getOrThrow() as List<*>
         list.mapNotNullTo(ArrayList(list.size), OfflineQueuedAction::fromJsonValue)
@@ -583,6 +592,7 @@ object OfflineQueue {
         Log.w("Offline: unreadable queue discarded")
         mutableListOf()
       }
+      .also { storedCount = it.size }
   }
 
   private fun writeEntriesLocked(list: List<OfflineQueuedAction>): Boolean {
@@ -601,6 +611,7 @@ object OfflineQueue {
         }
       }
       .onFailure { Log.w("Offline: could not write the queue: ${it.message}") }
+      .onSuccess { storedCount = list.size }
       .isSuccess
   }
 
@@ -615,6 +626,7 @@ object OfflineQueue {
     isOnlineOverrideForTest = null
     currentAccount = ""
     accountResolved = false
+    storedCount = 0
     val cb = networkCallback
     networkCallback = null
     if (cb != null) runCatching { connectivity?.unregisterNetworkCallback(cb) }
