@@ -1,0 +1,13 @@
+# The ELF-only linkme sentinels of the upb Rust runtime skip every Apple target
+# (iOS too), not just macOS.
+--- a/rust/upb_kernel/extension.rs
++++ b/rust/upb_kernel/extension.rs
+@@ -40,7 +40,7 @@
+ #[linkme::distributed_slice]
+ pub static EXTENSIONS: [LazyLock<MiniTableExtensionInitPtr>];
+ 
+-#[cfg(all(target_family = "unix", not(target_os = "macos")))]
++#[cfg(all(target_family = "unix", not(target_vendor = "apple")))]
+ core::arch::global_asm!(
+     r#"
+     .section linkme_EXTENSIONS,"awR",@progbits

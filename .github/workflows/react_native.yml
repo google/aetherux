@@ -17,20 +17,12 @@
 # iOS. On iOS the app also runs in the simulator under a Maestro smoke test.
 name: React Native
 
+# Run by hand for now: the native builds need --config=ios_arm64 and
+# --config=android_arm64 and an Android NDK toolchain, which the standalone
+# build doesn't define yet. Restore the push and pull_request triggers (paths:
+# bindings/react_native/**, client/android/compose/sdk/**,
+# client/ios/swiftui/sdk/**, this file) once it does.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "bindings/react_native/**"
-      - "client/android/compose/sdk/**"
-      - "client/ios/swiftui/sdk/**"
-      - ".github/workflows/react_native.yml"
-  pull_request:
-    paths:
-      - "bindings/react_native/**"
-      - "client/android/compose/sdk/**"
-      - "client/ios/swiftui/sdk/**"
-      - ".github/workflows/react_native.yml"
   workflow_dispatch:
 
 permissions:

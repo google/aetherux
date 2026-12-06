@@ -37,6 +37,13 @@ common --tool_java_runtime_version=remotejdk_17
 common --incompatible_default_to_explicit_init_py
 
 build --enable_platform_specific_config
+
+# Apple links take Rust rlibs; rules_rust supplies the allocator shim rustc
+# would (Rust 1.9x mangles its symbols).
+common:macos --@rules_rust//rust/settings:experimental_use_allocator_libraries_with_mangled_symbols=true
+
+# rules_swift finds protoc through toolchain resolution.
+common:macos --incompatible_enable_proto_toolchain_resolution
 test --test_output=errors
 
 # `--config=ci`: what GitHub Actions runs (.github/workflows/ci.yml).

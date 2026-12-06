@@ -25,6 +25,7 @@ module(
     version = "0.0.0",
 )
 
+bazel_dep(name = "apple_support", version = "2.13.0")
 bazel_dep(name = "abseil-py", version = "2.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "platforms", version = "1.1.0")
@@ -34,19 +35,21 @@ bazel_dep(name = "rules_python", version = "2.5.2")
 bazel_dep(name = "rules_shell", version = "0.10.0")
 bazel_dep(name = "rules_rust", version = "0.75.0")
 bazel_dep(name = "protobuf", version = "37.0-rc3")
-bazel_dep(name = "apple_support", version = "2.13.0")
 bazel_dep(name = "rules_apple", version = "5.4.0")
 bazel_dep(name = "rules_swift", version = "4.3.0")
 
 # Rust protobufs use the upb kernel, as the native clients do, and the upb Rust
 # runtime's C bindings are visible outside protobuf, for crates that link the
 # upb C runtime directly (`//deps/proto:upb_rust_sys`). The upb encoder takes
-# the monorepo's nesting limit (100 messages, not 99).
+# the monorepo's nesting limit (100 messages, not 99). The runtime builds for
+# iOS.
 single_version_override(
     module_name = "protobuf",
     patch_strip = 1,
     patches = [
         "//bazel/patches:protobuf_rust_cpp_kernel_manual.patch",
+        "//bazel/patches:protobuf_rust_ios_crates.patch",
+        "//bazel/patches:protobuf_rust_ios_linkme.patch",
         "//bazel/patches:protobuf_rust_upb_kernel_default.patch",
         "//bazel/patches:protobuf_rust_upb_sys_visibility.patch",
         "//bazel/patches:protobuf_upb_encode_depth_limit.patch",
@@ -66,11 +69,15 @@ single_version_override(
     version = "0.75.0",
 )
 
-# SwiftProtobuf, which rules_swift fetches, is visible for direct dependents.
+# SwiftProtobuf, which rules_swift fetches, is the monorepo's version and is
+# visible for direct dependents.
 single_version_override(
     module_name = "rules_swift",
     patch_strip = 1,
-    patches = ["//bazel/patches:rules_swift_swift_protobuf_alias.patch"],
+    patches = [
+        "//bazel/patches:rules_swift_swift_protobuf_alias.patch",
+        "//bazel/patches:rules_swift_swift_protobuf_version.patch",
+    ],
     version = "4.3.0",
 )
 

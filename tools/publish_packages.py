@@ -19,9 +19,14 @@
   assets
   CARGO_REGISTRY_TOKEN=... python3 tools/publish_packages.py crates
 
-`npm` publishes chart-live's packages (`@aetherux/d3-live`, `mermaid-live`,
-`chart-live`) and the `@aetherux/mcp` packages built from the release's MCP
-tarballs (tools/package_npm.py). `crates` publishes the chart-live crates.
+`npm` publishes every non-private package under chart_live/packages and the
+`@aetherux/mcp` packages built from the release's MCP tarballs
+(tools/package_npm.py). `crates` publishes the chart_live workspace's crates,
+each after the workspace crates it depends on. A crate whose Cargo.toml has
+`[package.metadata.publish]` ships an npm package's build output: the script
+builds the package at `assets-package` and copies the files matching `assets`
+into the crate's `assets/` first.
+
 Both skip what the registry already has at this version, so a failed run can be
 repeated, and `--dry-run` builds and packs everything without publishing.
 
@@ -46,31 +51,11 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHART_LIVE = os.path.join(ROOT, "chart_live")
-
-# chart-live's npm packages (their directories under chart_live/packages), in
-# publishing order.
-CHART_LIVE_NPM = ("d3-live", "mermaid-live", "chart-live")
+NPM_PACKAGES = os.path.join(CHART_LIVE, "packages")
 
 # crates.io's answer when an account publishes new crates faster than it allows
 # (a burst of five, then one every ten minutes).
 _RATE_LIMITED = re.compile(r"try again after ([^.]+GMT)")
-
-# The chart-live crates, each after the crates it depends on.
-CRATES = (
-    "chart-live-scene",
-    "chart-live-accel",
-    "chart-live-ai",
-    "chart-live-share",
-    "d3-live",
-    "d3-live-cli",
-    "mermaid-live-compiler",
-    "mermaid-live",
-    "mermaid-live-cli",
-    "chart-live-cli",
-    "d3-live-ffi",
-    "d3-live-kernels",
-    "mermaid-live-ffi",
-)
 
 
 def _run(
@@ -80,13 +65,27 @@ def _run(
   subprocess.run(cmd, cwd=cwd, env=env, check=True)
 
 
-def _build_d3_live_bundles() -> str:
-  """Builds the d3-live JavaScript bundles; returns their directory."""
-  package = os.path.join(CHART_LIVE, "packages", "d3-live")
+def _package_json(package: str) -> dict:
+  with open(os.path.join(package, "package.json")) as f:
+    return json.load(f)
+
+
+def _npm_packages() -> list[str]:
+  """The directories of chart_live's publishable npm packages, sorted."""
+  return sorted(
+      os.path.dirname(p)
+      for p in glob.glob(os.path.join(NPM_PACKAGES, "*", "package.json"))
+      if not _package_json(os.path.dirname(p)).get("private")
+  )
+
+
+def _build_npm_package(package: str) -> None:
+  """Runs the npm package's build script, if it has one."""
+  if "build" not in _package_json(package).get("scripts", {}):
+    return
   if not os.path.exists(os.path.join(package, "node_modules")):
     _run(["npm", "install", "--no-audit", "--no-fund"], cwd=package)
   _run(["npm", "run", "build"], cwd=package)
-  return os.path.join(package, "dist")
 
 
 def _npm_published(name: str, version: str) -> bool:
@@ -145,21 +144,15 @@ def _npm_env(work: str) -> dict[str, str]:
 
 
 def publish_npm(version: str, tarballs: str, dry_run: bool) -> None:
-  """Publishes the chart-live and @aetherux/mcp npm packages at `version`."""
-  for name in CHART_LIVE_NPM:
-    with open(os.path.join(CHART_LIVE, "packages", name, "package.json")) as f:
-      declared = json.load(f)["version"]
+  """Publishes chart_live's and the @aetherux/mcp npm packages at `version`."""
+  chart_live = _npm_packages()
+  for package in chart_live:
+    declared = _package_json(package)["version"]
     if declared != version:
-      sys.exit(
-          f"chart_live/packages/{name}/package.json is at {declared}, not"
-          f" {version}"
-      )
-
-  _build_d3_live_bundles()
-  _run(
-      ["sh", os.path.join(CHART_LIVE, "scripts", "build_web.sh")],
-      cwd=CHART_LIVE,
-  )
+      rel = os.path.relpath(package, ROOT)
+      sys.exit(f"{rel}/package.json is at {declared}, not {version}")
+  for package in chart_live:
+    _build_npm_package(package)
 
   with tempfile.TemporaryDirectory() as work:
     out = os.path.join(work, "npm")
@@ -178,9 +171,7 @@ def publish_npm(version: str, tarballs: str, dry_run: bool) -> None:
     mcp = sorted(glob.glob(os.path.join(out, "aetherux-mcp-*"))) + [
         os.path.join(out, "aetherux-mcp")
     ]
-    packages = [
-        os.path.join(CHART_LIVE, "packages", n) for n in CHART_LIVE_NPM
-    ] + mcp
+    packages = chart_live + mcp
 
     env = _npm_env(work)
     publish = ["npm", "publish", "--access", "public"]
@@ -189,22 +180,56 @@ def publish_npm(version: str, tarballs: str, dry_run: bool) -> None:
     if dry_run:
       publish.append("--dry-run")
     for package in packages:
-      with open(os.path.join(package, "package.json")) as f:
-        name = json.load(f)["name"]
+      name = _package_json(package)["name"]
       if _npm_published(name, version):
         print(f"{name}@{version} is already published; skipping.")
         continue
       _run(publish, cwd=package, env=env)
 
 
-def publish_crates(dry_run: bool) -> None:
-  """Publishes the chart-live crates at their workspace versions."""
-  bundles = _build_d3_live_bundles()
-  assets = os.path.join(CHART_LIVE, "crates", "d3-live", "assets")
-  os.makedirs(assets, exist_ok=True)
-  for bundle in glob.glob(os.path.join(bundles, "*.min.js")):
-    shutil.copy(bundle, assets)
+def _publishing_order(packages: list[dict]) -> list[dict]:
+  """The workspace crates, each after the workspace crates it depends on."""
+  by_name = {p["name"]: p for p in packages}
+  order, done, visiting = [], set(), set()
 
+  def visit(name: str) -> None:
+    if name in done:
+      return
+    if name in visiting:
+      sys.exit(f"Dependency cycle through crate {name}")
+    visiting.add(name)
+    for dep in by_name[name]["dependencies"]:
+      # Dev-dependencies aren't part of a published crate.
+      if dep["name"] in by_name and dep.get("kind") != "dev":
+        visit(dep["name"])
+    visiting.remove(name)
+    done.add(name)
+    order.append(by_name[name])
+
+  for name in sorted(by_name):
+    visit(name)
+  return order
+
+
+def _copy_assets(crate: dict) -> None:
+  """Fills the crate's assets/ from the npm package its metadata names."""
+  spec = (crate.get("metadata") or {}).get("publish")
+  if not spec:
+    return
+  crate_dir = os.path.dirname(crate["manifest_path"])
+  package = os.path.normpath(os.path.join(crate_dir, spec["assets-package"]))
+  _build_npm_package(package)
+  files = glob.glob(os.path.join(package, spec["assets"]))
+  if not files:
+    sys.exit(f"No {spec['assets']} in {package} for crate {crate['name']}")
+  assets = os.path.join(crate_dir, "assets")
+  os.makedirs(assets, exist_ok=True)
+  for path in files:
+    shutil.copy(path, assets)
+
+
+def publish_crates(dry_run: bool) -> None:
+  """Publishes the chart_live crates at their workspace versions."""
   metadata = json.loads(
       subprocess.run(
           ["cargo", "metadata", "--no-deps", "--format-version", "1"],
@@ -214,12 +239,15 @@ def publish_crates(dry_run: bool) -> None:
           check=True,
       ).stdout
   )
-  versions = {p["name"]: p["version"] for p in metadata["packages"]}
-  missing = set(versions) - set(CRATES)
-  if missing:
-    sys.exit(f"Crates missing from the publishing order: {sorted(missing)}")
+  crates = [
+      p
+      for p in _publishing_order(metadata["packages"])
+      if p.get("publish") is None or p["publish"]
+  ]
+  # `assets/` is ignored by git but part of the crate's package.
+  for crate in crates:
+    _copy_assets(crate)
 
-  # `assets/` is ignored by git but part of the d3-live package.
   if dry_run:
     # Packs and builds every crate against the others, which a per-crate dry
     # run can't do before they're on crates.io.
@@ -228,9 +256,10 @@ def publish_crates(dry_run: bool) -> None:
         cwd=CHART_LIVE,
     )
     return
-  for name in CRATES:
-    if _crate_published(name, versions[name]):
-      print(f"{name} {versions[name]} is already published; skipping.")
+  for crate in crates:
+    name, version = crate["name"], crate["version"]
+    if _crate_published(name, version):
+      print(f"{name} {version} is already published; skipping.")
       continue
     _cargo_publish(name)
 
@@ -248,7 +277,7 @@ def main() -> None:
       help="Directory with the release's aether-mcp tarballs.",
   )
   npm.add_argument("--dry-run", action="store_true")
-  crates = sub.add_parser("crates", help="Publish the chart-live crates.")
+  crates = sub.add_parser("crates", help="Publish the chart_live crates.")
   crates.add_argument("--dry-run", action="store_true")
   args = parser.parse_args()
   if args.registry == "npm":

@@ -25,6 +25,12 @@ categories = ["rendering", "visualization"]
 # `packages/d3-live/dist/` (build.rs).
 include = ["src/**/*.rs", "assets/*.min.js", "build.rs", "Cargo.toml"]
 
+# Before `cargo publish`, tools/publish_packages.py builds this npm package and
+# copies the files matching `assets` (relative to it) into assets/.
+[package.metadata.publish]
+assets-package = "../../packages/d3-live"
+assets = "dist/*.min.js"
+
 [lib]
 name = "d3_live"
 path = "src/lib.rs"

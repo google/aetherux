@@ -666,9 +666,11 @@ class AetherHostTests: XCTestCase {
     p.optimisticState = optimisticExpr
     p.rollbackOnError = true
 
+    // Only this action's endpoint counts: the shared handler can also see a request another
+    // test left in flight.
     var connected = false
-    MockURLProtocol.requestHandler = { _ in
-      connected = true
+    MockURLProtocol.requestHandler = { request in
+      if request.url?.path == "/api/unallowed_endpoint" { connected = true }
       throw URLError(.badURL)
     }
 

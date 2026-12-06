@@ -533,21 +533,19 @@ final class FlatNodeActionsTest: XCTestCase {
 
   func testPrewarmLocalAssetImageDecodesOtaAssetIntoMemoryCache() throws {
     let name = "flat_prewarm_test.png"
-    guard
-      let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    else {
-      XCTFail("Missing documents directory")
-      return
-    }
-    let dir = docsURL.appendingPathComponent("aether_ota_assets", isDirectory: true)
+    let scratch = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let dir = scratch.appendingPathComponent("aether_ota_assets", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    ImageCache.otaAssetsFolderOverride = dir
     let fileURL = dir.appendingPathComponent(name)
     let pngData = makeSolidTestPngData(width: 4, height: 3)
     try pngData.write(to: fileURL)
     let url = "asset://\(name)"
     defer {
       ImageCache.memoryCache.removeObject(forKey: url as NSString)
-      try? FileManager.default.removeItem(at: fileURL)
+      ImageCache.otaAssetsFolderOverride = nil
+      try? FileManager.default.removeItem(at: scratch)
     }
 
     ImageCache.memoryCache.removeObject(forKey: url as NSString)

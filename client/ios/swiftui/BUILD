@@ -492,6 +492,8 @@ swift_library(
 
 macos_unit_test(
     name = "aether_client_macos_test",
+    # The whole client suite: about five minutes on a shared CI runner, past the default 300s.
+    timeout = "long",
     data = [
         "//compilers/jsx:route_goldens",
         "//compilers/jsx:route_goldens_native",

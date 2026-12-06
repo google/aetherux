@@ -62,6 +62,15 @@ def swift_library(name, module_name = None, **kwargs):
         **kwargs
     )
 
+# The Swift proto libraries of the protos each `proto_library` imports.
+# rules_swift generates one module per `swift_proto_library` from its own
+# protos and imports its `deps` (the monorepo's rule does this transitively), so
+# a library of protos that import others depends on their Swift libraries.
+# (Well-known types come from SwiftProtobuf.)
+_SWIFT_PROTO_IMPORTS = {
+    "//protocol:layout_proto": ["//protocol:expr_swift_proto"],
+}
+
 def swift_proto_library(name, deps, **kwargs):
     """`swift_proto_library` of the proto_library targets `deps`, for Apple platforms only.
 
@@ -70,10 +79,18 @@ def swift_proto_library(name, deps, **kwargs):
       deps: The proto_library targets.
       **kwargs: Passed to the rule.
     """
-    proto = Label(native.package_relative_label(deps[0]))
+    protos = [native.package_relative_label(d) for d in deps]
+    proto = Label(protos[0])
+    swift_deps = []
+    for p in protos:
+        key = "//%s:%s" % (p.package, p.name)
+        for dep in _SWIFT_PROTO_IMPORTS.get(key, []):
+            if dep not in swift_deps:
+                swift_deps.append(dep)
     _swift_proto_library(
         name = name,
         protos = deps,
+        deps = swift_deps,
         module_name = derive_module_name(proto.package, proto.name),
         target_compatible_with = APPLE_ONLY,
         **kwargs

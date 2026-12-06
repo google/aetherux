@@ -1,0 +1,24 @@
+# The upb Rust runtime's crates (linkme, paste) are generated for the iOS
+# device and simulator triples too.
+--- a/MODULE.bazel
++++ b/MODULE.bazel
+@@ -216,6 +216,19 @@
+ crate.from_specs(
+     cargo_lockfile = "//rust:Cargo.lock",
+     lockfile = "//rust:Cargo.Bazel.lock",
++    supported_platform_triples = [
++        "aarch64-apple-darwin",
++        "aarch64-apple-ios",
++        "aarch64-apple-ios-sim",
++        "aarch64-unknown-linux-gnu",
++        "wasm32-unknown-unknown",
++        "wasm32-wasip1",
++        "x86_64-apple-darwin",
++        "x86_64-apple-ios",
++        "x86_64-pc-windows-msvc",
++        "x86_64-unknown-linux-gnu",
++        "x86_64-unknown-nixos-gnu",
++    ],
+ )
+ use_repo(crate, crate_index = "crates")
+ 

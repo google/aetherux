@@ -1685,8 +1685,17 @@ class AetherHostState internal constructor(deferNativeInit: Boolean) : AutoClose
     return module
   }
 
-  /** Returns true if the active screen carries a non-empty companion JS script module. */
-  internal fun hasScriptModule(): Boolean = getScriptModule().isNotEmpty()
+  /**
+   * Returns true if the active screen carries a non-empty companion JS script module. False once
+   * the viewport is closed: callers on background dispatchers check the handle first, but the
+   * viewport can close between that check and this read.
+   */
+  internal fun hasScriptModule(): Boolean =
+    try {
+      getScriptModule().isNotEmpty()
+    } catch (e: IllegalStateException) {
+      if (closed) false else throw e
+    }
 
   /**
    * Whether the screen this viewport shows has lifecycle scopes (STATE_SEMANTICS.md §11.1). False

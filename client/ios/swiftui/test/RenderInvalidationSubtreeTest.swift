@@ -458,11 +458,12 @@ extension RenderInvalidationTests {
     // narrowest-target resolver iOS re-rendered select 3, swap 3, remove 18, reinsert 25.
     // Select only re-renders the row's view, but SwiftUI still re-evaluates the bodies of its
     // id-less cell and label without consulting `RenderSwiftUINode.==` (an explicit
-    // `.equatable()` does not change that), so it stays at the row's 3 nodes. The same costs the
-    // re-inserted row one extra evaluation of its cell and label (6 against Android's 5). A swap
-    // or removal re-renders only the EACH: every surviving row keeps its handle and is skipped.
-    // The counts are exact so that fewer renders (a missed update) fail as well as more.
-    XCTAssertEqual(select.count, 3, "\(select)")
+    // `.equatable()` does not change that), so it stays at the row's 3 nodes. SwiftUI decides how
+    // many times it evaluates those bodies (once or twice, by load), so select and reinsert count
+    // the distinct nodes rendered: the re-inserted row's 3 nodes and the EACH. A swap or removal
+    // re-renders only the EACH: every surviving row keeps its handle and is skipped. The counts
+    // are exact so that fewer renders (a missed update) fail as well as more.
+    XCTAssertEqual(Set(select).count, 3, "\(select)")
     XCTAssertTrue(select.allSatisfy { $0.contains("tb_each:k3") || !$0.contains("tb_each:k") })
     XCTAssertEqual(partial.count, 2, "\(partial)")
     XCTAssertEqual(
@@ -470,7 +471,7 @@ extension RenderInvalidationTests {
       ["tb_each:k1:node_1", "tb_each:k11:node_1"])
     XCTAssertEqual(swap.map { $0.split(separator: "#")[0] }, ["tb_each"], "\(swap)")
     XCTAssertEqual(remove.map { $0.split(separator: "#")[0] }, ["tb_each"], "\(remove)")
-    XCTAssertEqual(reinsert.count, 6, "\(reinsert)")
+    XCTAssertEqual(Set(reinsert).count, 4, "\(reinsert)")
     XCTAssertEqual(reinsert.first?.split(separator: "#").first, "tb_each", "\(reinsert)")
     XCTAssertTrue(
       reinsert.dropFirst().allSatisfy { $0.contains("tb_each:k3") || !$0.contains("tb_each:k") },

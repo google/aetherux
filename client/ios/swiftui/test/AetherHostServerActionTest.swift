@@ -690,6 +690,13 @@ extension AetherHostTests {
   /// the OTA assets directory, and prefers an OTA file over the bundle when one is present.
   func testImageCacheLoadAssetPrefersTheOtaFileAndRejectsTraversal() throws {
     let fm = FileManager.default
+    let scratch = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    ImageCache.otaAssetsFolderOverride = scratch.appendingPathComponent(
+      "aether_ota_assets", isDirectory: true)
+    defer {
+      ImageCache.otaAssetsFolderOverride = nil
+      try? fm.removeItem(at: scratch)
+    }
     let missing = "aether_missing_asset_\(UUID().uuidString)"
     XCTAssertNil(ImageCache.loadAsset(named: missing))
     XCTAssertNil(ImageCache.loadAsset(named: "../\(missing)"))
@@ -701,13 +708,8 @@ extension AetherHostTests {
     let otaURL = try XCTUnwrap(ImageCache.otaAssetURL(named: name))
     XCTAssertEqual(otaURL.lastPathComponent, name)
     XCTAssertEqual(otaURL.deletingLastPathComponent().lastPathComponent, "aether_ota_assets")
-    let assetsDir = otaURL.deletingLastPathComponent()
-    let createdAssetsDir = !fm.fileExists(atPath: assetsDir.path)
-    try fm.createDirectory(at: assetsDir, withIntermediateDirectories: true)
-    defer {
-      try? fm.removeItem(at: otaURL)
-      if createdAssetsDir { try? fm.removeItem(at: assetsDir) }
-    }
+    try fm.createDirectory(
+      at: otaURL.deletingLastPathComponent(), withIntermediateDirectories: true)
     let png = makeSolidTestPngData(width: 3, height: 2, r: 0, g: 255, b: 0)
     try png.write(to: otaURL)
 

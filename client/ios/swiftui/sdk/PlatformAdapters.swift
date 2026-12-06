@@ -229,7 +229,9 @@ extension PushTransport {
 
     /// Receives the raw APNs device token `Data` from
     /// `application(_:didRegisterForRemoteNotificationsWithDeviceToken:)`, hex-encodes it, resumes
-    /// any awaiting `fetchToken()` callers, and notifies rotation observers when the token changes.
+    /// any awaiting `fetchToken()` callers, and notifies rotation observers when the token changes
+    /// out of band. A token that answers a pending `fetchToken()` goes to its callers only: the
+    /// caller registering it would otherwise race an observer registering it a second time.
     public func didRegister(deviceToken: Data) {
       guard !deviceToken.isEmpty else {
         let waiters = withLock(lock) { () -> [CheckedContinuation<PushToken?, Never>] in
@@ -249,7 +251,7 @@ extension PushTransport {
           cachedToken = pushToken
           let allWaiters = Array(pendingContinuations.values)
           pendingContinuations.removeAll()
-          let obs = changed ? Array(listeners.values) : []
+          let obs = changed && allWaiters.isEmpty ? Array(listeners.values) : []
           return (allWaiters, obs)
         }
       for waiter in waiters { waiter.resume(returning: pushToken) }

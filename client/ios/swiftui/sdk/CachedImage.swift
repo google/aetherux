@@ -34,6 +34,7 @@ public class ImageCache {
   nonisolated(unsafe) private static var _cacheExpirationDays: Int = 30
   nonisolated(unsafe) private static var _maxDiskCacheSizeBytes: Int = 100 * 1024 * 1024  // 100MB
   nonisolated(unsafe) private static var _cacheFolderOverride: URL? = nil
+  nonisolated(unsafe) private static var _otaAssetsFolderOverride: URL? = nil
 
   public static var cacheExpirationDays: Int {
     get { configLock.withLock { _cacheExpirationDays } }
@@ -323,6 +324,20 @@ public class ImageCache {
       .appendingPathComponent("aether_image_cache", isDirectory: true)
   }
 
+  /// When set, replaces the default `Documents/aether_ota_assets` folder. Tests use it to keep OTA
+  /// asset files in a temporary directory.
+  static var otaAssetsFolderOverride: URL? {
+    get { configLock.withLock { _otaAssetsFolderOverride } }
+    set { configLock.withLock { _otaAssetsFolderOverride = newValue } }
+  }
+
+  /// The folder OTA asset files (`asset://name`) are read from.
+  static var otaAssetsFolderURL: URL? {
+    if let override = otaAssetsFolderOverride { return override }
+    return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+      .appendingPathComponent("aether_ota_assets", isDirectory: true)
+  }
+
   /// Reads a fresh cached image for `url` off disk, evicting it when its metadata says expired.
   /// Runs on the caller's thread; callers keep it off main.
   static func loadFromDisk(url: String) -> PlatformImage? {
@@ -557,11 +572,8 @@ public class ImageCache {
   static func otaAssetURL(named assetName: String) -> URL? {
     guard !assetName.isEmpty, !assetName.contains(".."), !assetName.contains("/"),
       !assetName.contains("\\"),
-      let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)
-        .first
+      let assetsDir = otaAssetsFolderURL?.standardizedFileURL
     else { return nil }
-    let assetsDir = documentsURL.appendingPathComponent("aether_ota_assets", isDirectory: true)
-      .standardizedFileURL
     let candidate = assetsDir.appendingPathComponent(assetName).standardizedFileURL
     guard candidate.path.hasPrefix(assetsDir.path + "/") else { return nil }
     return candidate
