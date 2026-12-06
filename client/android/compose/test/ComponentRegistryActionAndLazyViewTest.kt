@@ -508,14 +508,19 @@ class ComponentRegistryActionAndLazyViewTest : ComponentRegistryTestBase() {
       composeTestRule.waitForIdle()
       assertThat(store.getState("__ae_doc_copied_page_md")).isEqualTo("true")
 
-      // 2. Header Theme toggle updates sys.theme and synchronizes sys.is_dark
+      // 2. Header Theme toggle updates sys.theme and synchronizes sys.is_dark. The toggle writes
+      // sys.theme inline, but AetherHost mirrors it into sys.is_dark from a
+      // `LaunchedEffect(isDark)` on Dispatchers.IO, which waitForIdle() does not wait for: wait for
+      // the mirror to land instead of reading it the moment the UI goes idle.
       composeTestRule.onNodeWithContentDescription("Toggle color theme").performClick()
       composeTestRule.waitForIdle()
       assertThat(store.getState("sys.theme")).isEqualTo("dark")
+      pumpUntil { store.getState("sys.is_dark") == "true" }
       assertThat(store.getState("sys.is_dark")).isEqualTo("true")
       composeTestRule.onNodeWithContentDescription("Toggle color theme").performClick()
       composeTestRule.waitForIdle()
       assertThat(store.getState("sys.theme")).isEqualTo("light")
+      pumpUntil { store.getState("sys.is_dark") == "false" }
       assertThat(store.getState("sys.is_dark")).isEqualTo("false")
 
       // 3. Header Search trigger opens modal cleanly under standard waitForIdle() (including in

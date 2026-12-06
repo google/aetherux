@@ -262,39 +262,42 @@ final class SseClientTests: XCTestCase {
     weak var weakClient: SseClient?
     let received = expectation(description: "event delivered on the open stream")
     received.assertForOverFulfill = false
+    let host = "sse-deinit.example"
     autoreleasepool {
-      let client = makeClient(host: "sse-deinit.example")
+      let client = makeClient(host: host)
       weakClient = client
       client.onEvent = { _, _ in received.fulfill() }
       client.connect(channel: "dev")
       wait(for: [received], timeout: 5)
       XCTAssertTrue(client.debugSnapshot().isStreaming)
-      XCTAssertEqual(StreamingURLProtocol.stopLoadingCount, 0)
+      XCTAssertEqual(StreamingURLProtocol.stopLoadingCount(host: host), 0)
       // Dropped here without close().
     }
     waitUntil("client to be deallocated") { weakClient == nil }
     waitUntil("the in-flight request to be cancelled") {
-      StreamingURLProtocol.stopLoadingCount >= 1
+      StreamingURLProtocol.stopLoadingCount(host: host) >= 1
     }
   }
 
   func testCloseStopsStreamAndReconnectLoop() {
     StreamingURLProtocol.install { _ in StreamingURLProtocol.Script(chunks: [], finish: true) }
-    let client = makeClient(host: "sse-close.example")
+    let host = "sse-close.example"
+    let client = makeClient(host: host)
     client.connect(channel: "dev")
-    waitUntil("a reconnect") { StreamingURLProtocol.requestCount >= 2 }
+    waitUntil("a reconnect") { StreamingURLProtocol.requestCount(host: host) >= 2 }
     client.close()
     settle(0.2)
-    let afterClose = StreamingURLProtocol.requestCount
+    let afterClose = StreamingURLProtocol.requestCount(host: host)
     let snapshot = client.debugSnapshot()
     XCTAssertFalse(snapshot.isStreaming)
     XCTAssertFalse(snapshot.isReconnectPending)
     settle(0.3)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, afterClose, "no request after close()")
+    XCTAssertEqual(
+      StreamingURLProtocol.requestCount(host: host), afterClose, "no request after close()")
     // Subscribing after close is ignored.
     client.subscribe(channels: ["late"])
     settle(0.2)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, afterClose)
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: host), afterClose)
   }
 
   // MARK: - Client: backoff
@@ -303,29 +306,31 @@ final class SseClientTests: XCTestCase {
   /// on every response and was hammered at the minimum interval forever.
   func testBackoffGrowsWhenConnectionsCloseWithoutProvingThemselves() {
     StreamingURLProtocol.install { _ in StreamingURLProtocol.Script(chunks: [], finish: true) }
-    let client = makeClient(host: "sse-flap.example", backoffBase: 0.05)
+    let host = "sse-flap.example"
+    let client = makeClient(host: host, backoffBase: 0.05)
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("three attempts") { StreamingURLProtocol.requestCount >= 3 }
+    waitUntil("three attempts") { StreamingURLProtocol.requestCount(host: host) >= 3 }
     // Two reconnects have been scheduled by the time the third request opens, and neither
     // connection reset the ladder.
     XCTAssertGreaterThanOrEqual(client.debugSnapshot().reconnectAttempt, 2)
 
     // The ladder from here is 200ms, 400ms, 800ms (x jitter): a handful more in one second, not
     // the ~15 a fixed 50-75ms interval would produce.
-    let before = StreamingURLProtocol.requestCount
+    let before = StreamingURLProtocol.requestCount(host: host)
     settle(1.0)
-    XCTAssertLessThanOrEqual(StreamingURLProtocol.requestCount - before, 6)
+    XCTAssertLessThanOrEqual(StreamingURLProtocol.requestCount(host: host) - before, 6)
   }
 
   func testBackoffResetsAfterConnectionDeliversAnEvent() {
     StreamingURLProtocol.install { _ in
       StreamingURLProtocol.Script(chunks: [Data("data: {\"n\":1}\n\n".utf8)], finish: true)
     }
-    let client = makeClient(host: "sse-reset.example", backoffBase: 0.05)
+    let host = "sse-reset.example"
+    let client = makeClient(host: host, backoffBase: 0.05)
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("four attempts") { StreamingURLProtocol.requestCount >= 4 }
+    waitUntil("four attempts") { StreamingURLProtocol.requestCount(host: host) >= 4 }
     // Every connection delivered an event, so the counter is reset before each reconnect is
     // scheduled and never exceeds one.
     XCTAssertLessThanOrEqual(client.debugSnapshot().reconnectAttempt, 1)
@@ -336,15 +341,16 @@ final class SseClientTests: XCTestCase {
       StreamingURLProtocol.Script(
         chunks: [Data("retry: 300\ndata: {\"n\":1}\n\n".utf8)], finish: true)
     }
-    let client = makeClient(host: "sse-retry.example")  // 20ms base without the hint
+    let host = "sse-retry.example"
+    let client = makeClient(host: host)  // 20ms base without the hint
     defer { client.close() }
     client.connect(channel: "dev")
     waitUntil("a reconnect") {
-      StreamingURLProtocol.requestTimestamps(host: "sse-retry.example").count >= 2
+      StreamingURLProtocol.requestTimestamps(host: host).count >= 2
     }
     let snapshot = client.debugSnapshot()
     XCTAssertEqual(snapshot.retryBase, 0.3)
-    let stamps = StreamingURLProtocol.requestTimestamps(host: "sse-retry.example")
+    let stamps = StreamingURLProtocol.requestTimestamps(host: host)
     XCTAssertGreaterThanOrEqual(
       stamps[1].timeIntervalSince(stamps[0]), 0.25,
       "the reconnect must wait for the server's retry hint, not the 20ms default")
@@ -383,11 +389,12 @@ final class SseClientTests: XCTestCase {
       StreamingURLProtocol.Script(
         chunks: [Data("id: evt-42\ndata: {\"n\":1}\n\n".utf8)], finish: true)
     }
-    let client = makeClient(host: "sse-lastid.example")
+    let host = "sse-lastid.example"
+    let client = makeClient(host: host)
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("a reconnect") { StreamingURLProtocol.requestCount >= 2 }
-    let requests = StreamingURLProtocol.recordedRequests
+    waitUntil("a reconnect") { StreamingURLProtocol.requestCount(host: host) >= 2 }
+    let requests = StreamingURLProtocol.recordedRequests(host: host)
     XCTAssertNil(requests[0].value(forHTTPHeaderField: "Last-Event-ID"))
     XCTAssertEqual(requests[1].value(forHTTPHeaderField: "Last-Event-ID"), "evt-42")
     XCTAssertEqual(client.debugSnapshot().lastEventId, "evt-42")
@@ -395,9 +402,11 @@ final class SseClientTests: XCTestCase {
     // A different subscription is a different stream: the id must not be replayed against it.
     client.subscribe(channels: ["other"])
     waitUntil("the new subscription's request") {
-      StreamingURLProtocol.recordedRequests.contains { channels(of: $0) == "other" }
+      StreamingURLProtocol.recordedRequests(host: host).contains { channels(of: $0) == "other" }
     }
-    let fresh = StreamingURLProtocol.recordedRequests.first { channels(of: $0) == "other" }
+    let fresh = StreamingURLProtocol.recordedRequests(host: host).first {
+      channels(of: $0) == "other"
+    }
     XCTAssertNil(fresh?.value(forHTTPHeaderField: "Last-Event-ID"))
   }
 
@@ -407,12 +416,13 @@ final class SseClientTests: XCTestCase {
     StreamingURLProtocol.install { _ in
       StreamingURLProtocol.Script(chunks: [Data(": hello\n\n".utf8)], finish: false)
     }
-    let client = makeClient(host: "sse-idem.example")
+    let host = "sse-idem.example"
+    let client = makeClient(host: host)
     defer { client.close() }
     client.subscribe(channels: ["a", "b"])
-    waitUntil("first request") { StreamingURLProtocol.requestCount >= 1 }
+    waitUntil("first request") { StreamingURLProtocol.requestCount(host: host) >= 1 }
     waitUntil("stream open") { client.debugSnapshot().isStreaming }
-    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests[0]), "a,b")
+    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests(host: host)[0]), "a,b")
 
     // Re-subscribing to active channels (in any order/subset) and unsubscribing from channels
     // that were never active must not tear down the healthy connection.
@@ -420,44 +430,45 @@ final class SseClientTests: XCTestCase {
     client.subscribe(channels: ["b", "a"])
     client.unsubscribe(channels: ["zzz"])
     settle(0.3)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, 1)
-    XCTAssertEqual(StreamingURLProtocol.stopLoadingCount, 0)
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: host), 1)
+    XCTAssertEqual(StreamingURLProtocol.stopLoadingCount(host: host), 0)
 
     // A genuine change still restarts with the union of channels.
     client.subscribe(channels: ["c"])
-    waitUntil("second request") { StreamingURLProtocol.requestCount >= 2 }
+    waitUntil("second request") { StreamingURLProtocol.requestCount(host: host) >= 2 }
     settle(0.2)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, 2)
-    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests[1]), "a,b,c")
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: host), 2)
+    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests(host: host)[1]), "a,b,c")
     XCTAssertGreaterThanOrEqual(
-      StreamingURLProtocol.stopLoadingCount, 1, "the previous stream was cancelled")
+      StreamingURLProtocol.stopLoadingCount(host: host), 1, "the previous stream was cancelled")
 
     // Removing a channel that is active narrows the subscription and reconnects once.
     client.unsubscribe(channels: ["a"])
-    waitUntil("third request") { StreamingURLProtocol.requestCount >= 3 }
+    waitUntil("third request") { StreamingURLProtocol.requestCount(host: host) >= 3 }
     settle(0.2)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, 3)
-    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests[2]), "b,c")
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: host), 3)
+    XCTAssertEqual(channels(of: StreamingURLProtocol.recordedRequests(host: host)[2]), "b,c")
   }
 
   func testConnectToSameChannelIsIdempotent() {
     StreamingURLProtocol.install { _ in
       StreamingURLProtocol.Script(chunks: [Data(": hello\n\n".utf8)], finish: false)
     }
-    let client = makeClient(host: "sse-connect-idem.example")
+    let host = "sse-connect-idem.example"
+    let client = makeClient(host: host)
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("first request") { StreamingURLProtocol.requestCount >= 1 }
+    waitUntil("first request") { StreamingURLProtocol.requestCount(host: host) >= 1 }
     waitUntil("stream open") { client.debugSnapshot().isStreaming }
     client.connect(channel: "dev")
     client.connect(channel: "dev")
     settle(0.3)
-    XCTAssertEqual(StreamingURLProtocol.requestCount, 1)
+    XCTAssertEqual(StreamingURLProtocol.requestCount(host: host), 1)
 
     // A different channel reconnects.
     client.connect(channel: "staging")
-    waitUntil("second request") { StreamingURLProtocol.requestCount >= 2 }
-    let url = StreamingURLProtocol.recordedRequests[1].url
+    waitUntil("second request") { StreamingURLProtocol.requestCount(host: host) >= 2 }
+    let url = StreamingURLProtocol.recordedRequests(host: host)[1].url
     let items = URLComponents(url: url!, resolvingAgainstBaseURL: false)?.queryItems
     XCTAssertEqual(items?.first(where: { $0.name == "channel" })?.value, "staging")
   }
@@ -528,9 +539,10 @@ final class SseClientTests: XCTestCase {
     let client = makeClient(host: "sse-route.example", store: store)
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("the request") { StreamingURLProtocol.requestCount >= 1 }
+    waitUntil("the request") { StreamingURLProtocol.requestCount(host: "sse-route.example") >= 1 }
     let items = URLComponents(
-      url: StreamingURLProtocol.recordedRequests[0].url!, resolvingAgainstBaseURL: false
+      url: StreamingURLProtocol.recordedRequests(host: "sse-route.example")[0].url!,
+      resolvingAgainstBaseURL: false
     )?.queryItems
     XCTAssertEqual(items?.first(where: { $0.name == "route" })?.value, "/orders")
     XCTAssertEqual(
@@ -539,9 +551,12 @@ final class SseClientTests: XCTestCase {
     let bare = makeClient(host: "sse-no-route.example")
     defer { bare.close() }
     bare.connect(channel: "dev")
-    waitUntil("the second client's request") { StreamingURLProtocol.requestCount >= 2 }
+    waitUntil("the second client's request") {
+      StreamingURLProtocol.requestCount(host: "sse-no-route.example") >= 1
+    }
     let bareItems = URLComponents(
-      url: StreamingURLProtocol.recordedRequests[1].url!, resolvingAgainstBaseURL: false
+      url: StreamingURLProtocol.recordedRequests(host: "sse-no-route.example")[0].url!,
+      resolvingAgainstBaseURL: false
     )?.queryItems
     XCTAssertNil(bareItems?.first(where: { $0.name == "route" }))
   }
@@ -600,7 +615,8 @@ final class StreamingURLProtocol: URLProtocol {
   // Guarded by `lock` in every accessor below.
   private nonisolated(unsafe) static var scriptProvider: ((URLRequest) -> Script)?
   private nonisolated(unsafe) static var requests: [(request: URLRequest, at: Date)] = []
-  private nonisolated(unsafe) static var stops = 0
+  /// The host of every request stopped in the current generation.
+  private nonisolated(unsafe) static var stoppedHosts: [String] = []
   /// Bumped by `install` / `reset`: a stream a previous test left open that stops afterwards
   /// belongs to an older generation and is not counted against the current test.
   private nonisolated(unsafe) static var generation = 0
@@ -612,7 +628,7 @@ final class StreamingURLProtocol: URLProtocol {
     defer { lock.unlock() }
     scriptProvider = provider
     requests = []
-    stops = 0
+    stoppedHosts = []
     generation += 1
   }
 
@@ -621,26 +637,21 @@ final class StreamingURLProtocol: URLProtocol {
     defer { lock.unlock() }
     scriptProvider = nil
     requests = []
-    stops = 0
+    stoppedHosts = []
     generation += 1
   }
 
-  static var recordedRequests: [URLRequest] {
+  /// The requests to `host`, in order. Every client test asserts on its own host only: a client
+  /// an earlier test closed can still be finishing a reconnect when the next test installs its
+  /// script, and that request (and its `stopLoading`) lands in the new generation.
+  static func recordedRequests(host: String) -> [URLRequest] {
     lock.lock()
     defer { lock.unlock() }
-    return requests.map(\.request)
+    return requests.filter { $0.request.url?.host == host }.map(\.request)
   }
 
-  static var requestTimestamps: [Date] {
-    lock.lock()
-    defer { lock.unlock() }
-    return requests.map(\.at)
-  }
-
-  static var requestCount: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return requests.count
+  static func requestCount(host: String) -> Int {
+    recordedRequests(host: host).count
   }
 
   /// When the requests to `host` started. A client another test left reconnecting can still
@@ -651,10 +662,11 @@ final class StreamingURLProtocol: URLProtocol {
     return requests.filter { $0.request.url?.host == host }.map(\.at)
   }
 
-  static var stopLoadingCount: Int {
+  /// How many requests to `host` were stopped (cancelled) in the current generation.
+  static func stopLoadingCount(host: String) -> Int {
     lock.lock()
     defer { lock.unlock() }
-    return stops
+    return stoppedHosts.filter { $0 == host }.count
   }
 
   override class func canInit(with request: URLRequest) -> Bool { true }
@@ -687,7 +699,7 @@ final class StreamingURLProtocol: URLProtocol {
 
   override func stopLoading() {
     Self.lock.lock()
-    if startedGeneration == Self.generation { Self.stops += 1 }
+    if startedGeneration == Self.generation { Self.stoppedHosts.append(request.url?.host ?? "") }
     Self.lock.unlock()
   }
 }
