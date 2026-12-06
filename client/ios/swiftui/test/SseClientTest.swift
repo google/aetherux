@@ -235,19 +235,28 @@ final class SseClientTests: XCTestCase {
     XCTAssertEqual(tail.droppedEvents, 1)
   }
 
+  /// CPU time of the calling thread, in seconds. Unlike wall-clock time it does not count the time
+  /// the thread spends waiting for a core, which on a loaded CI runner can dwarf the work itself.
+  private func threadCpuSeconds() -> Double {
+    var ts = timespec()
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)
+    return Double(ts.tv_sec) + Double(ts.tv_nsec) / 1e9
+  }
+
   func testParserHandlesLongLineDeliveredBytewiseInReasonableTime() {
-    // 200 KiB delivered one byte at a time: linear scanning finishes in well under a second,
-    // rescanning the tail on every chunk would take minutes.
+    // 200 KiB delivered one byte at a time: linear scanning finishes in well under a second of
+    // CPU, rescanning the tail on every chunk would take minutes. Measured in thread CPU time:
+    // wall-clock time took 8 s on a CI runner busy with other test targets.
     var parser = SseEventParser()
     let payload = String(repeating: "q", count: 200 * 1024)
-    let start = Date()
+    let start = threadCpuSeconds()
     var events: [SseEvent] = []
     for byte in Data(("data: " + payload + "\n\n").utf8) {
       events += parser.feed(Data([byte]))
     }
     XCTAssertEqual(events.count, 1)
     XCTAssertEqual(events.first?.data?.utf8.count, payload.utf8.count)
-    XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    XCTAssertLessThan(threadCpuSeconds() - start, 5)
   }
 
   // MARK: - Client: lifecycle
