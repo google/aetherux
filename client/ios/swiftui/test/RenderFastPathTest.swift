@@ -462,6 +462,9 @@ final class RenderFastPathTest: XCTestCase {
     config.protocolClasses = [PrefetchURLProtocol.self]
     PrefetchURLProtocol.png = pcPng()
     PrefetchURLProtocol.reset()
+    // Images earlier tests cached count against the memory cache's 256-entry limit, and `NSCache`
+    // may evict a just-prefetched image to stay under it: start empty.
+    ImageCache.memoryCache.removeAllObjects()
     ImageCache.cacheFolderOverride = folder
     ImageCache.sessionOverride = URLSession(configuration: config)
     defer {

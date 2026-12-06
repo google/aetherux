@@ -339,10 +339,12 @@ final class SseClientTests: XCTestCase {
     let client = makeClient(host: "sse-retry.example")  // 20ms base without the hint
     defer { client.close() }
     client.connect(channel: "dev")
-    waitUntil("a reconnect") { StreamingURLProtocol.requestCount >= 2 }
+    waitUntil("a reconnect") {
+      StreamingURLProtocol.requestTimestamps(host: "sse-retry.example").count >= 2
+    }
     let snapshot = client.debugSnapshot()
     XCTAssertEqual(snapshot.retryBase, 0.3)
-    let stamps = StreamingURLProtocol.requestTimestamps
+    let stamps = StreamingURLProtocol.requestTimestamps(host: "sse-retry.example")
     XCTAssertGreaterThanOrEqual(
       stamps[1].timeIntervalSince(stamps[0]), 0.25,
       "the reconnect must wait for the server's retry hint, not the 20ms default")
@@ -639,6 +641,14 @@ final class StreamingURLProtocol: URLProtocol {
     lock.lock()
     defer { lock.unlock() }
     return requests.count
+  }
+
+  /// When the requests to `host` started. A client another test left reconnecting can still
+  /// reach this protocol, so timing assertions look at their own host only.
+  static func requestTimestamps(host: String) -> [Date] {
+    lock.lock()
+    defer { lock.unlock() }
+    return requests.filter { $0.request.url?.host == host }.map(\.at)
   }
 
   static var stopLoadingCount: Int {

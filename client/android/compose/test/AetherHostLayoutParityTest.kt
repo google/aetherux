@@ -2057,6 +2057,22 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
       )
       composeTestRule.setContent { AetherHost(viewportState = vs, stateStore = store) }
       composeTestRule.waitForIdle()
+      fun laidOutBounds(id: String): List<androidx.compose.ui.geometry.Rect> =
+        composeTestRule
+          .onAllNodes(androidx.compose.ui.test.hasTestTag(id), useUnmergedTree = true)
+          .fetchSemanticsNodes()
+          .map { it.boundsInRoot }
+          .filter { it.width > 0f }
+          .sortedBy { it.top }
+      fun allBounds(id: String): List<androidx.compose.ui.geometry.Rect> {
+        val all = laidOutBounds(id)
+        check(all.isNotEmpty()) { "$id has no laid-out node" }
+        return all
+      }
+      // The rows the assertions read, each of which must be on screen (the second row only with
+      // its title).
+      val rowsNeeded = if (dropTitle) 1 else 2
+      val checkedIds = listOf("n_fTmfIb", "n_TJ3vME", "n_iNZL6z", "n_5DvsKe")
       // The catalog is below the fold: scroll the screen's ScrollView to its end. Content above it
       // can still grow after the first pass (an image or a resource settling), which moves the end:
       // scroll again until the scroll range stops changing, or the row is left cut off at the
@@ -2079,19 +2095,10 @@ class AetherHostLayoutParityTest : AetherHostTestBase() {
           scroll.flatListState?.scrollBy(100_000f)
         }
         composeTestRule.waitForIdle()
-        if (extent == lastExtent) break
+        // A stable range is not enough: a node above can still settle after the last pass and push
+        // the rows down. Stop once the rows the assertions read are laid out on screen too.
+        if (extent == lastExtent && checkedIds.all { laidOutBounds(it).size >= rowsNeeded }) break
         lastExtent = extent
-      }
-      fun allBounds(id: String): List<androidx.compose.ui.geometry.Rect> {
-        val all =
-          composeTestRule
-            .onAllNodes(androidx.compose.ui.test.hasTestTag(id), useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .map { it.boundsInRoot }
-            .filter { it.width > 0f }
-            .sortedBy { it.top }
-        check(all.isNotEmpty()) { "$id has no laid-out node" }
-        return all
       }
       val rows = allBounds("n_fTmfIb")
       val lefts = allBounds("n_TJ3vME")
