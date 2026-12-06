@@ -28,6 +28,7 @@ import {
   normalizeRouteKey,
   resolveBasePathTarget,
   splitLocalePrefix,
+  stripAppBase,
   trustFromResponse,
   verifyRouteResponse,
 } from './common';
@@ -1932,12 +1933,7 @@ if (typeof window !== 'undefined') {
       // the fetch past the same-page shortcut.
       const here = window.location.pathname + window.location.search;
       const [, unlocalizedPath] = splitLocalePrefix(window.location.pathname);
-      const unmountedPath =
-        unlocalizedPath === '/_aether'
-          ? '/'
-          : unlocalizedPath.startsWith('/_aether/')
-            ? unlocalizedPath.slice('/_aether'.length)
-            : unlocalizedPath;
+      const unmountedPath = stripAppBase(unlocalizedPath);
       const isCurrentRoute =
         normalizeRouteKey(window.location.pathname) === routeToRefresh ||
         normalizeRouteKey(unmountedPath) === routeToRefresh;

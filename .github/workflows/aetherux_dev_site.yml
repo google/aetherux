@@ -12,12 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Publishes tools/aetherux_dev_site/ to https://aetherux.dev (GitHub Pages).
+# Publishes https://aetherux.dev (GitHub Pages): the front door in
+# tools/aetherux_dev_site/ at the root and the static build of the AetherUX
+# demo app (`//apps/aetherux:pages_dist`) under /apps/aetherux/.
 name: aetherux.dev
 
 on:
+  # Every push to main: the demo is built from nearly every package (the
+  # compilers, the SSR, the web runtime, the bundler, the app, its Bazel
+  # deps), so a path list would be most of the tree and easy to let go stale.
+  # The Bazel disk cache keeps an unrelated push's rebuild short.
   push:
     branches: [main]
+  # Pull requests that change the site's assembly build it without deploying
+  # (CI's `bazel build //...` already builds the demo for every pull request).
+  pull_request:
     paths:
       - "tools/aetherux_dev_site/**"
       - ".github/workflows/aetherux_dev_site.yml"
@@ -25,34 +34,105 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
+env:
+  NODE_VERSION: "22"
 
 jobs:
-  deploy:
+  build:
+    name: Build the site
     runs-on: ubuntu-latest
+    # A newer push supersedes a build still running; deploys never overlap
+    # (the `deploy` job's group).
+    concurrency:
+      group: pages-build-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      # The same toolchain as CI's `bazel` job (.github/workflows/ci.yml).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: chart_live/packages/d3-live/package.json
+      - name: Build the d3-live JS bundles
+        working-directory: chart_live/packages/d3-live
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}-pages
+          repository-cache: true
+      - name: Build the demo app
+        run: bazel build --config=ci //apps/aetherux:pages_dist
+      # The front door at the root, the demo under its base path. Its error
+      # page is the site's 404 page: GitHub Pages serves the root 404.html for
+      # every missing path, and the page's URLs already carry the base path.
+      - name: Assemble the site
+        run: |
+          site=_site
+          mkdir -p "$site/apps/aetherux"
+          cp -r tools/aetherux_dev_site/. "$site/"
+          cp -rL bazel-bin/apps/aetherux/pages_dist/. "$site/apps/aetherux/"
+          chmod -R u+w "$site"
+          # The static Aether Studio (`studio.static`) loads its scripts, styles
+          # and dev API snapshots from /_aether/ at the host's root, so it can't
+          # run under a base path yet; nothing in the demo links it.
+          rm -rf "$site/apps/aetherux/_aether/studio" "$site/apps/aetherux/_aether/studio.html" \
+            "$site/apps/aetherux/_aether/studio.pb" "$site/apps/aetherux/_aether/api"
+          cp "$site/apps/aetherux/error.html" "$site/404.html"
+          du -sh "$site"
+      # A malformed association file silently disables open links.
+      - name: Check the site
+        run: |
+          site=_site
+          python3 -m json.tool "$site/.well-known/assetlinks.json" > /dev/null
+          python3 -m json.tool "$site/.well-known/apple-app-site-association" > /dev/null
+          test -f "$site/.nojekyll"
+          test -f "$site/index.html"
+          test -f "$site/apps/aetherux/index.html"
+          test -f "$site/apps/aetherux/docs.html"
+          if grep -rl "REPLACE_WITH_" "$site" --include='*.html' --exclude-dir=apps; then
+            echo "::warning::aetherux.dev still has placeholder values (see tools/aetherux_dev_site/README.md)"
+          fi
+      # Every root-absolute framework URL in the demo's pages must be under its
+      # base path: one outside it is a 404 on aetherux.dev.
+      - name: Check the demo's URLs
+        run: |
+          site=_site
+          if grep -rnoE --include='*.html' '(src|href|content)="/_aether/[^"]*"' "$site/apps/aetherux" "$site/404.html" | head -20 | grep .; then
+            echo "::error::The demo links /_aether/ outside its base path /apps/aetherux"
+            exit 1
+          fi
+          grep -q 'src="/apps/aetherux/_aether/scripts/' "$site/apps/aetherux/index.html"
+          grep -q '"base_path":"/apps/aetherux"' "$site/apps/aetherux/index.html"
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      # A malformed association file silently disables open links.
-      - name: Check the site
-        run: |
-          site=tools/aetherux_dev_site
-          python3 -m json.tool "$site/.well-known/assetlinks.json" > /dev/null
-          python3 -m json.tool "$site/.well-known/apple-app-site-association" > /dev/null
-          test -f "$site/.nojekyll"
-          if grep -rl "REPLACE_WITH_" "$site"; then
-            echo "::warning::aetherux.dev still has placeholder values (see tools/aetherux_dev_site/README.md)"
-          fi
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: tools/aetherux_dev_site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

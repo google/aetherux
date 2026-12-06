@@ -151,6 +151,12 @@ export interface AttrSpecContext {
   >;
   /** Passed through to a custom handler, which may want to evaluate more. */
   evalExpr?: unknown;
+  /**
+   * Puts a bound URL (`src`, `href`, ...) under the app's base path, as the
+   * SSR did the first value (the common plugin's `resolveBoundUrl`). Unset,
+   * the value is written as it is.
+   */
+  resolveUrl?: (attrName: string, url: string) => string;
 }
 
 /**
@@ -328,11 +334,10 @@ export function applyAttrSpec(
     typeof value === 'object' && value !== null
       ? JSON.stringify(value)
       : String(value ?? '');
-  if (
-    SECURITY_URL_ATTRIBUTES.test(attrName) &&
-    !SECURITY_SAFE_URL.test(strVal)
-  ) {
-    strVal = AE.SECURITY_URL_INVALID;
+  if (SECURITY_URL_ATTRIBUTES.test(attrName)) {
+    const resolveUrl = ctx?.resolveUrl;
+    if (!SECURITY_SAFE_URL.test(strVal)) strVal = AE.SECURITY_URL_INVALID;
+    else if (resolveUrl) strVal = resolveUrl(attrName, strVal);
   }
   // An empty value does not clear an attribute that is already there: a
   // binding that momentarily evaluates to nothing should not strip markup the

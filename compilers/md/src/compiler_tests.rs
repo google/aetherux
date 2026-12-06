@@ -2322,6 +2322,7 @@ fn test_doc_chrome_localizes_shell_labels_banner_lang_and_search_url() {
         strings,
         untranslated_banner: Some("Esta página aún no está traducida.".to_string()),
         content_lang: Some("es".to_string()),
+        search_index_url: None,
     };
     let manifest: DocsManifest = serde_json::from_str(
         r#"{"categories":[{"category":"A","items":[
@@ -2379,6 +2380,33 @@ fn test_doc_chrome_localizes_shell_labels_banner_lang_and_search_url() {
     collect(screen2.root(), &mut pickers2, &|n| n.id() == "ae_doc_lang_picker");
     assert_eq!(pickers2.len(), 1);
     assert_eq!(pickers2[0].text_value(), "en");
+}
+
+#[test]
+fn test_doc_chrome_search_index_url_replaces_the_lang_query() {
+    // A static build names the locale's own index file: a static host ignores `?lang=`.
+    let chrome = crate::doc_shell::DocChrome {
+        locale: "es".to_string(),
+        search_index_url: Some("/es/docs/search_index.json".to_string()),
+        ..Default::default()
+    };
+    let manifest: DocsManifest = serde_json::from_str(
+        r#"{"categories":[{"category":"A","items":[
+                {"title":"Cur","file":"current.md","slug":"current","route":"/docs/current"}]}]}"#,
+    )
+    .unwrap();
+    let mut sink = DiagnosticSink::new();
+    let opts = ScreenBuildOptions {
+        current_file: Some("current.md"),
+        current_route: Some("/docs/current"),
+        docs_manifest: Some(&manifest),
+        chrome: Some(&chrome),
+        ..Default::default()
+    };
+    let (screen, _) = build_markdown_screen("# Inicio\n\nHola.\n", opts, &mut sink);
+    let fetch_urls: Vec<String> =
+        screen.resources().iter().map(|r| r.fetch_url().to_string()).collect();
+    assert_eq!(fetch_urls, vec!["/es/docs/search_index.json".to_string()]);
 }
 
 #[test]

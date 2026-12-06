@@ -1808,6 +1808,12 @@ export function handleIframeSrcAttribute(el: HTMLElement, val: any): void {
   }
 
   if (el.tagName !== 'IFRAME') {
+    // Under the app's base path, as the kernel's own `src` sink does.
+    const resolveUrl =
+      typeof window !== 'undefined'
+        ? (window as any).Aether?.resolveBoundUrl
+        : undefined;
+    if (typeof resolveUrl === 'function') strVal = resolveUrl('src', strVal);
     if (el.getAttribute('src') !== strVal) {
       el.setAttribute('src', trustedAttrValue(el, 'src', strVal));
     }

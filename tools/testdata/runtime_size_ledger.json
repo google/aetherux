@@ -267,9 +267,9 @@
       },
       "web": {
         "core_only_kb": 7.6,
-        "range_patching_kb": 16.0,
+        "range_patching_kb": 16.1,
         "standard_spa_kb": 37.9,
-        "all_plugins_kb": 94.8,
+        "all_plugins_kb": 94.7,
         "cold_start_ms": [
           24,
           80

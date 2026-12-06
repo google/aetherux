@@ -1255,6 +1255,65 @@ fn test_seo_hreflang_and_canonical_use_locale_prefixes() {
 }
 
 #[test]
+fn test_seo_urls_follow_the_static_build_base_path_and_url_style() {
+    let artifacts = CanonicalLayoutArtifacts {
+        route: "/docs/why".to_string(),
+        og_image: Some("/images/og.png".to_string()),
+        ..Default::default()
+    };
+    let mut head = WebHeadConfig::default();
+    head.supported_locales = vec!["en".to_string(), "es".to_string()];
+    head.default_locale = "en".to_string();
+    head.locale_url_prefix = true;
+    let seo = crate::url_base::with_url_base("/apps/site", "html", || {
+        format_seo_meta_tags_for_locale(&artifacts, Some("https://aether.dev"), &head, "es")
+    });
+    assert!(
+        seo.contains(
+            r#"<link rel="canonical" href="https://aether.dev/apps/site/es/docs/why.html">"#
+        ),
+        "{seo}"
+    );
+    assert!(
+        seo.contains(
+            r#"<meta property="og:url" content="https://aether.dev/apps/site/es/docs/why.html">"#
+        ),
+        "{seo}"
+    );
+    assert!(
+        seo.contains(r#"hreflang="en" href="https://aether.dev/apps/site/docs/why.html""#),
+        "{seo}"
+    );
+    assert!(
+        seo.contains(r#"hreflang="x-default" href="https://aether.dev/apps/site/docs/why.html""#),
+        "{seo}"
+    );
+    assert!(
+        seo.contains(
+            r#"<meta property="og:image" content="https://aether.dev/apps/site/images/og.png">"#
+        ),
+        "{seo}"
+    );
+
+    // A clean-URL server base keeps routes extensionless.
+    let clean = crate::url_base::with_url_base("/site", "clean", || {
+        format_seo_meta_tags_for_locale(&artifacts, Some("https://aether.dev"), &head, "en")
+    });
+    assert!(
+        clean.contains(r#"<link rel="canonical" href="https://aether.dev/site/docs/why">"#),
+        "{clean}"
+    );
+
+    // Outside a static build's scope (the server), URLs stay canonical.
+    let server =
+        format_seo_meta_tags_for_locale(&artifacts, Some("https://aether.dev"), &head, "en");
+    assert!(
+        server.contains(r#"<link rel="canonical" href="https://aether.dev/docs/why">"#),
+        "{server}"
+    );
+}
+
+#[test]
 fn test_seo_hreflang_omits_pseudo_locales() {
     let mut artifacts = CanonicalLayoutArtifacts::default();
     artifacts.page_title = "Title".to_string();

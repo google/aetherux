@@ -22,6 +22,7 @@ import {
   observeViewport,
   resolveBasePathTarget,
   splitLocalePrefix,
+  stripAppBase,
   trustFromResponse,
   verifyRouteResponse,
 } from './common';
@@ -623,7 +624,7 @@ export function createRouteCachePlugin(
         ...byteMetrics,
       };
       set(initRoute, initialPayload);
-      if (initRoute === '/index' || initRoute === '/_aether/index') {
+      if (stripAppBase(initRoute) === '/index') {
         set('/', initialPayload);
       }
       console.debug(

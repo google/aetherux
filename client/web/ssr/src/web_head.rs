@@ -712,7 +712,9 @@ pub fn format_seo_meta_tags_for_locale(
                 site_url.map(|s| s.trim_end_matches('/')).filter(|s| !s.is_empty())
             {
                 if raw_og_image.starts_with('/') {
-                    std::borrow::Cow::Owned(format!("{base}{raw_og_image}"))
+                    // Under the build's base path, like every asset it links.
+                    let image = crate::url_base::asset_url(raw_og_image);
+                    std::borrow::Cow::Owned(format!("{base}{image}"))
                 } else {
                     std::borrow::Cow::Owned(format!("{base}/{raw_og_image}"))
                 }
@@ -743,6 +745,10 @@ pub fn format_seo_meta_tags_for_locale(
     };
     let site_base =
         site_url.map(|s| s.trim_end_matches('/')).filter(|s| !s.is_empty()).unwrap_or("");
+    // A page path as it is published: under the build's base path, and as
+    // `<route>.html` with the `html` URL style (`url_base::page_link`; the
+    // server's own pages are unchanged).
+    let public = |path: &str| crate::url_base::page_link(path).into_owned();
     let page_locale = if locale.is_empty() { head_config.default_locale.as_str() } else { locale };
     let in_page_locales = |loc: &str| {
         head_config
@@ -759,12 +765,10 @@ pub fn format_seo_meta_tags_for_locale(
     let full_canonical_url: std::borrow::Cow<'_, str> = if head_config.locale_url_prefix {
         std::borrow::Cow::Owned(format!(
             "{site_base}{}",
-            localized_route_path(&route_norm, canonical_locale, head_config)
+            public(&localized_route_path(&route_norm, canonical_locale, head_config))
         ))
-    } else if !site_base.is_empty() {
-        std::borrow::Cow::Owned(format!("{site_base}{route_norm}"))
     } else {
-        route_norm.clone()
+        std::borrow::Cow::Owned(format!("{site_base}{}", public(&route_norm)))
     };
     let canonical = html_escape_cow(&full_canonical_url);
     if head_config.canonical {
@@ -794,8 +798,10 @@ pub fn format_seo_meta_tags_for_locale(
     };
     if public_locales.len() > 1 && head_config.locale_url_prefix {
         for loc in &public_locales {
-            let href =
-                format!("{site_base}{}", localized_route_path(&route_norm, loc, head_config));
+            let href = format!(
+                "{site_base}{}",
+                public(&localized_route_path(&route_norm, loc, head_config))
+            );
             if !out.is_empty() {
                 out.push('\n');
             }
@@ -817,7 +823,7 @@ pub fn format_seo_meta_tags_for_locale(
         let _ = write!(
             out,
             "  <link rel=\"alternate\" hreflang=\"x-default\" href=\"{}\">",
-            html_escape_cow(&format!("{site_base}{x_default_path}"))
+            html_escape_cow(&format!("{site_base}{}", public(&x_default_path)))
         );
     } else if public_locales.len() > 1 {
         let sep = if canonical.contains('?') { "&amp;" } else { "?" };

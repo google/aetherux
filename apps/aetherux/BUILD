@@ -108,28 +108,49 @@ genrule(
     tools = ["//tools:build_app_bin"],
 )
 
+_DIST_SRCS = glob([
+    "src/.well-known/*",
+    "src/**/*",
+]) + [
+    "//apps/aetherux/src/compose:compose_sources",
+    "//apps/aetherux/src/flutter:flutter_sources",
+    "//apps/aetherux/src/jsx:jsx_sources",
+    "//apps/aetherux/src/swiftui:swiftui_sources",
+]
+
+_DIST_DATA = [
+    "aether_app_config.json",
+    # Checked (never written) by the native view staging step.
+    "client_versions.json",
+    ":locales",
+    "//apps/aetherux/src/styles:styles_files",
+    "//core:styles",
+    "//protocol:dictionary_files",
+]
+
 # Hermetic compilation of the full application distribution bundle in Bazel (TreeArtifact)
 aether_app_dist(
     name = "dist",
-    srcs = glob([
-        "src/.well-known/*",
-        "src/**/*",
-    ]) + [
-        "//apps/aetherux/src/compose:compose_sources",
-        "//apps/aetherux/src/flutter:flutter_sources",
-        "//apps/aetherux/src/jsx:jsx_sources",
-        "//apps/aetherux/src/swiftui:swiftui_sources",
-    ],
+    srcs = _DIST_SRCS,
     config = "aether_app_config.json",
-    data = [
-        "aether_app_config.json",
-        # Checked (never written) by the native view staging step.
-        "client_versions.json",
-        ":locales",
-        "//apps/aetherux/src/styles:styles_files",
-        "//core:styles",
-        "//protocol:dictionary_files",
-    ],
+    data = _DIST_DATA,
     entry_src = "src/index.tsx",
     out_dir_name = "dist",
+)
+
+# The static demo published at https://aetherux.dev/apps/aetherux/ by
+# .github/workflows/aetherux_dev_site.yml: a production build under that base
+# path. GitHub Pages resolves `/docs` to `docs.html` only by guessing (and
+# redirects it to `docs/` when that directory exists too), so pages link and
+# show routes as `<route>.html`, which every static host serves as is.
+aether_app_dist(
+    name = "pages_dist",
+    srcs = _DIST_SRCS,
+    base_path = "/apps/aetherux",
+    config = "aether_app_config.json",
+    data = _DIST_DATA,
+    entry_src = "src/index.tsx",
+    mode = "production",
+    out_dir_name = "pages_dist",
+    url_style = "html",
 )

@@ -328,10 +328,11 @@ def _aether_app_dist_impl(ctx):
         all_inputs.append(vendor_json)
         env["AETHER_NATIVE_VIEW_VENDOR"] = vendor_json.path
 
-    # The app's own web runtime, from its config, in the build's mode: `-c opt`
-    # is a production build (minified, logging stripped, precompressed), any
-    # other compilation mode a development build (Aether Studio integration).
-    mode = _runtime_mode(ctx, "auto")
+    # The app's own web runtime, from its config, in `mode` or under `auto` the
+    # build's: `-c opt` is a production build (minified, logging stripped,
+    # precompressed), any other compilation mode a development build (Aether
+    # Studio integration).
+    mode = _runtime_mode(ctx, ctx.attr.mode)
     if not ctx.file.config:
         fail("aether_app_dist needs `config` (the app's aether_app_config.json): its " +
              "web runtime is built from it")
@@ -390,6 +391,12 @@ aether_app_dist = rule(
             values = ["", "clean", "html"],
             doc = "Overrides the app config's `url_style`: `html` links and shows routes as " +
                   "`<route>.html`, for a plain static host. Empty keeps the config's value.",
+        ),
+        "mode": attr.string(
+            default = "auto",
+            values = ["auto", "development", "production"],
+            doc = "`auto` follows the build: `-c opt` (or `--define=aether_mode=...`) is a " +
+                  "production build, anything else a development build.",
         ),
         "native_view_vendor": attr.label_list(
             providers = [AetherNativeViewVendorInfo],

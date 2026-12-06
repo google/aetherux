@@ -173,7 +173,9 @@ pub fn build_markdown_screen(
 
     // 4. Attach the declarative Resource backing the search modal in-place.
     let mut index_url = format!("{}/search_index.json", mount_route.trim_end_matches('/'));
-    if let Some(chrome) = opts.chrome {
+    if let Some(url) = opts.chrome.and_then(|c| c.search_index_url.as_deref()) {
+        index_url = url.to_string();
+    } else if let Some(chrome) = opts.chrome {
         let locale = chrome.locale.trim();
         if !locale.is_empty() && locale.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             index_url.push_str("?lang=");

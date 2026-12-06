@@ -163,9 +163,9 @@ render a first surface in release builds:
 *   **Declarative vs. scripted builds**: Declarative mobile builds omit the
     embedded Boa JavaScript engine, saving `1.5 to 1.6 MB` compressed when
     surfaces use compiled expressions without imperative scripts. On the web,
-    `7.6 kB` covers declarative pages (`core_only`), `16.0 kB` adds list range
+    `7.6 kB` covers declarative pages (`core_only`), `16.1 kB` adds list range
     patching, `37.9 kB` covers a standard SPA (`spa`, `state`, and
-    `range_patching`), and `94.8 kB` enables every optional plugin.
+    `range_patching`), and `94.7 kB` enables every optional plugin.
 *   **React Native apps**: Adding [`@aetherux/react-native`](react_native) to an
     existing React Native app adds `5.0 MB` (`6.6 MB` with JS) to the Android
     download because it also brings in Jetpack Compose Runtime and Material 3,

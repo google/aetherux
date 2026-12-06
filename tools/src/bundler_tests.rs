@@ -1533,7 +1533,13 @@ fn static_cdn_outputs_nojekyll_locale_prefix_and_localized_route_artifacts() {
     assert!(!app_config.web_head.prefix_default_locale);
 
     let mut manifest_items = Vec::new();
-    write_sitemap_and_robots(&app_config.site_url, &dist_dir, &mut manifest_items);
+    write_sitemap_and_robots(
+        &app_config.site_url,
+        &app_config.base_path,
+        &app_config.url_style,
+        &dist_dir,
+        &mut manifest_items,
+    );
     assert!(dist_dir.join(".nojekyll").is_file(), "expected dist/.nojekyll to be written");
 
     let qs_md = docs_dir.join("quickstart.md");
@@ -1882,7 +1888,13 @@ fn static_cdn_http_server_end_to_end_verification() {
 
     let mut manifest_items = Vec::new();
     copy_raw_assets_recursive(&src_dir, &dist_dir).unwrap();
-    write_sitemap_and_robots(&app_config.site_url, &dist_dir, &mut manifest_items);
+    write_sitemap_and_robots(
+        &app_config.site_url,
+        &app_config.base_path,
+        &app_config.url_style,
+        &dist_dir,
+        &mut manifest_items,
+    );
     write_static_studio_assets_and_snapshots(&src_dir, &dist_dir, &app_config, true);
 
     // Spawn a minimal pure-static HTTP server (zero `aether_server` handlers, no `X-Aether-Trust`
@@ -2720,6 +2732,34 @@ export default function Home() {
     write_directory_route_aliases(&dist_dir);
     assert!(!dist_dir.join("docs.html").exists());
     assert!(!dist_dir.join("docs.pb").exists());
+
+    // The sitemap lists pages where they are published, and robots.txt (read
+    // only at the host's root) names it there.
+    let mut sitemap_items: Vec<ExportedItem> = ["/index", "/docs/why"]
+        .iter()
+        .map(|route| ExportedItem {
+            route: route.to_string(),
+            has_mobile_pb: true,
+            has_web_json: false,
+            has_web_html: true,
+            hash_key: String::new(),
+        })
+        .collect();
+    write_sitemap_and_robots(
+        "https://example.dev/",
+        &app_config.base_path,
+        &app_config.url_style,
+        &dist_dir,
+        &mut sitemap_items,
+    );
+    let sitemap = fs::read_to_string(dist_dir.join("sitemap.xml")).unwrap();
+    assert!(sitemap.contains("<loc>https://example.dev/apps/site/index.html</loc>"), "{sitemap}");
+    assert!(
+        sitemap.contains("<loc>https://example.dev/apps/site/docs/why.html</loc>"),
+        "{sitemap}"
+    );
+    let robots = fs::read_to_string(dist_dir.join("robots.txt")).unwrap();
+    assert!(robots.contains("Sitemap: https://example.dev/apps/site/sitemap.xml"), "{robots}");
 
     // Outside a scope (the server, tools), pages keep canonical URLs.
     let mut clean = load_app_config(&src_dir);

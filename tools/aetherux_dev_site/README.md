@@ -1,8 +1,9 @@
 # aetherux.dev
 
-The static site at `https://aetherux.dev`, published by GitHub Pages from this
-directory (`.github/workflows/aetherux_dev_site.yml`). No build step: what is
-here is what is served.
+The static site at `https://aetherux.dev`, published by GitHub Pages
+(`.github/workflows/aetherux_dev_site.yml`). The files in this directory are
+served as they are at the root; the workflow adds the AetherUX demo app under
+`/apps/aetherux/` (below).
 
 | File | Served at | What it does |
 |---|---|---|
@@ -13,6 +14,36 @@ here is what is served.
 | `.well-known/apple-app-site-association` | `/.well-known/apple-app-site-association` | Lets iOS open them in AetherUX (Universal Links) |
 | `.nojekyll` | | Stops Jekyll, which would drop the `.well-known` folder |
 | `images/` | `/images/` | The logo (copied from `apps/aetherux/src/images/`) and the official Google Play and App Store badges; use them unmodified, per each store's badge guidelines |
+| `robots.txt` | `/robots.txt` | Names the demo's sitemap; crawlers read only the root's `robots.txt` |
+| (built) | `/apps/aetherux/` | The demo app: `bazel build //apps/aetherux:pages_dist` (see below) |
+| (built) | `/404.html` | The demo's error page, which GitHub Pages serves for every missing path |
+
+## The demo app
+
+The workflow builds `//apps/aetherux:pages_dist` (`apps/aetherux/BUILD`): a
+production build of `apps/aetherux` with `base_path` `/apps/aetherux` and the
+`html` URL style, so every page links and shows its routes as
+`/apps/aetherux/<route>.html`, the files GitHub Pages serves as they are
+(`apps/aetherux/src/docs/production.md`, "Host under a sub-path"). It copies the
+build to `/apps/aetherux/` and its `error.html` to `/404.html`, then checks that
+no page links `/_aether/` outside the base path. It leaves out the static Aether
+Studio (`_aether/studio`, `_aether/api`), which still loads its files from
+`/_aether/` at the host's root and so can't run under a base path.
+
+To check a build locally, assemble the same tree and serve it with any static
+server that resolves `/dir/` to `dir/index.html`:
+
+```
+bazel build //apps/aetherux:pages_dist
+mkdir -p /tmp/site/apps/aetherux
+cp -r tools/aetherux_dev_site/. /tmp/site/
+cp -rL bazel-bin/apps/aetherux/pages_dist/. /tmp/site/apps/aetherux/
+python3 -m http.server -d /tmp/site 8000   # then open http://localhost:8000/apps/aetherux/
+```
+
+A static host can't run the app's server features: server actions (`POST`s
+to `/resources/*.json`, which GitHub Pages answers with `405`; Lesson 16 shows
+the error and keeps its optimistic edit), live updates and push notifications.
 
 ## Open links
 
@@ -100,7 +131,6 @@ Then make `app` the default in `tools/dev_runner.py` (`qr_code_target`).
 
 ## Not handled yet
 
-- The tutorial app on the web, under "Try it in your browser" on `/`.
 - Carrying an open link through a fresh install. On Android the Play Store link
   could pass it as an install `referrer` for the Play Install Referrer API. iOS
   has no equivalent, so `/open` offers to copy the link to paste into AetherUX's

@@ -1103,7 +1103,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 None
             };
-            let loc_chrome = build_doc_chrome(&i18n_catalog, locale);
+            let mut loc_chrome = build_doc_chrome(&i18n_catalog, locale);
+            // A static host ignores the server's `?lang=`: the localized pages'
+            // search loads this locale's own index, written above.
+            if let Some(ref m) = loc_manifest {
+                loc_chrome.search_index_url = Some(format!(
+                    "/{locale}{}/search_index.json",
+                    m.mount_route.trim_end_matches('/')
+                ));
+            }
             localized_docs_meta.insert(locale.clone(), (loc_manifest, loc_sidebar, loc_chrome));
         }
     }
@@ -1577,7 +1585,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    write_sitemap_and_robots(&app_config.site_url, dist_path, &mut manifest_items);
+    write_sitemap_and_robots(
+        &app_config.site_url,
+        &app_config.base_path,
+        &app_config.url_style,
+        dist_path,
+        &mut manifest_items,
+    );
 
     if generate_bundle {
         // 1. Process and Serialize Full Bundle

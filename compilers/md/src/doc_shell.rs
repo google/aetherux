@@ -53,6 +53,11 @@ pub struct DocChrome {
     /// Language of the page body when it is a translation; stamped onto the
     /// screen's `language_tag` (and drives RTL) unless frontmatter sets `lang`.
     pub content_lang: Option<String>,
+    /// The URL the search modal loads its index from, instead of the server's
+    /// `{mount}/search_index.json?lang=<locale>`: a static build points it at
+    /// the locale's own index file (`/es/docs/search_index.json`), since a
+    /// static host ignores the query.
+    pub search_index_url: Option<String>,
 }
 
 /// Catalog keys for the documentation chrome and their English defaults.
