@@ -64,11 +64,13 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
-          disk-cache: ${{ github.workflow }}-pages
-          repository-cache: true
+          # CI's Linux build cache (ci.yml, job `bazel`), read-only: a cache of
+          # its own would push CI's out of GitHub's 10 GB.
+          disk-cache: CI-bazel
+          cache-save: false
       - name: Build the demo app
         run: bazel build --config=ci //apps/aetherux:pages_dist
       # The front door at the root, the demo under its base path. Its error

@@ -26,6 +26,12 @@ on:
 permissions:
   contents: read
 
+# Bazel caches: GitHub keeps 10 GB of caches per repository and evicts the
+# least recently used past that, and a pull request's caches are only visible
+# to that pull request. So only pushes to main save caches, and every pull
+# request restores main's. The Linux jobs don't cache Bazel's repository cache
+# (about 4 GB of downloads), which kept main's own caches from fitting.
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -54,11 +60,12 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
       # The specs bundle the runtime exactly as a build does, through the
       # Rust `aether_runtime_builder`.
-      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-web
-          repository-cache: true
+          # Only main saves caches (see the note at the top of this file).
+          cache-save: ${{ github.event_name == 'push' }}
       - name: Build aether_runtime_builder
         run: bazel build --config=ci //client/web/runtime/plan:aether_runtime_builder
       - name: Install web runtime dev dependencies
@@ -131,11 +138,12 @@ jobs:
           npm install --no-audit --no-fund
           npm run build
           npm test
-      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-bazel
-          repository-cache: true
+          # Only main saves caches (see the note at the top of this file).
+          cache-save: ${{ github.event_name == 'push' }}
       - name: Build
         run: bazel build --config=ci //...
       - name: Test
@@ -160,11 +168,12 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
           disk-cache: ${{ github.workflow }}-apple
           repository-cache: true
+          cache-save: ${{ github.event_name == 'push' }}
       # The iOS test runner reuses a booted simulator named `BAZEL_TEST_<device>_<os>`. A new
       # runner's first boot takes minutes, which would count against the first tests' timeouts
       # (and the tests starting together would each create one), so boot it up front.
