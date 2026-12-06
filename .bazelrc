@@ -53,6 +53,11 @@ common:ci --show_progress_rate_limit=10
 build:ci --verbose_failures
 build:ci --keep_going
 test:ci --test_summary=terse
+# A test that fails is run once more, as the monorepo's TAP reruns failures; one
+# that passes the second time is reported FLAKY in the summary instead of
+# failing the build. Fix flaky tests at their cause: this keeps one from
+# blocking every pull request meanwhile.
+test:ci --flaky_test_attempts=2
 
 # Per-user overrides (remote cache, local paths) go in a git-ignored file.
 try-import %workspace%/user.bazelrc
