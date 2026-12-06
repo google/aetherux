@@ -17,8 +17,8 @@
 # TypeScript, Jest, Gradle) are upgraded deliberately, with the code changes
 # they need, in one pull request per upgrade. A release must be a week old
 # before it's proposed (`cooldown`), which keeps a compromised or quickly
-# withdrawn release out. Rust crates are pinned in
-# MODULE.bazel (crate.spec), which Dependabot can't edit; bump them there.
+# withdrawn release out. Rust crates are pinned in MODULE.bazel (crate.spec),
+# which Dependabot can't edit; bump them there.
 version: 2
 updates:
   - package-ecosystem: github-actions
