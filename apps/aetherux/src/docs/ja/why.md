@@ -187,9 +187,9 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
     スクリプトを使わずコンパイル済み式のみを使用する場合、モバイルの
     宣言的ビルドでは組み込みの Boa JavaScript エンジンを省略でき、
     圧縮サイズを `1.5 - 1.6 MB` 削減できます。ウェブでは、`7.6 kB` で
-    宣言的ページ（`core_only`）をカバーし、`16.0 kB` でリスト範囲
+    宣言的ページ（`core_only`）をカバーし、`16.1 kB` でリスト範囲
     パッチ適用を追加、`37.9 kB` で標準的な SPA（`spa`、`state`、
-    `range_patching`）をカバーし、`94.8 kB` ですべてのオプション
+    `range_patching`）をカバーし、`94.7 kB` ですべてのオプション
     プラグインが有効になります。
 *   **React Native アプリ**: 既存の React Native アプリに
     [`@aetherux/react-native`](react_native) を追加すると、Android

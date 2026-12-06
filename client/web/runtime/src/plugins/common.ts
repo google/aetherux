@@ -347,62 +347,102 @@ const INTERNAL_AETHER_PATH_RE =
   /^\/_aether(?:\/(?:layout|api|dev|scripts|styles|bundles|icons|dict|native_views|studio|healthz|readyz)(?:\/|$)|$)/;
 
 /**
- * Splits a leading supported-locale segment off `path`
- * (`/es/docs` -> `['es', '/docs']`, `/_aether/es/docs` -> `['es', '/_aether/docs']`);
- * `[null, path]` when there is none.
+ * The base path a locale prefix follows in `path`: the app's base path
+ * ([appBasePath], `/apps/demo` on a static host) when `path` is under it,
+ * else the legacy `/_aether` showcase base when `path` is under that, else
+ * `''` (the prefix starts the path).
+ */
+function localeBaseOf(path: string): string {
+  for (const base of [appBasePath(), '/_aether']) {
+    if (base && (path === base || path.startsWith(`${base}/`))) return base;
+  }
+  return '';
+}
+
+/**
+ * `path` without its base path ([localeBaseOf]): the app route as written,
+ * `/` for the base itself (`/apps/demo/jsx/a.html` -> `/jsx/a.html`).
+ */
+export function stripAppBase(path: string): string {
+  return path.slice(localeBaseOf(path).length) || '/';
+}
+
+/**
+ * Splits a leading supported-locale segment, after any base path, off `path`
+ * (`/es/docs` -> `['es', '/docs']`, `/_aether/es/docs` -> `['es', '/_aether/docs']`,
+ * `/apps/demo/es/docs.html` -> `['es', '/apps/demo/docs.html']` under the base
+ * path `/apps/demo`); `[null, path]` when there is none.
  */
 export function splitLocalePrefix(path: string): [string | null, string] {
   const cfg = localePrefixConfig();
   if (!cfg) return [null, path];
-  const hasBasePrefix = path.startsWith('/_aether/');
-  const inner = hasBasePrefix ? path.slice('/_aether'.length) : path;
-  const m = /^\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(inner);
+  const base = localeBaseOf(path);
+  const m = /^\/([A-Za-z0-9_-]+)(\/.*)?$/.exec(path.slice(base.length));
   if (!m) return [null, path];
   const seg = m[1].replace(/_/g, '-').toLowerCase();
   const loc = cfg.locales.find((l) => l.toLowerCase() === seg);
   if (!loc) return [null, path];
-  if (hasBasePrefix) {
-    return [loc, m[2] ? `/_aether${m[2]}` : '/_aether'];
-  }
-  return [loc, m[2] || '/'];
+  return [loc, `${base}${m[2] || (base ? '' : '/')}`];
 }
 
-/** The public path of `route` in `locale` under the prefix strategy. */
+/**
+ * The public path of `route` in `locale` under the prefix strategy: the
+ * locale segment goes right after any base path (`/apps/demo/docs.html` ->
+ * `/apps/demo/es/docs.html`).
+ */
 export function localizedPath(route: string, locale: string): string {
   const cfg = localePrefixConfig();
   if (!cfg || !locale || (locale === cfg.default && !cfg.prefix_default)) {
     return route;
   }
-  if (route === '/_aether' || route === '/_aether/') {
-    return `/_aether/${locale}`;
+  const base = localeBaseOf(route);
+  const rest = route.slice(base.length);
+  if (rest === '' || rest === '/') {
+    // The base's own index keeps its trailing slash (`/apps/demo/` ->
+    // `/apps/demo/es/`, the directory a static host serves), as before for
+    // the root and the legacy `/_aether` base.
+    return rest && base && base !== '/_aether'
+      ? `${base}/${locale}/`
+      : `${base}/${locale}`;
   }
-  if (route.startsWith('/_aether/')) {
-    return `/_aether/${locale}${route.slice('/_aether'.length)}`;
-  }
-  return route === '/' ? `/${locale}` : `/${locale}${route}`;
+  return `${base}/${locale}${rest}`;
 }
 
 /**
  * Routes in the AetherUX showcase that are permanently English/LTR (Studio,
  * Home, and Tutorial lessons 00–16). Navigating or prefetching to these routes
  * from Lesson 17 must not carry Lesson 17's locale prefix or `?lang=` override.
+ * Tested against the path without its base path or `.html` page extension.
  */
 const UNLOCALIZED_TUTORIAL_ROUTE_RE =
-  /^(?:\/_aether)?\/(?:index|studio|debug|dev_menu|error|(?:jsx|compose|swiftui|flutter)\/(?:0\d_|1[0-6]_)[^/?#]+)(?:\/|$|[?#])/;
+  /^\/(?:index|studio|debug|dev_menu|error|(?:jsx|compose|swiftui|flutter)\/(?:0\d_|1[0-6]_)[^/?#]+)(?:\/|$|[?#])/;
+
+/** Whether `path` (under any base path, clean or `.html`) is one of those. */
+function isUnlocalizedTutorialRoute(path: string): boolean {
+  return UNLOCALIZED_TUTORIAL_ROUTE_RE.test(
+    stripAppBase(path).replace(/\.html(?=$|[?#])/, ''),
+  );
+}
 
 /**
  * Keeps the current page's locale prefix on an internal navigation target:
- * on `/es/docs`, `navigate('/pricing')` goes to `/es/pricing`. Targets that
- * already carry a locale prefix, external URLs, hashes and internal `/_aether/`
- * framework endpoints are unchanged.
+ * on `/es/docs`, `navigate('/pricing')` goes to `/es/pricing` (and on
+ * `/apps/demo/es/docs.html`, `/apps/demo/pricing.html` to
+ * `/apps/demo/es/pricing.html`). Targets that already carry a locale prefix,
+ * external URLs, hashes and internal `/_aether/` framework endpoints are
+ * unchanged.
  */
 export function localizeHref(target: string): string {
   if (typeof window === 'undefined' || !localePrefixConfig()) return target;
   const trimmed = String(target ?? '').trim();
+  const base = appBasePath();
   if (
     !trimmed.startsWith('/') ||
     trimmed.startsWith('//') ||
-    INTERNAL_AETHER_PATH_RE.test(trimmed)
+    INTERNAL_AETHER_PATH_RE.test(trimmed) ||
+    (base &&
+      trimmed.startsWith(`${base}/`) &&
+      INTERNAL_AETHER_PATH_RE.test(trimmed.slice(base.length)))
   ) {
     return target;
   }
@@ -411,7 +451,7 @@ export function localizeHref(target: string): string {
   const cut = trimmed.search(/[?#]/);
   const path = cut === -1 ? trimmed : trimmed.slice(0, cut);
   const tail = cut === -1 ? '' : trimmed.slice(cut);
-  if (splitLocalePrefix(path)[0] || UNLOCALIZED_TUTORIAL_ROUTE_RE.test(path)) {
+  if (splitLocalePrefix(path)[0] || isUnlocalizedTutorialRoute(path)) {
     return target;
   }
   return localizedPath(path, current) + tail;
@@ -489,6 +529,34 @@ export function resolveBasePathTarget(rawTarget: string): string {
   return displayUrl(resolved, base, style);
 }
 
+/**
+ * The files `url_base::page_link` links as they are rather than as routes:
+ * `STATIC_ASSET_EXTENSIONS` (common/src/route.rs) less the pages.
+ */
+const STATIC_ASSET_PATH_RE =
+  /\.(?:png|jpe?g|gif|webp|avif|svg|ico|css|m?js|wasm|woff2?|ttf|otf|mp4|webm|mp3|wav|pdf|zip)(?:[?#]|$)/i;
+
+/**
+ * A bound URL attribute's value under the app's base path, as the SSR
+ * rebases the first value (`url_base::page_link` / `asset_url`): a route
+ * link (`href`) through [resolveBasePathTarget], a file (`src`, `poster`, a
+ * linked image) through [appAssetUrl]. Only root-absolute values change, and
+ * both are idempotent. `ae-to` stays the canonical route the SPA resolves at
+ * navigation; form actions are server endpoints.
+ */
+export function resolveBoundUrl(attrName: string, url: string): string {
+  if (!url.startsWith('/') || url.startsWith('//')) return url;
+  const name = attrName.toLowerCase();
+  if (name === 'href' || name === 'xlink:href') {
+    return STATIC_ASSET_PATH_RE.test(url)
+      ? appAssetUrl(url)
+      : resolveBasePathTarget(url);
+  }
+  return /^(?:src|poster|ae-src|ae-poster|ae-full-res|ae-lazy)$/.test(name)
+    ? appAssetUrl(url)
+    : url;
+}
+
 let pendingLocaleOverride: string | null = null;
 
 /**
@@ -528,11 +596,11 @@ export function activeAppLocale(explicitTargetUrl?: string): string {
       } catch (_) {}
     }
     const pathPart = explicitTargetUrl.split(/[?#]/)[0];
-    if (UNLOCALIZED_TUTORIAL_ROUTE_RE.test(pathPart)) {
+    if (isUnlocalizedTutorialRoute(pathPart)) {
       return '';
     }
     const [prefixLocale, strippedPath] = splitLocalePrefix(pathPart);
-    if (UNLOCALIZED_TUTORIAL_ROUTE_RE.test(strippedPath)) {
+    if (isUnlocalizedTutorialRoute(strippedPath)) {
       return '';
     }
     if (prefixLocale) {
@@ -1407,6 +1475,7 @@ export function initCommon(_ctx?: any): void {
   win.Aether.utils.effectiveOrigin = effectiveOrigin;
   win.Aether.utils.normalizeRouteKey = normalizeRouteKey;
   win.Aether.utils.resolveBasePathTarget = resolveBasePathTarget;
+  win.Aether.resolveBoundUrl = resolveBoundUrl;
   win.Aether.utils.appAssetUrl = appAssetUrl;
   // The URL a navigation loads (base path, URL style, locale prefix), for the
   // core runtime's navigation without the SPA plugin.

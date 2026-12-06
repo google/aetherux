@@ -13,7 +13,7 @@ import {AE} from '../constants';
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import {serviceWorkerScope} from '../app_base';
+import {appAssetUrl, serviceWorkerScope} from '../app_base';
 import {OFFLINE_ASSETS_CACHE, OFFLINE_PAGES_CACHE} from '../sw_offline';
 import {
   foregroundPushAction,
@@ -209,10 +209,11 @@ function toSerializablePayload(layoutPayload: unknown): OfflineRouteValue {
   return rest;
 }
 
+/** A framework script (`<base>/_aether/scripts/...js`) under the app's base path. */
 function isFrameworkScriptUrl(url: unknown): url is string {
   return (
     typeof url === 'string' &&
-    url.startsWith('/_aether/scripts/') &&
+    url.startsWith(appAssetUrl('/_aether/scripts/')) &&
     url.endsWith('.js') &&
     !url.includes('..') &&
     !/[?#\\"'<>\s]/.test(url)

@@ -1,3 +1,4 @@
+import {appAssetUrl} from '../app_base';
 import {AE} from '../constants';
 import {typedEntityKey} from '../entity_key';
 import {installAetherFetch} from '../fetch';
@@ -262,6 +263,17 @@ function resourceRequestUrl(
     url += (url.includes('?') ? '&' : '?') + 'pageSize=' + spec.pageSize;
   }
   return url;
+}
+
+/**
+ * The URL a resource request goes out to: a root-absolute app path
+ * (`/resources/feed.json`, `/docs/search_index.json`) under the app's base
+ * path ([appAssetUrl]), so a build hosted under a sub-path fetches its own
+ * files. The canonical URL stays the resource's identity (the `allowed_rpc`
+ * check, caches); server APIs (`/_aether/api/...`) are left as they are.
+ */
+export function resourceFetchUrl(url: string): string {
+  return url.startsWith('/_aether/api/') ? url : appAssetUrl(url);
 }
 
 function isResourceSpecEnabled(
@@ -905,7 +917,7 @@ export async function fetchResource(
   while (attempt <= maxRetries && !success) {
     try {
       const fetchFn = win?.Aether?.fetch || fetch;
-      const url = requestUrl;
+      const url = resourceFetchUrl(requestUrl);
       if (!url) {
         throw new Error(
           `[Aether Resources] Missing fetchUrl for resource "${spec.id}"`,
@@ -1355,7 +1367,7 @@ export async function dispatchAction(
       if (!isTrusted) {
         fetchOpts.credentials = 'omit';
       }
-      const res = await fetch(payload.url, fetchOpts);
+      const res = await fetch(resourceFetchUrl(payload.url), fetchOpts);
       if (!res.ok) throw httpError(res.status);
       return res.json();
     });

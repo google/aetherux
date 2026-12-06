@@ -1024,6 +1024,7 @@ function isSandboxMarker(v: any): v is SandboxMarker {
       applyAttrSpec(node as HTMLElement, b.spec || '', v, {
         attributeHandlers: win.Aether?.attributeHandlers,
         evalExpr,
+        resolveUrl: win.Aether?.resolveBoundUrl,
       })
     ) {
       deferredBindings.set(b, val);

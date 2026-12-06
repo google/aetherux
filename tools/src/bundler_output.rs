@@ -1352,14 +1352,22 @@ pub(super) fn write_app_icons(
 
 /// Writes `sitemap.xml` (every web page in `manifest_items`) and `robots.txt`. `site_url`
 /// defaults to the local dev server.
+/// Writes `sitemap.xml`, `robots.txt` and `.nojekyll`. The sitemap lists each
+/// page at the URL it is published at: under `base_path`, and as
+/// `<route>.html` with the `html` `url_style` (`aether_common::route_url`).
 pub(super) fn write_sitemap_and_robots(
     site_url: &str,
+    base_path: &str,
+    url_style: &str,
     dist_path: &Path,
     manifest_items: &mut Vec<ExportedItem>,
 ) {
+    use aether_common::route_url::{asset_url, display_url, UrlStyle};
     let mut sitemap_entries = Vec::new();
     let now_date = "2026-08-02";
     let s_origin = if !site_url.is_empty() { site_url } else { "http://127.0.0.1:8080" };
+    let s_origin = s_origin.trim_end_matches('/');
+    let style = UrlStyle::parse(url_style);
 
     for item in manifest_items.iter() {
         if item.has_web_html
@@ -1376,7 +1384,10 @@ pub(super) fn write_sitemap_and_robots(
             };
             sitemap_entries.push(format!(
                 "  <url>\n    <loc>{}{}</loc>\n    <lastmod>{}</lastmod>\n    <changefreq>daily</changefreq>\n    <priority>{}</priority>\n  </url>",
-                s_origin, item.route, now_date, priority
+                s_origin,
+                display_url(&item.route, base_path, style),
+                now_date,
+                priority
             ));
         }
     }
@@ -1390,7 +1401,13 @@ pub(super) fn write_sitemap_and_robots(
         sitemap_entries.join("\n")
     );
 
-    let robots_txt = format!("User-agent: *\nAllow: /\n\nSitemap: {}/sitemap.xml\n", s_origin);
+    // Crawlers read only the host's root `robots.txt`: an app under a base
+    // path names its sitemap from the host's own.
+    let robots_txt = format!(
+        "User-agent: *\nAllow: /\n\nSitemap: {}{}\n",
+        s_origin,
+        asset_url("/sitemap.xml", base_path)
+    );
 
     let sitemap_path = dist_path.join("sitemap.xml");
     let robots_path = dist_path.join("robots.txt");

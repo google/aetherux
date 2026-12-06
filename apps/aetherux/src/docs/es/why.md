@@ -185,9 +185,9 @@ de lanzamiento:
     Boa integrado, lo que ahorra `1.5 a 1.6 MB` comprimidos cuando las
     superficies usan expresiones compiladas sin scripts imperativos. En
     la web, `7.6 kB` cubren páginas declarativas (`core_only`),
-    `16.0 kB` agregan aplicación de parches por rangos en listas,
+    `16.1 kB` agregan aplicación de parches por rangos en listas,
     `37.9 kB` cubren una SPA estándar (`spa`, `state` y
-    `range_patching`), y `94.8 kB` habilitan todos los complementos
+    `range_patching`), y `94.7 kB` habilitan todos los complementos
     opcionales.
 *   **Apps de React Native**: Agregar
     [`@aetherux/react-native`](react_native) a una app existente de

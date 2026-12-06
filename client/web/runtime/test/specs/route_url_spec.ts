@@ -17,12 +17,21 @@
 // aether_common::route_url (bundler, native client core) walks too -- and the
 // runtime's navigation URLs under `sys.base_path` / `sys.url_style`.
 
+import {applyAttrSpec} from '../../src/attr_spec';
 import {serviceWorkerScope} from '../../src/app_base';
 import {
+  activeAppLocale,
   appAssetUrl,
   appBasePath,
+  localizeHref,
+  localizedPath,
   resolveBasePathTarget,
+  resolveBoundUrl,
+  splitLocalePrefix,
+  stripAppBase,
 } from '../../src/plugins/common';
+import {createAetherI18n} from '../../src/plugins/i18n';
+import {resourceFetchUrl} from '../../src/plugins/rpc';
 import {
   isRouteScriptUrl,
   routeDocumentUrl,
@@ -217,6 +226,180 @@ describeDom('navigation URLs under sys.base_path / sys.url_style', () => {
     expect(serviceWorkerScriptUrl({offline: true})).toBe(
       '/apps/site/_aether/sw.js?offline=1',
     );
+  });
+
+  const LOCALES = {
+    locales: ['en', 'es', 'ja'],
+    default: 'en',
+    prefix_default: false,
+  };
+
+  it('puts locale prefixes after a static host base path', () => {
+    page('https://aetherux.example/apps/site/es/docs/why.html', {
+      basePath: '/apps/site',
+      urlStyle: 'html',
+      localePrefix: LOCALES,
+    });
+    expect(splitLocalePrefix('/apps/site/es/docs/why.html')).toEqual([
+      'es',
+      '/apps/site/docs/why.html',
+    ]);
+    expect(splitLocalePrefix('/apps/site/es/')).toEqual(['es', '/apps/site/']);
+    expect(splitLocalePrefix('/apps/site/docs.html')).toEqual([
+      null,
+      '/apps/site/docs.html',
+    ]);
+    // A route named like the base's first segment is not a locale.
+    expect(splitLocalePrefix('/apps/site/_aether/scripts/a.js')).toEqual([
+      null,
+      '/apps/site/_aether/scripts/a.js',
+    ]);
+    expect(localizedPath('/apps/site/docs.html', 'ja')).toBe(
+      '/apps/site/ja/docs.html',
+    );
+    expect(localizedPath('/apps/site/', 'ja')).toBe('/apps/site/ja/');
+    expect(localizedPath('/apps/site', 'ja')).toBe('/apps/site/ja');
+    expect(localizedPath('/apps/site/docs.html', 'en')).toBe(
+      '/apps/site/docs.html',
+    );
+    expect(stripAppBase('/apps/site/jsx/a.html')).toBe('/jsx/a.html');
+    expect(stripAppBase('/apps/site')).toBe('/');
+    expect(stripAppBase('/elsewhere')).toBe('/elsewhere');
+  });
+
+  it('keeps the page locale on SPA links under a static host base path', () => {
+    page('https://aetherux.example/apps/site/es/docs/why.html', {
+      basePath: '/apps/site',
+      urlStyle: 'html',
+      localePrefix: LOCALES,
+    });
+    const nav = (target: string) => localizeHref(resolveBasePathTarget(target));
+    expect(nav('/docs/state')).toBe('/apps/site/es/docs/state.html');
+    expect(nav('/docs/state#scopes')).toBe(
+      '/apps/site/es/docs/state.html#scopes',
+    );
+    // Already localized, framework files, and the English-only tutorial.
+    expect(nav('/apps/site/ja/docs.html')).toBe('/apps/site/ja/docs.html');
+    expect(localizeHref('/apps/site/_aether/scripts/a.js')).toBe(
+      '/apps/site/_aether/scripts/a.js',
+    );
+    expect(nav('/jsx/01_layout_fundamentals')).toBe(
+      '/apps/site/jsx/01_layout_fundamentals.html',
+    );
+    expect(nav('/')).toBe('/apps/site/index.html');
+    expect(nav('/jsx/17_i18n')).toBe('/apps/site/es/jsx/17_i18n.html');
+    expect(activeAppLocale('/apps/site/ja/docs.html')).toBe('ja');
+    expect(activeAppLocale('/apps/site/jsx/01_layout_fundamentals.html')).toBe(
+      '',
+    );
+  });
+
+  it('keeps the legacy /_aether and root locale prefixes', () => {
+    page('https://aetherux.example/_aether/es/docs', {
+      basePath: '/_aether',
+      localePrefix: LOCALES,
+    });
+    expect(splitLocalePrefix('/_aether/es/docs')).toEqual([
+      'es',
+      '/_aether/docs',
+    ]);
+    expect(localizedPath('/_aether/', 'es')).toBe('/_aether/es');
+    expect(localizedPath('/_aether/docs', 'es')).toBe('/_aether/es/docs');
+    expect(localizeHref('/_aether/docs/state')).toBe('/_aether/es/docs/state');
+    expect(localizeHref('/_aether/api/v1/x')).toBe('/_aether/api/v1/x');
+    expect(localizeHref('/_aether/jsx/01_layout')).toBe(
+      '/_aether/jsx/01_layout',
+    );
+    page('https://aetherux.example/es/docs', {localePrefix: LOCALES});
+    expect(splitLocalePrefix('/es')).toEqual(['es', '/']);
+    expect(localizedPath('/', 'ja')).toBe('/ja');
+    expect(localizeHref('/pricing')).toBe('/es/pricing');
+    expect(localizeHref('/index')).toBe('/index');
+  });
+
+  it('switches the address bar locale under a static host base path', async () => {
+    page('https://aetherux.example/apps/site/es/docs/why.html?lang=es#top', {
+      basePath: '/apps/site',
+      urlStyle: 'html',
+      localePrefix: LOCALES,
+    });
+    const win = (globalThis as unknown as {window: any}).window;
+    const revalidate = jasmine.createSpy('revalidate').and.resolveTo();
+    win.Aether.revalidate = revalidate;
+    const i18n = createAetherI18n();
+    await i18n.changeLanguage('ja');
+    expect(win.location.pathname).toBe('/apps/site/ja/docs/why.html');
+    expect(win.location.search).toBe('');
+    expect(win.location.hash).toBe('#top');
+    await i18n.changeLanguage('en');
+    expect(win.location.pathname).toBe('/apps/site/docs/why.html');
+    expect(revalidate).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches resources and binds URLs under a static host base path', () => {
+    page('https://aetherux.example/apps/site/jsx/16_entities.html', {
+      basePath: '/apps/site',
+      urlStyle: 'html',
+    });
+    expect(resourceFetchUrl('/resources/initial_feed.json')).toBe(
+      '/apps/site/resources/initial_feed.json',
+    );
+    expect(resourceFetchUrl('/es/docs/search_index.json')).toBe(
+      '/apps/site/es/docs/search_index.json',
+    );
+    expect(resourceFetchUrl('/apps/site/resources/a.json?pageSize=2')).toBe(
+      '/apps/site/resources/a.json?pageSize=2',
+    );
+    expect(resourceFetchUrl('/_aether/api/v1/subscribe')).toBe(
+      '/_aether/api/v1/subscribe',
+    );
+    expect(resourceFetchUrl('https://api.example/feed.json')).toBe(
+      'https://api.example/feed.json',
+    );
+    expect(resolveBoundUrl('src', '/images/logo_white.svg')).toBe(
+      '/apps/site/images/logo_white.svg',
+    );
+    expect(resolveBoundUrl('poster', '/images/p.png')).toBe(
+      '/apps/site/images/p.png',
+    );
+    expect(resolveBoundUrl('href', '/docs/state')).toBe(
+      '/apps/site/docs/state.html',
+    );
+    expect(resolveBoundUrl('href', '/images/big.png')).toBe(
+      '/apps/site/images/big.png',
+    );
+    expect(resolveBoundUrl('href', '#top')).toBe('#top');
+    expect(resolveBoundUrl('src', 'https://cdn.example/a.png')).toBe(
+      'https://cdn.example/a.png',
+    );
+    expect(resolveBoundUrl('ae-to', '/docs')).toBe('/docs');
+    expect(resolveBoundUrl('action', '/resources/a.json')).toBe(
+      '/resources/a.json',
+    );
+
+    const doc = (globalThis as unknown as {document: Document}).document;
+    const img = doc.createElement('img');
+    applyAttrSpec(img, 'src', '/images/logo_white.svg', {
+      resolveUrl: resolveBoundUrl,
+    });
+    expect(img.getAttribute('src')).toBe('/apps/site/images/logo_white.svg');
+    // Without a resolver (no common plugin) the value is written as it is,
+    // and the URL policy still applies first.
+    applyAttrSpec(img, 'src', '/images/logo_black.svg');
+    expect(img.getAttribute('src')).toBe('/images/logo_black.svg');
+    applyAttrSpec(img, 'src', 'javascript:alert(1)', {
+      resolveUrl: resolveBoundUrl,
+    });
+    expect(img.getAttribute('src')).not.toContain('javascript:');
+  });
+
+  it('leaves resource and bound URLs of a root app unchanged', () => {
+    page('https://app.example/jsx/16_entities', {});
+    expect(resourceFetchUrl('/resources/initial_feed.json')).toBe(
+      '/resources/initial_feed.json',
+    );
+    expect(resolveBoundUrl('src', '/images/logo.svg')).toBe('/images/logo.svg');
+    expect(resolveBoundUrl('href', '/docs')).toBe('/docs');
   });
 
   it('keeps the root scope for a root app and the /_aether showcase', () => {

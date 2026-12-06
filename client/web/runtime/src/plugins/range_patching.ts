@@ -310,6 +310,7 @@ function getBindingContext(): BindingContext | null {
     attrCtx: {
       attributeHandlers: aether?.attributeHandlers,
       evalExpr: evalExprFn,
+      resolveUrl: aether?.resolveBoundUrl,
     },
   };
 }
