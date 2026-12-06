@@ -15,7 +15,9 @@
 # Monthly, grouped minor and patch updates keep the PR queue small. Major
 # versions are ignored here: the toolchains (Kotlin, the Android Gradle plugin,
 # TypeScript, Jest, Gradle) are upgraded deliberately, with the code changes
-# they need, in one pull request per upgrade. Rust crates are pinned in
+# they need, in one pull request per upgrade. A release must be a week old
+# before it's proposed (`cooldown`), which keeps a compromised or quickly
+# withdrawn release out. Rust crates are pinned in
 # MODULE.bazel (crate.spec), which Dependabot can't edit; bump them there.
 version: 2
 updates:
@@ -23,6 +25,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -36,6 +40,8 @@ updates:
       - /tools/eslint-plugin-aether-ux
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -47,6 +53,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
@@ -60,6 +68,8 @@ updates:
       - /client/flutter/harness
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 7
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
