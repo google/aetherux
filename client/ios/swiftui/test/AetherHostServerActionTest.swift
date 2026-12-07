@@ -594,19 +594,33 @@ extension AetherHostTests {
 
     let received = expectation(description: "onEvent must not fire for a rejected response")
     received.isInverted = true
-    client.onEvent = { _, _ in received.fulfill() }
+    var eventFired = false
+    client.onEvent = { _, _ in
+      eventFired = true
+      received.fulfill()
+    }
     client.connect(channel: "test")
-    // First backoff step is 1s x [1.0, 1.5) jitter, so a reconnect has fired well inside 3s.
     wait(for: [received], timeout: 3)
 
+    // The first backoff step is 1 s x [1.0, 1.5) jitter, so the reconnect is normally in by now,
+    // but on a loaded runner the client's queue and the URL loading system can take longer than
+    // the 3 s above to get there: wait for the second attempt itself (counting run-loop turns, so
+    // a process stall costs one turn) instead of reading the count once.
+    let attempts = { () -> Int in
+      requestCount.lock()
+      defer { requestCount.unlock() }
+      return ownRequests
+    }
+    for _ in 0..<1_500 where attempts() < 2 {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    XCTAssertGreaterThanOrEqual(
+      attempts(), 2, "a rejected response must schedule a reconnect", file: file, line: line)
+    XCTAssertFalse(
+      eventFired, "onEvent must not fire for a rejected response", file: file, line: line)
     XCTAssertNil(
       store.getState(key: "sse_probe"),
       "rejected response body must not be applied as state", file: file, line: line)
-    requestCount.lock()
-    let attempts = ownRequests
-    requestCount.unlock()
-    XCTAssertGreaterThanOrEqual(
-      attempts, 2, "a rejected response must schedule a reconnect", file: file, line: line)
   }
 
   /// A 503 from a restarting dev server (or a 401/403) must not have its error body parsed as

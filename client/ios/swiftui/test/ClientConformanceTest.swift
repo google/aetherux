@@ -120,12 +120,17 @@ final class ClientConformanceTest: XCTestCase {
   }
 
   /// Spins the main run loop, reconciling after each turn, until `done()` or `timeout`.
+  /// Turns the main run loop (reconciling after each turn) until `done` holds, for at most
+  /// `turns` turns of 5 ms. Counted in turns rather than against a wall-clock deadline: a case's
+  /// `DELAYED_COMMAND` (600 ms in `untrusted_confirm_dialog_writes_nothing`) runs on a sleeping
+  /// task that then hops to the main actor, and on a stalled CI simulator (single tests in this
+  /// suite have taken 50-110 s there) the 10 s deadline could pass before that hop ran. A stall
+  /// now costs one turn, after which the queued command runs.
   private func settle(
-    timeout: TimeInterval = 10, reconcile: () -> Void, until done: () -> Bool
+    turns: Int = 2_000, reconcile: () -> Void, until done: () -> Bool
   ) {
     reconcile()
-    let deadline = Date().addingTimeInterval(timeout)
-    while !done() && Date() < deadline {
+    for _ in 0..<turns where !done() {
       RunLoop.main.run(until: Date().addingTimeInterval(0.005))
       reconcile()
     }

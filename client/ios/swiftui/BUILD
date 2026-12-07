@@ -357,6 +357,10 @@ swift_library(
 # Swift SwiftUI Unified Snapshot target executing remotely on Forge macOS/Simulator nodes!
 ios_unit_test(
     name = "aether_client_ios_test",
+    # The whole client suite on the simulator: about 3.5 minutes on a quiet runner, but the shared
+    # macOS runner stalls the simulator for tens of seconds at a time (one run had single tests
+    # take 50-110 s), which pushed both attempts past the default 300s with no test hanging.
+    timeout = "long",
     data = [
         "//compilers/jsx:route_goldens",
         "//compilers/jsx:route_goldens_native",
@@ -393,6 +397,10 @@ ios_unit_test(
 # The same suite with PerfFlags.flatCanvasLists and PerfFlags.fastText on.
 ios_unit_test(
     name = "aether_client_ios_flat_canvas_test",
+    # The whole client suite on the simulator: about 3.5 minutes on a quiet runner, but the shared
+    # macOS runner stalls the simulator for tens of seconds at a time (one run had single tests
+    # take 50-110 s), which pushed both attempts past the default 300s with no test hanging.
+    timeout = "long",
     data = [
         "//compilers/jsx:route_goldens",
         "//compilers/jsx:route_goldens_native",
