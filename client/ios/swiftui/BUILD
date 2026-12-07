@@ -377,7 +377,14 @@ ios_unit_test(
     # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
     requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
-    tags = ["ios"],
+    # Runs the same suite as its twin in the same booted simulator, where both xctest processes
+    # share one UserDefaults domain and one home directory: run concurrently, one's
+    # `setSavedAppLocale` lands in the other's assertions. The resource (`.bazelrc`) runs them one
+    # at a time.
+    tags = [
+        "ios",
+        "resources:aether_ios_swiftui_suite:1",
+    ],
     deps = [
         ":aether_client_ios_test_lib",
     ],
@@ -408,7 +415,14 @@ ios_unit_test(
     # (`UTType(filenameExtension:)`); standalone (`simctl spawn -s`) mode lacks backboardd and lsd.
     requires_booted_simulator = True,
     runner = "//deps/platform:ios_test_runner",
-    tags = ["ios"],
+    # Runs the same suite as its twin in the same booted simulator, where both xctest processes
+    # share one UserDefaults domain and one home directory: run concurrently, one's
+    # `setSavedAppLocale` lands in the other's assertions. The resource (`.bazelrc`) runs them one
+    # at a time.
+    tags = [
+        "ios",
+        "resources:aether_ios_swiftui_suite:1",
+    ],
     deps = [
         ":aether_client_ios_test_lib",
     ],

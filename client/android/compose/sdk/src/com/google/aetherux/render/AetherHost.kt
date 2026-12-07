@@ -989,8 +989,11 @@ fun AetherHost(
 
               // Catch sandbox error state updates reactively!
               val errVal =
-                if ("_error.sandbox" in changes) stateStore.getState("_error.sandbox") ?: ""
-                else null
+                if ("_error.sandbox" in changes) {
+                  stateStore.getStateUnlessClosed("_error.sandbox") ?: ""
+                } else {
+                  null
+                }
               if (errVal != null) {
                 if (errVal.isNotEmpty()) {
                   val type =
@@ -1058,8 +1061,11 @@ fun AetherHost(
               }
 
               val focusTarget =
-                if ("sys.focus_target_id" in allChanges) stateStore.getState("sys.focus_target_id")
-                else null
+                if ("sys.focus_target_id" in allChanges) {
+                  stateStore.getStateUnlessClosed("sys.focus_target_id")
+                } else {
+                  null
+                }
               if (focusTarget != null && focusTarget.isNotEmpty()) {
                 withContext(Dispatchers.Main) {
                   val success = FocusRegistry.requestFocus(focusTarget, viewportState)

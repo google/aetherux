@@ -46,6 +46,11 @@ common:macos --@rules_rust//rust/settings:experimental_use_allocator_libraries_w
 common:macos --incompatible_enable_proto_toolchain_resolution
 test --test_output=errors
 
+# The two runs of the iOS SwiftUI suite (`aether_client_ios_test`, `..._flat_canvas_test`) share a
+# booted simulator, and with it UserDefaults and files: they take this resource to run one at a
+# time (client/ios/swiftui/BUILD).
+test --local_resources=aether_ios_swiftui_suite=1
+
 # `--config=ci`: what GitHub Actions runs (.github/workflows/ci.yml).
 common:ci --color=yes
 common:ci --curses=no
