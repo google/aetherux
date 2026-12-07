@@ -757,6 +757,9 @@ export function initForms(ctx?: any): void {
   const handleBlurEvent = (e: FocusEvent) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+    // Firefox also delivers window and document focus events to capturing
+    // document listeners.
+    if (!(target instanceof Element)) return;
 
     const bindEl = target.closest(
       `input, textarea, select, .${AE.CLASS_SEGMENT}[${AE.ATTR_BIND}]`,
@@ -794,6 +797,9 @@ export function initForms(ctx?: any): void {
   const handleFocusEvent = (e: FocusEvent) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
+    // Firefox also delivers window and document focus events to capturing
+    // document listeners.
+    if (!(target instanceof Element)) return;
 
     const bindEl = target.closest(
       `input, textarea, select, .${AE.CLASS_SEGMENT}[${AE.ATTR_BIND}]`,

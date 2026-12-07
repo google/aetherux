@@ -949,23 +949,40 @@ function resetAllScrollContainers(): void {
   }
 }
 
-function scrollElementIntoContainer(
+/**
+ * The nearest ancestor of `el` that scrolls: overflow-y `auto`/`scroll` with
+ * more content than fits. A layout's scrolling region isn't always one of the
+ * runtime's scroll classes (the docs shell scrolls its `<main>`), and the
+ * screen root around it doesn't scroll at all.
+ */
+function scrollContainerOf(el: HTMLElement): HTMLElement | null {
+  const doc = el.ownerDocument;
+  for (
+    let p = el.parentElement;
+    p && p !== doc.body && p !== doc.documentElement;
+    p = p.parentElement
+  ) {
+    if (p.scrollHeight <= p.clientHeight) continue;
+    const overflowY = doc.defaultView?.getComputedStyle(p).overflowY ?? '';
+    if (/^(auto|scroll|overlay)$/.test(overflowY)) return p;
+  }
+  return null;
+}
+
+export function scrollElementIntoContainer(
   el: HTMLElement,
   behavior: ScrollBehavior = 'smooth',
 ): void {
-  const container =
-    (el.closest(
-      `.${AE.CLASS_SCROLL}, #${AE.ID_ROOT}, .${AE.CLASS_SCREEN}, .${AE.CLASS_SCROLL_ROOT}`,
-    ) as HTMLElement | null) || el.parentElement;
   if (
-    container &&
-    container !== document.body &&
-    container !== document.documentElement
+    el.matches(
+      `.${AE.CLASS_SCROLL}, #${AE.ID_ROOT}, .${AE.CLASS_SCREEN}, .${AE.CLASS_SCROLL_ROOT}`,
+    )
   ) {
-    if (el === container) {
-      container.scrollTo({top: 0, behavior});
-      return;
-    }
+    el.scrollTo({top: 0, behavior});
+    return;
+  }
+  const container = scrollContainerOf(el);
+  if (container) {
     const containerRect = container.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const scrollMarginTop =
