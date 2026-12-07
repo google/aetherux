@@ -12,14 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Weekly, grouped updates keep the PR queue small. Rust crates are pinned in
-# MODULE.bazel (crate.spec), which Dependabot can't edit; bump them there.
+# Monthly, grouped minor and patch updates keep the PR queue small. Major
+# versions are ignored here: the toolchains (Kotlin, the Android Gradle plugin,
+# TypeScript, Jest, Gradle) are upgraded deliberately, with the code changes
+# they need, in one pull request per upgrade. A release must be a week old
+# before it's proposed (`cooldown`), which keeps a compromised or quickly
+# withdrawn release out. Rust crates are pinned in MODULE.bazel (crate.spec),
+# which Dependabot can't edit; bump them there.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ["*"]
@@ -32,7 +39,20 @@ updates:
       - /chart_live
       - /tools/eslint-plugin-aether-ux
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # d3-live pins D3 to the monorepo's copy and bundles d3-dsv's sources
+      # (tools/build_bundles.mjs); bump D3 by hand, with the bundles' tests.
+      - dependency-name: "d3-*"
+      # React Native's 0.x minor releases are breaking.
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@react-native/*"
+        update-types: ["version-update:semver-minor"]
     groups:
       npm-minor-and-patch:
         update-types: ["minor", "patch"]
@@ -40,7 +60,12 @@ updates:
   - package-ecosystem: gradle
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       gradle-minor-and-patch:
         update-types: ["minor", "patch"]
@@ -50,4 +75,12 @@ updates:
       - /client/flutter/sdk
       - /client/flutter/harness
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      pub-minor-and-patch:
+        update-types: ["minor", "patch"]
