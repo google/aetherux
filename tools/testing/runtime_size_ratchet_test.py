@@ -190,16 +190,53 @@ class RuntimeSizeRatchetTest(unittest.TestCase):
     self.assertIn("shrank from 1,000 to 800 bytes", shrank)
     self.assertIn("tighten", shrank)
 
-  def test_web_ledger_drift_fails_ledger_math_check(self) -> None:
-    drifted_web = copy.deepcopy(self.web_ledger)
-    for cfg in drifted_web["configs"]:
-      if cfg["name"] == "core_only":
-        cfg["min_gz_bytes"] += 900  # 7.6 kB -> 8.5 kB
-    errors = checker.check_ledger_math(self.ledger, drifted_web)
-    self.assertTrue(
-        any("web.core_only_kb" in e for e in errors),
-        f"Expected web.core_only_kb drift error, got: {errors}",
-    )
+  def _web_ledger_with_size(self, cfg_name: str, size: int) -> dict:
+    web = copy.deepcopy(self.web_ledger)
+    for cfg in web["configs"]:
+      if cfg["name"] == cfg_name:
+        cfg["min_gz_bytes"] = size
+    return web
+
+  def test_web_growth_under_published_bound_passes(self) -> None:
+    bound_kb = self.ledger["published_metrics"]["runtime_cost"]["web"][
+        "core_only_max_kb"
+    ]
+    web = self._web_ledger_with_size("core_only", bound_kb * 1000 - 1)
+    self.assertEqual(checker.check_ledger_math(self.ledger, web), [])
+
+  def test_web_size_crossing_published_bound_fails(self) -> None:
+    bound_kb = self.ledger["published_metrics"]["runtime_cost"]["web"][
+        "core_only_max_kb"
+    ]
+    web = self._web_ledger_with_size("core_only", bound_kb * 1000)
+    errors = checker.check_ledger_math(self.ledger, web)
+    self.assertEqual(len(errors), 1, errors)
+    self.assertIn("web.core_only_max_kb", errors[0])
+    self.assertIn(f"published bound of {bound_kb} kB", errors[0])
+    self.assertIn("each locale directory", errors[0])
+
+  def test_web_bound_missing_from_translation_detected(self) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+      src_docs = os.path.join(_PROJECT_ROOT, "apps/aetherux/src/docs")
+      dst_docs = os.path.join(tmp, "apps/aetherux/src/docs")
+      shutil.copytree(src_docs, dst_docs)
+      bound_kb = self.ledger["published_metrics"]["runtime_cost"]["web"][
+          "standard_spa_max_kb"
+      ]
+      es_web = os.path.join(dst_docs, "es", "web.md")
+      with open(es_web, "r", encoding="utf-8") as f:
+        es_text = f.read()
+      with open(es_web, "w", encoding="utf-8") as f:
+        f.write(es_text.replace(f"`{bound_kb} kB`", "`38.0 kB`"))
+
+      errors = checker.check_docs_sync(tmp, self.ledger)
+      self.assertTrue(
+          any(
+              "es/web.md" in e and "web.standard_spa_max_kb" in e
+              for e in errors
+          ),
+          f"Expected es/web.md bound drift failure, got: {errors}",
+      )
 
   def test_localized_doc_drift_detected_in_translation(self) -> None:
     with tempfile.TemporaryDirectory() as tmp:

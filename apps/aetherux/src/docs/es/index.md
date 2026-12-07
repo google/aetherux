@@ -40,7 +40,7 @@ controles nativos reales en Android, iOS, Web, Flutter y React Native.
     ajustar al píxel componentes de Compose, SwiftUI, React o Flutter
     con cero tokens del modelo para correcciones mecánicas.
 *   **[Integrar IU generada por IA](quickstart)** *(`2.4 a 3.3 MB` en
-    móviles, `7.6 kB` en la web)*: Compila IU de LLM al momento de la
+    móviles, menos de `8 kB` en la web)*: Compila IU de LLM al momento de la
     solicitud en **cualquier formato de autoría** —Compose, SwiftUI,
     JSX, Flutter o [A2UI](a2ui)— en cargas útiles `.pb` solo de datos
     (`no WebView, no eval`) confinadas dentro de un sandbox de

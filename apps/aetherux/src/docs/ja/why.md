@@ -48,7 +48,7 @@ HTML、Flutter アプリでは Flutter ウィジェットを使って描画し�
 
 | 選択肢 | 生成されるもの | トレードオフ | Aether の役割 |
 | :--- | :--- | :--- | :--- |
-| **AI 生成ウェブ UI と `WebView` サンドボックス** | モデルが生成し、`iframe` やモバイル `WebView` 内で描画される HTML と React | ウェブでは高速ですが、モバイルアプリ内では `WebView` のコールド スタート遅延、非ネイティブなスクロールや TalkBack/VoiceOver セマンティクス、ホスト認証情報付近での広い JavaScript 攻撃対象領域が課題になります。 | Compose、SwiftUI、JSX、Flutter、A2UI をデータのみの `.pb` ペイロードにコンパイルし、信頼できないコード向けのケイパビリティ サンドボックス内でネイティブの Compose、SwiftUI、Flutter ビュー（コールド スタート `2 - 60 ms`）またはセマンティック HTML（`7.6 kB`）として描画します。 |
+| **AI 生成ウェブ UI と `WebView` サンドボックス** | モデルが生成し、`iframe` やモバイル `WebView` 内で描画される HTML と React | ウェブでは高速ですが、モバイルアプリ内では `WebView` のコールド スタート遅延、非ネイティブなスクロールや TalkBack/VoiceOver セマンティクス、ホスト認証情報付近での広い JavaScript 攻撃対象領域が課題になります。 | Compose、SwiftUI、JSX、Flutter、A2UI をデータのみの `.pb` ペイロードにコンパイルし、信頼できないコード向けのケイパビリティ サンドボックス内でネイティブの Compose、SwiftUI、Flutter ビュー（コールド スタート `2 - 60 ms`）またはセマンティック HTML（`8 kB` 未満）として描画します。 |
 | **ネイティブ エミュレータやブラウザの MCP ループ** | Gradle、Xcode、シミュレータ、またはヘッドレス ブラウザで検証される標準プラットフォーム コード | プラットフォームの完全な忠実度が得られますが、編集のたびに `1 - 3 s` 以上のビルドとスクリーンショットの遅延が発生し（リクエスト時 UI には遅すぎる）、余白やコントラスト、機械的エラーの修正にモデルターンを消費します。 | オフラインのコーディング エージェントとライブ バックエンドの両方に、Compose、SwiftUI、React、Flutter コードに対する 100 ms 未満の検証・ユーザー補助監査・修正・調整ループを提供し、オプションでネイティブ エンジン上の `--renderer` 仕上げパスも実行できます。 |
 | **A2UI レンダラと JSON SDUI** | ホストアプリのコンポーネント カタログにマッピングされる構造化 JSON エンベロープ | 安全かつネイティブですが、冗長な JSON がモデルの出力トークンを消費し、コードに比べて表現力が制限されるほか、プラットフォームごとに個別のレンダラを保守する必要があります。 | クロスプラットフォームのネイティブ A2UI レンダラおよび **A2UI Express**（A2UI v1.0 とロスレス相互変換可能でトークン数を 51% 削減）と同じ `.pb` サンドボックス内に、Compose、SwiftUI、JSX、Flutter もそのまま埋め込めます。 |
 | **クロスプラットフォーム アプリ フレームワーク** *（React Native、Flutter、Compose Multiplatform）* | 単一のフレームワークとランタイムで構築される完全なクロスプラットフォーム アプリ | アプリ全体を構築する場合には有効ですが、既存のネイティブ アプリ内に AI 生成 UI だけを埋め込みたい場合には重く、ヘッドレス検証ループやケイパビリティ サンドボックスも含まれていません。 | これらを置き換えるのではなく併用できます。Compose、SwiftUI、Flutter、React Native（`@aetherux/react-native`）にネイティブに埋め込め、Compose、SwiftUI、Flutter、React Native JSX の構文を受け付けます。 |
@@ -169,7 +169,7 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 
 | 指標 | Android | iOS | ウェブ | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 4.2 MB) | 3.3 MB (JS ありで 4.8 MB) | 7.6 〜 38.0 kB | 2.4 MB (JS ありで 4.0 MB) |
+| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 4.2 MB) | 3.3 MB (JS ありで 4.8 MB) | 8 kB 未満 (SPA で 40 kB 未満) | 2.4 MB (JS ありで 4.0 MB) |
 | 初回サーフェス描画までのコールド スタート | 44 〜 60 ms | 2 〜 41 ms | 24 〜 80 ms | 96 ms (ウォーム時 24 ms) |
 
 *   **アプリまたはページへの追加サイズ**は、ホスト UI ツールキットを
@@ -186,11 +186,11 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 *   **宣言的ビルドとスクリプト有効ビルド**: サーフェスが手続き型
     スクリプトを使わずコンパイル済み式のみを使用する場合、モバイルの
     宣言的ビルドでは組み込みの Boa JavaScript エンジンを省略でき、
-    圧縮サイズを `1.5 - 1.6 MB` 削減できます。ウェブでは、`7.6 kB` で
-    宣言的ページ（`core_only`）をカバーし、`16.1 kB` でリスト範囲
-    パッチ適用を追加、`38.0 kB` で標準的な SPA（`spa`、`state`、
-    `range_patching`）をカバーし、`94.8 kB` ですべてのオプション
-    プラグインが有効になります。
+    圧縮サイズを `1.5 - 1.6 MB` 削減できます。ウェブでは、ランタイムは
+    宣言的ページ（`core_only`）で `8 kB` 未満、リスト範囲パッチ適用を
+    追加しても `18 kB` 未満、標準的な SPA（`spa`、`state`、
+    `range_patching`）で `40 kB` 未満、すべてのオプション
+    プラグインを有効にしても `100 kB` 未満に収まります。
 *   **React Native アプリ**: 既存の React Native アプリに
     [`@aetherux/react-native`](react_native) を追加すると、Android
     では Jetpack Compose Runtime と Material 3 も取り込まれるため

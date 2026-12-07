@@ -78,9 +78,9 @@ load `aether.js` and declare `<aether-host>`:
 ## Trim the modular web runtime
 
 An app with no `web.plugins` entry ships only the core declarative runtime
-(`7.6 kB` gzipped). Adding `range_patching` brings the bundle to `16.1 kB`, a
-standard SPA (`spa`, `state`, and `range_patching`) is `38.0 kB`, and enabling
-every optional plugin is `94.8 kB`. Configure plugins in
+(under `8 kB` gzipped). Adding `range_patching` keeps the bundle under `18 kB`,
+a standard SPA (`spa`, `state`, and `range_patching`) stays under `40 kB`, and
+enabling every optional plugin stays under `100 kB`. Configure plugins in
 `aether_app_config.json`:
 
 ```json
