@@ -347,8 +347,18 @@ public final class Notifications: @unchecked Sendable {
         self._lastKnownPermission = livePerm
         return self._activeRegistration?.store === store
       }
-      guard let isReg else { return }
-      store.publishNotificationsStateValues(permission: livePerm, registered: isReg)
+      guard var published = isReg else { return }
+      // This runs concurrently with the caller, which typically binds Auth right after
+      // `configure` returns; that can re-attach the registration to `store` and publish
+      // `registered = true` between the read above and the publish below, and the stale `false`
+      // would then win. Every change to the registration publishes after making it, so re-read
+      // after publishing and publish again until the value written is the current one.
+      while true {
+        store.publishNotificationsStateValues(permission: livePerm, registered: published)
+        let current = self.isRegistered(for: store)
+        if current == published { break }
+        published = current
+      }
       wakeCanvasDrain()
     }
   }
