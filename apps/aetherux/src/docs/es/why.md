@@ -47,7 +47,7 @@ con los siguientes enfoques en lugar de reemplazarlos:
 
 | Opción | Qué produce | Concesiones | Cómo encaja Aether |
 | :--- | :--- | :--- | :--- |
-| **IU web generada por IA y sandboxes de `WebView`** | HTML y React generados por un modelo y renderizados en un `iframe` o `WebView` móvil | Rápido en la web, pero dentro de apps móviles añade latencia de arranque en frío de `WebView`, desplazamiento y semántica de TalkBack/VoiceOver no nativos, y una mayor superficie de ataque de JavaScript cerca de las credenciales del host. | Compila Compose, SwiftUI, JSX, Flutter o A2UI en cargas útiles `.pb` solo de datos renderizadas como vistas nativas de Compose, SwiftUI y Flutter (`2 a 60 ms` de arranque en frío) o HTML semántico (`7.6 kB`) dentro de un sandbox de capacidades no confiables. |
+| **IU web generada por IA y sandboxes de `WebView`** | HTML y React generados por un modelo y renderizados en un `iframe` o `WebView` móvil | Rápido en la web, pero dentro de apps móviles añade latencia de arranque en frío de `WebView`, desplazamiento y semántica de TalkBack/VoiceOver no nativos, y una mayor superficie de ataque de JavaScript cerca de las credenciales del host. | Compila Compose, SwiftUI, JSX, Flutter o A2UI en cargas útiles `.pb` solo de datos renderizadas como vistas nativas de Compose, SwiftUI y Flutter (`2 a 60 ms` de arranque en frío) o HTML semántico (menos de `8 kB`) dentro de un sandbox de capacidades no confiables. |
 | **Ciclos MCP con emuladores nativos y navegadores** | Código estándar de la plataforma verificado mediante Gradle, Xcode, simuladores o un navegador headless | Fidelidad total de la plataforma, pero cada edición paga `1 a 3 s` o más de latencia de compilación y captura de pantalla —demasiado lento para IU al momento de la solicitud— y consume turnos del modelo corrigiendo espaciado, contraste y errores mecánicos. | Ofrece a los agentes de programación sin conexión y a los backends en vivo un ciclo en menos de 100 ms para verificar, auditar la accesibilidad, corregir y ajustar código de Compose, SwiftUI, React o Flutter, además de pulido opcional con `--renderer` en el motor nativo. |
 | **Renderizadores A2UI y SDUI en JSON** | Sobres JSON estructurados asignados al catálogo de componentes de una app host | Seguro y nativo, pero el JSON verboso consume tokens de salida del modelo, limita la expresividad frente al código y requiere mantener un renderizador independiente por plataforma. | Integra Compose, SwiftUI, JSX y Flutter exactamente en el mismo sandbox `.pb` junto con un renderizador A2UI nativo multiplataforma y **A2UI Express** (51% menos tokens con conversión sin pérdida de ida y vuelta a A2UI v1.0). |
 | **Frameworks de apps multiplataforma** *(React Native, Flutter, Compose Multiplatform)* | Aplicaciones multiplataforma completas creadas en un solo framework y entorno de ejecución | Eficaces cuando controlas toda la app, pero pesados si solo quieres integrar IU generada por IA dentro de una app nativa existente, y no incluyen un ciclo de verificación headless ni un sandbox de capacidades. | Funciona junto a ellos en lugar de reemplazarlos: se integra de forma nativa en Compose, SwiftUI, Flutter y React Native (`@aetherux/react-native`), y acepta sintaxis JSX de Compose, SwiftUI, Flutter y React Native. |
@@ -165,7 +165,7 @@ de lanzamiento:
 
 | Medida | Android | iOS | Web | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| Tamaño agregado a una app o página | 2.6 MB (4.2 MB con JS) | 3.3 MB (4.8 MB con JS) | 7.6 a 38.0 kB | 2.4 MB (4.0 MB con JS) |
+| Tamaño agregado a una app o página | 2.6 MB (4.2 MB con JS) | 3.3 MB (4.8 MB con JS) | Menos de 8 kB (menos de 40 kB en una SPA) | 2.4 MB (4.0 MB con JS) |
 | Arranque en frío hasta la primera superficie renderizada | 44 a 60 ms | 2 a 41 ms | 24 a 80 ms | 96 ms (24 ms en caliente) |
 
 *   **Tamaño agregado a una app o página** es el delta de entrega
@@ -184,11 +184,11 @@ de lanzamiento:
     Las compilaciones móviles declarativas omiten el motor JavaScript
     Boa integrado, lo que ahorra `1.5 a 1.6 MB` comprimidos cuando las
     superficies usan expresiones compiladas sin scripts imperativos. En
-    la web, `7.6 kB` cubren páginas declarativas (`core_only`),
-    `16.1 kB` agregan aplicación de parches por rangos en listas,
-    `38.0 kB` cubren una SPA estándar (`spa`, `state` y
-    `range_patching`), y `94.8 kB` habilitan todos los complementos
-    opcionales.
+    la web, el entorno de ejecución ocupa menos de `8 kB` en páginas
+    declarativas (`core_only`), menos de `18 kB` con aplicación de
+    parches por rangos en listas, menos de `40 kB` en una SPA estándar
+    (`spa`, `state` y `range_patching`) y menos de `100 kB` con todos
+    los complementos opcionales.
 *   **Apps de React Native**: Agregar
     [`@aetherux/react-native`](react_native) a una app existente de
     React Native suma `5.0 MB` (`6.6 MB` con JS) a la descarga de

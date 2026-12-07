@@ -83,10 +83,10 @@ Chrome 90、Safari 14、Firefox 88、または Edge 90 以降を
 ## モジュール式ウェブランタイムの最適化
 
 `web.plugins` の指定がないアプリでは、コアの宣言型ランタイムのみ
-（gzip 圧縮時 `7.6 kB`）が配信されます。`range_patching` を追加
-するとバンドルサイズは `16.1 kB` になり、標準的な SPA（`spa`、
-`state`、`range_patching`）では `38.0 kB`、すべてのオプション
-プラグインを有効にすると `94.8 kB` になります。プラグインは
+（gzip 圧縮時 `8 kB` 未満）が配信されます。`range_patching` を追加
+してもバンドルサイズは `18 kB` 未満、標準的な SPA（`spa`、
+`state`、`range_patching`）では `40 kB` 未満、すべてのオプション
+プラグインを有効にしても `100 kB` 未満に収まります。プラグインは
 `aether_app_config.json` で設定します。
 
 ```json

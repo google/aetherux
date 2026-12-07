@@ -5,7 +5,10 @@
     "release builds by `python3 tools/check_runtime_sizes.py --measure-release`.",
     "Growth above tolerance or shrink below tolerance fails the test so size",
     "wins are locked in and localized why.md / react_native.md pages stay in sync.",
-    "Refresh after an intentional change with `python3 tools/check_runtime_sizes.py --update`."
+    "Refresh after an intentional change with `python3 tools/check_runtime_sizes.py --update`.",
+    "published_metrics.runtime_cost.web.*_max_kb are rounded upper bounds the docs publish",
+    "(\"under 40 kB\"); measured web sizes only need to stay under them. Raise one",
+    "deliberately, and update the docs in every locale, only when a size crosses it."
   ],
   "source_bundle_ratchets": {
     "core_rust_sources": {
@@ -266,10 +269,10 @@
         ]
       },
       "web": {
-        "core_only_kb": 7.6,
-        "range_patching_kb": 16.1,
-        "standard_spa_kb": 38.0,
-        "all_plugins_kb": 94.8,
+        "core_only_max_kb": 8,
+        "range_patching_max_kb": 18,
+        "standard_spa_max_kb": 40,
+        "all_plugins_max_kb": 100,
         "cold_start_ms": [
           24,
           80

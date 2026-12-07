@@ -36,12 +36,17 @@ Enforces two invariants across Aether builds and localized documentation:
 2. Localized documentation sync (`apps/aetherux/src/docs/{,<locale>/}why.md` and
    `react_native.md`):
    - Cross-checks the summary numbers in `runtime_size_ledger.json` against the
-     underlying `arm64` byte counts and the web runtime's
-     `client/web/runtime/plan/testdata/size_ledger.json`.
+     underlying `arm64` byte counts, and verifies that the web runtime sizes in
+     `client/web/runtime/plan/testdata/size_ledger.json` stay under the rounded
+     upper bounds the docs publish ("under 40 kB"). The exact web byte ratchet
+     is `//client/web/runtime/plan:aether_runtime_build_test`'s job, so routine
+     web runtime changes don't churn translated docs.
    - Parses the code-generation, agent-loop, and runtime-cost tables and their
      prose breakdowns across English and every translated locale (`es`, `ja`,
      `ar`, and any future locale directory) so build size changes and locale
      translations cannot drift out of sync.
+   - Checks that `index.md`, `web.md`, and `release_packages.md` in every
+     locale state the web size bounds.
 """
 
 import argparse
@@ -99,6 +104,25 @@ _FORBIDDEN_IOS_ARCHIVE_PREFIXES = (
 )
 
 _REQUIRED_DOC_LOCALES = ("en", "es", "ja", "ar")
+
+# Published web runtime size bounds (`published_metrics.runtime_cost.web`) and
+# the `size_ledger.json` config each one bounds. Docs say "under N kB"; the
+# measured `min_gz_bytes` must stay strictly below N * 1000.
+WEB_SIZE_BOUNDS = {
+    "core_only_max_kb": "core_only",
+    "range_patching_max_kb": "tablebench",
+    "standard_spa_max_kb": "standard_spa",
+    "all_plugins_max_kb": "blank_template",
+}
+
+# Docs (in English and every locale directory) that publish web size bounds,
+# and which bounds each must state as `N kB`.
+_WEB_BOUND_DOCS = (
+    ("index.md", ("core_only_max_kb",)),
+    ("why.md", tuple(WEB_SIZE_BOUNDS)),
+    ("web.md", tuple(WEB_SIZE_BOUNDS)),
+    ("release_packages.md", ("core_only_max_kb", "standard_spa_max_kb")),
+)
 
 
 def gz9_size(data: bytes) -> int:
@@ -594,25 +618,27 @@ def check_ledger_math(
         f" deltas span [{min(savings)}, {max(savings)}]"
     )
 
-  # 5. Web: cross-check against the web runtime's `size_ledger.json`.
+  # 5. Web: the docs publish rounded upper bounds ("under 40 kB"), not exact
+  # sizes. The exact byte ratchet lives in the web runtime's `size_ledger.json`
+  # (enforced by `//client/web/runtime/plan:aether_runtime_build_test`); here
+  # we only verify that every measured size stays under its published bound.
   by_name = {c["name"]: c["min_gz_bytes"] for c in web_ledger["configs"]}
-  web_map = {
-      "core_only_kb": "core_only",
-      "range_patching_kb": "tablebench",
-      "standard_spa_kb": "standard_spa",
-      "all_plugins_kb": "blank_template",
-  }
-  for field, cfg_name in web_map.items():
+  for field, cfg_name in WEB_SIZE_BOUNDS.items():
     if cfg_name not in by_name:
       errors.append(f"{WEB_LEDGER_REL_PATH}: missing config `{cfg_name}`")
       continue
-    actual_kb = round(by_name[cfg_name] / 1000.0, 1)
-    if actual_kb != rc["web"][field]:
+    bound_kb = rc["web"][field]
+    measured = by_name[cfg_name]
+    if measured >= bound_kb * 1000:
       errors.append(
-          f"web.{field} is {rc['web'][field]} kB in {LEDGER_REL_PATH}, but"
-          f" `{cfg_name}` in {WEB_LEDGER_REL_PATH} is {by_name[cfg_name]} B"
-          f" ({actual_kb} kB); update why.md (all locales) and"
-          f" {LEDGER_REL_PATH}"
+          f"web.{field}: `{cfg_name}` in {WEB_LEDGER_REL_PATH} is"
+          f" {measured:,} B ({measured / 1000:.1f} kB), which is no longer"
+          f" under the published bound of {bound_kb} kB. Either shrink the"
+          f" runtime, or raise web.{field} deliberately in {LEDGER_REL_PATH}"
+          f" to the next round number and update every doc that publishes"
+          f" `{bound_kb} kB` (README.md, llms.txt, and index.md, why.md,"
+          f" web.md, and release_packages.md in apps/aetherux/src/docs and"
+          f" each locale directory)"
       )
 
   return errors
@@ -812,8 +838,8 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
           ],
           [_fmt_num(rc["ios"]["lean_mb"]), _fmt_num(rc["ios"]["full_mb"])],
           [
-              _fmt_num(rc["web"]["core_only_kb"]),
-              _fmt_num(rc["web"]["standard_spa_kb"]),
+              str(rc["web"]["core_only_max_kb"]),
+              str(rc["web"]["standard_spa_max_kb"]),
           ],
           [
               _fmt_num(rc["flutter"]["lean_mb"]),
@@ -849,10 +875,7 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
       _fmt_num(rc["ios"]["core_lean_mb"]),
       _fmt_num(rc["ios"]["swift_sdk_mb"]),
       "-Osize",
-      _fmt_num(rc["web"]["core_only_kb"]),
-      _fmt_num(rc["web"]["range_patching_kb"]),
-      _fmt_num(rc["web"]["standard_spa_kb"]),
-      _fmt_num(rc["web"]["all_plugins_kb"]),
+      *(f"`{rc['web'][field]} kB`" for field in WEB_SIZE_BOUNDS),
       *(str(x) for x in rc["web"]["dom_interactive_ms"]),
       _fmt_num(rc["flutter"]["ffi_lean_mb"]),
       _fmt_num(rc["flutter"]["dart_sdk_mb"]),
@@ -989,10 +1012,8 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
   mobile_lean_range = (
       f"{_fmt_num(min(lean_mbs))} to {_fmt_num(max(lean_mbs))} MB"
   )
-  web_spa_range = (
-      f"{_fmt_num(rc['web']['core_only_kb'])} to"
-      f" {_fmt_num(rc['web']['standard_spa_kb'])} kB"
-  )
+  web_core_bound = f"`{rc['web']['core_only_max_kb']} kB`"
+  web_spa_bound = f"`{rc['web']['standard_spa_max_kb']} kB`"
 
   companion_doc_tokens: tuple[tuple[str, tuple[str, ...]], ...] = (
       (
@@ -1002,7 +1023,8 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
               render_range,
               fix_range,
               mobile_lean_range,
-              web_spa_range,
+              web_core_bound,
+              web_spa_bound,
           ),
       ),
       (
@@ -1016,16 +1038,8 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
               render_range,
               fix_range,
               mobile_lean_range,
-              web_spa_range,
-          ),
-      ),
-      (
-          "apps/aetherux/src/docs/web.md",
-          (
-              f"{_fmt_num(rc['web']['core_only_kb'])} kB",
-              f"{_fmt_num(rc['web']['range_patching_kb'])} kB",
-              f"{_fmt_num(rc['web']['standard_spa_kb'])} kB",
-              f"{_fmt_num(rc['web']['all_plugins_kb'])} kB",
+              web_core_bound,
+              web_spa_bound,
           ),
       ),
       (
@@ -1063,6 +1077,20 @@ def check_docs_sync(project_root: str, ledger: dict[str, Any]) -> list[str]:
             f"{rel_doc}: missing expected benchmark metric `{tok}` from"
             f" {LEDGER_REL_PATH}"
         )
+
+  # Web runtime size bounds, in English and every locale directory.
+  for filename, fields in _WEB_BOUND_DOCS:
+    for loc, path in sorted(_discover_doc_locales(docs_dir, filename).items()):
+      rel = os.path.relpath(path, project_root).replace(os.sep, "/")
+      with open(path, "r", encoding="utf-8") as f:
+        doc_text = f.read()
+      for field in fields:
+        tok = f"`{rc['web'][field]} kB`"
+        if tok not in doc_text:
+          errors.append(
+              f"{rel}: missing web size bound {tok} (web.{field} in"
+              f" {LEDGER_REL_PATH}; locale `{loc}` drifted)"
+          )
 
   return errors
 

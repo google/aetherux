@@ -38,7 +38,7 @@ and React Native.
     SwiftUI, React, or Flutter components with zero model tokens for mechanical
     fixes.
 *   **[Embed AI-generated UI](quickstart)** *(`2.4 to 3.3 MB` mobile,
-    `7.6 kB` web)*: Compile request-time LLM UI in **any authoring
+    under `8 kB` web)*: Compile request-time LLM UI in **any authoring
     format**—Compose, SwiftUI, JSX, Flutter, or [A2UI](a2ui)—into data-only
     `.pb` payloads (`no WebView, no eval`) confined inside an untrusted
     capability sandbox in your Android, iOS, Web, Flutter, or React Native app.
