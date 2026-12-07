@@ -46,6 +46,11 @@ common:macos --@rules_rust//rust/settings:experimental_use_allocator_libraries_w
 common:macos --incompatible_enable_proto_toolchain_resolution
 test --test_output=errors
 
+# The two runs of the iOS SwiftUI suite (`aether_client_ios_test`, `..._flat_canvas_test`) share a
+# booted simulator, and with it UserDefaults and files: they take this resource to run one at a
+# time (client/ios/swiftui/BUILD).
+test --local_resources=aether_ios_swiftui_suite=1
+
 # `--config=ci`: what GitHub Actions runs (.github/workflows/ci.yml).
 common:ci --color=yes
 common:ci --curses=no
@@ -53,6 +58,11 @@ common:ci --show_progress_rate_limit=10
 build:ci --verbose_failures
 build:ci --keep_going
 test:ci --test_summary=terse
+# A test that fails is run once more, as the monorepo's TAP reruns failures; one
+# that passes the second time is reported FLAKY in the summary instead of
+# failing the build. Fix flaky tests at their cause: this keeps one from
+# blocking every pull request meanwhile.
+test:ci --flaky_test_attempts=2
 
 # Per-user overrides (remote cache, local paths) go in a git-ignored file.
 try-import %workspace%/user.bazelrc

@@ -418,8 +418,11 @@ public final class RuntimeObserver: @unchecked Sendable {
   /// so only a value type crosses the `@Sendable` closure boundary.
   private func post(_ batch: Data) {
     guard let request = makeRequest(batch) else { return }
-    queue.async { [weak self] in
-      self?.session.dataTask(with: request).resume()
+    // The session is resolved now, with the endpoint, so a line goes out through the session that
+    // was current when it was logged even if the queue only gets to it after that changes.
+    let session = self.session
+    queue.async {
+      session.dataTask(with: request).resume()
     }
   }
 

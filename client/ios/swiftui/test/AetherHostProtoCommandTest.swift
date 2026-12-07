@@ -551,11 +551,14 @@ extension AetherHostTests {
     XCTAssertEqual(stateStore.getState(key: "unthrottled"), "second")
   }
 
-  /// iOS debounces with `DispatchQueue.main.asyncAfter`, so this needs an expectation rather than
-  /// the synchronous scope the Android port uses.
+  /// iOS debounces on a `Task` that sleeps and then hops to the main actor, so this waits for the
+  /// result rather than using the synchronous scope the Android port uses.
   func testProtoActionDebounceCollapsesABurstIntoOneRun() {
     let stateStore = StateStore()
     stateStore.setState(key: "runs", value: "0")
+    // A scheduler of the test's own, as each canvas has, instead of the process-wide `.shared`.
+    let scheduler = ActionScheduler()
+    defer { scheduler.cancelAll() }
 
     // Each call increments via a distinct value so the final value reveals how many ran.
     for i in 1...3 {
@@ -564,19 +567,17 @@ extension AetherHostTests {
         stateStore: stateStore,
         navigationListener: nil,
         trust: .hostOwned,
-        actionKey: "search:onChange"
+        actionKey: "search:onChange",
+        scheduler: scheduler
       )
     }
 
     // Nothing should have run yet.
     XCTAssertNil(stateStore.getState(key: "debounced"))
 
-    let settled = expectation(description: "debounce settled")
-    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
-      // Only the last call in the burst survives.
-      if stateStore.getState(key: "debounced") == "call3" { settled.fulfill() }
-    }
-    wait(for: [settled], timeout: 2.0)
+    // Only the last call in the burst survives.
+    waitForDebounce("debounce settled") { stateStore.getState(key: "debounced") == "call3" }
+    XCTAssertEqual(stateStore.getState(key: "debounced"), "call3")
   }
 
   // MARK: - Capability commands and their trust boundary
@@ -702,6 +703,8 @@ extension AetherHostTests {
   /// instead of cancelling leading ones would pass the first test and fail this one.
   func testProtoActionDebounceKeepsTheLastValueOfABurst() {
     let stateStore = StateStore()
+    let scheduler = ActionScheduler()
+    defer { scheduler.cancelAll() }
 
     for value in ["a", "ab", "abc"] {
       handleProtoAction(
@@ -709,15 +712,34 @@ extension AetherHostTests {
         stateStore: stateStore,
         navigationListener: nil,
         trust: .hostOwned,
-        actionKey: "search:onChange"
+        actionKey: "search:onChange",
+        scheduler: scheduler
       )
     }
 
-    let settled = expectation(description: "debounce kept the newest value")
-    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(300)) {
-      if stateStore.getState(key: "query") == "abc" { settled.fulfill() }
+    waitForDebounce("debounce kept the newest value") {
+      stateStore.getState(key: "query") == "abc"
     }
-    wait(for: [settled], timeout: 2.0)
+    XCTAssertEqual(stateStore.getState(key: "query"), "abc")
+  }
+
+  /// Turns the main run loop until `condition` holds, failing after `turns` turns of 10 ms.
+  ///
+  /// A debounced body runs on a `Task` that sleeps `debounceMs` and then hops to the main actor.
+  /// These tests used to look once, 300 ms in, behind a 2 s `wait(for:)`; on a loaded CI runner
+  /// the task can wake later than that, and the failing run shows the process stalled outright
+  /// (the 2 s wait returned after 24 s, and timed out before the queued body could run). Counting
+  /// run-loop turns instead of wall-clock time means a stall costs one turn, after which the body
+  /// that was waiting for the main thread runs. A body that never runs, or keeps the wrong value,
+  /// still fails: the condition never holds.
+  private func waitForDebounce(
+    _ what: String, turns: Int = 1_000, file: StaticString = #filePath, line: UInt = #line,
+    _ condition: () -> Bool
+  ) {
+    for _ in 0..<turns where !condition() {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    XCTAssertTrue(condition(), "timed out waiting for \(what)", file: file, line: line)
   }
 
   /// `SERIALIZE_FORM` collects fields registered in `FormRegistry` for `form_node_id` and writes

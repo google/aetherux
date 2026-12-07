@@ -404,15 +404,43 @@ final class RenderFastPathTest: XCTestCase {
     makeSolidTestPngData(width: 2, height: 2, r: 0, g: 0, b: 255)
   }
 
+  /// Polls `condition` until it holds. A prefetch runs on detached `.utility` tasks, the lowest
+  /// priority work in the process, and CI runs this suite alongside other test targets and
+  /// compiles on a 3-core runner, where such tasks can wait seconds for a thread (the same macOS
+  /// job has stalled a 2 s main-thread wait for 22 s). The ceiling is therefore generous; a passing
+  /// run returns as soon as the condition holds. `detail` is appended to the failure so a timeout
+  /// shows what state the prefetch machinery was left in.
   private func pcWait(
-    timeout: TimeInterval = 5, _ what: String, _ condition: () -> Bool
+    timeout: TimeInterval = 30, _ what: String, detail: () -> String = { "" },
+    _ condition: () -> Bool
   ) async {
     let start = Date()
     while Date().timeIntervalSince(start) < timeout {
       if condition() { return }
       try? await Task.sleep(nanoseconds: 10_000_000)
     }
-    XCTFail("\(what) not met within \(timeout)s")
+    if condition() { return }
+    XCTFail("\(what) not met within \(timeout)s. \(detail())")
+  }
+
+  /// Counts the objects `ImageCache.memoryCache` drops while it is installed as the cache's
+  /// delegate. `NSCache` evicts on its own under system memory pressure, which no test can rule
+  /// out on a shared runner, so a prefetch test reports it when it fails.
+  final class CacheEvictionCounter: NSObject, NSCacheDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var evicted = 0
+
+    var count: Int {
+      lock.lock()
+      defer { lock.unlock() }
+      return evicted
+    }
+
+    func cache(_ cache: NSCache<AnyObject, AnyObject>, willEvictObject obj: Any) {
+      lock.lock()
+      evicted += 1
+      lock.unlock()
+    }
   }
 
   /// Serves a 2x2 PNG for every request and records the requested URLs.
@@ -560,9 +588,25 @@ final class RenderFastPathTest: XCTestCase {
       LazyPrefetch.shared.itemAppeared(scope: "pi_scope", index: 0, vp: vp, handles: handles)
       XCTAssertEqual(ImageCache.prefetchesInFlight, 0, "the flag off prefetches nothing")
 
+      // `NSCache.delegate` is unretained: keep the counter alive and detach it before it goes.
+      let evictions = CacheEvictionCounter()
+      ImageCache.memoryCache.delegate = evictions
+      defer { ImageCache.memoryCache.delegate = nil }
       PerfFlags.weightedPrefetch = true
       LazyPrefetch.shared.itemAppeared(scope: "pi_scope", index: 0, vp: vp, handles: handles)
-      await pcWait("items 1-4 prefetched") {
+      await pcWait(
+        "items 1-4 prefetched",
+        detail: {
+          let cached = (0..<10).filter {
+            ImageCache.memoryCache.object(forKey: urls[$0] as NSString) != nil
+          }
+          let failed = (0..<10).filter { ImageCache.failedLoads.failedRecently(urls[$0]) }
+          return "cached items \(cached), recently failed \(failed), "
+            + "in flight \(ImageCache.prefetchesInFlight), "
+            + "requested \(PrefetchURLProtocol.requestedUrls), "
+            + "memory cache evictions \(evictions.count)"
+        }
+      ) {
         (1...4).allSatisfy { ImageCache.memoryCache.object(forKey: urls[$0] as NSString) != nil }
       }
       await pcWait("prefetches finish") { ImageCache.prefetchesInFlight == 0 }

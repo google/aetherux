@@ -147,6 +147,24 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
   }
 
   /**
+   * [getState], or null once the store is closed, for a host's background drain, which can still be
+   * running when its screen closes the store on the UI thread.
+   */
+  internal fun getStateUnlessClosed(key: String): String? {
+    val handle =
+      try {
+        getRawHandle()
+      } catch (e: IllegalStateException) {
+        if (closed) return null else throw e
+      }
+    try {
+      return nativeGetState(handle, key)
+    } finally {
+      JniSafe.reachabilityFence(this)
+    }
+  }
+
+  /**
    * Returns a fine-grained Compose [androidx.compose.runtime.State] that recomposes only when [key]
    * changes, avoiding whole-tree invalidation.
    */
@@ -403,11 +421,17 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
 
   /**
    * Registered screen resource ids whose reactive dependencies (`dep_keys`) intersect [changedKeys]
-   * and whose effective URL or enabled status changed.
+   * and whose effective URL or enabled status changed. Empty once the store is closed: a host's
+   * background drain can still be running when its screen closes the store.
    */
   fun resourcesToRefetchForChangedKeys(changedKeys: Collection<String>): List<String> {
     if (changedKeys.isEmpty()) return emptyList()
-    val handle = getRawHandle()
+    val handle =
+      try {
+        getRawHandle()
+      } catch (e: IllegalStateException) {
+        if (closed) return emptyList() else throw e
+      }
     try {
       return nativeResourcesToRefetchForChangedKeys(handle, changedKeys.toTypedArray())?.toList()
         ?: emptyList()
@@ -765,8 +789,14 @@ class StateStore internal constructor(deferNativeInit: Boolean) : AutoCloseable 
     drainStateChanges(resolveValues = false).map { it.key }
 
   private fun drainStateChanges(resolveValues: Boolean): List<StateChange> {
-    if (closed) return emptyList()
-    val handle = getRawHandle()
+    // A host's background drain polls while its screen can close the store on the UI thread, so
+    // checking `closed` first is not enough: the close can land between the check and the read.
+    val handle =
+      try {
+        getRawHandle()
+      } catch (e: IllegalStateException) {
+        if (closed) return emptyList() else throw e
+      }
     try {
       if (!nativeHasPendingStateChanges(handle)) return emptyList()
 

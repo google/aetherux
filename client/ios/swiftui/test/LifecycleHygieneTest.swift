@@ -53,9 +53,13 @@ final class LifecycleHygieneTests: XCTestCase {
     super.tearDown()
   }
 
+  /// Polls `condition` on the main run loop. The observer posts from a `.utility` queue, and CI
+  /// runs this suite next to its flat-canvas twin and the macOS suite on a 3-core runner, where
+  /// utility work can wait seconds for a thread; the ceiling allows for that, and a passing run
+  /// returns as soon as the condition holds.
   @discardableResult
   private func waitUntil(
-    timeout: TimeInterval = 3, _ what: String, file: StaticString = #filePath,
+    timeout: TimeInterval = 15, _ what: String, file: StaticString = #filePath,
     line: UInt = #line, _ condition: () -> Bool
   ) -> Bool {
     let deadline = Date().addingTimeInterval(timeout)

@@ -427,6 +427,19 @@ final class WindowedRepeaterTests: XCTestCase {
     return page.pending == 0 ? maxScrolls : nil
   }
 
+  /// Scrolls to the bottom until the node `id` is mounted. One scroll is not enough: the content
+  /// keeps growing as the rows mounted by the last chunk are laid out, so the bottom one scroll
+  /// lands on can be above the real end, and on a loaded runner that layout can take longer than
+  /// any fixed wait after it. The question is whether the row can be reached by scrolling, so keep
+  /// scrolling to the current bottom.
+  private func scrollUntilMounted(_ page: Page, _ id: String, maxScrolls: Int = 40) -> Bool {
+    for _ in 0..<maxScrolls {
+      if page.mounted.contains(id) { return true }
+      page.scrollToBottom()
+    }
+    return page.mounted.contains(id)
+  }
+
   func testLazyRepeaterUnderAScrollMountsMoreAsItScrolls() throws {
     let page = try mount(scroll([repeater()]), items: 200)
     defer { page.tearDown() }
@@ -436,9 +449,7 @@ final class WindowedRepeaterTests: XCTestCase {
     let handles = try instanceHandles(page.viewport)
     XCTAssertEqual(handles.count, 200)
     XCTAssertEqual(Array(handles.prefix(48)), firstHandles)
-    page.scrollToBottom()
-    XCTAssertTrue(
-      page.wait(seconds: 2) { page.mounted.contains("list:199:row") }, "the last row is reachable")
+    XCTAssertTrue(scrollUntilMounted(page, "list:199:row"), "the last row is reachable")
   }
 
   func testUnwrappedRepeaterMountsMoreAsItScrolls() throws {
@@ -447,8 +458,7 @@ final class WindowedRepeaterTests: XCTestCase {
     XCTAssertEqual(page.pending, 152)
     XCTAssertTrue(page.mounted.contains("list"), "the lazy scroll watches the spliced repeater")
     XCTAssertNotNil(scrollUntilFullyMounted(page), "the feed never mounted fully")
-    page.scrollToBottom()
-    XCTAssertTrue(page.wait(seconds: 2) { page.mounted.contains("list:199:row") })
+    XCTAssertTrue(scrollUntilMounted(page, "list:199:row"), "the last row is reachable")
   }
 
   func testEagerRenderingsMountTheWholeFeedWithoutScrolling() throws {

@@ -106,11 +106,13 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npm run build
-      - uses: bazel-contrib/setup-bazel@4fd964a13a440a8aeb0be47350db2fc640f19ca8 # 0.15.0
+      - uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
           bazelisk-cache: true
           disk-cache: release-${{ matrix.target }}
           repository-cache: true
+          # A release's caches would evict CI's (GitHub keeps 10 GB).
+          cache-save: false
       - name: Build the tarballs
         run: |
           set -euo pipefail
