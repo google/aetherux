@@ -14,14 +14,14 @@
 
 # Aether — Compact LLM Reference (llms.txt)
 
-> Aether: Native UI. Built for agents. Start with `npx -y @aetherux/mcp` (no Aether runtime required): compile, validate, auto-fix (`0` tokens), pixel-fit (`0` tokens), render (`43 to 73 ms`), and simulate Compose (`.kt`), SwiftUI (`.swift`), React (`.tsx`), and Flutter (`.dart`) UI headlessly. When embedding live native surfaces inside existing Android, iOS, Web, Flutter, or React Native apps (`AetherHost` / `<aether-host>`), Aether renders compiled `.kt`, `.swift`, `.tsx`, `.dart`, `.md`, and A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) natively with `2.4 to 3.3 MB` compressed mobile delta (`7.6 to 37.9 kB` gzipped web) and `5 to 38 ms` warm compile. Follow the target project's authoring dialect and check Mode A vs. Mode B below before writing imports.
+> Aether: Native UI. Built for agents. Start with `npx -y @aetherux/mcp` (no Aether runtime required): compile, validate, auto-fix (`0` tokens), pixel-fit (`0` tokens), render (`43 to 73 ms`), and simulate Compose (`.kt`), SwiftUI (`.swift`), React (`.tsx`), and Flutter (`.dart`) UI headlessly. When embedding live native surfaces inside existing Android, iOS, Web, Flutter, or React Native apps (`AetherHost` / `<aether-host>`), Aether renders compiled `.kt`, `.swift`, `.tsx`, `.dart`, `.md`, and A2UI (`.a2ui`, `.a2ui.json`, `.a2ui.jsonl`) natively with `2.4 to 3.3 MB` compressed mobile delta (`7.6 to 38.0 kB` gzipped web) and `5 to 38 ms` warm compile. Follow the target project's authoring dialect and check Mode A vs. Mode B below before writing imports.
 
 ## 0. Adoption Paths and Benchmarks
 
 - **Path 1 — Verify UI with MCP (no runtime)**: Register `npx -y @aetherux/mcp` and pass `standalone: true` (CLI: `--standalone`) to `aether_validate`, `aether_fix`, `aether_fit`, `aether_render`, and `aether_sim`. Add `renderer` (`playwright`, `swiftui`, `paparazzi`, or `flutter`) for a native polish pass after Aether's fast coarse pass.
 - **Path 2 — Embed native surfaces (`AetherHost`)**: Mount `AetherHost` on Android (`com.google.aetherux:aether-compose`), iOS (`AetherUXSdk`), Web (`@aetherux/react` or `<aether-host>`), Flutter (`package:aether_flutter`), or React Native (`@aetherux/react-native`) to stream live A2UI or server-driven native UI without a `WebView`.
 - **Path 3 — Build a standalone multiplatform app**: Scaffold with `aether init <name> --dialect=compose|swiftui|jsx|flutter` and preview with `aether dev`.
-- **Measured benchmarks**: `5 to 38 ms` compile, `43 to 73 ms` PNG render, `37 to 67 ms` (`0` model turns) validate+fix+render; `100%` eval pass rate across 50 tasks (`95.2% to 97.1%` similarity); `2.4 to 3.3 MB` lean mobile (`+1.5 to 1.6 MB` with JS), `7.6 to 37.9 kB` web.
+- **Measured benchmarks**: `5 to 38 ms` compile, `43 to 73 ms` PNG render, `37 to 67 ms` (`0` model turns) validate+fix+render; `100%` eval pass rate across 50 tasks (`95.2% to 97.1%` similarity); `2.4 to 3.3 MB` lean mobile (`+1.5 to 1.6 MB` with JS), `7.6 to 38.0 kB` web.
 - **When another approach fits better**: Most of a screen is custom platform code (use host functions and native views), depends on an arbitrary third-party UI library, or is a game or custom canvas.
 
 ## 1. Mode A (Existing Apps Without Aether Runtime) vs. Mode B (Aether Apps) Import Rules

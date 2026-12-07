@@ -169,7 +169,7 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
 
 | 指標 | Android | iOS | ウェブ | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 4.2 MB) | 3.3 MB (JS ありで 4.8 MB) | 7.6 〜 37.9 kB | 2.4 MB (JS ありで 4.0 MB) |
+| アプリまたはページへの追加サイズ | 2.6 MB (JS ありで 4.2 MB) | 3.3 MB (JS ありで 4.8 MB) | 7.6 〜 38.0 kB | 2.4 MB (JS ありで 4.0 MB) |
 | 初回サーフェス描画までのコールド スタート | 44 〜 60 ms | 2 〜 41 ms | 24 〜 80 ms | 96 ms (ウォーム時 24 ms) |
 
 *   **アプリまたはページへの追加サイズ**は、ホスト UI ツールキットを
@@ -188,8 +188,8 @@ GEMINI_API_KEY=... aether evals --provider=gemini --model=gemini-3.8-flash \
     宣言的ビルドでは組み込みの Boa JavaScript エンジンを省略でき、
     圧縮サイズを `1.5 - 1.6 MB` 削減できます。ウェブでは、`7.6 kB` で
     宣言的ページ（`core_only`）をカバーし、`16.1 kB` でリスト範囲
-    パッチ適用を追加、`37.9 kB` で標準的な SPA（`spa`、`state`、
-    `range_patching`）をカバーし、`94.7 kB` ですべてのオプション
+    パッチ適用を追加、`38.0 kB` で標準的な SPA（`spa`、`state`、
+    `range_patching`）をカバーし、`94.8 kB` ですべてのオプション
     プラグインが有効になります。
 *   **React Native アプリ**: 既存の React Native アプリに
     [`@aetherux/react-native`](react_native) を追加すると、Android

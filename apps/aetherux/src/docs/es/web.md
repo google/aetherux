@@ -83,8 +83,8 @@ renderizadas en el servidor, carga `aether.js` y declara `<aether-host>`:
 Una app sin la entrada `web.plugins` incluye solo el entorno de ejecución
 declarativo principal (`7.6 kB` comprimido con gzip). Agregar
 `range_patching` lleva el paquete a `16.1 kB`, una SPA estándar (`spa`,
-`state` y `range_patching`) ocupa `37.9 kB` y habilitar todos los
-complementos opcionales ocupa `94.7 kB`. Configura los complementos en
+`state` y `range_patching`) ocupa `38.0 kB` y habilitar todos los
+complementos opcionales ocupa `94.8 kB`. Configura los complementos en
 `aether_app_config.json`:
 
 ```json

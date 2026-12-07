@@ -128,7 +128,7 @@ servidor:
 
     El empaquetador escribe HTML prerrenderizado, hojas de estilo con
     hash de contenido y el entorno de ejecución Direct-DOM minificado
-    (`7.6 kB` comprimido con gzip para páginas declarativas, `37.9 kB`
+    (`7.6 kB` comprimido con gzip para páginas declarativas, `38.0 kB`
     para SPA completas) en `dist/_aether/` y monta la pantalla raíz en
     `<div id="aether-root">`.
 
