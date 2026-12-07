@@ -227,7 +227,12 @@ class OfflineQueueTest : AetherHostTestBase() {
     server.offline = false
     OfflineQueue.flushAsync()
     val deadline = System.currentTimeMillis() + 5_000
-    while (System.currentTimeMillis() < deadline && server.seen.isEmpty()) Thread.sleep(10)
+    // The queue records the attempt after the server answers, so wait for the
+    // record, not just the request.
+    while (
+      System.currentTimeMillis() < deadline &&
+        OfflineQueue.readEntries().firstOrNull()?.attempts != 1
+    ) Thread.sleep(10)
     awaitPending(store, 2)
     // Only the oldest was tried: a later action never overtakes it.
     assertThat(server.seen).hasSize(1)
