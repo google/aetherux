@@ -148,6 +148,31 @@ jobs:
         run: bazel build --config=ci //...
       - name: Test
         run: bazel test --config=ci -- $(grep -v '^#' .github/bazel_targets.txt | xargs)
+      # The full disk cache compresses to about 7 GB, which with the Apple job's
+      # left main's caches over GitHub's 10 GB, and GitHub evicted this one.
+      # Keep the most recently used 6 GiB (Bazel refreshes an entry's mtime
+      # when it reads it) before setup-bazel saves the cache.
+      - name: Trim the Bazel disk cache
+        if: always() && github.event_name == 'push'
+        run: |
+          python3 - "$HOME/.cache/bazel-disk" 6 <<'EOF'
+          import os, sys
+          root, limit = sys.argv[1], float(sys.argv[2]) * 2**30
+          files = []
+          for d, _, names in os.walk(root):
+              for n in names:
+                  p = os.path.join(d, n)
+                  st = os.lstat(p)
+                  files.append((st.st_mtime, st.st_size, p))
+          total = sum(f[1] for f in files)
+          before = total
+          for _, size, p in sorted(files):
+              if total <= limit:
+                  break
+              os.remove(p)
+              total -= size
+          print(f"Disk cache: {before / 2**30:.1f} GiB -> {total / 2**30:.1f} GiB")
+          EOF
 
   # The Apple targets (Swift, iOS and macOS tests), which build on macOS hosts
   # only.

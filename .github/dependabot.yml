@@ -66,6 +66,13 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # The Compose compiler (`kotlinCompilerExtensionVersion`, which
+      # Dependabot can't edit) supports exactly one Kotlin version: bump Kotlin
+      # and the Compose compiler together, by hand.
+      - dependency-name: "org.jetbrains.kotlin*"
+      # `kotlin("...")` plugins, which Dependabot names without the prefix.
+      - dependency-name: "multiplatform"
+      - dependency-name: "plugin.serialization"
     groups:
       gradle-minor-and-patch:
         update-types: ["minor", "patch"]
