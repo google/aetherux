@@ -148,7 +148,7 @@ render a first surface in release builds:
 
 | Measure | Android | iOS | Web | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| Size added to an app or page | 2.6 MB (4.2 MB with JS) | 3.3 MB (4.8 MB with JS) | 7.6 to 37.9 kB | 2.4 MB (4.0 MB with JS) |
+| Size added to an app or page | 2.6 MB (4.2 MB with JS) | 3.3 MB (4.8 MB with JS) | 7.6 to 38.0 kB | 2.4 MB (4.0 MB with JS) |
 | Cold start to first rendered surface | 44 to 60 ms | 2 to 41 ms | 24 to 80 ms | 96 ms (24 ms warm) |
 
 *   **Size added to an app or page** is the compressed delivery delta of
@@ -164,8 +164,8 @@ render a first surface in release builds:
     embedded Boa JavaScript engine, saving `1.5 to 1.6 MB` compressed when
     surfaces use compiled expressions without imperative scripts. On the web,
     `7.6 kB` covers declarative pages (`core_only`), `16.1 kB` adds list range
-    patching, `37.9 kB` covers a standard SPA (`spa`, `state`, and
-    `range_patching`), and `94.7 kB` enables every optional plugin.
+    patching, `38.0 kB` covers a standard SPA (`spa`, `state`, and
+    `range_patching`), and `94.8 kB` enables every optional plugin.
 *   **React Native apps**: Adding [`@aetherux/react-native`](react_native) to an
     existing React Native app adds `5.0 MB` (`6.6 MB` with JS) to the Android
     download because it also brings in Jetpack Compose Runtime and Material 3,

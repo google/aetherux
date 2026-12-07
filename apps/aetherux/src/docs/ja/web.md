@@ -85,8 +85,8 @@ Chrome 90、Safari 14、Firefox 88、または Edge 90 以降を
 `web.plugins` の指定がないアプリでは、コアの宣言型ランタイムのみ
 （gzip 圧縮時 `7.6 kB`）が配信されます。`range_patching` を追加
 するとバンドルサイズは `16.1 kB` になり、標準的な SPA（`spa`、
-`state`、`range_patching`）では `37.9 kB`、すべてのオプション
-プラグインを有効にすると `94.7 kB` になります。プラグインは
+`state`、`range_patching`）では `38.0 kB`、すべてのオプション
+プラグインを有効にすると `94.8 kB` になります。プラグインは
 `aether_app_config.json` で設定します。
 
 ```json

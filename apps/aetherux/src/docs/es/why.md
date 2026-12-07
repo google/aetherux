@@ -165,7 +165,7 @@ de lanzamiento:
 
 | Medida | Android | iOS | Web | Flutter |
 | :--- | :---: | :---: | :---: | :---: |
-| Tamaño agregado a una app o página | 2.6 MB (4.2 MB con JS) | 3.3 MB (4.8 MB con JS) | 7.6 a 37.9 kB | 2.4 MB (4.0 MB con JS) |
+| Tamaño agregado a una app o página | 2.6 MB (4.2 MB con JS) | 3.3 MB (4.8 MB con JS) | 7.6 a 38.0 kB | 2.4 MB (4.0 MB con JS) |
 | Arranque en frío hasta la primera superficie renderizada | 44 a 60 ms | 2 a 41 ms | 24 a 80 ms | 96 ms (24 ms en caliente) |
 
 *   **Tamaño agregado a una app o página** es el delta de entrega
@@ -186,8 +186,8 @@ de lanzamiento:
     superficies usan expresiones compiladas sin scripts imperativos. En
     la web, `7.6 kB` cubren páginas declarativas (`core_only`),
     `16.1 kB` agregan aplicación de parches por rangos en listas,
-    `37.9 kB` cubren una SPA estándar (`spa`, `state` y
-    `range_patching`), y `94.7 kB` habilitan todos los complementos
+    `38.0 kB` cubren una SPA estándar (`spa`, `state` y
+    `range_patching`), y `94.8 kB` habilitan todos los complementos
     opcionales.
 *   **Apps de React Native**: Agregar
     [`@aetherux/react-native`](react_native) a una app existente de

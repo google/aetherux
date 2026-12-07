@@ -107,7 +107,7 @@ MCP latency on a 43-node interactive screen, code generation across 50 tasks
     and Flutter after the repair loop (`95.2% to 97.1%` design-to-code
     similarity).
 *   **Incremental runtime cost**: `2.4 to 3.3 MB` on mobile (`+1.5 to 1.6 MB`
-    with embedded JS) · `7.6 to 37.9 kB` on the web · `2 to 96 ms` cold start
+    with embedded JS) · `7.6 to 38.0 kB` on the web · `2 to 96 ms` cold start
     to first rendered surface.
 
 ## What Aether isn't

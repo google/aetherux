@@ -119,7 +119,7 @@ Build a standalone server-rendered or static web distribution:
 
     The bundler writes pre-rendered HTML, content-hashed stylesheets, and the
     minified Direct-DOM runtime (`7.6 kB` gzipped for declarative pages,
-    `37.9 kB` for full SPAs) under `dist/_aether/` and mounts the root screen in
+    `38.0 kB` for full SPAs) under `dist/_aether/` and mounts the root screen in
     `<div id="aether-root">`.
 
 2.  Upload `dist/` to a static bucket/CDN or serve it dynamically: see
