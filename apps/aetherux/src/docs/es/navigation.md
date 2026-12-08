@@ -63,6 +63,23 @@ Los valores admitidos de `transition` son `"slide-left"`,
 `"slide-right"`, `"fade"`, `"zoom"` y `"none"` (si se omite, los
 clientes infieren la dirección a partir de la jerarquía de rutas).
 
+### Subrutas dentro de la página
+
+Una pantalla puede contener su propia pila de vistas:
+`<Router initialPath="/home">` con hijos `<Route path="/details">` en
+JSX, `NavigationStack(path:)` en SwiftUI y `NavHost` con destinos
+`composable(...)` en Compose. Navegar a una de esas rutas
+(`router.push('/details')`, `path.append("/details")`,
+`navController.navigate("/details")`) cambia la vista visible en el
+mismo lugar: no se descarga ninguna página y la barra de direcciones
+conserva la URL de la pantalla. Con `historyMode="browser"`, cada cambio
+es una entrada del historial del navegador, así que los botones Atrás y
+Adelante del navegador y `router.back()` se mueven entre las vistas. Una
+ruta que declara el enrutador de la pantalla siempre se refiere a esa
+vista, aunque exista una página con la misma ruta, y funciona igual
+tanto en un servidor como en un alojamiento estático servido desde una
+subruta.
+
 ## Caché de diseño de tres niveles y SWR (`revalidate`)
 
 Los clientes resuelven los diseños en tres niveles: **Nivel 1** (caché

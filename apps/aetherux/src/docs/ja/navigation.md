@@ -75,6 +75,27 @@ src/
 クライアントはルート階層から遷移方向を推論
 します）。
 
+### ページ内サブルート
+
+画面は独自のビューのスタックを持てます。JSX では
+`<Route path="/details">` を子に持つ
+`<Router initialPath="/home">`、SwiftUI では
+`NavigationStack(path:)`、Compose では
+`composable(...)` のデスティネーションを持つ
+`NavHost` を使います。これらのパスのいずれかに
+遷移すると（`router.push('/details')`、
+`path.append("/details")`、
+`navController.navigate("/details")`）、表示中の
+ビューがその場で切り替わります。ページは取得されず、
+アドレスバーには画面の URL がそのまま残ります。
+`historyMode="browser"` を指定すると、切り替えの
+たびにブラウザの履歴にエントリが追加されるため、
+ブラウザの戻る・進むボタンや `router.back()` で
+ビュー間を移動できます。画面のルーターが宣言した
+パスは、同じパスのページが存在する場合でも常に
+そのビューを指し、サーバー上でもサブパス配下の
+静的ホスト上でも同じように動作します。
+
 ## 3 層レイアウトキャッシュと SWR（`revalidate`）
 
 クライアントは 3 つの層でレイアウトを解決します。
