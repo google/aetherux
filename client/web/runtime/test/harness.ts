@@ -101,6 +101,11 @@ export interface BootOptions {
    * that boot hands an untrusted route's module to.
    */
   afterRuntime?: (window: any) => void;
+  /**
+   * The URL the page is served at, in place of `https://aether.example/` +
+   * the route -- e.g. a static host's sub-path (`/apps/site/jsx/x.html`).
+   */
+  url?: string;
 }
 
 /** Reads a golden page (`blank/index`, `aetherux/jsx/02_interactive_states`, ...). */
@@ -158,7 +163,9 @@ export function bootGoldenPage(
   });
 
   const dom = new JSDOM(html, {
-    url: 'https://aether.example/' + route.split('/').slice(1).join('/'),
+    url:
+      options.url ??
+      'https://aether.example/' + route.split('/').slice(1).join('/'),
     runScripts: 'dangerously',
     pretendToBeVisual: true,
     virtualConsole,

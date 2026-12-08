@@ -2312,3 +2312,83 @@ describeDom('aetherux/jsx/09_todomvc golden page, booted', () => {
     expect(slotText(itemsLeft)).toBe('0 items left');
   });
 });
+
+describeDom('aetherux/jsx/04_navigation_routing golden page on a static host, booted', () => {
+  // The static export serves the app under a sub-path with `.html` URLs
+  // (`sys.base_path` / `sys.url_style`). `router.push('/details')` names a
+  // route of the lesson's in-page `<Router>`, so it switches the sub-route in
+  // place, as it does on a root-hosted server, and never resolves to a page
+  // (`/apps/site/details.html`, which the export does not have).
+  let page: BootedPage;
+
+  beforeEach(() => {
+    page = bootGoldenPage('aetherux/jsx/04_navigation_routing', {
+      url: 'https://cdn.example/apps/site/jsx/04_navigation_routing.html',
+      beforeBoot(window) {
+        const sysEl = window.document.getElementById('__AE_SYSTEM__');
+        const sys = JSON.parse(sysEl.textContent);
+        sysEl.textContent = JSON.stringify({
+          ...sys,
+          base_path: '/apps/site',
+          url_style: 'html',
+        });
+      },
+    });
+  });
+
+  afterEach(() => {
+    page.close();
+  });
+
+  const shown = (route: string): boolean => {
+    const el = page.document.querySelector(`[ae-router] [ae-route="${route}"]`);
+    return Boolean(el) && !el.hasAttribute('hidden');
+  };
+
+  async function settleHistory(): Promise<void> {
+    // jsdom fires `popstate` for `history.back()` on a later task.
+    for (let i = 0; i < 5; i++) await page.settle();
+  }
+
+  it('opens and leaves the details sub-route in place', async () => {
+    const {window, document} = page;
+    const pagePath = '/apps/site/jsx/04_navigation_routing.html';
+    expect(window.location.pathname).toBe(pagePath);
+    expect(page.Aether.utils.resolveBasePathTarget('/details')).toBe(
+      '/details',
+    );
+    // Other targets still resolve to pages under the base path.
+    expect(page.Aether.utils.resolveBasePathTarget('/jsx/05_x')).toBe(
+      '/apps/site/jsx/05_x.html',
+    );
+    expect(shown('/home')).toBeTrue();
+    expect(shown('/details')).toBeFalse();
+
+    document.querySelector('[ae-to="/details"]').click();
+    await settleHistory();
+    expect(shown('/details')).toBeTrue();
+    expect(shown('/home')).toBeFalse();
+    expect(window.location.pathname).toBe(pagePath);
+    expect(window.history.state?.subroute).toBe('/details');
+
+    // The details screen's Back button (`router.back()`).
+    const back = Array.from(
+      document.querySelectorAll('[ae-route="/details"] button'),
+    ).find((b: any) => b.textContent.trim() === 'Back') as HTMLElement;
+    back.click();
+    await settleHistory();
+    expect(shown('/home')).toBeTrue();
+    expect(shown('/details')).toBeFalse();
+    expect(window.location.pathname).toBe(pagePath);
+
+    // Forward again, then "Replace with /home" (`router.replace('/home')`).
+    document.querySelector('[ae-to="/details"]').click();
+    await settleHistory();
+    expect(shown('/details')).toBeTrue();
+    document.querySelector('[ae-to="/home"][ae-replace="true"]').click();
+    await settleHistory();
+    expect(shown('/home')).toBeTrue();
+    expect(window.location.pathname).toBe(pagePath);
+    expect(page.errors).toEqual([]);
+  });
+});

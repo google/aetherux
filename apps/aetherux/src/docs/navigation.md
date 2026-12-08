@@ -59,6 +59,20 @@ Supported `transition` values are `"slide-left"`, `"slide-right"`, `"fade"`,
 `"zoom"`, and `"none"` (when omitted, clients infer direction from the route
 hierarchy).
 
+### In-page sub-routes
+
+A screen can hold its own stack of views: `<Router initialPath="/home">` with
+`<Route path="/details">` children in JSX, `NavigationStack(path:)` in SwiftUI,
+and `NavHost` with `composable(...)` destinations in Compose. Navigating to one
+of those paths (`router.push('/details')`, `path.append("/details")`,
+`navController.navigate("/details")`) switches the visible view in place: no
+page is fetched and the address bar keeps the screen's URL. With
+`historyMode="browser"`, each switch is a browser history entry, so the
+browser's Back and Forward buttons and `router.back()` move between the views.
+A path the screen's router declares always means that view, even when a page
+with the same path exists, and it works the same on a server and on a static
+host under a base path.
+
 ## Three-tier layout cache and SWR (`revalidate`)
 
 Clients resolve layouts across three tiers: **Tier 1** (in-memory session
