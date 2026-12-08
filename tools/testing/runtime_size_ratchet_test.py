@@ -219,7 +219,7 @@ class RuntimeSizeRatchetTest(unittest.TestCase):
     with tempfile.TemporaryDirectory() as tmp:
       src_docs = os.path.join(_PROJECT_ROOT, "apps/aetherux/src/docs")
       dst_docs = os.path.join(tmp, "apps/aetherux/src/docs")
-      # copyfile, not copy2: Blaze's runfiles are read-only, and the copies
+      # copyfile, not copy2: runfiles can be read-only, and the copies
       # must be writable.
       shutil.copytree(src_docs, dst_docs, copy_function=shutil.copyfile)
       bound_kb = self.ledger["published_metrics"]["runtime_cost"]["web"][
