@@ -80,8 +80,6 @@ filegroup(
         "defs.bzl",
         "glama.json",
         "gradle.properties",
-        "gradlew",
-        "gradlew.bat",
         "install.sh",
         "llms.txt",
         "packaging/mcp/aether",
@@ -95,6 +93,10 @@ filegroup(
             ".github/**",
             "docs/**",
             "gradle/**",
+            # Optional so a checkout without the Gradle wrapper scripts
+            # still builds.
+            "gradlew",
+            "gradlew.bat",
         ],
         allow_empty = True,
     ),
