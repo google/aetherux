@@ -28,6 +28,8 @@ layout: "default"
 
 *   **حزمة تطوير Android (SDK)**: المستوى API 26 (Android 8.0) أو أحدث.
 *   **مكتبة Jetpack Compose**: الإصدار 1.5 أو أحدث.
+*   **لغة Kotlin**: الإصدار 2.1 أو أحدث، مع المكوّن الإضافي لمُجمِّع Compose
+    في Gradle.
 *   **سلسلة أدوات Java**: الإصدار JDK 17 مع تفعيل ميزة تحويل المكتبات
     الأساسية (Core Library Desugaring).
 
@@ -64,7 +66,7 @@ layout: "default"
     }
 
     dependencies {
-      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
       implementation("com.google.aetherux:aether-compose:1.2.0")
     }
     ```

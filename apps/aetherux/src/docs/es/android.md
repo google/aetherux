@@ -28,6 +28,8 @@ JavaScript en las rutas declarativas.
 
 *   **SDK de Android**: API 26 (Android 8.0) o superior.
 *   **Jetpack Compose**: 1.5 o superior.
+*   **Kotlin**: 2.1 o superior, con el plugin de Gradle del compilador de
+    Compose.
 *   **Cadena de herramientas de Java**: JDK 17 con desugaring de bibliotecas
     principales habilitado.
 
@@ -64,7 +66,7 @@ JavaScript en las rutas declarativas.
     }
 
     dependencies {
-      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
       implementation("com.google.aetherux:aether-compose:1.2.0")
     }
     ```

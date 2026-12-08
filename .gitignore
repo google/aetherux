@@ -11,6 +11,8 @@ evals/results/
 node_modules/
 .aether_cache/
 .gradle/
+# The Kotlin Gradle plugin's per-project caches.
+.kotlin/
 __pycache__/
 *.pyc
 .idea/

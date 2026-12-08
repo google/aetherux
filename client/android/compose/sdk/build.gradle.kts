@@ -12,8 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinVersion
+
 plugins {
   kotlin("android")
+  kotlin("plugin.compose")
   id("com.android.library")
   `maven-publish`
 }
@@ -30,15 +34,11 @@ android {
 
   buildFeatures { compose = true }
 
-  composeOptions { kotlinCompilerExtensionVersion = "1.5.8" }
-
   compileOptions {
     isCoreLibraryDesugaringEnabled = true
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
   }
-
-  kotlinOptions { jvmTarget = "17" }
 
   sourceSets {
     getByName("main") {
@@ -59,6 +59,18 @@ android {
       withJavadocJar()
     }
   }
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget.set(JvmTarget.JVM_17)
+    // The published library targets Kotlin 2.2 (language, API and the stdlib it depends on), so
+    // apps compiling with Kotlin 2.1 or later can use it: a compiler reads the metadata of the
+    // next Kotlin version.
+    languageVersion.set(KotlinVersion.KOTLIN_2_2)
+    apiVersion.set(KotlinVersion.KOTLIN_2_2)
+  }
+  coreLibrariesVersion = "2.2.21"
 }
 
 val generateNodeAccessors by
@@ -119,8 +131,8 @@ val generateNodeAccessors by
 tasks.named("preBuild") { dependsOn(generateNodeAccessors) }
 
 dependencies {
-  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
-  implementation("androidx.appcompat:appcompat:1.6.1")
+  coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+  implementation("androidx.appcompat:appcompat:1.8.0")
   implementation("androidx.core:core-ktx:1.12.0")
   implementation("androidx.compose.ui:ui:1.7.8")
   implementation("androidx.activity:activity-compose:1.8.2")
@@ -135,8 +147,8 @@ dependencies {
 
   // The flat canvas list host (AetherPerfFlags.flatCanvasLists, FlatCanvasHost.kt), and
   // ExploreByTouchHelper for the virtual a11y tree of its flat items.
-  implementation("androidx.recyclerview:recyclerview:1.3.2")
-  implementation("androidx.customview:customview:1.1.0")
+  implementation("androidx.recyclerview:recyclerview:1.4.0")
+  implementation("androidx.customview:customview:1.2.0")
 
   // WebViewCompat.startUpWebView, for MediaPrewarm.
   implementation("androidx.webkit:webkit:1.11.0")
@@ -144,7 +156,7 @@ dependencies {
   // Installs the app's baseline profile (ours + AndroidX's) on installs that don't come from Play
   // (sideload, other stores); Play delivers it at install time as dex metadata instead.
   // Compose UI already pulls it in transitively; named so the dependency is intentional.
-  implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+  implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
   // The system camera module (scanner/): Google's code scanner for one-shot QR scans. Its UI lives
   // in Play services, so it adds almost nothing to the app. CameraX and ML Kit come with the

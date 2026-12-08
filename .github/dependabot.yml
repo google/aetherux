@@ -66,13 +66,19 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-      # The Compose compiler (`kotlinCompilerExtensionVersion`, which
-      # Dependabot can't edit) supports exactly one Kotlin version: bump Kotlin
-      # and the Compose compiler together, by hand.
+      # Kotlin's minor releases are language releases: bump them by hand,
+      # together with the Bazel build's Kotlin (rules_kotlin and the Compose
+      # compiler plugin in bazel/android.MODULE.bazel). Patch releases come
+      # through; the Compose compiler Gradle plugin is versioned with Kotlin.
       - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-minor"]
       # `kotlin("...")` plugins, which Dependabot names without the prefix.
       - dependency-name: "multiplatform"
+        update-types: ["version-update:semver-minor"]
       - dependency-name: "plugin.serialization"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "plugin.compose"
+        update-types: ["version-update:semver-minor"]
     groups:
       gradle-minor-and-patch:
         update-types: ["minor", "patch"]
