@@ -28,6 +28,7 @@ Jetpack Compose 画面、モーダルボトムシート、`LazyColumn` アイテ
 
 *   **Android SDK**: API 26（Android 8.0）以上。
 *   **Jetpack Compose**: 1.5 以上。
+*   **Kotlin**: 2.1 以上（Compose コンパイラ Gradle プラグインを使用）。
 *   **Java ツールチェーン**: コアライブラリのデシュガーを有効にした
     JDK 17。
 
@@ -64,7 +65,7 @@ Jetpack Compose 画面、モーダルボトムシート、`LazyColumn` アイテ
     }
 
     dependencies {
-      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
       implementation("com.google.aetherux:aether-compose:1.2.0")
     }
     ```

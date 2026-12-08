@@ -2471,7 +2471,7 @@ def _agent_tools_config(config: dict[str, Any]) -> dict[str, Any]:
 def android_app_functions_enabled(config: dict[str, Any]) -> bool:
   """Whether `agent_tools.android_app_functions` opts the app into AppFunctions.
 
-  Off by default: AppFunctions need compileSdk 36, Kotlin 2 and the KSP plugin
+  Off by default: AppFunctions need compileSdk 36 and the KSP plugin
   (`com.google.devtools.ksp`), which the default Android harness does not use.
 
   Args:
@@ -2616,7 +2616,7 @@ def stage_android_app_functions(
       )
   print(
       f"✅ [Agent Tools] {len(tools)} tool(s) staged as AppFunctions"
-      " (requires compileSdk 36, Kotlin 2 and the KSP plugin)."
+      " (requires compileSdk 36 and the KSP plugin)."
   )
   return tools
 

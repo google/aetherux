@@ -27,6 +27,7 @@ or `LazyColumn` item. Surfaces render directly through Compose with no
 
 *   **Android SDK**: API 26 (Android 8.0) or higher.
 *   **Jetpack Compose**: 1.5 or higher.
+*   **Kotlin**: 2.1 or higher, with the Compose compiler Gradle plugin.
 *   **Java toolchain**: JDK 17 with core library desugaring enabled.
 
 ## Install the SDK
@@ -61,7 +62,7 @@ or `LazyColumn` item. Surfaces render directly through Compose with no
     }
 
     dependencies {
-      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+      coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
       implementation("com.google.aetherux:aether-compose:1.2.0")
     }
     ```
