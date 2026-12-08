@@ -234,7 +234,56 @@ String? _runCorpusCase(
   }
 }
 
+/// A packed lazy-scroll plan (`plan_lazy_scroll_packed`): header, 12 padding
+/// edges (NaN = unset), `items` (node, container, gap), `observed`, and the
+/// item width cap trailer.
+Int64List _packedLazyPlan({
+  required int items,
+  required List<int> observed,
+  double? itemMaxWidthDp,
+}) {
+  int f32(double v) {
+    final b = ByteData(4)..setFloat32(0, v, Endian.little);
+    return b.getUint32(0, Endian.little);
+  }
+
+  return Int64List.fromList([
+    items, 101, 102, items, observed.length,
+    for (var i = 0; i < 12; i++) f32(double.nan),
+    for (var i = 0; i < items; i++) ...[200 + i, 102, f32(0)],
+    ...observed,
+    if (itemMaxWidthDp != null) f32(itemMaxWidthDp),
+  ]);
+}
+
 void main() {
+  group('Lazy scroll packed plan', () {
+    test('decodes the item width cap of a centered column wrapper', () {
+      final plan = decodePackedLazyScrollPlan(
+        _packedLazyPlan(items: 3, observed: [101, 102], itemMaxWidthDp: 728),
+      );
+      expect(plan.isLazy, isTrue);
+      expect(plan.items.length, 3);
+      expect(plan.observedHandles, [101, 102]);
+      expect(plan.itemMaxWidthDp, 728.0);
+    });
+
+    test('a full-width wrapper or a plan without the trailer has no cap', () {
+      expect(
+        decodePackedLazyScrollPlan(
+          _packedLazyPlan(items: 3, observed: [101], itemMaxWidthDp: 0),
+        ).itemMaxWidthDp,
+        0.0,
+      );
+      expect(
+        decodePackedLazyScrollPlan(
+          _packedLazyPlan(items: 3, observed: [101]),
+        ).itemMaxWidthDp,
+        0.0,
+      );
+    });
+  });
+
   group('M1 ClientProtocol binary cursor decoders', () {
     test('decodes Command variants and nested Batch/Conditional payloads', () {
       final batchBytes = FlutterDevtools.encodeProtoJson(0, <String, Object?>{

@@ -538,6 +538,8 @@ rust_test(
         # The same routes linked as native clients receive them, for the tests that mount them.
         "//compilers/jsx:route_goldens_native",
         "//conformance:testdata/lazy_scroll_plans.json",
+        # The app rules the web SSR resolves classes with (`mod golden`).
+        "//apps/aetherux/src/styles:global.css",
         ":hermetic_test_fonts",
     ],
     # Tests share the core's process-wide state (the token resolver and style

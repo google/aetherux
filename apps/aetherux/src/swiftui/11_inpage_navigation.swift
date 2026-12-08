@@ -27,23 +27,26 @@ struct InPageNavigationScreen: View {
         nextPath: "12_streaming_ssr"
       )
 
-      FlowLayout(spacing: 12) {
-        Text("Chapters:")
-          .font(.subheadline.bold())
-          .foregroundStyle(AetherTheme.colors.text)
+      VStack(spacing: 0) {
+        FlowLayout(spacing: 12) {
+          Text("Chapters:")
+            .font(.subheadline.bold())
+            .foregroundStyle(AetherTheme.colors.text)
 
-        Link("Introduction", destination: URL(string: "#intro")!)
-          .tutorialNavPill()
-          .font(.caption.weight(.medium))
-          .foregroundStyle(AetherTheme.colors.textMuted)
-        Link("Features", destination: URL(string: "#features")!)
-          .tutorialNavPill()
-          .font(.caption.weight(.medium))
-          .foregroundStyle(AetherTheme.colors.textMuted)
-        Link("FAQ", destination: URL(string: "#faq")!)
-          .tutorialNavPill()
-          .font(.caption.weight(.medium))
-          .foregroundStyle(AetherTheme.colors.textMuted)
+          Link("Introduction", destination: URL(string: "#intro")!)
+            .tutorialNavPill()
+            .font(.caption.weight(.medium))
+            .foregroundStyle(AetherTheme.colors.textMuted)
+          Link("Features", destination: URL(string: "#features")!)
+            .tutorialNavPill()
+            .font(.caption.weight(.medium))
+            .foregroundStyle(AetherTheme.colors.textMuted)
+          Link("FAQ", destination: URL(string: "#faq")!)
+            .tutorialNavPill()
+            .font(.caption.weight(.medium))
+            .foregroundStyle(AetherTheme.colors.textMuted)
+        }
+        .tutorialColumn()
       }
       .padding(12)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,6 +129,7 @@ struct InPageNavigationScreen: View {
           .id("faq")
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

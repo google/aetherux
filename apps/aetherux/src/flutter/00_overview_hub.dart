@@ -183,121 +183,125 @@ class OverviewHub extends StatelessWidget {
                 bottom: BorderSide(color: theme.colorScheme.outlineVariant),
               ),
             ),
-            child: Row(
-              spacing: 8,
-              children: [
-                GestureDetector(
-                  onTap: () => router.pushNamed('/flutter/index'),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      SvgPicture.asset(
-                        theme.brightness == Brightness.dark
-                            ? '/images/aetherux_logo_white.svg'
-                            : '/images/aetherux_logo_black.svg',
-                        width: 132,
-                        height: 22,
-                        semanticsLabel: 'AetherUX',
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: Text(
-                    'Tutorial overview',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: kScreenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
+            child: TutorialColumn(
+              padding: EdgeInsets.zero,
+              child: Row(
+                spacing: 8,
                 children: [
-                  TutorialCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  GestureDetector(
+                    onTap: () => router.pushNamed('/flutter/index'),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       spacing: 8,
                       children: [
-                        Text(
-                          'Aether Tutorial',
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                        Text(
-                          'This interactive workspace provides a progressive tutorial suite. Select any card below to load the source code into your editor and preview the layout in the simulators.',
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: theme.colorScheme.onSurfaceVariant,
-                            height: 1.5,
-                          ),
+                        SvgPicture.asset(
+                          theme.brightness == Brightness.dark
+                              ? '/images/aetherux_logo_white.svg'
+                              : '/images/aetherux_logo_black.svg',
+                          width: 132,
+                          height: 22,
+                          semanticsLabel: 'AetherUX',
                         ),
                       ],
                     ),
                   ),
-                  Text(
-                    'Onboarding curriculum',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  Column(
-                    spacing: 12,
-                    children: [
-                      for (final lesson in _lessons)
-                        GestureDetector(
-                          key: ValueKey(lesson.id),
-                          onTap: () => router.pushNamed(lesson.route),
-                          child: Container(
-                            width: double.infinity,
-                            padding: kScreenPadding,
-                            decoration: BoxDecoration(
-                              color: lesson.tint,
-                              borderRadius: kCardBorderRadius,
-                              border: Border.all(
-                                color: theme.colorScheme.outlineVariant,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x0F000000),
-                                  blurRadius: 3,
-                                  offset: Offset(0, 1),
-                                ),
-                                BoxShadow(
-                                  color: Color(0x0A000000),
-                                  blurRadius: 2,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              spacing: 6,
-                              children: [
-                                Text(lesson.title, style: kCardTitleStyle),
-                                Text(
-                                  lesson.summary,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                    height: 1.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                    ],
+                  Padding(
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Text(
+                      'Tutorial overview',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              child: TutorialColumn(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    TutorialCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 8,
+                        children: [
+                          Text(
+                            'Aether Tutorial',
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                          Text(
+                            'This interactive workspace provides a progressive tutorial suite. Select any card below to load the source code into your editor and preview the layout in the simulators.',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: theme.colorScheme.onSurfaceVariant,
+                              height: 1.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      'Onboarding curriculum',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    Column(
+                      spacing: 12,
+                      children: [
+                        for (final lesson in _lessons)
+                          GestureDetector(
+                            key: ValueKey(lesson.id),
+                            onTap: () => router.pushNamed(lesson.route),
+                            child: Container(
+                              width: double.infinity,
+                              padding: kScreenPadding,
+                              decoration: BoxDecoration(
+                                color: lesson.tint,
+                                borderRadius: kCardBorderRadius,
+                                border: Border.all(
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x0F000000),
+                                    blurRadius: 3,
+                                    offset: Offset(0, 1),
+                                  ),
+                                  BoxShadow(
+                                    color: Color(0x0A000000),
+                                    blurRadius: 2,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 6,
+                                children: [
+                                  Text(lesson.title, style: kCardTitleStyle),
+                                  Text(
+                                    lesson.summary,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                      height: 1.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

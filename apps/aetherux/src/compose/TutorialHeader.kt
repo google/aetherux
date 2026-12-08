@@ -38,46 +38,49 @@ fun TutorialHeader(
   homeLabel: String = "🏠 Tutorial",
   modifier: Modifier = Modifier,
 ) {
-  Row(
-    modifier = modifier.tutorialHeaderContainer().fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    // Tutorial Hub button
-    TextButton(
-      onClick = { navigate(homePath, prefetch = "hover", transition = "fade") },
-      modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
-      contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
-    ) {
-      Text(text = homeLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-
-    // Prev / Next action pill group
+  // The bar spans the screen; its contents line up with the page column.
+  Column(modifier = modifier.tutorialHeaderContainer().fillMaxWidth()) {
     Row(
-      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.tutorialHeaderRow().tutorialColumn(),
+      horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Previous button
-      if (prevPath != null) {
-        TextButton(
-          onClick = { navigate(prevPath, prefetch = "hover", transition = "slide-right") },
-          modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
-          contentPadding =
-            ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
-        ) {
-          Text(text = prevLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        }
+      // Tutorial Hub button
+      TextButton(
+        onClick = { navigate(homePath, prefetch = "hover", transition = "fade") },
+        modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+        contentPadding = ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
+      ) {
+        Text(text = homeLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
       }
 
-      // Next button
-      if (nextPath != null) {
-        TextButton(
-          onClick = { navigate(nextPath, prefetch = "eager", transition = "slide-left") },
-          modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
-          contentPadding =
-            ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
-        ) {
-          Text(text = nextLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+      // Prev / Next action pill group
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        // Previous button
+        if (prevPath != null) {
+          TextButton(
+            onClick = { navigate(prevPath, prefetch = "hover", transition = "slide-right") },
+            modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
+          ) {
+            Text(text = prevLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          }
+        }
+
+        // Next button
+        if (nextPath != null) {
+          TextButton(
+            onClick = { navigate(nextPath, prefetch = "eager", transition = "slide-left") },
+            modifier = Modifier.tutorialNavPill().height(ButtonDefaults.ExtraSmallContainerHeight),
+            contentPadding =
+              ButtonDefaults.contentPaddingFor(ButtonDefaults.ExtraSmallContainerHeight),
+          ) {
+            Text(text = nextLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+          }
         }
       }
     }

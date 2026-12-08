@@ -18,6 +18,7 @@ package com.google.aetherux.render
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -101,7 +102,40 @@ internal class LazyScrollPlan(
   val size: Int,
   val contentPadding: PaddingValues,
   val observedHandles: LongArray = LongArray(0),
+  /**
+   * The widest an item may be, in dp, when the hoisted wrapper is a centered column (`max-width`
+   * with `align-self: center`); 0 when items take the list's full width. Items are capped at it and
+   * centered between [contentPadding], where the eager column puts them.
+   */
+  val itemMaxWidthDp: Float = 0f,
 ) {
+  /**
+   * The list's left and right padding in px for a list [widthPx] wide: [contentPadding] plus, under
+   * [itemMaxWidthDp], an equal share on each side of whatever width the capped items leave.
+   */
+  fun horizontalPaddingPx(
+    widthPx: Int,
+    density: Density,
+    layoutDir: androidx.compose.ui.unit.LayoutDirection,
+  ): IntArray {
+    val left = with(density) { contentPadding.calculateLeftPadding(layoutDir).roundToPx() }
+    val right = with(density) { contentPadding.calculateRightPadding(layoutDir).roundToPx() }
+    if (itemMaxWidthDp <= 0f || widthPx <= 0) return intArrayOf(left, right)
+    val cap = with(density) { itemMaxWidthDp.dp.roundToPx() }
+    val extra = (widthPx - left - right - cap).coerceAtLeast(0) / 2
+    return intArrayOf(left + extra, right + extra)
+  }
+
+  /** A lazy item's width cap: the item centered at [itemMaxWidthDp] at most (no-op without one). */
+  fun itemWidthModifier(): Modifier =
+    if (itemMaxWidthDp > 0f) {
+      Modifier.fillMaxWidth()
+        .wrapContentWidth(Alignment.CenterHorizontally)
+        .widthIn(max = itemMaxWidthDp.dp)
+    } else {
+      Modifier
+    }
+
   private var indexByHandle: HashMap<Long, Int>? = null
   private var keys: Array<Any>? = null
   private var contentTypes: LongArray? = null
@@ -609,6 +643,8 @@ private const val PACKED_HEADER_LEN = 5
 private const val PACKED_PADDING_LEN = 12
 private const val PACKED_ITEM_STRIDE = 3
 private const val PACKED_PLACEHOLDER_BIT = 1L shl 32
+/** Trailing slots after the observed handles: the item width cap (`f32` dp bits, 0 for none). */
+private const val PACKED_TRAILER_LEN = 1
 
 /** The packed padding edge at [slot] (an `f32` dp, NaN when unset). */
 private fun packedEdge(packed: LongArray, slot: Int): TypedEdge? {
@@ -762,6 +798,12 @@ internal fun planLazyScrollItems(
     size = size,
     contentPadding = contentPadding,
     observedHandles = observedHandles,
+    itemMaxWidthDp =
+      if (packed.size >= observedStart + observedCount + PACKED_TRAILER_LEN) {
+        Float.fromBits(packed[observedStart + observedCount].toInt()).takeIf { it > 0f } ?: 0f
+      } else {
+        0f
+      },
   )
 }
 

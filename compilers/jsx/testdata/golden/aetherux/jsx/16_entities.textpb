@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_L9dDBu"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_7jwnx1"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_ttP7sy"
         type: NODE_TYPE_STACK
         children {
-          id: "n_PE7Ro5"
+          id: "n_7jwnx1"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_ku0FTm"
+            id: "n_ttP7sy"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/15_async_resources"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_GEjpOT"
-          type: NODE_TYPE_BUTTON
+          id: "n_PE7Ro5"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_ku0FTm"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_GEjpOT"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/15_async_resources"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_wwAGnb"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/17_i18n"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_amhWrE"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/17_i18n"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_5REnrEPs8d3"
+      lfh: "lfh_cFrdCckbjiY"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_amhWrE"
+      id: "n_ObZcw7"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_ObZcw7"
+        id: "n_s1GsAA"
         type: NODE_TYPE_STACK
         children {
-          id: "n_s1GsAA"
+          id: "n_5RnIF3"
           children {
-            id: "n_5RnIF3"
+            id: "n_JH4YJw"
             type: NODE_TYPE_STACK
             children {
-              id: "n_JH4YJw"
+              id: "n_nwMeNZ"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 16: Normalized entities and cross-screen sync"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_nwMeNZ"
+              id: "n_1mtuSs"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Lesson 15 and this screen share the inventory_items entity set, so each product is stored once. Save an edit here and Lesson 15 shows it immediately, before the server answers. If the server rejects the change, it is rolled back on both screens."
@@ -217,12 +227,12 @@ root {
           }
         }
         children {
-          id: "n_1mtuSs"
+          id: "n_nR0BNr"
           children {
-            id: "n_nR0BNr"
+            id: "n_1GHRRU"
             type: NODE_TYPE_STACK
             children {
-              id: "n_1GHRRU"
+              id: "n_0pe49g"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_SPAN
               text_value: "Product"
@@ -239,13 +249,13 @@ root {
               }
             }
             children {
-              id: "n_0pe49g"
+              id: "n_mzwO4N"
               type: NODE_TYPE_STACK
               children {
-                id: "n_mzwO4N"
+                id: "n_i4CAic"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_i4CAic"
+                  id: "n_EeVkdJ"
                   type: NODE_TYPE_TEXT
                   text_value: "Coffee Maker"
                 }
@@ -341,10 +351,10 @@ root {
                 a11y_role: "button"
               }
               children {
-                id: "n_EeVkdJ"
+                id: "n_r4r1Ro"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_r4r1Ro"
+                  id: "n_NeJLMV"
                   type: NODE_TYPE_TEXT
                   text_value: "Earbuds"
                 }
@@ -440,10 +450,10 @@ root {
                 a11y_role: "button"
               }
               children {
-                id: "n_NeJLMV"
+                id: "n_IJPy0k"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_IJPy0k"
+                  id: "n_4U8hVR"
                   type: NODE_TYPE_TEXT
                   text_value: "Keyboard"
                 }
@@ -599,15 +609,15 @@ root {
           }
         }
         children {
-          id: "n_4U8hVR"
+          id: "n_94O8J0"
           children {
-            id: "n_94O8J0"
+            id: "n_vf6SEx"
             type: NODE_TYPE_STACK
             children {
-              id: "n_vf6SEx"
+              id: "n_uhRrVl"
               type: NODE_TYPE_STACK
               children {
-                id: "n_uhRrVl"
+                id: "n_87yHZO"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_H2
                 state_bindings {
@@ -706,7 +716,7 @@ root {
                 }
               }
               children {
-                id: "n_87yHZO"
+                id: "n_cCsVMp"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 state_bindings {
@@ -836,10 +846,10 @@ root {
               }
             }
             children {
-              id: "n_cCsVMp"
+              id: "n_QsabQS"
               type: NODE_TYPE_STACK
               children {
-                id: "n_QsabQS"
+                id: "n_3CEudd"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Price"
@@ -856,13 +866,13 @@ root {
                 }
               }
               children {
-                id: "n_3CEudd"
+                id: "n_HslKhG"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_HslKhG"
+                  id: "n_LXfY4h"
                   type: NODE_TYPE_BUTTON
                   children {
-                    id: "n_LXfY4h"
+                    id: "n_pMXe8K"
                     type: NODE_TYPE_TEXT
                     text_value: "− $10"
                   }
@@ -1050,7 +1060,7 @@ root {
                   a11y_role: "button"
                 }
                 children {
-                  id: "n_pMXe8K"
+                  id: "n_CXrwv5"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   state_bindings {
@@ -1148,10 +1158,10 @@ root {
                   }
                 }
                 children {
-                  id: "n_CXrwv5"
+                  id: "n_gN8Mzy"
                   type: NODE_TYPE_BUTTON
                   children {
-                    id: "n_gN8Mzy"
+                    id: "n_jHMhXW"
                     type: NODE_TYPE_TEXT
                     text_value: "+ $10"
                   }
@@ -1348,10 +1358,10 @@ root {
               }
             }
             children {
-              id: "n_jHMhXW"
+              id: "n_FS51Tt"
               type: NODE_TYPE_STACK
               children {
-                id: "n_FS51Tt"
+                id: "n_22nLP0"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 text_value: "Stock status"
@@ -1368,7 +1378,7 @@ root {
                 }
               }
               children {
-                id: "n_22nLP0"
+                id: "n_ocGvKx"
                 type: NODE_TYPE_SEGMENTED_CONTROL
                 state_bindings {
                   ast {
@@ -1426,13 +1436,13 @@ root {
               }
             }
             children {
-              id: "n_ocGvKx"
+              id: "n_KmZfG4"
               type: NODE_TYPE_STACK
               children {
-                id: "n_KmZfG4"
+                id: "n_6xhZBB"
                 type: NODE_TYPE_STACK
                 children {
-                  id: "n_6xhZBB"
+                  id: "n_sHAJx8"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Simulate server error (404)"
@@ -1449,7 +1459,7 @@ root {
                   }
                 }
                 children {
-                  id: "n_sHAJx8"
+                  id: "n_ORTtsF"
                   type: NODE_TYPE_TEXT
                   semantic_tag: SEMANTIC_TAG_SPAN
                   text_value: "Save to an endpoint that does not exist, so the change is rolled back."
@@ -1473,7 +1483,7 @@ root {
                 }
               }
               children {
-                id: "n_ORTtsF"
+                id: "n_snmmxG"
                 type: NODE_TYPE_SWITCH
                 state_bindings {
                   ast {
@@ -1496,13 +1506,13 @@ root {
               }
             }
             children {
-              id: "n_snmmxG"
+              id: "n_OxF6td"
               type: NODE_TYPE_STACK
               children {
-                id: "n_OxF6td"
+                id: "n_NApFK1"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_NApFK1"
+                  id: "n_rq6VOu"
                   type: NODE_TYPE_TEXT
                   text_value: "Discard"
                 }
@@ -1588,10 +1598,10 @@ root {
                 a11y_role: "button"
               }
               children {
-                id: "n_rq6VOu"
+                id: "n_5fObSX"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_5fObSX"
+                  id: "n_J5vrXq"
                   type: NODE_TYPE_TEXT
                   text_value: "Save changes"
                 }
@@ -1899,9 +1909,9 @@ root {
               }
             }
             children {
-              id: "n_J5vrXq"
+              id: "n_efCDs9"
               children {
-                id: "n_efCDs9"
+                id: "n_S5jTwC"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_SPAN
                 state_bindings {
@@ -2193,12 +2203,12 @@ root {
           }
         }
         children {
-          id: "n_S5jTwC"
+          id: "n_vV19B5"
           children {
-            id: "n_vV19B5"
+            id: "n_9KIpFy"
             type: NODE_TYPE_STACK
             children {
-              id: "n_9KIpFy"
+              id: "n_WfZKjL"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "See it on Lesson 15"
@@ -2230,7 +2240,7 @@ root {
               }
             }
             children {
-              id: "n_WfZKjL"
+              id: "n_A5H0oe"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "The catalog there reads the same entities, so saved prices and Low Stock badges are already live without a network fetch. This demo is served from static files: Reload from server on Lesson 15 fetches the original catalog again, where a real backend would return the saved values."
@@ -2260,13 +2270,13 @@ root {
               }
             }
             children {
-              id: "n_A5H0oe"
+              id: "n_ht33w6"
               type: NODE_TYPE_STACK
               children {
-                id: "n_ht33w6"
+                id: "n_DDlNrD"
                 type: NODE_TYPE_BUTTON
                 children {
-                  id: "n_DDlNrD"
+                  id: "n_z8rzF2"
                   type: NODE_TYPE_TEXT
                   text_value: "Open Lesson 15 →"
                 }
@@ -2360,6 +2370,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

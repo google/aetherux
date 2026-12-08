@@ -183,6 +183,39 @@ class UiParityTest(unittest.TestCase):
     self.assertEqual(cats.get("render.text.color"), 1, cats)
     self.assertEqual(cats.get("render.text.content"), 1, cats)
 
+  def test_centered_column_accepts_content_inside_the_column(self):
+    prims = {
+        "width": 1440.0,
+        "texts": [{"text": "Title", "rect": [340.0, 80.0, 900.0, 100.0]}],
+        "hits": [{"text": "Next", "rect": [1050.0, 10.0, 1100.0, 40.0]}],
+    }
+    self.assertEqual(ui_parity.centered_column_violations(prims), [])
+
+  def test_centered_column_reports_full_width_content(self):
+    prims = {
+        "width": 1440.0,
+        "texts": [{"text": "Title", "rect": [16.0, 80.0, 200.0, 100.0]}],
+        "hits": [{"text": "Next", "rect": [1380.0, 10.0, 1424.0, 40.0]}],
+    }
+    found = ui_parity.centered_column_violations(prims)
+    self.assertEqual(len(found), 2, found)
+    self.assertIn("'Title'", found[0])
+
+  def test_centered_column_needs_a_wide_viewport_and_text(self):
+    self.assertNotEqual(
+        ui_parity.centered_column_violations({"width": 390.0, "texts": []}), []
+    )
+    self.assertEqual(
+        ui_parity.centered_column_violations({"width": 1440.0, "texts": []}),
+        ["draws no text"],
+    )
+
+  def test_tutorial_routes(self):
+    self.assertTrue(ui_parity.is_tutorial_route("00_overview_hub"))
+    self.assertTrue(ui_parity.is_tutorial_route("17_i18n"))
+    self.assertFalse(ui_parity.is_tutorial_route("index"))
+    self.assertFalse(ui_parity.is_tutorial_route("lazy_feed_item"))
+
   def test_layout_shift_is_reported_once(self):
     jsx = {
         "texts": [_prim_text("A", 0), _prim_text("B", 40), _prim_text("C", 80)]

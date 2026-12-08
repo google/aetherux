@@ -72,6 +72,7 @@ struct NavigationRoutingScreen: View {
             )
           }
           .padding(16)
+          .tutorialColumn()
         }
       }
       .tutorialScreenContainer()
@@ -80,23 +81,26 @@ struct NavigationRoutingScreen: View {
         switch route {
         case "/details":
           VStack(spacing: 0) {
-            HStack(spacing: 8) {
-              Button("Back") {
-                path.removeLast()
+            VStack(spacing: 0) {
+              HStack(spacing: 8) {
+                Button("Back") {
+                  path.removeLast()
+                }
+                .buttonStyle(.borderless)
+                .controlSize(.small)
+
+                Spacer()
+
+                Text("Sub-route details")
+                  .tutorialTitleMedium()
+                  .accessibilityHeading(.h2)
+
+                Spacer()
+
+                Color.clear
+                  .frame(width: 60, height: 1)
               }
-              .buttonStyle(.borderless)
-              .controlSize(.small)
-
-              Spacer()
-
-              Text("Sub-route details")
-                .tutorialTitleMedium()
-                .accessibilityHeading(.h2)
-
-              Spacer()
-
-              Color.clear
-                .frame(width: 60, height: 1)
+              .tutorialColumn()
             }
             .padding(12)
             .frame(maxWidth: .infinity)
@@ -143,6 +147,7 @@ struct NavigationRoutingScreen: View {
                 )
               }
               .padding(16)
+              .tutorialColumn()
             }
           }
           .frame(maxWidth: .infinity, maxHeight: .infinity)

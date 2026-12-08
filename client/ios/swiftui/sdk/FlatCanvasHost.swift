@@ -1272,8 +1272,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
         guard let newPlan = outcome.plan else { return }
         let newItems = FlatItems.of(plan: newPlan, vp: vp)
         let snapDensity = CGFloat(snap.density)
-        let rawW =
-          snap.boundsWidth - (newPlan.padding.leading + newPlan.padding.trailing) * snapDensity
+        let rawW = newPlan.itemSpan(boundsWidth: snap.boundsWidth, density: snapDensity).width
         let widthPx = Int32(max(0, rawW.rounded(.down)))
         var eagerHeights: [Int64: CGFloat]? = nil
         if widthPx > 0 {
@@ -1869,7 +1868,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
         let prevHeight = itemHeights[index]
         bindFallbackCell(existingCell, item: item)
         let d = CGFloat(density)
-        let itemWidth = max(0, bounds.width - (p.padding.leading + p.padding.trailing) * d)
+        let itemWidth = p.itemSpan(boundsWidth: bounds.width, density: d).width
         let measuredSize = existingCell.controller.sizeThatFits(
           in: CGSize(width: itemWidth, height: .greatestFiniteMagnitude))
         let newHeight = max(0, measuredSize.height.rounded())
@@ -1889,7 +1888,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     private func contentWidth() -> Int32 {
       guard let p = plan else { return 0 }
       let d = CGFloat(density)
-      let w = bounds.width - (p.padding.leading + p.padding.trailing) * d
+      let w = p.itemSpan(boundsWidth: bounds.width, density: d).width
       return Int32(max(0, w.rounded(.down)))
     }
 
@@ -2258,8 +2257,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
     private func updateMountedFrames() {
       guard let p = plan else { return }
       let d = CGFloat(density)
-      let x = p.padding.leading * d
-      let w = max(0, bounds.width - (p.padding.leading + p.padding.trailing) * d)
+      let (x, w) = p.itemSpan(boundsWidth: bounds.width, density: d)
       for (idx, view) in boundFlatViews where idx < itemYOffsets.count {
         view.frame = CGRect(x: x, y: itemYOffsets[idx], width: w, height: itemHeights[idx])
       }
@@ -2356,8 +2354,7 @@ internal final class PrebuiltFlatScrollMount: @unchecked Sendable {
       }
 
       let d = CGFloat(density)
-      let itemX = p.padding.leading * d
-      let itemWidth = max(0, bounds.width - (p.padding.leading + p.padding.trailing) * d)
+      let (itemX, itemWidth) = p.itemSpan(boundsWidth: bounds.width, density: d)
       let handles = p.itemHandles
       let placeholders = p.placeholders
       let adjustments = p.topAdjustments

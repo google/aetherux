@@ -10,72 +10,21 @@ root {
   type: NODE_TYPE_STACK
   children {
     id: "n_RrY6ZY"
-    type: NODE_TYPE_BUTTON
-    children {
-      id: "n_dCgQVv"
-      type: NODE_TYPE_TEXT
-      state_bindings {
-        ast {
-          ident_expr {
-            name: "homeLabel"
-          }
-        }
-        field: BINDING_FIELD_VALUE
-      }
-    }
-    actions {
-      trigger: "onClick"
-      commands {
-        type: COMMAND_TYPE_NAVIGATE
-        navigate_params {
-          screen_id_expr {
-            ident_expr {
-              name: "homePath"
-            }
-          }
-          prefetch_strategy: PREFETCH_STRATEGY_HOVER
-          transition: SCREEN_TRANSITION_FADE
-        }
-      }
-    }
-    variant: COMPONENT_VARIANT_GHOST
-    size: COMPONENT_SIZE_SM
-    a11y_role: "button"
-    layout_style {
-      text_style {
-        font_size {
-          token_key: "text-xs"
-        }
-        font_weight: 600
-      }
-    }
-    class_selectors: "tutorial-nav-pill"
-  }
-  children {
-    id: "n_Is9FqM"
     type: NODE_TYPE_STACK
     children {
-      id: "n_4Cspmj"
+      id: "n_dCgQVv"
       type: NODE_TYPE_BUTTON
       children {
-        id: "n_qML9hQ"
+        id: "n_Is9FqM"
         type: NODE_TYPE_TEXT
         state_bindings {
           ast {
             ident_expr {
-              name: "prevLabel"
+              name: "homeLabel"
             }
           }
           field: BINDING_FIELD_VALUE
         }
-      }
-      state_bindings {
-        ast {
-          ident_expr {
-            name: "prevPath"
-          }
-        }
-        field: BINDING_FIELD_CONDITIONAL_RENDER
       }
       actions {
         trigger: "onClick"
@@ -84,11 +33,11 @@ root {
           navigate_params {
             screen_id_expr {
               ident_expr {
-                name: "prevPath"
+                name: "homePath"
               }
             }
             prefetch_strategy: PREFETCH_STRATEGY_HOVER
-            transition: SCREEN_TRANSITION_SLIDE_RIGHT
+            transition: SCREEN_TRANSITION_FADE
           }
         }
       }
@@ -106,63 +55,126 @@ root {
       class_selectors: "tutorial-nav-pill"
     }
     children {
-      id: "n_MX3Tdn"
-      type: NODE_TYPE_BUTTON
+      id: "n_4Cspmj"
+      type: NODE_TYPE_STACK
       children {
-        id: "n_hMWHIE"
-        type: NODE_TYPE_TEXT
+        id: "n_qML9hQ"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_MX3Tdn"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
+              ident_expr {
+                name: "prevLabel"
+              }
+            }
+            field: BINDING_FIELD_VALUE
+          }
+        }
         state_bindings {
           ast {
             ident_expr {
-              name: "nextLabel"
+              name: "prevPath"
             }
           }
-          field: BINDING_FIELD_VALUE
+          field: BINDING_FIELD_CONDITIONAL_RENDER
         }
-      }
-      state_bindings {
-        ast {
-          ident_expr {
-            name: "nextPath"
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id_expr {
+                ident_expr {
+                  name: "prevPath"
+                }
+              }
+              prefetch_strategy: PREFETCH_STRATEGY_HOVER
+              transition: SCREEN_TRANSITION_SLIDE_RIGHT
+            }
           }
         }
-        field: BINDING_FIELD_CONDITIONAL_RENDER
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
       }
-      actions {
-        trigger: "onClick"
-        commands {
-          type: COMMAND_TYPE_NAVIGATE
-          navigate_params {
-            screen_id_expr {
+      children {
+        id: "n_hMWHIE"
+        type: NODE_TYPE_BUTTON
+        children {
+          id: "n_DXfrEb"
+          type: NODE_TYPE_TEXT
+          state_bindings {
+            ast {
               ident_expr {
-                name: "nextPath"
+                name: "nextLabel"
               }
             }
-            prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-            transition: SCREEN_TRANSITION_SLIDE_LEFT
+            field: BINDING_FIELD_VALUE
           }
         }
+        state_bindings {
+          ast {
+            ident_expr {
+              name: "nextPath"
+            }
+          }
+          field: BINDING_FIELD_CONDITIONAL_RENDER
+        }
+        actions {
+          trigger: "onClick"
+          commands {
+            type: COMMAND_TYPE_NAVIGATE
+            navigate_params {
+              screen_id_expr {
+                ident_expr {
+                  name: "nextPath"
+                }
+              }
+              prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+              transition: SCREEN_TRANSITION_SLIDE_LEFT
+            }
+          }
+        }
+        variant: COMPONENT_VARIANT_GHOST
+        size: COMPONENT_SIZE_SM
+        a11y_role: "button"
+        layout_style {
+          text_style {
+            font_size {
+              token_key: "text-xs"
+            }
+            font_weight: 600
+          }
+        }
+        class_selectors: "tutorial-nav-pill"
       }
-      variant: COMPONENT_VARIANT_GHOST
-      size: COMPONENT_SIZE_SM
-      a11y_role: "button"
       layout_style {
-        text_style {
-          font_size {
-            token_key: "text-xs"
-          }
-          font_weight: 600
+        gap {
+          dp: 8.0
         }
+        direction: STACK_DIRECTION_HORIZONTAL
+        align_items: CSS_ALIGN_CENTER
       }
-      class_selectors: "tutorial-nav-pill"
     }
     layout_style {
-      gap {
-        dp: 8.0
-      }
       direction: STACK_DIRECTION_HORIZONTAL
+      justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
       align_items: CSS_ALIGN_CENTER
     }
+    class_selectors: "tutorial-header-row"
+    class_selectors: "tutorial-column"
+    class_selectors: "_c_2DlP8q"
   }
   component_props {
     key: "component_name"
@@ -174,9 +186,7 @@ root {
     width {
       percentage: 1.0
     }
-    direction: STACK_DIRECTION_HORIZONTAL
-    justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-    align_items: CSS_ALIGN_CENTER
+    direction: STACK_DIRECTION_VERTICAL
   }
   class_selectors: "tutorial-header-container"
 }

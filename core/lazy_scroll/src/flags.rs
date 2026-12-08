@@ -23,6 +23,7 @@ pub const RENDER_FLAG_STYLE_PADDING: u64 = 1 << 0;
 pub const RENDER_FLAG_HAS_SIZE_CONSTRAINTS: u64 = 1 << 11;
 pub const RENDER_FLAG_HAS_ASPECT_RATIO_OR_FLEX: u64 = 1 << 12;
 pub const RENDER_FLAG_HAS_BACKGROUND_COLOR: u64 = 1 << 13;
+pub const RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT: u64 = 1 << 16;
 pub const RENDER_FLAG_HAS_REACTIVE_BINDINGS: u64 = 1 << 23;
 pub const RENDER_FLAG_NEEDS_DEPENDENCY_SCOPE: u64 = 1 << 24;
 pub const RENDER_FLAG_IS_PLAIN_STATIC_TEXT: u64 = 1 << 25;
@@ -30,6 +31,7 @@ pub const RENDER_FLAG_HAS_CONTAINER_LAYOUT: u64 = 1 << 27;
 pub const RENDER_FLAG_HAS_LOCAL_SCOPE_OR_VISIBILITY: u64 = 1 << 28;
 pub const RENDER_FLAG_MAY_READ_LOCAL_STORE: u64 = 1 << 29;
 pub const RENDER_FLAG_HAS_LAYOUT_STYLE: u64 = 1 << 34;
+pub const RENDER_FLAG_HAS_CLASS_SELECTORS: u64 = 1 << 36;
 pub const RENDER_FLAG_SUBTREE_HAS_OVERLAY_OR_LIFECYCLE: u64 = 1 << 38;
 pub const RENDER_FLAG_FLATTENABLE: u64 = 1 << 39;
 pub const RENDER_FLAG_MAY_BE_INVALIDATED: u64 = 1 << 40;
@@ -39,6 +41,7 @@ pub const RENDER_FLAG_HAS_MIN_MAX_WIDTH: u64 = 1 << 43;
 pub const RENDER_FLAG_HAS_MIN_MAX_HEIGHT: u64 = 1 << 44;
 pub const RENDER_FLAG_IS_HORIZONTAL_STACK: u64 = 1 << 45;
 pub const RENDER_FLAG_HAS_NON_STRETCH_ALIGN_ITEMS: u64 = 1 << 46;
+pub const RENDER_FLAG_HAS_ALIGN_SELF: u64 = 1 << 47;
 pub const RENDER_FLAG_HAS_JUSTIFY_CONTENT: u64 = 1 << 48;
 pub const RENDER_FLAG_HAS_GAP: u64 = 1 << 49;
 pub const RENDER_FLAG_HAS_FLEX_WRAP: u64 = 1 << 50;
@@ -75,6 +78,14 @@ pub const HOISTABLE_WRAPPER_FLAGS: u64 = RENDER_FLAG_STYLE_PADDING
     | RENDER_FLAG_IS_PLAIN_STATIC_TEXT
     | RENDER_FLAG_MAY_BE_INVALIDATED
     | RENDER_FLAG_FLATTENABLE;
+
+/// Flags a centered column wrapper may carry on top of
+/// [`HOISTABLE_WRAPPER_FLAGS`]: its `align-self: center` (which the core
+/// reports as position-or-alignment) and the classes it was styled with. The
+/// planner checks separately that the alignment is `center` and nothing is
+/// positioned (`is_centered_column`).
+pub const CENTERED_COLUMN_WRAPPER_FLAGS: u64 =
+    HOISTABLE_WRAPPER_FLAGS | RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT | RENDER_FLAG_HAS_CLASS_SELECTORS;
 
 /// Flags an EACH may carry and still be spliced: layout, gap/direction/
 /// alignment, a full-width size, plus what a repeater always has (its items

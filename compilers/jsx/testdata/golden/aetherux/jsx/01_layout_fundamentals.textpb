@@ -16,46 +16,14 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_e0UN3i"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_AbdwYP"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_WlwgUm"
         type: NODE_TYPE_STACK
         children {
-          id: "n_ivP0PT"
+          id: "n_AbdwYP"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_w0xGbG"
+            id: "n_WlwgUm"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
@@ -64,7 +32,7 @@ root {
               navigate_params {
                 screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_SaQq7d"
-          type: NODE_TYPE_BUTTON
+          id: "n_ivP0PT"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_w0xGbG"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_SaQq7d"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/00_overview_hub"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_PAEl8F"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/02_interactive_states"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_tqlBd8"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/02_interactive_states"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_1Gkxn0RFrVY"
+      lfh: "lfh_aJGvbDcCFK6"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_tqlBd8"
+      id: "n_7g2RhB"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_7g2RhB"
+        id: "n_L5K7m4"
         type: NODE_TYPE_STACK
         children {
-          id: "n_L5K7m4"
+          id: "n_oVrnqx"
           children {
-            id: "n_oVrnqx"
+            id: "n_2L8Dv0"
             type: NODE_TYPE_STACK
             children {
-              id: "n_2L8Dv0"
+              id: "n_GAPTzt"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 1: Layout primitives"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_GAPTzt"
+              id: "n_kqx9DW"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Learn the foundational building blocks of AetherUX layouts: Stack for vertical or horizontal arrangements, Box for borders and container styles, and typography weights."
@@ -240,7 +250,7 @@ root {
           }
         }
         children {
-          id: "n_kqx9DW"
+          id: "n_YgepIp"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Layout structures"
@@ -248,22 +258,22 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_YgepIp"
+          id: "n_C5VFMS"
           children {
-            id: "n_C5VFMS"
+            id: "n_S9C1dI"
             type: NODE_TYPE_STACK
             children {
-              id: "n_S9C1dI"
+              id: "n_ejUL9f"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H4
               text_value: "Horizontal stack (row layout)"
               a11y_heading_level: 4
             }
             children {
-              id: "n_ejUL9f"
+              id: "n_9P0xmE"
               type: NODE_TYPE_STACK
               children {
-                id: "n_9P0xmE"
+                id: "n_vZjhib"
                 semantic_tag: SEMANTIC_TAG_DIV
                 layout_style {
                   width {
@@ -292,7 +302,7 @@ root {
                 }
               }
               children {
-                id: "n_vZjhib"
+                id: "n_iOOYVQ"
                 semantic_tag: SEMANTIC_TAG_DIV
                 layout_style {
                   width {
@@ -321,7 +331,7 @@ root {
                 }
               }
               children {
-                id: "n_iOOYVQ"
+                id: "n_EZ7IRn"
                 semantic_tag: SEMANTIC_TAG_DIV
                 layout_style {
                   width {
@@ -406,21 +416,21 @@ root {
           }
         }
         children {
-          id: "n_EZ7IRn"
+          id: "n_Audv4M"
           children {
-            id: "n_Audv4M"
+            id: "n_WEwf0j"
             type: NODE_TYPE_STACK
             children {
-              id: "n_WEwf0j"
+              id: "n_Ju1WDY"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Style box containers"
               a11y_heading_level: 3
             }
             children {
-              id: "n_Ju1WDY"
+              id: "n_5EkGzv"
               children {
-                id: "n_5EkGzv"
+                id: "n_ALyAdF"
                 type: NODE_TYPE_IMAGE
                 semantic_tag: SEMANTIC_TAG_IMG
                 url: "/images/bath.png"
@@ -462,7 +472,7 @@ root {
               }
             }
             children {
-              id: "n_ALyAdF"
+              id: "n_eBfQi8"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "A Box acts as a generic layout container. By setting borders, padding, shadows, and clipBounds, you can build cards that match native platform styling."
@@ -541,19 +551,19 @@ root {
           }
         }
         children {
-          id: "n_eBfQi8"
+          id: "n_j6a44J"
           children {
-            id: "n_j6a44J"
+            id: "n_WVRk9c"
             type: NODE_TYPE_STACK
             children {
-              id: "n_WVRk9c"
+              id: "n_a6lCvx"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H4
               text_value: "Format text and font sizes"
               a11y_heading_level: 4
             }
             children {
-              id: "n_a6lCvx"
+              id: "n_NW2SA0"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Headline (2xl / bold)"
@@ -587,7 +597,7 @@ root {
               }
             }
             children {
-              id: "n_NW2SA0"
+              id: "n_SqX6mB"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Subheadline (lg / semibold)"
@@ -621,7 +631,7 @@ root {
               }
             }
             children {
-              id: "n_SqX6mB"
+              id: "n_wgEmr4"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Body text (base / regular)"
@@ -655,7 +665,7 @@ root {
               }
             }
             children {
-              id: "n_wgEmr4"
+              id: "n_s5YvDV"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Caption or secondary metadata (xs / muted)"
@@ -757,6 +767,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

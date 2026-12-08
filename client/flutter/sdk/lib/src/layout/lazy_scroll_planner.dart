@@ -34,6 +34,10 @@ const int _packedHeaderLen = 5;
 const int _packedPaddingLen = 12;
 const int _packedItemStride = 3;
 
+/// Trailing words after the observed handles: the item width cap of a centered
+/// column wrapper (`f32` dp bits, `0.0` when items take the full width).
+const int _packedTrailerLen = 1;
+
 /// Reason a `SCROLL_VIEW` stayed on the eager layout path, matching the
 /// declaration order of `aether_lazy_scroll::LazyScrollKeepReason`.
 enum LazyScrollKeepReason {
@@ -143,6 +147,7 @@ final class LazyScrollPlan {
     required this.wrapperPadding,
     required this.items,
     required this.observedHandles,
+    this.itemMaxWidthDp = 0.0,
   });
 
   /// Non-negative when lazy virtualization is eligible; negative when the
@@ -154,6 +159,12 @@ final class LazyScrollPlan {
   final LazyEdgePadding wrapperPadding;
   final List<LazyScrollItem> items;
   final List<int> observedHandles;
+
+  /// When the hoisted wrapper is a centered column (`max-width` with
+  /// `align-self: center`), the widest an item may be in dp
+  /// (`item_max_width_dp`); `0.0` when items take the list's full width. The
+  /// host caps every item at it and centers it inside the content padding.
+  final double itemMaxWidthDp;
 
   /// Whether this `SCROLL_VIEW` should mount lazily via `ListView.builder`.
   bool get isLazy => status >= 0;
@@ -173,6 +184,7 @@ final class LazyScrollPlan {
     wrapperPadding: wrapperPadding,
     items: items,
     observedHandles: observedHandles,
+    itemMaxWidthDp: itemMaxWidthDp,
   );
 }
 
@@ -308,6 +320,11 @@ LazyScrollPlan? planAetherLazyScroll({
   return decoded;
 }
 
+/// Decodes a packed plan from `c_upb_tree_plan_lazy_scroll` (exposed for
+/// tests; hosts call [planAetherLazyScroll]).
+LazyScrollPlan decodePackedLazyScrollPlan(Int64List words) =>
+    _decodePackedPlan(words);
+
 LazyScrollPlan _decodePackedPlan(Int64List words) {
   final status = words[0];
   final svHandle = words[1];
@@ -346,6 +363,11 @@ LazyScrollPlan _decodePackedPlan(Int64List words) {
     observed.add(words[cursor]);
     cursor += 1;
   }
+  var itemMaxWidthDp = 0.0;
+  if (cursor + _packedTrailerLen <= words.length) {
+    final cap = _f32FromLowBits(words[cursor]);
+    if (cap.isFinite && cap > 0) itemMaxWidthDp = cap;
+  }
 
   return LazyScrollPlan(
     status: status,
@@ -355,5 +377,6 @@ LazyScrollPlan _decodePackedPlan(Int64List words) {
     wrapperPadding: wrapperPad,
     items: List<LazyScrollItem>.unmodifiable(items),
     observedHandles: List<int>.unmodifiable(observed),
+    itemMaxWidthDp: itemMaxWidthDp,
   );
 }

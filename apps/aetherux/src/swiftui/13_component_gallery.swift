@@ -379,6 +379,7 @@ struct ComponentGalleryScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_jBkZv6"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_FLDJqD"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_1VWtma"
         type: NODE_TYPE_STACK
         children {
-          id: "n_o6fdhH"
+          id: "n_FLDJqD"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_KgxXde"
+            id: "n_1VWtma"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/11_inpage_navigation"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_6qQH8L"
-          type: NODE_TYPE_BUTTON
+          id: "n_o6fdhH"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_KgxXde"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_6qQH8L"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/11_inpage_navigation"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_6ub85X"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/13_component_gallery"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_KjSoaq"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/13_component_gallery"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_5fpBGRalIFG"
+      lfh: "lfh_hdu5NDyg27g"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_KjSoaq"
+      id: "n_o9zEeT"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_o9zEeT"
+        id: "n_1ZgUjm"
         type: NODE_TYPE_STACK
         children {
-          id: "n_1ZgUjm"
+          id: "n_x9o5O5"
           children {
-            id: "n_x9o5O5"
+            id: "n_aZ5lSy"
             type: NODE_TYPE_STACK
             children {
-              id: "n_aZ5lSy"
+              id: "n_OOMBX1"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 12: Server-side streaming and Suspense"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_OOMBX1"
+              id: "n_sEtS1u"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Learn how out-of-order HTML stream chunks and Suspense boundaries deliver fast initial time-to-first-byte (TTFB) shells with minimal layout shifts."
@@ -217,12 +227,12 @@ root {
           }
         }
         children {
-          id: "n_sEtS1u"
+          id: "n_XOB3wd"
           children {
-            id: "n_XOB3wd"
+            id: "n_BEijAG"
             type: NODE_TYPE_STACK
             children {
-              id: "n_BEijAG"
+              id: "n_AmOvS2"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H2
               text_value: "Initial server shell"
@@ -254,7 +264,7 @@ root {
               }
             }
             children {
-              id: "n_AmOvS2"
+              id: "n_Wx7fNz"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "The server delivers everything above the <Suspense /> boundary synchronously in the first HTTP response chunk, minimizing layout shifts and optimizing network efficiency."
@@ -336,15 +346,15 @@ root {
           }
         }
         children {
-          id: "n_Wx7fNz"
+          id: "n_S2d20Y"
           type: NODE_TYPE_SUSPENSE
           children {
-            id: "n_S2d20Y"
+            id: "n_ecvLWv"
             children {
-              id: "n_ecvLWv"
+              id: "n_9HBy9U"
               type: NODE_TYPE_STACK
               children {
-                id: "n_9HBy9U"
+                id: "n_vRUi5r"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_H3
                 text_value: "Streamed subtree with Suspense"
@@ -376,7 +386,7 @@ root {
                 }
               }
               children {
-                id: "n_vRUi5r"
+                id: "n_rn04iQ"
                 type: NODE_TYPE_TEXT
                 semantic_tag: SEMANTIC_TAG_P
                 text_value: "The server streams this section after initial paint using <template> and <script> DOM replacement without requiring client-side stream reader libraries."
@@ -458,10 +468,10 @@ root {
             }
           }
           children {
-            id: "n_NxiOen"
+            id: "n_rHerii"
             type: NODE_TYPE_FALLBACK
             children {
-              id: "n_rn04iQ"
+              id: "n_NxiOen"
               semantic_tag: SEMANTIC_TAG_DIV
               animation {
                 name: "ae-pulse"
@@ -530,6 +540,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

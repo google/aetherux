@@ -885,7 +885,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
     return result
   }
 
-  /// Regression test for Lesson 01 `object-fit: cover` image filling (`n_5EkGzv`) and Lesson 02
+  /// Regression test for Lesson 01 `object-fit: cover` image filling (`n_ALyAdF`) and Lesson 02
   /// reactive counter text centering (`badge_counter_text`) and greeting baseline alignment
   /// (`Hello,` + `Stranger`).
   func testLesson01And02_imageCoverAndTextAlignmentParity() throws {
@@ -895,7 +895,7 @@ final class FlexLayoutBoundsTest: XCTestCase {
 
     let r = try XCTUnwrap(try standardRun(fonts: .native))
     let bounds01 = try XCTUnwrap(r.routeBounds["01_layout_fundamentals"])
-    let imgRect = try XCTUnwrap(bounds01["n_5EkGzv"])
+    let imgRect = try XCTUnwrap(bounds01["n_ALyAdF"])
     XCTAssertEqual(imgRect.width, 294.0, accuracy: 1.0, "bath.png must fill card width (294pt)")
     XCTAssertEqual(imgRect.height, 120.0, accuracy: 1.0, "bath.png must fill card height (120pt)")
 
@@ -911,8 +911,8 @@ final class FlexLayoutBoundsTest: XCTestCase {
       "FastTextLayout.placeSubviews must shape badge_counter_text across 48px (not intrinsic 18px) so '0' centers"
     )
 
-    let helloRect = try XCTUnwrap(bounds02["n_I4lhf0"])
-    let strangerRect = try XCTUnwrap(bounds02["n_4eE1ax"])
+    let helloRect = try XCTUnwrap(bounds02["n_4eE1ax"])
+    let strangerRect = try XCTUnwrap(bounds02["n_DV6Xpv"])
     XCTAssertEqual(
       helloRect.y, strangerRect.y, accuracy: 1.0,
       "'Hello,' and 'Stranger' must share the same vertical alignment"

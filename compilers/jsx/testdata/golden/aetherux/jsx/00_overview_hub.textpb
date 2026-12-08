@@ -96,15 +96,13 @@ root {
           class_selectors: "tutorial-header-subtitle"
         }
         layout_style {
-          width {
-            percentage: 1.0
-          }
           gap {
             dp: 8.0
           }
           direction: STACK_DIRECTION_HORIZONTAL
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-column"
       }
       semantic_tag: SEMANTIC_TAG_DIV
       layout_style {
@@ -1107,6 +1105,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

@@ -28,7 +28,7 @@ export default function StreamingSsrDemo(props: any) {
           nextPath="13_component_gallery"
         />
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson Intro Card */}
             <div
               style={{

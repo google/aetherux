@@ -295,6 +295,7 @@ struct GlobalEntitiesScreen: View {
           }
         }
         .padding(16)
+        .tutorialColumn()
       }
     }
     .tutorialScreenContainer()

@@ -159,6 +159,18 @@ pub trait LazyScrollHost {
     fn height(&self, node: Self::Node) -> Option<Length>;
     /// `LayoutStyle.max_height`.
     fn max_height(&self, node: Self::Node) -> Option<Length>;
+    /// `LayoutStyle.min_width`.
+    fn min_width(&self, node: Self::Node) -> Option<Length>;
+    /// `LayoutStyle.max_width`.
+    fn max_width(&self, node: Self::Node) -> Option<Length>;
+    /// `LayoutStyle.align_self` (empty when unset).
+    fn align_self(&self, node: Self::Node) -> Cow<'_, str>;
+    /// Whether `LayoutStyle.box_sizing` is `content-box` (the default is
+    /// `border-box`).
+    fn is_content_box(&self, node: Self::Node) -> bool;
+    /// Whether the node is taken out of flow or offset: an absolute or fixed
+    /// `position`, or any `inset` edge.
+    fn is_positioned(&self, node: Self::Node) -> bool;
     /// `UINode.image_width` (0 when unset).
     fn image_width(&self, node: Self::Node) -> i32;
     /// `UINode.image_height` (0 when unset).
@@ -220,6 +232,12 @@ pub struct LazyScrollPlan<N> {
     pub scroll_view_padding: Insets,
     /// The hoisted wrapper's padding.
     pub wrapper_padding: Insets,
+    /// When the hoisted wrapper is a centered column (`max-width` with
+    /// `align-self: center`), the widest an item may be, in dp: its max width
+    /// less its horizontal padding (for `border-box`). The host caps every
+    /// item at this width and centers it between the content padding, which
+    /// is where the eager column puts it.
+    pub item_max_width_dp: Option<f32>,
     /// The EACH nodes whose instances were spliced into [`Self::items`], in
     /// order. A host mounting a repeater window grows these as it scrolls.
     pub spliced_repeaters: Vec<N>,
@@ -407,6 +425,10 @@ pub fn plan_lazy_scroll_items<H: LazyScrollHost>(
     if wrapper_padding.has_fraction() {
         return Err(Keep::PercentagePadding);
     }
+    let item_max_width_dp = match wrapper {
+        Some(w) => centered_column_item_max_width(host, w, &wrapper_padding),
+        None => None,
+    };
 
     // The ScrollView's own eager column spaces its children by its dp gap,
     // whatever its justify; a hoisted wrapper spaces them like its own column.
@@ -435,6 +457,7 @@ pub fn plan_lazy_scroll_items<H: LazyScrollHost>(
         items: planner.items,
         scroll_view_padding: sv_padding,
         wrapper_padding,
+        item_max_width_dp,
         spliced_repeaters: planner.spliced_repeaters,
         mean_weight,
     })
@@ -559,18 +582,73 @@ fn is_hoistable_wrapper<H: LazyScrollHost>(host: &H, node: H::Node, scroll_view:
     if node_type_of(flags) != NODE_TYPE_STACK || host.has_host_override("stack") {
         return false;
     }
-    if trait_bits(flags) & !HOISTABLE_WRAPPER_FLAGS != 0 {
-        return false;
-    }
     if flags & RENDER_FLAG_HAS_ASPECT_RATIO != 0 || host.aspect_ratio(node) > 0.0 {
         return false;
     }
-    is_full_width_only(host, node, flags)
+    let sized = if trait_bits(flags) & !HOISTABLE_WRAPPER_FLAGS == 0
+        && is_full_width_only(host, node, flags)
+    {
+        true
+    } else {
+        trait_bits(flags) & !CENTERED_COLUMN_WRAPPER_FLAGS == 0
+            && is_centered_column(host, node, flags)
+    };
+    sized
         && is_plain_vertical_column(flags)
         && has_start_justification(host, node, flags)
         && has_leading_alignment(host, node, flags)
         && (flags & RENDER_FLAG_HAS_GAP == 0 || !host.gap(node).is_some_and(Length::is_fraction))
         && parent_stretches_child(host, scroll_view, host.render_flags(scroll_view))
+}
+
+/// Whether `node` is a centered reading column: `max-width` in dp with
+/// `align-self: center`, otherwise sized like a full-width wrapper (`width:
+/// 100%` or no width, no height, min width or max height), not positioned,
+/// and with the same padding on its left and right in either direction (so
+/// centering its items between the content padding puts them where the eager
+/// column does).
+fn is_centered_column<H: LazyScrollHost>(host: &H, node: H::Node, flags: u64) -> bool {
+    if flags & RENDER_FLAG_HAS_MIN_MAX_WIDTH == 0
+        || flags & (RENDER_FLAG_HAS_EXPLICIT_HEIGHT | RENDER_FLAG_HAS_MIN_MAX_HEIGHT) != 0
+    {
+        return false;
+    }
+    if flags & RENDER_FLAG_HAS_EXPLICIT_WIDTH != 0 && flags & RENDER_FLAG_IS_FULL_WIDTH == 0 {
+        return false;
+    }
+    if host.image_width(node) != 0 || host.min_width(node).is_some() || host.is_positioned(node) {
+        return false;
+    }
+    if !host.max_width(node).and_then(Length::dp).is_some_and(|w| w > 0.0) {
+        return false;
+    }
+    if normalized(&host.align_self(node)) != "center" {
+        return false;
+    }
+    let pad = padding_of(host, node, flags);
+    let dp = |e: Option<Length>| e.and_then(Length::dp).unwrap_or(0.0);
+    [false, true].iter().all(|&rtl| dp(pad.effective_left(rtl)) == dp(pad.effective_right(rtl)))
+}
+
+/// The item width cap of a hoisted centered column wrapper (see
+/// [`LazyScrollPlan::item_max_width_dp`]), `None` for a full-width wrapper.
+fn centered_column_item_max_width<H: LazyScrollHost>(
+    host: &H,
+    wrapper: H::Node,
+    padding: &Insets,
+) -> Option<f32> {
+    let flags = host.render_flags(wrapper);
+    if flags & RENDER_FLAG_HAS_MIN_MAX_WIDTH == 0 {
+        return None;
+    }
+    let max = host.max_width(wrapper).and_then(Length::dp)?;
+    let inner = if host.is_content_box(wrapper) {
+        max
+    } else {
+        let dp = |e: Option<Length>| e.and_then(Length::dp).unwrap_or(0.0);
+        max - dp(padding.effective_left(false)) - dp(padding.effective_right(false))
+    };
+    Some(inner.max(0.0))
 }
 
 /// The gap between `stack`'s children if `stack` is a plain vertical unpadded

@@ -49,158 +49,160 @@ fun InteractiveStatesScreen() {
     val zipInvalid = zipcode != "" && !zipRegex.matches(zipcode)
     var bio by rememberSessionState("bio", "")
 
-    Column(
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-      modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState()).padding(16.dp),
-    ) {
-      // Lesson Intro Card
+    Column(modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState())) {
       Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.tutorialColumn().padding(16.dp),
       ) {
-        Text(
-          text = "Lesson 2: State and user inputs",
-          modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
-        )
-        Text(
-          text =
-            "Learn how to accept text input and bind user interactions, such as taps and typing, to dynamic local variables.",
-          modifier = Modifier.tutorialBodyMedium(),
-        )
-      }
-
-      Text(
-        text = "State-driven UI updates",
-        modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
-      )
-
-      // Section 1: Button Counter
-      Box(
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
-      ) {
+        // Lesson Intro Card
         Column(
           verticalArrangement = Arrangement.spacedBy(8.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
+          modifier =
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
         ) {
-          Text(text = "Reactive counter", modifier = Modifier.a11yHeadingLevel(3))
-
-          // Large Counter Display Badge
-          Box(
-            modifier =
-              Modifier.padding(16.dp)
-                .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(24.dp))
-                .size(80.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Text(
-              text = count.toString(),
-              color = AetherTheme.colors.primary,
-              textAlign = TextAlign.Center,
-              modifier =
-                Modifier.id("badge_counter_text")
-                  .tutorialDisplay()
-                  .fillMaxWidth()
-                  .display("inline-block"),
-            )
-          }
-
-          Row(
-            modifier = Modifier.fillMaxWidth().flexWrap("wrap"),
-            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-          ) {
-            FilledTonalButton(onClick = { count -= 1 }) { Text("Decrement") }
-
-            FilledTonalButton(onClick = { count += 1 }) { Text("Increment") }
-          }
-        }
-      }
-
-      // Section 2: Input Box Bindings
-      Column(
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier =
-          Modifier.padding(16.dp)
-            .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-            .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-      ) {
-        Text(text = "Dynamic text input", modifier = Modifier.a11yHeadingLevel(3))
-
-        OutlinedTextField(
-          value = username,
-          onValueChange = { username = it },
-          placeholder = { Text("Type your name") },
-          singleLine = true,
-        )
-
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          OutlinedTextField(
-            value = zipcode,
-            onValueChange = { zipcode = it },
-            placeholder = { Text("Enter five-digit ZIP code") },
-            isError = zipInvalid,
-            singleLine = true,
-            modifier =
-              Modifier.title("Enter a five-digit ZIP code").a11yHint("Enter a five-digit ZIP code"),
+          Text(
+            text = "Lesson 2: State and user inputs",
+            modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
           )
-          if (zipInvalid) {
-            Text(
-              text = "Enter a five-digit ZIP code",
-              color = Color("var(--color-error, #ef4444)"),
-              fontSize = 12.sp,
-            )
-          }
+          Text(
+            text =
+              "Learn how to accept text input and bind user interactions, such as taps and typing, to dynamic local variables.",
+            modifier = Modifier.tutorialBodyMedium(),
+          )
         }
 
-        OutlinedTextField(
-          value = bio,
-          onValueChange = { bio = it },
-          placeholder = { Text("Type your bio") },
-          singleLine = false,
+        Text(
+          text = "State-driven UI updates",
+          modifier = Modifier.tutorialTitleMedium().a11yHeadingLevel(2),
         )
 
+        // Section 1: Button Counter
         Box(
           modifier =
-            Modifier.padding(12.dp)
-              .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(8.dp))
-              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp))
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp))
         ) {
-          Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(text = "Hello,", color = AetherTheme.colors.textMuted, fontSize = 14.sp)
-            Text(
-              text = if (username == "") "Stranger" else username + "!",
-              color = AetherTheme.colors.primary,
-              fontSize = 14.sp,
-              fontWeight = FontWeight.Bold,
-            )
+          Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+          ) {
+            Text(text = "Reactive counter", modifier = Modifier.a11yHeadingLevel(3))
+
+            // Large Counter Display Badge
+            Box(
+              modifier =
+                Modifier.padding(16.dp)
+                  .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(24.dp))
+                  .size(80.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = count.toString(),
+                color = AetherTheme.colors.primary,
+                textAlign = TextAlign.Center,
+                modifier =
+                  Modifier.id("badge_counter_text")
+                    .tutorialDisplay()
+                    .fillMaxWidth()
+                    .display("inline-block"),
+              )
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth().flexWrap("wrap"),
+              horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            ) {
+              FilledTonalButton(onClick = { count -= 1 }) { Text("Decrement") }
+
+              FilledTonalButton(onClick = { count += 1 }) { Text("Increment") }
+            }
           }
         }
 
+        // Section 2: Input Box Bindings
         Column(
-          verticalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
           modifier =
-            Modifier.padding(12.dp)
-              .background(
-                if (theme == "dark") Color(0xFF0F172A) else Color(0xFFF8FAFC),
-                RoundedCornerShape(8.dp),
-              ),
+            Modifier.padding(16.dp)
+              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
         ) {
-          Text(
-            text = "Bio:",
-            color = AetherTheme.colors.textMuted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
+          Text(text = "Dynamic text input", modifier = Modifier.a11yHeadingLevel(3))
+
+          OutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            placeholder = { Text("Type your name") },
+            singleLine = true,
           )
-          Text(
-            text = bio.ifEmpty { "No bio provided" },
-            color = AetherTheme.colors.text,
-            fontSize = 14.sp,
+
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedTextField(
+              value = zipcode,
+              onValueChange = { zipcode = it },
+              placeholder = { Text("Enter five-digit ZIP code") },
+              isError = zipInvalid,
+              singleLine = true,
+              modifier =
+                Modifier.title("Enter a five-digit ZIP code").a11yHint("Enter a five-digit ZIP code"),
+            )
+            if (zipInvalid) {
+              Text(
+                text = "Enter a five-digit ZIP code",
+                color = Color("var(--color-error, #ef4444)"),
+                fontSize = 12.sp,
+              )
+            }
+          }
+
+          OutlinedTextField(
+            value = bio,
+            onValueChange = { bio = it },
+            placeholder = { Text("Type your bio") },
+            singleLine = false,
           )
+
+          Box(
+            modifier =
+              Modifier.padding(12.dp)
+                .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(8.dp))
+                .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(8.dp))
+          ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(text = "Hello,", color = AetherTheme.colors.textMuted, fontSize = 14.sp)
+              Text(
+                text = if (username == "") "Stranger" else username + "!",
+                color = AetherTheme.colors.primary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
+
+          Column(
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier =
+              Modifier.padding(12.dp)
+                .background(
+                  if (theme == "dark") Color(0xFF0F172A) else Color(0xFFF8FAFC),
+                  RoundedCornerShape(8.dp),
+                ),
+          ) {
+            Text(
+              text = "Bio:",
+              color = AetherTheme.colors.textMuted,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = bio.ifEmpty { "No bio provided" },
+              color = AetherTheme.colors.text,
+              fontSize = 14.sp,
+            )
+          }
         }
       }
     }

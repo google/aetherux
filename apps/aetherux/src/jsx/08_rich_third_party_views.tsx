@@ -27,7 +27,7 @@ export default function RichThirdPartyViews(props: any) {
         <TutorialHeader prevPath="07_vector_canvas" nextPath="09_todomvc" />
 
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 16}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 16}}>
             {/* Lesson Intro Card */}
             <div
               style={{

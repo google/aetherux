@@ -6,135 +6,138 @@
       "items": 19,
       "placeholders": 0,
       "wrapper": "n_6GHQV8",
-      "spliced_repeaters": []
+      "spliced_repeaters": [],
+      "item_max_width": 728.0
     }
   ],
   "01_layout_fundamentals": [
     {
-      "scroll_view": "n_tqlBd8",
+      "scroll_view": "n_7g2RhB",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "02_interactive_states": [
     {
-      "scroll_view": "n_rJjQFh",
+      "scroll_view": "n_NTCAAO",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "03_design_tokens_theming": [
     {
-      "scroll_view": "n_sR3WW9",
+      "scroll_view": "n_om9J9y",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "04_navigation_routing": [
     {
-      "scroll_view": "n_z6XH7F",
+      "scroll_view": "n_uC3tl4",
       "lazy": false,
       "reason": "BelowMinItems"
     },
     {
-      "scroll_view": "n_vCcbUP",
+      "scroll_view": "n_RMuVQm",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "05_scroll_repeating_feeds": [
     {
-      "scroll_view": "n_0d6Mb6",
+      "scroll_view": "n_4I0ZXH",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "06_gestures_animations": [
     {
-      "scroll_view": "n_v990Fo",
+      "scroll_view": "n_8YQgJR",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "07_vector_canvas": [
     {
-      "scroll_view": "n_8rU76p",
+      "scroll_view": "n_3WZTjO",
       "lazy": true,
       "items": 8,
       "placeholders": 0,
-      "wrapper": "n_3WZTjO",
-      "spliced_repeaters": []
+      "wrapper": "n_q7iDfl",
+      "spliced_repeaters": [],
+      "item_max_width": 728.0
     }
   ],
   "08_rich_third_party_views": [
     {
-      "scroll_view": "n_EZCOCi",
+      "scroll_view": "n_iPk4GL",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "09_todomvc": [
     {
-      "scroll_view": "n_RiNFZ1",
+      "scroll_view": "n_mN9j6X",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "10_device_integrations": [
     {
-      "scroll_view": "n_EVAAAd",
+      "scroll_view": "n_AqGmNC",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "11_inpage_navigation": [
     {
-      "scroll_view": "n_pLzHOb",
+      "scroll_view": "n_lgFu1A",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "12_streaming_ssr": [
     {
-      "scroll_view": "n_KjSoaq",
+      "scroll_view": "n_o9zEeT",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "13_component_gallery": [
     {
-      "scroll_view": "n_kQn4xm",
+      "scroll_view": "n_plhijX",
       "lazy": true,
       "items": 11,
       "placeholders": 0,
-      "wrapper": "n_plhijX",
-      "spliced_repeaters": []
+      "wrapper": "n_3aYyoq",
+      "spliced_repeaters": [],
+      "item_max_width": 728.0
     }
   ],
   "14_offline": [
     {
-      "scroll_view": "n_PtlOFi",
+      "scroll_view": "n_TYg2rT",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "15_async_resources": [
     {
-      "scroll_view": "n_NicFEK",
+      "scroll_view": "n_r7TVJd",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "16_entities": [
     {
-      "scroll_view": "n_amhWrE",
+      "scroll_view": "n_ObZcw7",
       "lazy": false,
       "reason": "BelowMinItems"
     }
   ],
   "17_i18n": [
     {
-      "scroll_view": "n_nOWyuw",
+      "scroll_view": "n_sjQMh7",
       "lazy": false,
       "reason": "BelowMinItems"
     }
@@ -142,6 +145,6 @@
   "TutorialHeader": [],
   "lazy_feed_item": [],
   "rtl_layout_parity": [],
-  "search_dashboard": [],
-  "style_effects_parity": []
+  "style_effects_parity": [],
+  "search_dashboard": []
 }

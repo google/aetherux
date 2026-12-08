@@ -286,6 +286,9 @@ pub struct RepeaterWindow {
 #[derive(Clone)]
 struct HostNode<'v> {
     view: UINodeView<'v>,
+    /// The node's style with its app classes resolved, when it has classes
+    /// and the page's class rules are known; else the inline style is read.
+    resolved: Option<std::sync::Arc<layout_rust_proto::LayoutStyle>>,
     flags: u64,
     children: Vec<u32>,
     weight: u32,
@@ -313,9 +316,21 @@ impl<'v> ProtoLazyScrollHost<'v> {
     /// row, where the list is per item: it keeps one instance there, so its
     /// template still counts toward the row's subtree flags and weight.
     pub fn build(root: UINodeView<'v>, state: Option<&serde_json::Value>) -> Self {
+        Self::build_with_rules(root, state, None)
+    }
+
+    /// [`Self::build`], reading a node's app classes from `class_rules` (the
+    /// page's resolved app rules, `WebStyles::index`) the way the mobile
+    /// core's linked tree carries them, so a class-styled wrapper gets the
+    /// same decision on both.
+    pub fn build_with_rules(
+        root: UINodeView<'v>,
+        state: Option<&serde_json::Value>,
+        class_rules: Option<&aether_styles::RuleIndex>,
+    ) -> Self {
         let mut host =
             Self { nodes: Vec::new(), viewport_width_dp: 412.0, viewport_height_dp: 915.0 };
-        host.add(root, state, false);
+        host.add(root, state, false, class_rules);
         host
     }
 
@@ -326,13 +341,25 @@ impl<'v> ProtoLazyScrollHost<'v> {
         view: UINodeView<'v>,
         state: Option<&serde_json::Value>,
         in_row: bool,
+        class_rules: Option<&aether_styles::RuleIndex>,
     ) -> u32 {
         let index = self.nodes.len() as u32;
+        let resolved = class_rules.and_then(|rules| resolved_class_style(view, rules));
         let (own_flags, _, _) = {
-            let (style, has_state_styles) = node_inline_style(view);
+            let (inline, has_state_styles) = node_inline_style(view);
+            let style = match &resolved {
+                Some(ls) => Some(ls.as_view()),
+                None => inline,
+            };
             compute_node_flags_and_typography(view, style, has_state_styles)
         };
-        self.nodes.push(HostNode { view, flags: own_flags, children: Vec::new(), weight: 1 });
+        self.nodes.push(HostNode {
+            view,
+            resolved,
+            flags: own_flags,
+            children: Vec::new(),
+            weight: 1,
+        });
 
         let repeater = is_repeater(&view);
         let mut template = Vec::new();
@@ -340,7 +367,7 @@ impl<'v> ProtoLazyScrollHost<'v> {
             if self.nodes.len() >= MAX_HOST_NODES {
                 break;
             }
-            template.push(self.add(child, state, in_row || repeater));
+            template.push(self.add(child, state, in_row || repeater, class_rules));
         }
         let children = if repeater {
             let count = match state.and_then(|s| visible_item_count(&view, s)) {
@@ -388,7 +415,10 @@ impl<'v> ProtoLazyScrollHost<'v> {
         self.nodes[node as usize].view
     }
 
-    fn layout_style(&self, node: u32) -> Option<layout_rust_proto::LayoutStyleView<'v>> {
+    fn layout_style(&self, node: u32) -> Option<layout_rust_proto::LayoutStyleView<'_>> {
+        if let Some(ls) = &self.nodes[node as usize].resolved {
+            return Some(ls.as_view());
+        }
         let view = self.view(node);
         view.has_layout_style().then(|| view.layout_style())
     }
@@ -489,6 +519,34 @@ impl LazyScrollHost for ProtoLazyScrollHost<'_> {
         ls.has_max_height().then(|| self.dimension(ls.max_height())).flatten()
     }
 
+    fn min_width(&self, node: u32) -> Option<Length> {
+        let ls = self.layout_style(node)?;
+        ls.has_min_width().then(|| self.dimension(ls.min_width())).flatten()
+    }
+
+    fn max_width(&self, node: u32) -> Option<Length> {
+        let ls = self.layout_style(node)?;
+        ls.has_max_width().then(|| self.dimension(ls.max_width())).flatten()
+    }
+
+    fn align_self(&self, node: u32) -> Cow<'_, str> {
+        match self.layout_style(node) {
+            Some(ls) => Cow::Owned(ls.align_self().css().to_string()),
+            None => Cow::Borrowed(""),
+        }
+    }
+
+    fn is_content_box(&self, node: u32) -> bool {
+        // BoxSizing: BOX_SIZING_CONTENT_BOX = 1
+        self.layout_style(node).is_some_and(|ls| i32::from(ls.box_sizing()) == 1)
+    }
+
+    fn is_positioned(&self, node: u32) -> bool {
+        // PositionType: POSITION_TYPE_ABSOLUTE = 2, POSITION_TYPE_FIXED = 3
+        self.layout_style(node)
+            .is_some_and(|ls| matches!(i32::from(ls.position()), 2 | 3) || ls.has_inset())
+    }
+
     fn image_width(&self, node: u32) -> i32 {
         self.view(node).image_width()
     }
@@ -534,7 +592,19 @@ pub fn plan_scroll_view<'v>(
     options: &SsrRenderOptions,
     in_unbounded_vertical_scroll: bool,
 ) -> (ProtoLazyScrollHost<'v>, Result<LazyScrollPlan<u32>, LazyScrollKeepReason>) {
-    let host = ProtoLazyScrollHost::build(scroll_view, state);
+    plan_scroll_view_with_rules(scroll_view, state, options, in_unbounded_vertical_scroll, None)
+}
+
+/// [`plan_scroll_view`] with the page's resolved app rules (see
+/// [`ProtoLazyScrollHost::build_with_rules`]).
+pub fn plan_scroll_view_with_rules<'v>(
+    scroll_view: UINodeView<'v>,
+    state: Option<&serde_json::Value>,
+    options: &SsrRenderOptions,
+    in_unbounded_vertical_scroll: bool,
+    class_rules: Option<&aether_styles::RuleIndex>,
+) -> (ProtoLazyScrollHost<'v>, Result<LazyScrollPlan<u32>, LazyScrollKeepReason>) {
+    let host = ProtoLazyScrollHost::build_with_rules(scroll_view, state, class_rules);
     let plan = decide_lazy_scroll(
         &host,
         0,
@@ -548,6 +618,21 @@ pub fn plan_scroll_view<'v>(
         },
     );
     (host, plan)
+}
+
+/// `view`'s style with its static app classes resolved against `rules` (CSS
+/// semantics, as the atomic emitter resolves them), or `None` when it has no
+/// classes.
+fn resolved_class_style(
+    view: UINodeView<'_>,
+    rules: &aether_styles::RuleIndex,
+) -> Option<std::sync::Arc<layout_rust_proto::LayoutStyle>> {
+    if view.class_selectors().is_empty() {
+        return None;
+    }
+    let intent = aether_styles::StyleIntent::from_ui_node(view);
+    let resolved = aether_styles::resolve(&intent, rules, &aether_styles::LinkOptions::CSS);
+    Some(std::sync::Arc::new(resolved.base))
 }
 
 /// Returns the combined [`RENDER_FLAG_SUBTREE_HAS_OVERLAY_OR_LIFECYCLE`] bit
@@ -679,6 +764,7 @@ pub fn windowed_repeaters(
     state: Option<&serde_json::Value>,
     options: &SsrRenderOptions,
     in_unbounded_vertical_scroll: bool,
+    class_rules: Option<&aether_styles::RuleIndex>,
 ) -> HashMap<String, RepeaterWindow> {
     let mut out = HashMap::new();
     if !options.windows_repeaters() {
@@ -688,8 +774,13 @@ pub fn windowed_repeaters(
     if scroll_view.scroll_virtualized() {
         return virtualized_repeaters(scroll_view, state, options);
     }
-    let (host, plan) =
-        plan_scroll_view(scroll_view, Some(state), options, in_unbounded_vertical_scroll);
+    let (host, plan) = plan_scroll_view_with_rules(
+        scroll_view,
+        Some(state),
+        options,
+        in_unbounded_vertical_scroll,
+        class_rules,
+    );
     match plan {
         Ok(plan) => {
             let item_weight = plan.mean_weight.round().max(1.0) as u32;

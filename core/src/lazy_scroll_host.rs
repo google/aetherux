@@ -162,6 +162,34 @@ impl LazyScrollHost for UpbLazyScrollHost<'_> {
         self.dimension(ls.max_height())
     }
 
+    fn min_width(&self, node: NodeHandle) -> Option<Length> {
+        let ls = self.layout_style(node)?;
+        ls.has_min_width().then(|| self.dimension(ls.min_width())).flatten()
+    }
+
+    fn max_width(&self, node: NodeHandle) -> Option<Length> {
+        let ls = self.layout_style(node)?;
+        ls.has_max_width().then(|| self.dimension(ls.max_width())).flatten()
+    }
+
+    fn align_self(&self, node: NodeHandle) -> Cow<'_, str> {
+        match self.layout_style(node) {
+            Some(ls) => Cow::Owned(ls.align_self().css().to_string()),
+            None => Cow::Borrowed(""),
+        }
+    }
+
+    fn is_content_box(&self, node: NodeHandle) -> bool {
+        // BoxSizing: BOX_SIZING_CONTENT_BOX = 1
+        self.layout_style(node).is_some_and(|ls| i32::from(ls.box_sizing()) == 1)
+    }
+
+    fn is_positioned(&self, node: NodeHandle) -> bool {
+        // PositionType: POSITION_TYPE_ABSOLUTE = 2, POSITION_TYPE_FIXED = 3
+        self.layout_style(node)
+            .is_some_and(|ls| matches!(i32::from(ls.position()), 2 | 3) || ls.has_inset())
+    }
+
     fn image_width(&self, node: NodeHandle) -> i32 {
         self.tree.node(node).map_or(0, |n| n.image_width())
     }
@@ -217,6 +245,11 @@ pub const PACKED_PADDING_LEN: usize = 12;
 pub const PACKED_ITEM_STRIDE: usize = 3;
 /// Set in an item's third long when it is a placeholder.
 pub const PACKED_PLACEHOLDER_BIT: i64 = 1 << 32;
+/// Trailer slots after the observed handles: the item width cap of a centered
+/// column wrapper (`LazyScrollPlan::item_max_width_dp`) as `f32` bits, `0.0`
+/// when the items take the full width. Last, so a decoder that predates it
+/// still reads the rest unchanged.
+pub const PACKED_TRAILER_LEN: usize = 1;
 
 /// The stable code of `reason` in a packed plan's status (`-(code + 1)`).
 /// Declaration order of [`LazyScrollKeepReason`]; append only.
@@ -296,6 +329,26 @@ impl LazyScrollHost for ObservingHost<'_> {
 
     fn max_height(&self, node: NodeHandle) -> Option<Length> {
         self.inner.max_height(node)
+    }
+
+    fn min_width(&self, node: NodeHandle) -> Option<Length> {
+        self.inner.min_width(node)
+    }
+
+    fn max_width(&self, node: NodeHandle) -> Option<Length> {
+        self.inner.max_width(node)
+    }
+
+    fn align_self(&self, node: NodeHandle) -> Cow<'_, str> {
+        self.inner.align_self(node)
+    }
+
+    fn is_content_box(&self, node: NodeHandle) -> bool {
+        self.inner.is_content_box(node)
+    }
+
+    fn is_positioned(&self, node: NodeHandle) -> bool {
+        self.inner.is_positioned(node)
     }
 
     fn image_width(&self, node: NodeHandle) -> i32 {
@@ -385,7 +438,11 @@ pub fn plan_lazy_scroll_packed(
 
     let n_items = result.as_ref().map_or(0, |p| p.items.len());
     let mut out = Vec::with_capacity(
-        PACKED_HEADER_LEN + PACKED_PADDING_LEN + n_items * PACKED_ITEM_STRIDE + observed.len(),
+        PACKED_HEADER_LEN
+            + PACKED_PADDING_LEN
+            + n_items * PACKED_ITEM_STRIDE
+            + observed.len()
+            + PACKED_TRAILER_LEN,
     );
     match &result {
         Ok(plan) => {
@@ -417,6 +474,8 @@ pub fn plan_lazy_scroll_packed(
         }
     }
     out.extend_from_slice(&observed);
+    let cap = result.as_ref().ok().and_then(|p| p.item_max_width_dp).unwrap_or(0.0);
+    out.push(i64::from(cap.to_bits()));
     out
 }
 
@@ -489,8 +548,10 @@ mod packed_tests {
             assert_eq!(f(s[2] & 0xffff_ffff), item.top_gap_dp);
             assert_eq!(s[2] & PACKED_PLACEHOLDER_BIT != 0, item.placeholder);
         }
-        let observed = &items[n * PACKED_ITEM_STRIDE..];
+        let observed = &items[n * PACKED_ITEM_STRIDE..items.len() - PACKED_TRAILER_LEN];
         assert_eq!(observed.len() as i64, packed[4]);
+        // A full-width wrapper: no item cap.
+        assert_eq!(f(*packed.last().unwrap()), 0.0);
         // The ScrollView, the wrapper (walked) and the hidden row (asked).
         for id in ["sv", "wrapper", "r3"] {
             assert!(observed.contains(&tree.find_by_id(id)), "{id} observed");
@@ -509,7 +570,7 @@ mod packed_tests {
         assert_eq!(packed[3], 0);
         assert_eq!(
             packed.len() as i64,
-            (PACKED_HEADER_LEN + PACKED_PADDING_LEN) as i64 + packed[4]
+            (PACKED_HEADER_LEN + PACKED_PADDING_LEN + PACKED_TRAILER_LEN) as i64 + packed[4]
         );
 
         // A stack override keeps the wrapper from hoisting.
@@ -519,6 +580,23 @@ mod packed_tests {
         assert_eq!(packed[0], -(code + 1));
         let packed = plan_lazy_scroll_packed(&tree, sv, false, HOST_OVERRIDE_EACH, 400.0, 800.0);
         assert_eq!(packed[0], 10);
+    }
+
+    #[test]
+    fn packs_the_item_cap_of_a_centered_column() {
+        let tree = feed(10, None, |w| {
+            let mut ls = w.layout_style_mut();
+            ls.width_mut().set_percentage(1.0);
+            ls.max_width_mut().set_dp(760.0);
+            ls.set_align_self(layout_rust_proto::CssAlign::Center);
+            ls.padding_mut().clear_start();
+            ls.padding_mut().left_mut().set_dp(16.0);
+            ls.padding_mut().right_mut().set_dp(16.0);
+        });
+        let packed = plan_lazy_scroll_packed(&tree, tree.find_by_id("sv"), false, 0, 400.0, 800.0);
+        assert_eq!(packed[0], 10);
+        assert_eq!(packed[2], tree.find_by_id("wrapper"));
+        assert_eq!(f(*packed.last().unwrap()), 728.0);
     }
 }
 
@@ -550,6 +628,21 @@ mod tests {
                 lazy_flags::RENDER_FLAG_HAS_BACKGROUND_COLOR,
                 tree_flags::RENDER_FLAG_HAS_BACKGROUND_COLOR,
                 "BACKGROUND_COLOR",
+            ),
+            (
+                lazy_flags::RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT,
+                tree_flags::RENDER_FLAG_HAS_POSITION_OR_ALIGNMENT,
+                "POSITION_OR_ALIGNMENT",
+            ),
+            (
+                lazy_flags::RENDER_FLAG_HAS_CLASS_SELECTORS,
+                tree_flags::RENDER_FLAG_HAS_CLASS_SELECTORS,
+                "CLASS_SELECTORS",
+            ),
+            (
+                lazy_flags::RENDER_FLAG_HAS_ALIGN_SELF,
+                tree_flags::RENDER_FLAG_HAS_ALIGN_SELF,
+                "ALIGN_SELF",
             ),
             (
                 lazy_flags::RENDER_FLAG_HAS_REACTIVE_BINDINGS,
@@ -874,15 +967,24 @@ mod golden {
                 ..LazyScrollOptions::default()
             };
             let entry = match decide_lazy_scroll(host, h, &options) {
-                Ok(plan) => json!({
-                    "scroll_view": id_of(tree, h),
-                    "lazy": true,
-                    "items": plan.len(),
-                    "placeholders": plan.items.iter().filter(|i| i.placeholder).count(),
-                    "wrapper": plan.wrapper.map(|w| id_of(tree, w)),
-                    "spliced_repeaters":
-                        plan.spliced_repeaters.iter().map(|&e| id_of(tree, e)).collect::<Vec<_>>(),
-                }),
+                Ok(plan) => {
+                    let mut entry = json!({
+                        "scroll_view": id_of(tree, h),
+                        "lazy": true,
+                        "items": plan.len(),
+                        "placeholders": plan.items.iter().filter(|i| i.placeholder).count(),
+                        "wrapper": plan.wrapper.map(|w| id_of(tree, w)),
+                        "spliced_repeaters": plan
+                            .spliced_repeaters
+                            .iter()
+                            .map(|&e| id_of(tree, e))
+                            .collect::<Vec<_>>(),
+                    });
+                    if let Some(w) = plan.item_max_width_dp {
+                        entry["item_max_width"] = json!(w);
+                    }
+                    entry
+                }
                 Err(reason) => json!({
                     "scroll_view": id_of(tree, h),
                     "lazy": false,
@@ -998,25 +1100,42 @@ mod golden {
     /// same shape and order as [`plans_for`].
     fn ssr_plans_for(bytes: &[u8]) -> Vec<Value> {
         use ::aether_web_ssr::layout_rust_proto::{NodeType, UINodeView};
-        use ::aether_web_ssr::lazy_scroll::{plan_scroll_view, SsrRenderOptions};
+        use ::aether_web_ssr::lazy_scroll::{plan_scroll_view_with_rules, SsrRenderOptions};
 
-        fn visit(node: UINodeView<'_>, in_unbounded: bool, state: &Value, out: &mut Vec<Value>) {
+        fn visit(
+            node: UINodeView<'_>,
+            in_unbounded: bool,
+            state: &Value,
+            rules: &aether_styles::RuleIndex,
+            out: &mut Vec<Value>,
+        ) {
             let is_scroll = node.r#type() == NodeType::ScrollView;
             let mut child_unbounded = in_unbounded;
             if is_scroll {
-                let (host, plan) =
-                    plan_scroll_view(node, Some(state), &SsrRenderOptions::default(), in_unbounded);
+                let (host, plan) = plan_scroll_view_with_rules(
+                    node,
+                    Some(state),
+                    &SsrRenderOptions::default(),
+                    in_unbounded,
+                    Some(rules),
+                );
                 let id = |n: u32| host.view(n).id().to_str().unwrap_or("").to_string();
                 out.push(match plan {
-                    Ok(plan) => json!({
-                        "scroll_view": id(0),
-                        "lazy": true,
-                        "items": plan.len(),
-                        "placeholders": plan.items.iter().filter(|i| i.placeholder).count(),
-                        "wrapper": plan.wrapper.map(id),
-                        "spliced_repeaters":
-                            plan.spliced_repeaters.iter().map(|&e| id(e)).collect::<Vec<_>>(),
-                    }),
+                    Ok(plan) => {
+                        let mut entry = json!({
+                            "scroll_view": id(0),
+                            "lazy": true,
+                            "items": plan.len(),
+                            "placeholders": plan.items.iter().filter(|i| i.placeholder).count(),
+                            "wrapper": plan.wrapper.map(id),
+                            "spliced_repeaters":
+                                plan.spliced_repeaters.iter().map(|&e| id(e)).collect::<Vec<_>>(),
+                        });
+                        if let Some(w) = plan.item_max_width_dp {
+                            entry["item_max_width"] = json!(w);
+                        }
+                        entry
+                    }
                     Err(reason) => json!({
                         "scroll_view": id(0),
                         "lazy": false,
@@ -1028,14 +1147,37 @@ mod golden {
                 child_unbounded |= !horizontal;
             }
             for child in node.children().iter() {
-                visit(child, child_unbounded, state, out);
+                visit(child, child_unbounded, state, rules, out);
             }
         }
 
         let screen = ::aether_web_ssr::parse_upb_screen_from_bytes(bytes).expect("route parses");
+        let rules = app_class_rules();
         let mut out = Vec::new();
-        visit(screen.root(), false, &json!({}), &mut out);
+        visit(screen.root(), false, &json!({}), &rules, &mut out);
         out
+    }
+
+    /// The app's class rules as the web SSR resolves them (`WebStyles::index`): the App
+    /// layer of `global.css`.
+    fn app_class_rules() -> aether_styles::RuleIndex {
+        use ::aether_web_ssr::layout_rust_proto::Layer;
+        let css = std::fs::read_to_string(
+            runfile("apps/aetherux/src/styles/global.css").expect("global.css in runfiles"),
+        )
+        .expect("read global.css");
+        let mut sink = ::aether_web_ssr::DiagnosticSink::new();
+        let (layer, _, _) = ::aether_web_ssr::css::parse_css_to_layer_with_sink(
+            Layer::App,
+            "app",
+            &css,
+            ::aether_web_ssr::CompilerProfile::Permissive,
+            "global.css",
+            &mut sink,
+        );
+        let mut rules = aether_styles::RuleIndex::new();
+        rules.add_layer(layer.as_view(), "app");
+        rules
     }
 
     /// The web decides lazy scrolling exactly like the mobile core: the same

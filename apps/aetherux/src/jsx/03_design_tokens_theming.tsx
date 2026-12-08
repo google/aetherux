@@ -34,7 +34,7 @@ export default function DesignTokensTheming(props: any) {
         />
 
         <ScrollView style={{flexDirection: 'column', flexGrow: 1}}>
-          <VStack style={{padding: 16, gap: 20}}>
+          <VStack className="tutorial-column" style={{padding: 16, gap: 20}}>
             {/* Overview card */}
             <div
               style={{

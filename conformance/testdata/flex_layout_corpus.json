@@ -2943,7 +2943,7 @@
     {
       "route_name": "00_overview_hub",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/00_overview_hub.pb",
-      "source_fnv64": "9ceb8e07a1642d9b",
+      "source_fnv64": "123faffee1376e5d",
       "container_ids": [
         "n_fmhVuS",
         "n_TbZbzl",
@@ -3529,54 +3529,55 @@
     {
       "route_name": "01_layout_fundamentals",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/01_layout_fundamentals.pb",
-      "source_fnv64": "563c288eb020c0d8",
+      "source_fnv64": "f9838afe29a48307",
       "container_ids": [
         "n_0QquGX",
         "n_n0JeCu",
         "n_Jb1Yy1",
-        "n_WlwgUm",
-        "n_tqlBd8",
+        "n_e0UN3i",
+        "n_ivP0PT",
         "n_7g2RhB",
         "n_L5K7m4",
         "n_oVrnqx",
-        "n_YgepIp",
+        "n_2L8Dv0",
         "n_C5VFMS",
-        "n_ejUL9f",
+        "n_S9C1dI",
         "n_9P0xmE",
         "n_vZjhib",
         "n_iOOYVQ",
         "n_EZ7IRn",
         "n_Audv4M",
-        "n_Ju1WDY",
-        "n_eBfQi8",
-        "n_j6a44J"
+        "n_WEwf0j",
+        "n_5EkGzv",
+        "n_j6a44J",
+        "n_WVRk9c"
       ],
       "leaf_ids": [
-        "n_e0UN3i",
         "n_AbdwYP",
-        "n_ivP0PT",
+        "n_WlwgUm",
         "n_w0xGbG",
         "n_SaQq7d",
         "n_PAEl8F",
-        "n_2L8Dv0",
+        "n_tqlBd8",
         "n_GAPTzt",
         "n_kqx9DW",
-        "n_S9C1dI",
-        "n_WEwf0j",
-        "n_5EkGzv",
+        "n_YgepIp",
+        "n_ejUL9f",
+        "n_Ju1WDY",
         "n_ALyAdF",
-        "n_WVRk9c",
+        "n_eBfQi8",
         "n_a6lCvx",
         "n_NW2SA0",
         "n_SqX6mB",
-        "n_wgEmr4"
+        "n_wgEmr4",
+        "n_s5YvDV"
       ],
       "web_bounds": {
         "n_2L8Dv0": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 152.0
         },
         "n_5EkGzv": {
           "x": 33.0,
@@ -3588,49 +3589,49 @@
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 890.5
+          "height": 583.0
         },
         "n_9P0xmE": {
           "x": 33.0,
           "y": 365.5,
-          "width": 60.0,
+          "width": 294.0,
           "height": 40.0
         },
         "n_ALyAdF": {
           "x": 33.0,
-          "y": 627.0,
+          "y": 495.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 120.0
         },
         "n_AbdwYP": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_Audv4M": {
-          "x": 33.0,
-          "y": 455.5,
-          "width": 294.0,
-          "height": 255.5
-        },
-        "n_C5VFMS": {
-          "x": 33.0,
-          "y": 332.75,
-          "width": 294.0,
-          "height": 72.75
-        },
-        "n_EZ7IRn": {
           "x": 16.0,
           "y": 438.5,
           "width": 328.0,
           "height": 289.5
         },
+        "n_C5VFMS": {
+          "x": 16.0,
+          "y": 315.75,
+          "width": 328.0,
+          "height": 106.75
+        },
+        "n_EZ7IRn": {
+          "x": 177.0,
+          "y": 365.5,
+          "width": 60.0,
+          "height": 40.0
+        },
         "n_GAPTzt": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 60.0
         },
         "n_Jb1Yy1": {
           "x": 0.0,
@@ -3640,96 +3641,96 @@
         },
         "n_Ju1WDY": {
           "x": 33.0,
-          "y": 495.0,
-          "width": 294.0,
-          "height": 120.0
-        },
-        "n_L5K7m4": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 186.0
-        },
-        "n_NW2SA0": {
-          "x": 33.0,
-          "y": 831.75,
-          "width": 294.0,
-          "height": 24.75
-        },
-        "n_PAEl8F": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_S9C1dI": {
-          "x": 33.0,
-          "y": 332.75,
-          "width": 294.0,
-          "height": 24.75
-        },
-        "n_SaQq7d": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_SqX6mB": {
-          "x": 33.0,
-          "y": 864.5,
-          "width": 294.0,
-          "height": 24.0
-        },
-        "n_WEwf0j": {
-          "x": 33.0,
           "y": 455.5,
           "width": 294.0,
           "height": 27.5
         },
-        "n_WVRk9c": {
-          "x": 33.0,
-          "y": 761.0,
-          "width": 294.0,
-          "height": 24.75
+        "n_L5K7m4": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 890.5
         },
-        "n_WlwgUm": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
-        },
-        "n_YgepIp": {
-          "x": 16.0,
-          "y": 315.75,
-          "width": 328.0,
-          "height": 106.75
-        },
-        "n_a6lCvx": {
+        "n_NW2SA0": {
           "x": 33.0,
           "y": 793.75,
           "width": 294.0,
           "height": 30.0
         },
+        "n_PAEl8F": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
+        "n_S9C1dI": {
+          "x": 33.0,
+          "y": 332.75,
+          "width": 294.0,
+          "height": 72.75
+        },
+        "n_SaQq7d": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_SqX6mB": {
+          "x": 33.0,
+          "y": 831.75,
+          "width": 294.0,
+          "height": 24.75
+        },
+        "n_WEwf0j": {
+          "x": 33.0,
+          "y": 455.5,
+          "width": 294.0,
+          "height": 255.5
+        },
+        "n_WVRk9c": {
+          "x": 33.0,
+          "y": 761.0,
+          "width": 294.0,
+          "height": 153.5
+        },
+        "n_WlwgUm": {
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
+        },
+        "n_YgepIp": {
+          "x": 16.0,
+          "y": 275.0,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_a6lCvx": {
+          "x": 33.0,
+          "y": 761.0,
+          "width": 294.0,
+          "height": 24.75
+        },
         "n_e0UN3i": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_eBfQi8": {
-          "x": 16.0,
-          "y": 744.0,
-          "width": 328.0,
-          "height": 187.5
+          "x": 33.0,
+          "y": 627.0,
+          "width": 294.0,
+          "height": 84.0
         },
         "n_ejUL9f": {
           "x": 33.0,
-          "y": 365.5,
+          "y": 332.75,
           "width": 294.0,
-          "height": 40.0
+          "height": 24.75
         },
         "n_iOOYVQ": {
-          "x": 177.0,
+          "x": 105.0,
           "y": 365.5,
           "width": 60.0,
           "height": 40.0
@@ -3737,20 +3738,20 @@
         "n_ivP0PT": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_j6a44J": {
-          "x": 33.0,
-          "y": 761.0,
-          "width": 294.0,
-          "height": 153.5
+          "x": 16.0,
+          "y": 744.0,
+          "width": 328.0,
+          "height": 187.5
         },
         "n_kqx9DW": {
-          "x": 16.0,
-          "y": 275.0,
-          "width": 328.0,
-          "height": 24.75
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 84.0
         },
         "n_n0JeCu": {
           "x": 0.0,
@@ -3759,87 +3760,94 @@
           "height": 640.0
         },
         "n_oVrnqx": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 186.0
+        },
+        "n_s5YvDV": {
           "x": 33.0,
-          "y": 90.0,
+          "y": 896.5,
           "width": 294.0,
-          "height": 152.0
+          "height": 18.0
         },
         "n_tqlBd8": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_vZjhib": {
-          "x": 105.0,
+          "x": 33.0,
           "y": 365.5,
           "width": 60.0,
           "height": 40.0
         },
         "n_w0xGbG": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_wgEmr4": {
           "x": 33.0,
-          "y": 896.5,
+          "y": 864.5,
           "width": 294.0,
-          "height": 18.0
+          "height": 24.0
         }
       }
     },
     {
       "route_name": "02_interactive_states",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/02_interactive_states.pb",
-      "source_fnv64": "bdbbcba0844a1c1e",
+      "source_fnv64": "033e38757d56ca0d",
       "container_ids": [
         "n_W9d0bW",
         "n_0E7dYx",
         "n_EtOu30",
-        "n_zYUggp",
-        "n_rJjQFh",
+        "n_REiMpl",
+        "n_dOBwkS",
         "n_NTCAAO",
         "n_a3Vkwl",
         "n_ETO91C",
-        "n_eeBbju",
+        "n_146SX9",
         "n_AoTVf1",
-        "n_YsfZFi",
-        "n_GMRtwm",
-        "n_bWYF15",
+        "n_kCyJAP",
+        "n_2XadrT",
+        "n_TXlLSH",
         "n_PMFV5y",
-        "n_8pjRXG",
-        "n_z4wPFO",
+        "n_QJVlOK",
+        "n_uzCBTd",
         "n_VePzBl",
-        "n_DV6Xpv",
-        "n_hKOdtY"
+        "n_I4lhf0",
+        "n_hKOdtY",
+        "n_VAvtyr"
       ],
       "leaf_ids": [
-        "n_REiMpl",
         "n_vu02tO",
-        "n_dOBwkS",
+        "n_zYUggp",
         "n_9DVFxJ",
         "n_NtCVCc",
         "n_5z16JK",
-        "n_146SX9",
+        "n_rJjQFh",
         "n_nepCSG",
         "n_JoImOd",
-        "n_kCyJAP",
+        "n_eeBbju",
+        "n_YsfZFi",
         "badge_counter_text",
-        "n_TXlLSH",
         "n_xN31Xa",
         "n_ChXfJL",
         "n_g7EvOe",
-        "n_QJVlOK",
+        "n_bWYF15",
         "n_cUe5Kh",
-        "n_uzCBTd",
+        "n_8pjRXG",
         "n_hp8jwS",
         "n_Dzr3sp",
-        "n_I4lhf0",
+        "n_z4wPFO",
         "n_4eE1ax",
-        "n_VAvtyr",
-        "n_zqcJCU"
+        "n_DV6Xpv",
+        "n_zqcJCU",
+        "n_4AjV7D"
       ],
       "web_bounds": {
         "badge_counter_text": {
@@ -3858,61 +3866,73 @@
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 131.0
+        },
+        "n_2XadrT": {
+          "x": 140.0,
+          "y": 347.25,
+          "width": 80.0,
+          "height": 80.0
+        },
+        "n_4AjV7D": {
+          "x": 45.0,
+          "y": 827.75,
+          "width": 270.0,
+          "height": 21.0
         },
         "n_4eE1ax": {
+          "x": 46.0,
+          "y": 745.75,
+          "width": 34.94,
+          "height": 21.0
+        },
+        "n_5z16JK": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
+        "n_8pjRXG": {
+          "x": 33.0,
+          "y": 564.75,
+          "width": 294.0,
+          "height": 44.0
+        },
+        "n_9DVFxJ": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_AoTVf1": {
+          "x": 16.0,
+          "y": 294.75,
+          "width": 328.0,
+          "height": 197.5
+        },
+        "n_ChXfJL": {
+          "x": 88.59,
+          "y": 444.75,
+          "width": 68.78,
+          "height": 21.0
+        },
+        "n_DV6Xpv": {
           "x": 86.94,
           "y": 745.75,
           "width": 54.25,
           "height": 21.0
         },
-        "n_5z16JK": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_8pjRXG": {
-          "x": 33.0,
-          "y": 620.75,
-          "width": 294.0,
-          "height": 44.0
-        },
-        "n_9DVFxJ": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_AoTVf1": {
-          "x": 33.0,
-          "y": 311.75,
-          "width": 294.0,
-          "height": 163.5
-        },
-        "n_ChXfJL": {
-          "x": 190.38,
-          "y": 435.25,
-          "width": 98.03,
-          "height": 40.0
-        },
-        "n_DV6Xpv": {
-          "x": 33.0,
-          "y": 791.75,
-          "width": 294.0,
-          "height": 69.0
-        },
         "n_Dzr3sp": {
-          "x": 33.0,
-          "y": 676.75,
-          "width": 294.0,
-          "height": 44.0
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0
         },
         "n_ETO91C": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 131.0
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 165.0
         },
         "n_EtOu30": {
           "x": 0.0,
@@ -3920,143 +3940,137 @@
           "width": 360.0,
           "height": 57.0
         },
-        "n_GMRtwm": {
-          "x": 33.0,
-          "y": 435.25,
-          "width": 294.0,
-          "height": 40.0
-        },
         "n_I4lhf0": {
           "x": 46.0,
           "y": 745.75,
-          "width": 34.94,
+          "width": 268.0,
           "height": 21.0
         },
         "n_JoImOd": {
-          "x": 16.0,
-          "y": 254.0,
-          "width": 328.0,
-          "height": 24.75
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 63.0
         },
         "n_NTCAAO": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 836.75
+          "height": 583.0
         },
         "n_NtCVCc": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
         "n_PMFV5y": {
-          "x": 33.0,
-          "y": 525.25,
-          "width": 294.0,
-          "height": 335.5
+          "x": 16.0,
+          "y": 508.25,
+          "width": 328.0,
+          "height": 369.5
         },
         "n_QJVlOK": {
           "x": 33.0,
           "y": 525.25,
           "width": 294.0,
-          "height": 27.5
+          "height": 335.5
         },
         "n_REiMpl": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_TXlLSH": {
-          "x": 71.59,
+          "x": 33.0,
           "y": 435.25,
-          "width": 102.78,
+          "width": 294.0,
           "height": 40.0
         },
         "n_VAvtyr": {
           "x": 45.0,
           "y": 803.75,
           "width": 270.0,
-          "height": 18.0
-        },
-        "n_VePzBl": {
-          "x": 46.0,
-          "y": 745.75,
-          "width": 268.0,
-          "height": 21.0
-        },
-        "n_YsfZFi": {
-          "x": 140.0,
-          "y": 347.25,
-          "width": 80.0,
-          "height": 80.0
-        },
-        "n_a3Vkwl": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 165.0
-        },
-        "n_bWYF15": {
-          "x": 16.0,
-          "y": 508.25,
-          "width": 328.0,
-          "height": 369.5
-        },
-        "n_cUe5Kh": {
-          "x": 33.0,
-          "y": 564.75,
-          "width": 294.0,
-          "height": 44.0
-        },
-        "n_dOBwkS": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_eeBbju": {
-          "x": 16.0,
-          "y": 294.75,
-          "width": 328.0,
-          "height": 197.5
-        },
-        "n_g7EvOe": {
-          "x": 207.38,
-          "y": 444.75,
-          "width": 64.03,
-          "height": 21.0
-        },
-        "n_hKOdtY": {
-          "x": 45.0,
-          "y": 803.75,
-          "width": 270.0,
           "height": 45.0
         },
-        "n_hp8jwS": {
-          "x": 0.0,
-          "y": 0.0,
-          "width": 0.0,
-          "height": 0.0
+        "n_VePzBl": {
+          "x": 33.0,
+          "y": 732.75,
+          "width": 294.0,
+          "height": 47.0
         },
-        "n_kCyJAP": {
+        "n_YsfZFi": {
           "x": 104.22,
           "y": 311.75,
           "width": 151.56,
           "height": 27.5
         },
-        "n_nepCSG": {
-          "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 63.0
-        },
-        "n_rJjQFh": {
+        "n_a3Vkwl": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 583.0
+          "height": 836.75
+        },
+        "n_bWYF15": {
+          "x": 207.38,
+          "y": 444.75,
+          "width": 64.03,
+          "height": 21.0
+        },
+        "n_cUe5Kh": {
+          "x": 33.0,
+          "y": 525.25,
+          "width": 294.0,
+          "height": 27.5
+        },
+        "n_dOBwkS": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
+        },
+        "n_eeBbju": {
+          "x": 16.0,
+          "y": 254.0,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_g7EvOe": {
+          "x": 190.38,
+          "y": 435.25,
+          "width": 98.03,
+          "height": 40.0
+        },
+        "n_hKOdtY": {
+          "x": 33.0,
+          "y": 791.75,
+          "width": 294.0,
+          "height": 69.0
+        },
+        "n_hp8jwS": {
+          "x": 33.0,
+          "y": 620.75,
+          "width": 294.0,
+          "height": 44.0
+        },
+        "n_kCyJAP": {
+          "x": 33.0,
+          "y": 311.75,
+          "width": 294.0,
+          "height": 163.5
+        },
+        "n_nepCSG": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 60.0
+        },
+        "n_rJjQFh": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_uzCBTd": {
           "x": 33.0,
@@ -4065,83 +4079,83 @@
           "height": 44.0
         },
         "n_vu02tO": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
+        "n_xN31Xa": {
+          "x": 71.59,
+          "y": 435.25,
+          "width": 102.78,
+          "height": 40.0
+        },
+        "n_z4wPFO": {
+          "x": 33.0,
+          "y": 676.75,
+          "width": 294.0,
+          "height": 44.0
+        },
+        "n_zYUggp": {
           "x": 25.0,
           "y": 22.0,
           "width": 59.22,
           "height": 12.0
         },
-        "n_xN31Xa": {
-          "x": 88.59,
-          "y": 444.75,
-          "width": 68.78,
-          "height": 21.0
-        },
-        "n_z4wPFO": {
-          "x": 33.0,
-          "y": 732.75,
-          "width": 294.0,
-          "height": 47.0
-        },
-        "n_zYUggp": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
-        },
         "n_zqcJCU": {
           "x": 45.0,
-          "y": 827.75,
+          "y": 803.75,
           "width": 270.0,
-          "height": 21.0
+          "height": 18.0
         }
       }
     },
     {
       "route_name": "03_design_tokens_theming",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/03_design_tokens_theming.pb",
-      "source_fnv64": "a7606734bdbfc7a4",
+      "source_fnv64": "c700679c1f88deb9",
       "container_ids": [
         "n_0ZUeA6",
         "n_EPBuEz",
         "n_iFiKJ2",
-        "n_5uOsmH",
-        "n_sR3WW9",
+        "n_NPpWdL",
+        "n_JkvIra",
         "n_om9J9y",
         "n_Kwst55",
         "n_G1yfiu",
-        "n_jRfvmX",
-        "n_CO7Pex",
+        "n_2bQZe1",
+        "n_Y1b8qS",
         "n_gDP5j0",
         "n_Utwlnt",
-        "n_Hj2318",
-        "n_hViT1E",
+        "n_yjdBrW",
+        "n_l8Jj5B",
         "n_E5BCXb",
-        "n_jvzBpR",
-        "n_1Qb5gV",
-        "n_SQmDHJ",
-        "n_OFGMUA",
-        "n_bNeXzj",
+        "n_0fUmSI",
+        "n_XlgRuk",
+        "n_FFSllo",
+        "n_wG3TMc",
+        "n_PCWdDM",
         "n_7ikJMI",
-        "n_gi9blU",
+        "n_tsDtIf",
         "n_CsrVhr",
-        "n_U7Qrqn",
-        "n_37ESZz",
-        "n_qTFNDc"
+        "n_xXxHuQ",
+        "n_GXm942",
+        "n_N3YxyJ",
+        "n_4Jn3HF"
       ],
       "leaf_ids": [
-        "n_NPpWdL",
         "n_rF7cie",
-        "n_JkvIra",
+        "n_5uOsmH",
         "n_euCTVT",
         "n_Skka0m",
         "n_6GLd0C",
-        "n_2bQZe1",
+        "n_sR3WW9",
         "n_XGWLrq",
-        "n_Y1b8qS",
+        "n_jRfvmX",
         "n_kbtSmp",
-        "n_yjdBrW",
+        "n_CO7Pex",
         "n_3tkMWF",
-        "n_l8Jj5B",
+        "n_Hj2318",
         "n_YYqza4",
         "n_u8xKEN",
         "n_7Yf0Jg",
@@ -4151,111 +4165,112 @@
         "n_dqoFf3",
         "n_zAHpaA",
         "n_VL0967",
-        "n_0fUmSI",
+        "n_hViT1E",
         "n_mqd6Of",
-        "n_XlgRuk",
-        "n_FFSllo",
-        "n_wG3TMc",
+        "n_jvzBpR",
+        "n_1Qb5gV",
+        "n_SQmDHJ",
         "n_BaY7yN",
         "n_f0FnDg",
         "n_aPZwQ7",
-        "n_PCWdDM",
-        "n_tsDtIf",
-        "n_xXxHuQ",
-        "n_GXm942",
-        "n_N3YxyJ",
-        "n_4Jn3HF"
+        "n_OFGMUA",
+        "n_bNeXzj",
+        "n_gi9blU",
+        "n_U7Qrqn",
+        "n_37ESZz",
+        "n_qTFNDc",
+        "n_Iz4jM8"
       ],
       "web_bounds": {
         "n_0fUmSI": {
           "x": 46.0,
           "y": 616.5,
           "width": 268.0,
-          "height": 18.0
+          "height": 58.0
         },
         "n_1Qb5gV": {
-          "x": 33.0,
-          "y": 769.5,
-          "width": 294.0,
-          "height": 70.0
+          "x": 44.0,
+          "y": 706.5,
+          "width": 272.0,
+          "height": 36.0
         },
         "n_2bQZe1": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 152.0
         },
         "n_37ESZz": {
-          "x": 187.0,
-          "y": 988.25,
-          "width": 64.0,
-          "height": 70.0
-        },
-        "n_3tkMWF": {
-          "x": 33.0,
-          "y": 479.5,
-          "width": 294.0,
-          "height": 36.0
-        },
-        "n_4Jn3HF": {
-          "x": 279.0,
+          "x": 127.0,
           "y": 1004.25,
           "width": 32.0,
           "height": 36.0
         },
-        "n_5uOsmH": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+        "n_3tkMWF": {
+          "x": 33.0,
+          "y": 453.5,
+          "width": 294.0,
+          "height": 18.0
         },
-        "n_6GLd0C": {
-          "x": 297.28,
+        "n_4Jn3HF": {
+          "x": 263.0,
+          "y": 988.25,
+          "width": 64.0,
+          "height": 70.0
+        },
+        "n_5uOsmH": {
+          "x": 25.0,
           "y": 22.0,
-          "width": 37.72,
+          "width": 59.22,
           "height": 12.0
         },
+        "n_6GLd0C": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
         "n_7Yf0Jg": {
+          "x": 109.64,
+          "y": 523.5,
+          "width": 83.33,
+          "height": 32.0
+        },
+        "n_7ikJMI": {
+          "x": 16.0,
+          "y": 913.25,
+          "width": 328.0,
+          "height": 162.0
+        },
+        "n_8Vurss": {
           "x": 122.64,
           "y": 530.5,
           "width": 57.33,
           "height": 18.0
         },
-        "n_7ikJMI": {
-          "x": 33.0,
-          "y": 930.25,
-          "width": 294.0,
-          "height": 128.0
-        },
-        "n_8Vurss": {
-          "x": 200.97,
-          "y": 523.5,
-          "width": 64.63,
-          "height": 32.0
-        },
         "n_BaY7yN": {
-          "x": 101.64,
+          "x": 33.0,
           "y": 795.5,
-          "width": 75.33,
+          "width": 60.64,
           "height": 18.0
         },
         "n_CO7Pex": {
           "x": 16.0,
-          "y": 436.5,
+          "y": 340.5,
           "width": 328.0,
-          "height": 420.0
+          "height": 84.0
         },
         "n_CsrVhr": {
           "x": 33.0,
           "y": 988.25,
-          "width": 66.0,
+          "width": 294.0,
           "height": 70.0
         },
         "n_E5BCXb": {
-          "x": 46.0,
-          "y": 616.5,
-          "width": 268.0,
-          "height": 58.0
+          "x": 33.0,
+          "y": 603.5,
+          "width": 294.0,
+          "height": 84.0
         },
         "n_EPBuEz": {
           "x": 0.0,
@@ -4267,169 +4282,175 @@
           "x": 33.0,
           "y": 769.5,
           "width": 294.0,
-          "height": 18.0
+          "height": 70.0
         },
         "n_G1yfiu": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 152.0
-        },
-        "n_GXm942": {
-          "x": 127.0,
-          "y": 1004.25,
-          "width": 32.0,
-          "height": 36.0
-        },
-        "n_Hj2318": {
-          "x": 33.0,
-          "y": 523.5,
-          "width": 294.0,
-          "height": 72.0
-        },
-        "n_JkvIra": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_Kwst55": {
           "x": 16.0,
           "y": 73.0,
           "width": 328.0,
           "height": 186.0
         },
-        "n_N3YxyJ": {
-          "x": 203.0,
-          "y": 1004.25,
-          "width": 32.0,
-          "height": 36.0
-        },
-        "n_NPpWdL": {
-          "x": 12.0,
-          "y": 12.0,
-          "width": 85.22,
-          "height": 32.0
-        },
-        "n_OFGMUA": {
-          "x": 16.0,
-          "y": 876.5,
-          "width": 328.0,
-          "height": 198.75
-        },
-        "n_PCWdDM": {
-          "x": 16.0,
-          "y": 876.5,
-          "width": 328.0,
-          "height": 24.75
-        },
-        "n_Rg5Vjw": {
-          "x": 33.0,
-          "y": 563.5,
-          "width": 57.91,
-          "height": 32.0
-        },
-        "n_SQmDHJ": {
-          "x": 33.0,
-          "y": 795.5,
-          "width": 294.0,
-          "height": 44.0
-        },
-        "n_Skka0m": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_U7Qrqn": {
+        "n_GXm942": {
           "x": 111.0,
           "y": 988.25,
           "width": 64.0,
           "height": 70.0
         },
-        "n_Utwlnt": {
+        "n_Hj2318": {
           "x": 33.0,
-          "y": 453.5,
+          "y": 479.5,
           "width": 294.0,
-          "height": 300.0
-        },
-        "n_VL0967": {
-          "x": 111.91,
-          "y": 570.5,
-          "width": 61.58,
-          "height": 18.0
-        },
-        "n_XGWLrq": {
-          "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 84.0
-        },
-        "n_XlgRuk": {
-          "x": 44.0,
-          "y": 706.5,
-          "width": 272.0,
           "height": 36.0
         },
-        "n_Y1b8qS": {
-          "x": 16.0,
-          "y": 279.0,
-          "width": 328.0,
-          "height": 49.5
+        "n_Iz4jM8": {
+          "x": 279.0,
+          "y": 1004.25,
+          "width": 32.0,
+          "height": 36.0
         },
-        "n_YYqza4": {
-          "x": 46.0,
-          "y": 530.5,
-          "width": 42.64,
-          "height": 18.0
+        "n_JkvIra": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
         },
-        "n_aPZwQ7": {
+        "n_Kwst55": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 1034.25
+        },
+        "n_N3YxyJ": {
+          "x": 187.0,
+          "y": 988.25,
+          "width": 64.0,
+          "height": 70.0
+        },
+        "n_NPpWdL": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 336.0,
+          "height": 32.0
+        },
+        "n_OFGMUA": {
           "x": 33.0,
           "y": 821.5,
           "width": 79.58,
           "height": 18.0
         },
-        "n_bNeXzj": {
+        "n_PCWdDM": {
           "x": 16.0,
-          "y": 913.25,
+          "y": 876.5,
           "width": 328.0,
-          "height": 162.0
+          "height": 198.75
         },
-        "n_dqoFf3": {
-          "x": 46.0,
-          "y": 570.5,
-          "width": 31.91,
+        "n_Rg5Vjw": {
+          "x": 213.97,
+          "y": 530.5,
+          "width": 38.63,
           "height": 18.0
         },
-        "n_euCTVT": {
+        "n_SQmDHJ": {
+          "x": 33.0,
+          "y": 769.5,
+          "width": 294.0,
+          "height": 18.0
+        },
+        "n_Skka0m": {
           "x": 203.64,
           "y": 22.0,
           "width": 59.64,
           "height": 12.0
         },
-        "n_f0FnDg": {
-          "x": 184.97,
-          "y": 795.5,
-          "width": 56.63,
-          "height": 18.0
+        "n_U7Qrqn": {
+          "x": 50.0,
+          "y": 1005.25,
+          "width": 32.0,
+          "height": 36.0
         },
-        "n_gDP5j0": {
+        "n_Utwlnt": {
           "x": 33.0,
           "y": 453.5,
           "width": 294.0,
           "height": 386.0
         },
+        "n_VL0967": {
+          "x": 98.91,
+          "y": 563.5,
+          "width": 87.58,
+          "height": 32.0
+        },
+        "n_XGWLrq": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 60.0
+        },
+        "n_XlgRuk": {
+          "x": 33.0,
+          "y": 695.5,
+          "width": 294.0,
+          "height": 58.0
+        },
+        "n_Y1b8qS": {
+          "x": 16.0,
+          "y": 279.0,
+          "width": 328.0,
+          "height": 577.5
+        },
+        "n_YYqza4": {
+          "x": 33.0,
+          "y": 523.5,
+          "width": 68.64,
+          "height": 32.0
+        },
+        "n_aPZwQ7": {
+          "x": 184.97,
+          "y": 795.5,
+          "width": 56.63,
+          "height": 18.0
+        },
+        "n_bNeXzj": {
+          "x": 16.0,
+          "y": 876.5,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_dqoFf3": {
+          "x": 33.0,
+          "y": 563.5,
+          "width": 57.91,
+          "height": 32.0
+        },
+        "n_euCTVT": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_f0FnDg": {
+          "x": 101.64,
+          "y": 795.5,
+          "width": 75.33,
+          "height": 18.0
+        },
+        "n_gDP5j0": {
+          "x": 16.0,
+          "y": 436.5,
+          "width": 328.0,
+          "height": 420.0
+        },
         "n_gi9blU": {
           "x": 33.0,
-          "y": 988.25,
+          "y": 930.25,
           "width": 294.0,
-          "height": 70.0
+          "height": 42.0
         },
         "n_hViT1E": {
-          "x": 33.0,
-          "y": 603.5,
-          "width": 294.0,
-          "height": 84.0
+          "x": 111.91,
+          "y": 570.5,
+          "width": 61.58,
+          "height": 18.0
         },
         "n_iFiKJ2": {
           "x": 0.0,
@@ -4438,161 +4459,162 @@
           "height": 57.0
         },
         "n_jRfvmX": {
-          "x": 16.0,
-          "y": 279.0,
-          "width": 328.0,
-          "height": 577.5
-        },
-        "n_jvzBpR": {
           "x": 33.0,
-          "y": 695.5,
+          "y": 158.0,
           "width": 294.0,
-          "height": 58.0
-        },
-        "n_kbtSmp": {
-          "x": 16.0,
-          "y": 340.5,
-          "width": 328.0,
           "height": 84.0
         },
-        "n_l8Jj5B": {
-          "x": 33.0,
-          "y": 523.5,
-          "width": 68.64,
-          "height": 32.0
-        },
-        "n_mqd6Of": {
+        "n_jvzBpR": {
           "x": 46.0,
           "y": 638.5,
           "width": 268.0,
           "height": 36.0
         },
+        "n_kbtSmp": {
+          "x": 16.0,
+          "y": 279.0,
+          "width": 328.0,
+          "height": 49.5
+        },
+        "n_l8Jj5B": {
+          "x": 33.0,
+          "y": 523.5,
+          "width": 294.0,
+          "height": 72.0
+        },
+        "n_mqd6Of": {
+          "x": 46.0,
+          "y": 616.5,
+          "width": 268.0,
+          "height": 18.0
+        },
         "n_om9J9y": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 1034.25
-        },
-        "n_qTFNDc": {
-          "x": 263.0,
-          "y": 988.25,
-          "width": 64.0,
-          "height": 70.0
-        },
-        "n_rF7cie": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
-        },
-        "n_sR3WW9": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
           "height": 583.0
         },
+        "n_qTFNDc": {
+          "x": 203.0,
+          "y": 1004.25,
+          "width": 32.0,
+          "height": 36.0
+        },
+        "n_rF7cie": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
+        "n_sR3WW9": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
+        },
         "n_tsDtIf": {
           "x": 33.0,
           "y": 930.25,
           "width": 294.0,
-          "height": 42.0
+          "height": 128.0
         },
         "n_u8xKEN": {
-          "x": 109.64,
-          "y": 523.5,
-          "width": 83.33,
-          "height": 32.0
+          "x": 46.0,
+          "y": 530.5,
+          "width": 42.64,
+          "height": 18.0
         },
         "n_v5NbnZ": {
-          "x": 213.97,
-          "y": 530.5,
-          "width": 38.63,
-          "height": 18.0
+          "x": 200.97,
+          "y": 523.5,
+          "width": 64.63,
+          "height": 32.0
         },
         "n_wG3TMc": {
           "x": 33.0,
           "y": 795.5,
-          "width": 60.64,
-          "height": 18.0
+          "width": 294.0,
+          "height": 44.0
         },
         "n_xXxHuQ": {
-          "x": 50.0,
-          "y": 1005.25,
-          "width": 32.0,
-          "height": 36.0
+          "x": 33.0,
+          "y": 988.25,
+          "width": 66.0,
+          "height": 70.0
         },
         "n_yjdBrW": {
           "x": 33.0,
           "y": 453.5,
           "width": 294.0,
-          "height": 18.0
+          "height": 300.0
         },
         "n_zAHpaA": {
-          "x": 98.91,
-          "y": 563.5,
-          "width": 87.58,
-          "height": 32.0
+          "x": 46.0,
+          "y": 570.5,
+          "width": 31.91,
+          "height": 18.0
         }
       }
     },
     {
       "route_name": "04_navigation_routing",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/04_navigation_routing.pb",
-      "source_fnv64": "63b1400627b63497",
+      "source_fnv64": "dbe8a86e7a30e330",
       "container_ids": [
         "n_a88AR0",
         "n_NXPQVt",
         "n_rNx6ZW",
         "n_WXEiuF",
         "n_ANlyz8",
-        "n_nCRgcN",
-        "n_z6XH7F",
+        "n_eD2ODB",
+        "n_1sywhg",
         "n_uC3tl4",
         "n_QMmdgB",
         "n_MhrZu0",
-        "n_8LZ6oZ",
+        "n_8rKJpx",
         "n_roD3h7",
-        "n_vTxh3I",
+        "n_5ekjlA",
         "n_9Jex8b",
         "n_NyVNcE",
         "n_iJ2YHn",
-        "n_4WZecH",
-        "n_NhAI3L",
+        "n_WyKeLQ",
+        "n_r7hY8e",
         "n_9rTrZi",
         "n_vCcbUP",
         "n_RMuVQm",
         "n_dWNFLT",
         "n_A76pHq",
-        "n_LVM5wU"
+        "n_Whp9CX",
+        "n_QqGjjv"
       ],
       "leaf_ids": [
-        "n_eD2ODB",
         "n_SsK4I4",
-        "n_1sywhg",
+        "n_nCRgcN",
         "n_Vhgr3c",
         "n_hrzaYJ",
         "n_cWEXc8",
-        "n_8rKJpx",
+        "n_z6XH7F",
         "n_MBGmts",
-        "n_5ekjlA",
+        "n_8LZ6oZ",
         "n_J41zq3",
         "n_mTIPuw",
         "n_S3Q0Zf",
-        "n_WyKeLQ",
+        "n_vTxh3I",
         "n_IMGuha",
-        "n_r7hY8e",
-        "n_Whp9CX",
+        "n_4WZecH",
+        "n_NhAI3L",
         "n_864Psr",
-        "n_QqGjjv",
+        "n_LVM5wU",
         "n_ugnznY",
         "n_HqRRKj",
-        "n_lgz7OM"
+        "n_lgz7OM",
+        "n_pLtlBn"
       ],
       "web_bounds": {
         "n_1sywhg": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_4WZecH": {
@@ -4602,10 +4624,10 @@
           "height": 0.0
         },
         "n_5ekjlA": {
-          "x": 91.36,
+          "x": 41.0,
           "y": 279.0,
-          "width": 177.28,
-          "height": 24.0
+          "width": 278.0,
+          "height": 159.0
         },
         "n_864Psr": {
           "x": 0.0,
@@ -4614,16 +4636,16 @@
           "height": 0.0
         },
         "n_8LZ6oZ": {
-          "x": 16.0,
-          "y": 254.0,
-          "width": 328.0,
-          "height": 209.0
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 63.0
         },
         "n_8rKJpx": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 131.0
         },
         "n_9Jex8b": {
           "x": 0.0,
@@ -4662,10 +4684,10 @@
           "height": 0.0
         },
         "n_J41zq3": {
-          "x": 41.0,
-          "y": 319.0,
-          "width": 278.0,
-          "height": 63.0
+          "x": 91.36,
+          "y": 279.0,
+          "width": 177.28,
+          "height": 24.0
         },
         "n_LVM5wU": {
           "x": 0.0,
@@ -4675,15 +4697,15 @@
         },
         "n_MBGmts": {
           "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 63.0
-        },
-        "n_MhrZu0": {
-          "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 131.0
+          "height": 60.0
+        },
+        "n_MhrZu0": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 165.0
         },
         "n_NXPQVt": {
           "x": 0.0,
@@ -4704,10 +4726,10 @@
           "height": 0.0
         },
         "n_QMmdgB": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 165.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 422.0
         },
         "n_QqGjjv": {
           "x": 0.0,
@@ -4722,22 +4744,22 @@
           "height": 0.0
         },
         "n_S3Q0Zf": {
-          "x": 117.44,
-          "y": 407.5,
-          "width": 125.13,
-          "height": 21.0
+          "x": 100.44,
+          "y": 398.0,
+          "width": 159.13,
+          "height": 40.0
         },
         "n_SsK4I4": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_Vhgr3c": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_WXEiuF": {
           "x": 0.0,
@@ -4758,10 +4780,10 @@
           "height": 0.0
         },
         "n_cWEXc8": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_dWNFLT": {
           "x": 0.0,
@@ -4772,14 +4794,14 @@
         "n_eD2ODB": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_hrzaYJ": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
         "n_iJ2YHn": {
           "x": 0.0,
@@ -4794,16 +4816,22 @@
           "height": 0.0
         },
         "n_mTIPuw": {
-          "x": 100.44,
-          "y": 398.0,
-          "width": 159.13,
-          "height": 40.0
+          "x": 41.0,
+          "y": 319.0,
+          "width": 278.0,
+          "height": 63.0
         },
         "n_nCRgcN": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
+        },
+        "n_pLtlBn": {
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0
         },
         "n_r7hY8e": {
           "x": 0.0,
@@ -4818,16 +4846,16 @@
           "height": 640.0
         },
         "n_roD3h7": {
-          "x": 41.0,
-          "y": 279.0,
-          "width": 278.0,
-          "height": 159.0
+          "x": 16.0,
+          "y": 254.0,
+          "width": 328.0,
+          "height": 209.0
         },
         "n_uC3tl4": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 422.0
+          "height": 583.0
         },
         "n_ugnznY": {
           "x": 0.0,
@@ -4842,131 +4870,126 @@
           "height": 0.0
         },
         "n_vTxh3I": {
-          "x": 0.0,
-          "y": 0.0,
-          "width": 0.0,
-          "height": 0.0
+          "x": 117.44,
+          "y": 407.5,
+          "width": 125.13,
+          "height": 21.0
         },
         "n_z6XH7F": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         }
       }
     },
     {
       "route_name": "05_scroll_repeating_feeds",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/05_scroll_repeating_feeds.pb",
-      "source_fnv64": "e3ad2b5068377274",
+      "source_fnv64": "c0deb1eaf40d1e75",
       "container_ids": [
         "n_iXzJOp",
         "n_esFw1O",
         "n_ACYfXl",
-        "n_F7StJW",
-        "n_0d6Mb6",
+        "n_nstXB0",
+        "n_1ibdFt",
         "n_4I0ZXH",
         "n_IxIg2a",
         "n_N2CtOL",
-        "n_9cVdKi",
-        "n_RxwHBm",
-        "n_IdtOoX",
+        "n_qSjJTe",
+        "n_dHPrwT",
+        "n_m3b4tq",
         "n_4nMyku",
         "n_qy5ig1",
         "n_MIo2by",
+        "n_8SGM75",
+        "n_uIL93a",
+        "n_tLvIjY",
+        "n_LqUesU",
+        "n_UqIG26",
+        "n_c67cb2",
+        "n_YBowPf",
+        "n_Cr5MTI",
+        "n_2KCQEK",
+        "n_GAk6Jd",
+        "n_L5ekvO",
+        "n_bqcVeu",
+        "n_asXuvi"
+      ],
+      "leaf_ids": [
+        "n_JCMHwx",
+        "n_F7StJW",
+        "n_5sR4sC",
+        "n_rD9Oo9",
+        "n_mnpw6D",
+        "n_0d6Mb6",
+        "n_vndXFP",
+        "n_9cVdKi",
+        "n_RxwHBm",
+        "n_IdtOoX",
+        "n_v2Zw2C",
         "n_RdifY9",
+        "n_QT3SYH",
         "n_PVOsfv",
         "n_7BcYor",
         "n_gB1pXD",
         "n_ygpW6z",
-        "n_c67cb2",
-        "n_YBowPf",
-        "n_Cr5MTI",
+        "n_oUVAAh",
         "n_kq1mNG",
+        "n_tpPOmS",
         "n_PA8yip",
         "n_7fx4rl",
+        "n_xAvFa1",
         "n_wDgeqP"
       ],
-      "leaf_ids": [
-        "n_nstXB0",
-        "n_JCMHwx",
-        "n_1ibdFt",
-        "n_5sR4sC",
-        "n_rD9Oo9",
-        "n_mnpw6D",
-        "n_qSjJTe",
-        "n_vndXFP",
-        "n_dHPrwT",
-        "n_m3b4tq",
-        "n_8SGM75",
-        "n_v2Zw2C",
-        "n_uIL93a",
-        "n_QT3SYH",
-        "n_tLvIjY",
-        "n_LqUesU",
-        "n_UqIG26",
-        "n_2KCQEK",
-        "n_oUVAAh",
-        "n_GAk6Jd",
-        "n_tpPOmS",
-        "n_L5ekvO",
-        "n_bqcVeu",
-        "n_xAvFa1"
-      ],
       "web_bounds": {
-        "ae-tpl:news_feed:n_UqIG26": {
+        "ae-tpl:news_feed:n_IdtOoX": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
           "height": 0.0
         },
-        "ae-tpl:news_feed:n_m3b4tq": {
+        "ae-tpl:news_feed:n_ygpW6z": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
           "height": 0.0
         },
         "n_0d6Mb6": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_1ibdFt": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_4I0ZXH": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 572.0
+          "height": 583.0
         },
         "n_5sR4sC": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_7BcYor": {
           "x": 16.0,
-          "y": 360.25,
+          "y": 302.75,
           "width": 328.0,
-          "height": 52.0
-        },
-        "n_7fx4rl": {
-          "x": 16.0,
-          "y": 440.25,
-          "width": 328.0,
-          "height": 172.75
+          "height": 49.5
         },
         "n_9cVdKi": {
-          "x": 16.0,
-          "y": 254.0,
-          "width": 328.0,
-          "height": 32.75
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 63.0
         },
         "n_ACYfXl": {
           "x": 0.0,
@@ -4975,58 +4998,64 @@
           "height": 57.0
         },
         "n_F7StJW": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
-        },
-        "n_IxIg2a": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 165.0
-        },
-        "n_JCMHwx": {
           "x": 25.0,
           "y": 22.0,
           "width": 59.22,
           "height": 12.0
         },
+        "n_IxIg2a": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 572.0
+        },
+        "n_JCMHwx": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
         "n_LqUesU": {
-          "x": 20.0,
-          "y": 364.25,
-          "width": 320.0,
-          "height": 44.0
+          "x": 16.0,
+          "y": 360.25,
+          "width": 328.0,
+          "height": 52.0
         },
         "n_N2CtOL": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 131.0
-        },
-        "n_PVOsfv": {
           "x": 16.0,
-          "y": 302.75,
+          "y": 73.0,
           "width": 328.0,
-          "height": 310.25
+          "height": 165.0
         },
         "n_RxwHBm": {
           "x": 16.0,
-          "y": 286.75,
+          "y": 254.0,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_UqIG26": {
+          "x": 16.0,
+          "y": 420.25,
           "width": 328.0,
           "height": 0.0
+        },
+        "n_asXuvi": {
+          "x": 16.0,
+          "y": 473.0,
+          "width": 328.0,
+          "height": 140.0
         },
         "n_bqcVeu": {
           "x": 16.0,
           "y": 440.25,
           "width": 328.0,
-          "height": 24.75
+          "height": 172.75
         },
         "n_dHPrwT": {
           "x": 16.0,
           "y": 254.0,
           "width": 328.0,
-          "height": 24.75
+          "height": 32.75
         },
         "n_esFw1O": {
           "x": 0.0,
@@ -5035,46 +5064,52 @@
           "height": 640.0
         },
         "n_gB1pXD": {
+          "x": 20.0,
+          "y": 364.25,
+          "width": 320.0,
+          "height": 44.0
+        },
+        "n_m3b4tq": {
           "x": 16.0,
-          "y": 420.25,
+          "y": 286.75,
           "width": 328.0,
           "height": 0.0
         },
         "n_mnpw6D": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_nstXB0": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_qSjJTe": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 131.0
         },
         "n_rD9Oo9": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
         "n_tLvIjY": {
           "x": 16.0,
           "y": 302.75,
           "width": 328.0,
-          "height": 49.5
+          "height": 310.25
         },
         "n_vndXFP": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 63.0
+          "height": 60.0
         },
         "n_wDgeqP": {
           "x": 16.0,
@@ -5084,63 +5119,64 @@
         },
         "n_xAvFa1": {
           "x": 16.0,
-          "y": 473.0,
+          "y": 440.25,
           "width": 328.0,
-          "height": 140.0
+          "height": 24.75
         }
       }
     },
     {
       "route_name": "06_gestures_animations",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/06_gestures_animations.pb",
-      "source_fnv64": "1a90a1352dcd2393",
+      "source_fnv64": "b7627faa36fdfefe",
       "container_ids": [
         "n_2WvgmL",
         "n_p6O0ii",
         "n_Lh6KdP",
-        "n_PM0Y0q",
-        "n_v990Fo",
+        "n_7rpu9m",
+        "n_bWjHVX",
         "n_8YQgJR",
         "n_MOxwOk",
         "n_hYEIj3",
-        "n_ZZ1PaF",
+        "n_VOlYnw",
         "n_DOJ5f8",
+        "n_lc58n0",
         "gesture_card",
-        "n_gHaUAp",
         "n_ccgGNO",
-        "n_Q1XWSh",
+        "n_ymzqJl",
         "n_nL2Os3",
-        "n_JVlynA",
+        "n_1AK4ww",
         "n_OqfMab",
-        "n_aAyw5I",
-        "n_SV9ZWM"
+        "n_sfX2eE",
+        "n_f5sJSj",
+        "n_RDGce8"
       ],
       "leaf_ids": [
-        "n_7rpu9m",
         "n_tBIe4T",
-        "n_bWjHVX",
+        "n_PM0Y0q",
         "n_PrMB0Y",
         "n_bC5kWv",
         "n_RjrKAV",
-        "n_VOlYnw",
+        "n_v990Fo",
         "n_zE3erZ",
         "n_dtKuws",
-        "n_lc58n0",
+        "n_ZZ1PaF",
         "n_HmnSix",
+        "n_CRtEvW",
         "telemetry_label",
         "card_text",
-        "n_ymzqJl",
         "n_tRFcWK",
-        "n_1AK4ww",
+        "n_Q1XWSh",
+        "n_65Eij7",
         "drag_offset_label",
-        "n_sfX2eE",
         "n_wKRg1f",
-        "n_f5sJSj",
-        "n_RDGce8",
-        "n_dNYW9F"
+        "n_aAyw5I",
+        "n_SV9ZWM",
+        "n_dNYW9F",
+        "n_zYhG5c"
       ],
       "web_bounds": {
-        "ae-tpl:cards:n_f5sJSj": {
+        "ae-tpl:cards:n_SV9ZWM": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
@@ -5165,6 +5201,12 @@
           "height": 78.0
         },
         "n_1AK4ww": {
+          "x": 37.0,
+          "y": 633.75,
+          "width": 52.0,
+          "height": 52.0
+        },
+        "n_65Eij7": {
           "x": 53.0,
           "y": 649.75,
           "width": 20.0,
@@ -5173,32 +5215,32 @@
         "n_7rpu9m": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_8YQgJR": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 984.25
+          "height": 583.0
         },
-        "n_DOJ5f8": {
-          "x": 33.0,
-          "y": 311.75,
-          "width": 294.0,
-          "height": 180.5
-        },
-        "n_HmnSix": {
+        "n_CRtEvW": {
           "x": 72.94,
           "y": 351.25,
           "width": 214.13,
           "height": 18.0
         },
-        "n_JVlynA": {
+        "n_DOJ5f8": {
           "x": 16.0,
-          "y": 752.75,
+          "y": 294.75,
           "width": 328.0,
-          "height": 272.5
+          "height": 214.5
+        },
+        "n_HmnSix": {
+          "x": 121.81,
+          "y": 311.75,
+          "width": 116.36,
+          "height": 27.5
         },
         "n_Lh6KdP": {
           "x": 0.0,
@@ -5207,124 +5249,118 @@
           "height": 57.0
         },
         "n_MOxwOk": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 165.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 984.25
         },
         "n_OqfMab": {
-          "x": 33.0,
-          "y": 769.75,
-          "width": 294.0,
-          "height": 238.5
+          "x": 16.0,
+          "y": 752.75,
+          "width": 328.0,
+          "height": 272.5
         },
         "n_PM0Y0q": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
         },
         "n_PrMB0Y": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_Q1XWSh": {
-          "x": 33.0,
-          "y": 629.75,
-          "width": 294.0,
-          "height": 60.0
-        },
-        "n_RDGce8": {
-          "x": 48.0,
-          "y": 972.25,
-          "width": 166.08,
-          "height": 21.0
-        },
-        "n_RjrKAV": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_SV9ZWM": {
-          "x": 33.0,
-          "y": 957.25,
-          "width": 294.0,
-          "height": 51.0
-        },
-        "n_VOlYnw": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 60.0
-        },
-        "n_ZZ1PaF": {
-          "x": 16.0,
-          "y": 294.75,
-          "width": 328.0,
-          "height": 214.5
-        },
-        "n_aAyw5I": {
-          "x": 33.0,
-          "y": 839.25,
-          "width": 294.0,
-          "height": 169.0
-        },
-        "n_bC5kWv": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_bWjHVX": {
           "x": 190.64,
           "y": 12.0,
           "width": 85.64,
           "height": 32.0
         },
-        "n_ccgGNO": {
+        "n_Q1XWSh": {
           "x": 33.0,
-          "y": 542.25,
+          "y": 581.75,
           "width": 294.0,
-          "height": 177.5
+          "height": 36.0
         },
-        "n_dNYW9F": {
-          "x": 288.0,
-          "y": 973.75,
-          "width": 24.0,
-          "height": 18.0
+        "n_RDGce8": {
+          "x": 33.0,
+          "y": 957.25,
+          "width": 294.0,
+          "height": 51.0
         },
-        "n_dtKuws": {
-          "x": 16.0,
-          "y": 254.0,
-          "width": 328.0,
-          "height": 24.75
+        "n_RjrKAV": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
-        "n_gHaUAp": {
-          "x": 16.0,
-          "y": 525.25,
-          "width": 328.0,
-          "height": 211.5
-        },
-        "n_hYEIj3": {
+        "n_VOlYnw": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
           "height": 131.0
         },
+        "n_ZZ1PaF": {
+          "x": 16.0,
+          "y": 254.0,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_aAyw5I": {
+          "x": 33.0,
+          "y": 809.25,
+          "width": 294.0,
+          "height": 18.0
+        },
+        "n_bC5kWv": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_bWjHVX": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
+        },
+        "n_ccgGNO": {
+          "x": 16.0,
+          "y": 525.25,
+          "width": 328.0,
+          "height": 211.5
+        },
+        "n_dNYW9F": {
+          "x": 48.0,
+          "y": 972.25,
+          "width": 166.08,
+          "height": 21.0
+        },
+        "n_dtKuws": {
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 63.0
+        },
+        "n_f5sJSj": {
+          "x": 33.0,
+          "y": 839.25,
+          "width": 294.0,
+          "height": 169.0
+        },
+        "n_hYEIj3": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 165.0
+        },
         "n_lc58n0": {
-          "x": 121.81,
+          "x": 33.0,
           "y": 311.75,
-          "width": 116.36,
-          "height": 27.5
+          "width": 294.0,
+          "height": 180.5
         },
         "n_nL2Os3": {
-          "x": 37.0,
-          "y": 633.75,
-          "width": 52.0,
-          "height": 52.0
+          "x": 33.0,
+          "y": 629.75,
+          "width": 294.0,
+          "height": 60.0
         },
         "n_p6O0ii": {
           "x": 0.0,
@@ -5336,43 +5372,49 @@
           "x": 33.0,
           "y": 769.75,
           "width": 294.0,
-          "height": 27.5
+          "height": 238.5
         },
         "n_tBIe4T": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_tRFcWK": {
-          "x": 33.0,
-          "y": 581.75,
-          "width": 294.0,
-          "height": 36.0
-        },
-        "n_v990Fo": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
-        },
-        "n_wKRg1f": {
-          "x": 33.0,
-          "y": 809.25,
-          "width": 294.0,
-          "height": 18.0
-        },
-        "n_ymzqJl": {
           "x": 33.0,
           "y": 542.25,
           "width": 294.0,
           "height": 27.5
         },
+        "n_v990Fo": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
+        },
+        "n_wKRg1f": {
+          "x": 33.0,
+          "y": 769.75,
+          "width": 294.0,
+          "height": 27.5
+        },
+        "n_ymzqJl": {
+          "x": 33.0,
+          "y": 542.25,
+          "width": 294.0,
+          "height": 177.5
+        },
         "n_zE3erZ": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 63.0
+          "height": 60.0
+        },
+        "n_zYhG5c": {
+          "x": 288.0,
+          "y": 973.75,
+          "width": 24.0,
+          "height": 18.0
         },
         "telemetry_label": {
           "x": 119.7,
@@ -5385,133 +5427,140 @@
     {
       "route_name": "07_vector_canvas",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/07_vector_canvas.pb",
-      "source_fnv64": "581dae4e6195afca",
+      "source_fnv64": "3c3ea06cc1b1092f",
       "container_ids": [
         "n_73y7NU",
         "n_KTfnSn",
         "n_oIWDWQ",
-        "n_ke2qaf",
-        "n_8rU76p",
+        "n_2yDU1j",
+        "n_Y3JGeI",
         "n_3WZTjO",
         "n_q7iDfl",
         "n_cWOkT0",
-        "n_DC1iB8",
+        "n_z774Ox",
         "n_ZMk2wF",
         "n_JIDH5P",
-        "n_FdJtje",
+        "n_nykXai",
         "n_j3qJnH",
-        "n_AIPfwD",
-        "n_AruanK",
+        "n_WT7Zsa",
+        "n_eywvB6",
         "n_WBMUjh",
         "n_iM5EeO",
-        "n_b3L0og",
-        "n_fyFeaR"
+        "n_EWooal",
+        "n_fyFeaR",
+        "n_Tomufk"
       ],
       "leaf_ids": [
-        "n_2yDU1j",
         "n_Gola5M",
-        "n_Y3JGeI",
+        "n_ke2qaf",
         "n_kygN9H",
         "n_YnY3ea",
         "n_MhBnaS",
-        "n_z774Ox",
+        "n_8rU76p",
         "n_uCcR1W",
         "n_QMvAXt",
+        "n_DC1iB8",
         "vector_svg",
-        "n_1o2deL",
-        "n_WT7Zsa",
-        "n_eywvB6",
+        "n_FdJtje",
+        "n_AIPfwD",
         "n_SodLFz",
         "n_wdV1K2",
         "n_16H85S",
         "n_ngZS1p",
         "n_JriBWW",
         "n_5BBlSt",
+        "n_AruanK",
         "pulse_svg",
         "wave_canvas",
-        "n_vWzWB9",
         "n_xe3KjN",
+        "n_b3L0og",
         "spatial_torus_canvas",
-        "n_XTgI1V"
+        "n_BIXY6o"
       ],
       "web_bounds": {
         "n_16H85S": {
-          "x": 159.16,
-          "y": 657.25,
-          "width": 41.67,
-          "height": 18.0
-        },
-        "n_1o2deL": {
-          "x": 33.0,
-          "y": 524.75,
-          "width": 294.0,
-          "height": 36.0
+          "x": 136.33,
+          "y": 650.25,
+          "width": 87.34,
+          "height": 32.0
         },
         "n_2yDU1j": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_3WZTjO": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 1403.75
+          "height": 583.0
         },
         "n_5BBlSt": {
+          "x": 260.81,
+          "y": 657.25,
+          "width": 45.03,
+          "height": 18.0
+        },
+        "n_8rU76p": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
+        },
+        "n_AIPfwD": {
+          "x": 33.0,
+          "y": 610.75,
+          "width": 294.0,
+          "height": 27.5
+        },
+        "n_AruanK": {
           "x": 16.0,
           "y": 715.25,
           "width": 328.0,
           "height": 24.75
         },
-        "n_8rU76p": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
-        },
-        "n_AIPfwD": {
+        "n_BIXY6o": {
           "x": 33.0,
-          "y": 650.25,
+          "y": 1355.75,
           "width": 294.0,
-          "height": 32.0
-        },
-        "n_AruanK": {
-          "x": 16.0,
-          "y": 756.0,
-          "width": 328.0,
-          "height": 294.0
+          "height": 72.0
         },
         "n_DC1iB8": {
           "x": 16.0,
-          "y": 315.75,
+          "y": 275.0,
           "width": 328.0,
-          "height": 262.0
+          "height": 24.75
+        },
+        "n_EWooal": {
+          "x": 30.0,
+          "y": 773.0,
+          "width": 300.0,
+          "height": 80.0
         },
         "n_FdJtje": {
-          "x": 16.0,
-          "y": 593.75,
-          "width": 328.0,
-          "height": 105.5
+          "x": 33.0,
+          "y": 524.75,
+          "width": 294.0,
+          "height": 36.0
         },
         "n_Gola5M": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_JIDH5P": {
-          "x": 30.0,
+          "x": 33.0,
           "y": 332.75,
-          "width": 300.0,
-          "height": 180.0
+          "width": 294.0,
+          "height": 228.0
         },
         "n_JriBWW": {
-          "x": 260.81,
-          "y": 657.25,
-          "width": 45.03,
-          "height": 18.0
+          "x": 239.67,
+          "y": 650.25,
+          "width": 87.33,
+          "height": 32.0
         },
         "n_KTfnSn": {
           "x": 0.0,
@@ -5520,112 +5569,118 @@
           "height": 640.0
         },
         "n_MhBnaS": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_QMvAXt": {
-          "x": 16.0,
-          "y": 275.0,
-          "width": 328.0,
-          "height": 24.75
-        },
-        "n_SodLFz": {
-          "x": 59.86,
-          "y": 657.25,
-          "width": 33.59,
-          "height": 18.0
-        },
-        "n_WBMUjh": {
-          "x": 33.0,
-          "y": 773.0,
-          "width": 294.0,
-          "height": 260.0
-        },
-        "n_WT7Zsa": {
-          "x": 33.0,
-          "y": 610.75,
-          "width": 294.0,
-          "height": 27.5
-        },
-        "n_XTgI1V": {
-          "x": 33.0,
-          "y": 1355.75,
-          "width": 294.0,
-          "height": 72.0
-        },
-        "n_Y3JGeI": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_YnY3ea": {
           "x": 284.28,
           "y": 12.0,
           "width": 63.72,
           "height": 32.0
         },
-        "n_ZMk2wF": {
+        "n_QMvAXt": {
           "x": 33.0,
-          "y": 332.75,
+          "y": 158.0,
           "width": 294.0,
-          "height": 228.0
+          "height": 84.0
         },
-        "n_b3L0og": {
-          "x": 16.0,
-          "y": 1106.75,
-          "width": 328.0,
-          "height": 338.0
-        },
-        "n_cWOkT0": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 152.0
-        },
-        "n_eywvB6": {
+        "n_SodLFz": {
           "x": 33.0,
           "y": 650.25,
           "width": 87.33,
           "height": 32.0
         },
-        "n_fyFeaR": {
+        "n_Tomufk": {
           "x": 33.0,
           "y": 1123.75,
           "width": 294.0,
           "height": 304.0
         },
-        "n_iM5EeO": {
-          "x": 30.0,
-          "y": 773.0,
-          "width": 300.0,
-          "height": 80.0
+        "n_WBMUjh": {
+          "x": 16.0,
+          "y": 756.0,
+          "width": 328.0,
+          "height": 294.0
         },
-        "n_j3qJnH": {
+        "n_WT7Zsa": {
           "x": 33.0,
           "y": 610.75,
           "width": 294.0,
           "height": 71.5
         },
-        "n_ke2qaf": {
+        "n_Y3JGeI": {
           "x": 190.64,
           "y": 12.0,
           "width": 157.36,
           "height": 32.0
         },
-        "n_kygN9H": {
+        "n_YnY3ea": {
           "x": 203.64,
           "y": 22.0,
           "width": 59.64,
           "height": 12.0
         },
-        "n_ngZS1p": {
-          "x": 239.67,
+        "n_ZMk2wF": {
+          "x": 16.0,
+          "y": 315.75,
+          "width": 328.0,
+          "height": 262.0
+        },
+        "n_b3L0og": {
+          "x": 16.0,
+          "y": 1066.0,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_cWOkT0": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 186.0
+        },
+        "n_eywvB6": {
+          "x": 33.0,
           "y": 650.25,
-          "width": 87.33,
+          "width": 294.0,
           "height": 32.0
+        },
+        "n_fyFeaR": {
+          "x": 16.0,
+          "y": 1106.75,
+          "width": 328.0,
+          "height": 338.0
+        },
+        "n_iM5EeO": {
+          "x": 33.0,
+          "y": 773.0,
+          "width": 294.0,
+          "height": 260.0
+        },
+        "n_j3qJnH": {
+          "x": 16.0,
+          "y": 593.75,
+          "width": 328.0,
+          "height": 105.5
+        },
+        "n_ke2qaf": {
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
+        },
+        "n_kygN9H": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_ngZS1p": {
+          "x": 159.16,
+          "y": 657.25,
+          "width": 41.67,
+          "height": 18.0
+        },
+        "n_nykXai": {
+          "x": 30.0,
+          "y": 332.75,
+          "width": 300.0,
+          "height": 180.0
         },
         "n_oIWDWQ": {
           "x": 0.0,
@@ -5634,40 +5689,34 @@
           "height": 57.0
         },
         "n_q7iDfl": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 186.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 1403.75
         },
         "n_uCcR1W": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 60.0
         },
-        "n_vWzWB9": {
+        "n_wdV1K2": {
+          "x": 59.86,
+          "y": 657.25,
+          "width": 33.59,
+          "height": 18.0
+        },
+        "n_xe3KjN": {
           "x": 33.0,
           "y": 997.0,
           "width": 294.0,
           "height": 36.0
         },
-        "n_wdV1K2": {
-          "x": 136.33,
-          "y": 650.25,
-          "width": 87.34,
-          "height": 32.0
-        },
-        "n_xe3KjN": {
-          "x": 16.0,
-          "y": 1066.0,
-          "width": 328.0,
-          "height": 24.75
-        },
         "n_z774Ox": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 152.0
         },
         "pulse_svg": {
           "x": 31.0,
@@ -5740,138 +5789,139 @@
     {
       "route_name": "08_rich_third_party_views",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/08_rich_third_party_views.pb",
-      "source_fnv64": "cf9cdcf2fed30377",
+      "source_fnv64": "255bef793455165c",
       "container_ids": [
         "n_DB3Emv",
         "n_ZLmoi2",
         "n_lVF8dz",
-        "n_qqzm0a",
-        "n_EZCOCi",
+        "n_I5XS96",
+        "n_MAS5VH",
         "n_iPk4GL",
         "n_WF1kLe",
         "n_rP8wfX",
-        "n_9PvD7z",
+        "n_5EPMkq",
         "n_NFcTc2",
-        "n_MHXssQ",
-        "n_4nlYBM",
+        "n_v2yWjU",
+        "n_8Sgcon",
         "n_qxEIxj",
-        "n_DI90TE",
-        "n_xBwCoX",
+        "n_m2KuKI",
+        "n_ZSrKPb",
         "n_brdStq",
-        "n_C6qQby",
+        "n_fW86g1",
         "n_GBl3Y9",
-        "n_2LDNTG",
-        "n_nEsK6z",
+        "n_kr2k2C",
+        "n_1ua0b2",
         "n_JOLu26",
-        "n_WZfMor",
-        "n_FjRgfv"
+        "n_5Z4dXD",
+        "n_j9ywjY",
+        "n_SOzVBi"
       ],
       "leaf_ids": [
-        "n_I5XS96",
         "n_4ggC4D",
-        "n_MAS5VH",
+        "n_qqzm0a",
         "n_q6kZ0I",
         "n_MgDIWf",
         "n_19VyxP",
-        "n_5EPMkq",
+        "n_EZCOCi",
         "n_Jux2oT",
         "n_nkeitm",
-        "n_v2yWjU",
+        "n_9PvD7z",
         "n_RcRGfr",
-        "n_8Sgcon",
-        "n_m2KuKI",
+        "n_MHXssQ",
+        "n_4nlYBM",
         "n_Id3eGf",
-        "n_ZSrKPb",
-        "n_fW86g1",
+        "n_DI90TE",
+        "n_xBwCoX",
         "n_TLPmku",
         "n_YgJA75",
-        "n_kr2k2C",
+        "n_C6qQby",
         "n_oVWxPd",
-        "n_1ua0b2",
-        "n_5Z4dXD",
+        "n_2LDNTG",
+        "n_nEsK6z",
         "n_AOX2sU",
-        "n_j9ywjY",
-        "n_eYSFwP",
-        "n_SOzVBi"
+        "n_WZfMor",
+        "n_FjRgfv",
+        "n_K66zaZ",
+        "n_eYSFwP"
       ],
       "web_bounds": {
         "n_19VyxP": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_1ua0b2": {
-          "x": 34.0,
-          "y": 1322.75,
-          "width": 292.0,
-          "height": 118.0
-        },
-        "n_2LDNTG": {
           "x": 33.0,
           "y": 1321.75,
           "width": 294.0,
           "height": 120.0
         },
+        "n_2LDNTG": {
+          "x": 33.0,
+          "y": 1259.75,
+          "width": 294.0,
+          "height": 54.0
+        },
         "n_4ggC4D": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_4nlYBM": {
-          "x": 16.0,
-          "y": 633.75,
-          "width": 328.0,
-          "height": 319.0
-        },
-        "n_5EPMkq": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 60.0
-        },
-        "n_5Z4dXD": {
-          "x": 33.0,
-          "y": 1491.75,
-          "width": 294.0,
-          "height": 55.0
-        },
-        "n_8Sgcon": {
           "x": 34.0,
           "y": 461.75,
           "width": 292.0,
           "height": 138.0
         },
+        "n_5EPMkq": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 173.0
+        },
+        "n_5Z4dXD": {
+          "x": 33.0,
+          "y": 1491.75,
+          "width": 294.0,
+          "height": 287.0
+        },
+        "n_8Sgcon": {
+          "x": 33.0,
+          "y": 460.75,
+          "width": 294.0,
+          "height": 140.0
+        },
         "n_9PvD7z": {
           "x": 16.0,
-          "y": 336.75,
+          "y": 296.0,
           "width": 328.0,
-          "height": 281.0
+          "height": 24.75
         },
         "n_AOX2sU": {
           "x": 33.0,
-          "y": 1554.75,
+          "y": 1491.75,
           "width": 294.0,
-          "height": 36.0
+          "height": 55.0
         },
         "n_C6qQby": {
-          "x": 16.0,
-          "y": 1179.75,
-          "width": 328.0,
-          "height": 279.0
+          "x": 33.0,
+          "y": 1092.75,
+          "width": 294.0,
+          "height": 54.0
         },
         "n_DI90TE": {
           "x": 33.0,
-          "y": 775.75,
+          "y": 713.75,
           "width": 294.0,
-          "height": 160.0
+          "height": 54.0
         },
         "n_EZCOCi": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_FjRgfv": {
           "x": 33.0,
@@ -5880,94 +5930,94 @@
           "height": 180.0
         },
         "n_GBl3Y9": {
-          "x": 33.0,
-          "y": 1196.75,
-          "width": 294.0,
-          "height": 245.0
+          "x": 16.0,
+          "y": 1179.75,
+          "width": 328.0,
+          "height": 279.0
         },
         "n_I5XS96": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_Id3eGf": {
           "x": 33.0,
-          "y": 713.75,
+          "y": 650.75,
           "width": 294.0,
-          "height": 54.0
+          "height": 55.0
         },
         "n_JOLu26": {
-          "x": 33.0,
-          "y": 1491.75,
-          "width": 294.0,
-          "height": 287.0
+          "x": 16.0,
+          "y": 1474.75,
+          "width": 328.0,
+          "height": 321.0
         },
         "n_Jux2oT": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 105.0
+          "height": 60.0
         },
         "n_MAS5VH": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_MHXssQ": {
-          "x": 33.0,
-          "y": 460.75,
-          "width": 294.0,
-          "height": 140.0
-        },
-        "n_MgDIWf": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_NFcTc2": {
-          "x": 33.0,
-          "y": 353.75,
-          "width": 294.0,
-          "height": 247.0
-        },
-        "n_RcRGfr": {
           "x": 33.0,
           "y": 416.75,
           "width": 294.0,
           "height": 36.0
         },
-        "n_SOzVBi": {
-          "x": 57.0,
-          "y": 1670.75,
-          "width": 246.0,
-          "height": 36.0
+        "n_MgDIWf": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
-        "n_TLPmku": {
-          "x": 33.0,
-          "y": 1048.75,
-          "width": 294.0,
-          "height": 36.0
-        },
-        "n_WF1kLe": {
+        "n_NFcTc2": {
           "x": 16.0,
-          "y": 73.0,
+          "y": 336.75,
           "width": 328.0,
-          "height": 207.0
+          "height": 281.0
         },
-        "n_WZfMor": {
+        "n_RcRGfr": {
+          "x": 33.0,
+          "y": 353.75,
+          "width": 294.0,
+          "height": 55.0
+        },
+        "n_SOzVBi": {
           "x": 33.0,
           "y": 1598.75,
           "width": 294.0,
           "height": 180.0
         },
+        "n_TLPmku": {
+          "x": 33.0,
+          "y": 985.75,
+          "width": 294.0,
+          "height": 55.0
+        },
+        "n_WF1kLe": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 1754.75
+        },
+        "n_WZfMor": {
+          "x": 33.0,
+          "y": 1554.75,
+          "width": 294.0,
+          "height": 36.0
+        },
         "n_YgJA75": {
           "x": 33.0,
-          "y": 1092.75,
+          "y": 1048.75,
           "width": 294.0,
-          "height": 54.0
+          "height": 36.0
         },
         "n_ZLmoi2": {
           "x": 0.0,
@@ -5982,22 +6032,28 @@
           "height": 160.0
         },
         "n_brdStq": {
-          "x": 33.0,
-          "y": 985.75,
-          "width": 294.0,
-          "height": 161.0
+          "x": 16.0,
+          "y": 968.75,
+          "width": 328.0,
+          "height": 195.0
+        },
+        "n_eYSFwP": {
+          "x": 57.0,
+          "y": 1670.75,
+          "width": 246.0,
+          "height": 36.0
         },
         "n_fW86g1": {
           "x": 33.0,
           "y": 985.75,
           "width": 294.0,
-          "height": 55.0
+          "height": 161.0
         },
         "n_iPk4GL": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 1754.75
+          "height": 583.0
         },
         "n_j9ywjY": {
           "x": 33.0,
@@ -6009,7 +6065,7 @@
           "x": 33.0,
           "y": 1196.75,
           "width": 294.0,
-          "height": 55.0
+          "height": 245.0
         },
         "n_lVF8dz": {
           "x": 0.0,
@@ -6021,117 +6077,118 @@
           "x": 33.0,
           "y": 650.75,
           "width": 294.0,
-          "height": 55.0
+          "height": 285.0
         },
         "n_nEsK6z": {
-          "x": 16.0,
-          "y": 1474.75,
-          "width": 328.0,
-          "height": 321.0
+          "x": 34.0,
+          "y": 1322.75,
+          "width": 292.0,
+          "height": 118.0
         },
         "n_nkeitm": {
-          "x": 16.0,
-          "y": 296.0,
-          "width": 328.0,
-          "height": 24.75
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 105.0
         },
         "n_oVWxPd": {
           "x": 33.0,
-          "y": 1259.75,
+          "y": 1196.75,
           "width": 294.0,
-          "height": 54.0
+          "height": 55.0
         },
         "n_q6kZ0I": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_qqzm0a": {
           "x": 190.64,
           "y": 12.0,
-          "width": 157.36,
+          "width": 85.64,
           "height": 32.0
         },
+        "n_qqzm0a": {
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
+        },
         "n_qxEIxj": {
-          "x": 33.0,
-          "y": 650.75,
-          "width": 294.0,
-          "height": 285.0
+          "x": 16.0,
+          "y": 633.75,
+          "width": 328.0,
+          "height": 319.0
         },
         "n_rP8wfX": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 173.0
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 207.0
         },
         "n_v2yWjU": {
           "x": 33.0,
           "y": 353.75,
           "width": 294.0,
-          "height": 55.0
+          "height": 247.0
         },
         "n_xBwCoX": {
-          "x": 16.0,
-          "y": 968.75,
-          "width": 328.0,
-          "height": 195.0
+          "x": 33.0,
+          "y": 775.75,
+          "width": 294.0,
+          "height": 160.0
         }
       }
     },
     {
       "route_name": "09_todomvc",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/09_todomvc.pb",
-      "source_fnv64": "ecd9128de832b8f3",
+      "source_fnv64": "73ccf4623b84123e",
       "container_ids": [
         "n_ZPI5BK",
         "root_scope",
         "n_IajzsO",
-        "n_uZPh6t",
-        "n_IDdBph",
+        "n_MFdNfp",
+        "n_8PwxaW",
         "n_4NwlkO",
         "n_qXP5gl",
-        "n_vsJj2W",
+        "n_N87PbS",
         "n_RD22Yt",
-        "n_RiNFZ1",
+        "n_v8uW3u",
         "n_mN9j6X",
+        "n_0CQzbq",
         "todo_item_box",
-        "n_IXs32u",
+        "n_NsmgP5",
         "todo_text_container",
         "btn_delete_todo",
         "todo_footer",
-        "n_kebD1U",
         "n_GoumXr",
-        "n_Y3ST6n",
+        "n_BTA9aQ",
         "n_TyYFjM",
-        "n_d7qvXs"
+        "n_fJhpfj",
+        "n_QX7M1V"
       ],
       "leaf_ids": [
-        "n_MFdNfp",
         "n_quV3jS",
-        "n_8PwxaW",
+        "n_uZPh6t",
         "n_uFAU71",
         "n_8viabu",
         "n_msURtK",
-        "n_N87PbS",
+        "n_IDdBph",
         "n_9iqz7p",
+        "n_vsJj2W",
         "todo_main_input",
-        "n_0CQzbq",
+        "n_57KMY1",
         "todo_checkbox",
         "todo_text",
-        "n_e7zexd",
+        "n_RXguBG",
         "lbl_items_left",
         "btn_filter_all",
-        "n_benbsI",
+        "n_xoFVof",
         "btn_filter_active",
-        "n_sTLHBE",
+        "n_P44rxb",
         "btn_filter_completed",
-        "n_zhJfSZ",
+        "n_d7qvXs",
         "btn_clear_completed",
-        "n_uMP26o"
+        "n_8CwiaR"
       ],
       "web_bounds": {
-        "ae-tpl:storage.todoList:n_0CQzbq": {
+        "ae-tpl:storage.todoList:n_57KMY1": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
@@ -6173,47 +6230,59 @@
           "width": 310.0,
           "height": 18.0
         },
-        "n_4NwlkO": {
+        "n_0CQzbq": {
           "x": 16.0,
-          "y": 73.0,
+          "y": 378.0,
           "width": 328.0,
-          "height": 207.0
+          "height": 206.0
         },
-        "n_8PwxaW": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_8viabu": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_9iqz7p": {
-          "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 105.0
-        },
-        "n_GoumXr": {
-          "x": 25.0,
-          "y": 605.0,
-          "width": 310.0,
-          "height": 23.0
-        },
-        "n_IDdBph": {
+        "n_4NwlkO": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
           "height": 622.0
         },
-        "n_IXs32u": {
-          "x": 31.0,
-          "y": 537.0,
-          "width": 298.0,
+        "n_8CwiaR": {
+          "x": 237.52,
+          "y": 635.0,
+          "width": 88.48,
+          "height": 18.0
+        },
+        "n_8PwxaW": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
           "height": 32.0
+        },
+        "n_8viabu": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_9iqz7p": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 60.0
+        },
+        "n_BTA9aQ": {
+          "x": 25.0,
+          "y": 605.0,
+          "width": 310.0,
+          "height": 23.0
+        },
+        "n_GoumXr": {
+          "x": 25.0,
+          "y": 605.0,
+          "width": 310.0,
+          "height": 53.0
+        },
+        "n_IDdBph": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_IajzsO": {
           "x": 0.0,
@@ -6224,62 +6293,62 @@
         "n_MFdNfp": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_N87PbS": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 173.0
         },
-        "n_RD22Yt": {
-          "x": 27.0,
-          "y": 307.0,
-          "width": 306.0,
-          "height": 44.0
+        "n_NsmgP5": {
+          "x": 31.0,
+          "y": 537.0,
+          "width": 298.0,
+          "height": 32.0
         },
-        "n_RiNFZ1": {
-          "x": 16.0,
-          "y": 378.0,
-          "width": 328.0,
-          "height": 206.0
-        },
-        "n_TyYFjM": {
-          "x": 25.0,
-          "y": 630.0,
-          "width": 173.25,
-          "height": 28.0
-        },
-        "n_Y3ST6n": {
-          "x": 25.0,
-          "y": 630.0,
-          "width": 310.0,
-          "height": 28.0
-        },
-        "n_benbsI": {
-          "x": 34.0,
+        "n_P44rxb": {
+          "x": 72.44,
           "y": 635.0,
-          "width": 14.44,
+          "width": 34.05,
           "height": 18.0
         },
-        "n_d7qvXs": {
+        "n_QX7M1V": {
           "x": 204.25,
           "y": 644.0,
           "width": 18.27,
           "height": 0.0
         },
-        "n_e7zexd": {
+        "n_RD22Yt": {
+          "x": 16.0,
+          "y": 296.0,
+          "width": 328.0,
+          "height": 66.0
+        },
+        "n_RXguBG": {
           "x": 303.0,
           "y": 543.0,
           "width": 20.0,
           "height": 20.0
         },
-        "n_kebD1U": {
+        "n_TyYFjM": {
           "x": 25.0,
-          "y": 605.0,
+          "y": 630.0,
           "width": 310.0,
-          "height": 53.0
+          "height": 28.0
+        },
+        "n_d7qvXs": {
+          "x": 130.48,
+          "y": 635.0,
+          "width": 58.77,
+          "height": 18.0
+        },
+        "n_fJhpfj": {
+          "x": 25.0,
+          "y": 630.0,
+          "width": 173.25,
+          "height": 28.0
         },
         "n_mN9j6X": {
           "x": 16.0,
@@ -6288,57 +6357,51 @@
           "height": 206.0
         },
         "n_msURtK": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_qXP5gl": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 173.0
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 207.0
         },
         "n_quV3jS": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
+        "n_uFAU71": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_uZPh6t": {
           "x": 25.0,
           "y": 22.0,
           "width": 59.22,
           "height": 12.0
         },
-        "n_sTLHBE": {
-          "x": 72.44,
-          "y": 635.0,
-          "width": 34.05,
-          "height": 18.0
-        },
-        "n_uFAU71": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_uMP26o": {
-          "x": 237.52,
-          "y": 635.0,
-          "width": 88.48,
-          "height": 18.0
-        },
-        "n_uZPh6t": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+        "n_v8uW3u": {
+          "x": 27.0,
+          "y": 307.0,
+          "width": 306.0,
+          "height": 44.0
         },
         "n_vsJj2W": {
-          "x": 16.0,
-          "y": 296.0,
-          "width": 328.0,
-          "height": 66.0
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 105.0
         },
-        "n_zhJfSZ": {
-          "x": 130.48,
+        "n_xoFVof": {
+          "x": 34.0,
           "y": 635.0,
-          "width": 58.77,
+          "width": 14.44,
           "height": 18.0
         },
         "root_scope": {
@@ -6388,48 +6451,48 @@
     {
       "route_name": "10_device_integrations",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/10_device_integrations.pb",
-      "source_fnv64": "1afcd94ab9914e24",
+      "source_fnv64": "5799d7440cd4d2ef",
       "container_ids": [
         "n_6uomuq",
         "root_scope",
         "n_o9MSDm",
-        "n_aZiAh1",
-        "n_EVAAAd",
+        "n_TjU485",
+        "n_OOZQlu",
         "n_AqGmNC",
         "n_WAZ6J9",
         "n_S64SWy",
-        "n_OSEsSB",
-        "n_KnKf60",
-        "n_3kCyXA",
-        "n_7PwMKb",
-        "n_RKoYZs",
-        "n_IKAxqg",
-        "n_0KdqyE",
-        "n_jmRnqM",
-        "n_6cn54r",
-        "n_Z8vbcN",
-        "n_ytiduF",
-        "n_tYnZI4",
-        "n_vfRNqI",
-        "n_zKM1dj",
-        "n_DVrS0s",
-        "n_ewhfH5"
+        "n_egnCS5",
+        "n_sIlIX4",
+        "n_fxRqAJ",
+        "n_puViT7",
+        "n_tZPwFI",
+        "n_4UThlN",
+        "n_NfuLcR",
+        "n_1HsRhQ",
+        "n_Fxa7mj",
+        "n_T1SMI6",
+        "n_CYcrhg",
+        "n_ciZtz8",
+        "n_7O5fMx",
+        "n_Rqaxmf",
+        "n_4AEPIA",
+        "n_05KBVZ",
+        "n_SlYvLy"
       ],
       "leaf_ids": [
-        "n_TjU485",
         "n_x9Bkcy",
-        "n_OOZQlu",
+        "n_aZiAh1",
         "n_jZ71Qd",
         "n_XOOhUG",
         "n_iLhQEG",
-        "n_egnCS5",
+        "n_EVAAAd",
         "n_9Ltp5u",
         "n_vVM911",
         "n_a5HM4W",
         "n_wg0w0t",
-        "n_sIlIX4",
+        "n_OSEsSB",
         "n_6y2Z1x",
-        "n_fxRqAJ",
+        "n_KnKf60",
         "n_TnyGFc",
         "n_xdfWJF",
         "n_b2XcO8",
@@ -6437,42 +6500,43 @@
         "n_k2LEnk",
         "n_l0156w",
         "n_HajP23",
-        "n_puViT7",
+        "n_3kCyXA",
         "n_LFe2OE",
-        "n_tZPwFI",
+        "n_7PwMKb",
         "n_Qa8gBf",
         "n_ckr0wM",
         "n_yuJKsj",
         "n_vA6f3V",
         "n_9pNv8o",
         "n_dUHIUZ",
-        "n_4UThlN",
+        "n_RKoYZs",
+        "n_IKAxqg",
         "target_input_field",
-        "n_r5c1hk",
         "n_mUwaub",
-        "n_1HsRhQ",
+        "n_0KdqyE",
         "n_nRLBdn",
-        "n_Fxa7mj",
+        "n_jmRnqM",
         "n_smFOZY",
         "n_OwYyVv",
         "n_K24l8U",
-        "n_T1SMI6",
+        "n_6cn54r",
         "n_fcbwDD",
-        "n_CYcrhg",
+        "n_Z8vbcN",
         "n_gNTHlJ",
         "n_UDAXqc",
-        "n_ciZtz8",
+        "n_ytiduF",
         "n_Q8GJDB",
-        "n_7O5fMx",
+        "n_tYnZI4",
         "n_LDMvR0",
-        "n_Rqaxmf",
+        "n_vfRNqI",
         "n_dAthhM",
-        "n_4AEPIA",
+        "n_zKM1dj",
         "n_qKXzE7",
         "n_MVgjzE",
         "n_95z3vb",
-        "n_05KBVZ",
-        "n_SlYvLy"
+        "n_DVrS0s",
+        "n_ewhfH5",
+        "n_WQSJy9"
       ],
       "web_bounds": {
         "n_05KBVZ": {
@@ -6482,46 +6546,46 @@
           "height": 0.0
         },
         "n_0KdqyE": {
+          "x": 251.2,
+          "y": 799.25,
+          "width": 62.8,
+          "height": 18.0
+        },
+        "n_1HsRhQ": {
           "x": 16.0,
           "y": 863.25,
           "width": 328.0,
           "height": 135.75
         },
-        "n_1HsRhQ": {
-          "x": 33.0,
-          "y": 880.25,
-          "width": 294.0,
-          "height": 24.75
-        },
         "n_3kCyXA": {
-          "x": 16.0,
-          "y": 525.75,
-          "width": 328.0,
-          "height": 190.75
+          "x": 163.27,
+          "y": 467.75,
+          "width": 112.23,
+          "height": 18.0
         },
         "n_4AEPIA": {
           "x": 33.0,
           "y": 1341.25,
-          "width": 120.72,
+          "width": 294.0,
           "height": 32.0
         },
         "n_4UThlN": {
-          "x": 33.0,
-          "y": 749.5,
-          "width": 294.0,
-          "height": 24.75
+          "x": 16.0,
+          "y": 732.5,
+          "width": 328.0,
+          "height": 114.75
         },
         "n_6cn54r": {
-          "x": 16.0,
-          "y": 1015.0,
-          "width": 328.0,
-          "height": 156.75
+          "x": 208.28,
+          "y": 957.0,
+          "width": 97.53,
+          "height": 18.0
         },
         "n_6y2Z1x": {
           "x": 33.0,
-          "y": 354.75,
+          "y": 318.0,
           "width": 294.0,
-          "height": 54.0
+          "height": 24.75
         },
         "n_7O5fMx": {
           "x": 0.0,
@@ -6531,9 +6595,9 @@
         },
         "n_7PwMKb": {
           "x": 33.0,
-          "y": 627.5,
+          "y": 579.5,
           "width": 294.0,
-          "height": 72.0
+          "height": 36.0
         },
         "n_95z3vb": {
           "x": 0.0,
@@ -6543,26 +6607,26 @@
         },
         "n_9Ltp5u": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 60.0
         },
         "n_9pNv8o": {
-          "x": 46.0,
-          "y": 674.5,
-          "width": 91.38,
-          "height": 18.0
+          "x": 33.0,
+          "y": 667.5,
+          "width": 117.38,
+          "height": 32.0
         },
         "n_AqGmNC": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 1349.25
+          "height": 583.0
         },
         "n_CYcrhg": {
           "x": 33.0,
           "y": 1122.75,
-          "width": 134.86,
+          "width": 294.0,
           "height": 32.0
         },
         "n_DVrS0s": {
@@ -6572,46 +6636,46 @@
           "height": 0.0
         },
         "n_EVAAAd": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_Fxa7mj": {
           "x": 33.0,
           "y": 950.0,
-          "width": 154.28,
+          "width": 294.0,
           "height": 32.0
         },
         "n_Gd4oiR": {
-          "x": 33.0,
-          "y": 460.75,
-          "width": 109.27,
-          "height": 32.0
+          "x": 154.17,
+          "y": 427.75,
+          "width": 111.61,
+          "height": 18.0
         },
         "n_HajP23": {
-          "x": 163.27,
-          "y": 467.75,
-          "width": 112.23,
-          "height": 18.0
+          "x": 150.27,
+          "y": 460.75,
+          "width": 138.23,
+          "height": 32.0
         },
         "n_IKAxqg": {
           "x": 33.0,
-          "y": 786.25,
+          "y": 749.5,
           "width": 294.0,
-          "height": 44.0
+          "height": 24.75
         },
         "n_K24l8U": {
-          "x": 208.28,
-          "y": 957.0,
-          "width": 97.53,
-          "height": 18.0
+          "x": 195.28,
+          "y": 950.0,
+          "width": 123.53,
+          "height": 32.0
         },
         "n_KnKf60": {
           "x": 33.0,
-          "y": 420.75,
+          "y": 354.75,
           "width": 294.0,
-          "height": 72.0
+          "height": 54.0
         },
         "n_LDMvR0": {
           "x": 0.0,
@@ -6621,33 +6685,39 @@
         },
         "n_LFe2OE": {
           "x": 33.0,
-          "y": 579.5,
+          "y": 542.75,
           "width": 294.0,
-          "height": 36.0
+          "height": 24.75
         },
         "n_MVgjzE": {
-          "x": 0.0,
-          "y": 0.0,
-          "width": 0.0,
-          "height": 0.0
+          "x": 46.0,
+          "y": 1348.25,
+          "width": 94.72,
+          "height": 18.0
+        },
+        "n_NfuLcR": {
+          "x": 33.0,
+          "y": 786.25,
+          "width": 294.0,
+          "height": 44.0
         },
         "n_OOZQlu": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_OSEsSB": {
-          "x": 16.0,
-          "y": 301.0,
-          "width": 328.0,
-          "height": 208.75
+          "x": 144.52,
+          "y": 252.0,
+          "width": 0.0,
+          "height": 14.0
         },
         "n_OwYyVv": {
-          "x": 195.28,
-          "y": 950.0,
-          "width": 123.53,
-          "height": 32.0
+          "x": 46.0,
+          "y": 957.0,
+          "width": 128.28,
+          "height": 18.0
         },
         "n_Q8GJDB": {
           "x": 0.0,
@@ -6656,28 +6726,28 @@
           "height": 0.0
         },
         "n_Qa8gBf": {
-          "x": 46.0,
-          "y": 634.5,
-          "width": 57.08,
-          "height": 18.0
+          "x": 33.0,
+          "y": 627.5,
+          "width": 83.08,
+          "height": 32.0
         },
         "n_RKoYZs": {
-          "x": 16.0,
-          "y": 732.5,
-          "width": 328.0,
-          "height": 114.75
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0
         },
         "n_Rqaxmf": {
-          "x": 33.0,
-          "y": 1204.75,
-          "width": 294.0,
-          "height": 49.5
+          "x": 16.0,
+          "y": 1187.75,
+          "width": 328.0,
+          "height": 202.5
         },
         "n_S64SWy": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 178.0
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 212.0
         },
         "n_SlYvLy": {
           "x": 0.0,
@@ -6686,64 +6756,70 @@
           "height": 0.0
         },
         "n_T1SMI6": {
-          "x": 33.0,
-          "y": 1032.0,
-          "width": 294.0,
-          "height": 24.75
+          "x": 16.0,
+          "y": 1015.0,
+          "width": 328.0,
+          "height": 156.75
         },
         "n_TjU485": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_TnyGFc": {
-          "x": 46.0,
-          "y": 427.75,
-          "width": 74.17,
-          "height": 18.0
+          "x": 33.0,
+          "y": 420.75,
+          "width": 100.17,
+          "height": 32.0
         },
         "n_UDAXqc": {
+          "x": 46.0,
+          "y": 1129.75,
+          "width": 108.86,
+          "height": 18.0
+        },
+        "n_WAZ6J9": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 1349.25
+        },
+        "n_WQSJy9": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
           "height": 0.0
         },
-        "n_WAZ6J9": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 212.0
-        },
         "n_XOOhUG": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
         "n_Z8vbcN": {
           "x": 33.0,
-          "y": 1122.75,
+          "y": 1068.75,
           "width": 294.0,
-          "height": 32.0
+          "height": 42.0
         },
         "n_a5HM4W": {
           "x": 33.0,
-          "y": 252.0,
-          "width": 111.52,
-          "height": 14.0
+          "y": 250.0,
+          "width": 294.0,
+          "height": 18.0
         },
         "n_aZiAh1": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
         },
         "n_b2XcO8": {
-          "x": 154.17,
-          "y": 427.75,
-          "width": 111.61,
-          "height": 18.0
+          "x": 141.17,
+          "y": 420.75,
+          "width": 137.61,
+          "height": 32.0
         },
         "n_ciZtz8": {
           "x": 0.0,
@@ -6752,28 +6828,28 @@
           "height": 0.0
         },
         "n_ckr0wM": {
-          "x": 124.08,
-          "y": 627.5,
-          "width": 114.75,
-          "height": 32.0
+          "x": 46.0,
+          "y": 634.5,
+          "width": 57.08,
+          "height": 18.0
         },
         "n_dAthhM": {
           "x": 33.0,
-          "y": 1266.25,
+          "y": 1204.75,
           "width": 294.0,
-          "height": 63.0
+          "height": 49.5
         },
         "n_dUHIUZ": {
-          "x": 0.0,
-          "y": 0.0,
-          "width": 0.0,
-          "height": 0.0
+          "x": 46.0,
+          "y": 674.5,
+          "width": 91.38,
+          "height": 18.0
         },
         "n_egnCS5": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 178.0
         },
         "n_ewhfH5": {
           "x": 0.0,
@@ -6783,63 +6859,63 @@
         },
         "n_fcbwDD": {
           "x": 33.0,
-          "y": 1068.75,
+          "y": 1032.0,
           "width": 294.0,
-          "height": 42.0
+          "height": 24.75
         },
         "n_fxRqAJ": {
           "x": 33.0,
           "y": 420.75,
-          "width": 100.17,
-          "height": 32.0
+          "width": 294.0,
+          "height": 72.0
         },
         "n_gNTHlJ": {
-          "x": 46.0,
-          "y": 1129.75,
-          "width": 108.86,
-          "height": 18.0
+          "x": 33.0,
+          "y": 1122.75,
+          "width": 134.86,
+          "height": 32.0
         },
         "n_iLhQEG": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_jZ71Qd": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_jmRnqM": {
           "x": 33.0,
-          "y": 950.0,
+          "y": 917.0,
           "width": 294.0,
-          "height": 32.0
+          "height": 21.0
         },
         "n_k2LEnk": {
+          "x": 33.0,
+          "y": 460.75,
+          "width": 109.27,
+          "height": 32.0
+        },
+        "n_l0156w": {
           "x": 46.0,
           "y": 467.75,
           "width": 83.27,
           "height": 18.0
         },
-        "n_l0156w": {
-          "x": 150.27,
-          "y": 460.75,
-          "width": 138.23,
-          "height": 32.0
-        },
         "n_mUwaub": {
-          "x": 251.2,
-          "y": 799.25,
-          "width": 62.8,
-          "height": 18.0
+          "x": 238.2,
+          "y": 792.25,
+          "width": 88.8,
+          "height": 32.0
         },
         "n_nRLBdn": {
           "x": 33.0,
-          "y": 917.0,
+          "y": 880.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 24.75
         },
         "n_o9MSDm": {
           "x": 0.0,
@@ -6848,34 +6924,28 @@
           "height": 57.0
         },
         "n_puViT7": {
-          "x": 33.0,
-          "y": 542.75,
-          "width": 294.0,
-          "height": 24.75
+          "x": 16.0,
+          "y": 525.75,
+          "width": 328.0,
+          "height": 190.75
         },
         "n_qKXzE7": {
-          "x": 46.0,
-          "y": 1348.25,
-          "width": 94.72,
-          "height": 18.0
-        },
-        "n_r5c1hk": {
-          "x": 238.2,
-          "y": 792.25,
-          "width": 88.8,
+          "x": 33.0,
+          "y": 1341.25,
+          "width": 120.72,
           "height": 32.0
         },
         "n_sIlIX4": {
-          "x": 33.0,
-          "y": 318.0,
-          "width": 294.0,
-          "height": 24.75
+          "x": 16.0,
+          "y": 301.0,
+          "width": 328.0,
+          "height": 208.75
         },
         "n_smFOZY": {
-          "x": 46.0,
-          "y": 957.0,
-          "width": 128.28,
-          "height": 18.0
+          "x": 33.0,
+          "y": 950.0,
+          "width": 154.28,
+          "height": 32.0
         },
         "n_tYnZI4": {
           "x": 0.0,
@@ -6886,44 +6956,44 @@
         "n_tZPwFI": {
           "x": 33.0,
           "y": 627.5,
-          "width": 83.08,
-          "height": 32.0
+          "width": 294.0,
+          "height": 72.0
         },
         "n_vA6f3V": {
-          "x": 33.0,
-          "y": 667.5,
-          "width": 117.38,
-          "height": 32.0
+          "x": 137.08,
+          "y": 634.5,
+          "width": 88.75,
+          "height": 18.0
         },
         "n_vVM911": {
           "x": 33.0,
-          "y": 250.0,
+          "y": 158.0,
           "width": 294.0,
-          "height": 18.0
+          "height": 84.0
         },
         "n_vfRNqI": {
-          "x": 16.0,
-          "y": 1187.75,
-          "width": 328.0,
-          "height": 202.5
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0
         },
         "n_wg0w0t": {
-          "x": 144.52,
+          "x": 33.0,
           "y": 252.0,
-          "width": 0.0,
+          "width": 111.52,
           "height": 14.0
         },
         "n_x9Bkcy": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_xdfWJF": {
-          "x": 141.17,
-          "y": 420.75,
-          "width": 137.61,
-          "height": 32.0
+          "x": 46.0,
+          "y": 427.75,
+          "width": 74.17,
+          "height": 18.0
         },
         "n_ytiduF": {
           "x": 0.0,
@@ -6932,16 +7002,16 @@
           "height": 0.0
         },
         "n_yuJKsj": {
-          "x": 137.08,
-          "y": 634.5,
-          "width": 88.75,
-          "height": 18.0
+          "x": 124.08,
+          "y": 627.5,
+          "width": 114.75,
+          "height": 32.0
         },
         "n_zKM1dj": {
           "x": 33.0,
-          "y": 1341.25,
+          "y": 1266.25,
           "width": 294.0,
-          "height": 32.0
+          "height": 63.0
         },
         "root_scope": {
           "x": 0.0,
@@ -6960,42 +7030,43 @@
     {
       "route_name": "11_inpage_navigation",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/11_inpage_navigation.pb",
-      "source_fnv64": "903ec8b23ef64a7f",
+      "source_fnv64": "468d517004e71de7",
       "container_ids": [
         "n_UwzMyq",
         "n_ymh2CT",
         "n_cbYiHm",
-        "n_Z1u0l1",
-        "n_yLo9nn",
+        "n_Hm5uc5",
+        "n_CRbgpu",
         "n_ugtVAM",
-        "n_pLzHOb",
+        "n_QqMFwj",
         "n_lgFu1A",
         "n_HqYdX7",
         "n_tZ8QrT",
+        "n_7OQ6wm",
         "intro",
         "features",
         "faq"
       ],
       "leaf_ids": [
-        "n_Hm5uc5",
         "n_lbMKgy",
-        "n_CRbgpu",
+        "n_Z1u0l1",
         "n_pmsB3H",
         "n_3c9R8a",
         "n_cB5prQ",
-        "n_QqMFwj",
+        "n_yLo9nn",
         "n_LVSrJI",
         "n_86bbFf",
         "n_3BgXSE",
-        "n_7OQ6wm",
+        "n_pLzHOb",
         "n_LExmAP",
-        "n_UElOa1",
+        "n_pueCFi",
         "n_yu34eu",
-        "n_Q9rAnq",
+        "n_cjKkiX",
         "n_CEIV1D",
-        "n_06vsFO",
+        "n_guqb66",
         "n_mgOcBl",
-        "n_Ir6WwS"
+        "n_Ir6WwS",
+        "n_4BpGsp"
       ],
       "web_bounds": {
         "faq": {
@@ -7016,107 +7087,95 @@
           "width": 328.0,
           "height": 344.75
         },
-        "n_06vsFO": {
-          "x": 16.0,
-          "y": 1261.5,
-          "width": 328.0,
-          "height": 24.75
-        },
         "n_3BgXSE": {
-          "x": 272.94,
-          "y": 69.0,
-          "width": 47.63,
-          "height": 26.0
-        },
-        "n_3c9R8a": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_7OQ6wm": {
-          "x": 33.0,
-          "y": 141.0,
-          "width": 294.0,
-          "height": 90.0
-        },
-        "n_86bbFf": {
           "x": 188.13,
           "y": 69.0,
           "width": 72.81,
           "height": 26.0
         },
-        "n_CEIV1D": {
-          "x": 16.0,
-          "y": 761.5,
-          "width": 328.0,
-          "height": 399.0
+        "n_3c9R8a": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
         },
-        "n_CRbgpu": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_Hm5uc5": {
-          "x": 12.0,
-          "y": 12.0,
-          "width": 85.22,
-          "height": 32.0
-        },
-        "n_HqYdX7": {
-          "x": 16.0,
-          "y": 124.0,
-          "width": 328.0,
-          "height": 195.0
-        },
-        "n_Ir6WwS": {
+        "n_4BpGsp": {
           "x": 16.0,
           "y": 1822.25,
           "width": 65.02,
           "height": 18.0
         },
-        "n_LExmAP": {
+        "n_7OQ6wm": {
           "x": 33.0,
-          "y": 239.0,
+          "y": 141.0,
           "width": 294.0,
-          "height": 63.0
+          "height": 161.0
         },
-        "n_LVSrJI": {
+        "n_86bbFf": {
           "x": 84.94,
           "y": 69.0,
           "width": 91.19,
           "height": 26.0
         },
-        "n_Q9rAnq": {
+        "n_CEIV1D": {
           "x": 16.0,
           "y": 728.75,
           "width": 328.0,
           "height": 24.75
         },
-        "n_QqMFwj": {
-          "x": 12.0,
-          "y": 71.5,
-          "width": 60.94,
-          "height": 21.0
-        },
-        "n_UElOa1": {
-          "x": 16.0,
-          "y": 343.0,
-          "width": 328.0,
-          "height": 24.75
-        },
-        "n_Z1u0l1": {
+        "n_CRbgpu": {
           "x": 190.64,
           "y": 12.0,
           "width": 157.36,
           "height": 32.0
         },
-        "n_cB5prQ": {
-          "x": 297.28,
+        "n_Hm5uc5": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 336.0,
+          "height": 32.0
+        },
+        "n_HqYdX7": {
+          "x": 0.0,
+          "y": 108.0,
+          "width": 360.0,
+          "height": 1868.25
+        },
+        "n_Ir6WwS": {
+          "x": 16.0,
+          "y": 1294.25,
+          "width": 328.0,
+          "height": 504.0
+        },
+        "n_LExmAP": {
+          "x": 33.0,
+          "y": 141.0,
+          "width": 294.0,
+          "height": 90.0
+        },
+        "n_LVSrJI": {
+          "x": 12.0,
+          "y": 71.5,
+          "width": 60.94,
+          "height": 21.0
+        },
+        "n_QqMFwj": {
+          "x": 12.0,
+          "y": 69.0,
+          "width": 336.0,
+          "height": 26.0
+        },
+        "n_Z1u0l1": {
+          "x": 25.0,
           "y": 22.0,
-          "width": 37.72,
+          "width": 59.22,
           "height": 12.0
+        },
+        "n_cB5prQ": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_cbYiHm": {
           "x": 0.0,
@@ -7124,53 +7183,71 @@
           "width": 360.0,
           "height": 57.0
         },
+        "n_cjKkiX": {
+          "x": 16.0,
+          "y": 375.75,
+          "width": 328.0,
+          "height": 252.0
+        },
+        "n_guqb66": {
+          "x": 16.0,
+          "y": 761.5,
+          "width": 328.0,
+          "height": 399.0
+        },
         "n_lbMKgy": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_lgFu1A": {
           "x": 0.0,
           "y": 108.0,
           "width": 360.0,
-          "height": 1868.25
+          "height": 532.0
         },
         "n_mgOcBl": {
           "x": 16.0,
-          "y": 1294.25,
+          "y": 1261.5,
           "width": 328.0,
-          "height": 504.0
+          "height": 24.75
         },
         "n_pLzHOb": {
-          "x": 0.0,
-          "y": 108.0,
-          "width": 360.0,
-          "height": 532.0
-        },
-        "n_pmsB3H": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_tZ8QrT": {
-          "x": 33.0,
-          "y": 141.0,
-          "width": 294.0,
-          "height": 161.0
-        },
-        "n_ugtVAM": {
-          "x": 12.0,
+          "x": 272.94,
           "y": 69.0,
-          "width": 336.0,
+          "width": 47.63,
           "height": 26.0
         },
-        "n_yLo9nn": {
+        "n_pmsB3H": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_pueCFi": {
+          "x": 33.0,
+          "y": 239.0,
+          "width": 294.0,
+          "height": 63.0
+        },
+        "n_tZ8QrT": {
+          "x": 16.0,
+          "y": 124.0,
+          "width": 328.0,
+          "height": 195.0
+        },
+        "n_ugtVAM": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
           "height": 51.0
+        },
+        "n_yLo9nn": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_ymh2CT": {
           "x": 0.0,
@@ -7180,89 +7257,90 @@
         },
         "n_yu34eu": {
           "x": 16.0,
-          "y": 375.75,
+          "y": 343.0,
           "width": 328.0,
-          "height": 252.0
+          "height": 24.75
         }
       }
     },
     {
       "route_name": "12_streaming_ssr",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/12_streaming_ssr.pb",
-      "source_fnv64": "4b6075add1959670",
+      "source_fnv64": "ff3dbe38721e4cbf",
       "container_ids": [
         "n_f6qLIv",
         "n_BgJvE2",
         "n_Xr2fzz",
-        "n_1VWtma",
-        "n_KjSoaq",
+        "n_jBkZv6",
+        "n_o6fdhH",
         "n_o9zEeT",
         "n_1ZgUjm",
         "n_x9o5O5",
-        "n_sEtS1u",
+        "n_aZ5lSy",
         "n_XOB3wd",
-        "n_S2d20Y",
+        "n_BEijAG",
         "n_ecvLWv",
-        "n_rn04iQ"
+        "n_9HBy9U",
+        "n_NxiOen"
       ],
       "leaf_ids": [
-        "n_jBkZv6",
         "n_FLDJqD",
-        "n_o6fdhH",
+        "n_1VWtma",
         "n_KgxXde",
         "n_6qQH8L",
         "n_6ub85X",
-        "n_aZ5lSy",
+        "n_KjSoaq",
         "n_OOMBX1",
-        "n_BEijAG",
+        "n_sEtS1u",
         "n_AmOvS2",
         "n_Wx7fNz",
-        "n_9HBy9U",
+        "n_S2d20Y",
         "n_vRUi5r",
-        "n_NxiOen"
+        "n_rn04iQ",
+        "n_rHerii"
       ],
       "web_bounds": {
         "n_1VWtma": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
         },
         "n_1ZgUjm": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 186.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 551.75
         },
         "n_6qQH8L": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_6ub85X": {
           "x": 284.28,
           "y": 12.0,
           "width": 63.72,
           "height": 32.0
         },
-        "n_6ub85X": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
         "n_9HBy9U": {
           "x": 33.0,
           "y": 459.0,
           "width": 294.0,
-          "height": 24.75
+          "height": 116.75
         },
         "n_AmOvS2": {
           "x": 33.0,
-          "y": 325.0,
+          "y": 292.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 25.0
         },
         "n_BEijAG": {
           "x": 33.0,
           "y": 292.0,
           "width": 294.0,
-          "height": 25.0
+          "height": 117.0
         },
         "n_BgJvE2": {
           "x": 0.0,
@@ -7271,40 +7349,40 @@
           "height": 640.0
         },
         "n_FLDJqD": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
         },
         "n_KgxXde": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_KjSoaq": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_OOMBX1": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 60.0
+        },
+        "n_Wx7fNz": {
+          "x": 33.0,
+          "y": 325.0,
           "width": 294.0,
           "height": 84.0
         },
-        "n_S2d20Y": {
-          "x": 16.0,
-          "y": 442.0,
-          "width": 328.0,
-          "height": 150.75
-        },
         "n_XOB3wd": {
-          "x": 33.0,
-          "y": 292.0,
-          "width": 294.0,
-          "height": 117.0
+          "x": 16.0,
+          "y": 275.0,
+          "width": 328.0,
+          "height": 151.0
         },
         "n_Xr2fzz": {
           "x": 0.0,
@@ -7316,205 +7394,212 @@
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 152.0
         },
         "n_ecvLWv": {
-          "x": 33.0,
-          "y": 459.0,
-          "width": 294.0,
-          "height": 116.75
+          "x": 16.0,
+          "y": 442.0,
+          "width": 328.0,
+          "height": 150.75
         },
         "n_jBkZv6": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_o6fdhH": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_o9zEeT": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 551.75
+          "height": 583.0
         },
-        "n_sEtS1u": {
-          "x": 16.0,
-          "y": 275.0,
-          "width": 328.0,
-          "height": 151.0
-        },
-        "n_vRUi5r": {
+        "n_rn04iQ": {
           "x": 33.0,
           "y": 491.75,
           "width": 294.0,
           "height": 84.0
         },
-        "n_x9o5O5": {
+        "n_sEtS1u": {
           "x": 33.0,
-          "y": 90.0,
+          "y": 158.0,
           "width": 294.0,
-          "height": 152.0
+          "height": 84.0
+        },
+        "n_vRUi5r": {
+          "x": 33.0,
+          "y": 459.0,
+          "width": 294.0,
+          "height": 24.75
+        },
+        "n_x9o5O5": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 186.0
         }
       }
     },
     {
       "route_name": "13_component_gallery",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/13_component_gallery.pb",
-      "source_fnv64": "8b77dd191c749d2d",
+      "source_fnv64": "5d2e340d8c2d5fba",
       "container_ids": [
         "n_WGGo9T",
         "n_SbMani",
         "n_em4UiP",
-        "n_rwzcFa",
-        "n_kQn4xm",
+        "n_9RaGwe",
+        "n_NGRWAH",
         "n_plhijX",
         "n_3aYyoq",
         "n_glsQKL",
-        "n_yl5JT9",
+        "n_Uba6Pe",
         "n_caMZXC",
         "n_GGrmPG",
         "n_2QK6Ld",
-        "n_Cbx935",
+        "n_p12QGK",
         "n_YlPSYC",
-        "n_az4KBL",
+        "n_kw8CU9",
         "n_OoM0Ge",
         "n_setgKH",
-        "n_1zgj2z",
+        "n_64awPa",
         "n_FoXz72",
-        "n_Qma9Zb",
+        "n_jeEPbv",
         "n_LRfWcA",
         "n_81yG87",
-        "n_lc2Yus",
-        "n_Y4uNPJ",
+        "n_3wEslw",
+        "n_HmlIpZ",
         "n_BUc3Uc",
         "n_Gp6hGN",
         "n_keNxLg",
-        "n_74jfoV",
+        "n_oJHLxR",
         "n_KU0vto",
-        "n_SATor1",
+        "n_6K4Spt",
         "n_eLc8my",
-        "n_Fqp64G",
-        "n_JVjjRh",
+        "n_AVuSi5",
+        "n_1AHQ0d",
         "n_0je2hz",
         "n_E8Vim2",
-        "n_qYqZZH",
+        "n_hYCyqv",
         "n_4O8g4a",
-        "n_RDDXHP",
+        "n_IDPw8D",
         "n_vtldMi",
         "n_6k49Ea",
-        "n_K9LpID",
+        "n_sumTzH",
         "n_wZh7mi",
         "n_T9zRhP",
-        "n_eZEedU",
-        "n_AcHxqf",
+        "n_OEFDve",
+        "n_B9WY9r",
         "n_e2oNuI",
         "n_ixj1hj",
         "n_Wn0hlM",
-        "n_NnbPMA",
-        "n_vHNjDE",
+        "n_9xuzI7",
+        "n_RS63zb",
         "n_IShBZZ",
-        "n_mUkbQJ",
-        "n_jGTLMM",
+        "n_mHYS4s",
+        "n_0K1rVc",
         "n_FRcvIj",
         "n_21vfDQ",
         "n_obNZzn",
-        "n_fbZy0b",
+        "n_T1GO4E",
         "n_BmihVI",
         "n_XwB1Rf",
         "n_smtQmw",
         "n_OwMAi3",
         "n_k18dpZ",
         "n_XQPtus",
-        "n_BGwJyV",
+        "n_2lJHh3",
         "n_fwdZDo",
-        "n_7NTlMQ",
-        "n_UDp3qv",
-        "n_UZ4XnB",
-        "n_yOMds4"
+        "n_bly8Qf",
+        "n_tYc5In",
+        "n_HsUL4a",
+        "n_yOMds4",
+        "n_3YToWN"
       ],
       "leaf_ids": [
-        "n_9RaGwe",
         "n_w1tqrL",
-        "n_NGRWAH",
+        "n_rwzcFa",
         "n_rQNzEC",
         "n_O16jA9",
         "n_H0FOsT",
-        "n_Uba6Pe",
+        "n_kQn4xm",
         "n_YG4kBP",
         "n_CvLAGi",
-        "n_p12QGK",
+        "n_yl5JT9",
         "n_LblACh",
         "n_g1ep7y",
-        "n_kw8CU9",
+        "n_Cbx935",
         "n_Pm1rpq",
         "n_bwkbkX",
-        "n_64awPa",
+        "n_az4KBL",
         "n_JTRMTD",
         "n_nJz2Y6",
-        "n_jeEPbv",
+        "n_1zgj2z",
         "n_X4m5fY",
         "n_ubRq3E",
-        "n_3wEslw",
+        "n_Qma9Zb",
         "n_pGXch3",
-        "n_HmlIpZ",
+        "n_lc2Yus",
         "n_lwhltU",
         "n_HGA5pr",
-        "n_oJHLxR",
+        "n_Y4uNPJ",
         "n_2zp1Ck",
-        "n_6K4Spt",
+        "n_74jfoV",
         "n_KzM8tW",
         "n_wqAEvu",
-        "n_AVuSi5",
+        "n_SATor1",
         "n_X5NCdC",
         "n_jg6m99",
-        "n_1AHQ0d",
+        "n_Fqp64G",
         "n_nL0zVK",
-        "n_hYCyqv",
+        "n_JVjjRh",
         "n_VOjOuY",
-        "n_IDPw8D",
+        "n_qYqZZH",
         "n_mtwMd6",
-        "n_sumTzH",
+        "n_RDDXHP",
         "n_nZsFN6",
-        "n_OEFDve",
+        "n_K9LpID",
         "n_aOYnqL",
-        "n_B9WY9r",
-        "n_9xuzI7",
-        "n_RS63zb",
-        "n_mHYS4s",
+        "n_eZEedU",
+        "n_AcHxqf",
+        "n_NnbPMA",
+        "n_vHNjDE",
         "n_Nzx9yR",
         "n_rpepDk",
         "n_5eVFHN",
         "n_J4CVMg",
-        "n_0K1rVc",
+        "n_mUkbQJ",
         "n_EzIHZF",
         "n_ippY48",
         "n_Wf7e8B",
         "n_A4Oud4",
-        "n_T1GO4E",
-        "n_2lJHh3",
+        "n_jGTLMM",
+        "n_fbZy0b",
         "n_GbqXlw",
         "n_TlVfHR",
         "n_xbCvMk",
-        "n_bly8Qf",
+        "n_BGwJyV",
         "n_PbfoUI",
         "n_Q8uPDU",
         "n_ciNzzr",
-        "n_tYc5In",
+        "n_7NTlMQ",
         "n_gNHNm2",
         "n_CY0xhz",
         "n_yt6juY",
-        "n_HsUL4a",
+        "n_UDp3qv",
         "n_3DduZH",
         "n_DjGreF",
         "n_h9nHj8",
-        "n_3YToWN",
+        "n_UZ4XnB",
         "n_HOAF1g",
-        "n_lEhV5J"
+        "n_lEhV5J",
+        "n_ZtZbac"
       ],
       "web_bounds": {
         "n_0K1rVc": {
@@ -7525,21 +7610,21 @@
         },
         "n_0je2hz": {
           "x": 33.0,
-          "y": 1278.25,
+          "y": 1261.25,
           "width": 294.0,
-          "height": 239.0
+          "height": 1.0
         },
         "n_1AHQ0d": {
           "x": 33.0,
           "y": 1224.25,
-          "width": 177.94,
+          "width": 294.0,
           "height": 21.0
         },
         "n_1zgj2z": {
           "x": 33.0,
-          "y": 583.75,
+          "y": 553.75,
           "width": 294.0,
-          "height": 1.0
+          "height": 6.0
         },
         "n_21vfDQ": {
           "x": 33.0,
@@ -7550,176 +7635,176 @@
         "n_2QK6Ld": {
           "x": 33.0,
           "y": 332.75,
-          "width": 211.3,
+          "width": 294.0,
           "height": 41.0
         },
         "n_2lJHh3": {
           "x": 33.0,
           "y": 2020.75,
-          "width": 90.97,
+          "width": 349.56,
           "height": 49.0
         },
         "n_2zp1Ck": {
           "x": 33.0,
-          "y": 1040.25,
+          "y": 1017.25,
           "width": 294.0,
-          "height": 36.0
+          "height": 21.0
         },
         "n_3DduZH": {
-          "x": 123.97,
+          "x": 33.0,
           "y": 2217.75,
-          "width": 83.88,
+          "width": 90.97,
           "height": 74.0
         },
         "n_3YToWN": {
           "x": 33.0,
           "y": 2291.75,
-          "width": 90.97,
+          "width": 349.56,
           "height": 74.0
         },
         "n_3aYyoq": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 186.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 2342.75
         },
         "n_3wEslw": {
           "x": 33.0,
           "y": 768.5,
           "width": 294.0,
-          "height": 21.0
+          "height": 71.0
         },
         "n_4O8g4a": {
           "x": 33.0,
           "y": 1367.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 35.0
         },
         "n_5eVFHN": {
-          "x": 50.0,
-          "y": 1854.5,
-          "width": 133.88,
-          "height": 21.0
+          "x": 33.0,
+          "y": 1845.0,
+          "width": 167.88,
+          "height": 40.0
         },
         "n_64awPa": {
           "x": 33.0,
           "y": 518.75,
-          "width": 92.3,
+          "width": 294.0,
           "height": 21.0
         },
         "n_6K4Spt": {
           "x": 33.0,
           "y": 1088.25,
-          "width": 267.8,
+          "width": 294.0,
           "height": 42.0
         },
         "n_6k49Ea": {
           "x": 33.0,
           "y": 1414.25,
           "width": 294.0,
-          "height": 42.0
+          "height": 56.0
         },
         "n_74jfoV": {
           "x": 33.0,
-          "y": 1088.25,
+          "y": 1040.25,
           "width": 294.0,
-          "height": 56.0
+          "height": 36.0
         },
         "n_7NTlMQ": {
-          "x": 33.0,
-          "y": 2143.75,
-          "width": 349.56,
+          "x": 296.48,
+          "y": 2069.75,
+          "width": 86.08,
           "height": 74.0
         },
         "n_81yG87": {
           "x": 33.0,
           "y": 768.5,
           "width": 294.0,
-          "height": 71.0
+          "height": 158.0
         },
         "n_9RaGwe": {
           "x": 12.0,
           "y": 12.0,
-          "width": 85.22,
+          "width": 336.0,
           "height": 32.0
         },
         "n_9xuzI7": {
           "x": 34.0,
           "y": 1617.0,
-          "width": 256.25,
+          "width": 292.0,
           "height": 21.0
         },
         "n_A4Oud4": {
-          "x": 16.0,
-          "y": 1918.0,
-          "width": 328.0,
-          "height": 24.75
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0
         },
         "n_AVuSi5": {
           "x": 33.0,
           "y": 1156.25,
-          "width": 254.23,
+          "width": 294.0,
           "height": 42.0
         },
         "n_AcHxqf": {
-          "x": 16.0,
-          "y": 1591.0,
-          "width": 328.0,
-          "height": 311.0
-        },
-        "n_B9WY9r": {
           "x": 16.0,
           "y": 1550.25,
           "width": 328.0,
           "height": 24.75
         },
-        "n_BGwJyV": {
+        "n_B9WY9r": {
           "x": 33.0,
-          "y": 2069.75,
-          "width": 349.56,
-          "height": 222.0
+          "y": 1509.25,
+          "width": 294.0,
+          "height": 8.0
+        },
+        "n_BGwJyV": {
+          "x": 296.48,
+          "y": 2020.75,
+          "width": 86.08,
+          "height": 49.0
         },
         "n_BUc3Uc": {
-          "x": 33.0,
-          "y": 1017.25,
-          "width": 294.0,
-          "height": 500.0
+          "x": 16.0,
+          "y": 1000.25,
+          "width": 328.0,
+          "height": 534.0
         },
         "n_BmihVI": {
           "x": 33.0,
           "y": 2020.75,
-          "width": 90.97,
+          "width": 349.56,
           "height": 345.0
         },
         "n_CY0xhz": {
-          "x": 207.84,
+          "x": 123.97,
           "y": 2143.75,
-          "width": 88.64,
+          "width": 83.88,
           "height": 74.0
         },
         "n_Cbx935": {
-          "x": 33.0,
-          "y": 389.75,
-          "width": 294.0,
-          "height": 1.0
+          "x": 279.0,
+          "y": 339.25,
+          "width": 48.0,
+          "height": 28.0
         },
         "n_CvLAGi": {
-          "x": 16.0,
-          "y": 275.0,
-          "width": 328.0,
-          "height": 24.75
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 84.0
         },
         "n_DjGreF": {
-          "x": 207.84,
+          "x": 123.97,
           "y": 2217.75,
-          "width": 88.64,
+          "width": 83.88,
           "height": 74.0
         },
         "n_E8Vim2": {
           "x": 33.0,
           "y": 1278.25,
           "width": 294.0,
-          "height": 77.0
+          "height": 239.0
         },
         "n_EzIHZF": {
           "x": 0.0,
@@ -7728,214 +7813,214 @@
           "height": 0.0
         },
         "n_FRcvIj": {
-          "x": 33.0,
-          "y": 1975.75,
-          "width": 294.0,
-          "height": 391.0
+          "x": 16.0,
+          "y": 1958.75,
+          "width": 328.0,
+          "height": 425.0
         },
         "n_FoXz72": {
           "x": 33.0,
-          "y": 600.75,
+          "y": 583.75,
           "width": 294.0,
-          "height": 77.0
+          "height": 1.0
         },
         "n_Fqp64G": {
           "x": 33.0,
-          "y": 1224.25,
+          "y": 1204.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 8.0
         },
         "n_GGrmPG": {
           "x": 33.0,
           "y": 332.75,
           "width": 294.0,
-          "height": 41.0
+          "height": 345.0
         },
         "n_GbqXlw": {
-          "x": 123.97,
+          "x": 33.0,
           "y": 2020.75,
-          "width": 83.88,
+          "width": 90.97,
           "height": 49.0
         },
         "n_Gp6hGN": {
           "x": 33.0,
           "y": 1017.25,
           "width": 294.0,
-          "height": 228.0
+          "height": 500.0
         },
         "n_H0FOsT": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
         },
         "n_HGA5pr": {
-          "x": 16.0,
-          "y": 959.5,
-          "width": 328.0,
-          "height": 24.75
+          "x": 33.0,
+          "y": 882.5,
+          "width": 150.0,
+          "height": 44.0
         },
         "n_HOAF1g": {
-          "x": 123.97,
+          "x": 33.0,
           "y": 2291.75,
-          "width": 172.52,
+          "width": 90.97,
           "height": 74.0
         },
         "n_HmlIpZ": {
           "x": 33.0,
           "y": 855.5,
           "width": 294.0,
-          "height": 21.0
+          "height": 71.0
         },
         "n_HsUL4a": {
           "x": 33.0,
           "y": 2217.75,
-          "width": 90.97,
+          "width": 349.56,
           "height": 74.0
         },
         "n_IDPw8D": {
           "x": 33.0,
           "y": 1367.25,
-          "width": 153.83,
+          "width": 294.0,
           "height": 21.0
         },
         "n_IShBZZ": {
           "x": 33.0,
-          "y": 1751.0,
-          "width": 294.0,
-          "height": 134.0
-        },
-        "n_J4CVMg": {
-          "x": 0.0,
-          "y": 0.0,
-          "width": 0.0,
-          "height": 0.0
-        },
-        "n_JTRMTD": {
-          "x": 300.8,
-          "y": 518.75,
-          "width": 26.2,
-          "height": 21.0
-        },
-        "n_JVjjRh": {
-          "x": 33.0,
-          "y": 1261.25,
+          "y": 1734.0,
           "width": 294.0,
           "height": 1.0
         },
-        "n_K9LpID": {
+        "n_J4CVMg": {
+          "x": 50.0,
+          "y": 1854.5,
+          "width": 133.88,
+          "height": 21.0
+        },
+        "n_JTRMTD": {
           "x": 33.0,
-          "y": 1462.25,
-          "width": 294.0,
-          "height": 8.0
+          "y": 518.75,
+          "width": 92.3,
+          "height": 21.0
+        },
+        "n_JVjjRh": {
+          "x": 307.0,
+          "y": 1224.25,
+          "width": 20.0,
+          "height": 20.0
+        },
+        "n_K9LpID": {
+          "x": 300.8,
+          "y": 1414.25,
+          "width": 26.2,
+          "height": 42.0
         },
         "n_KU0vto": {
           "x": 33.0,
           "y": 1088.25,
           "width": 294.0,
-          "height": 42.0
+          "height": 56.0
         },
         "n_KzM8tW": {
-          "x": 300.8,
+          "x": 33.0,
           "y": 1088.25,
-          "width": 26.2,
+          "width": 267.8,
           "height": 42.0
         },
         "n_LRfWcA": {
-          "x": 33.0,
-          "y": 768.5,
-          "width": 294.0,
-          "height": 158.0
-        },
-        "n_LblACh": {
-          "x": 33.0,
-          "y": 355.75,
-          "width": 211.3,
-          "height": 18.0
-        },
-        "n_NGRWAH": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_NnbPMA": {
-          "x": 34.0,
-          "y": 1638.0,
-          "width": 292.0,
-          "height": 71.0
-        },
-        "n_Nzx9yR": {
-          "x": 33.0,
-          "y": 1801.0,
-          "width": 294.0,
-          "height": 36.0
-        },
-        "n_O16jA9": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_OEFDve": {
-          "x": 33.0,
-          "y": 1482.25,
-          "width": 221.88,
-          "height": 21.0
-        },
-        "n_OoM0Ge": {
-          "x": 33.0,
-          "y": 518.75,
-          "width": 294.0,
-          "height": 49.0
-        },
-        "n_OwMAi3": {
-          "x": 296.48,
-          "y": 2020.75,
-          "width": 86.08,
-          "height": 345.0
-        },
-        "n_PbfoUI": {
-          "x": 123.97,
-          "y": 2069.75,
-          "width": 83.88,
-          "height": 74.0
-        },
-        "n_Pm1rpq": {
-          "x": 33.0,
-          "y": 437.25,
-          "width": 18.0,
-          "height": 18.0
-        },
-        "n_Q8uPDU": {
-          "x": 207.84,
-          "y": 2069.75,
-          "width": 88.64,
-          "height": 74.0
-        },
-        "n_Qma9Zb": {
           "x": 16.0,
           "y": 751.5,
           "width": 328.0,
           "height": 192.0
         },
-        "n_RDDXHP": {
+        "n_LblACh": {
           "x": 33.0,
-          "y": 1394.25,
+          "y": 332.75,
+          "width": 211.3,
+          "height": 21.0
+        },
+        "n_NGRWAH": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
+        },
+        "n_NnbPMA": {
+          "x": 34.0,
+          "y": 1617.0,
+          "width": 256.25,
+          "height": 21.0
+        },
+        "n_Nzx9yR": {
+          "x": 33.0,
+          "y": 1751.0,
           "width": 294.0,
-          "height": 8.0
+          "height": 42.0
+        },
+        "n_O16jA9": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_OEFDve": {
+          "x": 33.0,
+          "y": 1482.25,
+          "width": 294.0,
+          "height": 21.0
+        },
+        "n_OoM0Ge": {
+          "x": 33.0,
+          "y": 501.75,
+          "width": 294.0,
+          "height": 1.0
+        },
+        "n_OwMAi3": {
+          "x": 207.84,
+          "y": 2020.75,
+          "width": 88.64,
+          "height": 345.0
+        },
+        "n_PbfoUI": {
+          "x": 33.0,
+          "y": 2069.75,
+          "width": 90.97,
+          "height": 74.0
+        },
+        "n_Pm1rpq": {
+          "x": 33.0,
+          "y": 406.75,
+          "width": 294.0,
+          "height": 21.0
+        },
+        "n_Q8uPDU": {
+          "x": 123.97,
+          "y": 2069.75,
+          "width": 83.88,
+          "height": 74.0
+        },
+        "n_Qma9Zb": {
+          "x": 16.0,
+          "y": 710.75,
+          "width": 328.0,
+          "height": 24.75
+        },
+        "n_RDDXHP": {
+          "x": 300.8,
+          "y": 1367.25,
+          "width": 26.2,
+          "height": 21.0
         },
         "n_RS63zb": {
           "x": 34.0,
-          "y": 1646.0,
+          "y": 1638.0,
           "width": 292.0,
-          "height": 63.0
+          "height": 71.0
         },
         "n_SATor1": {
           "x": 33.0,
-          "y": 1156.25,
+          "y": 1136.25,
           "width": 294.0,
-          "height": 56.0
+          "height": 8.0
         },
         "n_SbMani": {
           "x": 0.0,
@@ -7947,43 +8032,43 @@
           "x": 33.0,
           "y": 1975.75,
           "width": 349.56,
-          "height": 37.0
+          "height": 391.0
         },
         "n_T9zRhP": {
           "x": 33.0,
           "y": 1482.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 35.0
         },
         "n_TlVfHR": {
-          "x": 207.84,
+          "x": 123.97,
           "y": 2020.75,
-          "width": 88.64,
+          "width": 83.88,
           "height": 49.0
         },
         "n_UDp3qv": {
-          "x": 33.0,
-          "y": 2217.75,
-          "width": 349.56,
+          "x": 296.48,
+          "y": 2143.75,
+          "width": 86.08,
           "height": 74.0
         },
         "n_UZ4XnB": {
-          "x": 33.0,
-          "y": 2291.75,
-          "width": 349.56,
+          "x": 296.48,
+          "y": 2217.75,
+          "width": 86.08,
           "height": 74.0
         },
         "n_Uba6Pe": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 60.0
+          "height": 152.0
         },
         "n_VOjOuY": {
           "x": 33.0,
-          "y": 1301.25,
+          "y": 1278.25,
           "width": 294.0,
-          "height": 54.0
+          "height": 21.0
         },
         "n_Wf7e8B": {
           "x": 0.0,
@@ -7992,21 +8077,21 @@
           "height": 0.0
         },
         "n_Wn0hlM": {
-          "x": 34.0,
-          "y": 1617.0,
-          "width": 292.0,
-          "height": 21.0
+          "x": 33.0,
+          "y": 1616.0,
+          "width": 294.0,
+          "height": 94.0
         },
         "n_X4m5fY": {
           "x": 33.0,
-          "y": 629.75,
-          "width": 222.92,
-          "height": 48.0
+          "y": 600.75,
+          "width": 294.0,
+          "height": 21.0
         },
         "n_X5NCdC": {
-          "x": 287.23,
+          "x": 33.0,
           "y": 1156.25,
-          "width": 39.77,
+          "width": 254.23,
           "height": 42.0
         },
         "n_XQPtus": {
@@ -8016,82 +8101,88 @@
           "height": 49.0
         },
         "n_XwB1Rf": {
-          "x": 123.97,
+          "x": 33.0,
           "y": 2020.75,
-          "width": 83.88,
+          "width": 90.97,
           "height": 345.0
         },
         "n_Y4uNPJ": {
           "x": 16.0,
-          "y": 1000.25,
+          "y": 959.5,
           "width": 328.0,
-          "height": 534.0
+          "height": 24.75
         },
         "n_YG4kBP": {
           "x": 33.0,
-          "y": 158.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 84.0
+          "height": 60.0
         },
         "n_YlPSYC": {
           "x": 33.0,
-          "y": 406.75,
-          "width": 294.0,
-          "height": 79.0
-        },
-        "n_aOYnqL": {
-          "x": 300.8,
-          "y": 1482.25,
-          "width": 26.2,
-          "height": 21.0
-        },
-        "n_az4KBL": {
-          "x": 33.0,
-          "y": 501.75,
+          "y": 389.75,
           "width": 294.0,
           "height": 1.0
         },
-        "n_bly8Qf": {
-          "x": 33.0,
-          "y": 2069.75,
-          "width": 90.97,
+        "n_ZtZbac": {
+          "x": 296.48,
+          "y": 2291.75,
+          "width": 86.08,
           "height": 74.0
         },
-        "n_bwkbkX": {
+        "n_aOYnqL": {
+          "x": 33.0,
+          "y": 1482.25,
+          "width": 221.88,
+          "height": 21.0
+        },
+        "n_az4KBL": {
           "x": 33.0,
           "y": 466.25,
           "width": 18.0,
           "height": 18.0
         },
-        "n_caMZXC": {
+        "n_bly8Qf": {
           "x": 33.0,
-          "y": 332.75,
-          "width": 294.0,
-          "height": 345.0
+          "y": 2069.75,
+          "width": 349.56,
+          "height": 74.0
+        },
+        "n_bwkbkX": {
+          "x": 33.0,
+          "y": 437.25,
+          "width": 18.0,
+          "height": 18.0
+        },
+        "n_caMZXC": {
+          "x": 16.0,
+          "y": 315.75,
+          "width": 328.0,
+          "height": 379.0
         },
         "n_ciNzzr": {
-          "x": 296.48,
+          "x": 207.84,
           "y": 2069.75,
-          "width": 86.08,
+          "width": 88.64,
           "height": 74.0
         },
         "n_e2oNuI": {
-          "x": 33.0,
-          "y": 1608.0,
-          "width": 294.0,
-          "height": 277.0
+          "x": 16.0,
+          "y": 1591.0,
+          "width": 328.0,
+          "height": 311.0
         },
         "n_eLc8my": {
           "x": 33.0,
           "y": 1156.25,
           "width": 294.0,
-          "height": 42.0
+          "height": 56.0
         },
         "n_eZEedU": {
-          "x": 33.0,
-          "y": 1509.25,
-          "width": 294.0,
-          "height": 8.0
+          "x": 300.8,
+          "y": 1482.25,
+          "width": 26.2,
+          "height": 21.0
         },
         "n_em4UiP": {
           "x": 0.0,
@@ -8101,45 +8192,45 @@
         },
         "n_fbZy0b": {
           "x": 33.0,
-          "y": 2020.75,
+          "y": 1975.75,
           "width": 349.56,
-          "height": 345.0
+          "height": 37.0
         },
         "n_fwdZDo": {
           "x": 33.0,
           "y": 2069.75,
           "width": 349.56,
-          "height": 74.0
+          "height": 222.0
         },
         "n_g1ep7y": {
-          "x": 279.0,
-          "y": 339.25,
-          "width": 48.0,
-          "height": 28.0
+          "x": 33.0,
+          "y": 355.75,
+          "width": 211.3,
+          "height": 18.0
         },
         "n_gNHNm2": {
-          "x": 123.97,
+          "x": 33.0,
           "y": 2143.75,
-          "width": 83.88,
+          "width": 90.97,
           "height": 74.0
         },
         "n_glsQKL": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 152.0
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 186.0
         },
         "n_h9nHj8": {
-          "x": 296.48,
+          "x": 207.84,
           "y": 2217.75,
-          "width": 86.08,
+          "width": 88.64,
           "height": 74.0
         },
         "n_hYCyqv": {
           "x": 33.0,
           "y": 1278.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 77.0
         },
         "n_ippY48": {
           "x": 0.0,
@@ -8149,75 +8240,75 @@
         },
         "n_ixj1hj": {
           "x": 33.0,
-          "y": 1616.0,
+          "y": 1608.0,
           "width": 294.0,
-          "height": 94.0
+          "height": 277.0
         },
         "n_jGTLMM": {
           "x": 16.0,
-          "y": 1958.75,
+          "y": 1918.0,
           "width": 328.0,
-          "height": 425.0
+          "height": 24.75
         },
         "n_jeEPbv": {
           "x": 33.0,
           "y": 600.75,
           "width": 294.0,
-          "height": 21.0
+          "height": 77.0
         },
         "n_jg6m99": {
-          "x": 33.0,
-          "y": 1204.25,
-          "width": 294.0,
-          "height": 8.0
+          "x": 287.23,
+          "y": 1156.25,
+          "width": 39.77,
+          "height": 42.0
         },
         "n_k18dpZ": {
-          "x": 33.0,
+          "x": 296.48,
           "y": 2020.75,
-          "width": 349.56,
-          "height": 49.0
+          "width": 86.08,
+          "height": 345.0
         },
         "n_kQn4xm": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_keNxLg": {
           "x": 33.0,
           "y": 1017.25,
           "width": 294.0,
-          "height": 59.0
+          "height": 228.0
         },
         "n_kw8CU9": {
           "x": 33.0,
           "y": 406.75,
           "width": 294.0,
-          "height": 21.0
+          "height": 79.0
         },
         "n_lEhV5J": {
-          "x": 296.48,
+          "x": 123.97,
           "y": 2291.75,
-          "width": 86.08,
+          "width": 172.52,
           "height": 74.0
         },
         "n_lc2Yus": {
           "x": 33.0,
-          "y": 855.5,
-          "width": 294.0,
-          "height": 71.0
+          "y": 795.5,
+          "width": 125.0,
+          "height": 44.0
         },
         "n_lwhltU": {
           "x": 33.0,
-          "y": 882.5,
-          "width": 150.0,
-          "height": 44.0
+          "y": 855.5,
+          "width": 294.0,
+          "height": 21.0
         },
         "n_mHYS4s": {
           "x": 33.0,
           "y": 1751.0,
           "width": 294.0,
-          "height": 42.0
+          "height": 134.0
         },
         "n_mUkbQJ": {
           "x": 0.0,
@@ -8226,147 +8317,147 @@
           "height": 0.0
         },
         "n_mtwMd6": {
-          "x": 300.8,
+          "x": 33.0,
           "y": 1367.25,
-          "width": 26.2,
+          "width": 153.83,
           "height": 21.0
         },
         "n_nJz2Y6": {
-          "x": 33.0,
-          "y": 553.75,
-          "width": 294.0,
-          "height": 6.0
+          "x": 300.8,
+          "y": 518.75,
+          "width": 26.2,
+          "height": 21.0
         },
         "n_nL0zVK": {
-          "x": 307.0,
+          "x": 33.0,
           "y": 1224.25,
-          "width": 20.0,
-          "height": 20.0
+          "width": 177.94,
+          "height": 21.0
         },
         "n_nZsFN6": {
-          "x": 300.8,
+          "x": 33.0,
           "y": 1414.25,
-          "width": 26.2,
+          "width": 267.8,
           "height": 42.0
         },
         "n_oJHLxR": {
           "x": 33.0,
           "y": 1017.25,
           "width": 294.0,
-          "height": 21.0
+          "height": 59.0
         },
         "n_obNZzn": {
           "x": 33.0,
           "y": 1975.75,
-          "width": 349.56,
+          "width": 294.0,
           "height": 391.0
         },
         "n_p12QGK": {
           "x": 33.0,
           "y": 332.75,
           "width": 211.3,
-          "height": 21.0
+          "height": 41.0
         },
         "n_pGXch3": {
           "x": 33.0,
-          "y": 795.5,
-          "width": 125.0,
-          "height": 44.0
+          "y": 768.5,
+          "width": 294.0,
+          "height": 21.0
         },
         "n_plhijX": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 2342.75
+          "height": 583.0
         },
         "n_qYqZZH": {
           "x": 33.0,
-          "y": 1367.25,
+          "y": 1301.25,
           "width": 294.0,
-          "height": 35.0
+          "height": 54.0
         },
         "n_rQNzEC": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
         },
         "n_rpepDk": {
           "x": 33.0,
-          "y": 1845.0,
-          "width": 167.88,
-          "height": 40.0
+          "y": 1801.0,
+          "width": 294.0,
+          "height": 36.0
         },
         "n_rwzcFa": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
-        },
-        "n_setgKH": {
-          "x": 33.0,
-          "y": 518.75,
-          "width": 294.0,
-          "height": 21.0
-        },
-        "n_smtQmw": {
-          "x": 207.84,
-          "y": 2020.75,
-          "width": 88.64,
-          "height": 345.0
-        },
-        "n_sumTzH": {
-          "x": 33.0,
-          "y": 1414.25,
-          "width": 267.8,
-          "height": 42.0
-        },
-        "n_tYc5In": {
-          "x": 33.0,
-          "y": 2143.75,
-          "width": 90.97,
-          "height": 74.0
-        },
-        "n_ubRq3E": {
-          "x": 16.0,
-          "y": 710.75,
-          "width": 328.0,
-          "height": 24.75
-        },
-        "n_vHNjDE": {
-          "x": 33.0,
-          "y": 1734.0,
-          "width": 294.0,
-          "height": 1.0
-        },
-        "n_vtldMi": {
-          "x": 33.0,
-          "y": 1414.25,
-          "width": 294.0,
-          "height": 56.0
-        },
-        "n_w1tqrL": {
           "x": 25.0,
           "y": 22.0,
           "width": 59.22,
           "height": 12.0
         },
-        "n_wZh7mi": {
+        "n_setgKH": {
           "x": 33.0,
-          "y": 1482.25,
+          "y": 518.75,
           "width": 294.0,
-          "height": 35.0
+          "height": 49.0
         },
-        "n_wqAEvu": {
+        "n_smtQmw": {
+          "x": 123.97,
+          "y": 2020.75,
+          "width": 83.88,
+          "height": 345.0
+        },
+        "n_sumTzH": {
           "x": 33.0,
-          "y": 1136.25,
+          "y": 1414.25,
+          "width": 294.0,
+          "height": 42.0
+        },
+        "n_tYc5In": {
+          "x": 33.0,
+          "y": 2143.75,
+          "width": 349.56,
+          "height": 74.0
+        },
+        "n_ubRq3E": {
+          "x": 33.0,
+          "y": 629.75,
+          "width": 222.92,
+          "height": 48.0
+        },
+        "n_vHNjDE": {
+          "x": 34.0,
+          "y": 1646.0,
+          "width": 292.0,
+          "height": 63.0
+        },
+        "n_vtldMi": {
+          "x": 33.0,
+          "y": 1394.25,
           "width": 294.0,
           "height": 8.0
         },
+        "n_w1tqrL": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
+        "n_wZh7mi": {
+          "x": 33.0,
+          "y": 1462.25,
+          "width": 294.0,
+          "height": 8.0
+        },
+        "n_wqAEvu": {
+          "x": 300.8,
+          "y": 1088.25,
+          "width": 26.2,
+          "height": 42.0
+        },
         "n_xbCvMk": {
-          "x": 296.48,
+          "x": 207.84,
           "y": 2020.75,
-          "width": 86.08,
+          "width": 88.64,
           "height": 49.0
         },
         "n_yOMds4": {
@@ -8377,14 +8468,14 @@
         },
         "n_yl5JT9": {
           "x": 16.0,
-          "y": 315.75,
+          "y": 275.0,
           "width": 328.0,
-          "height": 379.0
+          "height": 24.75
         },
         "n_yt6juY": {
-          "x": 296.48,
+          "x": 207.84,
           "y": 2143.75,
-          "width": 86.08,
+          "width": 88.64,
           "height": 74.0
         }
       }
@@ -8392,48 +8483,49 @@
     {
       "route_name": "14_offline",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/14_offline.pb",
-      "source_fnv64": "abfb5f29ef96e7d6",
+      "source_fnv64": "8b6fdf0e43be0ec1",
       "container_ids": [
         "n_5O7bwd",
         "n_1jcXJC",
         "n_ntvHF9",
-        "n_rYpVrK",
-        "n_PtlOFi",
+        "n_aj1piO",
+        "n_O8IFnh",
         "n_TYg2rT",
         "n_xNXiwm",
         "n_CiRwiX",
-        "n_Ytageu",
+        "n_g8yMnq",
         "n_2Y4u15",
-        "n_xtIQT9",
+        "n_GNLK5y",
         "n_TE1AOG",
-        "n_Y8VOBh",
-        "n_Gtxisl",
+        "n_fOkkKd",
+        "n_kjeywO",
         "n_jZ0bxm",
         "n_G9iVsT",
         "n_Fc3uJH",
-        "n_AH9gX6"
+        "n_j1KKOa",
+        "n_5RgsrP"
       ],
       "leaf_ids": [
-        "n_aj1piO",
         "n_wtk9el",
-        "n_O8IFnh",
+        "n_rYpVrK",
         "n_Sjowaq",
         "n_etHg5X",
         "n_bDEyAP",
-        "n_g8yMnq",
+        "n_PtlOFi",
         "n_kDt0a1",
-        "n_GNLK5y",
+        "n_Ytageu",
         "n_bjq6XC",
-        "n_fOkkKd",
+        "n_xtIQT9",
         "n_BYD4FK",
-        "n_kjeywO",
-        "n_j1KKOa",
+        "n_Y8VOBh",
+        "n_Gtxisl",
         "n_WRs0SD",
-        "n_5RgsrP",
-        "n_JGXIwi"
+        "n_AH9gX6",
+        "n_JGXIwi",
+        "n_nwEYAL"
       ],
       "web_bounds": {
-        "ae-tpl:news_feed:n_kjeywO": {
+        "ae-tpl:news_feed:n_Gtxisl": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
@@ -8446,112 +8538,118 @@
           "height": 640.0
         },
         "n_2Y4u15": {
-          "x": 33.0,
-          "y": 271.0,
-          "width": 294.0,
-          "height": 159.0
-        },
-        "n_BYD4FK": {
-          "x": 33.0,
-          "y": 514.0,
-          "width": 294.0,
-          "height": 105.0
-        },
-        "n_CiRwiX": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 131.0
-        },
-        "n_GNLK5y": {
-          "x": 33.0,
-          "y": 271.0,
-          "width": 294.0,
-          "height": 25.0
-        },
-        "n_O8IFnh": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_PtlOFi": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
-        },
-        "n_Sjowaq": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_TE1AOG": {
-          "x": 33.0,
-          "y": 480.0,
-          "width": 294.0,
-          "height": 139.0
-        },
-        "n_TYg2rT": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 611.0
-        },
-        "n_Y8VOBh": {
-          "x": 16.0,
-          "y": 652.0,
-          "width": 328.0,
-          "height": 0.0
-        },
-        "n_Ytageu": {
           "x": 16.0,
           "y": 254.0,
           "width": 328.0,
           "height": 193.0
         },
-        "n_aj1piO": {
-          "x": 12.0,
-          "y": 12.0,
-          "width": 85.22,
-          "height": 32.0
-        },
-        "n_bDEyAP": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_bjq6XC": {
-          "x": 33.0,
-          "y": 304.0,
-          "width": 294.0,
-          "height": 126.0
-        },
-        "n_etHg5X": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_fOkkKd": {
+        "n_BYD4FK": {
           "x": 33.0,
           "y": 480.0,
           "width": 294.0,
           "height": 22.0
         },
+        "n_CiRwiX": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 165.0
+        },
+        "n_GNLK5y": {
+          "x": 33.0,
+          "y": 271.0,
+          "width": 294.0,
+          "height": 159.0
+        },
+        "n_O8IFnh": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
+        },
+        "n_PtlOFi": {
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
+        },
+        "n_Sjowaq": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_TE1AOG": {
+          "x": 16.0,
+          "y": 463.0,
+          "width": 328.0,
+          "height": 173.0
+        },
+        "n_TYg2rT": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 583.0
+        },
+        "n_Y8VOBh": {
+          "x": 33.0,
+          "y": 514.0,
+          "width": 294.0,
+          "height": 105.0
+        },
+        "n_Ytageu": {
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 63.0
+        },
+        "n_aj1piO": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 336.0,
+          "height": 32.0
+        },
+        "n_bDEyAP": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
+        "n_bjq6XC": {
+          "x": 33.0,
+          "y": 271.0,
+          "width": 294.0,
+          "height": 25.0
+        },
+        "n_etHg5X": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_fOkkKd": {
+          "x": 33.0,
+          "y": 480.0,
+          "width": 294.0,
+          "height": 139.0
+        },
         "n_g8yMnq": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 131.0
+        },
+        "n_kDt0a1": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
           "height": 60.0
         },
-        "n_kDt0a1": {
-          "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 63.0
+        "n_kjeywO": {
+          "x": 16.0,
+          "y": 652.0,
+          "width": 328.0,
+          "height": 0.0
         },
         "n_ntvHF9": {
           "x": 0.0,
@@ -8560,71 +8658,71 @@
           "height": 57.0
         },
         "n_rYpVrK": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
-        },
-        "n_wtk9el": {
           "x": 25.0,
           "y": 22.0,
           "width": 59.22,
           "height": 12.0
         },
+        "n_wtk9el": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
         "n_xNXiwm": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 165.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 611.0
         },
         "n_xtIQT9": {
-          "x": 16.0,
-          "y": 463.0,
-          "width": 328.0,
-          "height": 173.0
+          "x": 33.0,
+          "y": 304.0,
+          "width": 294.0,
+          "height": 126.0
         }
       }
     },
     {
       "route_name": "15_async_resources",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/15_async_resources.pb",
-      "source_fnv64": "0a511bcaae7beba8",
+      "source_fnv64": "287c17a4e5121ccb",
       "container_ids": [
         "n_zrfXM3",
         "n_VByHHA",
         "n_hLRrD7",
-        "n_uWlJZs",
-        "n_NicFEK",
+        "n_MBKg8o",
+        "n_R6EtUZ",
         "n_r7TVJd",
         "n_4XBbNG",
         "n_INirS9",
-        "n_Eioe5y",
+        "n_mCZHWC",
         "n_0MVl0x",
-        "n_ZvrxhT",
+        "n_ECCB50",
         "n_V0xjvi",
-        "n_40lL4u",
-        "n_to4V3Y",
-        "n_kogtuM",
-        "n_2IRXlQ",
+        "n_haQ3qP",
+        "n_qaEv01",
+        "n_Gyzdqj",
+        "n_oTaHhn",
         "n_fTmfIb",
         "n_TJ3vME",
-        "n_iNZL6z",
-        "n_18BeXD",
-        "n_JtcIOH"
+        "n_WDH1b2",
+        "n_EYiv26",
+        "n_niTYTa",
+        "n_5DvsKe"
       ],
       "leaf_ids": [
-        "n_MBKg8o",
         "n_8M303V",
-        "n_R6EtUZ",
+        "n_uWlJZs",
         "n_lWxiqg",
         "n_I6Q2lN",
         "n_9svpAh",
-        "n_mCZHWC",
+        "n_NicFEK",
         "n_0sGY15",
-        "n_ECCB50",
+        "n_Eioe5y",
         "n_Dl8Nmm",
-        "n_haQ3qP",
-        "n_qaEv01",
+        "n_ZvrxhT",
+        "n_40lL4u",
         "n_lFKhdq",
         "n_HQ318X",
         "n_M0IRW6",
@@ -8632,151 +8730,152 @@
         "n_7dMb8r",
         "n_L3trcU",
         "n_PynEZv",
-        "n_Gyzdqj",
-        "n_oTaHhn",
-        "n_WDH1b2",
-        "n_EYiv26",
-        "n_niTYTa",
-        "n_5DvsKe"
+        "n_to4V3Y",
+        "n_kogtuM",
+        "n_2IRXlQ",
+        "n_iNZL6z",
+        "n_18BeXD",
+        "n_JtcIOH",
+        "n_rNOcFL"
       ],
       "web_bounds": {
-        "ae-tpl:entity_sets.inventory_items:n_oTaHhn": {
+        "ae-tpl:entity_sets.inventory_items:n_2IRXlQ": {
           "x": 0.0,
           "y": 0.0,
           "width": 0.0,
           "height": 0.0
         },
         "n_0MVl0x": {
-          "x": 33.0,
-          "y": 376.0,
-          "width": 294.0,
-          "height": 117.0
-        },
-        "n_0sGY15": {
-          "x": 33.0,
-          "y": 158.0,
-          "width": 294.0,
-          "height": 168.0
-        },
-        "n_40lL4u": {
-          "x": 33.0,
-          "y": 577.0,
-          "width": 294.0,
-          "height": 72.0
-        },
-        "n_4XBbNG": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 270.0
-        },
-        "n_7dMb8r": {
-          "x": 238.53,
-          "y": 584.0,
-          "width": 38.39,
-          "height": 18.0
-        },
-        "n_8M303V": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
-        },
-        "n_8b1BRD": {
-          "x": 225.53,
-          "y": 577.0,
-          "width": 64.39,
-          "height": 32.0
-        },
-        "n_9svpAh": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
-        },
-        "n_Dl8Nmm": {
-          "x": 33.0,
-          "y": 409.0,
-          "width": 294.0,
-          "height": 84.0
-        },
-        "n_ECCB50": {
-          "x": 33.0,
-          "y": 376.0,
-          "width": 294.0,
-          "height": 25.0
-        },
-        "n_Eioe5y": {
           "x": 16.0,
           "y": 359.0,
           "width": 328.0,
           "height": 151.0
         },
-        "n_Gyzdqj": {
-          "x": 48.0,
-          "y": 672.0,
-          "width": 183.33,
-          "height": 21.0
-        },
-        "n_HQ318X": {
-          "x": 169.92,
-          "y": 577.0,
-          "width": 47.61,
-          "height": 32.0
-        },
-        "n_I6Q2lN": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_INirS9": {
+        "n_0sGY15": {
           "x": 33.0,
           "y": 90.0,
           "width": 294.0,
-          "height": 236.0
+          "height": 60.0
         },
-        "n_L3trcU": {
+        "n_40lL4u": {
           "x": 33.0,
-          "y": 617.0,
-          "width": 60.5,
+          "y": 543.0,
+          "width": 294.0,
+          "height": 22.0
+        },
+        "n_4XBbNG": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 700.0
+        },
+        "n_7dMb8r": {
+          "x": 225.53,
+          "y": 577.0,
+          "width": 64.39,
           "height": 32.0
         },
-        "n_M0IRW6": {
-          "x": 182.92,
-          "y": 584.0,
-          "width": 21.61,
-          "height": 18.0
-        },
-        "n_MBKg8o": {
+        "n_8M303V": {
           "x": 12.0,
           "y": 12.0,
           "width": 85.22,
           "height": 32.0
         },
+        "n_8b1BRD": {
+          "x": 182.92,
+          "y": 584.0,
+          "width": 21.61,
+          "height": 18.0
+        },
+        "n_9svpAh": {
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
+        "n_Dl8Nmm": {
+          "x": 33.0,
+          "y": 376.0,
+          "width": 294.0,
+          "height": 25.0
+        },
+        "n_ECCB50": {
+          "x": 33.0,
+          "y": 376.0,
+          "width": 294.0,
+          "height": 117.0
+        },
+        "n_Eioe5y": {
+          "x": 33.0,
+          "y": 158.0,
+          "width": 294.0,
+          "height": 168.0
+        },
+        "n_Gyzdqj": {
+          "x": 33.0,
+          "y": 661.0,
+          "width": 294.0,
+          "height": 43.0
+        },
+        "n_HQ318X": {
+          "x": 46.0,
+          "y": 584.0,
+          "width": 102.92,
+          "height": 18.0
+        },
+        "n_I6Q2lN": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_INirS9": {
+          "x": 16.0,
+          "y": 73.0,
+          "width": 328.0,
+          "height": 270.0
+        },
+        "n_L3trcU": {
+          "x": 238.53,
+          "y": 584.0,
+          "width": 38.39,
+          "height": 18.0
+        },
+        "n_M0IRW6": {
+          "x": 169.92,
+          "y": 577.0,
+          "width": 47.61,
+          "height": 32.0
+        },
+        "n_MBKg8o": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 336.0,
+          "height": 32.0
+        },
         "n_NicFEK": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_PynEZv": {
-          "x": 46.0,
-          "y": 624.0,
-          "width": 34.5,
-          "height": 18.0
+          "x": 33.0,
+          "y": 617.0,
+          "width": 60.5,
+          "height": 32.0
         },
         "n_R6EtUZ": {
           "x": 190.64,
           "y": 12.0,
-          "width": 85.64,
+          "width": 157.36,
           "height": 32.0
         },
         "n_V0xjvi": {
-          "x": 33.0,
-          "y": 543.0,
-          "width": 294.0,
-          "height": 181.0
+          "x": 16.0,
+          "y": 526.0,
+          "width": 328.0,
+          "height": 215.0
         },
         "n_VByHHA": {
           "x": 0.0,
@@ -8785,10 +8884,10 @@
           "height": 640.0
         },
         "n_ZvrxhT": {
-          "x": 16.0,
-          "y": 526.0,
-          "width": 328.0,
-          "height": 215.0
+          "x": 33.0,
+          "y": 409.0,
+          "width": 294.0,
+          "height": 84.0
         },
         "n_hLRrD7": {
           "x": 0.0,
@@ -8800,331 +8899,338 @@
           "x": 33.0,
           "y": 543.0,
           "width": 294.0,
-          "height": 22.0
+          "height": 181.0
         },
         "n_kogtuM": {
-          "x": 33.0,
-          "y": 724.0,
-          "width": 294.0,
-          "height": 0.0
+          "x": 48.0,
+          "y": 672.0,
+          "width": 183.33,
+          "height": 21.0
         },
         "n_lFKhdq": {
-          "x": 46.0,
-          "y": 584.0,
-          "width": 102.92,
-          "height": 18.0
-        },
-        "n_lWxiqg": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_mCZHWC": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 60.0
-        },
-        "n_qaEv01": {
           "x": 33.0,
           "y": 577.0,
           "width": 128.92,
           "height": 32.0
         },
+        "n_lWxiqg": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_mCZHWC": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 236.0
+        },
+        "n_oTaHhn": {
+          "x": 33.0,
+          "y": 724.0,
+          "width": 294.0,
+          "height": 0.0
+        },
+        "n_qaEv01": {
+          "x": 33.0,
+          "y": 577.0,
+          "width": 294.0,
+          "height": 72.0
+        },
         "n_r7TVJd": {
           "x": 0.0,
           "y": 57.0,
           "width": 360.0,
-          "height": 700.0
+          "height": 583.0
         },
         "n_to4V3Y": {
-          "x": 33.0,
-          "y": 661.0,
-          "width": 294.0,
-          "height": 43.0
+          "x": 46.0,
+          "y": 624.0,
+          "width": 34.5,
+          "height": 18.0
         },
         "n_uWlJZs": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
         }
       }
     },
     {
       "route_name": "16_entities",
       "suffix": "compilers/jsx/testdata/golden/aetherux/jsx/16_entities.pb",
-      "source_fnv64": "48d37966e8d9e58e",
+      "source_fnv64": "9c390ce3bedbb50d",
       "container_ids": [
         "n_xYJlf9",
         "n_U925aG",
         "n_gjkP6d",
-        "n_ttP7sy",
-        "n_amhWrE",
+        "n_L9dDBu",
+        "n_PE7Ro5",
         "n_ObZcw7",
         "n_s1GsAA",
         "n_5RnIF3",
-        "n_1mtuSs",
+        "n_JH4YJw",
         "n_nR0BNr",
-        "n_0pe49g",
-        "n_4U8hVR",
+        "n_1GHRRU",
+        "n_mzwO4N",
         "n_94O8J0",
         "n_vf6SEx",
-        "n_cCsVMp",
-        "n_3CEudd",
-        "n_jHMhXW",
-        "n_ocGvKx",
+        "n_uhRrVl",
+        "n_QsabQS",
+        "n_HslKhG",
+        "n_FS51Tt",
         "n_KmZfG4",
-        "n_snmmxG",
-        "n_J5vrXq",
-        "n_S5jTwC",
+        "n_6xhZBB",
+        "n_OxF6td",
+        "n_efCDs9",
         "n_vV19B5",
-        "n_A5H0oe"
+        "n_9KIpFy",
+        "n_ht33w6"
       ],
       "leaf_ids": [
-        "n_L9dDBu",
         "n_7jwnx1",
-        "n_PE7Ro5",
+        "n_ttP7sy",
         "n_ku0FTm",
         "n_GEjpOT",
         "n_wwAGnb",
-        "n_JH4YJw",
+        "n_amhWrE",
         "n_nwMeNZ",
-        "n_1GHRRU",
-        "n_mzwO4N",
+        "n_1mtuSs",
+        "n_0pe49g",
         "n_i4CAic",
         "n_EeVkdJ",
         "n_r4r1Ro",
         "n_NeJLMV",
         "n_IJPy0k",
-        "n_uhRrVl",
+        "n_4U8hVR",
         "n_87yHZO",
-        "n_QsabQS",
-        "n_HslKhG",
+        "n_cCsVMp",
+        "n_3CEudd",
         "n_LXfY4h",
         "n_pMXe8K",
         "n_CXrwv5",
         "n_gN8Mzy",
-        "n_FS51Tt",
+        "n_jHMhXW",
         "n_22nLP0",
-        "n_6xhZBB",
+        "n_ocGvKx",
         "n_sHAJx8",
         "n_ORTtsF",
-        "n_OxF6td",
+        "n_snmmxG",
         "n_NApFK1",
         "n_rq6VOu",
         "n_5fObSX",
-        "n_efCDs9",
-        "n_9KIpFy",
+        "n_J5vrXq",
+        "n_S5jTwC",
         "n_WfZKjL",
-        "n_ht33w6",
-        "n_DDlNrD"
+        "n_A5H0oe",
+        "n_DDlNrD",
+        "n_z8rzF2"
       ],
       "web_bounds": {
         "n_0pe49g": {
-          "x": 33.0,
-          "y": 400.0,
-          "width": 294.0,
-          "height": 32.0
-        },
-        "n_1GHRRU": {
           "x": 33.0,
           "y": 364.0,
           "width": 294.0,
           "height": 24.0
         },
+        "n_1GHRRU": {
+          "x": 33.0,
+          "y": 364.0,
+          "width": 294.0,
+          "height": 68.0
+        },
         "n_1mtuSs": {
-          "x": 16.0,
-          "y": 347.0,
-          "width": 328.0,
-          "height": 102.0
+          "x": 33.0,
+          "y": 188.0,
+          "width": 294.0,
+          "height": 126.0
         },
         "n_22nLP0": {
-          "x": 33.0,
-          "y": 622.5,
-          "width": 182.2,
-          "height": 48.0
-        },
-        "n_3CEudd": {
-          "x": 126.48,
-          "y": 545.5,
-          "width": 200.52,
-          "height": 32.0
-        },
-        "n_4U8hVR": {
-          "x": 16.0,
-          "y": 465.0,
-          "width": 328.0,
-          "height": 433.5
-        },
-        "n_5RnIF3": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 224.0
-        },
-        "n_5fObSX": {
-          "x": 222.7,
-          "y": 771.0,
-          "width": 87.3,
-          "height": 21.0
-        },
-        "n_6xhZBB": {
-          "x": 33.0,
-          "y": 686.5,
-          "width": 234.0,
-          "height": 21.0
-        },
-        "n_7jwnx1": {
-          "x": 25.0,
-          "y": 22.0,
-          "width": 59.22,
-          "height": 12.0
-        },
-        "n_87yHZO": {
-          "x": 33.0,
-          "y": 508.5,
-          "width": 294.0,
-          "height": 21.0
-        },
-        "n_94O8J0": {
-          "x": 33.0,
-          "y": 482.0,
-          "width": 294.0,
-          "height": 399.5
-        },
-        "n_9KIpFy": {
-          "x": 33.0,
-          "y": 931.5,
-          "width": 294.0,
-          "height": 22.0
-        },
-        "n_A5H0oe": {
-          "x": 33.0,
-          "y": 1120.5,
-          "width": 294.0,
-          "height": 40.0
-        },
-        "n_CXrwv5": {
-          "x": 270.8,
-          "y": 545.5,
-          "width": 56.2,
-          "height": 32.0
-        },
-        "n_DDlNrD": {
-          "x": 50.0,
-          "y": 1130.0,
-          "width": 118.78,
-          "height": 21.0
-        },
-        "n_EeVkdJ": {
-          "x": 140.17,
-          "y": 400.0,
-          "width": 69.97,
-          "height": 32.0
-        },
-        "n_FS51Tt": {
           "x": 33.0,
           "y": 593.5,
           "width": 294.0,
           "height": 21.0
         },
-        "n_GEjpOT": {
-          "x": 284.28,
-          "y": 12.0,
-          "width": 63.72,
-          "height": 32.0
-        },
-        "n_HslKhG": {
-          "x": 126.48,
-          "y": 545.5,
-          "width": 56.31,
-          "height": 32.0
-        },
-        "n_IJPy0k": {
-          "x": 231.14,
-          "y": 407.0,
-          "width": 50.91,
-          "height": 18.0
-        },
-        "n_J5vrXq": {
-          "x": 33.0,
-          "y": 817.5,
-          "width": 294.0,
-          "height": 64.0
-        },
-        "n_JH4YJw": {
-          "x": 33.0,
-          "y": 90.0,
-          "width": 294.0,
-          "height": 90.0
-        },
-        "n_KmZfG4": {
-          "x": 33.0,
-          "y": 686.5,
-          "width": 234.0,
-          "height": 59.0
-        },
-        "n_L9dDBu": {
-          "x": 12.0,
-          "y": 12.0,
-          "width": 85.22,
-          "height": 32.0
-        },
-        "n_LXfY4h": {
-          "x": 139.48,
-          "y": 552.5,
-          "width": 30.31,
-          "height": 18.0
-        },
-        "n_NApFK1": {
-          "x": 133.02,
-          "y": 771.0,
-          "width": 47.69,
-          "height": 21.0
-        },
-        "n_NeJLMV": {
-          "x": 218.14,
-          "y": 400.0,
-          "width": 76.91,
-          "height": 32.0
-        },
-        "n_ORTtsF": {
-          "x": 279.0,
-          "y": 702.0,
-          "width": 48.0,
-          "height": 28.0
-        },
-        "n_ObZcw7": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 1136.5
-        },
-        "n_OxF6td": {
-          "x": 116.02,
-          "y": 761.5,
-          "width": 81.69,
-          "height": 40.0
-        },
-        "n_PE7Ro5": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 85.64,
-          "height": 32.0
-        },
-        "n_QsabQS": {
+        "n_3CEudd": {
           "x": 33.0,
           "y": 551.0,
           "width": 32.72,
           "height": 21.0
         },
-        "n_S5jTwC": {
+        "n_4U8hVR": {
+          "x": 231.14,
+          "y": 407.0,
+          "width": 50.91,
+          "height": 18.0
+        },
+        "n_5RnIF3": {
           "x": 16.0,
-          "y": 914.5,
+          "y": 73.0,
           "width": 328.0,
-          "height": 263.0
+          "height": 258.0
+        },
+        "n_5fObSX": {
+          "x": 205.7,
+          "y": 761.5,
+          "width": 121.3,
+          "height": 40.0
+        },
+        "n_6xhZBB": {
+          "x": 33.0,
+          "y": 686.5,
+          "width": 234.0,
+          "height": 59.0
+        },
+        "n_7jwnx1": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 85.22,
+          "height": 32.0
+        },
+        "n_87yHZO": {
+          "x": 33.0,
+          "y": 482.0,
+          "width": 294.0,
+          "height": 22.5
+        },
+        "n_94O8J0": {
+          "x": 16.0,
+          "y": 465.0,
+          "width": 328.0,
+          "height": 433.5
+        },
+        "n_9KIpFy": {
+          "x": 33.0,
+          "y": 931.5,
+          "width": 294.0,
+          "height": 229.0
+        },
+        "n_A5H0oe": {
+          "x": 33.0,
+          "y": 963.5,
+          "width": 294.0,
+          "height": 147.0
+        },
+        "n_CXrwv5": {
+          "x": 190.8,
+          "y": 549.5,
+          "width": 72.0,
+          "height": 24.0
+        },
+        "n_DDlNrD": {
+          "x": 33.0,
+          "y": 1120.5,
+          "width": 152.78,
+          "height": 40.0
+        },
+        "n_EeVkdJ": {
+          "x": 46.0,
+          "y": 407.0,
+          "width": 73.17,
+          "height": 18.0
+        },
+        "n_FS51Tt": {
+          "x": 33.0,
+          "y": 593.5,
+          "width": 294.0,
+          "height": 77.0
+        },
+        "n_GEjpOT": {
+          "x": 203.64,
+          "y": 22.0,
+          "width": 59.64,
+          "height": 12.0
+        },
+        "n_HslKhG": {
+          "x": 126.48,
+          "y": 545.5,
+          "width": 200.52,
+          "height": 32.0
+        },
+        "n_IJPy0k": {
+          "x": 218.14,
+          "y": 400.0,
+          "width": 76.91,
+          "height": 32.0
+        },
+        "n_J5vrXq": {
+          "x": 222.7,
+          "y": 771.0,
+          "width": 87.3,
+          "height": 21.0
+        },
+        "n_JH4YJw": {
+          "x": 33.0,
+          "y": 90.0,
+          "width": 294.0,
+          "height": 224.0
+        },
+        "n_KmZfG4": {
+          "x": 33.0,
+          "y": 686.5,
+          "width": 294.0,
+          "height": 59.0
+        },
+        "n_L9dDBu": {
+          "x": 12.0,
+          "y": 12.0,
+          "width": 336.0,
+          "height": 32.0
+        },
+        "n_LXfY4h": {
+          "x": 126.48,
+          "y": 545.5,
+          "width": 56.31,
+          "height": 32.0
+        },
+        "n_NApFK1": {
+          "x": 116.02,
+          "y": 761.5,
+          "width": 81.69,
+          "height": 40.0
+        },
+        "n_NeJLMV": {
+          "x": 153.17,
+          "y": 407.0,
+          "width": 43.97,
+          "height": 18.0
+        },
+        "n_ORTtsF": {
+          "x": 33.0,
+          "y": 709.5,
+          "width": 234.0,
+          "height": 36.0
+        },
+        "n_ObZcw7": {
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 583.0
+        },
+        "n_OxF6td": {
+          "x": 33.0,
+          "y": 761.5,
+          "width": 294.0,
+          "height": 40.0
+        },
+        "n_PE7Ro5": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 157.36,
+          "height": 32.0
+        },
+        "n_QsabQS": {
+          "x": 33.0,
+          "y": 545.5,
+          "width": 294.0,
+          "height": 32.0
+        },
+        "n_S5jTwC": {
+          "x": 48.0,
+          "y": 828.5,
+          "width": 264.0,
+          "height": 42.0
         },
         "n_U925aG": {
           "x": 0.0,
@@ -9134,33 +9240,33 @@
         },
         "n_WfZKjL": {
           "x": 33.0,
-          "y": 963.5,
+          "y": 931.5,
           "width": 294.0,
-          "height": 147.0
+          "height": 22.0
         },
         "n_amhWrE": {
-          "x": 0.0,
-          "y": 57.0,
-          "width": 360.0,
-          "height": 583.0
+          "x": 297.28,
+          "y": 22.0,
+          "width": 37.72,
+          "height": 12.0
         },
         "n_cCsVMp": {
           "x": 33.0,
-          "y": 545.5,
+          "y": 508.5,
           "width": 294.0,
-          "height": 32.0
+          "height": 21.0
         },
         "n_efCDs9": {
-          "x": 48.0,
-          "y": 828.5,
-          "width": 264.0,
-          "height": 42.0
+          "x": 33.0,
+          "y": 817.5,
+          "width": 294.0,
+          "height": 64.0
         },
         "n_gN8Mzy": {
-          "x": 283.8,
-          "y": 552.5,
-          "width": 30.2,
-          "height": 18.0
+          "x": 270.8,
+          "y": 545.5,
+          "width": 56.2,
+          "height": 32.0
         },
         "n_gjkP6d": {
           "x": 0.0,
@@ -9171,116 +9277,122 @@
         "n_ht33w6": {
           "x": 33.0,
           "y": 1120.5,
-          "width": 152.78,
+          "width": 294.0,
           "height": 40.0
         },
         "n_i4CAic": {
-          "x": 46.0,
-          "y": 407.0,
-          "width": 73.17,
-          "height": 18.0
-        },
-        "n_jHMhXW": {
-          "x": 33.0,
-          "y": 593.5,
-          "width": 294.0,
-          "height": 77.0
-        },
-        "n_ku0FTm": {
-          "x": 203.64,
-          "y": 22.0,
-          "width": 59.64,
-          "height": 12.0
-        },
-        "n_mzwO4N": {
           "x": 33.0,
           "y": 400.0,
           "width": 99.17,
           "height": 32.0
         },
-        "n_nR0BNr": {
+        "n_jHMhXW": {
+          "x": 283.8,
+          "y": 552.5,
+          "width": 30.2,
+          "height": 18.0
+        },
+        "n_ku0FTm": {
+          "x": 190.64,
+          "y": 12.0,
+          "width": 85.64,
+          "height": 32.0
+        },
+        "n_mzwO4N": {
           "x": 33.0,
-          "y": 364.0,
+          "y": 400.0,
           "width": 294.0,
-          "height": 68.0
+          "height": 32.0
+        },
+        "n_nR0BNr": {
+          "x": 16.0,
+          "y": 347.0,
+          "width": 328.0,
+          "height": 102.0
         },
         "n_nwMeNZ": {
           "x": 33.0,
-          "y": 188.0,
+          "y": 90.0,
           "width": 294.0,
-          "height": 126.0
+          "height": 90.0
         },
         "n_ocGvKx": {
           "x": 33.0,
-          "y": 686.5,
-          "width": 294.0,
-          "height": 59.0
+          "y": 622.5,
+          "width": 182.2,
+          "height": 48.0
         },
         "n_pMXe8K": {
-          "x": 190.8,
-          "y": 549.5,
-          "width": 72.0,
-          "height": 24.0
-        },
-        "n_r4r1Ro": {
-          "x": 153.17,
-          "y": 407.0,
-          "width": 43.97,
+          "x": 139.48,
+          "y": 552.5,
+          "width": 30.31,
           "height": 18.0
         },
+        "n_r4r1Ro": {
+          "x": 140.17,
+          "y": 400.0,
+          "width": 69.97,
+          "height": 32.0
+        },
         "n_rq6VOu": {
-          "x": 205.7,
-          "y": 761.5,
-          "width": 121.3,
-          "height": 40.0
+          "x": 133.02,
+          "y": 771.0,
+          "width": 47.69,
+          "height": 21.0
         },
         "n_s1GsAA": {
-          "x": 16.0,
-          "y": 73.0,
-          "width": 328.0,
-          "height": 258.0
+          "x": 0.0,
+          "y": 57.0,
+          "width": 360.0,
+          "height": 1136.5
         },
         "n_sHAJx8": {
           "x": 33.0,
-          "y": 709.5,
+          "y": 686.5,
           "width": 234.0,
-          "height": 36.0
+          "height": 21.0
         },
         "n_snmmxG": {
-          "x": 33.0,
-          "y": 761.5,
-          "width": 294.0,
-          "height": 40.0
+          "x": 279.0,
+          "y": 702.0,
+          "width": 48.0,
+          "height": 28.0
         },
         "n_ttP7sy": {
-          "x": 190.64,
-          "y": 12.0,
-          "width": 157.36,
-          "height": 32.0
+          "x": 25.0,
+          "y": 22.0,
+          "width": 59.22,
+          "height": 12.0
         },
         "n_uhRrVl": {
           "x": 33.0,
           "y": 482.0,
           "width": 294.0,
-          "height": 22.5
+          "height": 47.5
         },
         "n_vV19B5": {
-          "x": 33.0,
-          "y": 931.5,
-          "width": 294.0,
-          "height": 229.0
+          "x": 16.0,
+          "y": 914.5,
+          "width": 328.0,
+          "height": 263.0
         },
         "n_vf6SEx": {
           "x": 33.0,
           "y": 482.0,
           "width": 294.0,
-          "height": 47.5
+          "height": 399.5
         },
         "n_wwAGnb": {
-          "x": 297.28,
-          "y": 22.0,
-          "width": 37.72,
-          "height": 12.0
+          "x": 284.28,
+          "y": 12.0,
+          "width": 63.72,
+          "height": 32.0
+        },
+        "n_z8rzF2": {
+          "x": 50.0,
+          "y": 1130.0,
+          "width": 118.78,
+          "height": 21.0
         }
       }
     }

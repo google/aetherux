@@ -70,122 +70,124 @@ class OfflineScreen {
   fun Content(newsFeed: List<Map<String, Any?>> = emptyList()) {
     Column(modifier = Modifier.tutorialScreenContainer()) {
       TutorialHeader(prevPath = "13_component_gallery", nextPath = "15_async_resources")
-      Column(
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState()).padding(16.dp),
-      ) {
+      Column(modifier = Modifier.weight(1.0f).verticalScroll(rememberScrollState())) {
         Column(
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier =
-            Modifier.padding(16.dp)
-              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+          verticalArrangement = Arrangement.spacedBy(16.dp),
+          modifier = Modifier.tutorialColumn().padding(16.dp),
         ) {
-          Text(
-            text = "Lesson 14: Offline resilience and persistence",
-            modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
-          )
-          Text(
-            text =
-              "Learn how eager layout manifests and multi-tier IndexedDB storage enable fast startup rendering and offline network resilience.",
-            modifier = Modifier.tutorialBodyMedium(),
-          )
-        }
+          Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+              Modifier.padding(16.dp)
+                .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+                .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+          ) {
+            Text(
+              text = "Lesson 14: Offline resilience and persistence",
+              modifier = Modifier.tutorialTitleLarge().a11yHeadingLevel(1),
+            )
+            Text(
+              text =
+                "Learn how eager layout manifests and multi-tier IndexedDB storage enable fast startup rendering and offline network resilience.",
+              modifier = Modifier.tutorialBodyMedium(),
+            )
+          }
 
-        // Offline Engine Architecture Overview
-        Column(
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-          modifier =
-            Modifier.padding(16.dp)
-              .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
-              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-        ) {
-          Text(
-            text = "Offline resilience",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            color = AetherTheme.colors.text,
-            modifier = Modifier.a11yHeadingLevel(2),
-          )
-          Text(
-            text =
-              "This screen uses offline=\"eager\" to pre-cache the page layout manifest during idle time. Dynamic state data is injected by the backend and cached in local client storage (IndexedDB on Web, SQLite on Mobile) for fast offline cold paints.",
-            color = AetherTheme.colors.textMuted,
-            fontSize = 14.sp,
-            modifier = Modifier.paragraph(),
-          )
-        }
+          // Offline Engine Architecture Overview
+          Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier =
+              Modifier.padding(16.dp)
+                .background(AetherTheme.colors.surface, RoundedCornerShape(12.dp))
+                .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+          ) {
+            Text(
+              text = "Offline resilience",
+              fontSize = 20.sp,
+              fontWeight = FontWeight.Bold,
+              color = AetherTheme.colors.text,
+              modifier = Modifier.a11yHeadingLevel(2),
+            )
+            Text(
+              text =
+                "This screen uses offline=\"eager\" to pre-cache the page layout manifest during idle time. Dynamic state data is injected by the backend and cached in local client storage (IndexedDB on Web, SQLite on Mobile) for fast offline cold paints.",
+              color = AetherTheme.colors.textMuted,
+              fontSize = 14.sp,
+              modifier = Modifier.paragraph(),
+            )
+          }
 
-        Column(
-          verticalArrangement = Arrangement.spacedBy(12.dp),
-          modifier =
-            Modifier.padding(16.dp)
-              .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
-              .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-        ) {
-          Text(
-            text = "Persisted data feed (cached layout)",
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = AetherTheme.colors.primary,
-            modifier = Modifier.a11yHeadingLevel(3),
-          )
-          Text(
-            text =
-              "The news feed below is bound directly to the layout and cached locally. If you disable your network connection, Aether loads the layout and renders cached data immediately from client storage without network waterfalls.",
-            color = AetherTheme.colors.textMuted,
-            fontSize = 14.sp,
-            modifier = Modifier.paragraph(),
-          )
-        }
+          Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier =
+              Modifier.padding(16.dp)
+                .background(AetherTheme.colors.surfaceSubtle, RoundedCornerShape(12.dp))
+                .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
+          ) {
+            Text(
+              text = "Persisted data feed (cached layout)",
+              fontSize = 16.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = AetherTheme.colors.primary,
+              modifier = Modifier.a11yHeadingLevel(3),
+            )
+            Text(
+              text =
+                "The news feed below is bound directly to the layout and cached locally. If you disable your network connection, Aether loads the layout and renders cached data immediately from client storage without network waterfalls.",
+              color = AetherTheme.colors.textMuted,
+              fontSize = 14.sp,
+              modifier = Modifier.paragraph(),
+            )
+          }
 
-        // Render Persisted Feed Items
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          LazyColumn {
-            items(newsFeed, key = { it["id"] as String }) { item ->
-              Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier =
-                  Modifier.padding(12.dp)
-                    .background(AetherTheme.colors.surfaceContainer, RoundedCornerShape(12.dp))
-                    .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
-              ) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalAlignment = Alignment.CenterVertically,
+          // Render Persisted Feed Items
+          Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn {
+              items(newsFeed, key = { it["id"] as String }) { item ->
+                Column(
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier =
+                    Modifier.padding(12.dp)
+                      .background(AetherTheme.colors.surfaceContainer, RoundedCornerShape(12.dp))
+                      .border(1.dp, AetherTheme.colors.border, RoundedCornerShape(12.dp)),
                 ) {
-                  Box(
-                    modifier =
-                      Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(4.dp))
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
+                    Box(
+                      modifier =
+                        Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                          .background(AetherTheme.colors.primarySubtle, RoundedCornerShape(4.dp))
+                    ) {
+                      Text(
+                        text = item["category"] as String,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AetherTheme.colors.primary,
+                      )
+                    }
                     Text(
-                      text = item["category"] as String,
+                      text = item["source"] as String,
                       fontSize = 12.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = AetherTheme.colors.primary,
+                      color = AetherTheme.colors.textMuted,
+                    )
+                    Spacer(modifier = Modifier.weight(1.0f))
+                    Text(
+                      text = item["time"] as String,
+                      fontSize = 12.sp,
+                      color = AetherTheme.colors.textMuted,
                     )
                   }
                   Text(
-                    text = item["source"] as String,
-                    fontSize = 12.sp,
-                    color = AetherTheme.colors.textMuted,
-                  )
-                  Spacer(modifier = Modifier.weight(1.0f))
-                  Text(
-                    text = item["time"] as String,
-                    fontSize = 12.sp,
-                    color = AetherTheme.colors.textMuted,
+                    text = item["title"] as String,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AetherTheme.colors.text,
+                    modifier = Modifier.paragraph(),
                   )
                 }
-                Text(
-                  text = item["title"] as String,
-                  fontSize = 14.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = AetherTheme.colors.text,
-                  modifier = Modifier.paragraph(),
-                )
               }
             }
           }

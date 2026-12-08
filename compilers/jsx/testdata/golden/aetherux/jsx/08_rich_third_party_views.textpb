@@ -16,55 +16,23 @@ root {
       type: NODE_TYPE_STACK
       children {
         id: "n_I5XS96"
-        type: NODE_TYPE_BUTTON
-        children {
-          id: "n_4ggC4D"
-          type: NODE_TYPE_TEXT
-          text_value: "🏠 Tutorial"
-        }
-        actions {
-          trigger: "onClick"
-          commands {
-            type: COMMAND_TYPE_NAVIGATE
-            navigate_params {
-              screen_id: "/jsx/00_overview_hub"
-              prefetch_strategy: PREFETCH_STRATEGY_HOVER
-              transition: SCREEN_TRANSITION_FADE
-            }
-          }
-        }
-        variant: COMPONENT_VARIANT_GHOST
-        size: COMPONENT_SIZE_SM
-        a11y_role: "button"
-        layout_style {
-          text_style {
-            font_size {
-              token_key: "text-xs"
-            }
-            font_weight: 600
-          }
-        }
-        class_selectors: "tutorial-nav-pill"
-      }
-      children {
-        id: "n_qqzm0a"
         type: NODE_TYPE_STACK
         children {
-          id: "n_MAS5VH"
+          id: "n_4ggC4D"
           type: NODE_TYPE_BUTTON
           children {
-            id: "n_q6kZ0I"
+            id: "n_qqzm0a"
             type: NODE_TYPE_TEXT
-            text_value: "◀ Previous"
+            text_value: "🏠 Tutorial"
           }
           actions {
             trigger: "onClick"
             commands {
               type: COMMAND_TYPE_NAVIGATE
               navigate_params {
-                screen_id: "/jsx/07_vector_canvas"
+                screen_id: "/jsx/00_overview_hub"
                 prefetch_strategy: PREFETCH_STRATEGY_HOVER
-                transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                transition: SCREEN_TRANSITION_FADE
               }
             }
           }
@@ -82,46 +50,90 @@ root {
           class_selectors: "tutorial-nav-pill"
         }
         children {
-          id: "n_MgDIWf"
-          type: NODE_TYPE_BUTTON
+          id: "n_MAS5VH"
+          type: NODE_TYPE_STACK
+          children {
+            id: "n_q6kZ0I"
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_MgDIWf"
+              type: NODE_TYPE_TEXT
+              text_value: "◀ Previous"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/07_vector_canvas"
+                  prefetch_strategy: PREFETCH_STRATEGY_HOVER
+                  transition: SCREEN_TRANSITION_SLIDE_RIGHT
+                }
+              }
+            }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
+          }
           children {
             id: "n_19VyxP"
-            type: NODE_TYPE_TEXT
-            text_value: "Next ▶"
-          }
-          actions {
-            trigger: "onClick"
-            commands {
-              type: COMMAND_TYPE_NAVIGATE
-              navigate_params {
-                screen_id: "/jsx/09_todomvc"
-                prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
-                transition: SCREEN_TRANSITION_SLIDE_LEFT
+            type: NODE_TYPE_BUTTON
+            children {
+              id: "n_EZCOCi"
+              type: NODE_TYPE_TEXT
+              text_value: "Next ▶"
+            }
+            actions {
+              trigger: "onClick"
+              commands {
+                type: COMMAND_TYPE_NAVIGATE
+                navigate_params {
+                  screen_id: "/jsx/09_todomvc"
+                  prefetch_strategy: PREFETCH_STRATEGY_VIEWPORT
+                  transition: SCREEN_TRANSITION_SLIDE_LEFT
+                }
               }
             }
+            variant: COMPONENT_VARIANT_GHOST
+            size: COMPONENT_SIZE_SM
+            a11y_role: "button"
+            layout_style {
+              text_style {
+                font_size {
+                  token_key: "text-xs"
+                }
+                font_weight: 600
+              }
+            }
+            class_selectors: "tutorial-nav-pill"
           }
-          variant: COMPONENT_VARIANT_GHOST
-          size: COMPONENT_SIZE_SM
-          a11y_role: "button"
           layout_style {
-            text_style {
-              font_size {
-                token_key: "text-xs"
-              }
-              font_weight: 600
+            gap {
+              dp: 8.0
             }
+            direction: STACK_DIRECTION_HORIZONTAL
+            align_items: CSS_ALIGN_CENTER
           }
-          class_selectors: "tutorial-nav-pill"
         }
         layout_style {
-          gap {
-            dp: 8.0
-          }
           direction: STACK_DIRECTION_HORIZONTAL
+          justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
           align_items: CSS_ALIGN_CENTER
         }
+        class_selectors: "tutorial-header-row"
+        class_selectors: "tutorial-column"
+        class_selectors: "_c_2DlP8q"
       }
-      lfh: "lfh_fAQV78STEll"
+      lfh: "lfh_fuvEQkkZJVY"
       component_props {
         key: "component_name"
         value {
@@ -132,25 +144,23 @@ root {
         width {
           percentage: 1.0
         }
-        direction: STACK_DIRECTION_HORIZONTAL
-        justify_content: CSS_JUSTIFY_CONTENT_SPACE_BETWEEN
-        align_items: CSS_ALIGN_CENTER
+        direction: STACK_DIRECTION_VERTICAL
       }
       class_selectors: "tutorial-header-container"
     }
     children {
-      id: "n_EZCOCi"
+      id: "n_iPk4GL"
       type: NODE_TYPE_SCROLL_VIEW
       children {
-        id: "n_iPk4GL"
+        id: "n_WF1kLe"
         type: NODE_TYPE_STACK
         children {
-          id: "n_WF1kLe"
+          id: "n_rP8wfX"
           children {
-            id: "n_rP8wfX"
+            id: "n_5EPMkq"
             type: NODE_TYPE_STACK
             children {
-              id: "n_5EPMkq"
+              id: "n_Jux2oT"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H1
               text_value: "Lesson 8: Media, graphics and embedded content"
@@ -158,7 +168,7 @@ root {
               class_selectors: "tutorial-title-large"
             }
             children {
-              id: "n_Jux2oT"
+              id: "n_nkeitm"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Learn how to embed rich media primitives (images, video, audio), sandboxed HTML/iframes, and platform-native viewports (maps and canvas) across Android, iOS, and Web."
@@ -217,7 +227,7 @@ root {
           }
         }
         children {
-          id: "n_nkeitm"
+          id: "n_9PvD7z"
           type: NODE_TYPE_TEXT
           semantic_tag: SEMANTIC_TAG_H2
           text_value: "Media and embedded primitives"
@@ -225,19 +235,19 @@ root {
           class_selectors: "tutorial-title-medium"
         }
         children {
-          id: "n_9PvD7z"
+          id: "n_NFcTc2"
           children {
-            id: "n_NFcTc2"
+            id: "n_v2yWjU"
             type: NODE_TYPE_STACK
             children {
-              id: "n_v2yWjU"
+              id: "n_RcRGfr"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Responsive image (<img> / <Image>)"
               a11y_heading_level: 3
             }
             children {
-              id: "n_RcRGfr"
+              id: "n_MHXssQ"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Images support srcset density variants, aspect-ratio constraints, lazy loading, and accessible alt text."
@@ -267,9 +277,9 @@ root {
               }
             }
             children {
-              id: "n_MHXssQ"
+              id: "n_8Sgcon"
               children {
-                id: "n_8Sgcon"
+                id: "n_4nlYBM"
                 type: NODE_TYPE_IMAGE
                 semantic_tag: SEMANTIC_TAG_IMG
                 url: "https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600&auto=format&fit=crop"
@@ -371,19 +381,19 @@ root {
           }
         }
         children {
-          id: "n_4nlYBM"
+          id: "n_qxEIxj"
           children {
-            id: "n_qxEIxj"
+            id: "n_m2KuKI"
             type: NODE_TYPE_STACK
             children {
-              id: "n_m2KuKI"
+              id: "n_Id3eGf"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Native video player (<video> / <Video>)"
               a11y_heading_level: 3
             }
             children {
-              id: "n_Id3eGf"
+              id: "n_DI90TE"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Standard video playback rendered natively via HTML5 <video> on Web, VideoView on Android, and AVPlayer on iOS."
@@ -413,9 +423,9 @@ root {
               }
             }
             children {
-              id: "n_DI90TE"
+              id: "n_ZSrKPb"
               children {
-                id: "n_ZSrKPb"
+                id: "n_xBwCoX"
                 type: NODE_TYPE_VIDEO
                 semantic_tag: SEMANTIC_TAG_VIDEO
                 url: "https://vjs.zencdn.net/v/oceans.mp4"
@@ -510,19 +520,19 @@ root {
           }
         }
         children {
-          id: "n_xBwCoX"
+          id: "n_brdStq"
           children {
-            id: "n_brdStq"
+            id: "n_fW86g1"
             type: NODE_TYPE_STACK
             children {
-              id: "n_fW86g1"
+              id: "n_TLPmku"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Native audio player (<audio> / <Audio>)"
               a11y_heading_level: 3
             }
             children {
-              id: "n_TLPmku"
+              id: "n_YgJA75"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Lightweight audio streaming with native playback controls, progress slider, and duration formatting."
@@ -552,7 +562,7 @@ root {
               }
             }
             children {
-              id: "n_YgJA75"
+              id: "n_C6qQby"
               type: NODE_TYPE_AUDIO
               semantic_tag: SEMANTIC_TAG_AUDIO
               url: "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3"
@@ -617,19 +627,19 @@ root {
           }
         }
         children {
-          id: "n_C6qQby"
+          id: "n_GBl3Y9"
           children {
-            id: "n_GBl3Y9"
+            id: "n_kr2k2C"
             type: NODE_TYPE_STACK
             children {
-              id: "n_kr2k2C"
+              id: "n_oVWxPd"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Sandboxed HTML view (<iframe> / <HTML>)"
               a11y_heading_level: 3
             }
             children {
-              id: "n_oVWxPd"
+              id: "n_2LDNTG"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Embed sandboxed HTML or iframe containers to render rich web pages and interactive third-party embeds safely."
@@ -659,9 +669,9 @@ root {
               }
             }
             children {
-              id: "n_2LDNTG"
+              id: "n_1ua0b2"
               children {
-                id: "n_1ua0b2"
+                id: "n_nEsK6z"
                 type: NODE_TYPE_HTML
                 semantic_tag: SEMANTIC_TAG_IFRAME
                 html_source: "<div style=\'padding:16px;background:#1e293b;color:#38bdf8;font-family:sans-serif;height:100%;box-sizing:border-box;\'><h3>Hello from Sandboxed iframe!</h3><p style=\'color:#94a3b8;font-size:11px;\'>This is a sandboxed web view loading plain HTML strings.</p></div>"
@@ -764,19 +774,19 @@ root {
           }
         }
         children {
-          id: "n_nEsK6z"
+          id: "n_JOLu26"
           children {
-            id: "n_JOLu26"
+            id: "n_5Z4dXD"
             type: NODE_TYPE_STACK
             children {
-              id: "n_5Z4dXD"
+              id: "n_AOX2sU"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_H3
               text_value: "Native map viewport (<NativeMapView>)"
               a11y_heading_level: 3
             }
             children {
-              id: "n_AOX2sU"
+              id: "n_WZfMor"
               type: NODE_TYPE_TEXT
               semantic_tag: SEMANTIC_TAG_P
               text_value: "Native clients register custom viewports to embed native widgets with robust fallback handling."
@@ -806,17 +816,17 @@ root {
               }
             }
             children {
-              id: "n_WZfMor"
+              id: "n_j9ywjY"
               children {
-                id: "n_j9ywjY"
+                id: "n_FjRgfv"
                 type: NODE_TYPE_NATIVE_VIEW
                 children {
-                  id: "n_eYSFwP"
+                  id: "n_K66zaZ"
                   type: NODE_TYPE_FALLBACK
                   children {
-                    id: "n_FjRgfv"
+                    id: "n_SOzVBi"
                     children {
-                      id: "n_SOzVBi"
+                      id: "n_eYSFwP"
                       type: NODE_TYPE_TEXT
                       semantic_tag: SEMANTIC_TAG_SPAN
                       text_value: "Platform-native map isn\'t supported in this client version."
@@ -994,6 +1004,7 @@ root {
           }
           direction: STACK_DIRECTION_VERTICAL
         }
+        class_selectors: "tutorial-column"
       }
       scroll_indicator_visible: true
       layout_style {

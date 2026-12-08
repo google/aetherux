@@ -55,125 +55,129 @@ class _NavigationRoutingState extends State<NavigationRouting> {
                   bottom: BorderSide(color: theme.colorScheme.outlineVariant),
                 ),
               ),
-              child: Row(
-                spacing: 8,
-                children: [
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
+              child: TutorialColumn(
+                padding: EdgeInsets.zero,
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => setState(() => currentSubRoute = '/home'),
+                      child: const Text('Back'),
                     ),
-                    onPressed: () => setState(() => currentSubRoute = '/home'),
-                    child: const Text('Back'),
-                  ),
-                  const Spacer(),
-                  Text('Sub-route details', style: theme.textTheme.titleLarge),
-                  const Spacer(),
-                  const SizedBox(width: 60, height: 1),
-                ],
+                    const Spacer(),
+                    Text('Sub-route details', style: theme.textTheme.titleLarge),
+                    const Spacer(),
+                    const SizedBox(width: 60, height: 1),
+                  ],
+                ),
               ),
             ),
           Expanded(
             child: SingleChildScrollView(
-              padding: kScreenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 16,
-                children: [
-                  if (currentSubRoute == '/home')
-                    TutorialCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 8,
-                        children: [
-                          Text(
-                            'Lesson 4: Navigation and routing',
-                            style: theme.textTheme.headlineSmall,
-                          ),
-                          Text(
-                            'Learn how to handle multi-screen routing with client-side navigation using declarative Router and Route tags.',
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                        ],
+              child: TutorialColumn(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 16,
+                  children: [
+                    if (currentSubRoute == '/home')
+                      TutorialCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          spacing: 8,
+                          children: [
+                            Text(
+                              'Lesson 4: Navigation and routing',
+                              style: theme.textTheme.headlineSmall,
+                            ),
+                            Text(
+                              'Learn how to handle multi-screen routing with client-side navigation using declarative Router and Route tags.',
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  if (currentSubRoute == '/home')
-                    TutorialCard(
-                      padding: const EdgeInsets.all(24),
-                      backgroundColor: theme.colorScheme.surfaceContainerLow,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        spacing: 16,
-                        children: [
-                          Text(
-                            'Sub-route screen: /home',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          Text(
-                            'This is the default view loaded inside the demo\'s local Router path. Tap below to navigate to a sub-route.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.5,
-                            ),
-                          ),
-                          ElevatedButton(
-                            onPressed: () =>
-                                setState(() => currentSubRoute = '/details'),
-                            child: const Text('Go to details screen'),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    TutorialCard(
-                      padding: const EdgeInsets.all(24),
-                      backgroundColor: theme.colorScheme.surfaceContainerLow,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        spacing: 16,
-                        children: [
-                          Text(
-                            'Sub-route screen: /details',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w500,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                          Text(
-                            'The router pushed this screen onto the navigation stack. You can return to /home or replace the history state.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: theme.colorScheme.onSurfaceVariant,
-                              height: 1.5,
-                            ),
-                          ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            spacing: 12,
-                            children: [
-                              FilledButton.tonal(
-                                onPressed: () =>
-                                    setState(() => currentSubRoute = '/home'),
-                                child: const Text('Back to home'),
+                    if (currentSubRoute == '/home')
+                      TutorialCard(
+                        padding: const EdgeInsets.all(24),
+                        backgroundColor: theme.colorScheme.surfaceContainerLow,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          spacing: 16,
+                          children: [
+                            Text(
+                              'Sub-route screen: /home',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: theme.colorScheme.onSurface,
                               ),
-                              OutlinedButton(
-                                onPressed: () =>
-                                    setState(() => currentSubRoute = '/home'),
-                                child: const Text('Replace with /home'),
+                            ),
+                            Text(
+                              'This is the default view loaded inside the demo\'s local Router path. Tap below to navigate to a sub-route.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.5,
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                            ElevatedButton(
+                              onPressed: () =>
+                                  setState(() => currentSubRoute = '/details'),
+                              child: const Text('Go to details screen'),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      TutorialCard(
+                        padding: const EdgeInsets.all(24),
+                        backgroundColor: theme.colorScheme.surfaceContainerLow,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          spacing: 16,
+                          children: [
+                            Text(
+                              'Sub-route screen: /details',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                            Text(
+                              'The router pushed this screen onto the navigation stack. You can return to /home or replace the history state.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: theme.colorScheme.onSurfaceVariant,
+                                height: 1.5,
+                              ),
+                            ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              spacing: 12,
+                              children: [
+                                FilledButton.tonal(
+                                  onPressed: () =>
+                                      setState(() => currentSubRoute = '/home'),
+                                  child: const Text('Back to home'),
+                                ),
+                                OutlinedButton(
+                                  onPressed: () =>
+                                      setState(() => currentSubRoute = '/home'),
+                                  child: const Text('Replace with /home'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

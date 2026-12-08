@@ -345,6 +345,20 @@ struct LazyScrollPlan {
   /// Whether the wrapper filled the scroll view's width (`stackFillsWidth`).
   let fillsWidth: Bool
   fileprivate let materialized: LazyScrollMaterialized
+  /// When the wrapper is a centered column (`max-width` with `align-self: center`), the widest an
+  /// item may be, in points (the planner's `item_max_width_dp`); nil when items take the full width.
+  var itemMaxWidth: CGFloat? = nil
+
+  /// Where items sit in a list `boundsWidth` wide at `density`: after the leading padding and, under
+  /// `itemMaxWidth`, capped and centered in the width the padding leaves.
+  func itemSpan(boundsWidth: CGFloat, density: CGFloat) -> (x: CGFloat, width: CGFloat) {
+    let avail = max(0, boundsWidth - (padding.leading + padding.trailing) * density)
+    guard let cap = itemMaxWidth, cap * density < avail else {
+      return (padding.leading * density, avail)
+    }
+    let w = cap * density
+    return (padding.leading * density + (avail - w) / 2, w)
+  }
 
   var size: Int { itemHandles.count }
   var items: [LazyScrollItem] { materialized.items }
@@ -385,6 +399,8 @@ private let lazyScrollPackedHeaderLen = 5
 private let lazyScrollPackedPaddingLen = 12
 private let lazyScrollPackedItemStride = 3
 private let lazyScrollPackedPlaceholderBit: Int64 = 1 << 32
+/// Trailing slots after the observed handles: the item width cap (`f32` dp bits, 0 for none).
+private let lazyScrollPackedTrailerLen = 1
 private let lazyScrollHostOverrideStack: UInt32 = 1 << 0
 private let lazyScrollHostOverrideEach: UInt32 = 1 << 1
 
@@ -617,9 +633,32 @@ func planLazyScroll(
       spacing: spacing,
       padding: totalPadding,
       fillsWidth: fillsWidth,
-      materialized: materialized
+      materialized: materialized,
+      itemMaxWidth: lazyScrollPackedItemMaxWidth(
+        packed, at: observedStart + nObserved)
     )
   )
+}
+
+/// The packed plan's item width cap at `index` (after the observed handles), nil when absent or 0.
+func lazyScrollPackedItemMaxWidth(_ packed: [Int64], at index: Int) -> CGFloat? {
+  guard index >= 0, index + lazyScrollPackedTrailerLen <= packed.count else { return nil }
+  let cap = Float(bitPattern: UInt32(truncatingIfNeeded: packed[index] & 0xFFFF_FFFF))
+  return cap > 0 ? CGFloat(cap) : nil
+}
+
+/// Caps a lazy stack at a centered column wrapper's item width and centers it (no-op without one).
+struct LazyItemCapModifier: ViewModifier {
+  let maxWidth: CGFloat?
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if let maxWidth {
+      content.frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
+    } else {
+      content
+    }
+  }
 }
 
 /// Whether `node` has a bounded height: a `height` or `max-height` that resolves to points.
@@ -938,6 +977,8 @@ struct LazyScrollContent: View {
         }
       }
     }
+    // A centered column wrapper: its items are capped and centered inside its padding.
+    .modifier(LazyItemCapModifier(maxWidth: plan.itemMaxWidth))
     // The wrapper's `NodePaddingModifier`; the anchors mark the top of the padded box, where the
     // wrapper's own `.id` put `scrollTo(wrapper)` before. They sit outside the lazy stack, so
     // they exist however far the list has scrolled.

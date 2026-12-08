@@ -2058,7 +2058,10 @@ def locate_app_tokens() -> str | None:
 
 
 def render_primitives(
-    jobs: dict[str, str], out_dir: str, tokens_pb: str | None = None
+    jobs: dict[str, str],
+    out_dir: str,
+    tokens_pb: str | None = None,
+    viewport: str | None = None,
 ) -> dict[str, dict[str, Any]]:
   """Renders screens headlessly and returns what each one draws.
 
@@ -2066,6 +2069,7 @@ def render_primitives(
     jobs: Name -> serialized `UIScreen` path.
     out_dir: Scratch directory for the JSON outputs.
     tokens_pb: Optional compiled design tokens (`DesignTokens` wire bytes).
+    viewport: `<width>x<height>` in dp; defaults to `RENDER_VIEWPORT`.
 
   Returns:
     Name -> primitives (see `tools/src/render_primitives.rs`).
@@ -2081,7 +2085,7 @@ def render_primitives(
       "--css",
       css,
       "--viewport",
-      RENDER_VIEWPORT,
+      viewport or RENDER_VIEWPORT,
   ]
   if tokens_pb:
     cmd += ["--tokens", tokens_pb]
@@ -2102,6 +2106,106 @@ def render_primitives(
 # A phone-width viewport tall enough that no showcase route scrolls, so every
 # primitive is drawn.
 RENDER_VIEWPORT = "390x6000"
+
+# The tutorial pages' reading column (`.tutorial-column` in `global.css`): full
+# width on phones, centered at this width on wider screens.
+TUTORIAL_COLUMN_MAX_WIDTH = 760.0
+
+# A desktop-width viewport, where the tutorial column leaves margins on both
+# sides. The phone-width parity render cannot tell a column from a full-width
+# page.
+DESKTOP_RENDER_VIEWPORT = "1440x6000"
+
+
+def centered_column_violations(
+    prims: dict[str, Any],
+    max_width: float = TUTORIAL_COLUMN_MAX_WIDTH,
+    tolerance: float = 1.0,
+) -> list[str]:
+  """What a wide render draws outside a centered `max_width` column.
+
+  A tutorial page keeps its text and tap targets (its header's buttons
+  included) in one centered column, while backgrounds such as the header bar
+  may span the screen. Rendered at `DESKTOP_RENDER_VIEWPORT`, every text run
+  and hit region must lie within `max_width` of the viewport's center line.
+
+  Args:
+    prims: One screen's rendered primitives (`render_primitives`).
+    max_width: The column's maximum width in dp.
+    tolerance: Slack in dp for rounding.
+
+  Returns:
+    One message per primitive outside the column (empty when it fits).
+  """
+  width = float(prims["width"])
+  lo = (width - max_width) / 2 - tolerance
+  hi = (width + max_width) / 2 + tolerance
+  out = []
+  if width < max_width + 2 * tolerance:
+    return [f"viewport {width} dp is not wider than the {max_width} dp column"]
+  if not prims.get("texts"):
+    out.append("draws no text")
+  for kind in ("texts", "hits"):
+    for p in prims.get(kind, []):
+      left, _, right, _ = p["rect"]
+      if right <= left:
+        continue
+      if left < lo or right > hi:
+        out.append(
+            f"{kind[:-1]} {p.get('text', '')[:40]!r} spans x {left}..{right},"
+            f" outside the centered column {lo:g}..{hi:g}"
+        )
+  return out
+
+
+def is_tutorial_route(stem: str) -> bool:
+  """Whether `stem` is a tutorial lesson (`00_overview_hub` .. `17_i18n`)."""
+  return stem[:2].isdigit() and stem[2:3] == "_"
+
+
+def check_tutorial_column(
+    test: unittest.TestCase,
+    jobs: dict[str, str],
+    out_dir: str,
+    tokens_pb: str | None = None,
+) -> None:
+  """Fails `test` unless every screen keeps its content in the tutorial column.
+
+  Renders each screen at `DESKTOP_RENDER_VIEWPORT` and checks it with
+  `centered_column_violations`, so a dialect whose tutorial pages (or their
+  headers) stretch to the full width of a wide screen fails even when it
+  matches JSX at phone width.
+
+  Args:
+    test: The running test case, used to report the failure.
+    jobs: Name (e.g. `swiftui/01_layout_fundamentals`) -> serialized
+      `UIScreen` path.
+    out_dir: Scratch directory for the renderer's JSON outputs.
+    tokens_pb: Optional compiled design tokens (`DesignTokens` wire bytes).
+  """
+  safe = {name: name.replace("/", "__") for name in jobs}
+  prims = render_primitives(
+      {safe[name]: pb for name, pb in jobs.items()},
+      out_dir,
+      tokens_pb,
+      viewport=DESKTOP_RENDER_VIEWPORT,
+  )
+  failures = []
+  for name in sorted(jobs):
+    found = centered_column_violations(prims[safe[name]])
+    if found:
+      failures.append(
+          f"  {name}: {len(found)} outside the column, e.g.\n      "
+          + "\n      ".join(found[:3])
+      )
+  if failures:
+    test.fail(
+        f"Tutorial pages must keep their content (header buttons included) in"
+        f" the centered {TUTORIAL_COLUMN_MAX_WIDTH:g} dp column"
+        f" (`.tutorial-column` in global.css) at"
+        f" {DESKTOP_RENDER_VIEWPORT.split('x')[0]} dp:\n"
+        + "\n".join(failures)
+    )
 
 
 def diff_screens_rendered(

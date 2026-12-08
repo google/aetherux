@@ -50,7 +50,7 @@ export default function DeviceIntegrationsDemo() {
         {/* Main content */}
         <ScrollView
           style={{flexDirection: 'column', flexGrow: 1, width: '100%'}}>
-          <VStack
+          <VStack className="tutorial-column"
             style={{
               gap: 16,
               padding: 16,

@@ -1391,6 +1391,83 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
    * The golden records the whole decision; the gating Kotlin keeps (opt-out, nesting, the minimum
    * item count) is checked as far as the plan shows it.
    */
+  /**
+   * Lesson 0's content column (`.tutorial-column`: `width: 100%; max-width: 760px; align-self:
+   * center`) stays a hoisted lazy wrapper, and on a screen wider than the column its lazy items sit
+   * exactly where the eager column puts them: capped and centered, not stretched to the screen.
+   */
+  @Test
+  @Config(qualifiers = "w1200dp-h800dp-mdpi")
+  fun centeredColumnWrapperCapsAndCentersLazyItems() {
+    val golden =
+      com.google.aetherux.protocol.UIScreen.parseFrom(
+        TestLinker.goldenRoute("compilers/jsx/testdata/golden/aetherux/jsx/00_overview_hub.pb")
+      )
+    val wrapperId = "n_6GHQV8"
+    fun tag(
+      n: com.google.aetherux.protocol.UINode,
+      underWrapper: Boolean,
+    ): com.google.aetherux.protocol.UINode {
+      val b = n.toBuilder()
+      if (underWrapper) b.setTestId(n.id)
+      b.clearChildren()
+      for (c in n.childrenList) b.addChildren(tag(c, n.id == wrapperId))
+      return b.build()
+    }
+    val bytes = golden.toBuilder().setRoot(tag(golden.root, false)).build().toByteArray()
+    val lazyStore = StateStore()
+    val lazyVs = AetherHostState()
+    applySerializedLayout(bytes, lazyVs, lazyStore)
+    val eagerStore = StateStore()
+    val eagerVs = AetherHostState()
+    applySerializedLayout(bytes, eagerVs, eagerStore)
+    val vp = lazyVs.getRawHandle()
+    val wrapper = upbFindById(vp, wrapperId)
+    val scrollView =
+      UpbNode(com.google.aetherux.render.UpbTreeBridge.nativeTreeParent(vp, wrapper.handle))
+    val plan = checkNotNull(planLazyScrollItems(vp, scrollView, lazyVs, lazyVs))
+    assertThat(plan.wrapperHandle).isEqualTo(wrapper.handle)
+    assertThat(plan.itemMaxWidthDp).isEqualTo(728f)
+    val firstItem = UpbNode(plan.itemHandles[0]).id(vp)
+    val lazyMode = mutableStateOf(true)
+    val originalLazy = PerfFlags.lazyScrollByDefault
+    fun firstItemBounds() =
+      composeTestRule
+        .onAllNodes(androidx.compose.ui.test.hasTestTag(firstItem), useUnmergedTree = true)
+        .fetchSemanticsNodes()
+        .first()
+        .boundsInRoot
+    try {
+      PerfFlags.lazyScrollByDefault = true
+      composeTestRule.setContent {
+        val lazy = lazyMode.value
+        key(lazy) {
+          val vs = if (lazy) lazyVs else eagerVs
+          RenderComposeNode(
+            nodeId = checkNotNull(vs.getRootNodeId()),
+            viewportState = vs,
+            stateStore = if (lazy) lazyStore else eagerStore,
+          )
+        }
+      }
+      composeTestRule.waitForIdle()
+      val lazyBounds = firstItemBounds()
+      PerfFlags.lazyScrollByDefault = false
+      lazyMode.value = false
+      composeTestRule.waitForIdle()
+      val eagerBounds = firstItemBounds()
+      // mdpi: 1 px per dp. Capped well inside the 1200 dp screen, and centered.
+      assertThat(eagerBounds.width).isAtMost(728f + 1f)
+      assertThat(eagerBounds.left + eagerBounds.right).isWithin(2f).of(1200f)
+      assertThat(lazyBounds.left).isWithin(1f).of(eagerBounds.left)
+      assertThat(lazyBounds.width).isWithin(1f).of(eagerBounds.width)
+    } finally {
+      PerfFlags.lazyScrollByDefault = originalLazy
+      lazyVs.close()
+      eagerVs.close()
+    }
+  }
+
   @Test
   fun lazyScrollPlansMatchTheConformanceGolden() {
     val golden =
@@ -1425,6 +1502,9 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
             assertWithMessage("$where wrapper")
               .that(if (plan.wrapperHandle == 0L) "" else UpbNode(plan.wrapperHandle).id(vp))
               .isEqualTo(wrapper)
+            assertWithMessage("$where item_max_width")
+              .that(plan.itemMaxWidthDp.toDouble())
+              .isEqualTo(entry.optDouble("item_max_width", 0.0))
           } else {
             when (entry.getString("reason")) {
               // Decided by the gating around the planner.
@@ -1510,10 +1590,10 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         }
       }
       composeTestRule.waitForIdle()
-      val state = checkNotNull(ScrollRegistry.getNodeScrollTarget("n_0d6Mb6")?.lazyListState)
-      // Scroll into the second feed (`n_UqIG26`), so the first feed (`n_m3b4tq`) is above.
-      val plan = checkNotNull(planLazyScrollItems(vp, upbFindById(vp, "n_0d6Mb6"), vs, vs))
-      val anchorKey = "id:n_UqIG26:kfeed_2:n_ygpW6z"
+      val state = checkNotNull(ScrollRegistry.getNodeScrollTarget("n_4I0ZXH")?.lazyListState)
+      // Scroll into the second feed (`n_ygpW6z`), so the first feed (`n_IdtOoX`) is above.
+      val plan = checkNotNull(planLazyScrollItems(vp, upbFindById(vp, "n_4I0ZXH"), vs, vs))
+      val anchorKey = "id:n_ygpW6z:kfeed_2:n_c67cb2"
       val anchorIndex = plan.indexOfKey(vp, anchorKey, hint = 0)
       assertThat(anchorIndex).isAtLeast(0)
       composeTestRule.runOnIdle { runBlocking { state.scrollToItem(anchorIndex, 70) } }
@@ -1539,14 +1619,14 @@ class ComponentRegistryLazyScrollTest : ComponentRegistryTestBase() {
         composeTestRule.waitForIdle()
         len += 20
         assertWithMessage("append $step composed off-screen cards of the feed above")
-          .that(composed.filter { it.startsWith("n_m3b4tq:") })
+          .that(composed.filter { it.startsWith("n_IdtOoX:") })
           .isEmpty()
         assertThat(state.firstVisibleItemIndex).isEqualTo(anchorIndex + 20 * step)
         assertThat(state.firstVisibleItemScrollOffset).isEqualTo(70)
         assertThat(state.layoutInfo.visibleItemsInfo.first().key).isEqualTo(anchorKey)
       }
     } finally {
-      ScrollRegistry.unregisterNodeScrollTarget("n_0d6Mb6")
+      ScrollRegistry.unregisterNodeScrollTarget("n_4I0ZXH")
       vs.close()
     }
   }
